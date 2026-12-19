@@ -1,4 +1,4 @@
-import { readDocumentProof, type BudgetDocumentProof } from "./budget-document-proof.ts";
+import { verifyBudgetDocument, readDocumentProof, type BudgetDocumentProof } from "./budget-document-proof.ts";
 import { readEmailAloud } from "./spoken-email.ts";
 
 type Mode = "detailed" | "no-prices";
@@ -38,11 +38,11 @@ export class NizaBudgetMail {
         });
         if (!pdf.ok) return fail("No se pudo preparar el PDF del presupuesto.");
         const proof = readDocumentProof({ issuedAt: pdf.headers.get("X-Budget-Issued-At"), digest: pdf.headers.get("X-Budget-Digest") });
-        if (!proof) return fail("No se pudo verificar el PDF.");
+        if (!proof || !(await verifyBudgetDocument(proof, new Uint8Array(await pdf.arrayBuffer())))) return fail("No se pudo verificar el PDF.");
         const response = await request("/api/presupuesto/enviar?budgetId=" + budgetId, { cache: "no-store", credentials: "same-origin" });
         const data = await response.json() as { preview?: { to?: string; from?: string }; error?: string; uncertain?: boolean };
         if (data.uncertain) { this.uncertain.add(key); return fail(data.error || "Revisa el envío anterior.", true); }
-        if (!response.ok || !data.preview?.to || !data.preview.from) return fail(data.error || "No se pudo verificar el destinatario.");
+        if (!response.ok || typeof data.preview?.to !== "string" || !data.preview.to.trim() || typeof data.preview.from !== "string" || !data.preview.from.trim()) return fail(data.error || "No se pudo verificar el destinatario.");
         if (!active()) return fail("Cambió la clínica. No se envió el correo.");
         const review = { id: crypto.randomUUID(), scope, patientId, budgetId, mode, proof, to: data.preview.to, from: data.preview.from, expires: Date.now() + 120000 };
         this.review = review;
@@ -63,17 +63,19 @@ export class NizaBudgetMail {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ budgetId, mode, confirmation: { ...review.proof, to: review.to, from: review.from } }),
       });
-      const data = await response.json() as { ok?: boolean; to?: string; error?: string; uncertain?: boolean; replayed?: boolean; manualVerified?: boolean };
+      const data = await response.json() as { receiptId?: string; digest?: string; issuedAt?: string; from?: string; ok?: boolean; to?: string; error?: string; uncertain?: boolean; replayed?: boolean; manualVerified?: boolean };
       if (!response.ok) {
         const uncertain = data.uncertain === true || response.status >= 500;
         if (uncertain) this.uncertain.add(key);
         return fail(data.error || "No se pudo enviar el correo.", uncertain);
       }
-      if (data.ok !== true || data.to !== review.to) {
+      if (!active() || data.ok !== true || data.uncertain === true || data.to !== review.to || data.from !== review.from ||
+          data.digest !== review.proof.digest || data.issuedAt !== review.proof.issuedAt ||
+          typeof data.receiptId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(data.receiptId)) {
         this.uncertain.add(key);
-        return fail("No se pudo verificar el destinatario. Revisa el correo enviado.", true);
+        return fail("No se pudo verificar el comprobante del correo. Revisa Enviados antes de repetir.", true);
       }
-      return { ok: true, sent: !data.manualVerified, replayed: data.replayed === true, previouslyVerified: data.manualVerified === true, to: data.to, budgetId,
+      return { ok: true, sent: !data.manualVerified && !data.replayed, receiptVerified: true, receiptId: data.receiptId, replayed: data.replayed === true, previouslyVerified: data.replayed === true || data.manualVerified === true, to: data.to, budgetId,
         message: data.replayed || data.manualVerified ? "El envío anterior está verificado. No se envió otra copia." : "Correo aceptado por el proveedor para " + data.to + "." };
     } catch {
       this.uncertain.add(key);

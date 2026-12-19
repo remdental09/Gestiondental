@@ -63,6 +63,17 @@ const paths: Record<Area, string> = { controles: "/api/controles", caja: "/api/c
   resumen_agenda: "/api/agenda-digest", enlaces_pago: "/api/payment-link", conexiones: "/api/drive/status",
   pacientes: "/api/niza/patient-reference", contactos: "/api/llamar", profesionales: "/api/profesionales", correo_agenda: "/api/appointment-mail" };
 const operations = Object.keys(definitions) as Operation[];
+// Mantén las operaciones visibles en el mismo registro que valida los cambios.
+export function clinicCapabilities(screen?: unknown) {
+  const map = nizaAccessMap(screen);
+  function expand<T extends {operations?:string[]}>(entry:T) {
+    if (!entry.operations) return entry;
+    const areas = entry.operations;
+    return {...entry, operations:[...new Set([...areas,...operations.filter(op => areas.includes(definitions[op][0]))])]};
+  }
+  if (map.sections && map.patientTabs) return {...map, sections:map.sections.map(expand), patientTabs:map.patientTabs.map(expand)};
+  return "screen" in map ? expand(map) : map;
+}
 const validOp = (v: unknown): v is Operation => typeof v === "string" && Object.hasOwn(definitions, v);
 const validArea = (v: unknown): v is Area => typeof v === "string" && Object.hasOwn(paths, v);
 const allowedFields = (op: Operation, fields: Data) => Object.fromEntries(definitions[op][2].filter(k => fields[k] !== undefined).map(k => [k, fields[k]]));
@@ -75,7 +86,7 @@ export const clinicOperationsTool = {
     area: { type: "string", enum: Object.keys(paths) },
     operation: { type: "string", enum: operations },
     fields: { type: "object", additionalProperties: true, description: "Solo campos indicados para la operación. Fechas AAAA-MM-DD, horas HH:mm. Para asignar bandeja indica kind de imagen clínica y paciente identificado." },
-    screen: { type: "string", description: "Pantalla o pestaña opcional para consultar capacidades." },
+    screen: { type: "string", description: "Pantalla o pestaña opcional. Usa Ficha: pagos o Ficha: presupuestos para distinguir la ficha del menú." },
     offset: { type: "integer", minimum: 0, description: "Página de 40 registros en controles, bandeja, contactos o inventario." },
     patientId: { type: "integer", minimum: 1, description: "Ficha identificada para consultar el área pacientes." },
     reviewId: { type: "string" }, month: { type: "integer", minimum: 1, maximum: 12 }, year: { type: "integer", minimum: 2000, maximum: 2100 }, professional: { type: "string" },
@@ -212,7 +223,7 @@ export class NizaClinicOperations {
     if (!current()) return { error: "La sesión cambió." };
     if (this.busy) return { error: "Hay una operación en curso." };
     try {
-      if (args.action === "capabilities") return nizaAccessMap(args.screen);
+      if (args.action === "capabilities") return clinicCapabilities(args.screen);
       if (args.action === "list") {
         if (!validArea(args.area)) return { areas: Object.keys(paths), error: "Elige un área." };
         const data = await this.read(args.area, args);

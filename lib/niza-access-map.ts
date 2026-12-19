@@ -9,8 +9,8 @@ const paymentTools = ["list_patient_payments","manage_patient_finance","prepare_
 const operations = "manage_clinic_operations";
 export const SECTION_ACCESS: Record<string, Access> = {
   Inicio: access(["open_section", "list_agenda", "structure_clinical_evolution", "fill_new_patient_form"]),
-  Resumen: access(["open_section", "list_agenda", operations], ["list dashboard"], "Las cifras del panel mensual se consultan en Dashboard."),
-  Dashboard: access(["open_section", operations], ["list dashboard"]),
+  Resumen: access(["open_section", "list_agenda", operations], ["dashboard"], "Las cifras del panel mensual se consultan en Dashboard."),
+  Dashboard: access(["open_section", operations], ["dashboard"]),
   Pacientes: access(["import_clinical_records", "update_patient_contact", "find_patient", "get_patient_record", "open_patient_record", "fill_new_patient_form", "rename_patient", operations], ["pacientes", "patient_delete"]),
   Agenda: access(["open_agenda_date", "shift_agenda", "list_agenda_blocks", "preview_agenda_block", "search_agenda_availability", "list_app_appointments", "agenda_confirmations", "list_agenda", "get_appointment_availability", "create_appointment", "move_app_appointment", "cancel_app_appointment", "set_appointment_status", "create_agenda_block", "remove_agenda_block", "send_appointment_email", "prepare_appointment_whatsapp", operations], ["horarios", "boxes", "profesionales", "correo_agenda"]),
   Controles: access([operations, "list_call_lists"], ["controles", "control_create", "control_update", "control_delete", "contactos", "contact_mark"]),
@@ -27,13 +27,13 @@ export const SECTION_ACCESS: Record<string, Access> = {
 export const PATIENT_ACCESS: Record<string, Access> = {
   evoluciones: access(["read_patient_anamnesis", "structure_patient_anamnesis", "get_current_evolution_draft", "amend_clinical_review", "revise_current_draft", "structure_clinical_evolution", "get_clinical_review_plan", "save_clinical_review", "list_patient_evolutions", "get_evolution", "revise_existing_evolution", "remove_existing_evolution"]),
   historial: access(["get_patient_record", "list_patient_evolutions", "open_patient_record"]),
-  odontograma: access(["get_dental_chart", "mark_teeth", "set_tooth_status", "set_tooth_surface"]),
-  periodontograma: access(["save_periodontal_exam", "manage_periodontal_reading"]),
+  odontograma: access(["consult_specialty_record","get_dental_chart", "mark_teeth", "set_tooth_status", "set_tooth_surface"]),
+  periodontograma: access(["consult_specialty_record","get_dental_chart", "save_periodontal_exam", "manage_periodontal_reading"]),
   imagenes: access(["read_clinical_file", "list_patient_images", "review_patient_image", "upload_patient_image", "manage_patient_image"], undefined, "Para subir un archivo debe estar disponible en el dispositivo."),
   cadcam: access(["upload_cadcam_file", "consult_specialty_record", "manage_specialty_record"], ["cadcam"]),
   productos: access(["consult_specialty_record", "manage_specialty_record"], ["productos"]),
   endodoncia: access(["consult_specialty_record", "manage_specialty_record"], ["endodoncia"]),
-  implantologia: access(["manage_implant_record"]),
+  implantologia: access(["consult_specialty_record","manage_implant_record"]),
   ortodoncia: access(["consult_specialty_record", "manage_specialty_record"], ["ortodoncia"]),
   presupuestos: access([...budgetTools, ...paymentTools], undefined, "La emisión requiere revisión del profesional."),
   pagos: access(paymentTools),
@@ -46,7 +46,9 @@ export function nizaAccessMap(screen?: unknown) {
     patientTabs: SPEAKDENT_PATIENT_TABS.map(s => ({ screen: s.id, ...PATIENT_ACCESS[s.id] })),
     note: "El acceso depende del rol y de la cuenta activa. Las operaciones clínicas y externas requieren la confirmación correspondiente.",
   };
-  const section = resolveSection(screen), tab = resolvePatientTab(screen);
+  const ficha = typeof screen === "string" && /^ficha\s*[:·/]\s*/i.test(screen);
+  const section = ficha ? null : resolveSection(screen);
+  const tab = resolvePatientTab(ficha ? String(screen).replace(/^ficha\s*[:·/]\s*/i, "") : screen);
   if (section && SECTION_ACCESS[section]) return { screen: section, ...SECTION_ACCESS[section] };
   if (tab && PATIENT_ACCESS[tab]) return { screen: tab, ...PATIENT_ACCESS[tab] };
   return { error: "Pantalla desconocida. Consulta el mapa completo." };

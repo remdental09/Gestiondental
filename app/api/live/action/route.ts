@@ -62,6 +62,8 @@ export async function POST(request: Request) {
   if (data.name === "save_periodontal_exam" && value && typeof value === "object" && !Array.isArray(value)) {
     const examResult = value as Record<string,unknown>;
     const exam = examResult.exam && typeof examResult.exam === "object" ? examResult.exam as Record<string,unknown> : null;
+    const audit = liveSharedAuditKind(data.name, value);
+    if (audit && exam?.id) await recordEvent(user, audit, exam.id, {source:"niza"});
     const {exam: _fullExam, ...rest} = examResult;
     return Response.json({...rest,...(exam?{examId:exam.id,recordedAt:exam.recordedAt}:{}),compact:true},{headers:{"Cache-Control":"no-store"}});
   }

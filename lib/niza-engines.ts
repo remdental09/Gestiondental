@@ -99,7 +99,7 @@ type Send = (event: unknown) => boolean;
  */
 export class EngineSwitch {
   private current: NizaEngine | "todos" | "desconocido";
-  private pending: { id: string; done: (ok: boolean) => void } | null = null;
+  private pending: { tools: readonly Named[]; id: string; done: (ok: boolean) => void } | null = null;
   private on = true;
   private seq = 0;
   private readonly send: Send;
@@ -122,7 +122,16 @@ export class EngineSwitch {
   handle(message: Record<string, unknown>): void {
     const p = this.pending;
     if (!p) return;
-    if (confirmedEngine(message, p.id)) { p.done(true); return; }
+    if (confirmedEngine(message, p.id)) {
+      // Si Live incluye el catálogo efectivo, un acuse con herramientas faltantes no habilita escrituras.
+      const session = message.session as {delegation?:{responses?:{tools?:unknown}}} | undefined;
+      const actual = session?.delegation?.responses?.tools;
+      if (actual === undefined) { p.done(true); return; }
+      if (!Array.isArray(actual)) { p.done(false); return; }
+      const names = new Set(actual.map(tool => tool?.name));
+      p.done(p.tools.every(tool => names.has(tool.name)));
+      return;
+    }
     if (message.type === "error") {
       const e = message.error as { event_id?: unknown } | undefined;
       if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
@@ -133,7 +142,7 @@ export class EngineSwitch {
     return new Promise<boolean>(resolve => {
       const timer = setTimeout(() => finish(false), this.timeoutMs);
       const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
-      this.pending = { id, done: finish };
+      this.pending = { id, tools, done: finish };
       let sent = false;
       try { sent = this.send(engineUpdate(tools, id, this.instructions[scope])); } catch { sent = false; }
       if (!sent) finish(false);

@@ -1,4 +1,5 @@
 // Desde la raíz, con esbuild y playwright-core instalados. Todo el tráfico se intercepta.
+import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -13,7 +14,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
   Object.assign(window,{runLiveComputer,refFor});
   createRoot(document.querySelector('#app')).render(<Home/>);`,loader:'tsx',resolveDir:process.cwd()},
   plugins:[{name:'wasm',setup(b){b.onResolve({filter:/wasm\?url$/},()=>({external:false,path:'test',namespace:'wasm'}));b.onLoad({filter:/.*/,namespace:'wasm'},()=>({contents:'export default ""'}))}}],
-  write:false,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"',__BUILD_TIME__:'"2026-12-19T12:00:00Z"'}});
+  write:false,bundle:true,jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"',__BUILD_TIME__:'"2026-12-19T12:00:00Z"'}});
 const css='dist/client/_next/static/css/';
 const style=readFileSync(css+readdirSync(css).find(n=>n.endsWith('.css')),'utf8');
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium',args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
@@ -46,12 +47,13 @@ for (const width of [390,1280]) {
  await p.close();
 }
 for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
+ if(process.env.NIZA_CASE && process.env.NIZA_CASE!==width+'-'+voice)continue;
  const p=await browser.newPage({viewport:{width,height:850},isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
- p.setDefaultTimeout(5000);
+ p.setDefaultTimeout(12000);
  const errors=[];
  p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack.slice(0,670))});
- let writes=0,emails=0,call,receipt,seq=0;
- const data={viewer:{registered:true,spaceRole:'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients:[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:"",birthDate:"",status:"",allergies:"",history:"",reason:"",rut:'',email:'test@example.test'})),trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:[],toothStatuses:[],payments:[],budgets:[]};
+ let exams=0,writes=0,emails=0,call,receipt,seq=0;
+ const data={viewer:{registered:true,spaceRole:width===390?(voice?'dentista':'admin'):'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients:[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:"",birthDate:"",status:"",allergies:"",history:"",reason:"",rut:'',email:'test@example.test'})),trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:{1:[{id:20,recordedAt:'2026-01-01T12:00:00.000Z',teeth:{36:{mobility:'I'}}}],2:[]},toothStatuses:{},payments:[],budgets:[]};
  await p.route('**/*',async route=>{
   const r=route.request(),path=new URL(r.url()).pathname;
   if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -60,7 +62,18 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   if(path==='/api/dental-numbering')return send({numbering:'chile'});
   if(path==='/api/anamnesis')return send({anamnesis:null});
   if(path==='/api/auditoria')return send({findings:[]});
+  if(path==='/api/live/action'&&body.name==='save_periodontal_exam'){
+   assert.equal(body.approved,true);
+   assert.equal(body.args.patientId,1);
+   exams++;
+   return send({saved:true,verified:true,patient:{id:1},examId:41,recordedAt:new Date().toISOString(),compact:true});
+  }
   if(path==='/api/clinical'){
+   if(body.action==='updatePerioToothReading'){
+    assert.equal(body.examId,20);assert.equal(body.patientId,1);
+    data.periodontalExams[1][0].teeth[36]=body.reading;
+    return send({ok:true});
+   }
    if(body.action==='addBudget'){writes++;const budget={...body,id:19,status:'pendiente'};data.budgets=[budget];return send({budget})}
    return send(data)
   }
@@ -70,12 +83,14 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
-  if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':'a'.repeat(64)}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['open_section','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
-   if(r.method()==='POST'){emails++;return send({ok:true,to:'test@example.test'})}
+   if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
    return send({preview:{to:'test@example.test',from:'sender@example.test'}});
   }
+  if(path==='/api/mejora')return send({clinicians:[],overall:[],dictados:0,casos:0});
+  if(process.env.NIZA_MODULES) return route.fulfill({status:404,json:{error:'Sin datos simulados'}});
   return send({});
  });
  await p.goto('http://localhost/');
@@ -108,6 +123,53 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   }
   await p.waitForTimeout(100);
   return receipt;
+ }
+ if(process.env.NIZA_MODULES){
+  const {SPEAKDENT_SECTIONS,SPEAKDENT_PATIENT_TABS}=await import('../lib/speakdent-map.ts');
+  async function open(text,name,args){
+   let result=await run(text,name,args);
+   if(result.needsVoiceConfirmation)result=await run('Sí, '+text,name,{...args,confirmationId:result.confirmationId});
+   return result;
+  }
+  for(const {id} of SPEAKDENT_SECTIONS){
+   const result=await open('Abre la sección '+id,'open_section',{section:id});
+   assert.equal(result.shown,true,id+' '+JSON.stringify(result));assert.equal(result.state.section,id);
+  }
+  for(const {id,label} of SPEAKDENT_PATIENT_TABS){
+   const result=await open('Abre la ficha de prueba 1 en '+label,'open_patient_record',{tab:id});
+   assert.equal(result.shown,true,id+' '+JSON.stringify(result));assert.equal(result.state.patientId,1);assert.equal(result.state.tab,label);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('OK módulos',data.viewer.spaceRole,width,voice?'voz':'chat');
+  await p.close();continue;
+ }
+ const consult=await run('Consulta periodoncia de la segunda ficha','consult_specialty_record',{patientId:2,specialty:'periodoncia'});
+ assert.equal(consult.patientId,2,JSON.stringify(consult));assert.equal(consult.exam,null);
+ const reading={examId:20,toothFDI:36};
+ const query=await run('Consulta movilidad','manage_periodontal_reading',{...reading,operation:'list'});
+ assert.equal(query.exams?.[0].reading.mobility,'I',JSON.stringify(query));
+ const change={...reading,operation:'update',reading:{mobility:'II'}};
+ const ask=await run('Corrige la movilidad a dos','manage_periodontal_reading',change);
+ assert.ok(ask.question?.includes('Ficha de prueba 1'),JSON.stringify(ask));
+ assert.equal(data.periodontalExams[1][0].teeth[36].mobility,'I');
+ const corrected=await run('Sí, confirmo','manage_periodontal_reading',{...change,confirmationId:ask.confirmationId});
+ assert.equal(corrected.verified,true,JSON.stringify(corrected));
+ assert.equal(data.periodontalExams[1][0].teeth[36].mobility,'II');
+ assert.equal(await p.locator('[role=dialog]').count(),0);
+ const exam={fullName:'Ficha de prueba 1',teeth:{},epb:{1:'2'}};
+ await run('Abre la ficha de prueba 1 en periodontograma','open_patient_record',{tab:'periodontograma'});
+ const wrongPatient=await run('Guarda el examen','save_periodontal_exam',{...exam,patientId:2});
+ assert.notEqual(wrongPatient.saved,true);
+ const review=await run('Guarda el examen periodontal de la ficha 1','save_periodontal_exam',exam);
+ assert.equal(review.needsVoiceConfirmation,true,JSON.stringify(review));assert.equal(exams,0);
+ const saved=await run('Sí, confirmo','save_periodontal_exam',{...exam,confirmationId:review.confirmationId});
+ assert.equal(saved.verified,true,JSON.stringify(saved));assert.equal(saved.examId,41);assert.equal(exams,1);
+ const capabilities=await run('Qué puedes hacer en configuración','manage_clinic_operations',{action:'capabilities',screen:'Configuración'});
+ assert.ok(capabilities.operations.includes('numbering_update'));
+ if(voice){
+  assert.equal((await run('Consulta clínica','select_engine',{engine:'clinico'})).loaded,true);
+  const perio=await run('Qué puedes hacer en periodontograma','manage_clinic_operations',{action:'capabilities',screen:'periodontograma'});
+  assert.ok(perio.availability.some(t=>t.name==='get_dental_chart'&&t.loaded));
  }
  const history=await run('Consulta los antecedentes','read_patient_anamnesis');
  assert.equal(history.readOnly,true);assert.equal(history.patientId,1);

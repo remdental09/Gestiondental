@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza desde Inicio · 19 de diciembre de 2026
+- Las consultas de especialidad usan el ID solicitado. Desde Inicio se listan pagos y registros de especialidad y se pueden revisar cambios en implantes, imágenes y mediciones periodontales. La confirmación de esos cambios se vincula al paciente, la clínica y el registro revisado. El examen periodontal nuevo sigue requiriendo ficha activa.
+- Se verifica la pantalla tras navegar. Configuración conserva el chat. El catálogo de operaciones se valida frente a las áreas y el inventario incluye una matriz de navegación por rol.
+- El correo de presupuesto compara los bytes del PDF con su comprobante y valida remitente, destinatario, versión e identificador de envío. Un comprobante anterior no acredita un nuevo envío ni llegada a la bandeja.
+- Pruebas reproducibles con datos ficticios en scripts/test-niza-browser.mjs y scripts/test-niza-sqlite.mjs. Pendientes voz acústica con interrupciones, cuentas reales por rol y recepción de un PDF de prueba enviado desde SpeakDent.
+
 ## Ejecución de Niza · 19 de diciembre de 2026
 - Voz y chat usan el mismo panel. Las consultas de escritorio dejan de presentar automáticamente una vista. Si una operación depende de una ficha visible, el panel explica el requisito.
 - Para una pieza literal y un precio en pesos, Smart Budget admite toothInput y priceInput. Las claves internas siguen en FDI. El mapa, los parámetros disponibles y los límites de las pruebas están en docs/NIZA_COVERAGE.md.
