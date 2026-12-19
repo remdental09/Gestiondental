@@ -22,3 +22,13 @@ export function zip(files) {
   end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
   return Buffer.concat([...local,directory,end]);
 }
+
+export function presentationZip(order,slideText) {
+  const main="<p:presentation><p:sldIdLst>"+order.map((n,i)=>'<p:sldId id="'+(256+i)+'" r:id="rId'+n+'"/>').join("")+"</p:sldIdLst></p:presentation>";
+  const rels="<Relationships>"+order.map(n=>'<Relationship Id="rId'+n+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide'+n+'.xml"/>').join("")+"</Relationships>";
+  return zip([
+    ["ppt/presentation.xml",main,true],
+    ["ppt/_rels/presentation.xml.rels",rels,true],
+    ...Object.entries(slideText).map(([n,body])=>["ppt/slides/slide"+n+".xml","<a:p><a:t>"+body+"</a:t></a:p>",true])
+  ]);
+}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import { zip } from "./helpers/niza-zip-fixture.mjs";
+import { zip, presentationZip } from "./helpers/niza-zip-fixture.mjs";
 import { extractNizaOffice } from "../lib/niza-office.ts";
 import { prepareNizaPlatformImport } from "../lib/niza-platform-import.ts";
 
@@ -18,14 +18,10 @@ test("lee hojas XLSX y XLS sin ejecutar fórmulas",async()=>{
   await assert.rejects(extractNizaOffice(new Uint8Array([1,2,3]),"falso.xlsx"));
 });
 test("extrae texto de diapositivas en orden y decodifica entidades",async()=>{
-  const bytes=zip([
-    ["ppt/presentation.xml","<p:presentation/>",true],
-    ["ppt/slides/slide10.xml","<a:p><a:t>Diez</a:t></a:p>",true],
-    ["ppt/slides/slide2.xml","<a:p><a:t>Hallazgo &amp; revisión</a:t></a:p>",false]
-  ]);
+  const bytes=presentationZip([10,2],{2:"Hallazgo &amp; revisión",10:"Diez"});
   const doc=await extractNizaOffice(bytes,"presentacion.pptx");
   assert.equal(doc.pages,2);assert.match(doc.text,/Hallazgo & revisión/);
-  assert.ok(doc.text.indexOf("Hallazgo")<doc.text.indexOf("Diez"));
+  assert.ok(doc.text.indexOf("Diez")<doc.text.indexOf("Hallazgo"));
   assert.doesNotMatch(doc.text,/<a:/);
 });
 test("una exportación ZIP de CSV usa el mismo conversor de importación",async()=>{
@@ -41,7 +37,7 @@ test("reconoce Office dentro de ZIP y conserva las columnas vacías",async()=>{
   const sheet=XLSX.utils.aoa_to_sheet([["Pieza","Hallazgo","Valor"],["3.6",null,10000]]);
   XLSX.utils.book_append_sheet(book,sheet,"Resultados");
   const workbook=new Uint8Array(XLSX.write(book,{type:"array",bookType:"xlsx"}));
-  const slides=zip([["ppt/presentation.xml","<p:presentation/>",true],["ppt/slides/slide1.xml","<a:p><a:t>Texto</a:t></a:p>",true]]);
+  const slides=presentationZip([1],{1:"Texto"});
   const outer=zip([["informe.xlsx",workbook,true],["presentacion.pptx",slides,true],["otro.zip",zip([["x.csv","a,b",false]]),false]]);
   assert.equal(isNizaArchive(outer,"lote.zip"),true);
   for(const entry of nizaZipEntries(outer)) {

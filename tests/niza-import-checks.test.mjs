@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { importedPlanStatus, matchesImportedPlan } from "../lib/niza-import-checks.ts";
+import { importedPlanStatus, matchesImportedPlan, importedPaymentDetails, matchesImportedPayment } from "../lib/niza-import-checks.ts";
 import { encodeBudgetData } from "../lib/budget-plans.ts";
 
 test("conciliación de presupuestos compara estado y prestaciones",()=>{
@@ -13,4 +13,13 @@ test("conciliación de presupuestos compara estado y prestaciones",()=>{
   assert.equal(matchesImportedPlan({...stored,items:"{mal"},source),false);
   assert.equal(importedPlanStatus("  "),"Importado");
   assert.equal(importedPlanStatus("  Finalizado  "),"Finalizado");
+});
+
+test("conciliación de pagos detecta cambios de método y concepto",()=>{
+  const source={requestId:"imp:pay:abc",amount:10000,paidOn:"2026-12-19",method:"transferencia",concept:"Abono"};
+  const stored={...source};
+  assert.equal(matchesImportedPayment(stored,source),true);
+  assert.equal(matchesImportedPayment(stored,{...source,method:"efectivo"}),false);
+  assert.equal(matchesImportedPayment(stored,{...source,concept:"Otro abono"}),false);
+  assert.deepEqual(importedPaymentDetails({method:"  ",concept:"  Abono  "}),{method:"otro",concept:"Abono"});
 });

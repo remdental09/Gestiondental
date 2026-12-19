@@ -17,6 +17,52 @@ const xmlText=(xml:string)=>Array.from(xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)
   });
 }).join("");
 
+/** Lee atributos XML sin ejecutar contenido ni resolver entidades externas. */
+function xmlAttributes(tag:string):Map<string,string> {
+  const attrs=new Map<string,string>();
+  for(const match of tag.matchAll(/([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    const value=(match[2]??match[3]).replace(/&(amp|quot|apos|lt|gt);/g,(_,key:string)=>
+      ({amp:"&",quot:'"',apos:"'",lt:"<",gt:">"} as Record<string,string>)[key]);
+    if(attrs.has(match[1]))throw new Error("Atributos XML repetidos.");
+    attrs.set(match[1],value);
+  }
+  return attrs;
+}
+
+/** El orden visible lo define sldIdLst y sus relaciones, aunque los archivos estén renumerados. */
+async function orderedSlides(bytes:Uint8Array,entries:ReturnType<typeof nizaZipEntries>) {
+  const presentation=entries.find(e=>e.name==="ppt/presentation.xml");
+  const relationships=entries.find(e=>e.name==="ppt/_rels/presentation.xml.rels");
+  if(!presentation || !relationships)throw new Error("Presentación sin relaciones de diapositivas.");
+  const decode=async(index:number)=>new TextDecoder().decode((await readNizaZipEntry(bytes,index)).bytes);
+  const [main,rels]=await Promise.all([decode(presentation.index),decode(relationships.index)]);
+  const list=main.match(/<(?:[\w.-]+:)?sldIdLst\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?sldIdLst\s*>/)?.[1];
+  if(!list)throw new Error("La presentación no define el orden de las diapositivas.");
+  const targets=new Map<string,string>();
+  for(const match of rels.matchAll(/<(?:[\w.-]+:)?Relationship(?=[\s/>])[^>]*>/g)) {
+    const attrs=xmlAttributes(match[0]),id=attrs.get("Id"),type=attrs.get("Type"),target=attrs.get("Target");
+    if(!id || !type?.endsWith("/slide"))continue;
+    if(targets.has(id) || !target || attrs.get("TargetMode")==="External" ||
+       /[\\%?#]/.test(target) || /^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/\/)/.test(target))
+      throw new Error("Relación de diapositiva no válida.");
+    const url=new URL(target,"https://office.invalid/ppt/presentation.xml");
+    if(url.origin!=="https://office.invalid" || !/^\/ppt\/slides\/[^/]+\.xml$/.test(url.pathname))
+      throw new Error("Destino de diapositiva no válido.");
+    targets.set(id,url.pathname.slice(1));
+  }
+  const slides:Array<(typeof entries)[number]>=[],seen=new Set<string>();
+  for(const match of list.matchAll(/<(?:[\w.-]+:)?sldId(?=[\s/>])[^>]*>/g)) {
+    const attrs=xmlAttributes(match[0]);
+    const ids=[...attrs].filter(([key])=>key.endsWith(":id")).map(([,value])=>value);
+    const path=ids.length===1?targets.get(ids[0]):undefined;
+    const entry=path?entries.find(e=>e.name===path):undefined;
+    if(!entry || seen.has(entry.name))throw new Error("La diapositiva no tiene una relación válida.");
+    seen.add(entry.name);slides.push(entry);
+  }
+  if(!slides.length)throw new Error("No hay diapositivas legibles.");
+  return slides;
+}
+
 /** Lee contenido visible de hojas o diapositivas. Las fórmulas se tratan como texto y no se ejecutan. */
 export async function extractNizaOffice(bytes:Uint8Array,name:string):Promise<{text:string;pages:number;truncated:boolean}|null> {
   if(!nizaOfficeName(name))return null;
@@ -24,9 +70,7 @@ export async function extractNizaOffice(bytes:Uint8Array,name:string):Promise<{t
   const entries=isZip(bytes)?nizaZipEntries(bytes):[];
   if(ext==="pptx") {
     if(!entries.some(e=>e.name==="ppt/presentation.xml"))throw new Error("Presentación no válida.");
-    const slides=entries.filter(e=>/^ppt\/slides\/slide\d+\.xml$/.test(e.name))
-      .sort((a,b)=>Number(a.name.match(/\d+/)?.[0])-Number(b.name.match(/\d+/)?.[0]));
-    if(!slides.length)throw new Error("No hay diapositivas legibles.");
+    const slides=await orderedSlides(bytes,entries);
     let text="";
     for(const slide of slides.slice(0,MAX_SLIDES)) {
       const item=await readNizaZipEntry(bytes,slide.index);
