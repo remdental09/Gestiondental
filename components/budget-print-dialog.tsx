@@ -298,7 +298,12 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     if(uncertainDelivery.current)return {sent:false,uncertain:true,message:"Hay un envío sin confirmar. Revisa el correo enviado antes de volver a enviarlo."};
     // The review is consumed synchronously before the POST. A replay must not wait for React to render.
     if(name==="send_budget_email"&&(!voiceReview.current||!targetRef.current||voiceReview.current.id!==args.reviewId))return {ok:false,sent:false,message:"La autorización ya fue utilizada o no está vigente. No se envió otro correo."};
-    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,sent:false,pending:rendering||drawing||preparing.current||sending.current||busy==="save"||busy==="share",message:"La vista previa todavía no está lista para enviar."};
+    if(dirty||formatError)return {ok:false,sent:false,message:"Guarda el diseño antes de enviar el PDF que estás viendo."};
+    if(problem||undrawn)return {ok:false,sent:false,message:problem??"No se pudo mostrar el PDF para revisarlo."};
+    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||busy==="save"||busy==="share"){
+      const pending=!formatReady||!pdfUrl||loadedUrl!==pdfUrl||!inSync||rendering||drawing||preparing.current||sending.current||busy==="save"||busy==="share";
+      return {ok:false,sent:false,pending,message:pending?"La vista previa todavía se está preparando.":"No se pudo verificar el PDF para enviar."};
+    }
     if(name==="prepare_budget_email"){
       const token=requestToken.current;
       const prepared=await prepareSend();

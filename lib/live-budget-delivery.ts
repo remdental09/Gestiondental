@@ -15,3 +15,62 @@ export type BudgetVoiceMailReview={id:string;mode:string;digest:string;issuedAt:
 export function matchesBudgetMailReview(review:BudgetVoiceMailReview|null,expected:{id:unknown;mode:string;digest:string;issuedAt:string;to:string;from:string;requestToken:number},now=Date.now()){
  return !!review&&review.expires>now&&review.id===expected.id&&review.mode===expected.mode&&review.digest===expected.digest&&review.issuedAt===expected.issuedAt&&review.to===expected.to&&review.from===expected.from&&review.requestToken===expected.requestToken;
 }
+
+
+/** Una orden de correo sobre el presupuesto visible puede continuar sin buscar botones. */
+const normalizeBudgetMailText=(text:string)=>text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+export function isBudgetEmailRequest(text:string, hasBudgetContext:boolean):boolean {
+  const t=normalizeBudgetMailText(text);
+  if(!t || /\b(no|nunca|evita|cancelar|cancela|deten|espera)\b/.test(t))return false;
+  if(/\b(como|explicame|explicar|dime si|para enviar|para mandar)\b/.test(t))return false;
+  if(/\bsin (?:enviar|mandar|envio)\b/.test(t))return false;
+  if(/\b(whatsapp|wasap|guasap|telegram|receta|certificado|consentimiento|orden de examenes|cita|citas)\b/.test(t))return false;
+  const verb=/\b(?:envia(?:me|lo|la|los|las|le|les|melo|mela|selo|sela|selos|selas)?|enviar(?:me|lo|la|los|las|le|les|melo|mela|selo|sela)?|envie(?:s|lo|la|los|las)?|envies|manda(?:me|lo|la|los|las|le|les|melo|mela|selo|sela)?|mandar(?:me|lo|la|los|las|melo|mela|selo|sela)?|mande(?:s|lo|la|los|las)?|mandes)\b/.test(t);
+  const budget=/\b(presupuestos?|cotizacion(?:es)?|cotizaciones)\b/.test(t);
+  const email=/\b(correo|email|e mail|mail|gmail)\b/.test(t);
+  const pronoun=/\b(?:envialo|enviala|mandalo|mandala|enviarlo|enviarla|mandarlo|mandarla|enviaselo|mandaselo)\b/.test(t);
+  return verb && ((budget && (email || !/\b(por|via)\b/.test(t))) || (hasBudgetContext && (email || pronoun)));
+}
+
+/** Reconoce únicamente el botón de correo del diálogo de presupuesto. */
+export function isBudgetEmailControl(label:unknown):boolean {
+  return typeof label==="string" && normalizeBudgetMailText(label)==="enviar al correo del paciente";
+}
+
+export function activeBudgetDelivery():BudgetVoiceDeliveryHandler|null { return current; }
+
+type BudgetMailOffer =
+ | {kind:"ready"; prepared:Record<string,unknown>; args:{patientId:number;budgetId:number;reviewId:string}; question:string}
+ | {kind:"result"; result:Record<string,unknown>};
+
+/** Prepara la pregunta de envío. Nunca invoca el envío con autorización. */
+export async function prepareBudgetEmailOffer(deps:{
+  patientId:number; budgetId:number; active:()=>boolean;
+  getHandler:()=>Promise<BudgetVoiceDeliveryHandler|null>;
+  pause?:(ms:number)=>Promise<void>;
+}):Promise<BudgetMailOffer> {
+  const {patientId,budgetId,active,getHandler}=deps;
+  const pause=deps.pause??((ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms)));
+  const stopped=():BudgetMailOffer=>({kind:"result",result:{ok:false,sent:false,message:"Cambió la ficha o la sesión. No se envió el correo."}});
+  for(let attempt=0;attempt<40;attempt++){
+    if(!active())return stopped();
+    const handler=await getHandler();
+    if(!active())return stopped();
+    if(!handler||handler.patientId!==patientId||handler.budgetId!==budgetId)
+      return {kind:"result",result:{ok:false,sent:false,message:"La vista previa del presupuesto no está disponible. No se envió el correo."}};
+    const prepared=await handler.run("prepare_budget_email",{patientId,budgetId},false);
+    if(!active())return stopped();
+    if(prepared.pending===true && prepared.uncertain!==true){await pause(250);continue;}
+    if(prepared.prepared!==true||typeof prepared.reviewId!=="string"||!prepared.reviewId)
+      return {kind:"result",result:prepared};
+    const args={patientId,budgetId,reviewId:prepared.reviewId};
+    const currentHandler=await getHandler();
+    if(!active())return stopped();
+    if(!currentHandler||currentHandler.patientId!==patientId||currentHandler.budgetId!==budgetId)return stopped();
+    const question=await currentHandler.run("send_budget_email",args,false);
+    if(!active())return stopped();
+    if(typeof question.question!=="string")return {kind:"result",result:question};
+    return {kind:"ready",prepared,args,question:question.question};
+  }
+  return {kind:"result",result:{ok:false,sent:false,pending:true,message:"El PDF aún se está preparando. No se envió el correo."}};
+}
