@@ -1588,7 +1588,7 @@ export default function Home(){
     const otherFolio=op==="create"&&typeof args.budgetId==="number"&&args.budgetId!==shown?.budgetId;
     if(shown&&!target.draftId&&(target.patientId===undefined||target.patientId===shown.patientId)&&!(op==="create"&&args.newDraft===true)&&!otherFolio){target.draftId=shown.draftId;if(op==="create")return {...await draftRequest("get",{draftId:shown.draftId}),resumed:true,numbering:voiceNumbering};}
     // Antes de cambiar algo, lo que el profesional editó a mano en el editor abierto pasa al servidor.
-    if(shownDraft.current&&op!=="list"&&op!=="status"&&op!=="create"){const synced=await syncShownDraft();if(synced&&synced.changed!==true)return {...synced,message:"No pude conservar los cambios hechos en el editor: "+String(synced.message??"")};}
+    if(shownDraft.current&&op!=="list"&&op!=="status"&&op!=="create"&&(!target.draftId||target.draftId===shownDraft.current.draftId)&&(target.patientId===undefined||target.patientId===shownDraft.current.patientId)){const synced=await syncShownDraft();if(synced&&synced.changed!==true)return {...synced,message:"No pude conservar los cambios hechos en el editor: "+String(synced.message??"")};}
     if(name==="show_budget_draft"){
       const draft=await draftRequest("get",target);
       if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number")return {...draft,shown:false};
