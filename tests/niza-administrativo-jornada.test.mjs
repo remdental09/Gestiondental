@@ -72,7 +72,7 @@ test("«a quién llamar»: una lista, meses al pedido, y listas inválidas o vac
   assert.match(down.message, /No des una cantidad/);
 });
 
-test("las herramientas administrativas viven en el motor de gestión, son de solo lectura y Niza sabe usarlas", () => {
+test("las herramientas administrativas viven en el motor de gestión, consultan datos y derivan las escrituras a una revisión", () => {
   assert.deepEqual(liveAdminFunctions.map(fn => fn.name).sort(), [...liveAdminNames].sort());
   for (const name of liveAdminNames) {
     assert.deepEqual(engineHomes(name), ["gestion"], name);
@@ -81,7 +81,8 @@ test("las herramientas administrativas viven en el motor de gestión, son de sol
   const gestion = nizaInstructions("gestion", { engines: true }, "");
   assert.match(gestion, /get_cash_status/);
   assert.match(gestion, /list_call_lists/);
-  assert.match(gestion, /Nunca abras, cierres ni anotes movimientos/);
+  assert.match(gestion, /manage_clinic_operations/);
+  assert.match(gestion, /La persona debe indicar los valores y confirmar/);
   assert.doesNotMatch(nizaInstructions("clinico", { engines: true }, ""), /get_cash_status/);
 });
 

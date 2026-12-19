@@ -1,5 +1,5 @@
 // Equipo para Niza por voz: quién es la persona que habla y quiénes forman la clínica (16-dic-2026).
-// Solo lectura: no invita, no cambia roles ni quita a nadie (eso se hace en Configuración → Equipo).
+// Esta consulta es de lectura. Los cambios autorizados usan manage_clinic_operations.
 // Lee lo mismo que ya muestran /api/profile, /api/equipo y /api/profesionales; nunca entrega RUT.
 
 export const liveTeamNames = new Set(["list_team"]);
@@ -10,7 +10,7 @@ export const liveTeamFunctions = [{
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }];
 
-export const LIVE_TEAM_INSTRUCTION = "Equipo y perfiles: para el nombre, rol o especialidad de quien habla o de cualquier colega usa list_team (solo lectura) y responde con lo que devuelve, en frases cortas, sin correos. Si un miembro no tiene nombre (name vacío), dilo así en vez de inventarlo. No invitas, no cambias roles ni quitas a nadie del equipo: eso lo hace un administrador en Configuración → Equipo (abre open_section si lo pide). ";
+export const LIVE_TEAM_INSTRUCTION = "Usa list_team para consultar el perfil y equipo sin mostrar correos. Para modificar el perfil propio o gestionar integrantes autorizados usa manage_clinic_operations con area perfil o equipo. Confirma los cambios y el destinatario antes de invitar, reenviar o revocar. Los permisos del administrador se verifican en SpeakDent. ";
 
 type Raw = Record<string, unknown>;
 type Fetcher = (url: string) => Promise<{ ok: boolean; data: Raw }>;

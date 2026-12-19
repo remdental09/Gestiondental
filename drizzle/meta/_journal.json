@@ -309,6 +309,13 @@
       "when": 1797616801000,
       "tag": "0076_niza_chat_history",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1797703200000,
+      "tag": "0077_clinic_inventory",
+      "breakpoints": true
     }
   ]
 }

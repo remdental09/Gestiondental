@@ -1,0 +1,555 @@
+import { inventoryItemInput, inventoryMovementInput } from "./clinic-inventory.ts";
+import { isCallList } from "./call-lists.ts";
+import { checkClinic } from "./clinic-profile.ts";
+import { checkProfile } from "./clinician-profile.ts";
+import { nizaAccessMap } from "./niza-access-map.ts";
+import { DOC_KINDS } from "./report-reading.ts";
+import { CLINICAL_IMAGE_KINDS } from "./clinical-image-metadata.ts";
+
+type Data = Record<string, unknown>;
+type Method = "POST" | "PUT" | "PATCH" | "DELETE";
+type Review = { id: string; operation: string; fields: Data; snapshot: string; expires: number; requestId: string };
+const obj = (v: unknown): Data => v && typeof v === "object" && !Array.isArray(v) ? v as Data : {};
+const rows = (v: unknown): Data[] => Array.isArray(v) ? v.map(obj) : [];
+const text = (v: unknown) => typeof v === "string" ? v.trim() : "";
+const id = (v: unknown) => Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : 0;
+const canonical = (v: unknown): string => Array.isArray(v) ? "[" + v.map(canonical).join(",") + "]" :
+  v && typeof v === "object" ? "{" + Object.keys(obj(v)).sort().map(k => JSON.stringify(k) + ":" + canonical(obj(v)[k])).join(",") + "}" : JSON.stringify(v) ?? "null";
+function fail(message: string): never { throw new Error(message); }
+const definitions = {
+  patient_delete: ["pacientes", "Eliminar definitivamente la ficha completa y sus archivos. Solo titular o administrador", ["patientId"]],
+  contact_mark: ["contactos", "Marcar o desmarcar un contacto ya realizado", ["patientId", "list", "contacted"]],
+  professional_create: ["profesionales", "Crear profesional de agenda", ["name", "specialty", "rut", "color", "email"]],
+  professional_update: ["profesionales", "Modificar profesional de agenda", ["id", "name", "specialty", "rut", "color", "email", "active"]],
+  professional_delete: ["profesionales", "Eliminar profesional de agenda", ["id"]],
+  mail_settings: ["correo_agenda", "Modificar avisos de citas. Activarlos puede enviar avisos pendientes de inmediato", ["enabled", "sendHour", "message"]],
+  control_create: ["controles", "Crear control y cita", ["patientId", "dueOn", "time", "reason", "note", "minutes", "box"]],
+  control_update: ["controles", "Modificar control", ["id", "dueOn", "time", "reason", "note", "status"]],
+  control_delete: ["controles", "Eliminar control y su cita vinculada", ["id"]],
+  cash_open: ["caja", "Abrir caja", ["amount", "note"]],
+  cash_movement: ["caja", "Registrar movimiento de caja", ["kind", "amount", "reason"]],
+  cash_void: ["caja", "Anular movimiento de caja", ["movementId"]],
+  cash_close: ["caja", "Cerrar caja", ["counted", "leftFund", "note"]],
+  tariff_price: ["aranceles", "Cambiar precio del catálogo", ["code", "price"]],
+  tariff_catalog: ["aranceles", "Cambiar nombre o visibilidad del catálogo", ["code", "name", "hidden"]],
+  tariff_preference: ["aranceles", "Cambiar favorito o unidad de cobro", ["tariffKey", "favorite", "unit"]],
+  tariff_custom_create: ["aranceles", "Crear prestación propia", ["specialty", "items"]],
+  tariff_custom_update: ["aranceles", "Modificar prestación propia", ["id", "name", "price"]],
+  tariff_custom_delete: ["aranceles", "Eliminar prestación propia", ["id"]],
+  inbox_classify: ["bandeja", "Cambiar tipo de documento recibido", ["id", "docKind"]],
+  inbox_discard: ["bandeja", "Descartar archivo recibido", ["id"]],
+  inbox_assign: ["bandeja", "Asignar archivo recibido a una ficha", ["id", "patientId", "kind", "note", "tooth"]],
+  inventory_item: ["inventario", "Crear material de inventario", ["name", "detail", "category", "quantity", "unit", "minimum", "location", "expiration"]],
+  inventory_movement: ["inventario", "Registrar entrada o consumo", ["itemId", "type", "quantity", "location"]],
+  numbering_update: ["numeracion", "Cambiar nomenclatura dental", ["numbering"]],
+  clinic_update: ["clinica", "Modificar perfil de la clínica", ["clinicName", "address", "city", "email", "phone", "phone2", "openTime", "closeTime"]],
+  box_create: ["boxes", "Crear box", ["name", "kind", "color"]],
+  box_update: ["boxes", "Modificar box", ["id", "name", "kind", "color", "enabled"]],
+  schedule_save: ["horarios", "Crear o modificar horario por box", ["id", "boxId", "professionalId", "weekdays", "start", "end", "validFrom", "validTo", "blockMinutes"]],
+  schedule_delete: ["horarios", "Quitar horario por box", ["id"]],
+  digest_update: ["resumen_agenda", "Configurar envío de agenda", ["enabled", "toEmail", "sendHour", "abbreviate"]],
+  digest_send: ["resumen_agenda", "Enviar agenda por correo", ["toEmail"]],
+  payment_link: ["enlaces_pago", "Guardar o quitar enlace de cobro personal", ["provider", "paymentUrl"]],
+  profile_update: ["perfil", "Modificar perfil propio", ["firstName", "lastName", "rut", "documentType", "specialty", "extraTitles", "clinicName", "country", "title"]],
+  team_invite: ["equipo", "Invitar integrante y enviar invitación si hay correo conectado", ["email", "role"]],
+  team_resend: ["equipo", "Reenviar invitación", ["email"]],
+  team_role: ["equipo", "Cambiar rol de integrante", ["email", "role"]],
+  team_revoke: ["equipo", "Revocar acceso o invitación", ["email"]],
+} as const;
+type Operation = keyof typeof definitions;
+type Area = typeof definitions[Operation][0] | "dashboard" | "conexiones";
+const paths: Record<Area, string> = { controles: "/api/controles", caja: "/api/caja", aranceles: "/api/aranceles", bandeja: "/api/inbox", inventario: "/api/inventario", perfil: "/api/profile", equipo: "/api/equipo", dashboard: "/api/dashboard",
+  numeracion: "/api/dental-numbering", clinica: "/api/clinica", boxes: "/api/box", horarios: "/api/agenda-box",
+  resumen_agenda: "/api/agenda-digest", enlaces_pago: "/api/payment-link", conexiones: "/api/drive/status",
+  pacientes: "/api/niza/patient-reference", contactos: "/api/llamar", profesionales: "/api/profesionales", correo_agenda: "/api/appointment-mail" };
+const operations = Object.keys(definitions) as Operation[];
+const validOp = (v: unknown): v is Operation => typeof v === "string" && Object.hasOwn(definitions, v);
+const validArea = (v: unknown): v is Area => typeof v === "string" && Object.hasOwn(paths, v);
+const allowedFields = (op: Operation, fields: Data) => Object.fromEntries(definitions[op][2].filter(k => fields[k] !== undefined).map(k => [k, fields[k]]));
+export const clinicOperationsTool = {
+  type: "function" as const, name: "manage_clinic_operations", strict: false,
+  description: "Consulta o gestiona controles, caja, aranceles, bandeja de documentos, inventario, perfil y equipo. Lee primero con list y area. Para cambios usa prepare con operation y fields, luego apply con reviewId únicamente tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
+    operations.map(op => op + " (" + definitions[op][1] + "; " + definitions[op][2].join(", ") + ")").join(". "),
+  parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
+    action: { type: "string", enum: ["list", "prepare", "apply", "capabilities"] },
+    area: { type: "string", enum: Object.keys(paths) },
+    operation: { type: "string", enum: operations },
+    fields: { type: "object", additionalProperties: true, description: "Solo campos indicados para la operación. Fechas AAAA-MM-DD, horas HH:mm. Para asignar bandeja indica kind de imagen clínica y paciente identificado." },
+    screen: { type: "string", description: "Pantalla o pestaña opcional para consultar capacidades." },
+    offset: { type: "integer", minimum: 0, description: "Página de 40 registros en controles, bandeja, contactos o inventario." },
+    patientId: { type: "integer", minimum: 1, description: "Ficha identificada para consultar el área pacientes." },
+    reviewId: { type: "string" }, month: { type: "integer", minimum: 1, maximum: 12 }, year: { type: "integer", minimum: 2000, maximum: 2100 }, professional: { type: "string" },
+  } },
+};
+export const clinicOperationsNames = new Set([clinicOperationsTool.name]);
+
+type Fetcher = typeof fetch;
+export class NizaClinicOperations {
+  private review: Review | null = null;
+  private busy = false;
+  private uncertain: Area | null = null;
+  private fetcher: Fetcher;
+  private uuid: () => string;
+  constructor(fetcher: Fetcher = fetch, uuid: () => string = () => crypto.randomUUID()) {
+    this.fetcher = fetcher; this.uuid = uuid;
+  }
+  private async request(path: string, method = "GET", body?: unknown): Promise<Data> {
+    const response = await this.fetcher(path, { method, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(25000),
+      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+    const data = obj(await response.json().catch(() => null));
+    if (!response.ok) fail(text(data.error) || "SpeakDent no pudo completar la consulta.");
+    return data;
+  }
+  private async read(area: Area, args: Data = {}): Promise<Data> {
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    if (area === "pacientes") return { patient: await this.patientReference(args.patientId) };
+    const data = await this.request(paths[area] + (area === "horarios" ? "?from=" + today + "&to=" + today : area === "dashboard" ? "?" + new URLSearchParams({
+      ...(id(args.year) ? { anio: String(args.year) } : {}), ...(id(args.month) ? { mes: String(args.month) } : {}),
+      ...(text(args.professional) ? { profesional: text(args.professional) } : {})
+    }) : ""));
+    if (area === "profesionales") return { professionals: rows(data.professionals).map(p => ({
+      id: p.id, name: p.name, specialty: p.specialty, color: p.color, active: p.active, isOwner: p.isOwner, email: p.email,
+    })) };
+    if (area === "contactos") return { today: data.today, lists: Object.fromEntries(
+      Object.entries(obj(data.lists)).map(([key, list]) => [key, rows(list).map(p => ({
+        patientId: p.patientId, name: p.name, contactedOn: p.contactedOn,
+      }))])) };
+    if (area === "horarios") return { schedules: data.schedules, boxes: data.boxes, professionals: rows(data.professionals).map(p => ({
+      id: p.id, name: p.name, specialty: p.specialty, color: p.color, active: p.active, isOwner: p.isOwner,
+    })) };
+    if (area === "clinica") {
+      const clinic = { ...obj(data.clinic) }; delete clinic.logo;
+      return { clinic };
+    }
+    if (area === "perfil") {
+      const p = obj(data.profile);
+      return { profile: Object.fromEntries(["firstName", "lastName", "specialty", "extraTitles", "clinicName", "country", "title"].filter(k => p[k] !== undefined).map(k => [k, p[k]])) };
+    }
+    if (area === "equipo") {
+      const space = obj(data.space), team = obj(data.team);
+      return { space: { name: space.name, role: space.role, manage: space.manage }, team: { titular: team.titular,
+        members: rows(team.members).map(m => ({ name: m.name, role: m.role, roleLabel: m.roleLabel, status: m.status, ...(space.manage ? { email: m.email } : {}) })) } };
+    }
+    if (area === "bandeja") return { items: rows(data.items).map(x => ({ id: x.id, name: x.name, docKind: x.docKind, receivedOn: x.receivedOn, patientName: x.patientName, exam: x.exam })) };
+    return data;
+  }
+  private async snapshot(op: Operation, fields: Data): Promise<string> {
+    const base = await this.areaSnapshot(op, fields);
+    if (op === "patient_delete" || op === "contact_mark") {
+      return canonical([await this.patientReference(fields.patientId), base]);
+    }
+    if (op === "control_create" || op === "inbox_assign") {
+      const patient = await this.patientReference(fields.patientId);
+      return canonical([base, patient]);
+    }
+    return base;
+  }
+  private async patientReference(value: unknown): Promise<Data> {
+    const patientId = id(value);
+    if (!patientId) fail("Identifica al paciente antes de continuar.");
+    const patient = obj((await this.request("/api/niza/patient-reference?patientId=" + patientId)).patient);
+    if (patient.id !== patientId || !text(patient.name)) fail("No se pudo verificar la ficha.");
+    return patient;
+  }
+  private async areaSnapshot(op: Operation, fields: Data): Promise<string> {
+    // Los precios y el equipo pertenecen al espacio de la sesión. El perfil se lee completo solo dentro del navegador para conservar el documento.
+    if (op === "profile_update") return canonical(obj((await this.request("/api/profile")).profile));
+    if (op === "professional_update" || op === "professional_delete") {
+      const professional = rows((await this.request(paths.profesionales)).professionals).find(p => p.id === id(fields.id));
+      if (!professional) fail("Profesional no encontrado.");
+      return canonical(professional);
+    }
+    const area = definitions[op][0];
+    if (area === "pacientes") {
+      const team = await this.read("equipo");
+      if (!obj(team.space).manage) fail("Solo el titular o administrador puede eliminar pacientes.");
+      return canonical(obj(team.space));
+    }
+    const data = await this.read(area);
+    if (area === "controles") return canonical(fields.id ? rows(data.controls).find(x => x.id === id(fields.id)) ?? null : rows(data.controls).filter(x => x.patientId === id(fields.patientId)));
+    if (area === "bandeja") return canonical(rows(data.items).find(x => x.id === id(fields.id)) ?? null);
+    if (area === "contactos") return canonical(rows(obj(data.lists)[text(fields.list)]).find(p => p.patientId === id(fields.patientId)) ?? null);
+    if (area === "correo_agenda") {
+      const sender = obj(data.sender);
+      return canonical({ connected: sender.connected, enabled: sender.enabled, sendHour: sender.sendHour, message: sender.message });
+    }
+    if (area === "inventario") return canonical(rows(data.items).find(x => x.id === id(fields.itemId)) ?? null);
+    if (area === "aranceles") return canonical([data, await this.request("/api/aranceles/custom")]);
+    if (area === "caja") return canonical(data.detail ?? { lastFund: data.lastFund });
+    return canonical(data);
+  }
+  private validate(op: Operation, f: Data) {
+    const needId = ["professional_update", "professional_delete", "control_update", "control_delete", "tariff_custom_update", "tariff_custom_delete", "inbox_classify", "inbox_discard", "inbox_assign", "box_update", "schedule_delete"].includes(op);
+    if (needId && !id(f.id)) fail("Falta el ID exacto obtenido al consultar.");
+    if (op === "patient_delete" && !id(f.patientId)) fail("Identifica la ficha que se eliminará definitivamente.");
+    if (op === "contact_mark" && (!id(f.patientId) || !isCallList(f.list) || typeof f.contacted !== "boolean")) fail("Indica paciente, lista y si fue contactado.");
+    if (op === "professional_create" && !text(f.name)) fail("Indica el nombre del profesional.");
+    if (op === "professional_update" && !["name", "specialty", "rut", "color", "email", "active"].some(k => f[k] !== undefined)) fail("Indica qué cambia del profesional.");
+    if (op === "mail_settings" && !["enabled", "sendHour", "message"].some(k => f[k] !== undefined)) fail("Indica qué ajuste cambia.");
+    if (op === "control_create" && (!id(f.patientId) || !text(f.dueOn) || !text(f.time) || !text(f.reason))) fail("Indica paciente, fecha, hora y motivo del control.");
+    if (op === "control_update" && !["dueOn", "time", "reason", "note", "status"].some(k => f[k] !== undefined)) fail("Indica qué cambia.");
+    if (op === "numbering_update" && !["chile", "fdi"].includes(text(f.numbering))) fail("Elige chile o fdi.");
+    if (op === "box_create" && !text(f.name)) fail("Indica el nombre del box.");
+    if (op === "schedule_save" && (!id(f.boxId) || !Array.isArray(f.weekdays) || !text(f.start) || !text(f.end) || !id(f.blockMinutes))) fail("Indica box, profesional, días, horas y duración.");
+    if (op === "payment_link" && (!["mercadopago", "transbank"].includes(text(f.provider)) || typeof f.paymentUrl !== "string")) fail("Indica proveedor y enlace.");
+    if (op === "cash_open" && (typeof f.amount !== "number" || f.amount < 0)) fail("Indica el fondo inicial contado.");
+    if (op === "cash_movement" && (!["gasto", "ingreso"].includes(text(f.kind)) || typeof f.amount !== "number" || f.amount <= 0 || !text(f.reason))) fail("Indica tipo, monto y motivo.");
+    if (op === "cash_void" && !id(f.movementId)) fail("Indica el movimiento.");
+    if (op === "cash_close" && (typeof f.counted !== "number" || typeof f.leftFund !== "number" || f.counted < 0 || f.leftFund < 0)) fail("Indica el efectivo contado y el fondo que queda.");
+    if (["tariff_price", "tariff_catalog"].includes(op) && !text(f.code)) fail("Indica el código del catálogo.");
+    if (op === "tariff_price" && f.price !== null && (typeof f.price !== "number" || !Number.isSafeInteger(f.price) || f.price <= 0)) fail("Indica el precio en pesos o null para quitarlo.");
+    if (op === "tariff_catalog" && ((f.name === undefined) === (f.hidden === undefined))) fail("Cambia el nombre o la visibilidad en cada operación.");
+    if (op === "tariff_preference" && !text(f.tariffKey)) fail("Indica la prestación.");
+    if (op === "inbox_classify" && !(DOC_KINDS as readonly unknown[]).includes(f.docKind)) fail("Tipo de documento inválido.");
+    if (op === "inbox_assign" && (!id(f.patientId) || !(CLINICAL_IMAGE_KINDS as readonly unknown[]).includes(f.kind))) fail("Identifica al paciente y el tipo de archivo clínico.");
+    if (op === "inventory_item" && !inventoryItemInput(f)) fail("Revisa los datos del material.");
+    if (op === "inventory_movement" && !inventoryMovementInput(f)) fail("Revisa el material, cantidad, tipo y ubicación.");
+    if (op.startsWith("team_") && !text(f.email)) fail("Indica el correo del integrante.");
+    if (["team_invite", "team_role"].includes(op) && !text(f.role)) fail("Indica el rol.");
+    if (!Object.keys(f).length) fail("Faltan los datos del cambio.");
+  }
+  async run(args: Data, current: () => boolean, approved = false): Promise<Data> {
+    if (!current()) return { error: "La sesión cambió." };
+    if (this.busy) return { error: "Hay una operación en curso." };
+    try {
+      if (args.action === "capabilities") return nizaAccessMap(args.screen);
+      if (args.action === "list") {
+        if (!validArea(args.area)) return { areas: Object.keys(paths), error: "Elige un área." };
+        const data = await this.read(args.area, args);
+        if (!current()) fail("La sesión cambió.");
+        if (this.uncertain === args.area) this.uncertain = null;
+        if (["controles", "bandeja", "inventario"].includes(args.area)) {
+          const offset = Number.isSafeInteger(args.offset) && Number(args.offset) >= 0 ? Number(args.offset) : 0;
+          const key = args.area === "controles" ? "controls" : "items";
+          const list = rows(data[key]);
+          return { area: args.area, data: { ...data, [key]: list.slice(offset, offset + 40),
+            total: list.length, nextOffset: offset + 40 < list.length ? offset + 40 : null } };
+        }
+        if (args.area === "contactos") {
+          const offset = Number.isSafeInteger(args.offset) && Number(args.offset) >= 0 ? Number(args.offset) : 0;
+          const lists = Object.fromEntries(Object.entries(obj(data.lists)).map(([key, value]) => {
+            const list = rows(value);
+            return [key, { items: list.slice(offset, offset + 40), total: list.length, nextOffset: offset + 40 < list.length ? offset + 40 : null }];
+          }));
+          return { area: args.area, data: { ...data, lists } };
+        }
+        return { area: args.area, data };
+      }
+      if (args.action === "prepare") {
+        if (!validOp(args.operation)) fail("Operación desconocida.");
+        const op = args.operation, fields = allowedFields(op, obj(args.fields));
+        this.validate(op, fields);
+        const snapshot = await this.snapshot(op, fields);
+        if (!current()) fail("La sesión cambió.");
+        this.review = null;
+        const visible = { ...fields }; if (op === "profile_update" || op.startsWith("professional_")) delete visible.rut;
+        let context = "";
+        if (op === "patient_delete" || op === "contact_mark" || op === "control_create" || op === "inbox_assign") {
+          const patient = await this.patientReference(fields.patientId);
+          context = " para " + text(patient.name);
+          if (op === "patient_delete") context += ". Se borrarán permanentemente la ficha, citas, documentos e imágenes";
+          if (op === "contact_mark") {
+            const lists = obj((await this.read("contactos")).lists);
+            if (!rows(lists[text(fields.list)]).some(p => p.patientId === id(fields.patientId))) fail("El paciente ya no está en esa lista.");
+          }
+          if (op === "inbox_assign") {
+            const file = rows((await this.read("bandeja")).items).find(x => x.id === id(fields.id));
+            if (!file) fail("Archivo no encontrado.");
+            context += " desde el archivo " + text(file.name);
+          }
+        } else if (op === "digest_send") {
+          const digest = obj((await this.read("resumen_agenda")).digest);
+          const recipient = text(fields.toEmail) || text(digest.toEmail);
+          if (!recipient) fail("Indica el correo que recibirá la agenda.");
+          context = " a " + recipient;
+        } else if (op === "professional_update" || op === "professional_delete") {
+          const professional = rows((await this.read("profesionales")).professionals).find(p => p.id === id(fields.id));
+          if (!professional) fail("Profesional no encontrado.");
+          context = " de " + text(professional.name);
+        } else if (op === "inbox_classify" || op === "inbox_discard") {
+          const item = rows((await this.read("bandeja")).items).find(x => x.id === id(fields.id));
+          if (!item) fail("Archivo no encontrado.");
+          context = " del archivo " + text(item.name);
+        } else if (op === "control_update" || op === "control_delete") {
+          const item = rows((await this.read("controles")).controls).find(x => x.id === id(fields.id));
+          if (!item) fail("Control no encontrado.");
+          context = " de " + text(item.patientName) + " del " + text(item.dueOn);
+        }
+        if (!current()) fail("La sesión cambió.");
+        this.review = { id: this.uuid(), operation: op, fields, snapshot, expires: Date.now() + 120000, requestId: this.uuid() };
+        return { reviewId: this.review.id, question: definitions[op][1] + context + " con estos datos " + JSON.stringify(visible) + ". ¿Confirmas?", fields: visible };
+      }
+      if (args.action !== "apply") fail("Acción desconocida.");
+      const r = this.review;
+      if (!r || r.id !== args.reviewId || r.expires < Date.now()) fail("Prepara una revisión nueva.");
+      if (!approved) return { reviewId: r.id, question: definitions[r.operation as Operation][1] + ". ¿Confirmas?" };
+      const op = r.operation as Operation, f = r.fields;
+      if (await this.snapshot(op, f) !== r.snapshot) fail("Los datos cambiaron. Prepara una revisión nueva.");
+      if (!current()) fail("La sesión cambió.");
+      if (this.uncertain) fail("Hay un cambio sin verificar. Revisa el registro antes de repetir.");
+      this.review = null; this.busy = true; this.uncertain = definitions[op][0];
+      try {
+        const receipt = await this.write(op, f, r.requestId);
+        this.uncertain = null;
+        return { verified: true, ...receipt };
+      } catch (error) {
+        return { uncertain: true, error: (error instanceof Error ? error.message : "No se pudo verificar el cambio.") + " Revisa el registro antes de repetir." };
+      } finally { this.busy = false; }
+    } catch (error) { return { error: error instanceof Error ? error.message : "No se pudo completar la operación." }; }
+  }
+  private async write(op: Operation, f: Data, requestId: string): Promise<Data> {
+    const read = (area: Area) => this.read(area);
+    const post = (path: string, body: unknown, method: Method = "POST") => this.request(path, method, body);
+    const expect = (actual: Data, expected: Data) => {
+      if (Object.entries(expected).some(([k, v]) => canonical(actual[k] ?? null) !== canonical(v ?? null))) fail("La relectura no coincide con el cambio.");
+    };
+    if (op === "patient_delete") {
+      const patient = await this.patientReference(f.patientId);
+      const result = await post("/api/pacientes/eliminar", { patientId: patient.id, confirmName: patient.name });
+      if (result.ok !== true) fail("No se confirmó la eliminación.");
+      const check = await this.fetcher("/api/niza/patient-reference?patientId=" + patient.id, { credentials: "same-origin", cache: "no-store" });
+      if (check.status !== 404) fail("No se pudo comprobar la eliminación de la ficha.");
+      return { message: "Ficha eliminada y ausencia verificada.", ...(result.warning ? { warning: result.warning } : {}) };
+    }
+    if (op === "contact_mark") {
+      const before = await read("contactos");
+      const list = rows(obj(before.lists)[text(f.list)]);
+      const entry = list.find(p => p.patientId === f.patientId);
+      if (!entry) fail("El paciente ya no está en esa lista.");
+      if (Boolean(entry.contactedOn) === f.contacted) return { message: "El contacto ya tenía ese estado." };
+      await post(paths.contactos, f);
+      const after = rows(obj((await read("contactos")).lists)[text(f.list)]).find(p => p.patientId === f.patientId);
+      if (!after || Boolean(after.contactedOn) !== f.contacted) fail("No se verificó el contacto.");
+      return { message: "Estado de contacto verificado. No se envió ningún mensaje." };
+    }
+    if (op.startsWith("professional_")) {
+      const before = rows((await read("profesionales")).professionals);
+      if (op !== "professional_create" && !before.some(p => p.id === id(f.id))) fail("Profesional no encontrado.");
+      await post(paths.profesionales, { ...f, action: op === "professional_create" ? "crear" : op === "professional_update" ? "guardar" : "borrar" });
+      // La lectura completa permanece en el navegador para comprobar el RUT sin enviarlo al modelo.
+      const after = rows((await this.request(paths.profesionales)).professionals);
+      if (op === "professional_delete") {
+        if (after.some(p => p.id === id(f.id))) fail("El profesional sigue registrado.");
+      } else {
+        const clean = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
+        const found = op === "professional_create"
+          ? after.find(p => p.name === clean(f.name, 80) && !before.some(b => b.id === p.id))
+          : after.find(p => p.id === id(f.id));
+        if (!found) fail("No se verificó el profesional.");
+        const expected: Data = {};
+        if (f.name !== undefined) expected.name = clean(f.name, 80);
+        if (f.specialty !== undefined) expected.specialty = clean(f.specialty, 80);
+        if (f.rut !== undefined) expected.rut = clean(f.rut, 14).toUpperCase().replace(/\s/g, "");
+        if (f.email !== undefined) expected.email = clean(f.email, 120).toLowerCase();
+        if (f.color !== undefined) expected.color = f.color;
+        if (f.active !== undefined && op === "professional_update") expected.active = f.active;
+        expect(found, expected);
+      }
+      return { message: "Profesional de agenda verificado." };
+    }
+    if (op === "mail_settings") {
+      await post(paths.correo_agenda, f, "PUT");
+      expect(obj((await read("correo_agenda")).sender), f);
+      return { message: "Configuración de avisos verificada." };
+    }
+    if (op.startsWith("control_")) {
+      const before = await read("controles");
+      const existing = rows(before.controls).find(x => x.id === id(f.id));
+      if (op !== "control_create" && !existing) fail("Control no encontrado.");
+      const method = op === "control_create" ? "POST" : op === "control_update" ? "PATCH" : "DELETE";
+      const result = await post(paths.controles, f, method);
+      const target = op === "control_create" ? id(obj(result.control).id) : id(f.id);
+      if (!target) fail("No se recibió el identificador del control.");
+      const after = rows((await read("controles")).controls).find(x => x.id === target);
+      if (op === "control_delete") { if (after) fail("El control sigue registrado."); }
+      else {
+        if (!after) fail("No se encontró el control guardado.");
+        const expected = Object.fromEntries(Object.entries(f).filter(([k]) => ["patientId", "dueOn", "reason", "note", "status"].includes(k)));
+        expect(after, expected);
+        if (f.time !== undefined && after.appointmentTime !== f.time) fail("No se verificó la hora del control.");
+        if (op === "control_create" && !id(after.appointmentId)) fail("El control existe, pero su cita vinculada requiere revisión.");
+      }
+      return { id: target, message: "Control verificado en SpeakDent.", ...(result.calendar ? { calendar: result.calendar } : {}) };
+    }
+    if (op.startsWith("cash_")) {
+      const data = await read("caja"), detail = obj(data.detail), session = obj(detail.session), summary = obj(detail.summary);
+      let body: Data;
+      if (op === "cash_open") {
+        if (session.id) fail("La caja ya está abierta.");
+        body = { action: "abrir", amount: f.amount, note: f.note };
+      } else {
+        if (!id(session.id)) fail("No hay caja abierta.");
+        if (op === "cash_movement") body = { action: "movimiento", sessionId: session.id, kind: f.kind, amount: f.amount, reason: f.reason, requestId };
+        else if (op === "cash_void") {
+          if (!rows(detail.movements).some(m => m.id === id(f.movementId) && !m.voidedAt)) fail("Movimiento activo no encontrado.");
+          body = { action: "anular", movementId: f.movementId };
+        } else body = { action: "cerrar", sessionId: session.id, counted: f.counted, leftFund: f.leftFund, note: f.note, expected: summary.expectedCash };
+      }
+      await post(paths.caja, body);
+      const fresh = await read("caja"), d = obj(fresh.detail), s = obj(d.session);
+      if (op === "cash_open" && (!s.id || obj(d.summary).openingAmount !== f.amount)) fail("No se verificó la apertura.");
+      if (op === "cash_movement" && !rows(d.movements).some(m => m.kind === f.kind && m.amount === f.amount && m.reason === f.reason && !m.voidedAt && !rows(detail.movements).some(old => old.id === m.id))) fail("No se verificó el movimiento.");
+      if (op === "cash_void" && !rows(d.movements).some(m => m.id === id(f.movementId) && m.voidedAt)) fail("No se verificó la anulación.");
+      if (op === "cash_close") {
+        const closed = obj((await this.request(paths.caja + "?id=" + session.id)).detail);
+        if (!obj(closed.session).closedAt || obj(closed.session).countedCash !== f.counted || obj(closed.session).leftFund !== f.leftFund) fail("No se verificó el cierre.");
+      }
+      return { message: "Caja verificada en SpeakDent." };
+    }
+    if (op.startsWith("tariff_")) {
+      const custom = op.startsWith("tariff_custom_");
+      const path = paths.aranceles + (custom ? "/custom" : "");
+      const before = await this.request(path);
+      let method: Method = "POST";
+      if (op === "tariff_price" || op === "tariff_custom_update") method = "PUT";
+      if (op === "tariff_custom_delete") method = "DELETE";
+      const result = await post(path, f, method);
+      const after = await this.request(path);
+      if (custom) {
+        const old = rows(before.items), items = rows(after.items);
+        if (op === "tariff_custom_create") {
+          if (items.length <= old.length) fail("No se verificó la nueva prestación.");
+        } else if (op === "tariff_custom_delete") {
+          if (items.some(x => x.id === id(f.id))) fail("La prestación sigue registrada.");
+        } else {
+          const item = items.find(x => x.id === id(f.id)); if (!item) fail("Prestación no encontrada.");
+          expect(item, Object.fromEntries(Object.entries(f).filter(([k]) => k !== "id")));
+        }
+      } else if (op === "tariff_price") {
+        if ((obj(after.prices)[text(f.code)] ?? null) !== f.price) fail("No se verificó el precio.");
+      } else if (op === "tariff_preference") {
+        const pref = obj(obj(after.preferences)[text(f.tariffKey)]);
+        expect(pref, Object.fromEntries(Object.entries(f).filter(([k]) => k !== "tariffKey")));
+      } else {
+        if (f.name !== undefined && (obj(after.names)[text(f.code)] ?? null) !== f.name) fail("No se verificó el nombre.");
+        if (f.hidden !== undefined) {
+          const hidden = after.hidden;
+          if (!Array.isArray(hidden) || hidden.includes(f.code) !== f.hidden) fail("No se verificó la visibilidad.");
+        }
+      }
+      return { message: "Arancel verificado en SpeakDent.", ...(result.created !== undefined ? { created: result.created } : {}) };
+    }
+    if (op === "inventory_item" || op === "inventory_movement") {
+      const result = await post(paths.inventario, { ...f, action: op === "inventory_item" ? "item" : "movement", requestId });
+      const after = await read("inventario");
+      const target = id(obj(result.item).id);
+      if (op === "inventory_item" && !rows(after.items).some(x => x.id === target)) fail("No se verificó el material.");
+      if (op === "inventory_movement" && !rows(after.movements).some(x => x.id === id(obj(result.movement).id))) fail("No se verificó el movimiento.");
+      return { message: "Inventario verificado en SpeakDent." };
+    }
+    if (op === "numbering_update") {
+      await post(paths.numeracion, f, "PUT");
+      if ((await read("numeracion")).numbering !== f.numbering) fail("No se verificó la nomenclatura.");
+      return { message: "Nomenclatura verificada." };
+    }
+    if (op === "clinic_update") {
+      const before = obj((await this.request(paths.clinica)).clinic);
+      const checked = checkClinic({ ...before, ...f });
+      if (!checked.ok) fail(checked.error);
+      await post(paths.clinica, checked.clinic);
+      const after = obj((await read("clinica")).clinic);
+      for (const key of Object.keys(f)) {
+        if (canonical(after[key]) !== canonical(obj(checked.clinic)[key])) fail("No se verificó el perfil de la clínica.");
+      }
+      return { message: "Perfil de la clínica verificado." };
+    }
+    if (op === "box_create" || op === "box_update") {
+      const before = rows((await read("boxes")).boxes);
+      if (op === "box_update" && !before.some(b => b.id === id(f.id))) fail("Box no encontrado.");
+      await post(paths.boxes, { ...f, action: op === "box_create" ? "crear" : "guardar" });
+      const after = rows((await read("boxes")).boxes);
+      const found = op === "box_create" ? after.find(b => b.name === f.name && !before.some(a => a.id === b.id)) : after.find(b => b.id === id(f.id));
+      if (!found) fail("No se verificó el box.");
+      expect(found, Object.fromEntries(Object.entries(f).filter(([k]) => k !== "id")));
+      return { message: "Box verificado.", id: found.id };
+    }
+    if (op === "schedule_save" || op === "schedule_delete") {
+      const before = rows((await read("horarios")).schedules);
+      if (f.id !== undefined && !before.some(s => s.id === id(f.id))) fail("Horario no encontrado.");
+      await post(paths.horarios, { ...f, action: op === "schedule_save" ? "horario" : "borrarHorario" });
+      const after = rows((await read("horarios")).schedules);
+      if (op === "schedule_delete") {
+        if (after.some(s => s.id === id(f.id))) fail("El horario sigue registrado.");
+      } else {
+        const found = f.id ? after.find(s => s.id === id(f.id)) : after.find(s => !before.some(b => b.id === s.id) && s.boxId === f.boxId && s.start === f.start && s.end === f.end);
+        if (!found) fail("No se verificó el horario.");
+        expect(found, Object.fromEntries(Object.entries(f).filter(([k]) => ["boxId", "start", "end", "blockMinutes"].includes(k))));
+      }
+      return { message: "Horario verificado." };
+    }
+    if (op === "digest_update") {
+      await post(paths.resumen_agenda, f, "PUT");
+      expect(obj((await read("resumen_agenda")).digest), f);
+      return { message: "Configuración de agenda verificada." };
+    }
+    if (op === "digest_send") {
+      const result = await post(paths.resumen_agenda, { accion: "enviar", toEmail: f.toEmail });
+      if (result.ok !== true) fail("No se pudo verificar el envío.");
+      return { message: "El servicio confirmó el envío de la agenda.", detail: result.detail };
+    }
+    if (op === "payment_link") {
+      const receipt = await post(paths.enlaces_pago, f, "PUT");
+      const after = await read("enlaces_pago");
+      const key = f.provider === "transbank" ? "transbankUrl" : "mercadoPagoUrl";
+      if (typeof receipt[key] !== "string" || after[key] !== receipt[key]) fail("No se verificó el enlace.");
+      return { message: "Enlace de cobro verificado." };
+    }
+    if (op === "profile_update") {
+      const before = obj((await this.request(paths.perfil)).profile);
+      if (!Object.keys(before).length) fail("Completa primero el perfil profesional.");
+      const checked = checkProfile({ ...before, ...f });
+      if (!checked.ok) fail(checked.error);
+      await post(paths.perfil, { ...checked.profile, ...(f.documentType ? { documentType: f.documentType } : {}) });
+      const after = obj((await this.request(paths.perfil)).profile);
+      for (const key of Object.keys(f)) {
+        if (key !== "documentType" && canonical(after[key]) !== canonical(obj(checked.profile)[key])) fail("No se verificó el perfil.");
+      }
+      return { message: "Perfil verificado en SpeakDent." };
+    }
+    if (op.startsWith("team_")) {
+      const data = await read("equipo");
+      if (!obj(data.space).manage) fail("Solo un administrador puede gestionar el equipo.");
+      const action = ({ team_invite: "invitar", team_resend: "reenviar", team_role: "rol", team_revoke: "revocar" } as Record<string, string>)[op];
+      const result = await post(paths.equipo, { ...f, action });
+      const after = await read("equipo"), member = rows(obj(after.team).members).find(m => text(m.email).toLowerCase() === text(f.email).toLowerCase());
+      if (op === "team_invite" || op === "team_resend") { if (!member || member.status !== "invitada") fail("No se verificó la invitación."); }
+      if (op === "team_role" && member?.role !== f.role) fail("No se verificó el rol.");
+      if (op === "team_revoke" && member && !["revocada", "revocado", "inactiva"].includes(text(member.status))) fail("No se verificó la revocación.");
+      const mail = obj(result.mail);
+      return { message: "Equipo verificado en SpeakDent.", ...(result.mail ? { mailSent: mail.sent === true, mailReason: mail.reason } : {}) };
+    }
+    if (op.startsWith("inbox_")) {
+      const item = rows((await read("bandeja")).items).find(x => x.id === id(f.id));
+      if (!item) fail("Archivo no encontrado.");
+      const path = paths.bandeja + "/" + id(f.id);
+      if (op === "inbox_classify") {
+        await post(path, { docKind: f.docKind }, "PATCH");
+        const after = rows((await read("bandeja")).items).find(x => x.id === id(f.id));
+        if (after?.docKind !== f.docKind) fail("No se verificó la clasificación.");
+      } else if (op === "inbox_discard") {
+        await post(path, {}, "DELETE");
+        if (rows((await read("bandeja")).items).some(x => x.id === id(f.id))) fail("El archivo sigue en la bandeja.");
+      } else {
+        const file = await this.fetcher(path, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(25000) });
+        if (!file.ok) fail("No se pudo leer el archivo.");
+        const form = new FormData();
+        form.set("file", await file.blob(), text(item.name) || "documento");
+        form.set("name", text(item.name)); form.set("patientId", String(f.patientId)); form.set("kind", text(f.kind)); form.set("note", text(f.note));
+        if (f.tooth !== undefined && f.tooth !== null) form.set("tooth", String(f.tooth));
+        const saved = await this.fetcher("/api/images", { method: "POST", credentials: "same-origin", body: form, signal: AbortSignal.timeout(25000) });
+        const receipt = obj(await saved.json().catch(() => null)), image = obj(receipt.image);
+        if (!saved.ok || !id(image.id) || image.patientId !== f.patientId) fail(text(receipt.error) || "No se verificó la asociación.");
+        const check = await this.fetcher("/api/images/" + id(image.id), { credentials: "same-origin", cache: "no-store" });
+        if (!check.ok) fail("El archivo fue enviado a la ficha, pero falta verificarlo. Se conserva en la bandeja.");
+        // Solo se retira de la bandeja después de comprobar que existe en la ficha.
+        await post(path, {}, "DELETE");
+        if (rows((await read("bandeja")).items).some(x => x.id === id(f.id))) fail("El archivo sigue en la bandeja.");
+        return { imageId: image.id, message: "Archivo asociado y verificado en la ficha." };
+      }
+      return { message: "Bandeja verificada en SpeakDent." };
+    }
+    return fail("Operación desconocida.");
+  }
+}
+
+export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para contactos, profesionales, correo de agenda, controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Primero list para identificar registros. Para modificar usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. La eliminación completa de una ficha es irreversible y solo está disponible al titular o administrador. Úsala únicamente por orden expresa y confirma el nombre exacto. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";

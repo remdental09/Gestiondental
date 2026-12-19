@@ -139,6 +139,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   clinician_profiles: SETTINGS, clinic_members: SETTINGS, clinic_settings: SETTINGS, owner_prefs: SETTINGS, budget_formats: SETTINGS,
   custom_prestaciones: SETTINGS, hidden_prestaciones: SETTINGS, prestacion_names: SETTINGS, prestacion_prices: SETTINGS, import_header_mappings: SETTINGS,
   signature_history: "firma del profesional, no del paciente", signature_unlock: CREDENTIALS,
+  clinic_inventory_items: "inventario general de la clínica, no pertenece a una ficha", clinic_inventory_movements: "movimientos de inventario de la clínica, no pertenecen a una ficha",
   cash_sessions: "caja de la clínica", cash_movements: "caja de la clínica", agenda_digest: SYSTEM, space_quotas: SYSTEM, appointment_priority_mails: SYSTEM,
   pharmacology_regimens: "pautas de referencia globales y su revisión clínica; no pertenecen a una ficha de paciente",
   pharmacology_validation_events: "revisión global de referencias farmacológicas, sin datos de pacientes; no pertenece a la ficha",
