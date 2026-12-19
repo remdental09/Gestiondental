@@ -1334,7 +1334,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayRequested) : undefined;
               if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
-              const budgetConversation=isBudgetCreationRequest(utteranceRef.current)||budgetDraftPatientRef.current!==null;
+              const budgetConversation=isBudgetCreationRequest(utteranceRef.current)||
+                (budgetDraftPatientRef.current!==null && (budgetDraftTools.has(item.name)||isBudgetDisplayRequest(turnAtCall,true)));
               const patientNavigationRequested=displayRequested && (/\b(?:abre|abrir|muestra|muestrame|ir|entra)\b.*\b(?:ficha|pacientes|agenda|inicio)\b/i.test(utteranceRef.current.normalize("NFD").replace(/[\u0300-\u036f]/g,"")) || !isBudgetDisplayRequest(turnAtCall,true));
               const budgetButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
                 /presupuest|cotizaci[oó]n/i.test(String(callArgs.label??(typeof callArgs.ref==="string"?elementForRef(callArgs.ref)?.textContent:"")??""));
