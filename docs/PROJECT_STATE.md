@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Presupuestos de Niza sin apertura automática · 19 de diciembre de 2026
+- El chat escrito y la voz preparan el borrador y preguntan los datos faltantes sin cambiar de pantalla. Consultar el arancel o la ficha no abre sus secciones durante este flujo.
+- El profesional solicita expresamente mostrar el borrador o el PDF. Guardar, descartar el borrador y enviar por correo mantienen sus propias órdenes y comprobaciones.
+- Pruebas con datos y servicios simulados en tamaños móvil y escritorio. Pendiente verificar voz real y el sitio publicado después de fusionar.
+
 ## Lectura y archivos de Niza · 19 de diciembre de 2026
 - Voz y chat consultan la anamnesis completa y leen texto de PDF, Word, LibreOffice, RTF, TXT, Excel, PowerPoint, CSV, JSON, XML, Markdown y YAML adjuntos, de una ficha o de la bandeja. Un ZIP permite listar entradas y leer una entrada elegida con su versión y verificación de integridad. La lectura pagina hasta 200.000 caracteres y avisa si truncó. El PDF escaneado y las imágenes con texto pueden transcribirse mediante OpenAI tras autorización expresa. La lectura admite hasta 12 MB y 150 páginas PDF. Las hojas y diapositivas tienen límites propios de lectura, informados cuando se recortan.
 - El profesional puede adjuntar originales CAD/CAM para que Niza los guarde en la ficha tras confirmar. Se verifica el registro posterior. La importación guiada admite lotes Drive y CSV/ZIP compatibles con el importador de otras plataformas. Valida identidades, solicita numeración cuando corresponde, confirma los avisos y relee los registros importados. El CSV/ZIP desde Niza admite hasta 12 MB y 15.000 filas.

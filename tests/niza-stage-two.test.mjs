@@ -36,9 +36,10 @@ test('una aprobación no acepta otra pregunta ni una pregunta tardía',async()=>
   assert.equal(takeLateVoiceDialogs()[0].answered,false);
  }finally{delete globalThis.window;}
 });
-test('preparar correo abre PDF sin reconstruir el envío y el abono solo reintenta lectura',()=>{
+test('preparar correo no abre el PDF y el abono solo reintenta lectura',()=>{
  const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
- assert.match(panel,/needsPreview=item.name==="preview_budget_pdf"\|\|item.name==="prepare_budget_email";/);
+ assert.match(panel,/const opened=item.name==="preview_budget_pdf"\?await budgetActionRef.current/);
+ assert.match(panel,/result=await offerBudgetEmail\(patientId,budgetId\)/);
  assert.match(panel,/previous.evolution.id !== evolutionId/);
  assert.match(panel,/screenRef.current\?\.patientId === registered.patientId/);
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');

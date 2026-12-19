@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { NizaBudgetMail } from "../lib/niza-budget-mail.ts";
+
+function fixture() {
+  const calls = [];
+  let active = true, sendFailure = false, proofValid = true;
+  const request = async (url, options = {}) => {
+    calls.push({url, options});
+    if (url === "/api/presupuesto/pdf") return new Response("pdf", {
+      headers: {"X-Budget-Issued-At": new Date().toISOString(), "X-Budget-Digest": (proofValid ? "a" : "x").repeat(64)},
+    });
+    if (url.startsWith("/api/presupuesto/enviar?")) return Response.json({preview:{to:"persona@example.test",from:"clinica@example.test"}});
+    if (url === "/api/presupuesto/enviar") {
+      if (sendFailure) throw Error("conexión interrumpida");
+      return Response.json({ok:true,to:"persona@example.test"});
+    }
+    throw Error("Ruta inesperada");
+  };
+  const deps = {request, active:()=>active, scope:"scope-a", patientId:7, budgetId:13, mode:"detailed"};
+  return {calls, deps, deactivate:()=>{active=false}, failSend:()=>{sendFailure=true}, invalidProof:()=>{proofValid=false}};
+}
+
+test("prepara sin abrir pantalla y envía una sola vez tras confirmación", async () => {
+  const mail = new NizaBudgetMail(), f = fixture();
+  const prepared = await mail.run("prepare_budget_email", {}, false, f.deps);
+  assert.equal(prepared.prepared, true);
+  assert.equal(prepared.sent, false);
+  assert.equal(f.calls.length, 2);
+  const args = {reviewId:prepared.reviewId};
+  const question = await mail.run("send_budget_email", args, false, f.deps);
+  assert.match(question.question, /¿Envío/);
+  assert.equal(f.calls.length, 2);
+  const sent = await mail.run("send_budget_email", args, true, f.deps);
+  assert.equal(sent.sent, true);
+  const body = JSON.parse(f.calls[2].options.body);
+  assert.equal(body.confirmation.to, "persona@example.test");
+  assert.equal(body.confirmation.digest, "a".repeat(64));
+  assert.equal((await mail.run("send_budget_email", args, true, f.deps)).ok, false);
+  assert.equal(f.calls.length, 3);
+});
+
+test("rechaza cambios de identidad y pruebas inválidas", async () => {
+  const mail = new NizaBudgetMail(), f = fixture();
+  const prepared = await mail.run("prepare_budget_email", {}, false, f.deps);
+  for (const change of [{scope:"scope-b"},{patientId:8},{budgetId:14},{mode:"no-prices"}]) {
+    assert.equal((await mail.run("send_budget_email", {reviewId:prepared.reviewId}, true, {...f.deps,...change})).ok, false);
+  }
+  f.deactivate();
+  assert.equal((await mail.run("send_budget_email", {reviewId:prepared.reviewId}, true, f.deps)).ok, false);
+  const invalid = fixture(); invalid.invalidProof();
+  assert.equal((await new NizaBudgetMail().run("prepare_budget_email", {}, false, invalid.deps)).ok, false);
+  assert.equal(invalid.calls.length, 1);
+});
+
+test("una respuesta incierta impide otro envío automático", async () => {
+  const mail = new NizaBudgetMail(), f = fixture();
+  const prepared = await mail.run("prepare_budget_email", {}, false, f.deps);
+  f.failSend();
+  const result = await mail.run("send_budget_email", {reviewId:prepared.reviewId}, true, f.deps);
+  assert.equal(result.uncertain, true);
+  assert.equal((await mail.run("prepare_budget_email", {}, false, f.deps)).uncertain, true);
+  assert.equal(f.calls.length, 3);
+});

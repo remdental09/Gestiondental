@@ -6,7 +6,8 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   // Devuelta sin ejecutar para decidirla con más razonamiento (lib/live-adaptive-reasoning.ts): no es fallo ni pide datos.
   if (value.retryWithHigherReasoning === true) return "observed";
   if (value.needsVoiceConfirmation === true || value.needsConfirmation === true) return "awaiting_confirmation";
-  if (typeof value.error === "string" || value.verificationFailed === true || value.prepared === false || value.shown === false || value.pressed === false || value.updated === false || Array.isArray(value.problems) && value.problems.length > 0) return "failed";
+  if (value.displayNotRequested === true) return "awaiting_input";
+  if (typeof value.error === "string" || value.verificationFailed === true || value.prepared === false || value.shown === false && value.prepared !== true || value.pressed === false || value.updated === false || Array.isArray(value.problems) && value.problems.length > 0) return "failed";
   if (value.inProgress === true || typeof value.nextQuestion === "string" || value.askTarget) return "awaiting_input";
   if (value.prepared === true || value.draftPending === true || value.ready === true) return "proposal";
   if (value.partial === true || (typeof value.applied === "number" && value.applied > 0 && value.saved === false) || (value.emitted === true && value.emailed === false)) return "partial";

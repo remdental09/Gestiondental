@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {mkdir} from "node:fs/promises";
+import {resolve} from "node:path";
+import {createServer} from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/postcss";
+
+const require = createRequire(import.meta.url);
+const {chromium} = require(process.env.BUDGET_PLAYWRIGHT_MODULE || "playwright");
+const server = await createServer({configFile:false,plugins:[react()],css:{postcss:{plugins:[tailwindcss()]}},
+  resolve:{alias:{"@":process.cwd()}},define:{__BUILD_TIME__:JSON.stringify("2026-12-19T12:00:00Z")},
+  server:{host:"127.0.0.1",port:5182,strictPort:true}});
+const origin = "http://127.0.0.1:5182";
+const patient = {id:7,name:"Paciente Ejemplo",birthDate:"1990-01-01",rut:"",phone:"",email:"",reason:"",status:"Activo",allergies:"",history:""};
+const conversation = {id:"12345678-1234-4234-8234-123456789abc",title:"Nueva conversación",created_at:"2026-12-19T12:00:00Z",updated_at:"2026-12-19T12:00:00Z"};
+const clinical = {viewer:{name:"Profesional de prueba",email:"profesional@example.test",clinicName:"Clínica de prueba",
+  registered:true,spaceRole:"titular",budgetCreationScope:"a".repeat(64)},patients:[patient],notes:[],budgets:[],payments:[],
+  appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{},clinicalImages:[]};
+const call = (name,args,step) => ({type:"function_call",name,arguments:JSON.stringify(args),call_id:"call-"+step+"-"+name+"-"+crypto.randomUUID()});
+const message = text => ({type:"message",role:"assistant",content:[{type:"output_text",text}]});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch(process.env.BUDGET_CHROMIUM_PATH?{executablePath:process.env.BUDGET_CHROMIUM_PATH,args:["--no-sandbox"]}:{});
+  const out = resolve(process.env.NIZA_SCREENSHOT_DIR || "/tmp/speakdent-niza-sync");
+  await mkdir(out,{recursive:true});
+  for (const [label,viewport] of [["móvil",{width:390,height:844}],["escritorio",{width:1280,height:850}]]) {
+    clinical.budgets=[];
+    const page = await browser.newPage({viewport});
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on("pageerror",e=>errors.push(e.message));
+    const actions = [], toolResults=[];
+    let writes=0;
+    await page.route("**/*",async route=>{
+      const url = new URL(route.request().url());
+      if(url.origin!==origin)return route.abort();
+      if(!url.pathname.startsWith("/api/"))return route.continue();
+      if(url.pathname==="/api/clinical"){
+        if(route.request().method()==="POST"&&route.request().postDataJSON().action==="listBudgetTrash")
+          return route.fulfill({json:{trash:[]}});
+        if(route.request().method()==="POST"){
+          const body=route.request().postDataJSON();
+          if(body.action==="addBudget"){
+            writes++;
+            const budget={id:99,patientId:body.patientId,title:body.title,items:body.items,date:"2026-12-19",status:"Borrador"};
+            clinical.budgets=[budget];
+            return route.fulfill({json:{budget}});
+          }
+        }
+        return route.fulfill({json:clinical});
+      }
+      if(url.pathname==="/api/niza/chat/history"){
+        if(route.request().method()==="POST")return route.fulfill({json:{ok:true,conversation}});
+        return route.fulfill({json:url.searchParams.has("id")?{conversation,rows:[],next:null}:{rows:[conversation],next:null}});
+      }
+      if(url.pathname==="/api/niza/chat"){
+        const body=route.request().postDataJSON(), input=body.input??[];
+        const user=input.find(item=>item.role==="user")?.content?.[0]?.text??"";
+        const last=input.filter(item=>item.type==="function_call_output").at(-1);
+        if(last)toolResults.push({step:body.step,output:last.output});
+        let output;
+        if(user.includes("hacer un presupuesto")){
+          output=body.step===0?[call("find_patient",{query:"Paciente Ejemplo"},0)]:
+            body.step===1?[call("open_budget_draft",{patientId:7},1)]:
+            // Simula un intento prematuro del modelo de abrir la sección y el borrador.
+            body.step===2?[call("open_section",{section:"Presupuestos"},2)]:
+            body.step===3?[call("show_budget_draft",{patientId:7},3)]:
+            body.step===4?[call("press_button",{label:"Nuevo presupuesto"},4)]:[message("¿Qué tratamiento y valor quieres incluir?")];
+        }else if(user.includes("Agrega")){
+          if(body.step===0)output=[call("search_budget_tariffs",{query:"Control ficticio"},0)];
+          else if(body.step===1)output=[call("get_budget_draft",{patientId:7},1)];
+          else if(body.step===2){
+            const draft=JSON.parse(last.output);
+            output=[call("edit_budget_draft",{patientId:7,revision:draft.revision,operation:"add",row:{label:"Control ficticio",unitPrice:12000}},2)];
+          }else output=[message("El borrador incluye un control ficticio por $12.000. ¿Deseas agregar algo más?")];
+        }else if(user.includes("Muéstrame")){
+          output=body.step===0?[call("show_budget_draft",{patientId:7},0)]:[message("Abrí el borrador para revisión.")];
+        }else if(user.includes("Guárdalo")){
+          if(body.step===0)output=[call("get_budget_draft",{patientId:7},0)];
+          else if(body.step===1)output=[call("save_budget_draft",{patientId:7,revision:JSON.parse(last.output).revision},1)];
+          else output=[message("Presupuesto guardado y verificado.")];
+        }else output=[message("Esperando.")];
+        return route.fulfill({json:{output}});
+      }
+      if(url.pathname==="/api/live/action"){
+        const body=route.request().postDataJSON();actions.push(body.name);
+        return route.fulfill({json:body.name==="find_patient"?{patients:[patient]}:{ok:true}});
+      }
+      if(url.pathname==="/api/live/budget-tariffs")return route.fulfill({json:{matches:[]}});
+      return route.fulfill({status:404,json:{error:"Servicio simulado no disponible."}});
+    });
+    await page.goto(origin+"/tests/browser/niza-budget-sync.html?niza=1");
+    await page.getByRole("button",{name:"Escribir a Niza"}).first().click({timeout:45000});
+    const input=page.getByRole("textbox",{name:"Mensaje para Niza"});
+    const send=async text=>{await input.fill(text);await page.getByTestId("niza-chat-send").click();};
+    try {
+    const originalSection=await page.locator("main h1").first().textContent();
+    await send("¿Puedes hacer un presupuesto para Paciente Ejemplo?");
+    await page.getByText("¿Qué tratamiento y valor quieres incluir?",{}).waitFor();
+    assert.equal(await page.getByRole("dialog").count(),0);
+    assert.equal(await page.locator("main h1").first().textContent(),originalSection);
+    await input.fill("Texto que estoy escribiendo");
+    await page.waitForTimeout(400);
+    assert.equal(await input.inputValue(),"Texto que estoy escribiendo");
+    await send("Agrega un control ficticio por 12000");
+    await page.getByText("El borrador incluye un control ficticio por $12.000. ¿Deseas agregar algo más?",{}).waitFor();
+    assert.equal(await page.getByRole("dialog").count(),0);
+    assert.equal(await page.locator("main h1").first().textContent(),originalSection);
+    await page.screenshot({path:resolve(out,label+"-sin-ventanas.png")});
+    await send("Muéstrame el presupuesto");
+    await page.getByRole("dialog").waitFor();
+    assert.equal(await page.getByRole("dialog").count(),1);
+    await page.waitForTimeout(700);
+    const values=await page.getByRole("dialog").locator("input").evaluateAll(inputs=>inputs.map(input=>input.value));
+    assert.ok(values.includes("Control ficticio"),JSON.stringify(values));
+    await page.screenshot({path:resolve(out,label+"-vista-solicitada.png")});
+    await page.getByRole("dialog").getByRole("button",{name:"Cerrar"}).first().click();
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    await send("Guárdalo");
+    await page.getByText("Presupuesto guardado y verificado.").waitFor();
+    assert.equal(writes,1);
+    assert.equal(await page.getByRole("dialog").count(),0);
+    assert.ok(actions.includes("find_patient"));
+    assert.deepEqual(errors,[]);
+    console.log(label+" · preguntas, edición sin ventana y apertura solicitada comprobadas con servicios simulados.");
+    } catch (error) {
+      console.error("Diagnóstico",label,actions,errors,toolResults.slice(-8),(await page.locator("body").innerText()).slice(0,4500));
+      await page.screenshot({path:resolve(out,label+"-diagnostico.png")});
+      throw error;
+    }
+    await page.close();
+  }
+} finally {await browser?.close();await server.close();}
