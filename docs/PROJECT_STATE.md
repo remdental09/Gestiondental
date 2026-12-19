@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Equivalencia operativa de Niza · 19 de diciembre de 2026
+
+- Pedido de Luis: Niza debe poder hacer lo mismo que el profesional, por voz y por chat, sin bloqueos artificiales. Voz y chat ya comparten el mismo ejecutor, permisos y confirmaciones; `scripts/niza-coverage.mjs` ahora falla si una herramienta del catálogo queda sin ejecutor real y muestra la columna Ejecutor en docs/NIZA_COVERAGE.md.
+- Sin ficha abierta (Inicio, Agenda, Pacientes y demás secciones) Niza consulta especialidades, pagos y cuotas por ID; antes solo valía en Inicio. Las preparaciones que solo existen dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes, visita) abren esa ficha como soporte aunque no se pidiera verla; antes respondían «esta operación necesita la ficha visible». Siguen sin cambio: una escritura o confirmación nunca abre otra ficha, una ficha abierta distinta no se reemplaza y un formulario en edición se conserva.
+- Regla de Luis (14-dic-2026) restituida: Niza nunca anula, elimina ni retira un pago. Se quitó `void_payment` de manage_patient_finance, la ruta /api/niza/payment-adjustments responde 403 a `void` y ningún control con «anular/eliminar/retirar… pago/abono» se pulsa, aunque haya confirmación. Corregir un pago con motivo y confirmación sigue disponible.
+- La pestaña Pagos de la ficha ya no está cerrada entera: Niza puede leerla, desplazarse e imprimir cartola o comprobante interno. Planificar cuotas, enviar enlace, registrar abono y ver presupuesto emitido siguen con sus herramientas propias.
+
 ## Motor persistente de borradores de presupuesto · 19 de diciembre de 2026
 - Los borradores viven en D1 (`budget_drafts`, migración 0079), por clínica y profesional (identidad personal), con paciente, prestaciones, estado, revisión, operación de guardado y folio. Ya no dependen de refs de React ni de la ventana abierta. Voz, chat y editor manual usan `/api/presupuesto/borradores` (lib/budget-draft-engine.ts y lib/budget-draft-service.ts).
 - Cada edición exige la revisión vigente. El guardado definitivo usa la operación del borrador como `creationRequestId` (o `expectedBudgetVersion` al editar un folio), pasa por /api/clinical y relee el folio antes de decir «guardado». Un corte deja el estado «pendiente de verificar»: repetir «guárdalo» comprueba sin duplicar.

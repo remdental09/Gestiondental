@@ -43,7 +43,9 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
   const requestedPrint=name==="fill_clinical_document"&&args.print===true&&args.email!==true&&args.save!==true&&args.list!==true&&args.downloadPdf!==true;
   if(!requestedPrint&&(args.confirmationId||args.save||args.emit||args.email||args.print||args.reviewId))return "Abre la ficha exacta y revisa de nuevo la operación antes de autorizarla.";
   if(image&&(typeof args.imageId!=="number"||!Number.isSafeInteger(args.imageId)||args.imageId<1||!["recover","photo_quality","clinical_description"].includes(String(args.mode))))return "Selecciona la imagen exacta de la ficha.";
-  if(bridge.allowPresentation===false)return "Esta operación necesita la ficha visible. Explica qué vista hace falta y solicita abrirla antes de continuar.";
+  // Equivalencia operativa (19-dic-2026, Luis): «no bloquees una operación porque no pidió verla». Estas preparaciones solo existen
+  // dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes…), así que la orden de hacerlas autoriza abrir esa
+  // ficha como soporte. No es «mostrar»: la vista no se anuncia y una escritura nunca abre otra ficha para ejecutarse (arriba).
   if(bridge.blocked())return "Conservé el formulario activo. Revisa su estado y ofrece terminarlo por voz antes de navegar.";
   const result=bridge.navigate({kind:"patient",patientId:id,tab,...(image?{imageId:Number(args.imageId)}:{})});
   if(!result?.shown)return result?.message||"No se pudo abrir la ficha.";

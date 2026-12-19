@@ -32,7 +32,7 @@ const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carr
 const VOICE_OK_BUDGET = /^(presup|presupuestar|realizado)\b/;
 export const isHumanBudgetControl = (label: string) => { const text = normalizeLabel(label); return HUMAN_BUDGET.test(text) && !VOICE_OK_BUDGET.test(text); };
 export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto. Para registrar abonos recibidos usa prepare_budget_payment y register_budget_payment; para corregir o anular pagos, planificar cuotas o compartir enlaces usa manage_patient_finance. Un enlace enviado no equivale a un pago recibido.";
+export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto. Para registrar abonos recibidos usa prepare_budget_payment y register_budget_payment; para corregir pagos, planificar cuotas o compartir enlaces usa manage_patient_finance (anular o retirar un pago lo hace siempre una persona a mano). Un enlace enviado no equivale a un pago recibido.";
 
 
 export const liveUiFunctions = [
@@ -115,7 +115,11 @@ export const contextLabel = (element: HTMLElement) => {
 export function labelledBy(el: Element) {
   return (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ").trim();
 }
-export const protectedControl = (el: HTMLElement, label: string) => !!el.closest(HUMAN_ONLY) || isHumanBudgetControl(label);
+// Regla de Luis (14-dic-2026): Niza nunca anula, elimina ni retira un pago, aunque tenga confirmación. Lo hace una persona a mano.
+const PAYMENT_VOID = /\b(anul\w*|elimin\w*|borr\w*|retir\w*|revert\w*|reembols\w*|devolu\w*|devolver)\b.*\b(pagos?|abonos?|cobros?|vouchers?)\b|\b(pagos?|abonos?|cobros?)\b.*\b(anul\w*|elimin\w*|borr\w*|retir\w*|revert\w*|reembols\w*)\b/;
+export const isPaymentVoidControl = (label: string) => PAYMENT_VOID.test(normalizeLabel(label));
+export const PAYMENT_VOID_MESSAGE = "Niza no anula, elimina ni retira pagos. Debe hacerlo una persona a mano desde la cartola. No se pulsó nada.";
+export const protectedControl = (el: HTMLElement, label: string) => !!el.closest(HUMAN_ONLY) || isHumanBudgetControl(label) || isPaymentVoidControl(label);
 export function allowedLink(el: HTMLElement): boolean {
   if (!(el instanceof HTMLAnchorElement)) return true;
   return el.origin === location.origin && ["http:", "https:"].includes(el.protocol) && !el.hasAttribute("download") && (!el.target || el.target === "_self");
@@ -290,6 +294,7 @@ export function fieldValue(target: { type?: string } | null, label: string, text
 
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
+  if (isPaymentVoidControl(wanted)) return { done: false, message: PAYMENT_VOID_MESSAGE };
   if (isHumanBudgetControl(wanted)) return { done: false, message: HUMAN_MESSAGE };
   const controls = visibleControls().filter(control => matchesFilter("", contextLabel(control.element), args.context));
   const { match, ambiguous } = pickButton(wanted, controls.map((control, index) => ({ label: control.label, index })));
@@ -403,6 +408,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
   if (name === "fill_form") return runFillForm(args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
+  if (isPaymentVoidControl(wanted)) return { pressed: false, message: PAYMENT_VOID_MESSAGE };
   if (isHumanBudgetControl(wanted)) return { pressed: false, message: HUMAN_MESSAGE };
   const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
   const { match, ambiguous } = findWantedButton(wanted, candidates);

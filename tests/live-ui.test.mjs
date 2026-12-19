@@ -128,3 +128,10 @@ test("voz: pulsa una tarjeta interactiva enfocabile como un botón", async () =>
     for (const [key, descriptor] of Object.entries(restore)) if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
   }
 });
+
+test("Niza nunca pulsa anular, eliminar ni retirar un pago, aunque tenga confirmación", async () => {
+  const { isPaymentVoidControl, PAYMENT_VOID_MESSAGE } = await import("../lib/live-ui.ts");
+  for (const label of ["Anular pago", "Eliminar abono", "Retirar pago", "Reembolsar pago", "Pago: anular", "Borrar voucher"]) assert.ok(isPaymentVoidControl(label), label);
+  for (const label of ["Registrar pago o abono", "Imprimir cartola", "Comprobante interno", "Ver voucher original", "Guardar evolución", "Anular cita"]) assert.equal(isPaymentVoidControl(label), false, label);
+  assert.match(PAYMENT_VOID_MESSAGE, /persona a mano/);
+});
