@@ -173,7 +173,8 @@ export async function POST(request: Request) {
   const incomplete = input.incomplete === true;
   const reason = typeof input.reason === "string" && /^[a-z_]{1,40}$/.test(input.reason) ? input.reason : "";
   const status = final ? "final" : incomplete ? "unconfirmed" : "running";
-  const estimatedCostMicros = estimateLiveCostMicros(usage.active_seconds, usage.paused_seconds);
+  const sessionModel = (await db.prepare("SELECT model FROM live_session_usage WHERE session_id = ? AND owner_id = ?").bind(sessionId, personalIdOf(user)).first<{ model: string }>().catch(() => null))?.model;
+  const estimatedCostMicros = estimateLiveCostMicros(usage.active_seconds, usage.paused_seconds, sessionModel);
   const now = new Date().toISOString();
   try {
     const result = await db.prepare(

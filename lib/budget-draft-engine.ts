@@ -71,7 +71,7 @@ export const BUDGET_DRAFTS_DDL = [
 ] as const;
 
 const initialized = new WeakMap<object, Promise<void>>();
-/** La migración 0078 crea las tablas en producción; esto cubre bases locales y despliegues sin migrar. */
+/** La migración 0079 crea las tablas en producción; esto cubre bases locales y despliegues sin migrar. */
 export function ensureBudgetDrafts(db: DraftDb) {
   let ready = initialized.get(db);
   if (!ready) {

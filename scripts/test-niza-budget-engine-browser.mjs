@@ -29,7 +29,7 @@ const pdfBytes=Buffer.from(await pdfDoc.save());const pdfDigest=createHash('sha2
 // D1 local compartida por todas las páginas: así se prueba continuidad entre canales, recargas y sesiones nuevas.
 const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("x")}}',compatibilityDate:'2026-05-01',d1Databases:{DB:'e2e-'+randomUUID()}});
 const db=await mf.getD1Database('DB');
-const sql=readFileSync(new URL('../drizzle/0078_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'');
+const sql=readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'');
 await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
 const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));

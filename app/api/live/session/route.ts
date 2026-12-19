@@ -11,6 +11,9 @@ import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage } from "@/lib/live-credit";
 import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-start";
+import { chooseLiveModel, modelSessionFields } from "@/lib/live-models";
+import { blockPrimary, readVoiceSettings, recordVoiceEvent, type VoiceConfigDb } from "@/app/niza-voice-config-db";
+import { isDeveloperEmail } from "@/lib/developer-dashboard";
 import { callInterruptionGreeting, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
@@ -155,6 +158,13 @@ export async function POST(request: Request) {
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
     const tools = engines ? engineTools(allTools, "directo") : catalog;
     const safetyId = await safetyIdentifier(voiceOwner);
+    // Modelo de voz: principal (1.2) por despliegue gradual y respaldo (1.1). Configurable en /desarrollador sin publicar.
+    const voiceDb = db as unknown as VoiceConfigDb;
+    const voiceSettings = await readVoiceSettings(voiceDb, env as never);
+    const modelChoice = chooseLiveModel(voiceSettings.config, {
+      ownerId: voiceOwner, email: user.email,
+      developer: isDeveloperEmail(user.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS),
+    }, voiceSettings.blockedUntil);
     const apiKey = env.OPENAI_API_KEY.trim();
     const openSession = (voiceModel: LiveVoiceModel, intelligence: LiveIntelligence) => fetch("https://api.openai.com/v1/live/sessions", {
       method: "POST",
@@ -165,6 +175,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         session: {
           model: voiceModel,
+          ...modelSessionFields(voiceModel, voiceSettings.config),
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
@@ -183,14 +194,22 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(20_000),
     });
 
-    // Live 1.1 es la única versión de voz habilitada. Solo se reintenta un rechazo
-    // explícito de compatibilidad del backend antes de que exista una sesión.
+    // Solo un rechazo HTTP explícito (sin sesión creada) cambia al respaldo o a la delegación anterior: nunca dos sesiones facturables.
     upstreamUncertain=true;
-    const { upstream, model: voiceModel, intelligence } = await startLiveWithFallback(
-      openSession, liveIntelligence(env), (error, nextModel) => {
-        console.warn("[niza-live-start]", JSON.stringify({ status: error.status, code: liveProviderErrorCode(error.code), param: liveProviderErrorField(error.param), nextModel, retry: true }));
+    const { upstream, model: voiceModel, intelligence, fellBack, attempts } = await startLiveWithFallback(
+      openSession, liveIntelligence(env), modelChoice, (error, nextModel, kind) => {
+        console.warn("[niza-live-start]", JSON.stringify({ status: error.status, code: liveProviderErrorCode(error.code), param: liveProviderErrorField(error.param), nextModel, kind, retry: true }));
       },
     );
+    // Registro técnico para el administrador y enfriamiento del principal si lo rechazaron (sin datos clínicos).
+    for (const attempt of attempts) {
+      await recordVoiceEvent(voiceDb, { model: attempt.model, kind: attempt.ok ? "start" : "rejected", ok: attempt.ok, status: attempt.status, code: liveProviderErrorCode(attempt.code) || null, latencyMs: attempt.latencyMs, detail: attempt.ok ? modelChoice.reason : liveProviderErrorField(attempt.param) || null });
+    }
+    if (fellBack) {
+      await recordVoiceEvent(voiceDb, { model: modelChoice.model, kind: "fallback", ok: false, status: attempts[0]?.status ?? null, code: liveProviderErrorCode(attempts[0]?.code) || null, detail: "a " + voiceModel });
+      await blockPrimary(voiceDb, voiceSettings.config, `HTTP ${attempts[0]?.status ?? ""} ${liveProviderErrorCode(attempts[0]?.code)}`.trim());
+      console.warn("[niza-live-fallback]", JSON.stringify({ from: modelChoice.model, to: voiceModel, status: attempts[0]?.status, code: liveProviderErrorCode(attempts[0]?.code) }));
+    }
 
     if (!upstream.ok) {
       upstreamUncertain=false;
@@ -270,6 +289,7 @@ export async function POST(request: Request) {
     return json({
       sessionId,
       model: voiceModel,
+      modelFallback: fellBack,
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,
       credit,

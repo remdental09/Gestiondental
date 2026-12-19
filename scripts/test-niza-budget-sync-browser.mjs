@@ -15,7 +15,7 @@ const {runDraftOperation} = await import("../lib/budget-draft-service.ts");
 const {Miniflare} = createRequire(require.resolve("wrangler"))("miniflare");
 const draftMf = new Miniflare({modules:true,script:"export default {fetch(){return new Response('x')}}",compatibilityDate:"2026-05-01",d1Databases:{DB:"niza-sync-"+randomUUID()}});
 const draftDb = await draftMf.getD1Database("DB");
-await draftDb.batch(readFileSync(new URL("../drizzle/0078_budget_drafts.sql",import.meta.url),"utf8").replace(/^--(?!>).*$/gm,"").split("--> statement-breakpoint").map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
+await draftDb.batch(readFileSync(new URL("../drizzle/0079_budget_drafts.sql",import.meta.url),"utf8").replace(/^--(?!>).*$/gm,"").split("--> statement-breakpoint").map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
 const server = await createServer({configFile:false,plugins:[react()],css:{postcss:{plugins:[tailwindcss()]}},
   resolve:{alias:{"@":process.cwd()}},define:{__BUILD_TIME__:JSON.stringify("2026-12-19T12:00:00Z")},
   server:{host:"127.0.0.1",port:5182,strictPort:true}});

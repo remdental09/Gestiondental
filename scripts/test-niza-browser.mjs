@@ -12,7 +12,7 @@ const {normalizeBudgetItems,withBudgetItemIds}=await import('../lib/budget-plans
 const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
 const draftMf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("x")}}',compatibilityDate:'2026-05-01',d1Databases:{DB:'niza-browser-'+randomUUID()}});
 const draftDb=await draftMf.getD1Database('DB');
-await draftDb.batch(readFileSync(new URL('../drizzle/0078_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'').split('--> statement-breakpoint').map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
+await draftDb.batch(readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'').split('--> statement-breakpoint').map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
 const {outputFiles:[app]}=await build({stdin:{contents:`
   import Home from './app/page';
   import {createRoot} from 'react-dom/client';

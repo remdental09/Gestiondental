@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { runDraftOperation } from "../lib/budget-draft-service.ts";
 import { decodeBudgetData, encodeBudgetData, budgetVersionData, normalizeBudgetItems, sameBudgetContents, withBudgetItemIds } from "../lib/budget-plans.ts";
 
-// D1 local (Miniflare, la misma versión que Wrangler) con la migración real 0078. Datos ficticios, sin bindings de producción.
+// D1 local (Miniflare, la misma versión que Wrangler) con la migración real 0079. Datos ficticios, sin bindings de producción.
 const require = createRequire(import.meta.url);
 const { Miniflare } = createRequire(require.resolve("wrangler"))("miniflare");
 
@@ -19,7 +19,7 @@ async function setup() {
     "CREATE TABLE payments(id INTEGER PRIMARY KEY,owner_id TEXT,patient_id INTEGER,budget_id INTEGER,amount INTEGER)",
     "INSERT INTO patients VALUES(1,'clinica-a','Ficha ficticia Uno'),(2,'clinica-a','Ficha ficticia Dos'),(3,'clinica-b','Ficha de otra clínica')",
   ].map(s => db.prepare(s)));
-  const sql = readFileSync(new URL("../drizzle/0078_budget_drafts.sql", import.meta.url), "utf8").replace(/^--(?!>).*$/gm, "");
+  const sql = readFileSync(new URL("../drizzle/0079_budget_drafts.sql", import.meta.url), "utf8").replace(/^--(?!>).*$/gm, "");
   await db.batch(sql.split("--> statement-breakpoint").map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
   return { mf, db };
 }
