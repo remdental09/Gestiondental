@@ -92,13 +92,14 @@ test("no enfoca una vista rechazada, equivocada o fuera de pantalla", async () =
 
 test("el panel presenta solo con petición expresa en el turno vigente y modo con pantalla", () => {
   const panel = source("components/gpt-live-panel.tsx");
-  assert.match(panel, /displayRequested && nizaModeRef\.current === "pantalla" && !taskStop && !retryReasoning && !engineCall/);
+  assert.match(panel, /displayAllowed && nizaModeRef\.current === "pantalla" && !taskStop && !retryReasoning && !engineCall/);
   assert.ok(panel.indexOf("await presentScreenActivity(activity") < panel.indexOf("const { dialogs } = await withVoiceDialogs"));
   assert.match(panel, /data-testid="niza-screen-activity"/);
-  assert.match(panel, /explicitMobileDisplay\(turnAtCall\) && turnAtCall === utteranceRef\.current/);
-  assert.match(panel, /allowPresentation:displayRequested/);
-  assert.match(source("lib/live-view.ts"), /Abre solo la vista que el profesional pide ver explícitamente/);
-  assert.doesNotMatch(source("lib/live-view.ts"), /aunque no diga «muéstrame»/);
+  assert.match(panel, /displayGate\(\{ mobile: mobileSession, latest: utteranceRef\.current, atCall: turnAtCall, sameTurn: sameTurnAtCall\(\) \}\)/);
+  assert.match(panel, /allowPresentation:displayAllowed/);
+  // Computador: el modo con pantalla lleva la vista al lugar sin exigir «muéstrame» (regresión del 19-dic-2026).
+  assert.match(source("lib/live-view.ts"), /Muestra de inmediato la sección, ficha, pestaña y elemento relacionado con cada acción o consulta, aunque no diga «muéstrame»/);
+  assert.doesNotMatch(source("lib/live-view.ts"), /Abre solo la vista que el profesional pide ver explícitamente/);
   assert.match(source("lib/live-view.ts"), /No llames show_app por tu cuenta si no lo pidió/);
   assert.match(source("app/page.tsx"), /target\.section==="Pacientes" && target\.search!==undefined\)setSearch\(target\.search\)/);
 });
