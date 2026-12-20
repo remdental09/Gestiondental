@@ -298,6 +298,22 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-sin-inhibiciones.test.mjs", estado: "vigente",
   },
   {
+    id: "pantalla-elegir-como-persona", tipo: "comportamiento", motores: "base",
+    orden: ["abre la ficha", "llevame", "buscador", "busca en"], ejemplo: "Abre la ficha de prueba 37",
+    regla: "Si varios controles calzan con lo que pidió, elige como lo haría una persona: la fila o el control principal antes que «Eliminar a …» (salvo que pida eliminar), y lo que está a la vista y en el contenido antes que el menú o lo que está fuera de la vista. Solo pregunta cuando dos candidatos son igual de buenos.",
+    codigo: { archivo: "lib/live-labels.ts", contiene: "Desempate como lo haría una persona" },
+    origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio: «abre la ficha 37» chocaba con el botón «Eliminar a Ficha 37» y pedía elegir; había dos buscadores sin preferencia." },
+    prueba: "tests/niza-desempate-fechas.test.mjs", estado: "vigente",
+  },
+  {
+    id: "agenda-fecha-dicha-tal-cual", tipo: "comportamiento", motores: "base",
+    orden: ["agenda", "manana", "pasado manana", "martes", "lunes"], ejemplo: "Abre la agenda de mañana",
+    regla: "Para open_agenda_date pasa la fecha tal como la dijo («mañana», «el martes», «15 de enero»): la app la traduce a hora de Chile. La vista por defecto es el día.",
+    codigo: { archivo: "lib/live-navigation.ts", contiene: "El modelo puede pasar lo que dijo el profesional" },
+    origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio: open_agenda_date exigía AAAA-MM-DD y fallaba si el modelo no traducía «mañana»." },
+    prueba: "tests/niza-desempate-fechas.test.mjs", estado: "vigente",
+  },
+  {
     id: "permiso-receta-sin-objetar", tipo: "permiso", motores: "clinico",
     orden: ["recet", "receta", "medicament", "farmac"], ejemplo: "Recétale amoxicilina 500 cada 8 horas por 7 días",
     regla: "El profesional dicta la pauta: no elijas ni cambies medicamentos ni dosis, y nunca frenes una receta por motivos farmacológicos; a lo más menciónalo en una frase y sigue.",

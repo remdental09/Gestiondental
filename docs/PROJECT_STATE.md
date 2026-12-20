@@ -1096,3 +1096,8 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 ## Niza: regresión de «mostrar» en computador y celular (20-dic-2026)
 - El commit 64b27e1 (19-dic) aplicó a TODOS los dispositivos la regla del teléfono «solo una petición expresa abre vistas» y reescribió el modo con pantalla del computador: scroll, fichas y pestañas dejaron de seguirse salvo con «muéstrame». También comparaba la orden por texto (`turnAtCall === utteranceRef.current`): como la transcripción se revisa después de la llamada, la acción se bloqueaba con «Cambió la ficha».
 - `lib/live-display-gate.ts`: en el computador la vista siempre se puede llevar al lugar; en el teléfono solo con petición expresa, leída del turno completo (se espera la transcripción final) y con el turno comparado por contador, no por texto. Se restauró el instructivo del modo con pantalla.
+
+## Niza en escritorio, fase 1 de la auditoría contra Skydive (20-dic-2026)
+- `pickButton` (lib/live-labels.ts) desempata como una persona: sin pedir borrar, «Eliminar a …» nunca gana; entre lo demás, lo que está a la vista y fuera del menú/cabecera. Dos candidatos igual de buenos siguen preguntando.
+- `open_agenda_date` acepta «mañana», «el martes», «15 de enero» (`relativeDay` en lib/spoken-datetime.ts, hora de Chile) y la vista por defecto es el día.
+- Reglas `pantalla-elegir-como-persona` y `agenda-fecha-dicha-tal-cual`. Prueba tests/niza-desempate-fechas.test.mjs. Falta (depende del PR 1095): botón Detener, Esc dos veces y que el mouse o teclado del profesional pausen la cola. Sin voz real.

@@ -36,6 +36,30 @@ export function spokenDate(text: string, today = new Date().toISOString().slice(
   return monthsBack > 62 ? validDate(year + 1, month, day) : thisYear;
 }
 
+const WEEKDAYS = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
+const addDays = (iso: string, days: number) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10); };
+
+/**
+ * Día dicho de forma relativa → AAAA-MM-DD: «hoy», «mañana», «pasado mañana», «ayer», «anteayer», «el martes»
+ * (el próximo; hoy si hoy es martes), «el martes pasado» y «el próximo martes». Si no hay nada relativo devuelve null:
+ * entonces vale `spokenDate`.
+ */
+export function relativeDay(text: string, today: string): string | null {
+  const said = String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 80);
+  if (!said || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return null;
+  if (/\bpasado manana\b/.test(said)) return addDays(today, 2);
+  if (/\banteayer\b|\banteriorayer\b/.test(said)) return addDays(today, -2);
+  if (/\bayer\b/.test(said)) return addDays(today, -1);
+  if (/\bmanana\b/.test(said)) return addDays(today, 1);
+  if (/\bhoy\b/.test(said)) return today;
+  const weekday = WEEKDAYS.findIndex(name => new RegExp(`\\b${name}s?\\b`).test(said));
+  if (weekday < 0) return null;
+  const now = new Date(today + "T12:00:00Z").getUTCDay();
+  if (/\b(pasado|anterior|ultimo)\b/.test(said)) return addDays(today, -(((now - weekday + 7) % 7) || 7));
+  const ahead = (weekday - now + 7) % 7;
+  return addDays(today, ahead === 0 && /\b(proximo|siguiente|que viene)\b/.test(said) ? 7 : ahead);
+}
+
 /**
  * «10:30», «10.30», «a las diez y media», «diez y cuarto», «once menos cuarto», «cuatro de la tarde», «15 horas»
  * → HH:MM (24 h). Devuelve null si no hay una hora clara.
