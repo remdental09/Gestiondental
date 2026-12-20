@@ -186,6 +186,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/live-document-delivery.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-abrir-referencia", tipo: "vista", motores: "gestion",
+    orden: ["abrirlo", "abrirla", "abrelo", "borrador"], ejemplo: "¿Puedes abrirlo, el borrador?",
+    regla: "Si el profesional pide abrir o mostrar el borrador inequívocamente identificado, también con «¿Puedes abrirlo?», usa show_budget_draft tanto por voz como por chat. No muestres la pantalla si no lo solicitó.",
+    ancla: { texto: "Solo si el profesional pide expresamente verlo usa show_budget_draft", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "Una petición expresa de abrir el borrador fue rechazada por los filtros de presentación." },
+    prueba: "tests/niza-budget-presentation.test.mjs", estado: "vigente",
+  },
+  {
     id: "confirmar-presupuesto-guardalo", tipo: "confirmacion", motores: "gestion",
     orden: ["guarda", "terminalo", "dejalo listo", "presupuest"], ejemplo: "Guárdalo, déjalo listo el presupuesto",
     regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado. «Guarda y envíalo» guarda primero; el correo se revisa y confirma por separado. El botón Guardar del editor usa el mismo motor. Si hay un único borrador en la lista de la ficha abierta, guárdalo por su draftId sin abrir el editor. Si hay varios, pregunta cuál.",

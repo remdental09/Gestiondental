@@ -96,6 +96,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: clinico. Ejemplo: «Muéstrame la evolución y guárdala». Origen: PR 987, 2026-12-16: Tras «muéstrame la evolución» y guardar, quedaba la ficha en vez de volver al micrófono. Prueba: `tests/evolucion-vuelve-manos-libres.test.mjs`.
 - **vista-presupuesto-sin-abrir**: Al preparar un presupuesto no abras la ficha, el editor ni la vista previa por tu cuenta: prepáralo en la conversación y muéstralo solo si lo pide.
   - Motor: todos. Ejemplo: «Hazle un presupuesto nuevo a Juan Pérez». Origen: PR 1073, 2026-12-19: El presupuesto se abría solo y tapaba lo que el profesional miraba. Prueba: `tests/niza-new-budget.test.mjs`.
+- **presupuesto-abrir-referencia**: Si el profesional pide abrir o mostrar el borrador inequívocamente identificado, también con «¿Puedes abrirlo?», usa show_budget_draft tanto por voz como por chat. No muestres la pantalla si no lo solicitó.
+  - Motor: gestion. Ejemplo: «¿Puedes abrirlo, el borrador?». Origen: 2026-12-20: Una petición expresa de abrir el borrador fue rechazada por los filtros de presentación. Prueba: `tests/niza-budget-presentation.test.mjs`.
 
 ## Reglas por tema
 

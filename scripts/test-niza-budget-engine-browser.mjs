@@ -218,7 +218,7 @@ try{
   const j=await s.run('Lee el borrador de la ficha 2','get_budget_draft',{patientId:2});
   assert.equal(j.ok,false);
   // Mostrar un borrador y cerrarlo: no se pierde.
-  const shownDraft=await s.run('Muéstrame el borrador','show_budget_draft',{draftId:k1.draftId});
+  const shownDraft=await s.run('¿Puedes abrirlo?','show_budget_draft',{draftId:k1.draftId});
   assert.equal(shownDraft.shown,true,JSON.stringify(shownDraft));
   await s.p.locator('[role=dialog]').first().waitFor();
   await s.p.keyboard.press('Escape');await s.p.waitForTimeout(400);
