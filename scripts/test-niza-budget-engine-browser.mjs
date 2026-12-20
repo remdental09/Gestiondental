@@ -161,16 +161,16 @@ try{
    const afterNoise=await s.run('Guárdalo','save_budget_draft',{},{noiseAfterOrder:true});
    assert.equal(afterNoise.verified,true,JSON.stringify(afterNoise));
    ok('J ruido sin transcripción '+tag,'folio '+afterNoise.budgetId);
-   // K: la transcripción nunca llega: pregunta hablada atada al borrador (como el chat) y el «sí» guarda una sola vez.
+   // K: la transcripción nunca llega: como la receta, la llamada de Niza basta; guarda una sola vez, sin preguntar.
    const k=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
    const kAdd=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:k.draftId,revision:k.revision,operation:'add',row:resina});
    assert.equal(kAdd.changed,true,JSON.stringify(kAdd));
    const writesK=store.writes;
-   const kOffer=await s.run('','save_budget_draft',{},{noTranscript:true});
-   assert.equal(kOffer.needsVoiceConfirmation,true,JSON.stringify(kOffer));assert.equal(store.writes,writesK,'sin el sí no guarda');
-   const kDone=await s.run('Sí','save_budget_draft',{...kOffer.arguments,confirmationId:kOffer.confirmationId},{noTranscript:true});
-   assert.equal(kDone.verified,true,JSON.stringify(kDone));assert.equal(store.writes,writesK+1);
-   ok('K sin transcripción, con pregunta hablada '+tag,'folio '+kDone.budgetId);
+   const kDone=await s.run('','save_budget_draft',{},{noTranscript:true});
+   assert.equal(kDone.verified,true,JSON.stringify(kDone));assert.equal(store.writes,writesK+1);assert.notEqual(kDone.needsVoiceConfirmation,true);
+   const kAgain=await s.run('','save_budget_draft',{draftId:k.draftId},{noTranscript:true});
+   assert.equal(kAgain.budgetId,kDone.budgetId);assert.equal(store.writes,writesK+1,'sin duplicar');
+   ok('K sin transcripción, guarda directo '+tag,'folio '+kDone.budgetId);
   }
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
   await s.p.waitForTimeout(400);

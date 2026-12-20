@@ -121,3 +121,15 @@ export function budgetDiscardAuthorization(input: { text: string; approved: bool
   if (input.orderTurn !== null && input.orderTurn === input.turn - 1 && isBudgetSaveAffirmation(input.text)) return "order";
   return null;
 }
+
+/**
+ * Negación o aplazamiento explícito de guardar. Guardar por voz o chat sigue la técnica de la receta: la llamada de Niza basta
+ * y solo una negativa clara del profesional la frena (el motor nunca duplica folios).
+ */
+export function isBudgetSaveDenied(text: string): boolean {
+  const t = normalize(text);
+  if (!t) return false;
+  return /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+|se\s+)?(?:guardes?|guardar|guardemos|guarde|guardalo|guardala)\b/.test(t) ||
+    /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:no|espera|esperate|alto|detente|cancela|cancelalo)\b/.test(t) || /\b(?:espera|esperate)\b/.test(t) ||
+    /\bguard\w*\s+(?:despues|luego|mas tarde|manana)\b/.test(t) || /\b(?:no\s+quiero|no\s+deseo)\s+guardar/.test(t);
+}
