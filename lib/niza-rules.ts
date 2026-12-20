@@ -21,7 +21,8 @@
  *
  * Para agregar un arreglo: una ficha aquí + su id en el fixture + regenerar docs/NIZA-MANUAL.md
  * (`node --experimental-strip-types scripts/niza-manual-md.mjs`). Sin datos de pacientes.
- * Reglas de Luis que no se tocan: Niza nunca anula pagos; las confirmaciones destructivas se mantienen.
+ * Reglas de Luis que no se tocan: Niza nunca anula ni elimina pagos (sí los señala). 20-dic-2026: todo lo demás que haría
+ * una persona en SpeakDent también lo hace Niza (permiso-pulsa-cualquier-boton).
  */
 import type { InstructionScope } from "./niza-instructions.ts";
 
@@ -188,12 +189,29 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "permiso-nunca-anular-pagos", tipo: "permiso", motores: "base",
     orden: ["pago", "abono", "anul", "elimin", "retir", "cartola"], ejemplo: "Anula el pago de Juan Pérez",
-    regla: "Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Corregir un pago con motivo y confirmación sí está permitido.",
+    regla: "Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Sí puedes señalarlo (scroll_screen con su ref lo trae a la vista y lo marca). Corregir un pago con motivo y confirmación sí está permitido.",
     ancla: { texto: "Nunca anules, elimines ni retires un pago", motores: "gestion" },
     codigo: { archivo: "app/api/niza/payment-adjustments/route.ts", contiene: "if(action===\"void\")return json({error:\"Niza no anula ni retira pagos" },
     capaVoz: "Nunca anules, elimines ni retires un pago: eso lo hace una persona a mano en la cartola.",
     origen: { pr: 1080, fecha: "2026-12-19", motivo: "Regla de Luis del 14-dic-2026, restituida: Niza nunca anula pagos." },
     prueba: "tests/niza-specialty-finance.test.mjs", estado: "vigente",
+  },
+  {
+    id: "permiso-pulsa-cualquier-boton", tipo: "permiso", motores: "base",
+    orden: ["pulsa", "aprieta", "presiona", "toca", "clic", "cobr", "cuota", "link de pago", "enlace de pago", "imprim", "pauta", "presupuest", "cotizac", "plan de tratamiento"], ejemplo: "Pulsa Cobrar en esta evolución",
+    regla: "Puedes pulsar cualquier botón, pestaña o enlace de SpeakDent, igual que una persona: presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica, importar pauta, impresión, descargas y enlaces externos (se abren en otra pestaña). Lo único que no pulsas es eliminar, anular o retirar un pago.",
+    codigo: { archivo: "lib/live-ui.ts", contiene: "export const protectedControl = (_el: HTMLElement, label: string) => isPaymentVoidControl(label);" },
+    capaVoz: "Puedes pulsar cualquier botón de SpeakDent como una persona; solo eliminar o anular un pago no lo haces (sí lo señalas).",
+    origen: { fecha: "2026-12-20", motivo: "Luis: «No debe haber nada que Niza no pueda hacer que haría un humano… debe poder hacer click en cada botón existente». Se retiraron data-live-human-only, HUMAN_ONLY y el bloqueo por nombre (presupuesto, plan de tratamiento, cotización)." },
+    prueba: "tests/niza-sin-inhibiciones.test.mjs", estado: "vigente",
+  },
+  {
+    id: "permiso-abre-la-ficha-que-necesita", tipo: "comportamiento", motores: "base",
+    orden: ["evolucion", "anamnesis", "imagen", "radiograf", "implante", "periodont", "endodon", "ortodon", "pago", "receta", "certificado"], ejemplo: "Guarda la evolución de Ana Prueba aunque tenga abierta otra ficha",
+    regla: "Si la operación necesita la ficha de un paciente ya identificado y hay otra ficha abierta o ninguna, la app abre la ficha pedida y sigue (también para guardar o enviar); no pidas que la abra él. Solo se detiene si hay algo escrito sin guardar en otro formulario.",
+    codigo: { archivo: "lib/live-context-route.ts", contiene: "Una persona abriría la ficha" },
+    origen: { fecha: "2026-12-20", motivo: "Antes se rechazaba con «Hay otra ficha abierta…» o «Abre la ficha exacta y revisa de nuevo…»; Luis pidió quitar todo bloqueo propio de Niza." },
+    prueba: "tests/niza-sin-inhibiciones.test.mjs", estado: "vigente",
   },
   {
     id: "permiso-receta-sin-objetar", tipo: "permiso", motores: "clinico",

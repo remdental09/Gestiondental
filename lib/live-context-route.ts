@@ -24,7 +24,7 @@ const tabs = new Map([
   ["review_patient_image","imagenes"],
 ]);
 
-// Solo preparación y lectura. Una escritura o envío nunca abre otra ficha para ejecutarse.
+// Abre la ficha exacta (patientId resuelto) que la operación necesita, también para escribir o enviar.
 export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Promise<string|null>{
   // El presupuesto se prepara y consulta sin mover la pantalla. La acción de mostrar valida su propia intención.
   if(budgetDraftTools.has(name)||["list_patient_budgets","preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(name))return null;
@@ -37,11 +37,12 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
   if(typeof id!=="number"||!Number.isSafeInteger(id)||id<1)return "Busca al paciente e identifica una sola ficha antes de continuar.";
   const initial=bridge.screen();
   if(!initial||!bridge.active())return "La sesión cambió. Comprueba la ficha antes de continuar.";
-  if(initial.patientId!==undefined&&initial.patientId!==id)return "Hay otra ficha abierta. Confirma la identidad y usa open_patient_record antes de continuar. Conservé la ficha actual.";
   const image=name==="review_patient_image";
   if(initial.patientId===id&&!image)return null;
-  const requestedPrint=name==="fill_clinical_document"&&args.print===true&&args.email!==true&&args.save!==true&&args.list!==true&&args.downloadPdf!==true;
-  if(!requestedPrint&&(args.confirmationId||args.save||args.emit||args.email||args.print||args.reviewId))return "Abre la ficha exacta y revisa de nuevo la operación antes de autorizarla.";
+  // 20-dic-2026, Luis: «no debe haber nada que Niza no pueda hacer que haría un humano». Antes, con otra ficha abierta o sin
+  // ficha, una escritura se rechazaba («Hay otra ficha abierta…», «Abre la ficha exacta…»). Una persona abriría la ficha
+  // pedida y seguiría: Niza hace lo mismo. La identidad sigue exigiéndose (patientId exacto, arriba) y el servidor vuelve
+  // a comprobar que la ficha sea de esta clínica; lo escrito sin guardar en otro formulario se conserva (blocked, abajo).
   if(image&&(typeof args.imageId!=="number"||!Number.isSafeInteger(args.imageId)||args.imageId<1||!["recover","photo_quality","clinical_description"].includes(String(args.mode))))return "Selecciona la imagen exacta de la ficha.";
   // Equivalencia operativa (19-dic-2026, Luis): «no bloquees una operación porque no pidió verla». Estas preparaciones solo existen
   // dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes…), así que la orden de hacerlas autoriza abrir esa
@@ -54,7 +55,8 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
     if(!bridge.active())break;
     const next=bridge.screen();
     if(next?.patientId===id&&next.section==="Ficha clínica")return null;
-    if(next?.patientId!==undefined||next?.section!==initial.section)break;
+    // Mientras carga puede verse aún la ficha anterior; solo una tercera ficha corta la espera.
+    if(next?.patientId!==undefined&&next.patientId!==initial.patientId)break;
   }
   return "La pantalla cambió o no terminó de cargar. Verifica la ficha antes de continuar. No se ejecutó la operación.";
 }
@@ -113,6 +115,7 @@ export function navigationBlocked(root:Document):boolean {
 // El destinatario se fija al recibir la orden, incluso si no se volvió a dictar el ID.
 export function patientGuard(requested:unknown,initial:number|undefined,screen:()=>number|undefined,active:()=>boolean){
   const id=requested===undefined?initial:requested;
+  // 20-dic-2026: con otra ficha abierta, routeLiveContext abre la pedida; desde ahí vale la ficha a la vista (screen()===id).
   return (handlerId:unknown=id)=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&
-    (initial===undefined||initial===id)&&active()&&screen()===id&&handlerId===id;
+    active()&&screen()===id&&handlerId===id;
 }

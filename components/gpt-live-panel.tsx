@@ -1514,7 +1514,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   screenRef.current?.patientId === undefined && documentPatientRef.current?.(readPatientId)?.ok === true;
                 if (directRead && !validDirectRead()) throw new Error("Identifica una ficha autorizada para consultar sus antecedentes.");
                 const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution","read_patient_anamnesis","upload_cadcam_file"].includes(item.name) || (item.name==="read_clinical_file"&&callArgs.source==="patient");
-                if(requiresPatient && directDoc===undefined && docTarget?.mode!=="blocked" && patientAtCall!==undefined && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
+                // Con otra ficha abierta al llamar, la ruta de contexto (abajo) abre la pedida: solo se corta si era la misma y cambió.
+                if(requiresPatient && directDoc===undefined && docTarget?.mode!=="blocked" && patientAtCall!==undefined && (callArgs.patientId===undefined||callArgs.patientId===patientAtCall) && !samePatient())throw new Error("Cambió la ficha. Identifica al paciente antes de continuar.");
                 const imageAlreadySelected = item.name==="review_patient_image" && screenRef.current?.patientId===callArgs.patientId &&
                   Array.from(document.querySelectorAll('[data-testid="image-lienzo"] [data-voice-image-id]')).some(node=>node.getAttribute("data-voice-image-id")===String(callArgs.imageId));
                 const protectedWork=()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document);

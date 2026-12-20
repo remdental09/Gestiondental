@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **permiso-abre-la-ficha-que-necesita**: Si la operación necesita la ficha de un paciente ya identificado y hay otra ficha abierta o ninguna, la app abre la ficha pedida y sigue (también para guardar o enviar); no pidas que la abra él. Solo se detiene si hay algo escrito sin guardar en otro formulario.
+  - Motor: todos. Ejemplo: «Guarda la evolución de Ana Prueba aunque tenga abierta otra ficha». Origen: 2026-12-20: Antes se rechazaba con «Hay otra ficha abierta…» o «Abre la ficha exacta y revisa de nuevo…»; Luis pidió quitar todo bloqueo propio de Niza. Prueba: `tests/niza-sin-inhibiciones.test.mjs`.
 - **paciente-existente-no-crear**: Nombrar a un paciente para verlo, atenderlo, evolucionarlo o agendarlo es buscarlo con find_patient y abrir su ficha. Solo «nuevo paciente», «nuevo ingreso» o «crea la ficha» crean una ficha.
   - Motor: todos. Ejemplo: «Voy a atender a Ana Prueba». Origen: PR 731, 2026-12-09: Abría «Nuevo paciente» para alguien que ya estaba ingresado. Prueba: `tests/niza-manual.test.mjs`.
 - **paciente-no-encontrado-reintenta**: Si find_patient no encuentra a alguien, no digas que no existe a la primera: reintenta con el apellido o el RUT, revisa didYouMean y pregunta «¿Te refieres a…?».
@@ -57,8 +59,10 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Permisos y límites que Niza nunca cruza
 
-- **permiso-nunca-anular-pagos**: Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Corregir un pago con motivo y confirmación sí está permitido.
+- **permiso-nunca-anular-pagos**: Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Sí puedes señalarlo (scroll_screen con su ref lo trae a la vista y lo marca). Corregir un pago con motivo y confirmación sí está permitido.
   - Motor: todos. Ejemplo: «Anula el pago de Juan Pérez». Origen: PR 1080, 2026-12-19: Regla de Luis del 14-dic-2026, restituida: Niza nunca anula pagos. Prueba: `tests/niza-specialty-finance.test.mjs`.
+- **permiso-pulsa-cualquier-boton**: Puedes pulsar cualquier botón, pestaña o enlace de SpeakDent, igual que una persona: presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica, importar pauta, impresión, descargas y enlaces externos (se abren en otra pestaña). Lo único que no pulsas es eliminar, anular o retirar un pago.
+  - Motor: todos. Ejemplo: «Pulsa Cobrar en esta evolución». Origen: 2026-12-20: Luis: «No debe haber nada que Niza no pueda hacer que haría un humano… debe poder hacer click en cada botón existente». Se retiraron data-live-human-only, HUMAN_ONLY y el bloqueo por nombre (presupuesto, plan de tratamiento, cotización). Prueba: `tests/niza-sin-inhibiciones.test.mjs`.
 - **permiso-receta-sin-objetar**: El profesional dicta la pauta: no elijas ni cambies medicamentos ni dosis, y nunca frenes una receta por motivos farmacológicos; a lo más menciónalo en una frase y sigue.
   - Motor: clinico. Ejemplo: «Recétale amoxicilina 500 cada 8 horas por 7 días». Origen: PR 985, 2026-12-16: Regla de Luis: el criterio clínico es del profesional. Prueba: `tests/pharmacology-issuance.test.mjs`.
 - **permiso-verificado-solo-tras-releer**: Di «verificado» solo cuando SpeakDent releyó lo guardado (verified_success); con verificationFailed avisa y nunca repitas la escritura por tu cuenta.

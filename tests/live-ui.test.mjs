@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isHumanBudgetControl, runLiveUi, isMutatingButton, liveUiFunctions, liveUiNames, normalizeLabel, pickButton } from '../lib/live-ui.ts';
+import { protectedControl, runLiveUi, isMutatingButton, liveUiFunctions, liveUiNames, normalizeLabel, pickButton } from '../lib/live-ui.ts';
 
 const buttons = ['Comprimir todo', 'Expandir todo', 'Ver anuladas (2)', 'Guardar evolución', 'Odontograma', 'Pieza o zona'].map((label, index) => ({ label, index }));
 
@@ -64,16 +64,14 @@ test("dos controles iguales no se confunden con un único botón", () => {
   assert.deepEqual(result.ambiguous, ["Editar (Evolución del lunes)", "Editar (Evolución del martes)"]);
 });
 
-test("presupuestos y planes de tratamiento tienen un límite propio", () => {
-  for (const label of ["Nuevo presupuesto", "Planes de tratamiento", "Imprime cotización"]) assert.equal(isHumanBudgetControl(label), true);
-  // Desde la evolución Niza sí pulsa «Presup.» y «Realizado» (Luis, 14-dic-2026); «Realizado» pregunta en voz alta.
-  for (const label of ["Presupuestar", "Presup.: Arma un presupuesto nuevo con lo de esta evolución", "Realizado: Marca como terminadas las prestaciones ya presupuestadas"]) assert.equal(isHumanBudgetControl(label), false);
-  for (const label of ["Agenda", "Editar evolución", "Guardar odontograma"]) assert.equal(isHumanBudgetControl(label), false);
+test("sin inhibiciones (20-dic-2026): presupuestos, planes, Cobrar y cuotas se pulsan; solo anular o eliminar un pago no", () => {
+  for (const label of ["Nuevo presupuesto", "Planes de tratamiento", "Imprime cotización", "Cobrar", "Planificar cuotas", "Enviar link de pago", "Registrar pago o abono", "Ver pauta revisada", "Presupuestar"]) assert.equal(protectedControl({}, label), false, label);
+  for (const label of ["Anular pago", "Eliminar abono", "Retirar pago"]) assert.equal(protectedControl({}, label), true, label);
   const clinical = readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
   assert.doesNotMatch(clinical, /get_drive_backup_snapshot/);
 });
 
-test("la interfaz pulsa el control visible correcto y omite los presupuestos", async () => {
+test("la interfaz pulsa el control visible correcto, también en presupuestos, y no anula pagos", async () => {
   const button = (label, { human = false, context = "", disabled = false } = {}) => ({
     clicked: 0, isConnected: true, parentElement: context ? {parentElement:null,getAttribute:k=>k==="aria-label"?context:null} : null,
     getAttribute: k => k==="aria-label"?label:null,
@@ -83,19 +81,22 @@ test("la interfaz pulsa el control visible correcto y omite los presupuestos", a
   const wrong = button("Editar", {context:"Primer registro"});
   const right = button("Editar", {context:"Segundo registro"});
   const marked = button("Imprimir", {human:true});
+  const voidPayment = button("Anular pago");
   const disabled = button("Guardar", {disabled:true});
-  const doc = {getElementById:()=>null,querySelectorAll:s=>s.startsWith("[data-slot") ? [] : s.startsWith("select,") ? [] : [wrong,right,marked,disabled]};
+  const doc = {getElementById:()=>null,querySelectorAll:s=>s.startsWith("[data-slot") ? [] : s.startsWith("select,") ? [] : [wrong,right,marked,disabled,voidPayment]};
   const restore = Object.fromEntries(["document","getComputedStyle","window","HTMLAnchorElement","MouseEvent"].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
   Object.assign(globalThis,{document:doc,getComputedStyle:()=>({visibility:"visible"}),window:{},HTMLAnchorElement:class {},MouseEvent:class {}});
   try {
     assert.equal((await runLiveUi("press_button",{label:"Editar"})).pressed,false);
     assert.equal((await runLiveUi("press_button",{label:"Editar",context:"segundo"})).pressed,true);
-    assert.equal((await runLiveUi("press_button",{label:"Imprimir"})).pressed,false);
+    assert.equal((await runLiveUi("press_button",{label:"Imprimir"})).pressed,true);
+    assert.equal((await runLiveUi("press_button",{label:"Anular pago"})).pressed,false);
     assert.equal((await runLiveUi("press_button",{label:"Guardar"})).pressed,false);
     assert.deepEqual((await runLiveUi("list_buttons",{query:"segundo"})).buttons,["Editar (Segundo registro)"]);
     assert.equal(wrong.clicked,0);
     assert.equal(right.clicked,1);
-    assert.equal(marked.clicked,0);
+    assert.equal(marked.clicked,1);
+    assert.equal(voidPayment.clicked,0);
   } finally {
     for (const [k, d] of Object.entries(restore)) if (d) Object.defineProperty(globalThis,k,d); else delete globalThis[k];
   }

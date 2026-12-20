@@ -18,11 +18,17 @@ test('una consulta no pide abrir la ficha ni otra vista',async()=>{
   navigate:t=>{view={section:'Ficha clínica',patientId:t.patientId};return {shown:true,message:''}}};
  assert.equal(await routeLiveContext('structure_clinical_evolution',{patientId:1,fullName:'Ana',transcript:'x'},bridge),null);
  assert.deepEqual(view,{section:'Ficha clínica',patientId:1});
- // Una escritura o una confirmación nunca abren otra ficha para ejecutarse; un formulario en edición se conserva.
+ // Sin inhibiciones (20-dic-2026): una escritura confirmada o con otra ficha abierta abre la ficha pedida, como haría una persona.
  view={section:'Inicio'};
- assert.match(await routeLiveContext('manage_implant_record',{patientId:1,confirmationId:'c'},{...bridge,navigate:()=>assert.fail()}),/Abre la ficha exacta/);
+ assert.equal(await routeLiveContext('manage_implant_record',{patientId:1,confirmationId:'c'},bridge),null);
+ assert.deepEqual(view,{section:'Ficha clínica',patientId:1});
+ view={section:'Ficha clínica',patientId:2};
+ assert.equal(await routeLiveContext('manage_implant_record',{patientId:1},bridge),null);
+ assert.deepEqual(view,{section:'Ficha clínica',patientId:1});
+ // Lo escrito sin guardar en otro formulario se conserva, y la identidad sigue siendo obligatoria.
+ view={section:'Inicio'};
  assert.match(await routeLiveContext('manage_implant_record',{patientId:1},{...bridge,blocked:()=>true,navigate:()=>assert.fail()}),/Conservé el formulario/);
- assert.match(await routeLiveContext('manage_implant_record',{patientId:1},{...bridge,screen:()=>({section:'Ficha clínica',patientId:2}),navigate:()=>assert.fail()}),/otra ficha abierta/);
+ assert.match(await routeLiveContext('manage_implant_record',{},{...bridge,navigate:()=>assert.fail()}),/identifica una sola ficha/);
 });
 test('pieza y precio literales respetan la preferencia sin inventar equivalencias',()=>{
  assert.equal(budgetTooth('12','chile'),24);

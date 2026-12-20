@@ -25,10 +25,11 @@ test('Niza como persona: lo delicado sigue pidiendo el «sí» hablado y no hay 
     assert.ok(tool.parameters.properties.confirmationId, name);
   }
   const code = read('lib/live-computer.ts');
-  assert.match(code, /isMutatingButton\(label\) && !approved\) return askVoiceConfirmation\("click"/);
-  assert.match(code, /isMutatingButton\(acting\) && !approved/);
+  assert.match(code, /needsSpokenYes\(el, label\) && !approved\) return askVoiceConfirmation\("click"/);
+  assert.match(code, /needsSpokenYes\(activates \? target : submitter, acting\) && !approved/);
   assert.match(code, /settleAlertDialog/);
-  assert.match(code, /HUMAN_ONLY/);
+  assert.match(code, /protectedControl\(el, label\)\) { pointAt\(el\); return PAYMENT_VOID_MESSAGE; }/);
+  assert.doesNotMatch(code, /HUMAN_ONLY/);
   assert.match(code, /type === "password"/);
   assert.doesNotMatch(code, /window\.confirm|alert\(/);
 });

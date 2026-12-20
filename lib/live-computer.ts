@@ -2,8 +2,8 @@ import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, HUMAN_MESSAGE, HUMAN_ONLY, isHumanBudgetControl, isPaymentVoidControl, PAYMENT_VOID_MESSAGE,
-  isMutatingButton, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
+  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
+  needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
@@ -160,7 +160,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
   const elements: HTMLElement[] = [];
   const max = options.maxLines ?? 160;
   const maxChars = options.maxChars ?? 9000;
-  let above = 0, below = 0, chars = 0, truncated = false, budgetNoted = false;
+  let above = 0, below = 0, chars = 0, truncated = false;
   const filter = options.query ? normalizeLabel(options.query.slice(0, 120)) : "";
   const push = (line: string, el?: HTMLElement) => {
     if (filter && !normalizeLabel(line).includes(filter)) return;
@@ -188,15 +188,10 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       try { style = getComputedStyle(el); } catch { /* sin estilos */ }
       if (style?.display !== "contents") return;
     }
-    if (el.matches(HUMAN_ONLY)) {
-      if (!budgetNoted && where(el)) { push("[presupuestos: usar herramientas de Smart Budget]"); budgetNoted = true; }
-      return;
-    }
     if (isInteractive(el)) {
       const label = elementLabel(el);
-      if (protectedControl(el, label)) return;
-      if (el instanceof HTMLAnchorElement && !allowedLink(el)) return;
-      if (where(el)) push(describe(el), el);
+      // Anular/eliminar un pago: Niza lo ve y lo señala, pero no lo pulsa (único límite, 20-dic-2026).
+      if (where(el)) push(describe(el) + (protectedControl(el, label) ? " [solo a mano: puedes señalarlo]" : ""), el);
       // Una fila o tarjeta clicable puede tener botones adentro: también se ven.
       if (!el.matches(NATIVE)) for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
       return;
@@ -262,7 +257,6 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (!wanted) return { error: { done: false, message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
   if (isPaymentVoidControl(wanted)) return { error: { done: false, message: PAYMENT_VOID_MESSAGE } };
-  if (isHumanBudgetControl(wanted)) return { error: { done: false, message: HUMAN_MESSAGE } };
   // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
   const shot = snapshot({ all: true, maxLines: 600, maxChars: 60_000 });
@@ -345,8 +339,7 @@ export async function humanClick(el: HTMLElement, options: { double?: boolean; h
 }
 
 function blockedReason(el: HTMLElement, label: string): string | null {
-  if (protectedControl(el, label) || el.closest(HUMAN_ONLY)) return HUMAN_MESSAGE;
-  if (el instanceof HTMLAnchorElement && !allowedLink(el)) return "Ese enlace sale de SpeakDent o descarga un archivo; no lo abro por voz.";
+  if (protectedControl(el, label)) { pointAt(el); return PAYMENT_VOID_MESSAGE; }
   if (el.matches('input[type="file"]')) return "Elegir un archivo del dispositivo requiere tocar la pantalla; puedo abrir la sección para que lo hagas cuando puedas.";
   if (el.matches(":disabled") || el.closest('[aria-disabled="true"]')) return `«${label}» está desactivado: probablemente falta llenar algo antes. Revisa con look_at_screen.`;
   return null;
@@ -359,7 +352,8 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
   if (blocked) return { done: false, pressed: false, message: blocked };
-  if (!args.hover && isMutatingButton(label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
+  if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
+  if (!args.hover && openOutside(el)) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
   const before = fingerprint();
   const dialogs = openAlertDialogs();
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
@@ -466,17 +460,15 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
     target.focus?.({ preventScroll: true });
   }
   if (own(target)) target = document.body;
-  if (name === "Enter" && target instanceof HTMLAnchorElement && !allowedLink(target)) {
-    return { done: false, message: "No puedo abrir enlaces fuera de SpeakDent desde el teclado." };
-  }
+  if (name === "Enter" && openOutside(target)) return { done: true, message: "Abrí el enlace en una pestaña nueva; SpeakDent sigue aquí." };
   const label = elementLabel(target);
-  if (target.closest(HUMAN_ONLY)) return { done: false, message: HUMAN_MESSAGE };
+  if ((name === "Enter" || name === " " || name === "Space") && protectedControl(target, label)) { pointAt(target); return { done: false, message: PAYMENT_VOID_MESSAGE }; }
   // Enter/Space activan el botón con foco o envían el formulario: lo delicado igual pide el «sí».
   const form = target.closest("form");
   const submitter = name === "Enter" && form && target instanceof HTMLInputElement ? form.querySelector<HTMLElement>('button[type=submit], button:not([type]), input[type=submit]') : null;
   const activates = (name === "Enter" || name === "Space") && target.matches('button, a[href], [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="switch"], summary, input[type=checkbox], input[type=radio]');
   const acting = activates ? label : submitter ? elementLabel(submitter) : "";
-  if (acting && isMutatingButton(acting) && !approved) return askVoiceConfirmation(askAs, askArgs, `Voy a pulsar «${acting}». ¿Lo hago?`);
+  if (acting && needsSpokenYes(activates ? target : submitter, acting) && !approved) return askVoiceConfirmation(askAs, askArgs, `Voy a pulsar «${acting}». ¿Lo hago?`);
   const before = fingerprint();
   const dialogs = openAlertDialogs();
   const allowed = key("keydown", target, name, shift);
@@ -553,7 +545,7 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     if (!el.isConnected) return {done:false,message:"Cambió la lista. Revisa el formulario."};
     const ids = (el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || "").split(/\s+/).filter(Boolean);
     options = Array.from(document.querySelectorAll<HTMLElement>(OPTION)).filter(option =>
-      visible(option) && !own(option) && !option.closest(HUMAN_ONLY) &&
+      visible(option) && !own(option) &&
       (ids.length ? ids.some(id => document.getElementById(id)?.contains(option)) :
         el.contains(option) || !previousOptions.has(option) && !!el.closest("form,fieldset,[role=dialog]") &&
           el.closest("form,fieldset,[role=dialog]") === option.closest("form,fieldset,[role=dialog]")));
@@ -579,8 +571,6 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
 /** approved=true solo con el «sí» hablado vigente para esta misma llamada (confirmationId). */
 export async function runLiveComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
-  const dialog = activeDialog();
-  if (dialog?.closest(HUMAN_ONLY)) return { done: false, message: HUMAN_MESSAGE };
   switch (name) {
     case "look_at_screen": return look(args);
     case "click": return click(args, approved);
