@@ -164,7 +164,10 @@ test("La pestaña Presupuestos muestra los borradores sin guardar y Niza verific
   assert.match(page, /draft\.reason==="budget_gone"/);
   const list = readFileSync(new URL("../components/budget-open-drafts.tsx", import.meta.url), "utf8");
   assert.match(list, /draftRequest\("list", \{ patientId \}\)/);
-  assert.match(list, /window\.confirm/, "descartar exige confirmación del profesional");
+  assert.match(list, /<AlertDialog open=\{confirmId === draft\.draftId\}/, "cada borrador tiene su confirmación");
+  assert.match(list, /<AlertDialogCancel/, "el profesional puede cancelar");
+  assert.match(list, /<AlertDialogAction[^\n]*void discard\(draft\)/, "solo la acción confirmada descarta");
+  assert.doesNotMatch(list, /window\.confirm/, "el diálogo nativo bloquea la voz");
   const rules = readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8");
   assert.match(rules, /no prueba que existan/);
   assert.match(rules, /reason=budget_gone son restos eliminados/);

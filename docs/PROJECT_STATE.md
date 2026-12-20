@@ -1,5 +1,19 @@
 # Estado del proyecto
 
+## Uso de IA en beta · 20 de diciembre de 2026
+- Los tokens se registran para seguimiento y no bloquean operaciones de ninguna cuenta. Se mantienen los controles independientes de llamadas y audio.
+
+## Apertura de borrador por voz y chat · 20 de diciembre de 2026
+- Una petición expresa como «¿Puedes abrirlo?» se reconoce al mostrar el borrador identificado; no autoriza abrir vistas sin solicitud. Pendiente verificar con voz real.
+- Al repetir un guardado, el folio se relee y se compara con el borrador; si cambió, se informa sin afirmar que coincide ni crear otro folio.
+- El guardado y la apertura por voz esperan la transcripción final tardía; si no llega a tiempo, conservan el borrador y comunican que la orden sigue pendiente.
+
+## Presupuestos desde la lista por voz y texto · 20 de diciembre de 2026
+- Una orden referencial de guardar o descartar usa el identificador del borrador de la lista de la ficha abierta. Si hay varios o cambia la lista, Niza pide identificar el borrador. El guardado relee la revisión y verifica el folio.
+- El botón manual Descartar usa una confirmación de la aplicación. Niza descarta por el motor con un único «sí» para borradores con prestaciones. Los folios guardados se conservan.
+- Pruebas con datos ficticios en tests/niza-budget-list-action.test.mjs y scripts/test-niza-budget-sync-browser.mjs. Pendiente comprobar voz real.
+- Guardar por voz, «Todavía no llegó completa la orden» (20-dic, 7:59, tres veces): `speech_started` por un ruido o eco borraba la orden ya transcrita y cambiaba de turno, así que `save_budget_draft` esperaba 6 s una transcripción que no iba a llegar. Ahora el turno nuevo empieza solo con palabras (lib/live-transcript-turn.ts); un ruido deja intacta la orden vigente.
+
 ## Guardado de presupuesto por voz · 20 de diciembre de 2026
 - Se reconoce «guarda y envíalo» como orden de guardar. El botón Guardar del editor se dirige al motor de presupuestos, que valida la orden y relee el folio. El correo mantiene su confirmación propia. Se evita abrir secciones por iniciativa de Niza durante estas operaciones.
 - Pruebas con datos ficticios en `tests/niza-budget-save.test.mjs` y `tests/niza-budget-ui-save.test.mjs`. Pendiente prueba con voz real.

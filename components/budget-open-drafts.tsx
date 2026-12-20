@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { draftRequest } from "@/lib/budget-draft-client";
 
 type Choice = { draftId: string; title: string; statusLabel: string; items: number; firstItems: string[]; total: number; updatedAt: string; budgetId: number | null };
@@ -19,6 +20,7 @@ export function BudgetOpenDrafts({ patientId, version, onOpen }: { patientId: nu
   const [drafts, setDrafts] = useState<Choice[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let live = true;
@@ -41,21 +43,20 @@ export function BudgetOpenDrafts({ patientId, version, onOpen }: { patientId: nu
     finally { setBusy(null); }
   };
   const discard = async (draft: Choice) => {
-    if (!window.confirm("¿Descartar el borrador «" + draft.title + "»? Los presupuestos guardados no se tocan.")) return;
     setBusy(draft.draftId); setMessage(null);
     try {
       const result = await draftRequest("discard", { draftId: draft.draftId });
       if (result.discarded === true || result.alreadyClosed === true) setDrafts(list => list.filter(d => d.draftId !== draft.draftId));
       else setMessage(String(result.message ?? "No se pudo descartar."));
-    } finally { setBusy(null); }
+    } finally { setBusy(null); setConfirmId(null); }
   };
   return (
-    <section className="rounded-xl border border-dashed border-[#b6a6cd] bg-[#fbf8f5] p-4" data-testid="budget-open-drafts">
+    <section className="rounded-xl border border-dashed border-[#b6a6cd] bg-[#fbf8f5] p-4" data-testid="budget-open-drafts" data-niza-budget-draft-list={patientId}>
       <h4 className="text-sm font-semibold text-[#4b3f5e]">Borradores sin guardar ({drafts.length})</h4>
       <p className="mt-1 text-xs text-[#646072]">Todavía no son presupuestos. Ábrelos para terminarlos y guardarlos, o descártalos.</p>
       <ul className="mt-3 space-y-2">
         {drafts.map(draft => (
-          <li key={draft.draftId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-sm">
+          <li key={draft.draftId} data-niza-budget-draft-id={draft.draftId} data-niza-budget-draft-label={[draft.title,...draft.firstItems].join(" · ")} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-sm">
             <span className="min-w-0">
               <span className="block font-medium text-[#173f43]">{draft.title}{draft.budgetId ? " · cambios al N° " + draft.budgetId : ""}</span>
               <span className="block text-xs text-[#6e6b7b]">
@@ -65,7 +66,19 @@ export function BudgetOpenDrafts({ patientId, version, onOpen }: { patientId: nu
             </span>
             <span className="flex flex-wrap gap-2">
               <Button type="button" size="sm" disabled={busy !== null} onClick={() => void open(draft.draftId)}>Abrir</Button>
-              <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void discard(draft)}>Descartar</Button>
+              <AlertDialog open={confirmId === draft.draftId} onOpenChange={open => { if (!busy) setConfirmId(open ? draft.draftId : null); }}>
+                <AlertDialogTrigger asChild><Button type="button" size="sm" variant="outline" disabled={busy !== null}>Descartar</Button></AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>¿Descartar este borrador?</AlertDialogTitle>
+                    <AlertDialogDescription>{draft.title}{draft.firstItems.length ? " · " + draft.firstItems.join(", ") : ""}. Los presupuestos guardados se conservan.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={busy !== null}>Cancelar</AlertDialogCancel>
+                    <AlertDialogAction disabled={busy !== null} onClick={event => { event.preventDefault(); void discard(draft); }}>Descartar borrador</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </span>
           </li>
         ))}

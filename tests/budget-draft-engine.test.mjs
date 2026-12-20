@@ -103,6 +103,34 @@ test("Escenarios A/B/C/D: crear, editar desde otro canal y guardar verificado si
   } finally { await mf.dispose(); }
 });
 
+test("un folio modificado después de guardar no se declara verificado al repetir", async () => {
+  const { mf, db } = await setup();
+  try {
+    const { ctx, calls } = context(db, "clinica-a", "dentista-1");
+    const draft = await runDraftOperation("create", { patientId: 1 }, ctx);
+    await runDraftOperation("edit", { draftId: draft.draftId, revision: draft.revision, operation: "add", row: resina46 }, ctx);
+    const saved = await runDraftOperation("save", { draftId: draft.draftId }, ctx);
+    assert.equal(saved.verified, true);
+    await db.prepare("UPDATE budgets SET title='Folio modificado' WHERE id=?").bind(saved.budgetId).run();
+    const retry = await runDraftOperation("save", { draftId: draft.draftId }, ctx);
+    assert.equal(retry.saved, true);
+    assert.equal(retry.verified, false);
+    assert.equal(retry.modifiedAfterSave, true);
+    assert.equal(retry.budgetId, saved.budgetId);
+    assert.equal(calls.filter(c => c === "addBudget").length, 1);
+    assert.equal(await count(db), 1);
+    const row = await db.prepare("SELECT * FROM budgets WHERE id=?").bind(saved.budgetId).first();
+    const data = decodeBudgetData(row.items);
+    const changedItems = data.items.map(item => ({...item, amount: item.amount + 1000 * (item.quantity ?? 1), ...(item.unitPrice === undefined ? {} : {unitPrice: item.unitPrice + 1000})}));
+    await db.prepare("UPDATE budgets SET title=?,items=? WHERE id=?")
+      .bind(draft.title, encodeBudgetData(changedItems, data), saved.budgetId).run();
+    const repriced = await runDraftOperation("save", { draftId: draft.draftId }, ctx);
+    assert.equal(repriced.verified, false);
+    assert.equal(repriced.modifiedAfterSave, true);
+    assert.equal(await count(db), 1);
+  } finally { await mf.dispose(); }
+});
+
 test("Escenarios E/I: conexión perdida justo después de guardar → un único folio al repetir", async () => {
   const { mf, db } = await setup();
   try {

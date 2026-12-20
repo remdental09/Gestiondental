@@ -15,9 +15,9 @@ export function isBudgetCreationRequest(text: string): boolean {
 export function isBudgetDisplayRequest(text: string, hasBudgetContext = false): boolean {
   const t = normalize(text);
   if (!explicitMobileDisplay(text) || !t || /\b(no|nunca|todavia|espera|como|explicame|cuando|para que)\b/.test(t)) return false;
-  const display = /\b(?:llevame a|muestra(?:me|lo|la|melo|mela|selo|sela)?|mostrar(?:me|lo|la|melo|mela)?|ensena(?:me|lo|la|melo|mela)?|ver|abre(?:me|lo|la)?|abrir|previsualiza(?:r|me|lo|la)?)\b/.test(t);
+  const display = /\b(?:llevame a|muestra(?:me|lo|la|melo|mela|selo|sela)?|mostrar(?:me|lo|la|melo|mela)?|ensena(?:me|lo|la|melo|mela)?|ver|abre(?:me|lo|la)?|abrir(?:lo|la)?|previsualiza(?:r|me|lo|la)?)\b/.test(t);
   const budget = /\b(presupuesto|cotizacion|vista previa|pdf)\b/.test(t);
-  const pronoun = /\b(?:muestrame|muestralo|muestrala|muestramelo|muestramela|ensena(?:melo|mela|lo|la)|abrelo|abrela)\b/.test(t);
+  const pronoun = /\b(?:muestrame|muestralo|muestrala|muestramelo|muestramela|ensena(?:melo|mela|lo|la)|abrelo|abrela|abrirlo|abrirla)\b/.test(t);
   const other = /\b(?:agenda|pagos?|ficha|documentos?|receta|imagenes|evolucion|odontograma|certificado)\b/.test(t);
   return display && (budget || hasBudgetContext && !other && (pronoun || /\b(?:pantalla|resultado|borrador)\b/.test(t)));
 }
@@ -105,7 +105,7 @@ export function isBudgetDiscardRequest(text: string): boolean {
   const t = normalize(text);
   if (!t || /\b(no|nunca|como|espera|todavia|cuando|despues|antes|por que|se puede|puedo)\b/.test(t)) return false;
   if (/\b(?:guardados?|folios?|emitidos?|pagos?|abonos?|citas?|recetas?|evolucion(?:es)?|documentos?|certificados?|recordatorios?|pacientes?|fichas?|chats?|conversacion(?:es)?)\b/.test(t)) return false;
-  return /\b(?:descart(?:a|ar|es?|alo|ala|alos|alas|ame|amelo|amelos)|desech(?:a|ar|alo|ala|alos|alas)|elimin(?:a|ar|es?|alo|ala|alos|alas)|borr(?:a|ar|es?|alo|ala|alos|alas)|cancel(?:a|ar|alo|ala|alos|alas)|bota(?:lo|la|los|las)?)\b/.test(t);
+  return /\b(?:descart(?:a|ar|es?|alo|ala|alos|alas|ame|amelo|amelos|arlo|arla)|desech(?:a|ar|alo|ala|alos|alas)|elimin(?:a|ar|es?|alo|ala|alos|alas|arlo|arla)|borr(?:a|ar|es?|alo|ala|alos|alas|arlo|arla)|cancel(?:a|ar|alo|ala|alos|alas)|bota(?:lo|la|los|las)?)\b/.test(t);
 }
 
 /**
@@ -117,7 +117,37 @@ export function isBudgetDiscardRequest(text: string): boolean {
  */
 export function budgetDiscardAuthorization(input: { text: string; approved: boolean; orderTurn: number | null; turn: number }): "confirmed" | "order" | null {
   if (input.approved) return "confirmed";
-  if (isBudgetDiscardRequest(input.text)) return "order";
-  if (input.orderTurn !== null && input.orderTurn === input.turn - 1 && isBudgetSaveAffirmation(input.text)) return "order";
-  return null;
+  // La llamada de Niza basta; solo una negativa explícita la frena. Con contenido, la herramienta sigue pidiendo el «sí» hablado.
+  if (isBudgetActionDenied(input.text)) return null;
+  return "order";
+}
+
+/**
+ * Negación o aplazamiento explícito de guardar. Guardar por voz o chat sigue la técnica de la receta: la llamada de Niza basta
+ * y solo una negativa clara del profesional la frena (el motor nunca duplica folios).
+ */
+export function isBudgetSaveDenied(text: string): boolean {
+  const t = normalize(text);
+  if (!t) return false;
+  return /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+|se\s+)?(?:guardes?|guardar|guardemos|guarde|guardalo|guardala)\b/.test(t) ||
+    /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:espera|esperate|alto|detente|cancela|cancelalo)\b/.test(t) || /^\s*no\s*(?:[,.;!]|$)/i.test(text) || /\b(?:espera|esperate)\b/.test(t) ||
+    /\bguard\w*\s+(?:despues|luego|mas tarde|manana)\b/.test(t) || /\b(?:no\s+quiero|no\s+deseo)\s+guardar/.test(t);
+}
+
+/**
+ * Negativa o aplazamiento explícito de cualquier acción de presupuesto (mostrar, imprimir, descartar, enviar).
+ * Como en la receta, la llamada de Niza basta; solo «no lo muestres», «espera», «todavía no», «después» la frenan.
+ */
+export function isBudgetActionDenied(text: string): boolean {
+  if (!normalize(text)) return false;
+  const verbs = "guard\\w*|muestr\\w*|mostr\\w*|ensen\\w*|ver|abr\\w*|imprim\\w*|descart\\w*|desech\\w*|borr\\w*|elimin\\w*|envi\\w*|mand\\w*|cancel\\w*";
+  // Una negativa vale dentro de su propia cláusula («Niza, no quiero ver el presupuesto»); «no hay problema, guárdalo» no la frena.
+  const clauseDenial = new RegExp("^(?:niza\\s+)?(?:no|nunca|jamas)\\s+(?:\\w+\\s+){0,3}?(?:" + verbs + ")\\b");
+  for (const clause of text.split(/[,;.!?¿¡:]+/)) {
+    const t = normalize(clause);
+    if (t && clauseDenial.test(t)) return true;
+  }
+  const t = normalize(text);
+  return /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:niza\s+)?(?:espera|esperate|alto|detente)\b/.test(t) || /^\s*(?:niza[,\s]+)?no\s*(?:[,.;!]|$)/i.test(text) || /\b(?:espera|esperate|detente)\b/.test(t) ||
+    new RegExp("\\b(?:" + verbs + ")\\s+(?:despues|luego|mas tarde|manana)\\b").test(t);
 }

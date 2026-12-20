@@ -137,6 +137,20 @@ try{
  assert.equal((await voice("get_budget_draft",78)).ok,false);assert.equal(posts.length,1);
  const manual=await resume();assert.equal(manual.title,"Manual Alfa");
  await page.screenshot({path:resolve(out,"identidad-borrador-restaurado.png"),fullPage:true});
+ // El profesional completa un editor abierto a mano y Niza guarda ese contenido exacto.
+ const editor=page.getByRole("dialog");
+ await editor.getByPlaceholder("Ej.: rehabilitación protésica, sellante, exodoncia…").first().fill("Control manual ficticio");
+ await editor.getByLabel("Precio unitario CLP").first().fill("80000");
+ const editorKey=await editor.getAttribute("data-niza-budget-editor");
+ assert.ok(editorKey);
+ const visible=await voice("get_visible_budget_draft",77,{editorKey});
+ assert.equal(visible.ok,true,JSON.stringify(visible));
+ assert.ok(visible.items.some(item=>item.label==="Control manual ficticio"&&item.amount===80000),JSON.stringify(visible));
+ const viaNiza=await voice("save_budget_draft",77,{editorKey,draftId:visible.draftId,revision:visible.revision},true);
+ assert.equal(viaNiza.saved,true,JSON.stringify(viaNiza));
+ assert.equal(viaNiza.verified,true,JSON.stringify(viaNiza));
+ assert.equal(plans[A].filter(p=>p.id===viaNiza.budgetId).length,1);
+ assert.ok(plans[A].find(p=>p.id===viaNiza.budgetId).items.some(item=>item.label==="Control manual ficticio"&&item.amount===80000));
  console.log("Home real: dos pacientes, cambio de espacio, revisiones caducadas, guardado manual y folio histórico verificados; cero escrituras en B");
  await context.close();
 }finally{await browser?.close();await server.close();await draftMf.dispose();}

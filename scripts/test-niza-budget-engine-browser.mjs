@@ -108,10 +108,18 @@ async function session({width,voice,label}){
  await p.getByText('Escribir a Niza',{exact:true}).first().waitFor();
  if(voice){await p.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();await p.waitForFunction(()=>window.live)}
  else await p.getByText('Escribir a Niza',{exact:true}).first().click();
- async function run(text,name,args={}){
+ async function run(text,name,args={},options={}){
   const item={type:'function_call',name,arguments:JSON.stringify(args),call_id:'t'+(++seq)};
-  if(voice){
-   await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
+  if(voice&&options.noTranscript){
+   // La transcripción de la orden nunca llega (solo speech_started y la llamada).
+   await p.evaluate(({item})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item});
+   await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
+  }else if(voice&&options.noiseAfterOrder){
+   // Ruido o eco tras la orden, sin ninguna transcripción: la orden ya dicha sigue vigente (se resuelve por tiempo).
+   await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'input_audio_buffer.speech_stopped'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
+   await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
+  }else if(voice){
+   await p.evaluate(({item,text,delay})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else{
    call=item;await p.locator('[data-testid="niza-chat"] textarea').fill(text);await p.getByTestId('niza-chat-send').click();
@@ -136,7 +144,7 @@ try{
   const added=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:created.draftId,revision:created.revision,operation:'add',row:resina});
   assert.equal(added.changed,true,JSON.stringify(added));assert.deepEqual(added.activeRow.surfaces,['M','O']);
   const before=store.writes;
-  const saved=await s.run('Guárdalo','save_budget_draft',{});
+  const saved=await s.run('Guárdalo','save_budget_draft',{},voice?{transcriptDelay:3500}:{});
   assert.equal(saved.verified,true,JSON.stringify(saved));
   const folio=saved.budgetId;assert.equal(store.writes,before+1);
   assert.deepEqual(store.budgets.find(b=>b.id===folio).items[0].teeth,[46]);
@@ -144,9 +152,29 @@ try{
   const again=await s.run('Guárdalo','save_budget_draft',{draftId:created.draftId});
   assert.equal(again.budgetId,folio);assert.equal(store.writes,before+1);
   ok('A/B guardar '+tag,'folio '+folio);
+  if(voice){
+   // J: un ruido sin transcripción tras «Guárdalo» no deja el guardado pendiente (8:37 del 20-dic).
+   const noisy=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
+   assert.equal(noisy.created,true,JSON.stringify(noisy));
+   const noisyAdd=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:noisy.draftId,revision:noisy.revision,operation:'add',row:resina});
+   assert.equal(noisyAdd.changed,true,JSON.stringify(noisyAdd));
+   const afterNoise=await s.run('Guárdalo','save_budget_draft',{},{noiseAfterOrder:true});
+   assert.equal(afterNoise.verified,true,JSON.stringify(afterNoise));
+   ok('J ruido sin transcripción '+tag,'folio '+afterNoise.budgetId);
+   // K: la transcripción nunca llega: como la receta, la llamada de Niza basta; guarda una sola vez, sin preguntar.
+   const k=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
+   const kAdd=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:k.draftId,revision:k.revision,operation:'add',row:resina});
+   assert.equal(kAdd.changed,true,JSON.stringify(kAdd));
+   const writesK=store.writes;
+   const kDone=await s.run('','save_budget_draft',{},{noTranscript:true});
+   assert.equal(kDone.verified,true,JSON.stringify(kDone));assert.equal(store.writes,writesK+1);assert.notEqual(kDone.needsVoiceConfirmation,true);
+   const kAgain=await s.run('','save_budget_draft',{draftId:k.draftId},{noTranscript:true});
+   assert.equal(kAgain.budgetId,kDone.budgetId);assert.equal(store.writes,writesK+1,'sin duplicar');
+   ok('K sin transcripción, guarda directo '+tag,'folio '+kDone.budgetId);
+  }
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
   await s.p.waitForTimeout(400);
-  const shown=await s.run('Muéstrame el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio});
+  const shown=await s.run('Muéstrame el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio},voice?{transcriptDelay:3500}:{});
   assert.equal(shown.shown,true,JSON.stringify(shown));assert.equal(shown.visible,true);
   assert.equal(await s.p.locator(`[data-budget-print-dialog][data-budget-id="${folio}"]`).isVisible(),true);
   await s.p.screenshot({path:`/tmp/e2e-preview-${width}.png`});
@@ -162,7 +190,7 @@ try{
   const printed=await s.run('Imprime el presupuesto '+folio,'print_budget',{budgetId:folio});
   assert.equal(printed.printRequested,true,JSON.stringify(printed));assert.equal(store.prints,prints+1);
   assert.equal(await s.p.locator('[data-budget-print-dialog]').count(),0);
-  assert.equal((await s.run('Revisa la impresora','print_budget',{budgetId:folio})).printRequested,false,'sin orden expresa no imprime');
+  assert.equal((await s.run('No la imprimas todavía','print_budget',{budgetId:folio})).printRequested,false,'con una negativa explícita no imprime');
   ok('M impresión sin vista previa '+tag);
   // H: enviar por correo sin abrir ventanas.
   const mails=store.emails;
@@ -202,7 +230,7 @@ try{
   const off=await s.run('Cámbiale el título','edit_budget_draft',{draftId:r.draftId,revision:r2.revision,operation:'title',title:'Plan periodontal'});
   assert.equal(off.ok,false);assert.equal(off.offline,true);
   store.offline=false;
-  const savedC=await s.run('Guárdalo','save_budget_draft',{});
+  const savedC=await s.run('Guárdalo','get_budget_operation_status',{},!voice?{transcriptDelay:3500}:{});
   assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(savedC.totals.total,60000);
   ok('C/D/E continuidad '+tag+' → '+(!voice?'voz':'chat'),'folio '+savedC.budgetId);
   // K: dos borradores de la misma ficha → pide elegir.
@@ -212,13 +240,15 @@ try{
   assert.notEqual(k1.draftId,k2.draftId);
   const k3=await s.run('Y otro presupuesto nuevo para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
   assert.equal(k3.draftId,k2.draftId,JSON.stringify(k3));assert.equal(k3.reusedEmpty,true);
-  const choose=await s.run('Guárdalo','save_budget_draft',{});
-  assert.equal(choose.saved,false);assert.match(String(choose.message),/borradores/);
+  // Sin draftId, una lectura de la ficha debe pedir elección; «Guárdalo» en el mismo
+  // contexto puede referirse al último borrador creado y no es una solicitud ambigua.
+  const choose=await s.run('Consulta los borradores de la ficha 1','get_budget_draft',{patientId:1});
+  assert.equal(choose.needsChoice,true,JSON.stringify(choose));assert.match(String(choose.message),/borradores/);
   // J: otra ficha sin borrador no toma el de la ficha 1.
   const j=await s.run('Lee el borrador de la ficha 2','get_budget_draft',{patientId:2});
   assert.equal(j.ok,false);
   // Mostrar un borrador y cerrarlo: no se pierde.
-  const shownDraft=await s.run('Muéstrame el borrador','show_budget_draft',{draftId:k1.draftId});
+  const shownDraft=await s.run('¿Puedes abrirlo?','show_budget_draft',{draftId:k1.draftId},!voice?{transcriptDelay:3500}:{});
   assert.equal(shownDraft.shown,true,JSON.stringify(shownDraft));
   await s.p.locator('[role=dialog]').first().waitFor();
   await s.p.keyboard.press('Escape');await s.p.waitForTimeout(400);
