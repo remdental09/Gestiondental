@@ -364,6 +364,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-detener-humano.test.mjs", estado: "vigente",
   },
   {
+    id: "pantalla-vista-corta-tras-actuar", tipo: "clic-espera", motores: "base",
+    orden: ["haz clic", "escribe en", "elige en", "pulsa la pestana"], ejemplo: "Haz clic en la pestaña Evoluciones y escribe en el buscador",
+    regla: "Tras un clic, texto, tecla o elección en la misma pantalla, view trae solo las líneas nuevas o distintas: lo demás sigue igual y sus referencias valen. No vuelvas a mirar la pantalla entera; usa look_at_screen solo si necesitas ver lo que no cambió.",
+    codigo: { archivo: "lib/live-computer.ts", contiene: "solo lo nuevo o distinto" },
+    origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio: cada clic devolvía la pantalla entera (≈2.500 caracteres, con el menú lateral repetido) y el modelo la leía en cada paso." },
+    prueba: "scripts/test-niza-screen-control-browser.mjs", estado: "vigente",
+  },
+  {
     id: "permiso-receta-sin-objetar", tipo: "permiso", motores: "clinico",
     orden: ["recet", "receta", "medicament", "farmac"], ejemplo: "Recétale amoxicilina 500 cada 8 horas por 7 días",
     regla: "El profesional dicta la pauta: no elijas ni cambies medicamentos ni dosis, y nunca frenes una receta por motivos farmacológicos; a lo más menciónalo en una frase y sigue.",

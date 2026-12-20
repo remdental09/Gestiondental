@@ -325,12 +325,12 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
 }
 
 // ——— Lo que cambió tras actuar ———
-type Fingerprint = { url: string; dialog: string; text: number; refs: Set<string>; focus: string };
+type Fingerprint = { url: string; dialog: string; text: number; refs: Set<string>; focus: string; lines: Set<string> };
 type Before = Fingerprint & { watch: ScreenWatch };
 function fingerprintOf(shot: Snapshot): Fingerprint {
   const dialog = activeDialog();
   const focused = document.activeElement as HTMLElement | null;
-  return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
+  return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "", lines: new Set(shot.lines) };
 }
 /** Foto de la pantalla antes de actuar; desde aquí se vigila cuándo vuelve a quedar quieta (lib/live-settle.ts). */
 function fingerprint(): Before {
@@ -353,6 +353,9 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** Cuántas líneas se comparan para «qué cambió» y cuántas se le muestran a Niza en view. */
 const AFTER_LINES = 400;
 const VIEW_LINES = 70;
+/** Vista corta tras actuar: desde cuántas líneas se usa y cuántas líneas nuevas como máximo. */
+const DELTA_MIN_LINES = 25;
+const DELTA_MAX_FRESH = 30;
 
 async function afterAction(before: Before, message: string, extra: Partial<ComputerResult> = {}): Promise<ComputerResult> {
   // Espera a que la pantalla se asiente (animaciones, datos que llegan): sin pausas fijas, en cuanto deja de cambiar.
@@ -361,8 +364,13 @@ async function afterAction(before: Before, message: string, extra: Partial<Compu
   // Una sola lectura sirve para comparar y para mostrar (antes se recorría la página 3 o más veces).
   const shot = snapshot({ maxLines: AFTER_LINES });
   const after = fingerprintOf(shot);
-  const view = { ...shot, lines: shot.lines.slice(0, VIEW_LINES), truncated: shot.truncated || shot.lines.length > VIEW_LINES };
-  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...view.lines], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
+  // Misma pantalla y poco cambio: solo lo nuevo o distinto (las referencias eHH siguen valiendo para lo demás). Cada clic
+  // devolvía la pantalla entera, con el menú lateral repetido, y Niza la leía en cada paso (auditoría de escritorio, 20-dic-2026).
+  const fresh = shot.lines.filter(line => !before.lines.has(line));
+  const delta = before.url === after.url && before.dialog === after.dialog && shot.lines.length > DELTA_MIN_LINES && fresh.length <= Math.min(DELTA_MAX_FRESH, Math.floor(shot.lines.length / 2));
+  const view = { ...shot, lines: (delta ? fresh : shot.lines).slice(0, VIEW_LINES), truncated: shot.truncated || (!delta && shot.lines.length > VIEW_LINES) };
+  const note = delta ? [fresh.length ? `(solo lo que cambió; otras ${shot.lines.length - fresh.length} líneas siguen igual y sus referencias valen. look_at_screen muestra todo)` : `(nada nuevo a la vista; ${shot.lines.length} líneas siguen igual y sus referencias valen. look_at_screen muestra todo)`] : [];
+  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...view.lines, ...note], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
 }
 
 // ——— Mouse como persona ———
