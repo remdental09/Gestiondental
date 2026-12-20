@@ -48,11 +48,18 @@ try {
       <main><button type="button" id="t" aria-pressed="false" onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') === 'true' ? 'false' : 'true')">Activar aviso</button></main>`);
     const delta = await page.evaluate(async () => {
       const run = window.runLiveComputer;
-      const first = await run("click", { label: "Activar aviso" });
+      const noBase = await run("click", { label: "Activar aviso" });
       const look = await run("look_at_screen", {});
-      return { shown: first.view.length, all: look.view.length, hasMenu: first.view.some(line => line.includes("Menú 7")), hasNote: first.view.some(line => line.startsWith("(solo lo que cambió")), changed: first.view.some(line => line.includes("Activar aviso")) };
+      // Algo cargó solo entre la lectura y la acción: Niza nunca lo recibió, así que debe llegar aunque no lo provocara el clic.
+      const late = document.createElement("p"); late.textContent = "Historia cargada tarde"; document.querySelector("main").append(late);
+      const first = await run("click", { label: "Activar aviso" });
+      const next = await run("click", { label: "Activar aviso" });
+      return { noBaseFull: noBase.view.length > 30, lateShown: first.view.some(line => line.includes("Historia cargada tarde")), lateNotRepeated: !next.view.some(line => line.includes("Historia cargada tarde")), shown: first.view.length, all: look.view.length, hasMenu: first.view.some(line => line.includes("Menú 7")), hasNote: first.view.some(line => line.startsWith("(solo lo que cambió")), changed: first.view.some(line => line.includes("Activar aviso")) };
     });
     assert.ok(delta.shown < delta.all / 2, "vista corta: " + JSON.stringify(delta));
+    assert.equal(delta.noBaseFull, true, "sin base entregada, la primera vista es completa");
+    assert.equal(delta.lateShown, true, "lo que cargó entre lecturas sí llega");
+    assert.equal(delta.lateNotRepeated, true);
     assert.equal(delta.hasMenu, false);
     assert.equal(delta.hasNote, true);
     assert.equal(delta.changed, true);
