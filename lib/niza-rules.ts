@@ -218,6 +218,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-guardar-como-receta", tipo: "confirmacion", motores: "gestion",
+    orden: ["guarda", "presupuest", "borrador", "directo"], ejemplo: "Guárdalo (sin preguntar de nuevo)",
+    regla: "Guardar un borrador de presupuesto sigue la técnica de la receta: la orden del profesional basta, por voz o por chat. No pidas otra confirmación ni esperes la transcripción; solo una negativa explícita («no lo guardes», «espera», «después») frena. Guarda directo, una sola vez, y confirma solo con saved=true y verified=true.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "Luis, 10:54: con la pregunta hablada entraba en un bucle de «¿lo guardo?»; pidió la misma técnica que la receta, simplificada." },
+    prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-verificar-folio-repetido", tipo: "motor", motores: "gestion",
     orden: ["presupuest", "folio", "guardado", "verific"], ejemplo: "Verifica el folio del presupuesto guardado",
     regla: "Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.",

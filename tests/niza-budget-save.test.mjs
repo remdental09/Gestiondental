@@ -195,3 +195,19 @@ test("voz sin transcripción: sigue la ruta del chat (pregunta hablada atada al 
   const none=await runBudgetSave({...base,text:()=>"Cuéntame del clima",transcriptMissing:false,confirmed:false});
   assert.equal(none.saved,false);assert.equal(none.reason,"save_intent_required");
 });
+
+test("guardar como la receta: la llamada de Niza basta (sin transcripción ni pregunta) y solo una negativa explícita la frena", async () => {
+  const calls=[];
+  const handler=async(name)=>{calls.push(name);return name==="get_budget_draft"?{ok:true,draftId:"d1",patientId:7,revision:"3"}:{ok:true,saved:true,verified:true,budgetId:5}};
+  const base={supplied:{},activePatient:7,handler,current:()=>true,confirmed:false,trustModelCall:true,offerConfirmation:()=>{throw new Error("no debe preguntar")}};
+  for (const said of ["", "Puede guardarlo?", "Déjalo listo", "Sí", "Guárdalo, no lleva descuento"]) {
+    calls.length=0;
+    const r=await runBudgetSave({...base,text:()=>said});
+    assert.equal(r.verified,true,said);assert.ok(calls.includes("save_budget_draft"),said);
+  }
+  for (const said of ["No lo guardes", "Todavía no", "Espera", "Guárdalo después"]) {
+    calls.length=0;
+    const r=await runBudgetSave({...base,text:()=>said});
+    assert.equal(r.saved,false,said);assert.ok(!calls.includes("save_budget_draft"),said);
+  }
+});

@@ -1,4 +1,4 @@
-import { isBudgetEditorSaveOrder, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
+import { isBudgetSaveDenied, isBudgetEditorSaveOrder, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
 import { traceHttp, type NizaTrace, type TraceCode } from "./live-diagnostic-trace.ts";
 
 type Args = Record<string, unknown>;
@@ -61,6 +61,8 @@ type SaveRun = {
   contextualRecovery?:boolean;
   /** La transcripción de la orden no llegó (voz): se sigue el camino del chat, una pregunta hablada atada al borrador exacto. */
   transcriptMissing?:boolean;
+  /** Como la receta: la llamada de Niza a guardar basta (voz o chat); solo una negativa explícita la frena. Sin preguntas ni texto previo. */
+  trustModelCall?:boolean;
   editorControl?:boolean;
   offerConfirmation:(args:Args)=>Args;
   trace?:NizaTrace;
@@ -73,7 +75,7 @@ type SaveRun = {
 export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const {supplied,activePatient,handler,current,confirmed,offerConfirmation,trace}=options;
   const editorOrder=()=>isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())||isBudgetEditorSaveOrder(options.text());
-  const auth=()=>options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
+  const auth=()=>options.trustModelCall&&!options.editorControl?(isBudgetSaveDenied(options.text())?"none":"direct"):options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
     isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
   // Sin transcripción no hay texto que autorice: el «sí» hablado, con su confirmationId atado al borrador y a su revisión, hace de orden.
   const authorize=():"direct"|"confirmed"|"offer"|"none"=>{const a=auth();return a==="none"&&options.transcriptMissing&&!options.editorControl?(confirmed?"confirmed":"offer"):a;};
@@ -83,7 +85,7 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
     trace?.add("input","failed");
     return resultOf(fail("save_intent_required","El borrador sigue preparado. Para guardarlo, pide «guárdalo» o confirma la pregunta de guardado."));
   }
-  const needsTarget=()=>auth()==="direct"&&!options.editorControl&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
+  const needsTarget=()=>!options.trustModelCall&&auth()==="direct"&&!options.editorControl&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
   if(needsTarget()){trace?.add("context","failed");return resultOf(fail("draft_identity_required","Identifica el paciente o borrador exacto antes de guardar el presupuesto solicitado."));}
   trace?.add("input","ok");
   const resolved=await resolveTarget(supplied,activePatient,handler,current,trace);

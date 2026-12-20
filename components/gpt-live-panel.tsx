@@ -1932,15 +1932,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           if(confirmed)budgetSaveConfirmationRef.current=null;
                           // Live puede emitir la llamada mientras termina el reconocimiento del turno.
                           const waitStartedAt=performance.now();
-                          for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
-                          // Diagnóstico: cuánto tardó la transcripción de la orden (ok) o si nunca llegó (timeout) y se usó la pregunta hablada.
+                          for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                          // Diagnóstico: si la transcripción llegó a tiempo para comprobar una negativa explícita (la llamada de Niza basta para guardar, como en la receta).
                           trace.add("input",budgetTranscriptFinalRef.current?"ok":"timeout",performance.now()-waitStartedAt);
                           const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
                           const editorKey=budgetEditorSaveKey(editorKeyAtCall,editorClickSave,finalText);
                           const stillCurrent=()=>baseCurrent()&&(!listOrder||listCurrent())&&(!editorKey||activeDialog()?.getAttribute("data-niza-budget-editor")===editorKey);
                           const ambiguous=!editorKey&&typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient;
-                          const contextualSave=isActiveBudgetSaveRequest(finalText)||isBudgetSaveAffirmation(finalText)||isBudgetUndefinedValueAuthorization(finalText);
-                          const useRemembered=contextualSave&&rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
+                          const useRemembered=rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
                           const effectiveArgs=editorKey?{}:useRemembered?{...args,draftId:rememberedDraft}:args;
                           if(ambiguous){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"El borrador recordado y la ficha abierta son de pacientes distintos. Identifica cuál deseas guardar."};}
                           else result=await runBudgetSave({
@@ -1949,7 +1948,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                               ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
                                 :handler(name,{...input,editorKey},undefined,approved)
                               :handler(name,input,undefined,approved):undefined,
-                            current:stillCurrent,confirmed,editorControl:!!editorKey||!!listTarget,contextualRecovery:(recoverBudgetSave||lateRecover)&&!editorKey,transcriptMissing:!budgetTranscriptFinalRef.current,trace,
+                            current:stillCurrent,confirmed,editorControl:!!editorKey||!!listTarget,contextualRecovery:(recoverBudgetSave||lateRecover)&&!editorKey,trustModelCall:true,trace,
                             offerConfirmation:input=>{
                               const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?"¿Confirmas guardar este presupuesto dejando las prestaciones sin precio?":"¿Confirmas guardar este borrador como presupuesto?");
                               budgetSaveConfirmationRef.current={id:question.confirmationId,turn:budgetTurnAtCall,speech:speechCountRef.current};
