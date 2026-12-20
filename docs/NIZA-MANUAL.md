@@ -72,6 +72,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **presupuesto-verificar-folio-repetido**: Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.
+  - Motor: gestion. Ejemplo: «Verifica el folio del presupuesto guardado». Origen: 2026-12-20: Un reintento podía dar por verificado un folio que había cambiado después del guardado. Prueba: `tests/budget-draft-engine.test.mjs`.
 - **motor-carga-por-la-orden**: El motor (clínico o gestión) lo carga la app sola según la orden: si la guía de la orden dice que ya está cargado, no vuelvas a pedirlo con select_engine.
   - Motor: todos. Ejemplo: «Evoluciona a Carolina Soto». Origen: PR 1088, 2026-12-19: Dependía de que Niza se acordara de llamar select_engine; sin él no tenía las reglas de evolución. Prueba: `tests/niza-guia-por-orden.test.mjs`.
 - **motor-evolucion-por-dictado**: Toda evolución, también sumar a una ya guardada, pasa por structure_clinical_evolution (el motor de dictado; con evolutionId abre «Sumar a esta sesión»). revise_existing_evolution es solo para erratas.

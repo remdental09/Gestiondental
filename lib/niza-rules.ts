@@ -186,6 +186,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/live-document-delivery.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-verificar-folio-repetido", tipo: "motor", motores: "gestion",
+    orden: ["presupuest", "folio", "guardado", "verific"], ejemplo: "Verifica el folio del presupuesto guardado",
+    regla: "Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.",
+    ancla: { texto: "Solo saved=true y verified=true confirman el guardado", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "Un reintento podía dar por verificado un folio que había cambiado después del guardado." },
+    prueba: "tests/budget-draft-engine.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-abrir-referencia", tipo: "vista", motores: "gestion",
     orden: ["abrirlo", "abrirla", "abrelo", "borrador"], ejemplo: "¿Puedes abrirlo, el borrador?",
     regla: "Si el profesional pide abrir o mostrar el borrador inequívocamente identificado, también con «¿Puedes abrirlo?», usa show_budget_draft tanto por voz como por chat. No muestres la pantalla si no lo solicitó.",
