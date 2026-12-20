@@ -105,7 +105,7 @@ export function isBudgetDiscardRequest(text: string): boolean {
   const t = normalize(text);
   if (!t || /\b(no|nunca|como|espera|todavia|cuando|despues|antes|por que|se puede|puedo)\b/.test(t)) return false;
   if (/\b(?:guardados?|folios?|emitidos?|pagos?|abonos?|citas?|recetas?|evolucion(?:es)?|documentos?|certificados?|recordatorios?|pacientes?|fichas?|chats?|conversacion(?:es)?)\b/.test(t)) return false;
-  return /\b(?:descart(?:a|ar|es?|alo|ala|alos|alas|ame|amelo|amelos)|desech(?:a|ar|alo|ala|alos|alas)|elimin(?:a|ar|es?|alo|ala|alos|alas)|borr(?:a|ar|es?|alo|ala|alos|alas)|cancel(?:a|ar|alo|ala|alos|alas)|bota(?:lo|la|los|las)?)\b/.test(t);
+  return /\b(?:descart(?:a|ar|es?|alo|ala|alos|alas|ame|amelo|amelos|arlo|arla)|desech(?:a|ar|alo|ala|alos|alas)|elimin(?:a|ar|es?|alo|ala|alos|alas|arlo|arla)|borr(?:a|ar|es?|alo|ala|alos|alas|arlo|arla)|cancel(?:a|ar|alo|ala|alos|alas)|bota(?:lo|la|los|las)?)\b/.test(t);
 }
 
 /**

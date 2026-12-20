@@ -40,6 +40,8 @@ try {
     const errors = [];
     page.on("pageerror",e=>errors.push(e.message));
     const actions = [], toolResults=[];
+    let pendingDiscard=null, nativeDialogs=0;
+    page.on("dialog",dialog=>{nativeDialogs++;void dialog.dismiss();});
     let writes=0;
     await page.route("**/*",async route=>{
       const url = new URL(route.request().url());
@@ -88,6 +90,19 @@ try {
         }else if(user.includes("guarda y envíalo")){
           // El modelo intenta consultar el estado. El ejecutor debe recuperar la orden de guardado.
           output=body.step===0?[call("get_budget_operation_status",{patientId:7},0)]:[message("Presupuesto compuesto guardado.")];
+        }else if(user==="Guárdalo ahora"){
+          // Simula que el modelo intenta pulsar Abrir cuando la orden es guardar desde la lista.
+          output=body.step===0?[call("press_button",{label:"Abrir"},0)]:[message("Borrador de lista guardado.")];
+        }else if(user==="Descártalo ahora"){
+          if(body.step===0)output=[call("press_button",{label:"Descartar"},0)];
+          else {
+            pendingDiscard=JSON.parse(last.output);
+            assert.equal(pendingDiscard.needsVoiceConfirmation,true);
+            output=[message(pendingDiscard.question)];
+          }
+        }else if(user==="Sí"&&pendingDiscard){
+          if(body.step===0)output=[call("discard_budget_draft",{...pendingDiscard.arguments,confirmationId:pendingDiscard.confirmationId},0)];
+          else output=[message("Borrador de lista descartado.")];
         }else if(user.includes("Guárdalo")){
           if(body.step===0)output=[call("get_budget_draft",{patientId:7},0)];
           else if(body.step===1)output=[call("save_budget_draft",{patientId:7,revision:JSON.parse(last.output).revision},1)];
@@ -159,6 +174,39 @@ try {
     assert.equal(writes,1);
     assert.equal(await page.getByRole("dialog").count(),0);
     assert.ok(actions.includes("find_patient"));
+    // Borradores ficticios del servidor, visibles en la lista sin abrir el editor.
+    const ctx={db:draftDb,owner:{space:"espacio-"+label,user:"dentista"},
+      patient:async id=>id===7?patient:null,budgetSource:async()=>null,hasPayments:async()=>false,
+      readBudget:async()=>null,persist:async()=>({status:500,body:{}})};
+    const seed=async name=>{
+      const draft=await runDraftOperation("create",{patientId:7,newDraft:true},ctx);
+      assert.equal(draft.ok,true);
+      const edited=await runDraftOperation("edit",{draftId:draft.draftId,patientId:7,revision:draft.revision,
+        operation:"add",row:{label:name,unitPrice:12000}},ctx);
+      assert.equal(edited.changed,true);
+      await page.evaluate(()=>window.dispatchEvent(new Event("gd-budget-drafts-changed")));
+      await page.getByTestId("budget-open-drafts").getByText(name,{exact:false}).waitFor();
+      return draft.draftId;
+    };
+    const toSave=await seed("Control de lista ficticio");
+    await send("Guárdalo ahora");
+    await page.getByText("Borrador de lista guardado.").waitFor();
+    assert.equal(writes,2);
+    assert.equal((await runDraftOperation("get",{draftId:toSave,patientId:7},ctx)).saved,true);
+    const toDiscard=await seed("Corona de lista ficticia");
+    await page.getByTestId("budget-open-drafts").getByRole("button",{name:"Descartar",exact:true}).click();
+    await page.getByRole("alertdialog").getByRole("button",{name:"Cancelar"}).click();
+    assert.equal(nativeDialogs,0);
+    await send("Descártalo ahora");
+    // La respuesta de la herramienta debe contener una pregunta y su token.
+    for(let n=0;n<100&&!pendingDiscard;n++)await page.waitForTimeout(100);
+    assert.equal(pendingDiscard?.needsVoiceConfirmation,true);
+    await page.getByText(pendingDiscard.question,{exact:false}).first().waitFor();
+    await send("Sí");
+    await page.getByText("Borrador de lista descartado.").waitFor();
+    assert.equal((await runDraftOperation("get",{draftId:toDiscard,patientId:7},ctx)).status,"discarded");
+    assert.equal(writes,2);
+    assert.equal(nativeDialogs,0);
     assert.deepEqual(errors,[]);
     console.log(label+" · preguntas, edición sin ventana y apertura solicitada comprobadas con servicios simulados.");
     } catch (error) {

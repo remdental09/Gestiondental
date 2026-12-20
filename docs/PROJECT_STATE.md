@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Presupuestos desde la lista por voz y texto · 20 de diciembre de 2026
+- Una orden referencial de guardar o descartar usa el identificador del borrador de la lista de la ficha abierta. Si hay varios o cambia la lista, Niza pide identificar el borrador. El guardado relee la revisión y verifica el folio.
+- El botón manual Descartar usa una confirmación de la aplicación. Niza descarta por el motor con un único «sí» para borradores con prestaciones. Los folios guardados se conservan.
+- Pruebas con datos ficticios en tests/niza-budget-list-action.test.mjs y scripts/test-niza-budget-sync-browser.mjs. Pendiente comprobar voz real.
+
 ## Guardado de presupuesto por voz · 20 de diciembre de 2026
 - Se reconoce «guarda y envíalo» como orden de guardar. El botón Guardar del editor se dirige al motor de presupuestos, que valida la orden y relee el folio. El correo mantiene su confirmación propia. Se evita abrir secciones por iniciativa de Niza durante estas operaciones.
 - Pruebas con datos ficticios en `tests/niza-budget-save.test.mjs` y `tests/niza-budget-ui-save.test.mjs`. Pendiente prueba con voz real.
