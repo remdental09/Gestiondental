@@ -209,14 +209,7 @@ try{
   ok('G «muéstramelo» '+tag);
   // Sin pedido expreso no se muestra nada.
   const silent=await s.run('Revisa el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio});
-  if(width<=500)assert.equal(silent.displayNotRequested,true,JSON.stringify(silent)); // teléfono: solo si lo pide
-  else{
-   // Computador: como la receta, la llamada de Niza basta (sin frase de «muéstrame» ni transcripción); solo una negativa la frena.
-   assert.equal(silent.shown,true,JSON.stringify(silent));
-   if(voice)await s.run('Cierra la vista previa','close_budget_preview',{patientId:1,budgetId:folio});else await s.p.keyboard.press('Escape');
-   const denied=await s.run('No me lo muestres todavía','preview_budget_pdf',{budgetId:folio});
-   assert.equal(denied.displayNotRequested,true,JSON.stringify(denied));
-  }
+  assert.equal(silent.displayNotRequested,true,JSON.stringify(silent));
   // C/D/E: borrador por esta vía; luego se cambia de pantalla y se cierra la app.
   const c=await s.run('Haz un presupuesto para la ficha de prueba 2','open_budget_draft',{patientId:2,newDraft:true});
   const c1=await s.run('Agrega destartraje por 40 mil','edit_budget_draft',{draftId:c.draftId,revision:c.revision,operation:'add',row:{label:'Destartraje',priceInput:'40 mil'}});

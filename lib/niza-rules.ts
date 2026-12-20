@@ -228,8 +228,8 @@ export const NIZA_RULES: NizaRule[] = [
   },
   {
     id: "presupuesto-acciones-como-receta", tipo: "confirmacion", motores: "gestion",
-    orden: ["muestr", "imprim", "descart", "envi", "presupuest"], ejemplo: "Muéstrame el presupuesto (la transcripción no llega)",
-    regla: "Mostrar el borrador o el PDF, imprimir, descartar y preparar el correo de un presupuesto siguen la técnica de la receta: la llamada de Niza basta, sin esperar la transcripción ni una frase exacta. Solo una negativa explícita («no lo muestres», «espera», «después») frena. Se mantienen el «sí» hablado para descartar con contenido y para enviar el correo, y la regla del teléfono (solo muestra si lo pide).",
+    orden: ["imprim", "descart", "envi", "presupuest"], ejemplo: "Imprime el presupuesto (la transcripción no llega)",
+    regla: "Imprimir, descartar y preparar el correo de un presupuesto siguen la técnica de la receta: la llamada de Niza basta, sin esperar la transcripción ni una frase exacta. Solo una negativa explícita («no lo imprimas», «espera», «después») frena. Se mantienen el «sí» hablado para descartar con contenido y para enviar el correo. Abrir pantallas (mostrar el borrador o el PDF) no cambia: solo cuando el profesional lo pide, sin iniciativa de Niza.",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
     origen: { fecha: "2026-12-20", motivo: "Luis: guardar ya funciona tras quitar el filtro de texto; pidió quitar el mismo problema de las demás acciones de presupuesto que dependían de la transcripción." },
     prueba: "tests/niza-budget-presentation.test.mjs", estado: "vigente",
