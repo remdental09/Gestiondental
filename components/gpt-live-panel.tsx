@@ -82,7 +82,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
-import { onSpeechStarted, onDelta, onDone, type TurnState } from "@/lib/live-transcript-turn";
+import { onSpeechStarted, onDelta, onDone, onNoise, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -226,6 +226,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const budgetTranscriptFinalRef=useRef(false);
   const transcriptFreshRef=useRef(false);
   const heldFinalRef=useRef(false);
+  const noiseTimerRef=useRef<number|null>(null);
+  const clearNoiseTimer=()=>{if(noiseTimerRef.current!==null){window.clearTimeout(noiseTimerRef.current);noiseTimerRef.current=null;}};
   /** Aplica un paso del turno de voz sobre los refs existentes (turno, frase final, texto). */
   const applyTranscriptTurn=(step:(state:TurnState)=>TurnState)=>{
     // Mientras habla de nuevo y aún no se sabe si es ruido o una orden, la anterior queda sin vigencia para escribir.
@@ -2575,10 +2577,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
-        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
-        else if (message.type === "input_audio_buffer.speech_stopped") { prepareOrder(utteranceRef.current); }
-        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; applyTranscriptTurn(state=>onDelta(state,delta)); }
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; clearNoiseTimer(); applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        else if (message.type === "input_audio_buffer.speech_stopped") {
+          prepareOrder(utteranceRef.current);
+          // Un ruido o el eco de Niza puede abrir voz sin que llegue ninguna transcripción: no deja la orden vigente en suspenso para siempre.
+          clearNoiseTimer();
+          if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; applyTranscriptTurn(onNoise); }, 4000);
+        }
+        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { clearNoiseTimer(); const delta=message.delta; applyTranscriptTurn(state=>onDelta(state,delta)); }
+        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { clearNoiseTimer(); const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;

@@ -202,6 +202,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/live-transcript-turn.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-ruido-sin-transcripcion", tipo: "clic-espera", motores: "gestion",
+    orden: ["guarda", "presupuest", "eco", "voz"], ejemplo: "Guárdalo (con eco de Niza sin transcripción)",
+    regla: "Si tras la orden se abre voz nueva que nunca trae palabras (ruido o eco de Niza), pasados unos segundos desde que termina esa voz la orden ya transcrita vuelve a valer. Las palabras que llegan después de una frase final abren una orden nueva.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "A las 8:37 y 8:38, con el PR 1099 publicado, save_budget_draft siguió respondiendo «Todavía no llegó completa la orden de voz»: la voz nueva sin transcripción dejaba la orden en suspenso." },
+    prueba: "tests/live-transcript-turn.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-verificar-folio-repetido", tipo: "motor", motores: "gestion",
     orden: ["presupuest", "folio", "guardado", "verific"], ejemplo: "Verifica el folio del presupuesto guardado",
     regla: "Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.",

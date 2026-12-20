@@ -44,3 +44,17 @@ test("mientras habla de nuevo y no se sabe si es ruido, la orden anterior no aut
   s = onDone(onDelta(s, "No"), "No, espera");
   assert.deepEqual([s.turn, s.text], [2, "No, espera"]);
 });
+
+test("un ruido sin ninguna transcripción se resuelve por tiempo y la orden vuelve a valer", async () => {
+  const { onNoise } = await import("../lib/live-transcript-turn.ts");
+  let s = onDone(onSpeechStarted(start), "Guárdalo");
+  s = onSpeechStarted(s);            // ruido: nunca llega transcripción
+  assert.equal(s.fresh, true);
+  s = onNoise(s);
+  assert.deepEqual([s.turn, s.final, s.text, s.fresh], [1, true, "Guárdalo", false]);
+  // Si después llega una orden de verdad, abre turno nuevo aunque no hubo speech_started vigente.
+  const next = onDone(onDelta(s, "No"), "No, espera");
+  assert.deepEqual([next.turn, next.text], [2, "No, espera"]);
+  // El mismo final repetido no abre otro turno.
+  assert.deepEqual(onDone(s, "Guárdalo"), s);
+});

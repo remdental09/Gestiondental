@@ -6,9 +6,13 @@
 export type TurnState = { turn: number; final: boolean; text: string; fresh: boolean };
 
 const hasWords = (value: string) => /[\p{L}\p{N}]/u.test(value);
-const begin = (s: TurnState): TurnState => s.fresh ? { turn: s.turn + 1, final: false, text: "", fresh: false } : s;
+/** Palabras que llegan tras una frase ya final (o con voz nueva sin resolver) son una orden nueva, no la continuación de la anterior. */
+const begin = (s: TurnState): TurnState => s.fresh || s.final ? { turn: s.turn + 1, final: false, text: "", fresh: false } : s;
 
 export function onSpeechStarted(s: TurnState): TurnState { return { ...s, fresh: true }; }
+
+/** La voz nueva no trajo palabras a tiempo (ruido o eco sin transcripción): la orden vigente vuelve a valer. */
+export function onNoise(s: TurnState): TurnState { return s.fresh ? { ...s, fresh: false } : s; }
 
 export function onDelta(s: TurnState, delta: string): TurnState {
   if (s.fresh && !hasWords(delta)) return s;
@@ -19,6 +23,7 @@ export function onDelta(s: TurnState, delta: string): TurnState {
 /** `done` marca la frase completa; si el turno no traía palabras (ruido), se ignora y la orden anterior sigue vigente. */
 export function onDone(s: TurnState, said: string): TurnState {
   if (s.fresh && !hasWords(said)) return { ...s, fresh: false };
+  if (!s.fresh && s.final && said.trim() && said.slice(-600) === s.text) return s; // el mismo final repetido
   const base = begin(s);
   return { ...base, final: true, text: said.trim() ? said.slice(-600) : base.text };
 }
