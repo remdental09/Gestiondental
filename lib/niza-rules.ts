@@ -1,0 +1,344 @@
+/**
+ * Registro único de arreglos de Niza (20-dic-2026, Luis: «cada arreglo, cada clic, cada espera y cada solución debe
+ * quedar tipificada y enrutada para que Niza no la olvide jamás»).
+ *
+ * Por qué existe: el 19-dic-2026 un cambio (commit 64b27e1) reescribió el instructivo de pantalla y la regla de «mostrar»,
+ * y Niza «olvidó de golpe» arreglos que ya funcionaban (lo corrigió el PR 1085). Las reglas vivían sueltas en textos
+ * largos y nada avisaba si una desaparecía. Desde ahora cada arreglo importante es una ficha de este registro:
+ *
+ * - `tipo`: qué clase de arreglo es (comportamiento, clic-espera, confirmación, permiso, motor, vista).
+ * - `motores`: a qué motor de Niza se entrega («base» = todos). Ver lib/niza-engines.ts.
+ * - `orden` + `ejemplo`: con qué palabras de la orden se enruta (la guía por orden, lib/niza-order-guide.ts, la añade
+ *   al final del instructivo justo cuando el profesional pide eso) y una frase de ejemplo que lo comprueba.
+ * - `regla`: el texto corto que Niza recibe SIEMPRE, en la voz y en el chat escrito, en el bloque «Reglas fijas».
+ * - `ancla`: si la regla además vive en un instructivo largo, un trozo literal de ese texto. Si alguien lo reescribe,
+ *   la prueba falla y obliga a decidir: actualizar el ancla o retirar la regla.
+ * - `codigo`: si la regla la hace cumplir el código, el archivo y un trozo literal que debe seguir ahí.
+ * - `capaVoz`: también debe llegar a la capa que habla (GPT-Live), no solo a la delegación.
+ * - `origen` y `prueba`: de dónde salió (PR, fecha en Chile, motivo) y la prueba que la cubre.
+ * - `estado`: una regla nunca se borra; se marca «retirada» con fecha, motivo y PR. tests/fixtures/niza-reglas-ids.json
+ *   guarda todos los id: borrar una ficha hace fallar tests/niza-reglas-registradas.test.mjs.
+ *
+ * Para agregar un arreglo: una ficha aquí + su id en el fixture + regenerar docs/NIZA-MANUAL.md
+ * (`node --experimental-strip-types scripts/niza-manual-md.mjs`). Sin datos de pacientes.
+ * Reglas de Luis que no se tocan: Niza nunca anula pagos; las confirmaciones destructivas se mantienen.
+ */
+import type { InstructionScope } from "./niza-instructions.ts";
+
+export type NizaRuleKind = "comportamiento" | "clic-espera" | "confirmacion" | "permiso" | "motor" | "vista";
+export type NizaMode = "manos" | "pantalla";
+
+export type NizaRule = {
+  id: string;
+  tipo: NizaRuleKind;
+  motores: InstructionScope;
+  /** Raíces sin tildes de las palabras de la orden que llaman a esta regla (comienzo de palabra). */
+  orden: string[];
+  /** Frase del profesional que debe enrutar a esta regla (se comprueba en la prueba). */
+  ejemplo: string;
+  regla: string;
+  ancla?: { texto: string; motores?: InstructionScope; modos?: NizaMode[] };
+  codigo?: { archivo: string; contiene: string };
+  capaVoz?: string;
+  origen: { pr?: number; fecha: string; motivo: string };
+  prueba: string;
+  estado: "vigente" | "retirada";
+  retiro?: { fecha: string; motivo: string; pr?: number };
+};
+
+export const NIZA_RULE_KINDS: Record<NizaRuleKind, string> = {
+  comportamiento: "Comportamiento (qué hace Niza ante una orden)",
+  "clic-espera": "Clics, botones y esperas de pantalla",
+  confirmacion: "Confirmaciones por voz",
+  permiso: "Permisos y límites que Niza nunca cruza",
+  motor: "Motor y enrutamiento de la orden",
+  vista: "Qué se muestra en pantalla",
+};
+
+export const NIZA_RULES: NizaRule[] = [
+  // ── Vista ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  {
+    id: "vista-pc-lleva-la-vista", tipo: "vista", motores: "base",
+    orden: ["muestr", "abre", "ficha", "baja", "sube", "scroll", "llevame", "ve a", "ir a"], ejemplo: "Abre la ficha de Ana Prueba y baja a las evoluciones",
+    regla: "En el computador lleva tú la vista al lugar de cada acción o consulta (ficha, pestaña, pieza, scroll) aunque no diga «muéstrame». Solo en el teléfono hace falta que lo pida.",
+    ancla: { texto: "Muestra de inmediato la sección, ficha, pestaña y elemento relacionado con cada acción o consulta, aunque no diga «muéstrame»", modos: ["pantalla"] },
+    codigo: { archivo: "lib/live-display-gate.ts", contiene: "allowed: explicit || !mobile" },
+    origen: { pr: 1085, fecha: "2026-12-19", motivo: "El commit 64b27e1 aplicó la regla del teléfono al computador y Niza dejó de hacer scroll y abrir fichas." },
+    prueba: "tests/niza-display-gate.test.mjs", estado: "vigente",
+  },
+  {
+    id: "vista-telefono-solo-si-lo-pide", tipo: "vista", motores: "base",
+    orden: ["muestr", "ensena", "quiero ver", "dejame ver"], ejemplo: "Muéstrame la receta de Juan Pérez",
+    regla: "En el teléfono (manos libres) no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar; entonces abre exactamente eso y llama show_app.",
+    ancla: { texto: "Solo una petición expresa de ver, mostrar o abrir una vista autoriza mostrarla", modos: ["manos"] },
+    codigo: { archivo: "lib/live-show-phrase.ts", contiene: "export function explicitMobileDisplay" },
+    capaVoz: "En el teléfono no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar.",
+    origen: { fecha: "2026-12-18", motivo: "Manos libres: la pantalla del micrófono no se retira sola mientras el profesional maneja o atiende (fecha: primer registro en el historial actual)." },
+    prueba: "tests/niza-mobile-explicit-display.test.mjs", estado: "vigente",
+  },
+  {
+    id: "vista-misma-intervencion", tipo: "clic-espera", motores: "base",
+    orden: ["muestr", "abre", "ficha de"], ejemplo: "Niza, muéstrame la ficha de Ana Prueba",
+    regla: "El permiso de mostrar vale para toda la intervención del profesional aunque la transcripción llegue incompleta: la app espera la frase final. No repitas la llamada por un «cambió la ficha» del mismo turno.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "displayGate({ mobile: mobileSession" },
+    origen: { pr: 1085, fecha: "2026-12-19", motivo: "Se comparaba la orden por texto y la transcripción parcial bloqueaba la vista." },
+    prueba: "tests/niza-display-gate.test.mjs", estado: "vigente",
+  },
+  {
+    id: "vista-show-app-una-vez", tipo: "vista", motores: "base",
+    orden: ["pantalla grande", "muestramelo", "muestr"], ejemplo: "Muéstramelo en la pantalla grande",
+    regla: "Si show_app responde que la app ya está a la vista (changed=false), no lo repitas: di en una frase qué está viendo.",
+    codigo: { archivo: "lib/live-view.ts", contiene: "No vuelvas a llamar show_app" },
+    origen: { pr: 765, fecha: "2026-12-10", motivo: "Repetía show_app cuatro veces respondiendo «ya está a la vista» (primer registro de fallos)." },
+    prueba: "tests/live-vista.test.mjs", estado: "vigente",
+  },
+  {
+    id: "vista-evolucion-vuelve-al-microfono", tipo: "vista", motores: "clinico",
+    orden: ["evolu", "guarda", "muestr"], ejemplo: "Muéstrame la evolución y guárdala",
+    regla: "En manos libres, si save_clinical_review trae backToMicrophone=true ya volvió sola a la pantalla del micrófono: di el resultado y no abras nada más.",
+    ancla: { texto: "backToMicrophone=true", motores: "clinico" },
+    codigo: { archivo: "lib/live-evolution-return.ts", contiene: "export function evolutionSavedView" },
+    origen: { pr: 987, fecha: "2026-12-16", motivo: "Tras «muéstrame la evolución» y guardar, quedaba la ficha en vez de volver al micrófono." },
+    prueba: "tests/evolucion-vuelve-manos-libres.test.mjs", estado: "vigente",
+  },
+  {
+    id: "vista-presupuesto-sin-abrir", tipo: "vista", motores: "base",
+    orden: ["presupuest", "cotiz"], ejemplo: "Hazle un presupuesto nuevo a Juan Pérez",
+    regla: "Al preparar un presupuesto no abras la ficha, el editor ni la vista previa por tu cuenta: prepáralo en la conversación y muéstralo solo si lo pide.",
+    ancla: { texto: "No abras la ficha, el editor ni la vista previa por iniciativa propia" },
+    origen: { pr: 1073, fecha: "2026-12-19", motivo: "El presupuesto se abría solo y tapaba lo que el profesional miraba." },
+    prueba: "tests/niza-new-budget.test.mjs", estado: "vigente",
+  },
+
+  // ── Clics y esperas de pantalla ──────────────────────────────────────────────────────────────────────────────────────
+  {
+    id: "clic-pulsa-tu-el-boton", tipo: "clic-espera", motores: "base",
+    orden: ["aprieta", "pulsa", "presiona", "toca", "clic", "click", "comprime", "expande"], ejemplo: "Aprieta el botón comprimir todo",
+    regla: "Cuando pida apretar, pulsar, tocar o hacer clic en un botón, hazlo tú con press_button (list_buttons si no sabes su nombre). Nunca le pidas que lo pulse él.",
+    ancla: { texto: "Nunca le digas que lo pulse él" },
+    origen: { pr: 765, fecha: "2026-12-10", motivo: "Le decía al profesional que apretara él «Comprimir todo»." },
+    prueba: "tests/niza-manual.test.mjs", estado: "vigente",
+  },
+  {
+    id: "clic-pantalla-quieta", tipo: "clic-espera", motores: "base",
+    orden: ["clic", "pulsa", "aprieta", "escribe", "baja", "sube", "abre"], ejemplo: "Pulsa guardar y baja hasta el final",
+    regla: "Tras un clic, una escritura o una navegación la app ya espera sola a que la pantalla quede quieta y te devuelve state: no agregues pausas ni llames get_screen_state aparte.",
+    codigo: { archivo: "lib/live-settle.ts", contiene: "export function watchScreen" },
+    origen: { pr: 976, fecha: "2026-12-15", motivo: "Esperas fijas después de cada clic hacían lenta a Niza en pantalla." },
+    prueba: "tests/niza-pantalla-rapida.test.mjs", estado: "vigente",
+  },
+  {
+    id: "clic-cierra-ventanas", tipo: "clic-espera", motores: "base",
+    orden: ["cierra", "cierrala"], ejemplo: "Listo, cierra la ventana",
+    regla: "«Cierra», «ciérrala» o «listo, cierra» = close_window (la ventana de más arriba). Si trae datos sin guardar, lee su pregunta y espera el sí.",
+    ancla: { texto: "usa close_window (cierra la de más arriba)" },
+    codigo: { archivo: "lib/live-cleanup.ts", contiene: "export function closeFinishedDialogs" },
+    origen: { fecha: "2026-12-14", motivo: "Luis: «Niza no sabe cerrar ventanas emergentes después de guardar»." },
+    prueba: "tests/niza-cierra-ventanas.test.mjs", estado: "vigente",
+  },
+
+  // ── Confirmaciones ───────────────────────────────────────────────────────────────────────────────────────────────────
+  {
+    id: "confirmar-por-voz-sin-ventanas", tipo: "confirmacion", motores: "base",
+    orden: ["confirm", "si ", "dale", "hazlo"], ejemplo: "Sí, dale, confírmalo ahora",
+    regla: "Sin ventanas emergentes: si una función devuelve needsVoiceConfirmation, todavía no se hizo nada; lee su pregunta y solo con un «sí» claro repite con confirmationId. Nunca pidas tocar la pantalla para aprobar.",
+    ancla: { texto: "Sin ventanas emergentes; confirmar por voz" },
+    codigo: { archivo: "lib/live-voice-confirm.ts", contiene: "export const VOICE_CONFIRM_INSTRUCTION" },
+    capaVoz: "Las aprobaciones son siempre por voz: nunca pidas tocar la pantalla para confirmar.",
+    origen: { pr: 740, fecha: "2026-12-09", motivo: "Regla de Luis: con guantes no se toca la pantalla para aprobar." },
+    prueba: "tests/niza-sin-ventanas.test.mjs", estado: "vigente",
+  },
+  {
+    id: "confirmar-acciones-destructivas", tipo: "confirmacion", motores: "base",
+    orden: ["elimin", "anul", "borra", "descart", "cobr", "abono", "firm", "cierra sesion", "cancela"], ejemplo: "Elimina ese control",
+    regla: "Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo. Esta confirmación no se salta nunca.",
+    ancla: { texto: "eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión piden su «sí» hablado" },
+    capaVoz: "Eliminar, anular, descartar, cobrar, registrar abonos o firmar siempre piden su «sí» hablado antes.",
+    origen: { pr: 740, fecha: "2026-12-09", motivo: "Regla de Luis: guardar y enviar sin preguntar; lo destructivo, siempre con confirmación." },
+    prueba: "tests/niza-sin-ventanas.test.mjs", estado: "vigente",
+  },
+  {
+    id: "confirmar-receta-envio-una-vez", tipo: "confirmacion", motores: "clinico",
+    orden: ["envia", "enviale", "correo", "mail", "emit"], ejemplo: "Emítela y envíasela por correo",
+    regla: "Si pidió enviar la receta completa, esa orden ya autoriza emitir y enviar (email=true): no preguntes «¿la envío?» otra vez. Di «Receta enviada» solo con emailed=true.",
+    ancla: { texto: "Enviar receta completa: la orden expresa ya autoriza email=true", motores: "clinico" },
+    origen: { pr: 985, fecha: "2026-12-16", motivo: "Confirmaba varias veces antes de enviar una receta por correo." },
+    prueba: "tests/live-document-delivery.test.mjs", estado: "vigente",
+  },
+  {
+    id: "confirmar-presupuesto-guardalo", tipo: "confirmacion", motores: "gestion",
+    orden: ["guarda", "terminalo", "dejalo listo", "presupuest"], ejemplo: "Guárdalo, déjalo listo el presupuesto",
+    regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { pr: 1083, fecha: "2026-12-19", motivo: "Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo." },
+    prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
+  },
+
+  // ── Permisos ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+  {
+    id: "permiso-nunca-anular-pagos", tipo: "permiso", motores: "base",
+    orden: ["pago", "abono", "anul", "elimin", "retir", "cartola"], ejemplo: "Anula el pago de Juan Pérez",
+    regla: "Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Corregir un pago con motivo y confirmación sí está permitido.",
+    ancla: { texto: "Nunca anules, elimines ni retires un pago", motores: "gestion" },
+    codigo: { archivo: "app/api/niza/payment-adjustments/route.ts", contiene: "if(action===\"void\")return json({error:\"Niza no anula ni retira pagos" },
+    capaVoz: "Nunca anules, elimines ni retires un pago: eso lo hace una persona a mano en la cartola.",
+    origen: { pr: 1080, fecha: "2026-12-19", motivo: "Regla de Luis del 14-dic-2026, restituida: Niza nunca anula pagos." },
+    prueba: "tests/niza-specialty-finance.test.mjs", estado: "vigente",
+  },
+  {
+    id: "permiso-receta-sin-objetar", tipo: "permiso", motores: "clinico",
+    orden: ["recet", "receta", "medicament", "farmac"], ejemplo: "Recétale amoxicilina 500 cada 8 horas por 7 días",
+    regla: "El profesional dicta la pauta: no elijas ni cambies medicamentos ni dosis, y nunca frenes una receta por motivos farmacológicos; a lo más menciónalo en una frase y sigue.",
+    ancla: { texto: "Nunca objetes ni frenes una receta por motivos farmacológicos", motores: "clinico" },
+    origen: { pr: 985, fecha: "2026-12-16", motivo: "Regla de Luis: el criterio clínico es del profesional." },
+    prueba: "tests/pharmacology-issuance.test.mjs", estado: "vigente",
+  },
+  {
+    id: "permiso-verificado-solo-tras-releer", tipo: "permiso", motores: "base",
+    orden: ["guarda", "quedo", "verific", "listo"], ejemplo: "¿Ya quedó guardado?",
+    regla: "Di «verificado» solo cuando SpeakDent releyó lo guardado (verified_success); con verificationFailed avisa y nunca repitas la escritura por tu cuenta.",
+    ancla: { texto: "Verificación: después de guardar, SpeakDent relee el dato." },
+    codigo: { archivo: "lib/live-write-verify.ts", contiene: "export const VERIFY_INSTRUCTION" },
+    origen: { pr: 874, fecha: "2026-12-12", motivo: "Regla de Luis: «guardado» y «verificado» se dicen solo tras releer." },
+    prueba: "tests/niza-verificador.test.mjs", estado: "vigente",
+  },
+
+  // ── Motor y enrutamiento ─────────────────────────────────────────────────────────────────────────────────────────────
+  {
+    id: "motor-carga-por-la-orden", tipo: "motor", motores: "base",
+    orden: ["evolu", "agend", "recet", "presupuest", "cita", "odontograma"], ejemplo: "Evoluciona a Carolina Soto",
+    regla: "El motor (clínico o gestión) lo carga la app sola según la orden: si la guía de la orden dice que ya está cargado, no vuelvas a pedirlo con select_engine.",
+    codigo: { archivo: "lib/niza-order-guide.ts", contiene: "export function engineForOrder" },
+    origen: { pr: 1088, fecha: "2026-12-19", motivo: "Dependía de que Niza se acordara de llamar select_engine; sin él no tenía las reglas de evolución." },
+    prueba: "tests/niza-guia-por-orden.test.mjs", estado: "vigente",
+  },
+  {
+    id: "motor-evolucion-por-dictado", tipo: "motor", motores: "clinico",
+    orden: ["evolu", "agrega a la", "sumale", "se me olvido anotar", "dicta"], ejemplo: "Agrega a la evolución de hoy que se indicó control",
+    regla: "Toda evolución, también sumar a una ya guardada, pasa por structure_clinical_evolution (el motor de dictado; con evolutionId abre «Sumar a esta sesión»). revise_existing_evolution es solo para erratas.",
+    ancla: { texto: "No uses revise_existing_evolution para agregar contenido clínico", motores: "clinico" },
+    origen: { pr: 1087, fecha: "2026-12-19", motivo: "Luis: «que ocupe el motor de dictado, es más seguro»." },
+    prueba: "tests/niza-sumar-sesion.test.mjs", estado: "vigente",
+  },
+  {
+    id: "motor-agendar-directo", tipo: "motor", motores: "gestion",
+    orden: ["agend", "cita", "hora para"], ejemplo: "Agéndale a Juan Pérez el martes a las 10",
+    regla: "Para agendar no abras la ficha ni la Agenda ni uses formularios: identifica al paciente y usa create_appointment directo.",
+    ancla: { texto: "Agendar rápido (ruta directa, desde cualquier pantalla)", motores: "gestion" },
+    origen: { fecha: "2026-12-17", motivo: "Agendar por voz recorría pantallas y tardaba (agendamiento directo por voz)." },
+    prueba: "tests/niza-reglas-registradas.test.mjs", estado: "vigente",
+  },
+  {
+    id: "motor-documento-nuevo-abre", tipo: "motor", motores: "base",
+    orden: ["nueva receta", "nuevo certificado", "nueva orden", "nuevo consentimiento", "necesito una"], ejemplo: "Necesito una nueva receta",
+    regla: "«Nueva receta», «nuevo certificado», «nueva orden», «nuevo consentimiento» son órdenes de apertura: fill_clinical_document con newDraft=true, sin listar los documentos anteriores.",
+    ancla: { texto: "son órdenes de apertura, no consultas" },
+    codigo: { archivo: "lib/live-document.ts", contiene: "export function explicitNewDocumentKind" },
+    origen: { pr: 1066, fecha: "2026-12-18", motivo: "Listaba los documentos anteriores en vez de abrir uno nuevo." },
+    prueba: "tests/niza-new-document.test.mjs", estado: "vigente",
+  },
+
+  // ── Comportamiento ───────────────────────────────────────────────────────────────────────────────────────────────────
+  {
+    id: "paciente-existente-no-crear", tipo: "comportamiento", motores: "base",
+    orden: ["atender", "atiendo", "evolu", "ficha de", "agend", "voy a"], ejemplo: "Voy a atender a Ana Prueba",
+    regla: "Nombrar a un paciente para verlo, atenderlo, evolucionarlo o agendarlo es buscarlo con find_patient y abrir su ficha. Solo «nuevo paciente», «nuevo ingreso» o «crea la ficha» crean una ficha.",
+    ancla: { texto: "solo «nuevo paciente», «nuevo ingreso», «ingresa a…», «registra a…» o «crea la ficha» crean una ficha" },
+    codigo: { archivo: "lib/niza-manual.ts", contiene: "export function patientIntent" },
+    origen: { pr: 731, fecha: "2026-12-09", motivo: "Abría «Nuevo paciente» para alguien que ya estaba ingresado." },
+    prueba: "tests/niza-manual.test.mjs", estado: "vigente",
+  },
+  {
+    id: "paciente-no-encontrado-reintenta", tipo: "comportamiento", motores: "base",
+    orden: ["busca", "encuentra", "ficha de", "paciente"], ejemplo: "Busca la ficha de Juan Pérez",
+    regla: "Si find_patient no encuentra a alguien, no digas que no existe a la primera: reintenta con el apellido o el RUT, revisa didYouMean y pregunta «¿Te refieres a…?».",
+    ancla: { texto: "Si find_patient no encuentra a alguien, nunca digas que no existe a la primera" },
+    origen: { fecha: "2026-12-09", motivo: "Pedido de Luis: nunca decir «no existe» sin reintentar con apellido o RUT." },
+    prueba: "tests/niza-manual.test.mjs", estado: "vigente",
+  },
+  {
+    id: "paciente-corregir-nombre", tipo: "comportamiento", motores: "base",
+    orden: ["corrige el nombre", "cambia el nombre", "se llama", "nombre"], ejemplo: "Corrige el nombre, se llama Ana María Prueba",
+    regla: "Corregir el nombre de una ficha existente es rename_patient con el ID y el nombre registrado exactos: no abras un ingreso ni pidas RUT, teléfono u otros datos.",
+    ancla: { texto: "Corrección de nombre de una ficha existente" },
+    origen: { pr: 1020, fecha: "2026-12-17", motivo: "Al corregir un nombre pedía todos los datos del ingreso." },
+    prueba: "tests/niza-rename-patient.test.mjs", estado: "vigente",
+  },
+  {
+    id: "paciente-rut-literal", tipo: "comportamiento", motores: "base",
+    orden: ["rut", "run", "raya", "guion"], ejemplo: "Su RUT es 12.345.678 raya 5",
+    regla: "El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo convierte y valida. Si falta el dígito verificador, pregunta solo ese dígito.",
+    ancla: { texto: "Pasa lo oído literalmente en rut" },
+    origen: { pr: 1024, fecha: "2026-12-17", motivo: "Convertía o inventaba cifras del RUT dictado." },
+    prueba: "tests/niza-rut-rapido.test.mjs", estado: "vigente",
+  },
+  {
+    id: "receta-via-dicha", tipo: "comportamiento", motores: "clinico",
+    orden: ["via", "por boca", "oral", "sublingual", "topic", "enjuague"], ejemplo: "Vía oral, por boca",
+    regla: "La vía dicha con palabras comunes («por boca», «bajo la lengua», «enjuague») se pasa tal cual en el dictado del medicamento: la app la lleva a oral, sublingual, etc. No cambies el medicamento.",
+    codigo: { archivo: "lib/live-document.ts", contiene: "export function spokenVia" },
+    origen: { pr: 995, fecha: "2026-12-16", motivo: "No entendía la vía dicha y repetía la pregunta." },
+    prueba: "tests/live-receta-por-voz.test.mjs", estado: "vigente",
+  },
+  {
+    id: "espera-tarea-en-curso-no-corta", tipo: "clic-espera", motores: "base",
+    orden: ["recet", "certificado", "ingres", "formulario", "envia"], ejemplo: "Hazle una receta y envíasela",
+    regla: "Con una receta, certificado, ingreso o formulario a medio hacer la conversación no se corta a los 15 s: espera hasta 45 s. Termina la tarea antes de despedirte.",
+    codigo: { archivo: "lib/live-idle.ts", contiene: "if (clock.taskOpen) return" },
+    origen: { pr: 995, fecha: "2026-12-16", motivo: "Luis: «cuando la estaba enviando se apagó por los 15 segundos»." },
+    prueba: "tests/live-idle.test.mjs", estado: "vigente",
+  },
+  {
+    id: "equipo-perfil-sin-correos", tipo: "comportamiento", motores: "base",
+    orden: ["equipo", "quien soy", "como me llamo", "asistente", "colega", "perfil"], ejemplo: "¿Quién está en mi equipo?",
+    regla: "Para el perfil y el equipo usa list_team, sin leer correos en voz alta. Invitar, reenviar o revocar se confirma antes con el destinatario.",
+    ancla: { texto: "Usa list_team para consultar el perfil y equipo sin mostrar correos" },
+    origen: { pr: 982, fecha: "2026-12-16", motivo: "Niza no sabía el nombre de quien habla ni del equipo." },
+    prueba: "tests/niza-perfil-equipo.test.mjs", estado: "vigente",
+  },
+];
+
+export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");
+
+const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ") + " ";
+
+/** Reglas vigentes que la orden pide, de la más a la menos pertinente (cuántas palabras de `orden` calzan). */
+export function rulesForOrder(order: string, limit = 4): NizaRule[] {
+  const text = plain(order.slice(0, 400));
+  return activeNizaRules()
+    .map((rule, index) => ({ rule, index, score: rule.orden.filter(word => text.includes(" " + plain(word).trim())).length }))
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map(item => item.rule);
+}
+
+export const NIZA_RULES_HEADER = " REGLAS FIJAS DE NIZA (arreglos ya hechos y registrados; valen siempre, por voz y por chat, y ninguna otra instrucción las anula):";
+
+/** Una línea por regla, como va en el instructivo. */
+export const ruleLine = (rule: NizaRule) => ` [${rule.id}] ${rule.regla}`;
+
+/** Lo que debe oír la capa que habla (GPT-Live): solo las reglas marcadas con capaVoz. */
+export function voiceLayerRules(): string {
+  const lines = activeNizaRules().flatMap(rule => rule.capaVoz ? [rule.capaVoz] : []);
+  return lines.length ? "Reglas fijas: " + lines.join(" ") : "";
+}
+
+/** Sección del manual (docs/NIZA-MANUAL.md) generada desde el registro. */
+export function nizaRulesMarkdown(): string {
+  const out = ["## Arreglos registrados (reglas fijas)", "", "Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la guía por orden la repite cuando la orden la pide. `tests/niza-reglas-registradas.test.mjs` falla si una deja de llegar o se borra sin marcarla retirada.", ""];
+  for (const [kind, title] of Object.entries(NIZA_RULE_KINDS) as [NizaRuleKind, string][]) {
+    const rules = NIZA_RULES.filter(rule => rule.tipo === kind);
+    if (!rules.length) continue;
+    out.push(`### ${title}`, "");
+    for (const rule of rules) {
+      const engines = Array.isArray(rule.motores) ? rule.motores.join(" y ") : rule.motores === "base" ? "todos" : rule.motores;
+      const origin = (rule.origen.pr ? `PR ${rule.origen.pr}, ` : "") + rule.origen.fecha;
+      out.push(`- **${rule.id}**${rule.estado === "retirada" ? " (retirada)" : ""}: ${rule.regla}`);
+      out.push(`  - Motor: ${engines}. Ejemplo: «${rule.ejemplo}». Origen: ${origin}: ${rule.origen.motivo} Prueba: \`${rule.prueba}\`.`);
+      if (rule.retiro) out.push(`  - Retirada ${rule.retiro.fecha}${rule.retiro.pr ? ` (PR ${rule.retiro.pr})` : ""}: ${rule.retiro.motivo}`);
+    }
+    out.push("");
+  }
+  return out.join("\n");
+}

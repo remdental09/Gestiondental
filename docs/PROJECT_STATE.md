@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Registro único de arreglos de Niza · 20 de diciembre de 2026
+- Pedido de Luis: cada arreglo, clic, espera y solución de Niza debe quedar tipificado y enrutado para que no se olvide (el 19-dic el commit 64b27e1 reescribió instrucciones y Niza «olvidó de golpe» arreglos previos; lo corrigió el PR 1085).
+- `lib/niza-rules.ts` es el registro: cada ficha tiene id, tipo (comportamiento, clic-espera, confirmación, permiso, motor, vista), motor, palabras de la orden y frase de ejemplo, regla, origen (PR y fecha), prueba y estado. Sembrado con 26 arreglos reales de diciembre; nada inventado (los que no tienen PR conocido lo dicen).
+- Cada regla vigente llega sola: al final del instructivo de su motor (voz, manos libres y pantalla, y chat escrito «todos»), a la capa que habla (las marcadas `capaVoz`, p. ej. nunca anular pagos) y, cuando la orden la pide, a la guía por orden (`lib/niza-order-guide.ts`, ahora con arreglos y ejemplos que fallaron antes que los temas largos) y a `consult_speakdent_manual`. `docs/NIZA-MANUAL.md` incluye la sección «Arreglos registrados».
+- `tests/niza-reglas-registradas.test.mjs` falla si una regla deja de llegar a algún motor/modo, al chat o a la capa de voz; si se reescribe el texto del instructivo anclado o el código que la hace cumplir; si una frase de ejemplo ya no la enruta; o si un id guardado en `tests/fixtures/niza-reglas-ids.json` desaparece sin marcarla `retirada`. Se comprobó que falla al borrar una regla, reescribir un ancla y desconectar la capa de voz.
+- Nunca se retiran: Niza no anula pagos y las confirmaciones destructivas por voz. Sin probar con voz real.
+
 ## Equivalencia operativa de Niza · 19 de diciembre de 2026
 
 - Pedido de Luis: Niza debe poder hacer lo mismo que el profesional, por voz y por chat, sin bloqueos artificiales. Voz y chat ya comparten el mismo ejecutor, permisos y confirmaciones; `scripts/niza-coverage.mjs` ahora falla si una herramienta del catálogo queda sin ejecutor real y muestra la columna Ejecutor en docs/NIZA_COVERAGE.md.

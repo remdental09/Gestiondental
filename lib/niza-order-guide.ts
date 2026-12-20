@@ -8,6 +8,7 @@
  */
 import type { NizaEngine } from "./niza-engines.ts";
 import { consultNizaManual } from "./niza-manual.ts";
+import { rulesForOrder } from "./niza-rules.ts";
 
 const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.]+/g, " ") + " ";
 
@@ -26,22 +27,33 @@ export function engineForOrder(order: string): NizaEngine | null {
 
 const MAX_GUIDE = 3200;
 
-/** Reglas del manual para esta orden, listas para el final del instructivo. Vacío si el manual no cubre la frase. */
+/**
+ * Reglas del manual para esta orden, listas para el final del instructivo. Vacío si ni el manual ni el registro la cubren.
+ * Orden de prioridad (20-dic-2026): primero lo específico (arreglos registrados de lib/niza-rules.ts y frases que ya
+ * fallaron), después las reglas generales del tema. Antes iban primero los temas, largos, y el recorte de MAX_GUIDE
+ * dejaba fuera justo el ejemplo con «antes fallaba» (p. ej. «Recétale amoxicilina…» o «Hazle un certificado»).
+ */
 export function orderGuide(order: string, screen?: string, engine?: NizaEngine | null): string {
   const query = order.trim();
   // Saludos y frases sueltas («hola Niza», «gracias») no son una orden: no llevan guía.
   if (query.split(/\s+/).filter(Boolean).length < 3) return "";
   const answer = consultNizaManual({ query, screen }, { topics: 2, examples: 2 });
-  if (!answer.topics.length && !answer.examples.length) return "";
-  const lines = ["", "GUÍA DEL MANUAL PARA LA ORDEN QUE ACABAS DE OÍR (la aplicó la app por ti; síguela y no la leas en voz alta):"];
-  if (answer.patientIntent) lines.push(answer.patientIntent === "nuevo" ? "- Es un paciente NUEVO: ingreso." : "- Es un paciente que YA tiene ficha: búscalo con find_patient y abre su ficha; no crees una ficha nueva.");
-  if (engine) lines.push(`- Ya está cargado el motor «${engine}»: no vuelvas a pedirlo con select_engine.`);
+  const fixes = rulesForOrder(query);
+  if (!answer.topics.length && !answer.examples.length && !fixes.length) return "";
+  const head = ["", "GUÍA DEL MANUAL PARA LA ORDEN QUE ACABAS DE OÍR (la aplicó la app por ti; síguela y no la leas en voz alta):"];
+  if (answer.patientIntent) head.push(answer.patientIntent === "nuevo" ? "- Es un paciente NUEVO: ingreso." : "- Es un paciente que YA tiene ficha: búscalo con find_patient y abre su ficha; no crees una ficha nueva.");
+  if (engine) head.push(`- Ya está cargado el motor «${engine}»: no vuelvas a pedirlo con select_engine.`);
+  for (const rule of fixes) head.push(`- Regla fija [${rule.id}]: ${rule.regla}`);
+  for (const example of answer.examples) head.push(`- Parecida a «${example.phrase}»: ${example.action}${example.before ? ` (antes fallaba: ${example.before})` : ""}`);
+  const topics: string[] = [];
   for (const topic of answer.topics) {
-    lines.push(`- ${topic.title}:`);
-    for (const rule of topic.rules) lines.push(`  · ${rule}`);
+    topics.push(`- ${topic.title}:`);
+    for (const rule of topic.rules) topics.push(`  · ${rule}`);
   }
-  for (const example of answer.examples) lines.push(`- Parecida a «${example.phrase}»: ${example.action}${example.before ? ` (antes fallaba: ${example.before})` : ""}`);
   const closing = "Si esta guía no calza con lo que pidió, pregunta en vez de adivinar.";
-  const text = lines.join("\n");
-  return (text.length > MAX_GUIDE ? text.slice(0, MAX_GUIDE).replace(/\s+\S*$/, "") + " …" : text) + "\n" + closing;
+  const fixed = head.join("\n");
+  const room = MAX_GUIDE - fixed.length;
+  const rest = topics.join("\n");
+  const tail = room <= 0 || !rest ? "" : "\n" + (rest.length > room ? rest.slice(0, room).replace(/\s+\S*$/, "") + " …" : rest);
+  return fixed + tail + "\n" + closing;
 }
