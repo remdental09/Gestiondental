@@ -202,7 +202,7 @@ try{
   const off=await s.run('Cámbiale el título','edit_budget_draft',{draftId:r.draftId,revision:r2.revision,operation:'title',title:'Plan periodontal'});
   assert.equal(off.ok,false);assert.equal(off.offline,true);
   store.offline=false;
-  const savedC=await s.run('Guárdalo','save_budget_draft',{});
+  const savedC=await s.run('Guárdalo','get_budget_operation_status',{},!voice?{transcriptDelay:3500}:{});
   assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(savedC.totals.total,60000);
   ok('C/D/E continuidad '+tag+' → '+(!voice?'voz':'chat'),'folio '+savedC.budgetId);
   // K: dos borradores de la misma ficha → pide elegir.

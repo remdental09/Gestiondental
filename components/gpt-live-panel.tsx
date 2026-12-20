@@ -1347,7 +1347,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const originScope=handoffScope.current;
             const turnAtCall = utteranceRef.current;
             const budgetTurnAtCall=budgetTurnRef.current;
-            const recoveredStatusDraft=recoverBudgetSave&&requestedItem?.name==="get_budget_operation_status"?budgetDraftIdRef.current:null;
+            const recoveredStatusDraft=requestedItem?.name==="get_budget_operation_status"?budgetDraftIdRef.current:null;
             const recoveredStatusPatient=recoveredStatusDraft?budgetDraftPatientRef.current:null;
             const editAtCall = navigationRevision();
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
@@ -1356,12 +1356,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             let referenceShown = false;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               // En voz la llamada puede adelantarse a la transcripción completa.
-              if(listedAtCall.length)for(let waited=0;budgetTurnRef.current===budgetTurnAtCall&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)
+              if(listedAtCall.length||requestedItem?.name==="get_budget_operation_status")for(let waited=0;budgetTurnRef.current===budgetTurnAtCall&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
                 await new Promise(resolve=>window.setTimeout(resolve,50));
               const listOrder=budgetTurnRef.current===budgetTurnAtCall&&budgetTranscriptFinalRef.current
                 ?listedBudgetOrder(utteranceRef.current,listedAtCall):null;
               const listTarget=listOrder?.drafts.length===1?listOrder.drafts[0]:null;
-              const item=listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:initialItem;
+              const lateRecover=!recoverBudgetSave&&!listOrder&&requestedItem?.name==="get_budget_operation_status"&&budgetTurnRef.current===budgetTurnAtCall&&budgetTranscriptFinalRef.current&&(()=>{
+                try { return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===recoveredStatusPatient)&&recoverSaveFromBudgetStatus(utteranceRef.current,JSON.parse(requestedItem.arguments||"{}"),recoveredStatusDraft,recoveredStatusPatient,budgetSaveAttemptTurnRef.current===budgetTurnAtCall); }
+                catch { return false; }
+              })();
+              const item=listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:lateRecover?{...initialItem,name:"save_budget_draft"}:initialItem;
               const listCurrent=()=>!activeDialog()&&sameListedBudgetDrafts(listedAtCall,visibleListedBudgetDrafts(document,screenRef.current?.patientId));
               const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
               if (mobileStep) setMobileProgress(mobileStep);
@@ -1374,7 +1378,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
               // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
-              if(recoverBudgetSave)callArgs=editorClickSave?{}:recoveredStatusDraft&&recoveredStatusPatient!==null
+              if(recoverBudgetSave||lateRecover)callArgs=editorClickSave?{}:recoveredStatusDraft&&recoveredStatusPatient!==null
                 ?{draftId:recoveredStatusDraft,patientId:recoveredStatusPatient}
                 :{...(typeof callArgs.draftId==="string"?{draftId:callArgs.draftId}:{}),
                 ...(typeof callArgs.patientId==="number"?{patientId:callArgs.patientId}:typeof callArgs.draftId!=="string"&&budgetDraftPatientRef.current!==null?{patientId:budgetDraftPatientRef.current}:{})};
@@ -1922,7 +1926,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                               ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
                                 :handler(name,{...input,editorKey},undefined,approved)
                               :handler(name,input,undefined,approved):undefined,
-                            current:stillCurrent,confirmed,editorControl:!!editorKey||!!listTarget,contextualRecovery:recoverBudgetSave&&!editorKey,trace,
+                            current:stillCurrent,confirmed,editorControl:!!editorKey||!!listTarget,contextualRecovery:(recoverBudgetSave||lateRecover)&&!editorKey,trace,
                             offerConfirmation:input=>{
                               const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?"¿Confirmas guardar este presupuesto dejando las prestaciones sin precio?":"¿Confirmas guardar este borrador como presupuesto?");
                               budgetSaveConfirmationRef.current={id:question.confirmationId,turn:budgetTurnAtCall};
