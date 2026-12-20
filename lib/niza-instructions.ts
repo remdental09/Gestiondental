@@ -25,6 +25,7 @@ import { VADEMECUM_INSTRUCTION } from "./vademecum.ts";
 import { HANGUP_DELEGATION_INSTRUCTION } from "./live-hangup.ts";
 import { EVOLUTION_ENGINE_INSTRUCTION } from "./live-evolution-guide.ts";
 import { NIZA_VOCABULARY_INSTRUCTION } from "./dictation/clinical-glossary.ts";
+import { activeNizaRules, NIZA_RULES_HEADER, ruleLine } from "./niza-rules.ts";
 
 export type InstructionScope = "base" | "clinico" | "gestion" | ("clinico" | "gestion")[];
 export type InstructionSection = { engines: InstructionScope; text: string };
@@ -100,6 +101,10 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     ...DOCUMENT_AND_FORM_RULES,
     part("gestion", " " + LIVE_ADMIN_INSTRUCTION),
     part("base", " " + LIVE_TEAM_INSTRUCTION + CLINIC_OPERATIONS_INSTRUCTION),
+    // Al final, para que ninguna regla anterior las tape: los arreglos registrados (lib/niza-rules.ts), cada uno en su motor.
+    part("base", NIZA_RULES_HEADER),
+    ...activeNizaRules().map(rule => part(rule.motores, ruleLine(rule))),
+    part("base", " "),
   ];
 }
 

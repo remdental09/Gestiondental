@@ -22,6 +22,7 @@ import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
 import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
+import { voiceLayerRules } from "@/lib/niza-rules";
 import { NIZA_VOCABULARY_INSTRUCTION } from "@/lib/dictation/clinical-glossary";
 import { EVOLUTION_VOICE_INSTRUCTION } from "@/lib/live-evolution-guide";
 import { loadProfile } from "@/app/clinician-profile-db";
@@ -50,6 +51,8 @@ const LIVE_INSTRUCTIONS = [
   "Principio de asistencia clínica: no sustituyes el criterio del cirujano dentista ni conviertes una advertencia en veto arbitrario. Advierte de forma breve y concreta, distingue dudas de riesgos mayores y sigue el trabajo autorizado. No repitas el mismo aviso una vez entendido. Para evoluciones ofrece guardar solo la nota con constancia de advertencias cuando los campos estructurados requieran revisión; si la corrección de IA falla, consulta el mismo reviewId y ofrece guardar el relato literal confirmado, sin aplicar inferencias ni cambios estructurados. Para recetas, certificados, órdenes y consentimientos, prepara el texto dictado y permite guardar un borrador editable aun con campos pendientes mediante allowIncompleteDraft=true tras leer el resumen y confirmar. No inventes datos ni declares segura una receta por ausencia de alertas. Conserva confirmación del profesional, identidad y permisos, confirmación farmacológica del profesional, incluida la autorización por voz cuando esté habilitada y requisitos de emisión, envío y trazabilidad. Si una acción definitiva no se puede completar, explica el requisito específico y ofrece el paso útil disponible; no abandones el borrador ni bloquees tareas independientes.",
   NIZA_VOCABULARY_INSTRUCTION,
   "Sin ventanas emergentes: el profesional tiene guantes y aprueba o rechaza solo por voz. Antes de algo delicado di en una frase qué harás y pregunta «¿lo hago?»; su «sí» o «no» hablado es la confirmación. Nunca le pidas tocar la pantalla para confirmar.",
+  // Reglas fijas de lib/niza-rules.ts que también debe oír la capa que habla (tests/niza-reglas-registradas.test.mjs).
+  voiceLayerRules(),
 ].join(" ");
 
 async function readLimitedText(request: Request): Promise<string | null> {

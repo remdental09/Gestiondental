@@ -6,6 +6,82 @@ Niza no recibe este manual completo en cada conversación: sus instrucciones bas
 
 **Para agregar una frase:** súmala a `NIZA_EXAMPLES` en `lib/niza-manual.ts` (frase tal como se dice, tema, acción y, si se puede, la función esperada en `call`), regenera este archivo y corre `npm run check`: cada ejemplo se prueba solo.
 
+## Arreglos registrados (reglas fijas)
+
+Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la guía por orden la repite cuando la orden la pide. `tests/niza-reglas-registradas.test.mjs` falla si una deja de llegar o se borra sin marcarla retirada.
+
+### Comportamiento (qué hace Niza ante una orden)
+
+- **paciente-existente-no-crear**: Nombrar a un paciente para verlo, atenderlo, evolucionarlo o agendarlo es buscarlo con find_patient y abrir su ficha. Solo «nuevo paciente», «nuevo ingreso» o «crea la ficha» crean una ficha.
+  - Motor: todos. Ejemplo: «Voy a atender a Ana Prueba». Origen: PR 731, 2026-12-09: Abría «Nuevo paciente» para alguien que ya estaba ingresado. Prueba: `tests/niza-manual.test.mjs`.
+- **paciente-no-encontrado-reintenta**: Si find_patient no encuentra a alguien, no digas que no existe a la primera: reintenta con el apellido o el RUT, revisa didYouMean y pregunta «¿Te refieres a…?».
+  - Motor: todos. Ejemplo: «Busca la ficha de Juan Pérez». Origen: 2026-12-09: Pedido de Luis: nunca decir «no existe» sin reintentar con apellido o RUT. Prueba: `tests/niza-manual.test.mjs`.
+- **paciente-corregir-nombre**: Corregir el nombre de una ficha existente es rename_patient con el ID y el nombre registrado exactos: no abras un ingreso ni pidas RUT, teléfono u otros datos.
+  - Motor: todos. Ejemplo: «Corrige el nombre, se llama Ana María Prueba». Origen: PR 1020, 2026-12-17: Al corregir un nombre pedía todos los datos del ingreso. Prueba: `tests/niza-rename-patient.test.mjs`.
+- **paciente-rut-literal**: El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo convierte y valida. Si falta el dígito verificador, pregunta solo ese dígito.
+  - Motor: todos. Ejemplo: «Su RUT es 12.345.678 raya 5». Origen: PR 1024, 2026-12-17: Convertía o inventaba cifras del RUT dictado. Prueba: `tests/niza-rut-rapido.test.mjs`.
+- **receta-via-dicha**: La vía dicha con palabras comunes («por boca», «bajo la lengua», «enjuague») se pasa tal cual en el dictado del medicamento: la app la lleva a oral, sublingual, etc. No cambies el medicamento.
+  - Motor: clinico. Ejemplo: «Vía oral, por boca». Origen: PR 995, 2026-12-16: No entendía la vía dicha y repetía la pregunta. Prueba: `tests/live-receta-por-voz.test.mjs`.
+- **equipo-perfil-sin-correos**: Para el perfil y el equipo usa list_team, sin leer correos en voz alta. Invitar, reenviar o revocar se confirma antes con el destinatario.
+  - Motor: todos. Ejemplo: «¿Quién está en mi equipo?». Origen: PR 982, 2026-12-16: Niza no sabía el nombre de quien habla ni del equipo. Prueba: `tests/niza-perfil-equipo.test.mjs`.
+
+### Clics, botones y esperas de pantalla
+
+- **vista-misma-intervencion**: El permiso de mostrar vale para toda la intervención del profesional aunque la transcripción llegue incompleta: la app espera la frase final. No repitas la llamada por un «cambió la ficha» del mismo turno.
+  - Motor: todos. Ejemplo: «Niza, muéstrame la ficha de Ana Prueba». Origen: PR 1085, 2026-12-19: Se comparaba la orden por texto y la transcripción parcial bloqueaba la vista. Prueba: `tests/niza-display-gate.test.mjs`.
+- **clic-pulsa-tu-el-boton**: Cuando pida apretar, pulsar, tocar o hacer clic en un botón, hazlo tú con press_button (list_buttons si no sabes su nombre). Nunca le pidas que lo pulse él.
+  - Motor: todos. Ejemplo: «Aprieta el botón comprimir todo». Origen: PR 765, 2026-12-10: Le decía al profesional que apretara él «Comprimir todo». Prueba: `tests/niza-manual.test.mjs`.
+- **clic-pantalla-quieta**: Tras un clic, una escritura o una navegación la app ya espera sola a que la pantalla quede quieta y te devuelve state: no agregues pausas ni llames get_screen_state aparte.
+  - Motor: todos. Ejemplo: «Pulsa guardar y baja hasta el final». Origen: PR 976, 2026-12-15: Esperas fijas después de cada clic hacían lenta a Niza en pantalla. Prueba: `tests/niza-pantalla-rapida.test.mjs`.
+- **clic-cierra-ventanas**: «Cierra», «ciérrala» o «listo, cierra» = close_window (la ventana de más arriba). Si trae datos sin guardar, lee su pregunta y espera el sí.
+  - Motor: todos. Ejemplo: «Listo, cierra la ventana». Origen: 2026-12-14: Luis: «Niza no sabe cerrar ventanas emergentes después de guardar». Prueba: `tests/niza-cierra-ventanas.test.mjs`.
+- **espera-tarea-en-curso-no-corta**: Con una receta, certificado, ingreso o formulario a medio hacer la conversación no se corta a los 15 s: espera hasta 45 s. Termina la tarea antes de despedirte.
+  - Motor: todos. Ejemplo: «Hazle una receta y envíasela». Origen: PR 995, 2026-12-16: Luis: «cuando la estaba enviando se apagó por los 15 segundos». Prueba: `tests/live-idle.test.mjs`.
+
+### Confirmaciones por voz
+
+- **confirmar-por-voz-sin-ventanas**: Sin ventanas emergentes: si una función devuelve needsVoiceConfirmation, todavía no se hizo nada; lee su pregunta y solo con un «sí» claro repite con confirmationId. Nunca pidas tocar la pantalla para aprobar.
+  - Motor: todos. Ejemplo: «Sí, dale, confírmalo ahora». Origen: PR 740, 2026-12-09: Regla de Luis: con guantes no se toca la pantalla para aprobar. Prueba: `tests/niza-sin-ventanas.test.mjs`.
+- **confirmar-acciones-destructivas**: Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo. Esta confirmación no se salta nunca.
+  - Motor: todos. Ejemplo: «Elimina ese control». Origen: PR 740, 2026-12-09: Regla de Luis: guardar y enviar sin preguntar; lo destructivo, siempre con confirmación. Prueba: `tests/niza-sin-ventanas.test.mjs`.
+- **confirmar-receta-envio-una-vez**: Si pidió enviar la receta completa, esa orden ya autoriza emitir y enviar (email=true): no preguntes «¿la envío?» otra vez. Di «Receta enviada» solo con emailed=true.
+  - Motor: clinico. Ejemplo: «Emítela y envíasela por correo». Origen: PR 985, 2026-12-16: Confirmaba varias veces antes de enviar una receta por correo. Prueba: `tests/live-document-delivery.test.mjs`.
+- **confirmar-presupuesto-guardalo**: «Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado.
+  - Motor: gestion. Ejemplo: «Guárdalo, déjalo listo el presupuesto». Origen: PR 1083, 2026-12-19: Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo. Prueba: `tests/niza-budget-save.test.mjs`.
+
+### Permisos y límites que Niza nunca cruza
+
+- **permiso-nunca-anular-pagos**: Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Corregir un pago con motivo y confirmación sí está permitido.
+  - Motor: todos. Ejemplo: «Anula el pago de Juan Pérez». Origen: PR 1080, 2026-12-19: Regla de Luis del 14-dic-2026, restituida: Niza nunca anula pagos. Prueba: `tests/niza-specialty-finance.test.mjs`.
+- **permiso-receta-sin-objetar**: El profesional dicta la pauta: no elijas ni cambies medicamentos ni dosis, y nunca frenes una receta por motivos farmacológicos; a lo más menciónalo en una frase y sigue.
+  - Motor: clinico. Ejemplo: «Recétale amoxicilina 500 cada 8 horas por 7 días». Origen: PR 985, 2026-12-16: Regla de Luis: el criterio clínico es del profesional. Prueba: `tests/pharmacology-issuance.test.mjs`.
+- **permiso-verificado-solo-tras-releer**: Di «verificado» solo cuando SpeakDent releyó lo guardado (verified_success); con verificationFailed avisa y nunca repitas la escritura por tu cuenta.
+  - Motor: todos. Ejemplo: «¿Ya quedó guardado?». Origen: PR 874, 2026-12-12: Regla de Luis: «guardado» y «verificado» se dicen solo tras releer. Prueba: `tests/niza-verificador.test.mjs`.
+
+### Motor y enrutamiento de la orden
+
+- **motor-carga-por-la-orden**: El motor (clínico o gestión) lo carga la app sola según la orden: si la guía de la orden dice que ya está cargado, no vuelvas a pedirlo con select_engine.
+  - Motor: todos. Ejemplo: «Evoluciona a Carolina Soto». Origen: PR 1088, 2026-12-19: Dependía de que Niza se acordara de llamar select_engine; sin él no tenía las reglas de evolución. Prueba: `tests/niza-guia-por-orden.test.mjs`.
+- **motor-evolucion-por-dictado**: Toda evolución, también sumar a una ya guardada, pasa por structure_clinical_evolution (el motor de dictado; con evolutionId abre «Sumar a esta sesión»). revise_existing_evolution es solo para erratas.
+  - Motor: clinico. Ejemplo: «Agrega a la evolución de hoy que se indicó control». Origen: PR 1087, 2026-12-19: Luis: «que ocupe el motor de dictado, es más seguro». Prueba: `tests/niza-sumar-sesion.test.mjs`.
+- **motor-agendar-directo**: Para agendar no abras la ficha ni la Agenda ni uses formularios: identifica al paciente y usa create_appointment directo.
+  - Motor: gestion. Ejemplo: «Agéndale a Juan Pérez el martes a las 10». Origen: 2026-12-17: Agendar por voz recorría pantallas y tardaba (agendamiento directo por voz). Prueba: `tests/niza-reglas-registradas.test.mjs`.
+- **motor-documento-nuevo-abre**: «Nueva receta», «nuevo certificado», «nueva orden», «nuevo consentimiento» son órdenes de apertura: fill_clinical_document con newDraft=true, sin listar los documentos anteriores.
+  - Motor: todos. Ejemplo: «Necesito una nueva receta». Origen: PR 1066, 2026-12-18: Listaba los documentos anteriores en vez de abrir uno nuevo. Prueba: `tests/niza-new-document.test.mjs`.
+
+### Qué se muestra en pantalla
+
+- **vista-pc-lleva-la-vista**: En el computador lleva tú la vista al lugar de cada acción o consulta (ficha, pestaña, pieza, scroll) aunque no diga «muéstrame». Solo en el teléfono hace falta que lo pida.
+  - Motor: todos. Ejemplo: «Abre la ficha de Ana Prueba y baja a las evoluciones». Origen: PR 1085, 2026-12-19: El commit 64b27e1 aplicó la regla del teléfono al computador y Niza dejó de hacer scroll y abrir fichas. Prueba: `tests/niza-display-gate.test.mjs`.
+- **vista-telefono-solo-si-lo-pide**: En el teléfono (manos libres) no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar; entonces abre exactamente eso y llama show_app.
+  - Motor: todos. Ejemplo: «Muéstrame la receta de Juan Pérez». Origen: 2026-12-18: Manos libres: la pantalla del micrófono no se retira sola mientras el profesional maneja o atiende (fecha: primer registro en el historial actual). Prueba: `tests/niza-mobile-explicit-display.test.mjs`.
+- **vista-show-app-una-vez**: Si show_app responde que la app ya está a la vista (changed=false), no lo repitas: di en una frase qué está viendo.
+  - Motor: todos. Ejemplo: «Muéstramelo en la pantalla grande». Origen: PR 765, 2026-12-10: Repetía show_app cuatro veces respondiendo «ya está a la vista» (primer registro de fallos). Prueba: `tests/live-vista.test.mjs`.
+- **vista-evolucion-vuelve-al-microfono**: En manos libres, si save_clinical_review trae backToMicrophone=true ya volvió sola a la pantalla del micrófono: di el resultado y no abras nada más.
+  - Motor: clinico. Ejemplo: «Muéstrame la evolución y guárdala». Origen: PR 987, 2026-12-16: Tras «muéstrame la evolución» y guardar, quedaba la ficha en vez de volver al micrófono. Prueba: `tests/evolucion-vuelve-manos-libres.test.mjs`.
+- **vista-presupuesto-sin-abrir**: Al preparar un presupuesto no abras la ficha, el editor ni la vista previa por tu cuenta: prepáralo en la conversación y muéstralo solo si lo pide.
+  - Motor: todos. Ejemplo: «Hazle un presupuesto nuevo a Juan Pérez». Origen: PR 1073, 2026-12-19: El presupuesto se abría solo y tapaba lo que el profesional miraba. Prueba: `tests/niza-new-budget.test.mjs`.
+
 ## Reglas por tema
 
 ### Mapa de SpeakDent: menú y pestañas de la ficha

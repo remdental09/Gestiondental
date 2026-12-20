@@ -14,6 +14,7 @@
  * Sin nombres, RUT ni datos de pacientes reales: usa nombres inventados («Ana Prueba», «Juan Pérez»).
  */
 import { HELP_TOPICS } from "./help-guide.ts";
+import { nizaRulesMarkdown, rulesForOrder } from "./niza-rules.ts";
 import { SPEAKDENT_MAP_INSTRUCTION, SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS, speakdentMapMarkdown } from "./speakdent-map.ts";
 
 export type NizaTopic = {
@@ -401,6 +402,8 @@ export type NizaManualAnswer = {
   patientIntent?: "nuevo" | "existente";
   topics: { id: string; title: string; rules: string[]; screenHowTo?: string[] }[];
   examples: { phrase: string; action: string; before?: string }[];
+  /** Arreglos registrados (lib/niza-rules.ts) que esta frase pide. */
+  fixes?: { id: string; rule: string }[];
   note: string;
 };
 
@@ -426,6 +429,7 @@ export function consultNizaManual(input: { query?: string; screen?: string }, li
     return { topic, score };
   }).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limits.topics);
   const intent = query ? patientIntent(query) : null;
+  const fixes = query ? rulesForOrder(query, 1).map(rule => ({ id: rule.id, rule: rule.regla.split(/(?<=[.:])\s/)[0].slice(0, 120) })) : [];
   return {
     ...(screen ? { screen } : {}),
     ...(intent ? { patientIntent: intent } : {}),
@@ -433,8 +437,10 @@ export function consultNizaManual(input: { query?: string; screen?: string }, li
       const howTo = (topic.help ?? []).flatMap(id => HELP_TOPICS.find(help => help.id === id)?.steps ?? []).slice(0, 3);
       return { id: topic.id, title: topic.title, rules: topic.rules, ...(howTo.length ? { screenHowTo: howTo } : {}) };
     }),
-    examples: examples.map(({ example }) => ({ phrase: example.phrase, action: example.action, ...(example.before ? { before: example.before } : {}) })),
-    note: topics.length || examples.length
+    // Con arreglos registrados la respuesta sigue corta: un ejemplo menos por cada dos arreglos (van a la voz).
+    examples: examples.slice(0, Math.max(1, limits.examples - fixes.length)).map(({ example }) => ({ phrase: example.phrase, action: example.action, ...(example.before ? { before: example.before } : {}) })),
+    ...(fixes.length ? { fixes } : {}),
+    note: topics.length || examples.length || fixes.length
       ? "Guía interna: aplícala sin leerla en voz alta. Si aún hay duda, pregunta al profesional."
       : "El manual no cubre esto: pregunta al profesional qué quiere exactamente.",
   };
@@ -462,6 +468,7 @@ export function nizaManualMarkdown(): string {
     "",
     "**Para agregar una frase:** súmala a `NIZA_EXAMPLES` en `lib/niza-manual.ts` (frase tal como se dice, tema, acción y, si se puede, la función esperada en `call`), regenera este archivo y corre `npm run check`: cada ejemplo se prueba solo.",
     "",
+    nizaRulesMarkdown(),
     "## Reglas por tema",
   ];
   for (const topic of NIZA_TOPICS) {
