@@ -45,7 +45,8 @@ const addDays = (iso: string, days: number) => { const [y, m, d] = iso.split("-"
  * entonces vale `spokenDate`.
  */
 export function relativeDay(text: string, today: string): string | null {
-  const said = String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 80);
+  const said = String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 80)
+    .replace(/\b(por|de|en|a) la manana\b/g, " "); // «el martes por la mañana»: es la hora del día, no «mañana»
   if (!said || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return null;
   if (/\bpasado manana\b/.test(said)) return addDays(today, 2);
   if (/\banteayer\b|\banteriorayer\b/.test(said)) return addDays(today, -2);

@@ -37,7 +37,7 @@ export function parseLiveNavigation(name: string, args: unknown, today: string =
   if (name === "open_agenda_date") {
     if (typeof value.day !== "string") return null;
     // El modelo puede pasar lo que dijo el profesional («mañana», «el martes», «15 de enero»): se traduce aquí, en hora de Chile.
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(value.day) ? value.day : relativeDay(value.day, today) ?? spokenDate(value.day, today);
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(value.day) ? value.day : spokenDate(value.day, today) ?? relativeDay(value.day, today);
     if (!day) return null;
     const date = new Date(day + "T12:00:00Z");
     if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) return null;
