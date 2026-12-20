@@ -1869,7 +1869,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       }else if(item.name==="discard_budget_draft"){
                         // Una sola confirmación, vinculada a estos borradores y esta ficha: el confirmationId solo sirve para la misma llamada.
                         result=await (budgetActionRef.current?.(item.name,{...args,contentNeedsConfirmation:true,confirmed:voiceApproved},undefined,voiceApproved)??{ok:false,discarded:false,message:"Editor de presupuestos no disponible."});
-                        if(result.needsConfirmation===true&&typeof result.question==="string"&&!voiceApproved)result={...result,...askVoiceConfirmation(item.name,callArgs,result.question),discarded:false,message:String(result.message??"")+" Lee solo esa pregunta; con el «sí» repite exactamente esta llamada agregando confirmationId."};
+                        // El «sí» queda atado a los borradores ya resueltos (no a un draftId omitido que luego podría apuntar a otro).
+                        const pendingIds=Array.isArray(result.pendingConfirmation)?(result.pendingConfirmation as Array<{draftId?:unknown}>).map(d=>d.draftId).filter((id):id is string=>typeof id==="string"):[];
+                        if(result.needsConfirmation===true&&typeof result.question==="string"&&!voiceApproved&&pendingIds.length&&typeof result.patientId==="number"){
+                          const exact={patientId:result.patientId,draftIds:pendingIds};
+                          const asked=askVoiceConfirmation(item.name,exact,result.question);
+                          result={...result,...asked,discarded:false,arguments:exact,message:String(result.message??"")+" Lee solo esa pregunta; con el «sí» llama discard_budget_draft con patientId="+exact.patientId+", draftIds="+JSON.stringify(pendingIds)+" y confirmationId="+asked.confirmationId+"."};
+                        }
                         if(result.discarded===true||voiceApproved)discardOrderTurnRef.current=null;
                       }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       if(result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}

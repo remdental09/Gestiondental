@@ -78,12 +78,16 @@ test("caso de la captura: con la orden se van los vacíos; el de contenido pide 
     assert.match(first.question, /745\.000/);
     assert.match(first.question, /Paciente Ficticia Uno/);
     assert.deepEqual((await openIds(ctx, ANA)).sort(), [conservar, otro].sort());
-    // Una sola pregunta, vinculada a esa misma llamada: con el «sí» la misma llamada + confirmationId se aprueba una vez.
-    const asked = askVoiceConfirmation("discard_budget_draft", args, first.question);
-    assert.equal(takeVoiceConfirmation("discard_budget_draft", { ...args, draftIds: [otro], confirmationId: asked.confirmationId }), false, "otros borradores no usan ese sí");
-    const again = askVoiceConfirmation("discard_budget_draft", args, first.question);
-    assert.equal(takeVoiceConfirmation("discard_budget_draft", { ...args, confirmationId: again.confirmationId }), true);
-    const second = await runDraftOperation("discard", { ...args, contentNeedsConfirmation: true, confirmed: true }, ctx);
+    // Una sola pregunta, atada a los borradores ya resueltos (lo que hace el panel con pendingConfirmation), no a los argumentos crudos.
+    const exact = { patientId: first.patientId, draftIds: first.pendingConfirmation.map(d => d.draftId) };
+    assert.deepEqual(exact, { patientId: ANA, draftIds: [otro] });
+    const asked = askVoiceConfirmation("discard_budget_draft", exact, first.question);
+    assert.equal(takeVoiceConfirmation("discard_budget_draft", { patientId: ANA, draftIds: [conservar], confirmationId: asked.confirmationId }), false, "ese sí no sirve para otro borrador");
+    const again = askVoiceConfirmation("discard_budget_draft", exact, first.question);
+    assert.equal(takeVoiceConfirmation("discard_budget_draft", { patientId: ANA, confirmationId: again.confirmationId }), false, "ni para una llamada sin los draftId exactos");
+    const third = askVoiceConfirmation("discard_budget_draft", exact, first.question);
+    assert.equal(takeVoiceConfirmation("discard_budget_draft", { ...exact, confirmationId: third.confirmationId }), true);
+    const second = await runDraftOperation("discard", { ...exact, contentNeedsConfirmation: true, confirmed: true }, ctx);
     assert.equal(second.ok, true, JSON.stringify(second));
     assert.equal(second.discarded, true);
     assert.deepEqual(second.discardedDraftIds, [otro]);
@@ -151,4 +155,7 @@ test("Niza recibe las reglas: descartar en el turno de la orden y confirmar la f
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /budgetDiscardAuthorization\(\{text:utteranceRef\.current,approved:voiceApproved/);
   assert.match(panel, /contentNeedsConfirmation:true,confirmed:voiceApproved/);
+  assert.match(panel, /askVoiceConfirmation\(item\.name,exact,result\.question\)/, "el sí se ata a los borradores resueltos");
+  // Un presupuesto empezado a mano puede ocupar el borrador vacío reutilizado (no es un conflicto).
+  assert.match(readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8"), /created\.resumed===true&&created\.reusedEmpty!==true/);
 });

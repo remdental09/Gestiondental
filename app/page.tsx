@@ -1549,8 +1549,8 @@ export default function Home(){
     const {title,items}=budgetFormRef.current,name=title.trim()||"Presupuesto de tratamiento";
     const created=await draftRequest("create",{patientId:origin.patientId,...(origin.budgetId?{budgetId:origin.budgetId}:{newDraft:true}),title:name,channel:"manual"});
     if(created.ok!==true||typeof created.draftId!=="string"||typeof created.revision!=="string")return created;
-    // Ya había un borrador de Niza para ese folio: nunca se pisa con lo del editor.
-    if(created.resumed===true)return {ok:false,reason:"draft_exists",draftId:created.draftId,message:"Este presupuesto ya tiene un borrador de Niza con cambios sin guardar. Para no perder nada, cierra el editor y pide «muéstrame el borrador», o descarta uno de los dos."};
+    // Ya había un borrador de Niza para ese folio: nunca se pisa con lo del editor. Un borrador vacío reutilizado sí recibe lo del editor.
+    if(created.resumed===true&&created.reusedEmpty!==true)return {ok:false,reason:"draft_exists",draftId:created.draftId,message:"Este presupuesto ya tiene un borrador de Niza con cambios sin guardar. Para no perder nada, cierra el editor y pide «muéstrame el borrador», o descarta uno de los dos."};
     const rows=filledBudgetRows(items);
     const replaced:DraftResponse=rows.length?await draftRequest("edit",{draftId:created.draftId,revision:created.revision,operation:"replace",title:name,items:rows}):created;
     if(replaced.ok!==true||typeof replaced.revision!=="string")return replaced;

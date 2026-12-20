@@ -230,7 +230,8 @@ try{
   assert.equal(ask.needsVoiceConfirmation,true,JSON.stringify(ask));assert.deepEqual(ask.discardedDraftIds,[k2.draftId]);assert.match(String(ask.question),/Plan A/);
   const refused=await s.run('Sí','discard_budget_draft',{patientId:1,draftIds:[k1.draftId]});
   assert.notEqual(refused.discarded,true,'un sí sin el confirmationId de esa misma llamada no descarta: '+JSON.stringify(refused));
-  const yes=await s.run('Sí','discard_budget_draft',{...both,confirmationId:ask.confirmationId});
+  assert.deepEqual(ask.arguments,{patientId:1,draftIds:[k1.draftId]},'el sí queda atado a los borradores resueltos');
+  const yes=await s.run('Sí','discard_budget_draft',{...ask.arguments,confirmationId:ask.confirmationId});
   assert.equal(yes.discarded,true,JSON.stringify(yes));assert.deepEqual(yes.discardedDraftIds,[k1.draftId]);
   const none=await s.run('Lee los borradores de la ficha 1','list_budget_drafts',{patientId:1});
   assert.equal(none.count,0,JSON.stringify(none));
