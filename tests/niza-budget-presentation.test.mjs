@@ -62,3 +62,14 @@ test("un borrador oculto se reconoce como propuesta y espera antes de mostrarse"
   assert.equal(operationPhase({shown:false,displayNotRequested:true}), "awaiting_input");
   assert.equal(operationPhase({shown:false}), "failed");
 });
+
+test("guardar por voz: las órdenes naturales del profesional sí autorizan, las negadas o diferidas no", () => {
+  for (const text of ["Guárdalo", "Sí, guárdalo", "Guarda el presupuesto", "Guárdalo, no lleva descuento", "Déjalo listo", "Termínalo", "Confirma el presupuesto",
+    "Sí", "Dale", "Ok, confírmalo", "Guárdalo y después lo imprimimos", "Guardemos el presupuesto", "Guárdalo no más", "Listo, guárdalo"]) {
+    assert.equal(isBudgetSaveRequest(text), true, text);
+  }
+  for (const text of ["No lo guardes", "No, todavía no", "Espera", "Cuando esté listo, guárdalo", "Guárdalo después", "¿Cómo guardo el presupuesto?", "Para guardar, necesito el precio",
+    "No", "Aún no lo guardes", "Hazme un presupuesto", "Muéstrame el presupuesto"]) {
+    assert.equal(isBudgetSaveRequest(text), false, text);
+  }
+});
