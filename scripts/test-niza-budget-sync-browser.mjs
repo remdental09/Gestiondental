@@ -85,7 +85,7 @@ try {
             const draft=JSON.parse(last.output);
             output=[call("edit_budget_draft",{patientId:7,revision:draft.revision,operation:"add",row:{label:"Control ficticio",unitPrice:12000}},2)];
           }else output=[message("El borrador incluye un control ficticio por $12.000. ¿Deseas agregar algo más?")];
-        }else if(user.includes("Muéstrame")){
+        }else if(user.includes("Muéstrame") || user==="¿Puedes abrirlo?"){
           output=body.step===0?[call("show_budget_draft",{patientId:7},0)]:[message("Abrí el borrador para revisión.")];
         }else if(user.includes("guarda y envíalo")){
           // El modelo intenta consultar el estado. El ejecutor debe recuperar la orden de guardado.
@@ -150,7 +150,7 @@ try {
     assert.equal(await page.getByRole("dialog").count(),0);
     assert.equal(await page.locator("main h1").first().textContent(),originalSection);
     await page.screenshot({path:resolve(out,label+"-sin-ventanas.png")});
-    await send("Muéstrame el presupuesto");
+    await send("¿Puedes abrirlo?");
     await page.getByRole("dialog").waitFor();
     assert.equal(await page.getByRole("dialog").count(),1);
     await page.waitForTimeout(700);

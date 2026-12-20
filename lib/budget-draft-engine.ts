@@ -379,7 +379,14 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
   if (draft.status === "discarded") return { ok: false, saved: false, reason: "discarded", message: "Ese borrador fue descartado. No se guardó nada." };
   if (draft.status === "saved" && draft.savedBudgetId) {
     const saved = await deps.readBudget(draft.savedBudgetId);
-    if (saved && saved.patientId === draft.patientId) return { ...(await finishVerified(db, o, draft, saved, true)), alreadySaved: true };
+    if (saved && saved.patientId === draft.patientId) {
+      const prepared = prepareVoiceBudgetSave(draft.title, draft.items, true);
+      if (prepared.ok && matchesSaved(saved, draft, prepared.title, prepared.items))
+        return { ...(await finishVerified(db, o, draft, saved, true)), alreadySaved: true };
+      return { ok: true, saved: true, verified: false, modifiedAfterSave: true, alreadySaved: true,
+        draftId: draft.id, patientId: draft.patientId, budgetId: saved.id,
+        message: "El presupuesto número " + saved.id + " ya se guardó, pero su contenido actual no coincide con ese borrador. No creé otro; revisa el folio antes de continuar." };
+    }
     return { ok: false, saved: true, verified: false, budgetId: draft.savedBudgetId, message: "El presupuesto número " + draft.savedBudgetId + " se guardó, pero ya no está en la ficha (¿papelera?). No se creó otro." };
   }
   const expected = input.revision === undefined || input.revision === null || input.revision === "" ? null : revisionNumber(input.revision);
@@ -461,7 +468,7 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
     if (!(await setStatus(db, o, draft.id, "error", { error: message, clearOperation: true, operation: operationId }))) {
       // Otro intento ya cerró este guardado (p. ej. lo verificó): se informa ese resultado, no el rechazo atrasado.
       const now = await getDraft(db, o, draft.id);
-      if (now?.status === "saved" && now.savedBudgetId) return { ok: true, saved: true, verified: true, replayed: true, draftId: draft.id, budgetId: now.savedBudgetId, patientId: draft.patientId, message: "El presupuesto número " + now.savedBudgetId + " ya estaba guardado y verificado." };
+      if (now?.status === "saved" && now.savedBudgetId) return saveDraft(db, o, now, {}, deps);
     }
     await rememberContext(db, o, { patientId: draft.patientId, draftId: draft.id, operation: "save_budget_draft", result: "error" });
     return { ok: false, saved: false, verified: false, recoverable: true, draftId: draft.id, status: response.status, message: message + " El borrador se conserva sin cambios." };

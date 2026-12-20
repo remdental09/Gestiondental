@@ -5,6 +5,19 @@ import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBu
 import { routeLiveContext } from "../lib/live-context-route.ts";
 import { screenActivity } from "../lib/live-screen-activity.ts";
 import { operationPhase } from "../lib/live-orchestrator.ts";
+import { explicitMobileDisplay } from "../lib/live-show-phrase.ts";
+
+test("abrir el borrador referido funciona con peticiones naturales en voz y chat", () => {
+  for (const text of ["¿Puedes abrirlo?", "¿Podrías abrirlo?", "¿Me puedes abrirlo?"]) {
+    assert.equal(explicitMobileDisplay(text), true, text);
+    assert.equal(isBudgetDisplayRequest(text, true), true, text);
+    assert.equal(isBudgetDisplayRequest(text, false), false, text);
+  }
+  for (const text of ["No puedes abrirlo", "Cuando puedas abrirlo", "No abras el borrador", "Guarda el borrador"]) {
+    assert.equal(explicitMobileDisplay(text), false, text);
+    assert.equal(isBudgetDisplayRequest(text, true), false, text);
+  }
+});
 
 test("crear, mostrar y guardar presupuestos son solicitudes independientes", () => {
   for (const text of ["¿Puedes hacer un presupuesto para Ana?", "Necesito un nuevo presupuesto", "Prepara una cotización"]) {

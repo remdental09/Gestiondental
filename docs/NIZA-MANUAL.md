@@ -43,6 +43,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Pulsa guardar y baja hasta el final». Origen: PR 976, 2026-12-15: Esperas fijas después de cada clic hacían lenta a Niza en pantalla. Prueba: `tests/niza-pantalla-rapida.test.mjs`.
 - **clic-cierra-ventanas**: «Cierra», «ciérrala» o «listo, cierra» = close_window (la ventana de más arriba). Si trae datos sin guardar, lee su pregunta y espera el sí.
   - Motor: todos. Ejemplo: «Listo, cierra la ventana». Origen: 2026-12-14: Luis: «Niza no sabe cerrar ventanas emergentes después de guardar». Prueba: `tests/niza-cierra-ventanas.test.mjs`.
+- **presupuesto-espera-transcripcion-voz**: Si guardar o mostrar un borrador o PDF llega antes de la transcripción final de voz, espera la orden completa antes de actuar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.
+  - Motor: gestion. Ejemplo: «Guarda el borrador por voz». Origen: 2026-12-20: Una herramienta podía llegar antes de una transcripción lenta y rechazar una orden de guardado. Prueba: `scripts/test-niza-budget-engine-browser.mjs`.
 - **espera-tarea-en-curso-no-corta**: Con una receta, certificado, ingreso o formulario a medio hacer la conversación no se corta a los 15 s: espera hasta 45 s. Termina la tarea antes de despedirte.
   - Motor: todos. Ejemplo: «Hazle una receta y envíasela». Origen: PR 995, 2026-12-16: Luis: «cuando la estaba enviando se apagó por los 15 segundos». Prueba: `tests/live-idle.test.mjs`.
 
@@ -72,6 +74,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **presupuesto-verificar-folio-repetido**: Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.
+  - Motor: gestion. Ejemplo: «Verifica el folio del presupuesto guardado». Origen: 2026-12-20: Un reintento podía dar por verificado un folio que había cambiado después del guardado. Prueba: `tests/budget-draft-engine.test.mjs`.
 - **motor-carga-por-la-orden**: El motor (clínico o gestión) lo carga la app sola según la orden: si la guía de la orden dice que ya está cargado, no vuelvas a pedirlo con select_engine.
   - Motor: todos. Ejemplo: «Evoluciona a Carolina Soto». Origen: PR 1088, 2026-12-19: Dependía de que Niza se acordara de llamar select_engine; sin él no tenía las reglas de evolución. Prueba: `tests/niza-guia-por-orden.test.mjs`.
 - **motor-evolucion-por-dictado**: Toda evolución, también sumar a una ya guardada, pasa por structure_clinical_evolution (el motor de dictado; con evolutionId abre «Sumar a esta sesión»). revise_existing_evolution es solo para erratas.
@@ -96,6 +100,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: clinico. Ejemplo: «Muéstrame la evolución y guárdala». Origen: PR 987, 2026-12-16: Tras «muéstrame la evolución» y guardar, quedaba la ficha en vez de volver al micrófono. Prueba: `tests/evolucion-vuelve-manos-libres.test.mjs`.
 - **vista-presupuesto-sin-abrir**: Al preparar un presupuesto no abras la ficha, el editor ni la vista previa por tu cuenta: prepáralo en la conversación y muéstralo solo si lo pide.
   - Motor: todos. Ejemplo: «Hazle un presupuesto nuevo a Juan Pérez». Origen: PR 1073, 2026-12-19: El presupuesto se abría solo y tapaba lo que el profesional miraba. Prueba: `tests/niza-new-budget.test.mjs`.
+- **presupuesto-abrir-referencia**: Si el profesional pide abrir o mostrar el borrador inequívocamente identificado, también con «¿Puedes abrirlo?», usa show_budget_draft tanto por voz como por chat. No muestres la pantalla si no lo solicitó.
+  - Motor: gestion. Ejemplo: «¿Puedes abrirlo, el borrador?». Origen: 2026-12-20: Una petición expresa de abrir el borrador fue rechazada por los filtros de presentación. Prueba: `tests/niza-budget-presentation.test.mjs`.
 
 ## Reglas por tema
 
