@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { normalizeAlertKind, normalizeAlertText, type AlertKind, type ManualAlert } from "@/lib/patient-alerts";
 import { isControlStatus, type ControlStatus } from "@/lib/next-control";
 import { normalizeValidityDays } from "@/lib/budget-status";
+import { runD1Setup } from "../lib/d1-setup.ts";
 
 /**
  * Tablas aditivas (se crean solas si faltan) para alertas manuales, próximos controles y preferencias del espacio.
@@ -24,7 +25,7 @@ export async function ensureFollowup() { return ensure(); }
 async function ensure() {
   const db = database();
   ready ??= (async () => {
-    for (const sql of FOLLOWUP_DDL) await db.prepare(sql).run();
+    await runD1Setup(db, FOLLOWUP_DDL);
     // Cita de agenda creada para el control: NULL = aún no se agenda, 0 = se quitó de la agenda a propósito (no se recrea), > 0 = id de la cita.
     try { await db.prepare(CONTROL_APPOINTMENT_DDL).run(); } catch { /* la columna ya existe */ }
   })().catch((cause) => { ready = null; throw cause; });

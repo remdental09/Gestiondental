@@ -6,6 +6,7 @@
 - Los errores de comandos se asocian con su identificador de cliente. El panel permite consultar los tiempos acumulados del último inicio y libera una conexión que no abre.
 - Tras un reporte de unos 8 segundos en iPhone, las lecturas independientes del servidor comienzan durante la reserva de voz y el registro diagnóstico se completa en segundo plano. OpenAI aceptó dos intentos cercanos a la captura en 0,4 y 1,2 segundos. Falta medir cuánto tarda cada etapa en el teléfono después de este ajuste.
 - Pruebas automatizadas sin datos clínicos en tests/live-startup.test.mjs. Pendiente verificar voz real y tiempos con dispositivos y cuenta de producción.
+- La medición posterior en iPhone mostró micrófono listo a 1,17 s, respuesta del servidor a 6,49 s y sesión lista a 8,12 s. Un registro cercano de OpenAI mostró 1,11 s. Se agrupan inicializaciones y la reserva en D1, se evita repetir cambios de columnas existentes y se informa el tiempo interno de validación, preparación, solicitud a OpenAI y registro. Queda pendiente medir el cambio en iPhone tras publicar.
 
 ## Uso de IA en beta · 20 de diciembre de 2026
 - Los tokens se registran para seguimiento y no bloquean operaciones de ninguna cuenta. Se mantienen los controles independientes de llamadas y audio.

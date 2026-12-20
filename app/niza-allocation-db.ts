@@ -1,5 +1,6 @@
 import { NIZA_ALLOCATION_DDL } from "./niza-allocation-schema.ts";
 import { liveCreditStatusSeconds } from "../lib/live-credit.ts";
+import { runD1Setup } from "../lib/d1-setup.ts";
 
 type Statement = {
   bind(...v: (string | number | null)[]): Statement;
@@ -15,7 +16,7 @@ const ready = new WeakMap<object, Promise<void>>();
 export function ensureAllocations(db: AllocationDb) {
   let p = ready.get(db);
   if (!p) {
-    p = (async () => { for (const sql of NIZA_ALLOCATION_DDL) await db.prepare(sql).run(); })();
+    p = runD1Setup(db, NIZA_ALLOCATION_DDL);
     ready.set(db, p);
     void p.catch(() => ready.delete(db));
   }

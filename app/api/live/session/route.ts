@@ -11,7 +11,7 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage, liveCreditStatusSeconds } from "@/lib/live-credit";
-import { LIVE_DATA_CHANNEL_ID, liveStartupInput } from "@/lib/live-startup";
+import { LIVE_DATA_CHANNEL_ID, liveStartupInput, liveServerTiming } from "@/lib/live-startup";
 import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-start";
 import { chooseLiveModel, modelSessionFields } from "@/lib/live-models";
 import { blockPrimary, readVoiceSettings, recordVoiceEvent, type VoiceConfigDb } from "@/app/niza-voice-config-db";
@@ -93,6 +93,7 @@ async function safetyIdentifier(userId: string): Promise<string> {
  * La API key nunca sale del Worker; la respuesta contiene solo el SDP answer y metadatos de sesión.
  */
 export async function POST(request: Request) {
+  const requestStarted = Date.now();
   const user = await getChatGPTUser();
   if (user && !["titular","admin","dentista"].includes(spaceRoleOf(user))) return json({ error: "Tu rol no permite esta función de voz clínica." }, 403);
   if (!user) return json({ error: "Inicia sesión para usar GPT-Live." }, 401);
@@ -119,6 +120,7 @@ export async function POST(request: Request) {
   if (!db) return json({ error: "La base de datos no está disponible para registrar el consumo." }, 503);
   const input = body as Record<string, unknown>;
   if (input.dcid !== undefined && input.dcid !== LIVE_DATA_CHANNEL_ID) return json({ error: "Canal WebRTC inválido." }, 400);
+  const validated = Date.now();
   let credit: LiveCredit;
   // Estas lecturas se pueden completar mientras se reservan la sesión y los minutos.
   const vademecumOn = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
@@ -216,11 +218,13 @@ export async function POST(request: Request) {
 
     // Solo un rechazo HTTP explícito (sin sesión creada) cambia al respaldo o a la delegación anterior: nunca dos sesiones facturables.
     upstreamUncertain=true;
+    const providerStarted = Date.now();
     const { upstream, model: voiceModel, intelligence, fellBack, attempts } = await startLiveWithFallback(
       openSession, liveIntelligence(env), modelChoice, (error, nextModel, kind) => {
         console.warn("[niza-live-start]", JSON.stringify({ status: error.status, code: liveProviderErrorCode(error.code), param: liveProviderErrorField(error.param), nextModel, kind, retry: true }));
       },
     );
+    const providerResponded = Date.now();
     // Registrar en paralelo mientras se valida y vincula la sesión.
     const writes: Promise<unknown>[] = attempts.map(attempt => recordVoiceEvent(voiceDb, {
       model: attempt.model, kind: attempt.ok ? "start" : "rejected", ok: attempt.ok,
@@ -297,7 +301,9 @@ export async function POST(request: Request) {
       return json({ error: "No se pudo registrar la sesión para medir el consumo. Vuelve a intentar." }, 503);
     }
 
-    await trackAi(voiceOwner, { calls: 1 });
+    waitUntil(trackAi(voiceOwner, { calls: 1 }));
+    const engineData = engines ? { tools: allTools, instructions: Object.fromEntries((["directo", "clinico", "gestion", "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null;
+    const serverTiming = liveServerTiming(requestStarted, validated, providerStarted, providerResponded, Date.now());
     delivered=true;
     return json({
       sessionId,
@@ -308,7 +314,8 @@ export async function POST(request: Request) {
       credit,
       // Razonamiento según la tarea: el panel sube o baja el nivel de la delegación (lib/live-adaptive-reasoning.ts).
       // Funciones de todos los motores, para que el panel cargue el que pida Niza.
-      engines: engines ? { tools: allTools, instructions: Object.fromEntries((["directo", "clinico", "gestion", "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null,
+      engines: engineData,
+      serverTiming,
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
       greeting,
