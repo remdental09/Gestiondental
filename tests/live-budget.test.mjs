@@ -138,7 +138,7 @@ test("la creación manual y de voz conservan la solicitud y el servidor recupera
 test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>{
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
- assert.match(page,/Object.freeze\(\{scope:budgetCreationScope,patientId:owner,mode,budgetId,parentId,version\}\)/);
+ assert.match(page,/Object.freeze\(\{editorKey:crypto.randomUUID\(\),scope:budgetCreationScope,patientId:owner,mode,budgetId,parentId,version\}\)/);
  assert.match(page,/const owner=voicePatientId\?\?selectedId/);
  assert.match(page,/origin.scope!==budgetScopeRef.current/);
  assert.match(page,/budgetHiddenRef.current \? modalRef.current!==null : origin.patientId!==selectedIdRef.current\|\|origin.mode!==modalRef.current/);

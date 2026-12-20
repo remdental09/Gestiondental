@@ -135,3 +135,48 @@ test("no permite que el modelo autorice por su cuenta un guardado sin precio",as
   await runBudgetSave(comment.options);
   assert.equal(comment.calls.at(-1).name,"save_budget_draft");assert.equal(comment.calls.at(-1).args.allowUndefinedValues,undefined);
 });
+
+test("guardar y enviar en una sola frase guarda una vez sin autorizar el correo",async()=>{
+  for(const phrase of ["Ok guarda y envíalo","Guárdalo y envíalo","Guarda el presupuesto y envíalo","Niza, guarda el presupuesto y mándalo"]){
+    const h=harness(phrase);
+    const result=await runBudgetSave(h.options);
+    assert.equal(result.verified,true,phrase);
+    assert.deepEqual(h.calls.map(c=>c.name),["get_budget_draft","save_budget_draft"],phrase);
+    assert.equal(h.offers.length,0);
+    const recovered=harness(phrase,{contextualRecovery:true,supplied:{patientId:7,draftId:"d1"}});
+    assert.equal((await runBudgetSave(recovered.options)).verified,true,phrase);
+  }
+  for(const phrase of ["No lo guardes y envíalo","Cuando esté listo, guárdalo y envíalo","Guarda la receta y envíala","¿Cómo guardo el presupuesto y lo envío?"]){
+    const h=harness(phrase);
+    assert.equal((await runBudgetSave(h.options)).reason,"save_intent_required",phrase);
+    assert.equal(h.calls.length,0,phrase);
+  }
+});
+
+
+test("guardar desde el editor usa su borrador aunque exista otro recordado",async()=>{
+  for(const phrase of ["Pulsa Guardar","Guárdalo sin precio","Guárdalo"]){
+    const calls=[];
+    const visible={...ready,draftId:"visible-b",patientId:9,revision:"4"};
+    const h=harness(phrase,{editorControl:true,activePatient:null,supplied:{},handler:async(name,args,approved)=>{
+      calls.push({name,args,approved});
+      return name==="get_budget_draft"?visible:{...saved,draftId:"visible-b",patientId:9};
+    }});
+    assert.equal((await runBudgetSave(h.options)).verified,true,phrase);
+    assert.deepEqual(calls[0],{name:"get_budget_draft",args:{},approved:undefined});
+    assert.deepEqual(calls[1],{name:"save_budget_draft",args:{draftId:"visible-b",patientId:9,revision:"4",...(phrase.includes("sin precio")?{allowUndefinedValues:true}:{})},approved:true});
+  }
+  const denied=harness("No pulses Guardar",{editorControl:true,activePatient:null});
+  assert.equal((await runBudgetSave(denied.options)).reason,"save_intent_required");
+  assert.equal(denied.calls.length,0);
+});
+
+test("cambiar el editor durante la lectura impide guardar",async()=>{
+  let active=true,writes=0;
+  const h=harness("Pulsa Guardar",{editorControl:true,activePatient:null,current:()=>active,handler:async name=>{
+    if(name==="get_budget_draft"){active=false;return ready;}
+    writes++;return saved;
+  }});
+  assert.equal((await runBudgetSave(h.options)).reason,"save_context_changed");
+  assert.equal(writes,0);
+});

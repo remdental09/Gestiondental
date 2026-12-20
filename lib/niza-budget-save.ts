@@ -1,4 +1,4 @@
-import { isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
+import { isBudgetEditorSaveOrder, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
 import { traceHttp, type NizaTrace, type TraceCode } from "./live-diagnostic-trace.ts";
 
 type Args = Record<string, unknown>;
@@ -59,6 +59,7 @@ type SaveRun = {
   current:()=>boolean;
   confirmed:boolean;
   contextualRecovery?:boolean;
+  editorControl?:boolean;
   offerConfirmation:(args:Args)=>Args;
   trace?:NizaTrace;
 };
@@ -69,7 +70,8 @@ type SaveRun = {
  */
 export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const {supplied,activePatient,handler,current,confirmed,offerConfirmation,trace}=options;
-  const auth=()=>options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())?"direct":"none"):
+  const editorOrder=()=>isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())||isBudgetEditorSaveOrder(options.text());
+  const auth=()=>options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
     isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
   const first=auth();
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
@@ -77,7 +79,7 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
     trace?.add("input","failed");
     return resultOf(fail("save_intent_required","El borrador sigue preparado. Para guardarlo, pide «guárdalo» o confirma la pregunta de guardado."));
   }
-  const needsTarget=()=>auth()==="direct"&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
+  const needsTarget=()=>auth()==="direct"&&!options.editorControl&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
   if(needsTarget()){trace?.add("context","failed");return resultOf(fail("draft_identity_required","Identifica el paciente o borrador exacto antes de guardar el presupuesto solicitado."));}
   trace?.add("input","ok");
   const resolved=await resolveTarget(supplied,activePatient,handler,current,trace);
@@ -95,7 +97,8 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   // Un token exacto incluye esa decisión; si no existe, exigir que el turno la exprese.
   const writeArgs={...resolved.args};
   const acceptsUndefined=isBudgetUndefinedValueAuthorization(options.text());
-  if(writeArgs.allowUndefinedValues===true&&!confirmed&&!acceptsUndefined)delete writeArgs.allowUndefinedValues;
+  if(acceptsUndefined)writeArgs.allowUndefinedValues=true;
+  else if(writeArgs.allowUndefinedValues===true&&!confirmed)delete writeArgs.allowUndefinedValues;
   // No existe un camino alternativo de guardado que salte la lectura o la autorización.
   const write=async()=>await handler!("save_budget_draft",writeArgs,true);
   return trace?trace.run("write",write,stageResult):write();

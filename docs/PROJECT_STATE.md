@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Guardado de presupuesto por voz · 20 de diciembre de 2026
+- Se reconoce «guarda y envíalo» como orden de guardar. El botón Guardar del editor se dirige al motor de presupuestos, que valida la orden y relee el folio. El correo mantiene su confirmación propia. Se evita abrir secciones por iniciativa de Niza durante estas operaciones.
+- Pruebas con datos ficticios en `tests/niza-budget-save.test.mjs` y `tests/niza-budget-ui-save.test.mjs`. Pendiente prueba con voz real.
+
 ## Niza sin inhibiciones · 20 de diciembre de 2026
 - Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se quitaron `data-live-human-only`, `HUMAN_ONLY` y el bloqueo por nombre (presupuesto, plan de tratamiento, cotización): Niza ve y pulsa presupuestos, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica (sin exigir clic «humano» `isTrusted`), impresión, descargas y enlaces externos (en pestaña nueva).
 - Con otra ficha abierta o sin ficha, una operación con paciente identificado abre esa ficha y sigue, también al guardar (lib/live-context-route.ts). Se conserva lo escrito sin guardar en otro formulario.
@@ -23,6 +27,10 @@
 - Sin ficha abierta (Inicio, Agenda, Pacientes y demás secciones) Niza consulta especialidades, pagos y cuotas por ID; antes solo valía en Inicio. Las preparaciones que solo existen dentro de la ficha (revisor de evoluciones, anamnesis, visor de imágenes, visita) abren esa ficha como soporte aunque no se pidiera verla; antes respondían «esta operación necesita la ficha visible». Siguen sin cambio: una escritura o confirmación nunca abre otra ficha, una ficha abierta distinta no se reemplaza y un formulario en edición se conserva.
 - Regla de Luis (14-dic-2026) restituida: Niza nunca anula, elimina ni retira un pago. Se quitó `void_payment` de manage_patient_finance, la ruta /api/niza/payment-adjustments responde 403 a `void` y ningún control con «anular/eliminar/retirar… pago/abono» se pulsa, aunque haya confirmación. Corregir un pago con motivo y confirmación sigue disponible.
 - La pestaña Pagos de la ficha ya no está cerrada entera: Niza puede leerla, desplazarse e imprimir cartola o comprobante interno. Planificar cuotas, enviar enlace, registrar abono y ver presupuesto emitido siguen con sus herramientas propias.
+
+## Guardado desde el editor de presupuesto · 20 de diciembre de 2026
+- Niza vincula «guárdalo» y el botón Guardar al editor visible al recibir la orden. Cada editor tiene una clave nueva, incluso en la misma ficha. Si cambia antes de escribir, se detiene y conserva el borrador.
+- «Pulsa Guardar» usa la misma lectura y verificación que el guardado por voz y chat. «Guárdalo sin precio» autoriza expresamente ese valor pendiente. Pruebas con datos ficticios en tests/niza-budget-ui-save.test.mjs y tests/niza-budget-save.test.mjs.
 
 ## Motor persistente de borradores de presupuesto · 19 de diciembre de 2026
 - Guardado por Niza: un solo ejecutor de autorización, lectura de identidad/revisión exactas y escritura verificada para voz y chat. Acepta las órdenes de guardado del motor («guárdalo», «termínalo», «déjalo listo», «confirma el presupuesto»); un «sí» aislado solo permite ofrecer una confirmación vinculada a ese borrador y revisión, con token para el siguiente turno. Si el modelo solo pide estado ante una orden expresa y el borrador activo es inequívoco, recupera la orden una vez. No automatiza lecturas normales ni elimina controles de ficha, versión o idempotencia.
