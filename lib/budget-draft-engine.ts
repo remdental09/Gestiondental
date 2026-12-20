@@ -131,12 +131,22 @@ export function draftSummary(draft: BudgetDraft, patientName?: string): Result {
     ...(draft.lastError ? { lastError: draft.lastError } : {}),
   };
 }
+/**
+ * Borrador nuevo sin nada que perder: sin folio de origen, sin título propio, sin prestaciones, sin montos ni observaciones,
+ * y sin un guardado por comprobar. Se reutiliza en vez de crear otro vacío y se descarta sin pedir un «sí» (20-dic-2026).
+ */
+export const DEFAULT_DRAFT_TITLE = "Presupuesto de tratamiento";
+export function isEmptyDraft(draft: BudgetDraft): boolean {
+  return draft.sourceBudgetId === null && draft.parentBudgetId === null && EDITABLE.includes(draft.status) && !draft.notes.trim() &&
+    (!draft.title.trim() || draft.title.trim() === DEFAULT_DRAFT_TITLE) &&
+    draft.items.every(item => !item.label.trim() && !item.amount);
+}
 /** Versión corta para elegir entre varios borradores. */
 export function draftChoice(draft: BudgetDraft, patientName?: string) {
   const rows = draft.items.filter(item => item.label.trim());
   return { draftId: draft.id, patientId: draft.patientId, ...(patientName ? { patientName } : {}), title: draft.title, budgetId: draft.sourceBudgetId,
     status: draft.status, statusLabel: STATUS_LABEL[draft.status], items: rows.length, firstItems: rows.slice(0, 3).map(item => item.label),
-    total: budgetTotals(rows).total, updatedAt: draft.updatedAt };
+    total: budgetTotals(rows).total, ...(isEmptyDraft(draft) ? { empty: true } : {}), updatedAt: draft.updatedAt };
 }
 
 const SELECT = "SELECT * FROM budget_drafts WHERE space_id=? AND user_id=?";
@@ -208,12 +218,25 @@ export async function createDraft(db: DraftDb, o: DraftOwner, input: CreateInput
         message: "Hay un borrador de ese presupuesto, pero el folio cambió en otra parte después de prepararlo. Guardarlo pisaría esos cambios, así que no se podrá guardar. Pregunta si descartarlo (discard_budget_draft) y volver a abrir el folio con su versión vigente." };
     }
     if (same) return { ok: true, resumed: true, prepared: true, saved: false, shown: false, ...draftSummary(same), message: "Retomé el borrador abierto de ese presupuesto. Sigue donde quedó." };
-  } else if (!input.forceNew) {
+  } else {
+    // Presupuesto nuevo: nunca se acumulan borradores vacíos. El vacío más reciente se reutiliza y los demás vacíos se cierran.
     const fresh = open.filter(d => d.sourceBudgetId === null);
-    if (fresh.length === 1) return { ok: true, resumed: true, prepared: true, saved: false, shown: false, ...draftSummary(fresh[0]),
+    const empty = fresh.filter(isEmptyDraft), full = fresh.filter(d => !isEmptyDraft(d));
+    const reuse = empty[0];
+    for (const extra of empty.slice(1)) await discardDraft(db, o, extra);
+    if (input.forceNew || !full.length) {
+      if (reuse) {
+        const title = input.title?.trim().slice(0, 180);
+        const now = title && title !== reuse.title ? await writeRevision(db, o, reuse, { title }) : reuse;
+        const draft = now ?? (await getDraft(db, o, reuse.id)) ?? reuse;
+        await rememberContext(db, o, { patientId: input.patientId, draftId: draft.id, operation: "create_budget_draft", result: "ok" });
+        return { ok: true, resumed: true, reusedEmpty: true, prepared: true, saved: false, shown: false, ...draftSummary(draft),
+          message: "Esta ficha ya tenía un borrador nuevo vacío; lo uso en vez de crear otro. Pregunta los datos faltantes." };
+      }
+    } else if (full.length === 1) return { ok: true, resumed: true, prepared: true, saved: false, shown: false, ...draftSummary(full[0]),
       message: "Esta ficha ya tenía un borrador sin guardar; lo retomé. Si el profesional quiere otro distinto, usa open_budget_draft con newDraft=true." };
-    if (fresh.length > 1) return { ok: false, needsChoice: true, reason: "several_drafts", drafts: fresh.map(d => draftChoice(d)),
-      message: "Esta ficha tiene varios borradores sin guardar. Pregunta cuál continuar o si quiere uno nuevo (newDraft=true)." };
+    else return { ok: false, needsChoice: true, reason: "several_drafts", drafts: full.map(d => draftChoice(d)),
+      message: "Esta ficha tiene varios borradores con prestaciones sin guardar. Pregunta cuál continuar o si quiere uno nuevo (newDraft=true; si hay uno vacío se reutiliza)." + (reuse ? " Además tiene uno vacío, que no se ofrece como opción." : "") };
   }
   const id = uuid(), now = stamp();
   const items = input.source ? input.source.items.map(item => ({ ...item, phase: item.phase || "Fase 1", discountPercent: item.discountPercent ?? 0 })) : [blankRow()];

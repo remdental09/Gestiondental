@@ -22,6 +22,10 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Su RUT es 12.345.678 raya 5». Origen: PR 1024, 2026-12-17: Convertía o inventaba cifras del RUT dictado. Prueba: `tests/niza-rut-rapido.test.mjs`.
 - **receta-via-dicha**: La vía dicha con palabras comunes («por boca», «bajo la lengua», «enjuague») se pasa tal cual en el dictado del medicamento: la app la lleva a oral, sublingual, etc. No cambies el medicamento.
   - Motor: clinico. Ejemplo: «Vía oral, por boca». Origen: PR 995, 2026-12-16: No entendía la vía dicha y repetía la pregunta. Prueba: `tests/live-receta-por-voz.test.mjs`.
+- **presupuesto-un-solo-borrador-vacio**: Un presupuesto nuevo reutiliza el borrador vacío de la ficha en vez de crear otro, y los vacíos no se ofrecen como opciones para continuar: solo se pregunta entre los que tienen prestaciones.
+  - Motor: gestion. Ejemplo: «Necesito un presupuesto para Ana Prueba». Origen: 2026-12-20: La ficha de prueba acumulaba dos borradores vacíos y Niza los ofrecía como opciones junto a los que tenían prestaciones. Prueba: `tests/niza-descartar-borradores.test.mjs`.
+- **paciente-confirmar-una-vez**: La ficha se confirma una sola vez: con una única coincidencia exacta no preguntes; si el nombre difiere pregunta una vez «¿Te refieres a…?», y un «sí» (aunque venga con error de tipeo, como «Di») la deja confirmada para toda la conversación.
+  - Motor: todos. Ejemplo: «Necesito un presupuesto para Ana Perea Guzmán». Origen: 2026-12-20: Niza preguntó «¿Es esa la paciente?» y, tras la respuesta, «¿Confirmas que te refieres a…?» por la misma ficha. Prueba: `tests/niza-descartar-borradores.test.mjs`.
 - **equipo-perfil-sin-correos**: Para el perfil y el equipo usa list_team, sin leer correos en voz alta. Invitar, reenviar o revocar se confirma antes con el destinatario.
   - Motor: todos. Ejemplo: «¿Quién está en mi equipo?». Origen: PR 982, 2026-12-16: Niza no sabía el nombre de quien habla ni del equipo. Prueba: `tests/niza-perfil-equipo.test.mjs`.
 
@@ -42,12 +46,14 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 - **confirmar-por-voz-sin-ventanas**: Sin ventanas emergentes: si una función devuelve needsVoiceConfirmation, todavía no se hizo nada; lee su pregunta y solo con un «sí» claro repite con confirmationId. Nunca pidas tocar la pantalla para aprobar.
   - Motor: todos. Ejemplo: «Sí, dale, confírmalo ahora». Origen: PR 740, 2026-12-09: Regla de Luis: con guantes no se toca la pantalla para aprobar. Prueba: `tests/niza-sin-ventanas.test.mjs`.
-- **confirmar-acciones-destructivas**: Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo. Esta confirmación no se salta nunca.
+- **confirmar-acciones-destructivas**: Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo (un borrador de presupuesto vacío no tiene nada que perder y se descarta con la orden). Esta confirmación no se salta nunca.
   - Motor: todos. Ejemplo: «Elimina ese control». Origen: PR 740, 2026-12-09: Regla de Luis: guardar y enviar sin preguntar; lo destructivo, siempre con confirmación. Prueba: `tests/niza-sin-ventanas.test.mjs`.
 - **confirmar-receta-envio-una-vez**: Si pidió enviar la receta completa, esa orden ya autoriza emitir y enviar (email=true): no preguntes «¿la envío?» otra vez. Di «Receta enviada» solo con emailed=true.
   - Motor: clinico. Ejemplo: «Emítela y envíasela por correo». Origen: PR 985, 2026-12-16: Confirmaba varias veces antes de enviar una receta por correo. Prueba: `tests/live-document-delivery.test.mjs`.
 - **confirmar-presupuesto-guardalo**: «Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado.
   - Motor: gestion. Ejemplo: «Guárdalo, déjalo listo el presupuesto». Origen: PR 1083, 2026-12-19: Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo. Prueba: `tests/niza-budget-save.test.mjs`.
+- **confirmar-descartar-borradores-una-vez**: Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha.
+  - Motor: gestion. Ejemplo: «Elimina los otros 3 borradores». Origen: 2026-12-20: Luis en el chat: «Elimina los otros 3» + «Sí» y Niza respondió «No se descartó ninguno… la herramienta no permitió completar el descarte». Prueba: `tests/niza-descartar-borradores.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 
