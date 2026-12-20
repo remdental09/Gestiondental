@@ -34,14 +34,15 @@ test("el día se cuenta en hora de Chile", () => {
 
 test("topes desde el entorno, con valores de fábrica si faltan o son inválidos", () => {
   assert.deepEqual(limitsFrom(undefined), DEFAULT_AI_LIMITS);
-  assert.deepEqual(limitsFrom({ AI_DAILY_CALLS: "50", AI_DAILY_TOKENS: "abc", AI_DAILY_AUDIO_MINUTES: "30" }), { calls: 50, tokens: DEFAULT_AI_LIMITS.tokens, audioSeconds: 1800 });
+  assert.deepEqual(limitsFrom({ AI_DAILY_CALLS: "50", AI_DAILY_TOKENS: "1", AI_DAILY_AUDIO_MINUTES: "30" }), { calls: 50, audioSeconds: 1800 });
 });
 
-test("overLimit por llamadas, tokens o audio", () => {
-  const limits = { calls: 3, tokens: 100, audioSeconds: 60 };
+test("overLimit por llamadas o audio, sin límite de tokens", () => {
+  const limits = { calls: 3, audioSeconds: 60 };
   assert.equal(overLimit(null, limits), false);
   assert.equal(overLimit({ calls: 3, input_tokens: 0, output_tokens: 0, audio_seconds: 0 }, limits), true);
-  assert.equal(overLimit({ calls: 1, input_tokens: 60, output_tokens: 40, audio_seconds: 0 }, limits), true);
+  assert.equal(overLimit({ calls: 1, input_tokens: 60_000_000, output_tokens: 40_000_000, audio_seconds: 0 }, limits), false);
+  assert.equal(overLimit({ calls: 1, input_tokens: 60_000_000, output_tokens: 40_000_000, audio_seconds: 0 }, limits, "audio"), false);
   assert.equal(overLimit({ calls: 1, input_tokens: 0, output_tokens: 0, audio_seconds: 90 }, limits, "text"), false);
   assert.equal(overLimit({ calls: 1, input_tokens: 0, output_tokens: 0, audio_seconds: 90 }, limits, "audio"), true);
 });
@@ -49,7 +50,7 @@ test("overLimit por llamadas, tokens o audio", () => {
 test("registra por cuenta y día y corta al llegar al tope; cada cuenta por separado", async () => {
   const db = fakeDb();
   const now = new Date("2026-11-21T15:00:00Z");
-  const limits = { calls: 2, tokens: 1_000_000, audioSeconds: 600 };
+  const limits = { calls: 2, audioSeconds: 600 };
   assert.equal(await aiAllowed(db, "ana", limits, "text", now), true);
   await recordAiUsage(db, "ana", { inputTokens: 1000, outputTokens: 200 }, now);
   await recordAiUsage(db, "ana", { calls: 1 }, now);
@@ -103,7 +104,7 @@ test("limitsFor: solo los correos de AI_DEVELOPER_EMAILS tienen más cupo; el re
   const env = { AI_DEVELOPER_EMAILS: " Dev@Ejemplo.cl, otro@ejemplo.cl " };
   const dev = limitsFor(env, "dev@ejemplo.cl");
   assert.equal(dev.calls, 1000);
-  assert.equal(dev.tokens, 15_000_000);
+  assert.deepEqual(limitsFor({ ...env, AI_DEVELOPER_DAILY_TOKENS: "1" }, "dev@ejemplo.cl"), dev);
   assert.deepEqual(limitsFor(env, "alguien@ejemplo.cl"), limitsFrom(env));
   assert.deepEqual(limitsFor(env, null), limitsFrom(env));
   assert.deepEqual(limitsFor({}, "dev@ejemplo.cl"), limitsFrom({}));
