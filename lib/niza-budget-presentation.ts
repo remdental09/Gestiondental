@@ -82,6 +82,13 @@ export function isBudgetUndefinedValueAuthorization(text:string):boolean {
   return priceClause.test(tail);
 }
 
+/** Orden explícita de pulsar Guardar en el editor de presupuesto identificado. */
+export function isBudgetEditorSaveOrder(text:string):boolean {
+  const t=saveWords(text).replace(/^(?:puedes|podrias) /,"");
+  if(/[¿?]/.test(text)&&!/^\s*(?:¿\s*)?(?:puedes|podrias)\b/i.test(text))return false;
+  return /^(?:pulsa|pulsar|presiona|presionar|toca|tocar|oprime|haz clic en|haz click en|haz un clic en|hacer clic en|hacer click en|hacer un clic en) (?:(?:el )?(?:boton|control) )?guardar(?: ahora| ya)?$/.test(t);
+}
+
 /** Un sí aislado nunca es una orden de guardado; requiere confirmación vinculada al borrador exacto. */
 export function isBudgetSaveAffirmation(text: string): boolean {
   const t = normalize(text);

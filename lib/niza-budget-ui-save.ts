@@ -1,3 +1,10 @@
+import { isActiveBudgetSaveRequest, isBudgetEditorSaveOrder, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
+
+/** Solo las órdenes referenciales del editor abierto se vinculan a su clave. */
+export function budgetEditorSaveKey(key:string|null,clickedSave:boolean,text:string):string|null {
+  return key&&(clickedSave||isActiveBudgetSaveRequest(text)||isBudgetUndefinedValueAuthorization(text)||isBudgetEditorSaveOrder(text))?key:null;
+}
+
 /** Reconoce únicamente el botón Guardar del editor de presupuesto activo. */
 export function isBudgetEditorSaveControl(
   name: string, args: Record<string, unknown>, dialog: Element | null | undefined,

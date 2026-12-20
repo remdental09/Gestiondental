@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isBudgetEditorSaveControl } from "../lib/niza-budget-ui-save.ts";
+import { budgetEditorSaveKey, isBudgetEditorSaveControl } from "../lib/niza-budget-ui-save.ts";
 import { isBudgetSaveRequest, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization, isBudgetPatientNavigationRequest } from "../lib/niza-budget-presentation.ts";
 import { isBudgetEmailRequest } from "../lib/live-budget-delivery.ts";
 
@@ -35,9 +35,9 @@ test("solo el Guardar del editor activo se dirige al motor de presupuestos",()=>
 
 test("el editor y el ejecutor comparten la ruta de guardado verificado",()=>{
   const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
-  assert.match(read("app/page.tsx"),/data-niza-budget-editor=\{modal==="budget"\|\|modal==="editBudget"/);
+  assert.match(read("app/page.tsx"),/data-niza-budget-editor=\{\(modal==="budget"\|\|modal==="editBudget"\)/);
   const panel=read("components/gpt-live-panel.tsx");
-  assert.match(panel,/isBudgetEditorSaveControl\(requestedItem.name,a,activeDialog\(\),elementForRef\)/);
+  assert.match(panel,/isBudgetEditorSaveControl\(requestedItem.name,JSON.parse\(requestedItem.arguments\|\|"\{\}"\),activeDialog\(\),elementForRef\)/);
   assert.match(panel,/recoverBudgetSave \? \{\.\.\.requestedItem,name:"save_budget_draft"\}/);
   assert.match(panel,/result=await runBudgetSave\(/);
 });
@@ -47,4 +47,14 @@ test("una orden de presupuesto no autoriza abrir secciones o fichas automáticam
     assert.equal(isBudgetPatientNavigationRequest(phrase),false,phrase);
   for(const phrase of ["Abre la ficha del paciente","Muéstrame la ficha","Ir a la agenda"])
     assert.equal(isBudgetPatientNavigationRequest(phrase),true,phrase);
+});
+
+
+test("la orden referencial se ata al editor capturado y no a un borrador recordado",()=>{
+  for(const phrase of ["Guárdalo","Pulsa Guardar","¿Puedes hacer clic en el botón Guardar?","Guárdalo sin precio"])
+    assert.equal(budgetEditorSaveKey("editor-b",false,phrase),"editor-b",phrase);
+  for(const phrase of ["No pulses Guardar","¿Por qué falla Guardar?","Guarda el presupuesto de otra ficha"])
+    assert.equal(budgetEditorSaveKey("editor-b",false,phrase),null,phrase);
+  assert.equal(budgetEditorSaveKey("editor-b",true,""),"editor-b");
+  assert.equal(budgetEditorSaveKey(null,true,"Guárdalo"),null);
 });
