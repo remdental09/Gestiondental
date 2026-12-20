@@ -1931,7 +1931,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           const baseCurrent=()=>current()&&channel.readyState==="open"&&turnIsCurrent()&&screenRef.current?.patientId===patientAtCall;
                           if(confirmed)budgetSaveConfirmationRef.current=null;
                           // Live puede emitir la llamada mientras termina el reconocimiento del turno.
+                          const waitStartedAt=performance.now();
                           for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                          // Diagnóstico: cuánto tardó la transcripción de la orden (ok) o si nunca llegó (timeout) y se usó la pregunta hablada.
+                          trace.add("input",budgetTranscriptFinalRef.current?"ok":"timeout",performance.now()-waitStartedAt);
                           const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
                           const editorKey=budgetEditorSaveKey(editorKeyAtCall,editorClickSave,finalText);
                           const stillCurrent=()=>baseCurrent()&&(!listOrder||listCurrent())&&(!editorKey||activeDialog()?.getAttribute("data-niza-budget-editor")===editorKey);
