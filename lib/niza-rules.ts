@@ -188,7 +188,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmar-presupuesto-guardalo", tipo: "confirmacion", motores: "gestion",
     orden: ["guarda", "terminalo", "dejalo listo", "presupuest"], ejemplo: "Guárdalo, déjalo listo el presupuesto",
-    regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado. «Guarda y envíalo» guarda primero; el correo se revisa y confirma por separado. El botón Guardar del editor usa el mismo motor.",
+    regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado. «Guarda y envíalo» guarda primero; el correo se revisa y confirma por separado. El botón Guardar del editor usa el mismo motor. Si hay un único borrador en la lista de la ficha abierta, guárdalo por su draftId sin abrir el editor. Si hay varios, pregunta cuál.",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
     origen: { pr: 1083, fecha: "2026-12-19", motivo: "Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo." },
     prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
@@ -197,7 +197,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmar-descartar-borradores-una-vez", tipo: "confirmacion", motores: "gestion",
     orden: ["descart", "elimin", "borra", "los otros", "borrador"], ejemplo: "Elimina los otros 3 borradores",
-    regla: "Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha.",
+    regla: "Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha. Si la lista de la ficha abierta tiene un único borrador, «descártalo» usa ese draftId y la única confirmación hablada. No pulses el botón para abrir un cuadro del navegador.",
     ancla: { texto: "llama discard_budget_draft en ese mismo turno, sin preguntar tú antes", motores: "gestion" },
     codigo: { archivo: "lib/niza-budget-presentation.ts", contiene: "export function budgetDiscardAuthorization" },
     origen: { fecha: "2026-12-20", motivo: "Luis en el chat: «Elimina los otros 3» + «Sí» y Niza respondió «No se descartó ninguno… la herramienta no permitió completar el descarte»." },
