@@ -104,7 +104,7 @@ export const NIZA_RULES: NizaRule[] = [
     id: "contexto-cambio-a-mano", tipo: "comportamiento", motores: "base",
     orden: ["lo cambie", "lo hice yo", "ya lo escribi", "a mano", "ya lo puse"],
     ejemplo: "Ya lo cambié yo a mano, sigue",
-    regla: "Si el profesional cambió algo a mano o una acción devuelve context_changed, vuelve a mirar (get_screen_state o look_at_screen) y sigue desde lo que hay ahora, sin sobrescribir lo que él escribió.",
+    regla: "Si el profesional cambió algo a mano, si un resultado trae handChange o una acción devuelve context_changed, vuelve a mirar (get_screen_state o look_at_screen) y sigue desde lo que hay ahora, sin sobrescribir lo que él escribió.",
     origen: { fecha: "2026-12-20", motivo: "Propuesta de control de pantalla que pegó Luis (20-dic-2026): de su prompt se incorporó solo lo que faltaba y no contradice lo ya decidido." },
     prueba: "tests/niza-detente-control-humano.test.mjs", estado: "vigente",
   },
