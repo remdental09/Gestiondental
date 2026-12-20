@@ -86,7 +86,7 @@ async function session({width,voice,label}){
   }
   if(path==='/api/niza/chat/history')return send({conversation:{id:'mock',updated_at:'2026-01-01',title:'Simulación'},rows:[],next:null});
   if(path==='/api/niza/chat'){if(call){const c=call;call=null;return send({output:[c]})}receipt=JSON.parse(body.input.at(-1).output);return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]})}
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0'});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true});
   return send({});
  });
  await p.goto('http://localhost/');
@@ -94,7 +94,7 @@ async function session({width,voice,label}){
  await p.evaluate(()=>{
   try{sessionStorage.setItem('gd-print-session-key','b'.repeat(64))}catch{}
   window.RTCPeerConnection=class extends EventTarget{
-   iceGatheringState='complete';addTrack(){return {}} close(){}
+   iceGatheringState='complete';addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}} close(){}
    createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
    createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
      const e=JSON.parse(s);

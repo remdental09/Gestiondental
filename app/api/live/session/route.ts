@@ -6,10 +6,12 @@ import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { reserveLive, abandonStart, attachLive, closeGuard, type GuardDb } from "@/app/live-guard";
+import { guardedCallResumeInstruction } from "@/lib/live-call-interruption";
 import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
-import { liveCreditExhaustedMessage } from "@/lib/live-credit";
+import { liveCreditExhaustedMessage, liveCreditStatusSeconds } from "@/lib/live-credit";
+import { LIVE_DATA_CHANNEL_ID, liveStartupInput } from "@/lib/live-startup";
 import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-start";
 import { chooseLiveModel, modelSessionFields } from "@/lib/live-models";
 import { blockPrimary, readVoiceSettings, recordVoiceEvent, type VoiceConfigDb } from "@/app/niza-voice-config-db";
@@ -26,7 +28,6 @@ import { voiceLayerRules } from "@/lib/niza-rules";
 import { NIZA_VOCABULARY_INSTRUCTION } from "@/lib/dictation/clinical-glossary";
 import { EVOLUTION_VOICE_INSTRUCTION } from "@/lib/live-evolution-guide";
 import { loadProfile } from "@/app/clinician-profile-db";
-import { loadClinic } from "@/app/clinic-profile-db";
 import { clinicDisplayName } from "@/lib/clinic-team";
 import { speakerFrom, speakerInstruction } from "@/lib/niza-speaker";
 
@@ -116,11 +117,9 @@ export async function POST(request: Request) {
   }
   const db = (env as unknown as { DB?: LiveDb }).DB;
   if (!db) return json({ error: "La base de datos no está disponible para registrar el consumo." }, 503);
-  // Crédito de minutos: sin minutos disponibles no se abre una sesión nueva (se cobra por minuto en OpenAI).
+  const input = body as Record<string, unknown>;
+  if (input.dcid !== undefined && input.dcid !== LIVE_DATA_CHANNEL_ID) return json({ error: "Canal WebRTC inválido." }, 400);
   let credit: LiveCredit;
-  try { credit = await readLiveCredit(voiceOwner); }
-  catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
-  if (credit.remainingSeconds <= 0) return json({ error: liveCreditExhaustedMessage(credit.limitMinutes, credit.period), credit }, 429);
 
   const guardDb=db as unknown as GuardDb;
   const guardToken=crypto.randomUUID();
@@ -128,46 +127,61 @@ export async function POST(request: Request) {
   let attached=false;
   let delivered=false;
   let upstreamUncertain=false;
+  let telemetry: Promise<unknown> | null = null;
   let allocation: { seconds: number; startedMs: number } | null = null;
   const allocationDb = db as unknown as AllocationDb;
   try {
     if(!await reserveLive(guardDb,voiceOwner,guardToken))return json({error:"No se pudo reservar esta conexión de voz. Vuelve a intentarlo."},409);
   }catch{return json({error:"No se pudo reservar la sesión de voz."},503);}
   try {
-    credit=await readLiveCredit(voiceOwner);
-    if(credit.remainingSeconds<=0)return json({error:liveCreditExhaustedMessage(credit.limitMinutes,credit.period),credit},429);
+    // Revisar una sola vez el crédito antes de reservar minutos y crear una sesión facturable.
+    try { credit = await readLiveCredit(voiceOwner); }
+    catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
+    if (credit.remainingSeconds <= 0) return json({ error: liveCreditExhaustedMessage(credit.limitMinutes, credit.period), credit }, 429);
     allocation=await beginAllocation(allocationDb,voiceOwner,guardToken);
-    if(allocation)credit=await readLiveCredit(voiceOwner);
+    if(allocation) {
+      const elapsed = Math.max(0, Math.ceil((Date.now() - allocation.startedMs) / 1000));
+      credit = { ...credit, ...liveCreditStatusSeconds(credit.totalSeconds ?? credit.limitMinutes * 60, credit.usedSeconds + elapsed) };
+    }
     const vademecumOn = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
-    const catalog = await clinicalFunctions(user.userId, { vademecum: vademecumOn });
-    // Tres motores (lib/niza-engines.ts): la sesión parte con el motor directo y el panel carga los demás con select_engine.
-    const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
-    const personalPreferences = await readNizaPreferences(user.userId, personalIdOf(user)).catch(()=>[]);
-    // Quién habla: nombre de «Mi perfil» (o del inicio de sesión), rol y clínica (lib/niza-speaker.ts).
-    const [ownProfile, clinic, titularProfile] = await Promise.all([
+    // Lecturas independientes en paralelo. El perfil del titular ya contiene el nombre de clínica.
+    const voiceDb = db as unknown as VoiceConfigDb;
+    const historyRead = db.prepare("SELECT MAX(updated_at) AS last_activity FROM live_session_usage WHERE owner_id = ?")
+      .bind(voiceOwner).first<{ last_activity: string | null }>()
+      .then(row => ({ available: true, last: row?.last_activity ?? null }), () => ({ available: false, last: null }));
+    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history] = await Promise.all([
+      clinicalFunctions(user.userId, { vademecum: vademecumOn }),
+      readNizaPreferences(user.userId, personalIdOf(user)).catch(() => []),
       loadProfile(personalIdOf(user)).catch(() => null),
-      loadClinic(user.userId).catch(() => null),
       personalIdOf(user) !== user.userId ? loadProfile(user.userId).catch(() => null) : Promise.resolve(null),
+      readVoiceSettings(voiceDb, env as never),
+      safetyIdentifier(voiceOwner),
+      historyRead,
     ]);
+    const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
     const clinicName = personalIdOf(user) !== user.userId
-      ? clinicDisplayName(clinic?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
-      : (clinic?.clinicName?.trim() || ownProfile?.clinicName?.trim() || "");
+      ? clinicDisplayName(titularProfile?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
+      : ownProfile?.clinicName?.trim() || "";
     const speaker = speakerFrom(ownProfile, user.fullName, spaceRoleOf(user), clinicName);
     const speakerLine = speakerInstruction(speaker);
     const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
       baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences) + "\n" + speakerLine;
     const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
-    const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
+    const now = new Date();
+    const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(now);
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
     const tools = engines ? engineTools(allTools, "directo") : catalog;
-    const safetyId = await safetyIdentifier(voiceOwner);
-    // Modelo de voz: principal (1.2) por despliegue gradual y respaldo (1.1). Configurable en /desarrollador sin publicar.
-    const voiceDb = db as unknown as VoiceConfigDb;
-    const voiceSettings = await readVoiceSettings(voiceDb, env as never);
     const modelChoice = chooseLiveModel(voiceSettings.config, {
       ownerId: voiceOwner, email: user.email,
       developer: isDeveloperEmail(user.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS),
     }, voiceSettings.blockedUntil);
+    const greeting = shouldGreetOnStart(liveStartTrigger(input.trigger), history.available, history.last, now)
+      ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
+      : resumeGreeting(speaker.fullName);
+    const startupSeeded = input.startupVersion === 1;
+    const startupGreeting = input.resumeCall === true
+      ? guardedCallResumeInstruction(callInterruptionGreeting(speaker.fullName), "")
+      : greeting + (input.offerResume === true ? " Si hay una tarea pendiente, ofrece retomarla y espera confirmación antes de actuar." : "");
     const apiKey = env.OPENAI_API_KEY.trim();
     const openSession = (voiceModel: LiveVoiceModel, intelligence: LiveIntelligence) => fetch("https://api.openai.com/v1/live/sessions", {
       method: "POST",
@@ -180,6 +194,7 @@ export async function POST(request: Request) {
           model: voiceModel,
           ...modelSessionFields(voiceModel, voiceSettings.config),
           instructions: LIVE_INSTRUCTIONS + speakerLine,
+          ...(startupSeeded ? { input: liveStartupInput(startupGreeting) } : {}),
           audio: { output: { voice: "marin" } },
           wake_policy: { type: "speech" },
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
@@ -192,7 +207,7 @@ export async function POST(request: Request) {
           store: false,
           safety_identifier: safetyId,
         },
-        transport: { type: "webrtc", sdp },
+        transport: { type: "webrtc", sdp, ...(input.dcid === LIVE_DATA_CHANNEL_ID ? { dcid: LIVE_DATA_CHANNEL_ID } : {}) },
       }),
       signal: AbortSignal.timeout(20_000),
     });
@@ -204,15 +219,18 @@ export async function POST(request: Request) {
         console.warn("[niza-live-start]", JSON.stringify({ status: error.status, code: liveProviderErrorCode(error.code), param: liveProviderErrorField(error.param), nextModel, kind, retry: true }));
       },
     );
-    // Registro técnico para el administrador y enfriamiento del principal si lo rechazaron (sin datos clínicos).
-    for (const attempt of attempts) {
-      await recordVoiceEvent(voiceDb, { model: attempt.model, kind: attempt.ok ? "start" : "rejected", ok: attempt.ok, status: attempt.status, code: liveProviderErrorCode(attempt.code) || null, latencyMs: attempt.latencyMs, detail: attempt.ok ? modelChoice.reason : liveProviderErrorField(attempt.param) || null });
-    }
+    // Registrar en paralelo mientras se valida y vincula la sesión.
+    const writes: Promise<unknown>[] = attempts.map(attempt => recordVoiceEvent(voiceDb, {
+      model: attempt.model, kind: attempt.ok ? "start" : "rejected", ok: attempt.ok,
+      status: attempt.status, code: liveProviderErrorCode(attempt.code) || null,
+      latencyMs: attempt.latencyMs, detail: attempt.ok ? modelChoice.reason : liveProviderErrorField(attempt.param) || null,
+    }));
     if (fellBack) {
-      await recordVoiceEvent(voiceDb, { model: modelChoice.model, kind: "fallback", ok: false, status: attempts[0]?.status ?? null, code: liveProviderErrorCode(attempts[0]?.code) || null, detail: "a " + voiceModel });
-      await blockPrimary(voiceDb, voiceSettings.config, `HTTP ${attempts[0]?.status ?? ""} ${liveProviderErrorCode(attempts[0]?.code)}`.trim());
+      writes.push(recordVoiceEvent(voiceDb, { model: modelChoice.model, kind: "fallback", ok: false, status: attempts[0]?.status ?? null, code: liveProviderErrorCode(attempts[0]?.code) || null, detail: "a " + voiceModel }));
+      writes.push(blockPrimary(voiceDb, voiceSettings.config, `HTTP ${attempts[0]?.status ?? ""} ${liveProviderErrorCode(attempts[0]?.code)}`.trim()));
       console.warn("[niza-live-fallback]", JSON.stringify({ from: modelChoice.model, to: voiceModel, status: attempts[0]?.status, code: liveProviderErrorCode(attempts[0]?.code) }));
     }
+    telemetry = Promise.all(writes);
 
     if (!upstream.ok) {
       upstreamUncertain=false;
@@ -267,17 +285,6 @@ export async function POST(request: Request) {
     const answer = result.transport?.sdp;
     if (!sessionId || typeof answer !== "string" || !answer.startsWith("v=")) return json({ error: "OpenAI no devolvió una respuesta WebRTC válida." }, 502);
 
-    const now = new Date();
-    // Consultar antes de insertar la nueva sesión; el propietario es la identidad personal autenticada.
-    // updated_at refleja la última actividad registrada o el cierre, no solo la hora de inicio.
-    let lastActivity: string | null = null;
-    let historyAvailable = false;
-    try {
-      const previous = await db.prepare("SELECT MAX(updated_at) AS last_activity FROM live_session_usage WHERE owner_id = ?")
-        .bind(voiceOwner).first<{ last_activity: string | null }>();
-      lastActivity = previous?.last_activity ?? null;
-      historyAvailable = true;
-    } catch { /* No repetir el saludo personal si no se puede verificar el historial. */ }
     try {
       await db.prepare("INSERT INTO live_session_usage (session_id, owner_id, model, day, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, 'starting')")
         .bind(sessionId, voiceOwner, voiceModel, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
@@ -301,15 +308,15 @@ export async function POST(request: Request) {
       engines: engines ? { tools: allTools, instructions: Object.fromEntries((["directo", "clinico", "gestion", "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null,
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
-      greeting: shouldGreetOnStart(liveStartTrigger((body as Record<string, unknown>).trigger), historyAvailable, lastActivity, now)
-        ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
-        : resumeGreeting(speaker.fullName),
+      greeting,
+      startupSeeded,
       interruptionGreeting: callInterruptionGreeting(speaker.fullName),
     }, 201);
   } catch (cause) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
     return json({ error: timedOut ? "La conexión tardó demasiado. Vuelve a iniciar la sesión." : "No se pudo conectar con GPT-Live." }, 502);
   } finally {
+    if (telemetry) await telemetry.catch(() => undefined);
     if(!delivered){
       if(attached)await closeGuard(guardDb,voiceOwner,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
       else if(upstreamId){

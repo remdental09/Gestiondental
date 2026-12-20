@@ -48,13 +48,16 @@ test('sin nombre conocido no deja comas ni huecos raros', () => {
   }
 });
 
-test('la instrucción pide hablar primero y la sesión la envía al iniciar', () => {
+test('la instrucción pide hablar primero y la sesión nueva la recibe al crearla', () => {
   assert.match(greetingInstructions('Luis', 0, at(18)), /Saluda ahora mismo/);
-  const session = (readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/niza-instructions.ts', import.meta.url), 'utf8'));
-  assert.match(session, /greeting: shouldGreetOnStart\(liveStartTrigger\(\(body as Record<string, unknown>\)\.trigger\), historyAvailable, lastActivity, now\)/);
+  const session = readFileSync(new URL('../app/api/live/session/route.ts', import.meta.url), 'utf8');
+  assert.match(session, /const greeting = shouldGreetOnStart\(liveStartTrigger\(input.trigger\), history.available, history.last, now\)/);
   assert.match(session, /greetingInstructions\(speaker\.fullName/);
+  assert.match(session, /input: liveStartupInput\(startupGreeting\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  // El envío posterior queda como respaldo para servidores anteriores.
   assert.match(panel, /type: "session\.instructions\.append", event_id: "speakdent_greeting", delegation_id: null/);
+  assert.match(panel, /if \(!data.startupSeeded\)/);
 });
 
 test('saludo personal solo al primer acceso o tras dos horas completas', () => {

@@ -58,6 +58,14 @@ export const NIZA_RULE_KINDS: Record<NizaRuleKind, string> = {
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "voz-inicio-sin-espera-duplicada", tipo: "clic-espera", motores: "base",
+    orden: ["niza despierta", "activar niza", "hablar con niza"], ejemplo: "Niza, despierta por favor",
+    regla: "Al activar por botón o por «Niza, despierta», saluda una sola vez y escucha. Si hay una tarea anterior, espera confirmación para retomarla y verifica las operaciones inciertas.",
+    codigo: { archivo: "lib/live-startup.ts", contiene: "export function liveStartupInput" },
+    origen: { fecha: "2026-12-20", motivo: "El profesional informó demoras y errores al activar la voz con el botón o la frase." },
+    prueba: "tests/live-startup.test.mjs", estado: "vigente",
+  },
+  {
     id: "pantalla-localizar-desplazar", tipo: "clic-espera", motores: "base",
     orden: ["baja", "sube", "desplaz", "scroll", "busca el boton", "detente"],
     ejemplo: "Niza, baja hasta la sección de pagos",

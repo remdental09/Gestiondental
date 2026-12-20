@@ -5,6 +5,7 @@
  * trabajo clínico. Ninguna escritura se ejecuta bajo un nivel rebajado: se devuelve sin ejecutar y el
  * modelo la vuelve a decidir con el nivel base. No cambia permisos, confirmaciones ni herramientas.
  */
+import { liveCommandMatches } from "./live-startup.ts";
 import { candidateReasoning, confirmedReasoning, reasoningUpdate, type ReasoningProfile, type ReasoningTask } from "./live-reasoning-policy.ts";
 import { operationPhase } from "./live-orchestrator.ts";
 import { EVOLUTION_MOTOR_TOOLS } from "./live-evolution-fast.ts";
@@ -163,8 +164,7 @@ export class AdaptiveReasoning {
     if (!p) return;
     if (confirmedReasoning(message, p.id, p.effort)) { this.confirmed = p.effort; p.done(true); return; }
     if (message.type === "error") {
-      const e = message.error as { event_id?: unknown } | undefined;
-      if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
+      if (liveCommandMatches(message, p.id)) p.done(false);
     }
   }
   /** Sin confirmación no se sabe el nivel: se deja de adaptar y se pide volver al base. El freno sigue hasta que OpenAI lo confirme. */

@@ -17,7 +17,7 @@ test('el chat sigue en la pantalla manos libres pero nunca abre la sesión de vo
   assert.match(panel,/data-testid="niza-chat"/);
   assert.match(panel,/data-testid="niza-launcher"[\s\S]*?\{chatPanel\}/);
   assert.match(panel,/startSession\("button","text"\)/);
-  assert.match(panel,/if \(startsInChat\) \{\s*channel = new NizaTextChannel[\s\S]*?\} else \{[\s\S]*?await acquireMicStream\(\)/);
+  assert.match(panel,/if \(startsInChat\) \{\s*channel = new NizaTextChannel[\s\S]*?\} else \{[\s\S]*?micReady = acquireMicStream\(\)\.then/);
   assert.match(panel,/if \(channel instanceof NizaTextChannel\) \{ channel.start\(\); return; \}/);
   assert.match(voice,/\.chat === true\) return json/);
   assert.doesNotMatch(transport,/RTCPeerConnection|getUserMedia|\/api\/live\/session/);
