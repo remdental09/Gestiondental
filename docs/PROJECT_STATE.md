@@ -32,6 +32,7 @@
 
 ## Control de pantalla de Niza · 20 de diciembre de 2026
 - Se integraron búsqueda de elementos, desplazamiento por destino y pausa del control de pantalla en el ejecutor compartido de voz y chat. El desplazamiento verifica la posición, respeta los diálogos y admite ambos ejes. Las escrituras internas conservan la vista cuando no se pide mostrarla.
+- «Detente», «pausa» o «yo lo hago» (20-dic-2026) frena también lo que esperaba en la cola de Niza: no corre nada que escriba o navegue hasta una orden nueva (las lecturas sí), y stop_ui_actions informa lo terminado, lo en curso y lo no hecho (`lib/live-stop-ledger.ts`). «Baja un poco» mueve un tercio de la vista (scroll_screen amount=little).
 - Detalles y pruebas en `docs/NIZA-CONTROL-PANTALLA.md`. Pendiente validar voz real y dispositivos físicos.
 
 ## Registro único de arreglos de Niza · 20 de diciembre de 2026

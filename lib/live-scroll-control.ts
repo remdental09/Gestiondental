@@ -176,13 +176,17 @@ export async function revealUiElement(el: Element, boundary: Element | null = nu
   } finally { finish(run); }
 }
 
-export async function moveUiScroll(el: Element, direction: ScrollDirection) {
+/** «Baja un poco» mueve un tercio de la vista; sin amount, casi una vista completa (como antes). */
+export type ScrollAmount = "little" | "page";
+export const scrollStep = (size: number, amount?: ScrollAmount) => amount === "little" ? Math.max(80, size * 0.35) : Math.max(120, size * 0.8);
+
+export async function moveUiScroll(el: Element, direction: ScrollDirection, amount?: ScrollAmount) {
   const run = begin();
   try {
     const horizontal = direction === "left" || direction === "right";
     const size = horizontal ? el.clientWidth : el.clientHeight;
     const max = Math.max(0, horizontal ? el.scrollWidth - size : el.scrollHeight - size);
-    const step = Math.max(120, size * 0.8);
+    const step = scrollStep(size, amount);
     const position = direction === "top" ? 0 : direction === "bottom" ? max
       : (horizontal ? el.scrollLeft : el.scrollTop) + (direction === "down" || direction === "right" ? step : -step);
     const moved = await move(run, el, position, horizontal ? "x" : "y");
