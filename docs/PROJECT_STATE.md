@@ -4,6 +4,7 @@
 - El micrófono y WebRTC se preparan en paralelo. El canal de eventos se preacuerda cuando el navegador lo permite.
 - La sesión recibe un saludo breve al iniciarse. El contexto anterior se comparte en fragmentos después de que el profesional confirma retomar.
 - Los errores de comandos se asocian con su identificador de cliente. El panel permite consultar los tiempos acumulados del último inicio y libera una conexión que no abre.
+- Tras un reporte de unos 8 segundos en iPhone, las lecturas independientes del servidor comienzan durante la reserva de voz y el registro diagnóstico se completa en segundo plano. OpenAI aceptó dos intentos cercanos a la captura en 0,4 y 1,2 segundos. Falta medir cuánto tarda cada etapa en el teléfono después de este ajuste.
 - Pruebas automatizadas sin datos clínicos en tests/live-startup.test.mjs. Pendiente verificar voz real y tiempos con dispositivos y cuenta de producción.
 
 ## Uso de IA en beta · 20 de diciembre de 2026
