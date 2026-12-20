@@ -1101,4 +1101,5 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 ## Niza en escritorio, fase 1 de la auditoría contra Skydive (20-dic-2026)
 - `pickButton` (lib/live-labels.ts) desempata como una persona: sin pedir borrar, «Eliminar a …» nunca gana; entre lo demás, lo que está a la vista y fuera del menú/cabecera. Dos candidatos igual de buenos siguen preguntando.
 - `open_agenda_date` acepta «mañana», «el martes», «15 de enero» (`relativeDay` en lib/spoken-datetime.ts, hora de Chile) y la vista por defecto es el día.
-- Reglas `pantalla-elegir-como-persona` y `agenda-fecha-dicha-tal-cual`. Prueba tests/niza-desempate-fechas.test.mjs. Falta (depende del PR 1095): botón Detener, Esc dos veces y que el mouse o teclado del profesional pausen la cola. Sin voz real.
+- Reglas `pantalla-elegir-como-persona` y `agenda-fecha-dicha-tal-cual`. Prueba tests/niza-desempate-fechas.test.mjs. Sin voz real.
+- Detener total (misma fase, sobre el PR 1095): botón «Detener» mientras Niza actúa, Esc dos veces (≤1 s) y un clic, la rueda o una tecla del profesional con Niza actuando pausan su cola (lib/live-human-stop.ts; solo eventos reales `isTrusted`, fuera del panel de Niza; el mouse suelto no cuenta). Regla `control-humano-toma-el-mando`. Pruebas tests/niza-detener-humano.test.mjs y scripts/test-niza-human-stop-browser.mjs (manual, aún sin CI).
