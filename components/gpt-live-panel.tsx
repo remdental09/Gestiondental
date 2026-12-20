@@ -1424,8 +1424,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const sameTurnAtCall = () => budgetTurnRef.current === budgetTurnAtCall;
               // Teléfono: solo una petición expresa abre vistas; computador: siempre pudo (lib/live-display-gate.ts).
               // Si la llamada llegó antes de que terminara la transcripción, se espera (como en el guardado) para leer la orden completa.
-              if (mobileSession && !budgetTranscriptFinalRef.current && !explicitMobileDisplay(utteranceRef.current))
-                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && waited < 1500; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+              const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
+              if (!budgetTranscriptFinalRef.current && (budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
+                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && waited < (budgetDisplayCall ? 6000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
               const { explicit: displayRequested, allowed: displayAllowed } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // La transcripción final puede llegar después de la llamada: lo que decide show_app y la navegación abajo se alinea con la orden ya leída.
               if (mobileSession && displayRequested) mobileDisplayRequestRef.current = true;
@@ -1787,6 +1788,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     (screenRef.current?.patientId===patientId||budgetDraftPatientRef.current===patientId||lastBudgetPatientRef.current===patientId||
                       ["preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name));
                   if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
+                  else if(item.name==="preview_budget_pdf"&&!budgetTranscriptFinalRef.current)
+                    output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. La vista no se abrió; vuelve a pedirla."});
                   else if(item.name==="preview_budget_pdf"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                     output=JSON.stringify({shown:false,displayNotRequested:true,message:"La vista previa se abrirá cuando el profesional pida verla."});
                   else if((item.name==="prepare_budget_email"||item.name==="send_budget_email")&&
@@ -1884,7 +1887,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
-                    if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
+                    if(item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current)
+                      output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
+                    else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
                     else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:budgetTurnAtCall}))
                       output=JSON.stringify({discarded:false,notRequested:true,message:"El profesional no pidió descartar en este turno: no se descartó nada. Cuando lo ordene, llama discard_budget_draft en ese mismo turno (sin preguntar tú): la herramienta descarta los vacíos y hace la única pregunta para los que tienen prestaciones."});

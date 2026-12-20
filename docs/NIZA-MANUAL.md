@@ -43,7 +43,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Pulsa guardar y baja hasta el final». Origen: PR 976, 2026-12-15: Esperas fijas después de cada clic hacían lenta a Niza en pantalla. Prueba: `tests/niza-pantalla-rapida.test.mjs`.
 - **clic-cierra-ventanas**: «Cierra», «ciérrala» o «listo, cierra» = close_window (la ventana de más arriba). Si trae datos sin guardar, lee su pregunta y espera el sí.
   - Motor: todos. Ejemplo: «Listo, cierra la ventana». Origen: 2026-12-14: Luis: «Niza no sabe cerrar ventanas emergentes después de guardar». Prueba: `tests/niza-cierra-ventanas.test.mjs`.
-- **presupuesto-espera-transcripcion-voz**: Si guardar llega antes que la transcripción final de voz, espera la orden completa antes de resolver y guardar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.
+- **presupuesto-espera-transcripcion-voz**: Si guardar o mostrar un borrador o PDF llega antes de la transcripción final de voz, espera la orden completa antes de actuar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.
   - Motor: gestion. Ejemplo: «Guarda el borrador por voz». Origen: 2026-12-20: Una herramienta podía llegar antes de una transcripción lenta y rechazar una orden de guardado. Prueba: `scripts/test-niza-budget-engine-browser.mjs`.
 - **espera-tarea-en-curso-no-corta**: Con una receta, certificado, ingreso o formulario a medio hacer la conversación no se corta a los 15 s: espera hasta 45 s. Termina la tarea antes de despedirte.
   - Motor: todos. Ejemplo: «Hazle una receta y envíasela». Origen: PR 995, 2026-12-16: Luis: «cuando la estaba enviando se apagó por los 15 segundos». Prueba: `tests/live-idle.test.mjs`.

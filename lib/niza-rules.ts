@@ -188,7 +188,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "presupuesto-espera-transcripcion-voz", tipo: "clic-espera", motores: "gestion",
     orden: ["guarda", "presupuest", "borrador", "voz"], ejemplo: "Guarda el borrador por voz",
-    regla: "Si guardar llega antes que la transcripción final de voz, espera la orden completa antes de resolver y guardar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.",
+    regla: "Si guardar o mostrar un borrador o PDF llega antes de la transcripción final de voz, espera la orden completa antes de actuar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
     origen: { fecha: "2026-12-20", motivo: "Una herramienta podía llegar antes de una transcripción lenta y rechazar una orden de guardado." },
     prueba: "scripts/test-niza-budget-engine-browser.mjs", estado: "vigente",

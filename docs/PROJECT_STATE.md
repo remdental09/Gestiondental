@@ -3,7 +3,7 @@
 ## Apertura de borrador por voz y chat · 20 de diciembre de 2026
 - Una petición expresa como «¿Puedes abrirlo?» se reconoce al mostrar el borrador identificado; no autoriza abrir vistas sin solicitud. Pendiente verificar con voz real.
 - Al repetir un guardado, el folio se relee y se compara con el borrador; si cambió, se informa sin afirmar que coincide ni crear otro folio.
-- El guardado por voz espera la transcripción final tardía; si no llega a tiempo, conserva el borrador y comunica que la orden sigue pendiente.
+- El guardado y la apertura por voz esperan la transcripción final tardía; si no llega a tiempo, conservan el borrador y comunican que la orden sigue pendiente.
 
 ## Presupuestos desde la lista por voz y texto · 20 de diciembre de 2026
 - Una orden referencial de guardar o descartar usa el identificador del borrador de la lista de la ficha abierta. Si hay varios o cambia la lista, Niza pide identificar el borrador. El guardado relee la revisión y verifica el folio.

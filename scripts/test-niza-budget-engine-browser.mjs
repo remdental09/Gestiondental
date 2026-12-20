@@ -146,7 +146,7 @@ try{
   ok('A/B guardar '+tag,'folio '+folio);
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
   await s.p.waitForTimeout(400);
-  const shown=await s.run('Muéstrame el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio});
+  const shown=await s.run('Muéstrame el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio},voice?{transcriptDelay:3500}:{});
   assert.equal(shown.shown,true,JSON.stringify(shown));assert.equal(shown.visible,true);
   assert.equal(await s.p.locator(`[data-budget-print-dialog][data-budget-id="${folio}"]`).isVisible(),true);
   await s.p.screenshot({path:`/tmp/e2e-preview-${width}.png`});
@@ -220,7 +220,7 @@ try{
   const j=await s.run('Lee el borrador de la ficha 2','get_budget_draft',{patientId:2});
   assert.equal(j.ok,false);
   // Mostrar un borrador y cerrarlo: no se pierde.
-  const shownDraft=await s.run('¿Puedes abrirlo?','show_budget_draft',{draftId:k1.draftId});
+  const shownDraft=await s.run('¿Puedes abrirlo?','show_budget_draft',{draftId:k1.draftId},!voice?{transcriptDelay:3500}:{});
   assert.equal(shownDraft.shown,true,JSON.stringify(shownDraft));
   await s.p.locator('[role=dialog]').first().waitFor();
   await s.p.keyboard.press('Escape');await s.p.waitForTimeout(400);
