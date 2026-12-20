@@ -1103,3 +1103,9 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 ## Niza: regresión de «mostrar» en computador y celular (20-dic-2026)
 - El commit 64b27e1 (19-dic) aplicó a TODOS los dispositivos la regla del teléfono «solo una petición expresa abre vistas» y reescribió el modo con pantalla del computador: scroll, fichas y pestañas dejaron de seguirse salvo con «muéstrame». También comparaba la orden por texto (`turnAtCall === utteranceRef.current`): como la transcripción se revisa después de la llamada, la acción se bloqueaba con «Cambió la ficha».
 - `lib/live-display-gate.ts`: en el computador la vista siempre se puede llevar al lugar; en el teléfono solo con petición expresa, leída del turno completo (se espera la transcripción final) y con el turno comparado por contador, no por texto. Se restauró el instructivo del modo con pantalla.
+
+## Niza en escritorio, fase 1 de la auditoría contra Skydive (20-dic-2026)
+- `pickButton` (lib/live-labels.ts) desempata como una persona: sin pedir borrar, «Eliminar a …» nunca gana; entre lo demás, lo que está a la vista y fuera del menú/cabecera. Dos candidatos igual de buenos siguen preguntando.
+- `open_agenda_date` acepta «mañana», «el martes», «15 de enero» (`relativeDay` en lib/spoken-datetime.ts, hora de Chile) y la vista por defecto es el día.
+- Reglas `pantalla-elegir-como-persona` y `agenda-fecha-dicha-tal-cual`. Prueba tests/niza-desempate-fechas.test.mjs. Sin voz real.
+- Detener total (misma fase, sobre el PR 1095): botón «Detener» mientras Niza actúa, Esc dos veces (≤1 s) y un clic, la rueda o una tecla del profesional con Niza actuando pausan su cola (lib/live-human-stop.ts; solo eventos reales `isTrusted`, fuera del panel de Niza; el mouse suelto no cuenta). Regla `control-humano-toma-el-mando`. Pruebas tests/niza-detener-humano.test.mjs y scripts/test-niza-human-stop-browser.mjs (manual, aún sin CI).
