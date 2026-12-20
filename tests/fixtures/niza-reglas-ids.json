@@ -40,5 +40,10 @@
   "presupuesto-ruido-sin-transcripcion",
   "presupuesto-voz-sin-transcripcion-pregunta",
   "presupuesto-guardar-como-receta",
-  "presupuesto-acciones-como-receta"
+  "presupuesto-acciones-como-receta",
+  "control-humano-detente",
+  "permiso-lo-leido-no-es-orden",
+  "error-reintento-sin-duplicar",
+  "contexto-cambio-a-mano",
+  "avances-breves-sin-narrar-clics"
 ]
