@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Guardado de presupuesto por voz · 20 de diciembre de 2026
+- Se reconoce «guarda y envíalo» como orden de guardar. El botón Guardar del editor se dirige al motor de presupuestos, que valida la orden y relee el folio. El correo mantiene su confirmación propia.
+- Pruebas con datos ficticios en `tests/niza-budget-save.test.mjs` y `tests/niza-budget-ui-save.test.mjs`. Pendiente prueba con voz real.
+
 ## Niza sin inhibiciones · 20 de diciembre de 2026
 - Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se quitaron `data-live-human-only`, `HUMAN_ONLY` y el bloqueo por nombre (presupuesto, plan de tratamiento, cotización): Niza ve y pulsa presupuestos, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica (sin exigir clic «humano» `isTrusted`), impresión, descargas y enlaces externos (en pestaña nueva).
 - Con otra ficha abierta o sin ficha, una operación con paciente identificado abre esa ficha y sigue, también al guardar (lib/live-context-route.ts). Se conserva lo escrito sin guardar en otro formulario.

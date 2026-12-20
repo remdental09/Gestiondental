@@ -9,6 +9,10 @@ on:
       - 'components/budget-plan.tsx'
       - 'components/budget-print-dialog.tsx'
       - 'lib/live-budget*.ts'
+      - 'lib/niza-budget*.ts'
+      - 'components/gpt-live-panel.tsx'
+      - 'scripts/test-niza-budget-sync-browser.mjs'
+      - 'tests/browser/niza-budget-sync.html'
       - 'scripts/test-smart-budget-voice-browser.mjs'
       - 'components/budget-protocols.tsx'
       - 'components/aranceles.tsx'
@@ -42,6 +46,7 @@ jobs:
           export BUDGET_PLAYWRIGHT_MODULE="$RUNNER_TEMP/smart-budget-browser/node_modules/playwright/index.mjs"
           node scripts/test-smart-budget-browser.mjs
           node scripts/test-smart-budget-voice-browser.mjs
+          node scripts/test-niza-budget-sync-browser.mjs
           node scripts/test-smart-budget-identity-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

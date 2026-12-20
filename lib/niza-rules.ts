@@ -188,7 +188,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmar-presupuesto-guardalo", tipo: "confirmacion", motores: "gestion",
     orden: ["guarda", "terminalo", "dejalo listo", "presupuest"], ejemplo: "Guárdalo, déjalo listo el presupuesto",
-    regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado.",
+    regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado. «Guarda y envíalo» guarda primero; el correo se revisa y confirma por separado. El botón Guardar del editor usa el mismo motor.",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
     origen: { pr: 1083, fecha: "2026-12-19", motivo: "Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo." },
     prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",

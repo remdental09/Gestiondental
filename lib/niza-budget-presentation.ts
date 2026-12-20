@@ -35,12 +35,15 @@ const saveWords = (text: string) => {
   const affirmative=/^\s*(?:(?:niza|por favor|ya|ok|dale|bueno)[,\s]+)*(?:sí(?=[\s,;.!])|si\s*[,;.!])/iu.test(text);
   return affirmative?t.replace(/^si (?:ya )?/, ""):t;
 };
+// Una orden compuesta puede pedir guardar y luego preparar el envío del mismo presupuesto.
+// El envío conserva su propia revisión y confirmación.
+const saveCommandWords = (text: string) => saveWords(text).replace(/ y (?:envialo|enviala|enviarlo|enviarla|enviaselo|enviasela|mandalo|mandala|mandarlo|mandarla)$/, "");
 const budgetTarget = /^(?:(?:el|este|ese|la|esta|esa|mi|un|una) )?(?:presupuesto|borrador|cotizacion)\b/;
 const saveStart = /^(?:(?:puedes|podrias|quiero|necesito|quiero que|necesito que|te pido que|me gustaria que) )?(guarda(?:me|lo|la|melo|mela)?|guardar(?:me|lo|la|melo|mela)?|guarde(?:lo|la)?|guardes|termina(?:r|lo|la|me)?|finaliza(?:r|lo|la)?|confirma(?:r|me)?|dejalo listo|dejala lista)(?: (.*))?$/;
 const priceClause = /^(?:sin (?:los )?(?:precios?|valores?)|sin definir (?:los )?(?:precios?|valores?)|aunque falten (?:los )?(?:precios?|valores?)|dejando (?:las )?prestaciones sin (?:precio|valor))$/;
 
 export function isBudgetSaveRequest(text: string): boolean {
-  const t = saveWords(text);
+  const t = saveCommandWords(text);
   if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes|se puede guardar|puedo guardar|es posible guardar|quiero saber|si|pero|primero|luego|hasta|por que|que pasa|es necesario|es obligatorio|es correcto|es recomendable|funciona|falla|problema|sirve|significa|implica|revisa|dime|comprueba|verifica|al terminar|una vez|en cuanto|mas tarde|en borrador|sin finalizar|sin confirmar|sin emitir)\b/.test(t)) return false;
   if (/\b(?:receta|evolucion|documento|odontograma|periodontograma|cita|agenda|certificado|pago|abono)\b/.test(t) && !/\b(?:presupuesto|borrador|cotizacion)\b/.test(t)) return false;
   // Una pregunta informativa no es una orden. Las peticiones corteses «¿puedes guardarlo?» sí lo son.
@@ -58,7 +61,7 @@ export function isBudgetSaveRequest(text: string): boolean {
 /** Solo una orden referencial inequívoca puede convertir una consulta de estado en escritura. */
 export function isActiveBudgetSaveRequest(text:string):boolean {
   if(!isBudgetSaveRequest(text))return false;
-  const t=saveWords(text).replace(/^(?:puedes|podrias|quiero que|necesito que|quiero|necesito) /, "");
+  const t=saveCommandWords(text).replace(/^(?:puedes|podrias|quiero que|necesito que|quiero|necesito) /, "");
   return /^(?:guarda(?:me|lo|la|melo|mela)?|guardar(?:me|lo|la|melo|mela)?|guarde(?:lo|la)?|guardes|terminalo|terminala|finalizalo|finalizala|dejalo listo|dejala lista)(?: ahora| ya)?$/.test(t)||
     /^(?:guarda(?:me)?|guardar(?:me)?|guarde|guardes|termina|terminar|finaliza|finalizar|confirma|confirmar) (?:(?:el|este|ese|la|esta|esa|mi) )?(?:presupuesto|borrador|cotizacion)(?: actual| ahora| ya)?$/.test(t);
 }
@@ -66,7 +69,7 @@ export function isActiveBudgetSaveRequest(text:string):boolean {
 /** La mención de un precio ausente no equivale a aceptar guardarlo sin precio. */
 export function isBudgetUndefinedValueAuthorization(text:string):boolean {
   if(!isBudgetSaveRequest(text))return false;
-  const match=saveStart.exec(saveWords(text));
+  const match=saveStart.exec(saveCommandWords(text));
   if(!match)return false;
   const tail=(match[2]??"").replace(budgetTarget, "").trim();
   return priceClause.test(tail);

@@ -85,6 +85,9 @@ try {
           }else output=[message("El borrador incluye un control ficticio por $12.000. ¿Deseas agregar algo más?")];
         }else if(user.includes("Muéstrame")){
           output=body.step===0?[call("show_budget_draft",{patientId:7},0)]:[message("Abrí el borrador para revisión.")];
+        }else if(user.includes("guarda y envíalo")){
+          // El modelo intenta consultar el estado. El ejecutor debe recuperar la orden de guardado.
+          output=body.step===0?[call("get_budget_operation_status",{patientId:7},0)]:[message("Presupuesto compuesto guardado.")];
         }else if(user.includes("Guárdalo")){
           if(body.step===0)output=[call("get_budget_draft",{patientId:7},0)];
           else if(body.step===1)output=[call("save_budget_draft",{patientId:7,revision:JSON.parse(last.output).revision},1)];
@@ -139,10 +142,20 @@ try {
     const values=await page.getByRole("dialog").locator("input").evaluateAll(inputs=>inputs.map(input=>input.value));
     assert.ok(values.includes("Control ficticio"),JSON.stringify(values));
     await page.screenshot({path:resolve(out,label+"-vista-solicitada.png")});
+    const saveControl=await page.evaluate(async()=>{
+      const {isBudgetEditorSaveControl}=await import("/lib/niza-budget-ui-save.ts");
+      const {refFor,elementForRef}=await import("/lib/live-refs.ts");
+      const dialog=document.querySelector("[data-niza-budget-editor]");
+      const button=Array.from(dialog.querySelectorAll("button")).find(el=>el.textContent.trim()==="Guardar");
+      return {byLabel:isBudgetEditorSaveControl("press_button",{label:"Guardar"},dialog,elementForRef),
+        byRef:isBudgetEditorSaveControl("click",{ref:refFor(button)},dialog,elementForRef)};
+    });
+    assert.deepEqual(saveControl,{byLabel:true,byRef:true});
     await page.getByRole("dialog").getByRole("button",{name:"Cerrar"}).first().click();
     await page.getByRole("dialog").waitFor({state:"hidden"});
-    await send("Guárdalo");
-    await page.getByText("Presupuesto guardado y verificado.").waitFor();
+    await send("Ok guarda y envíalo");
+    await page.getByText("Presupuesto compuesto guardado.").waitFor();
+    assert.ok(toolResults.some(r=>{try{return JSON.parse(r.output).saved===true&&JSON.parse(r.output).verified===true;}catch{return false;}}));
     assert.equal(writes,1);
     assert.equal(await page.getByRole("dialog").count(),0);
     assert.ok(actions.includes("find_patient"));

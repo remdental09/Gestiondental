@@ -135,3 +135,20 @@ test("no permite que el modelo autorice por su cuenta un guardado sin precio",as
   await runBudgetSave(comment.options);
   assert.equal(comment.calls.at(-1).name,"save_budget_draft");assert.equal(comment.calls.at(-1).args.allowUndefinedValues,undefined);
 });
+
+test("guardar y enviar en una sola frase guarda una vez sin autorizar el correo",async()=>{
+  for(const phrase of ["Ok guarda y envíalo","Guárdalo y envíalo","Guarda el presupuesto y envíalo","Niza, guarda el presupuesto y mándalo"]){
+    const h=harness(phrase);
+    const result=await runBudgetSave(h.options);
+    assert.equal(result.verified,true,phrase);
+    assert.deepEqual(h.calls.map(c=>c.name),["get_budget_draft","save_budget_draft"],phrase);
+    assert.equal(h.offers.length,0);
+    const recovered=harness(phrase,{contextualRecovery:true,supplied:{patientId:7,draftId:"d1"}});
+    assert.equal((await runBudgetSave(recovered.options)).verified,true,phrase);
+  }
+  for(const phrase of ["No lo guardes y envíalo","Cuando esté listo, guárdalo y envíalo","Guarda la receta y envíala","¿Cómo guardo el presupuesto y lo envío?"]){
+    const h=harness(phrase);
+    assert.equal((await runBudgetSave(h.options)).reason,"save_intent_required",phrase);
+    assert.equal(h.calls.length,0,phrase);
+  }
+});

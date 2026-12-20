@@ -50,7 +50,7 @@ import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
-import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
+import { activeDialog, liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
@@ -85,6 +85,7 @@ import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-sa
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
+import { isBudgetEditorSaveControl } from "@/lib/niza-budget-ui-save";
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { AGENDA_WRITE_TOOLS, agendaWriteIntent, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { LiveResumeJournal } from "@/lib/live-resume-journal";
@@ -1298,16 +1299,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
           const recoverNamedBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isBudgetCreationRequest(utteranceRef.current);
           // El borrador vive en el servidor: «guárdalo» se recupera aunque esta sesión no recuerde el paciente (cambio de canal o sesión nueva).
-          const recoverBudgetSave=requestedItem?.type==="function_call" &&
-            isBudgetSaveRequest(utteranceRef.current) &&
-            ((() => {
-              try {
-                const a=JSON.parse(requestedItem.arguments || "{}");
-                if(requestedItem.name==="get_budget_operation_status") return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===budgetDraftPatientRef.current)&&recoverSaveFromBudgetStatus(utteranceRef.current,a,budgetDraftIdRef.current,budgetDraftPatientRef.current,budgetSaveAttemptTurnRef.current===budgetTurnRef.current);
-                // La recuperación visual solo vale para un control de guardado, no para una lectura genérica.
-                return isActiveBudgetSaveRequest(utteranceRef.current)&&["click","press_button"].includes(requestedItem.name) && typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim());
-              } catch { return false; }
-            })());
+          const recoverBudgetSave=requestedItem?.type==="function_call" && (() => {
+            try {
+              const a=JSON.parse(requestedItem.arguments || "{}");
+              // El botón del editor dice «Guardar». El motor comprueba la orden final antes de escribir.
+              if(["click","press_button"].includes(requestedItem.name)&&isBudgetEditorSaveControl(requestedItem.name,a,activeDialog(),elementForRef)) return true;
+              if(!isBudgetSaveRequest(utteranceRef.current)) return false;
+              if(requestedItem.name==="get_budget_operation_status") return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===budgetDraftPatientRef.current)&&recoverSaveFromBudgetStatus(utteranceRef.current,a,budgetDraftIdRef.current,budgetDraftPatientRef.current,budgetSaveAttemptTurnRef.current===budgetTurnRef.current);
+              return isActiveBudgetSaveRequest(utteranceRef.current)&&["click","press_button"].includes(requestedItem.name) && typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim());
+            } catch { return false; }
+          })();
           const item = recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
