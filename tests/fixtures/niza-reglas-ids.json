@@ -25,5 +25,7 @@
   "paciente-rut-literal",
   "receta-via-dicha",
   "espera-tarea-en-curso-no-corta",
-  "equipo-perfil-sin-correos"
+  "equipo-perfil-sin-correos",
+  "permiso-pulsa-cualquier-boton",
+  "permiso-abre-la-ficha-que-necesita"
 ]

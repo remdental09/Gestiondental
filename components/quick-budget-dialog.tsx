@@ -88,8 +88,8 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo crear el presupuesto."); setSaving(false); busy.current = false; }
   };
 
-  if(originMismatch)return <DialogContent data-live-human-only><DialogHeader><DialogTitle>Borrador de otra ficha o espacio</DialogTitle><DialogDescription>El dictado permanece en su ficha original y no se guardará aquí. Puedes volver a la ficha original mediante navegación o descartar este borrador.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={saving} onClick={onClose}>Descartar borrador rápido</Button></DialogFooter></DialogContent>;
-  return <DialogContent data-live-human-only data-back={listening || transcribing ? "retener" : undefined} className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
+  if(originMismatch)return <DialogContent><DialogHeader><DialogTitle>Borrador de otra ficha o espacio</DialogTitle><DialogDescription>El dictado permanece en su ficha original y no se guardará aquí. Puedes volver a la ficha original mediante navegación o descartar este borrador.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={saving} onClick={onClose}>Descartar borrador rápido</Button></DialogFooter></DialogContent>;
+  return <DialogContent data-back={listening || transcribing ? "retener" : undefined} className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
     <DialogHeader>
       <DialogTitle>Presupuesto rápido por dictado</DialogTitle>
       <DialogDescription>Di dónde y qué, tramo a tramo: «{QUICK_BUDGET_EXAMPLE}». Puedes saltarte piezas. Los valores salen de tus aranceles; si falta uno queda «por definir».</DialogDescription>

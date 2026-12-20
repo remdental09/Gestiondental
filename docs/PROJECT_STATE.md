@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza sin inhibiciones · 20 de diciembre de 2026
+- Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se quitaron `data-live-human-only`, `HUMAN_ONLY` y el bloqueo por nombre (presupuesto, plan de tratamiento, cotización): Niza ve y pulsa presupuestos, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica (sin exigir clic «humano» `isTrusted`), impresión, descargas y enlaces externos (en pestaña nueva).
+- Con otra ficha abierta o sin ficha, una operación con paciente identificado abre esa ficha y sigue, también al guardar (lib/live-context-route.ts). Se conserva lo escrito sin guardar en otro formulario.
+- Único límite: eliminar, anular o retirar un pago (cliente y servidor). Niza sí lo ve («[solo a mano]») y lo señala (contorno + scroll). El «sí» hablado antes de eliminar, anular, descartar, cobrar, firmar, emitir o cerrar sesión se mantiene (Luis, tarjeta del 20-dic).
+- Siguen: autenticación, roles del servidor, separación entre clínicas y pacientes, verificaciones de integridad y relectura.
+
 ## Registro único de arreglos de Niza · 20 de diciembre de 2026
 - Pedido de Luis: cada arreglo, clic, espera y solución de Niza debe quedar tipificado y enrutado para que no se olvide (el 19-dic el commit 64b27e1 reescribió instrucciones y Niza «olvidó de golpe» arreglos previos; lo corrigió el PR 1085).
 - `lib/niza-rules.ts` es el registro: cada ficha tiene id, tipo (comportamiento, clic-espera, confirmación, permiso, motor, vista), motor, palabras de la orden y frase de ejemplo, regla, origen (PR y fecha), prueba y estado. Sembrado con 26 arreglos reales de diciembre; nada inventado (los que no tienen PR conocido lo dicen).

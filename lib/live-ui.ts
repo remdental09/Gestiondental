@@ -26,21 +26,17 @@ const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emit
 /** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
 
-const HUMAN_BUDGET = /\b(presupuest\w*|plan(es)? de tratamiento|cotizaci\w*|carrito de prestaciones)\b/;
-// «Presup.»/«Presupuestar» y «Realizado» de la evolución sí los pulsa Niza (14-dic-2026, Luis): el primero abre el borrador que
-// luego edita con las herramientas de Smart Budget; el segundo pregunta «¿Marcar como realizado?», que Niza hace en voz alta.
-const VOICE_OK_BUDGET = /^(presup|presupuestar|realizado)\b/;
-export const isHumanBudgetControl = (label: string) => { const text = normalizeLabel(label); return HUMAN_BUDGET.test(text) && !VOICE_OK_BUDGET.test(text); };
-export const HUMAN_ONLY = "[data-live-human-only], #evolucion-presupuestos, [data-budget-print-dialog]";
-export const HUMAN_MESSAGE = "Para consultar o editar presupuestos, usa las herramientas específicas de Smart Budget. Para guardar usa save_budget_draft; para PDF y correo usa las herramientas específicas de entrega del presupuesto. Para registrar abonos recibidos usa prepare_budget_payment y register_budget_payment; para corregir pagos, planificar cuotas o compartir enlaces usa manage_patient_finance (anular o retirar un pago lo hace siempre una persona a mano). Un enlace enviado no equivale a un pago recibido.";
-
+// 20-dic-2026, Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se retiraron las zonas y nombres
+// reservados a la persona (presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de cobro, revisión
+// farmacológica, impresión). Solo queda una prohibición: eliminar, anular o retirar un pago (abajo, isPaymentVoidControl).
+// Esos botones Niza sí los ve y los señala, pero no los pulsa.
 
 export const liveUiFunctions = [
   {
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Para presupuestos usa las herramientas específicas de Smart Budget; no uses controles genéricos para modificar el editor ni emitir documentos. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
+    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Puede pulsar cualquier botón de SpeakDent (presupuestos, pagos, cobrar, cuotas, imprimir incluidos), salvo eliminar, anular o retirar un pago, que solo puedes señalar. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" }, answer: { type: "string", description: "Respuesta dictada cuando la app pide escribir algo (por ejemplo el motivo de un rechazo)" }, ...VOICE_CONFIRM_PROPERTY }, required: ["label"], additionalProperties: false },
   },
   {
@@ -54,7 +50,7 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "list_buttons",
     strict: false,
-    description: "Lista controles visibles o enfocables, sin incluir presupuestos. Incluye botones, enlaces, pestañas, casillas y controles accesibles. Usa query para acotar por nombre o contexto y localizar controles que no aparecen en la primera lista.",
+    description: "Lista controles visibles o enfocables de toda la pantalla, presupuestos y pagos incluidos. Incluye botones, enlaces, pestañas, casillas y controles accesibles. Usa query para acotar por nombre o contexto y localizar controles que no aparecen en la primera lista.",
     parameters: { type: "object", properties: { query: { type: "string" } }, additionalProperties: false },
   },
   VOICE_VOLUME_TOOL,
@@ -118,11 +114,29 @@ export function labelledBy(el: Element) {
 // Regla de Luis (14-dic-2026): Niza nunca anula, elimina ni retira un pago, aunque tenga confirmación. Lo hace una persona a mano.
 const PAYMENT_VOID = /\b(anul\w*|elimin\w*|borr\w*|retir\w*|revert\w*|reembols\w*|devolu\w*|devolver)\b.*\b(pagos?|abonos?|cobros?|vouchers?)\b|\b(pagos?|abonos?|cobros?)\b.*\b(anul\w*|elimin\w*|borr\w*|retir\w*|revert\w*|reembols\w*)\b/;
 export const isPaymentVoidControl = (label: string) => PAYMENT_VOID.test(normalizeLabel(label));
-export const PAYMENT_VOID_MESSAGE = "Niza no anula, elimina ni retira pagos. Debe hacerlo una persona a mano desde la cartola. No se pulsó nada.";
-export const protectedControl = (el: HTMLElement, label: string) => !!el.closest(HUMAN_ONLY) || isHumanBudgetControl(label) || isPaymentVoidControl(label);
-export function allowedLink(el: HTMLElement): boolean {
-  if (!(el instanceof HTMLAnchorElement)) return true;
-  return el.origin === location.origin && ["http:", "https:"].includes(el.protocol) && !el.hasAttribute("download") && (!el.target || el.target === "_self");
+export const PAYMENT_VOID_MESSAGE = "Niza no anula, elimina ni retira pagos: lo hace una persona a mano desde la cartola. No se pulsó nada; puedes señalar el pago con scroll_screen y su ref.";
+/** Lo único que Niza no pulsa (20-dic-2026, Luis: «solo no puede eliminar pagos, pero debe poder señalarlos»). */
+export const protectedControl = (_el: HTMLElement, label: string) => isPaymentVoidControl(label);
+/** Todos los enlaces de SpeakDent se pueden abrir, descargas y pestañas nuevas incluidas (20-dic-2026). */
+export function allowedLink(_el: HTMLElement): boolean { return true; }
+/** Un enlace que saldría de SpeakDent en la misma pestaña cortaría a Niza: se abre en una pestaña nueva. */
+export function opensOutside(el: HTMLElement): el is HTMLAnchorElement {
+  return el instanceof HTMLAnchorElement && !!el.href && el.origin !== location.origin && (!el.target || el.target === "_self");
+}
+/** Abre el enlace externo en otra pestaña en vez de salir de SpeakDent. Devuelve true si lo abrió así. */
+export function openOutside(el: HTMLElement): boolean {
+  if (!opensOutside(el)) return false;
+  window.open(el.href, "_blank", "noopener");
+  return true;
+}
+/** Señalar un elemento (un pago, una fila): lo trae a la vista y lo marca un momento con un contorno. No cambia nada. */
+export function pointAt(el: HTMLElement) {
+  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  if (!el.style) return;
+  const before = { outline: el.style.outline, offset: el.style.outlineOffset };
+  el.style.outline = "3px solid #594775"; el.style.outlineOffset = "2px";
+  el.setAttribute("data-niza-pointed", "");
+  setTimeout(() => { el.style.outline = before.outline; el.style.outlineOffset = before.offset; el.removeAttribute("data-niza-pointed"); }, 2500);
 }
 function matchesFilter(label: string, context: string, filter: unknown) {
   return typeof filter !== "string" || normalizeLabel(label + " " + context).includes(normalizeLabel(filter.slice(0, 120)));
@@ -137,7 +151,7 @@ function visibleButtons(): { label: string; context: string; element: HTMLElemen
   for (const element of Array.from(scope.querySelectorAll<HTMLElement>(SELECTOR))) {
     if (own(element) || !visible(element) || element.matches(":disabled") || element.closest('[aria-disabled="true"]') || !allowedLink(element)) continue;
     const label = buttonLabel(element);
-    if (label && !protectedControl(element, label)) found.push({ label, context: contextLabel(element), element });
+    if (label) found.push({ label, context: contextLabel(element), element });
   }
   return found;
 }
@@ -295,7 +309,6 @@ export function fieldValue(target: { type?: string } | null, label: string, text
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (isPaymentVoidControl(wanted)) return { done: false, message: PAYMENT_VOID_MESSAGE };
-  if (isHumanBudgetControl(wanted)) return { done: false, message: HUMAN_MESSAGE };
   const controls = visibleControls().filter(control => matchesFilter("", contextLabel(control.element), args.context));
   const { match, ambiguous } = pickButton(wanted, controls.map((control, index) => ({ label: control.label, index })));
   if (ambiguous) return { done: false, buttons: ambiguous, message: "Hay varios controles parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
@@ -367,11 +380,10 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (name === "adjust_image") return adjustOpenImage(args);
   if (name === "close_window") return closeTopWindow(args, approved);
   const dialog = activeDialog();
-  if (dialog?.closest(HUMAN_ONLY)) return { message: HUMAN_MESSAGE };
   if (name === "scroll_screen") {
     const anchor = typeof args.ref === "string" && args.ref ? elementForRef(args.ref) : null;
     if (typeof args.ref === "string" && args.ref && !anchor) return { done: false, message: "«" + args.ref + "» ya no está en pantalla. Usa look_at_screen otra vez." };
-    if (anchor && !args.direction) { anchor.scrollIntoView({ block: "center", behavior: "smooth" }); return { done: true, message: "Traje el elemento a la vista." }; }
+    if (anchor && !args.direction) { pointAt(anchor); return { done: true, message: "Traje el elemento a la vista y lo señalé." }; }
     const target = scrollTarget(anchor ?? dialog ?? null);
     if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
     const direction = String(args.direction);
@@ -408,8 +420,11 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
   if (name === "fill_form") return runFillForm(args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
-  if (isPaymentVoidControl(wanted)) return { pressed: false, message: PAYMENT_VOID_MESSAGE };
-  if (isHumanBudgetControl(wanted)) return { pressed: false, message: HUMAN_MESSAGE };
+  if (isPaymentVoidControl(wanted)) {
+    const shown = buttons.find(button => isPaymentVoidControl(button.label));
+    if (shown) pointAt(shown.element);
+    return { pressed: false, message: PAYMENT_VOID_MESSAGE };
+  }
   const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
   const { match, ambiguous } = findWantedButton(wanted, candidates);
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál (o repite con context)." };
@@ -420,6 +435,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
+  if (openOutside(target.element)) return { pressed: true, done: true, message: "Abrí «" + target.label + "» en una pestaña nueva; SpeakDent sigue aquí." };
   target.element.scrollIntoView({ block: "center", behavior: "smooth" });
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));

@@ -21,13 +21,13 @@ test("huella cambia si cambia paciente, revisión o contenido",async()=>{
  assert.equal(a,await transferFingerprint(p));
  for(const change of [{patientId:2},{reviewId:3},{content:"b"}])assert.notEqual(a,await transferFingerprint({...p,...change}));
 });
-test("servidor vuelve a leer antecedentes, impide alertas y nunca emite ni guarda; controles solo humanos",()=>{
+test("servidor vuelve a leer antecedentes, impide alertas y nunca emite ni guarda; Niza puede pulsar sus controles",()=>{
  const route=readFileSync(new URL("../app/api/documentos/traslado-farmacologico/route.ts",import.meta.url),"utf8");
  const ui=readFileSync(new URL("../components/pharmacology-transfer-card.tsx",import.meta.url),"utf8");
  const panel=readFileSync(new URL("../components/documentation-panel.tsx",import.meta.url),"utf8");
  assert.match(route,/eq\(patients.ownerId,user.userId\)/);assert.match(route,/clinicalReviewer\(await loadRegistration/);
  assert.match(route,/assessment.status!=="manual_review_required"/);assert.match(route,/input.fingerprint!==fingerprint/);
  assert.doesNotMatch(route,/\.insert\(|\.update\(|\.delete\(|\/api\/documentos\/emitir/);
- assert.match(ui,/data-live-human-only/);assert.match(ui,/nativeEvent.isTrusted/);
+ assert.doesNotMatch(ui,/data-live-human-only/);assert.doesNotMatch(ui,/nativeEvent.isTrusted/);
  assert.match(panel,/previous===expected&&blankPrescription\(previous\)/);
 });

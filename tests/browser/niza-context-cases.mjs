@@ -20,8 +20,8 @@ const context=async (name,options={},args={})=>{
  return {error,calls,ticks,target};
 };
 for(const id of [0,-1,1.1,null,"",Number.MAX_SAFE_INTEGER+1])add("Identificación","descartar ID "+String(id),()=>record({patientId:id})===null);
-for(const [label,opt,ok] of [["desde inicio",{start:"Inicio"},true],["ficha de otro paciente",{patient:8},false],["sin permiso",{deny:true},false],["cambia mientras carga",{to:9},false]])
- add("Identificación",label,async()=>{const r=await context("prepare_budget_payment",opt);return (!r.error)===ok&&(!opt.patient||!r.calls)});
+for(const [label,opt,ok] of [["desde inicio",{start:"Inicio"},true],["ficha de otro paciente",{patient:8},true],["sin permiso",{deny:true},false],["cambia mientras carga",{to:9},false]])
+ add("Identificación",label,async()=>{const r=await context("prepare_budget_payment",opt);return (!r.error)===ok&&(!opt.patient||r.calls===1)});
 
 const slot={patientId:7,day:"2027-01-04",time:"10:00",minutes:30};
 for(const name of ["create_appointment","move_app_appointment"]){
@@ -36,7 +36,7 @@ for(const name of ["create_appointment","move_app_appointment"]){
 }
 for(const [day,view,ok] of [["2027-02-29","day",false],["2028-02-29","day",true],["2027-01-04","week",true]])add("Agenda",day,()=>!!nav("open_agenda_date",{day,view})===ok);
 
-for(const [label,opts,ok] of [["inicio",{start:"Inicio"},true],["agenda",{},true],["caja",{start:"Caja"},true],["ficha actual",{patient:7},true],["otro paciente",{patient:9},false],["interrupción",{interrupt:true},false],["carga lenta",{delay:35},true],["tiempo agotado",{delay:41},false],["borrador",{busy:true},false],["sesión finalizada",{off:true},false]])
+for(const [label,opts,ok] of [["inicio",{start:"Inicio"},true],["agenda",{},true],["caja",{start:"Caja"},true],["ficha actual",{patient:7},true],["otro paciente",{patient:9},true],["interrupción",{interrupt:true},false],["carga lenta",{delay:35},true],["tiempo agotado",{delay:41},false],["borrador",{busy:true},false],["sesión finalizada",{off:true},false]])
  add("Evoluciones",label,async()=>{const r=await context("structure_clinical_evolution",opts);return !r.error===ok&&r.calls<=1&&(!ok||opts.patient===7||r.target.tab==="evoluciones")});
 for(const [label,args,ok] of [["historial",{expandAll:true},true],["dos registros",{evolutionIds:[7,8]},true],["ID inválido",{evolutionIds:[0]},false],["imagen y texto",{expandAll:true,imageId:9,tab:"imagenes"},false],["pieza y texto",{tooth:3,tab:"odontograma",expandAll:true},false]])
  add("Evoluciones",label,()=>!!record(args)===ok);
@@ -51,7 +51,8 @@ for(const kind of ["receta","certificado","consentimiento"])for(const [label,cha
   return JSON.parse(out).verified===(label==="válido");
  });
 }
-add("Documentos","sin autoemisión desde Agenda",async()=>{const r=await context("fill_clinical_document",{},{emit:true});return !!r.error&&!r.calls});
+// 20-dic-2026, sin inhibiciones: la orden de emitir desde Agenda abre la ficha identificada (la emisión sigue con su propia revisión).
+add("Documentos","emitir desde Agenda abre la ficha",async()=>{const r=await context("fill_clinical_document",{},{emit:true});return !r.error&&r.calls===1&&r.target.patientId===7});
 const proof={id:"A",digest:"abc",mode:"total",issuedAt:"hoy",to:"a@example.invalid",from:"b@example.invalid",expires:200,requestToken:1};
 for(const key of ["id","digest","mode","issuedAt","to","from","requestToken"])add("Finanzas","rechazar cambio de "+key,()=>!matchesBudgetMailReview(proof,{...proof,[key]:"otro"},100));
 add("Finanzas","rechazar vencido",()=>!matchesBudgetMailReview(proof,proof,200));

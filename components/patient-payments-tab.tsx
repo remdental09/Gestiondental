@@ -182,11 +182,11 @@ export function PatientPaymentsTab({
                 <p className="mt-1 text-sm text-[#646072]">{budget.status}</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => onPrintBudget(budget.id)} data-testid="patient-payment-print-budget" data-live-human-only>Ver presupuesto emitido</Button>
-                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => openPlanner(budget.id)} data-testid="patient-payment-plan" data-live-human-only>{activeSchedule ? "Reorganizar cuotas" : "Planificar cuotas"}</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => onPrintBudget(budget.id)} data-testid="patient-payment-print-budget">Ver presupuesto emitido</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => openPlanner(budget.id)} data-testid="patient-payment-plan">{activeSchedule ? "Reorganizar cuotas" : "Planificar cuotas"}</Button>
                 <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => printStatement(budget, linkedPayments, total, paid, balance)} data-testid="patient-payment-statement">Imprimir cartola</Button>
-                <Button type="button" className="min-h-10 bg-[#594775] hover:bg-[#4b3b62]" onClick={() => onSendCharge(budget.id)} data-testid="patient-payment-send-charge" data-live-human-only>Enviar link de pago</Button>
-                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => onRegisterPayment(budget.id)} data-testid="patient-payment-register" data-live-human-only>Registrar pago o abono</Button>
+                <Button type="button" className="min-h-10 bg-[#594775] hover:bg-[#4b3b62]" onClick={() => onSendCharge(budget.id)} data-testid="patient-payment-send-charge">Enviar link de pago</Button>
+                <Button type="button" variant="outline" className="min-h-10 border-[#594775] text-[#594775]" onClick={() => onRegisterPayment(budget.id)} data-testid="patient-payment-register">Registrar pago o abono</Button>
               </div>
             </div>
 
@@ -257,7 +257,7 @@ export function PatientPaymentsTab({
     </section>
     <PatientPaymentSummary payments={payments}/>
     <Dialog open={planningBudgetId !== null} onOpenChange={open => { if (!open && !planSaving) setPlanningBudgetId(null); }}>
-      <DialogContent data-live-human-only className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto border-[#e9e0d8] bg-white sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Planificar cuotas</DialogTitle>
           <DialogDescription>El plan se calcula sobre el saldo actual del presupuesto. Los pagos posteriores se imputan a las cuotas más antiguas y siempre se registran por separado como pagos recibidos.</DialogDescription>
