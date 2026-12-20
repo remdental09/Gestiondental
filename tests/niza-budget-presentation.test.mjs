@@ -31,11 +31,11 @@ test("crear, mostrar y guardar presupuestos son solicitudes independientes", () 
 });
 
 test("solo una petición directa, no preguntas de diagnóstico ni órdenes diferidas, autoriza el guardado",()=>{
-  for(const text of ["¿Por qué falla guardar el presupuesto?","¿Es necesario guardar este presupuesto?","Revisa si guardar el presupuesto funciona","Quiero guardar el presupuesto de Ana, pero primero revisa los valores","¿Guardar el presupuesto?","Guarda el presupuesto si está completo","Guarda la receta y revisa presupuesto","Guardar el presupuesto es obligatorio"]){
+  for(const text of ["¿Por qué falla guardar el presupuesto?","¿Es necesario guardar este presupuesto?","Revisa si guardar el presupuesto funciona","Quiero guardar el presupuesto de Ana, pero primero revisa los valores","¿Guardar el presupuesto?","¿Guarda el presupuesto?","¿Guardarlo?","¿Confirma el presupuesto?","Guárdalo en borrador","Guarda el presupuesto sin finalizar","Guarda el presupuesto si está completo","Si guarda el presupuesto","Guarda la receta y revisa presupuesto","Guardar el presupuesto es obligatorio"]){
     assert.equal(isBudgetSaveRequest(text),false,text);
     assert.equal(isActiveBudgetSaveRequest(text),false,text);
   }
-  for(const text of ["¿Puedes guardarlo?","Niza, por favor guarda el presupuesto","Sí, guárdalo","Guárdame el presupuesto","Quiero que guardes el presupuesto","¿Podrías terminar el borrador?"]){
+  for(const text of ["¿Puedes guardarlo?","Niza, por favor guarda el presupuesto","Sí, guárdalo","Si, guárdalo","Guárdame el presupuesto","Quiero que guardes el presupuesto","¿Podrías terminar el borrador?"]){
     assert.equal(isBudgetSaveRequest(text),true,text);
     assert.equal(isActiveBudgetSaveRequest(text),true,text);
   }

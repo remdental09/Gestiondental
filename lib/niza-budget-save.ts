@@ -58,6 +58,7 @@ type SaveRun = {
   handler:Handler|undefined;
   current:()=>boolean;
   confirmed:boolean;
+  contextualRecovery?:boolean;
   offerConfirmation:(args:Args)=>Args;
   trace?:NizaTrace;
 };
@@ -68,7 +69,8 @@ type SaveRun = {
  */
 export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const {supplied,activePatient,handler,current,confirmed,offerConfirmation,trace}=options;
-  const auth=()=>isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
+  const auth=()=>options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())?"direct":"none"):
+    isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
   const first=auth();
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
   if (first==="none") {

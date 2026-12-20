@@ -1832,7 +1832,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           else result=await runBudgetSave({
                             text:()=>budgetTranscriptFinalRef.current?utteranceRef.current:"",supplied:effectiveArgs,activePatient:rememberedPatient??visible,
                             handler:handler?(name,input,approved)=>handler(name,input,undefined,approved):undefined,
-                            current:stillCurrent,confirmed,trace,
+                            current:stillCurrent,confirmed,contextualRecovery:recoverBudgetSave,trace,
                             offerConfirmation:input=>{
                               const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?"¿Confirmas guardar este presupuesto dejando las prestaciones sin precio?":"¿Confirmas guardar este borrador como presupuesto?");
                               budgetSaveConfirmationRef.current={id:question.confirmationId,turn:budgetTurnAtCall};

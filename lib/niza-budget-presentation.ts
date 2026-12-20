@@ -29,19 +29,22 @@ export function isBudgetPrintRequest(text: string): boolean {
 }
 
 /** La orden expresada en el turno vigente autoriza el guardado, no la elección de herramienta del modelo. */
-const saveWords = (text: string) => normalize(text).replace(/\bpor favor\b/g, " ").replace(/ +/g, " ").trim()
-  .replace(/^(?:(?:niza|ya|ok|dale|bueno) )+/, "")
-  .replace(/^si (?=(?:guarda|guardalo|guardala|guardar|terminalo|terminala|finalizalo|finalizala|dejalo|dejala|confirma)\b)/, "");
+const saveWords = (text: string) => {
+  const t=normalize(text).replace(/\bpor favor\b/g, " ").replace(/ +/g, " ").trim().replace(/^(?:(?:niza|ya|ok|dale|bueno) )+/, "");
+  // Un «si guarda…» condicional no se vuelve un «sí, guarda…» al quitar acentos y puntuación.
+  const affirmative=/^\s*(?:(?:niza|por favor|ya|ok|dale|bueno)[,\s]+)*(?:sí(?=[\s,;.!])|si\s*[,;.!])/iu.test(text);
+  return affirmative?t.replace(/^si (?:ya )?/, ""):t;
+};
 const budgetTarget = /^(?:(?:el|este|ese|la|esta|esa|mi|un|una) )?(?:presupuesto|borrador|cotizacion)\b/;
 const saveStart = /^(?:(?:puedes|podrias|quiero|necesito|quiero que|necesito que|te pido que|me gustaria que) )?(guarda(?:me|lo|la|melo|mela)?|guardar(?:me|lo|la|melo|mela)?|guarde(?:lo|la)?|guardes|termina(?:r|lo|la|me)?|finaliza(?:r|lo|la)?|confirma(?:r|me)?|dejalo listo|dejala lista)(?: (.*))?$/;
 const priceClause = /^(?:sin (?:los )?(?:precios?|valores?)|sin definir (?:los )?(?:precios?|valores?)|aunque falten (?:los )?(?:precios?|valores?)|dejando (?:las )?prestaciones sin (?:precio|valor))$/;
 
 export function isBudgetSaveRequest(text: string): boolean {
   const t = saveWords(text);
-  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes|se puede guardar|puedo guardar|es posible guardar|quiero saber|si|pero|primero|luego|hasta|por que|que pasa|es necesario|es obligatorio|es correcto|es recomendable|funciona|falla|problema|sirve|significa|implica|revisa|dime|comprueba|verifica|al terminar|una vez|en cuanto|mas tarde)\b/.test(t)) return false;
+  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes|se puede guardar|puedo guardar|es posible guardar|quiero saber|si|pero|primero|luego|hasta|por que|que pasa|es necesario|es obligatorio|es correcto|es recomendable|funciona|falla|problema|sirve|significa|implica|revisa|dime|comprueba|verifica|al terminar|una vez|en cuanto|mas tarde|en borrador|sin finalizar|sin confirmar|sin emitir)\b/.test(t)) return false;
   if (/\b(?:receta|evolucion|documento|odontograma|periodontograma|cita|agenda|certificado|pago|abono)\b/.test(t) && !/\b(?:presupuesto|borrador|cotizacion)\b/.test(t)) return false;
   // Una pregunta informativa no es una orden. Las peticiones corteses «¿puedes guardarlo?» sí lo son.
-  if (/[¿?]/.test(text) && /^(?:guardar|guardar (?:el |este )?presupuesto)\b/.test(t)) return false;
+  if (/[¿?]/.test(text) && !/^(?:puedes|podrias)\b/.test(t)) return false;
   const match=saveStart.exec(t);
   if (!match) return false;
   const [,verb,tail=""]=match;

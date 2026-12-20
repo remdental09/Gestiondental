@@ -108,6 +108,18 @@ test("la consulta de guardado no lee ni escribe; una orden nominada requiere ide
   assert.equal((await runBudgetSave(named.options)).reason,"draft_identity_required");assert.equal(named.calls.length,0);
 });
 
+test("recuperar desde estado confirma la frase final y nunca guarda un borrador fijado por una frase parcial",async()=>{
+  const options={supplied:{draftId:"d1",patientId:7},contextualRecovery:true};
+  for(const final of ["Guarda el presupuesto de otra ficha","¿Por qué falla guardar el presupuesto?","Sí"]){
+    const h=harness(final,options);
+    assert.equal((await runBudgetSave(h.options)).reason,"save_intent_required",final);assert.equal(h.calls.length,0,final);
+  }
+  let text="Guarda el presupuesto",writes=0;
+  const h=harness(text,{...options,text:()=>text,handler:async name=>{if(name==="get_budget_draft"){text="Guarda el presupuesto de otra ficha";return ready;}writes++;return saved;}});
+  assert.equal((await runBudgetSave(h.options)).reason,"save_intent_required");assert.equal(writes,0);
+  const authorized=harness("Guárdalo",options);assert.equal((await runBudgetSave(authorized.options)).verified,true);
+});
+
 test("no permite que el modelo autorice por su cuenta un guardado sin precio",async()=>{
   const plain=harness("Guárdalo",{supplied:{allowUndefinedValues:true}});
   await runBudgetSave(plain.options);
