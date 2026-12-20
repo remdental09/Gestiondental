@@ -32,5 +32,10 @@
   "presupuesto-un-solo-borrador-vacio",
   "paciente-confirmar-una-vez",
   "pantalla-localizar-desplazar",
-  "vista-pc-conserva-en-guardado"
+  "vista-pc-conserva-en-guardado",
+  "control-humano-detente",
+  "permiso-lo-leido-no-es-orden",
+  "error-reintento-sin-duplicar",
+  "contexto-cambio-a-mano",
+  "avances-breves-sin-narrar-clics"
 ]

@@ -11,7 +11,7 @@ import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
 import { settleScreen } from "./live-settle.ts";
-import { moveUiScroll, revealUiElement, type ScrollDirection } from "./live-scroll-control.ts";
+import { moveUiScroll, revealUiElement, type ScrollAmount, type ScrollDirection } from "./live-scroll-control.ts";
 import { changeZoom } from "./live-zoom.ts";
 import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
 
@@ -70,8 +70,8 @@ export const liveUiFunctions = [
   },
   {
     type: "function" as const, name: "scroll_screen", strict: false,
-    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, izquierda, derecha, al inicio o al final. Si hay un diálogo activo, mueve el diálogo; si la página no se mueve, mueve el panel con desplazamiento más grande. Con ref (de look_at_screen) mueve el panel que contiene ese elemento, o lo trae a la vista si no pasas direction.",
-    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom", "left", "right"] }, ref: { type: "string", description: "Referencia de look_at_screen" } }, additionalProperties: false },
+    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, izquierda, derecha, al inicio o al final. Si hay un diálogo activo, mueve el diálogo; si la página no se mueve, mueve el panel con desplazamiento más grande. Con ref (de look_at_screen) mueve el panel que contiene ese elemento, o lo trae a la vista si no pasas direction. amount=little para «baja un poco» / «sube un poco» (un tercio de la vista); sin amount mueve casi una vista completa.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom", "left", "right"] }, ref: { type: "string", description: "Referencia de look_at_screen" }, amount: { type: "string", enum: ["little", "page"], description: "little = un poco; page (o sin amount) = casi una vista" } }, additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -400,11 +400,12 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     const target = dialog ? (anchor ? scrollTarget(anchor, dialog, axis) : dialogScrollTarget(dialog, axis))
       : scrollTarget(anchor ?? (focused && focused !== document.body && !own(focused) ? focused : null), null, axis);
     if (!target) return { done: false, message: "Esta vista no tiene más contenido desplazable en esa dirección." };
-    const moved = await moveUiScroll(target, direction);
+    const amount: ScrollAmount | undefined = args.amount === "little" ? "little" : undefined;
+    const moved = await moveUiScroll(target, direction, amount);
     if (moved.moved || moved.cancelled) return moved;
     // Si la página no se mueve, prueba otro panel desplazable de la vista.
     if (!anchor && !dialog) for (const other of (axis === "x" ? scrollablePanels("x") : scrollablePanels())) if (other !== target) {
-      const result = await moveUiScroll(other, direction);
+      const result = await moveUiScroll(other, direction, amount);
       if (result.moved || result.cancelled) return result;
     }
     const edge = direction === "left" ? "izquierda" : direction === "right" ? "derecha" : direction === "up" || direction === "top" ? "inicio" : "final";
