@@ -48,7 +48,7 @@ test("la ruta de solo nota no llama a escritores de campos estructurados",()=>{
  const block=source.split("const saveNoteWithWarnings = async")[1].split("const voicePlanRef")[0];
  assert.match(block,/action:"addNote"/);
  assert.doesNotMatch(block,/Constancia de revisión profesional/,"la evolución se guarda tal cual, sin lista de avisos pegada");
- assert.match(block,/const body = reviewedBody;/);
+ assert.match(block,/const body = amend \? mergeIntoSession\(amend.body, reviewedBody\) : reviewedBody;/);
  assert.match(block,/exactReviewNote/);
  assert.match(block,/noteOnlyAttempt.current/);
  assert.doesNotMatch(block,/action:"(?:updatePatient|savePerio|setEvolutionDiagnoses|addAppointment|addPayment)"/);

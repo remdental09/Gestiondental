@@ -21,6 +21,8 @@ export class ReviewRevision {
 export type VoiceReviewPlan = {
   found: boolean; ready: boolean; inProgress?: boolean; reviewId: string; revision?: string; patientName?: string; clinicalDate?: string; transcript?: string;
   title?: string; body?: string; changes?: unknown; warnings?: string[]; noteOnly?: boolean; blockedReasons?: string[]; message: string;
+  /** «Sumar a esta sesión»: fecha/hora de la atención guardada a la que se suma lo dictado. */
+  addsToSession?: string;
 };
 export type VoiceSaveRequest = {patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean};
 export function chartReviewState(chart: {teeth?:unknown;surfaces?:unknown;crowns?:unknown;extras?:unknown;missingReason?:unknown} | undefined): string {

@@ -6,7 +6,7 @@
  *  2) una vuelta completa de Niza solo para pedir get_clinical_review_plan, pensada en «alto» porque venía de una función clínica;
  *  3) al guardar, otra vuelta en «alto» y una consulta de avisos clínicos que ya se habían dicho al ofrecer guardar.
  *
- * Ahora: el dictado de voz usa la pasada única del motor (sin agente; se reactiva con NIZA_DICTATION_AGENT=1), el resultado
+ * Ahora: el dictado de voz usa el mismo motor que la ventana a mano (con agente desde el 20-dic-2026; NIZA_DICTATION_AGENT=0 lo apaga), el resultado
  * del motor ya trae la propuesta y la pregunta de guardar, y las funciones del motor de evolución no suben el razonamiento:
  * lo clínico ya lo hizo el motor; a Niza solo le queda resumir y preguntar. La relectura verificada al guardar no cambia.
  */
@@ -15,10 +15,13 @@ import type { VoiceReviewPlan } from "./live-review-revision.ts";
 /** Funciones del motor de evoluciones: el trabajo clínico lo hace el motor, no el razonamiento de la voz. */
 export const EVOLUTION_MOTOR_TOOLS: ReadonlySet<string> = new Set(["structure_clinical_evolution", "amend_clinical_review", "save_clinical_review", "get_clinical_review_plan"]);
 
-/** ¿Usar el agente con herramientas (varias vueltas) para este dictado? Por voz no, salvo que se pida con NIZA_DICTATION_AGENT=1. */
+/** ¿Usar el agente con herramientas (varias vueltas) para este dictado?
+ * Desde el 20-dic-2026 (Luis: «que ocupe el motor de dictado, es más seguro, está hecho para evolucionar») la evolución dictada
+ * a Niza pasa por el mismo motor que la ventana a mano, con el agente para quien lo tiene. NIZA_DICTATION_AGENT=0 vuelve a la
+ * pasada única por voz (más rápida). */
 export function dictationAgentWanted(options: { voice: boolean; listed: boolean; flag?: string }): boolean {
   if (!options.listed) return false;
-  return !options.voice || options.flag?.trim() === "1";
+  return !options.voice || options.flag?.trim() !== "0";
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));

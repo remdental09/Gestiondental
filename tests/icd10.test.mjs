@@ -28,7 +28,7 @@ test("Niza pasa los cambios estructurados al revisor de la ficha", async () => {
   assert.match(panel, /await liveDictationBridge.prepare/);
   assert.match(dictation, /liveDictationBridge.register/);
   assert.doesNotMatch(panel, /gd-dictation-load|fetch\("\/api\/dictation\/structure"/);
-  assert.match(dictation, /await structure\(request.transcript, true, current, request.onAccepted\)/);
+  assert.match(dictation, /await structure\(request.transcript, true, current, request.onAccepted, sessionNote\?\.body\)/);
   const bridge = new LiveDictationBridge();
   const proposal = {prepared:true,shown:true,saved:false,pendingStructuredChanges:{odontogram:2,perio:1,diagnoses:1},message:"Simulado"};
   let count = 0;
@@ -42,7 +42,7 @@ test("La fecha clínica dictada viaja con el relato a la ficha y se limpia si no
   const dictation = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
   assert.match(panel, /validClinicalDictationDate\(args.clinicalDate, santiagoToday\(\)\)/);
   assert.match(panel, /liveDictationBridge.prepare\(\{patientId,transcript,clinicalDate:date/);
-  assert.match(dictation, /setAttentionDate\(request.clinicalDate \?\? ""\)/);
+  assert.match(dictation, /setAttentionDate\(\(sessionNote \? sessionNote.clinicalDate \?\? sessionNote.date : request.clinicalDate\) \?\? ""\)/);
   assert.match(dictation, /attentionDate \? \{ clinicalDate:/);
   const today="2026-12-12";
   for (const date of ["2026-12-12","2024-02-29","2026-01-01"]) assert.equal(validClinicalDictationDate(date,today),true);

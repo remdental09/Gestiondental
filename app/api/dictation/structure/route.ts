@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   try {
     const openAiKey = env.OPENAI_API_KEY?.trim();
     // La nota clínica se redacta primero con OpenAI cuando hay clave; Workers AI queda como respaldo.
-    // Dictado a Niza (origin "voice"): pasada única, sin las vueltas del agente; prima la fluidez (NIZA_DICTATION_AGENT=1 lo reactiva).
+    // Dictado a Niza (origin "voice"): mismo motor y agente que la ventana a mano (20-dic-2026); NIZA_DICTATION_AGENT=0 vuelve a la pasada única.
     const agent = Boolean(openAiKey) && dictationAgentWanted({ voice: record.origin === "voice", listed: agentEnabledFor(user.email, env.DICTATION_AGENT_EMAILS), flag: (env as unknown as { NIZA_DICTATION_AGENT?: string }).NIZA_DICTATION_AGENT });
     // El agente puede dar varias vueltas: se le da más tiempo total y, si falla, queda la pasada única.
     const model = env.AI || openAiKey ? createWorkersAiModel(env.AI, { openAi: { apiKey: openAiKey, model: env.OPENAI_STRUCTURE_MODEL, onUsage: usage.onUsage }, preferOpenAi: Boolean(openAiKey), agent, ...(agent ? { totalMs: 75_000 } : {}) }) : null;
