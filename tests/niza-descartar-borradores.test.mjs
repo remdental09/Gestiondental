@@ -55,12 +55,13 @@ const openIds = async (ctx, patientId) => (await runDraftOperation("list", { pat
 test("«Elimina los otros 3» y un «sí» suelto son órdenes de descartar; las negaciones y otros objetos no", () => {
   for (const t of ["Elimina los otros 3", "Elimínalos", "Borra los vacíos", "Descarta el borrador", "Descártalo", "Bórralos todos menos el primero"]) assert.equal(isBudgetDiscardRequest(t), true, t);
   for (const t of ["No elimines nada", "Elimina el presupuesto guardado", "¿Cómo elimino un borrador?", "Elimina la cita de mañana", "Borra la receta", "Espera, todavía no"]) assert.equal(isBudgetDiscardRequest(t), false, t);
-  // «Sí» solo vale justo después de la orden (Niza preguntó por su cuenta), o con el confirmationId de la herramienta.
+  // Como la receta: la llamada de Niza basta (sin exigir la frase ni la transcripción); solo una negativa explícita la frena.
+  // Con contenido, la herramienta sigue pidiendo el «sí» hablado atado a los borradores (confirmationId).
   assert.equal(budgetDiscardAuthorization({ text: "Si", approved: false, orderTurn: 4, turn: 5 }), "order");
-  assert.equal(budgetDiscardAuthorization({ text: "Si", approved: false, orderTurn: 2, turn: 5 }), null);
-  assert.equal(budgetDiscardAuthorization({ text: "Si", approved: false, orderTurn: null, turn: 5 }), null);
+  assert.equal(budgetDiscardAuthorization({ text: "", approved: false, orderTurn: null, turn: 5 }), "order");
   assert.equal(budgetDiscardAuthorization({ text: "Si", approved: true, orderTurn: null, turn: 5 }), "confirmed");
   assert.equal(budgetDiscardAuthorization({ text: "Elimina los otros 3", approved: false, orderTurn: null, turn: 5 }), "order");
+  for (const t of ["No elimines nada", "No lo descartes", "Espera, todavía no", "Descártalo después"]) assert.equal(budgetDiscardAuthorization({ text: t, approved: false, orderTurn: null, turn: 5 }), null, t);
 });
 
 test("caso de la captura: con la orden se van los vacíos; el de contenido pide UN sí vinculado y luego se descarta; el elegido queda", async () => {

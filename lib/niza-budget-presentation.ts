@@ -117,9 +117,9 @@ export function isBudgetDiscardRequest(text: string): boolean {
  */
 export function budgetDiscardAuthorization(input: { text: string; approved: boolean; orderTurn: number | null; turn: number }): "confirmed" | "order" | null {
   if (input.approved) return "confirmed";
-  if (isBudgetDiscardRequest(input.text)) return "order";
-  if (input.orderTurn !== null && input.orderTurn === input.turn - 1 && isBudgetSaveAffirmation(input.text)) return "order";
-  return null;
+  // La llamada de Niza basta; solo una negativa explícita la frena. Con contenido, la herramienta sigue pidiendo el «sí» hablado.
+  if (isBudgetActionDenied(input.text)) return null;
+  return "order";
 }
 
 /**
@@ -132,4 +132,17 @@ export function isBudgetSaveDenied(text: string): boolean {
   return /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+|se\s+)?(?:guardes?|guardar|guardemos|guarde|guardalo|guardala)\b/.test(t) ||
     /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:no|espera|esperate|alto|detente|cancela|cancelalo)\b/.test(t) || /\b(?:espera|esperate)\b/.test(t) ||
     /\bguard\w*\s+(?:despues|luego|mas tarde|manana)\b/.test(t) || /\b(?:no\s+quiero|no\s+deseo)\s+guardar/.test(t);
+}
+
+/**
+ * Negativa o aplazamiento explícito de cualquier acción de presupuesto (mostrar, imprimir, descartar, enviar).
+ * Como en la receta, la llamada de Niza basta; solo «no lo muestres», «espera», «todavía no», «después» la frenan.
+ */
+export function isBudgetActionDenied(text: string): boolean {
+  const t = normalize(text);
+  if (!t) return false;
+  const verbs = "guard\\w*|muestr\\w*|mostr\\w*|ensen\\w*|ver|abr\\w*|imprim\\w*|descart\\w*|deshech\\w*|elimin\\w*|envi\\w*|mand\\w*|cancel\\w*";
+  return new RegExp("\\b(?:no|nunca|jamas)\\s+(?:me\\s+|lo\\s+|la\\s+|se\\s+)*(?:" + verbs + ")\\b").test(t) ||
+    /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:no|espera|esperate|alto|detente)\b/.test(t) || /\b(?:espera|esperate|detente)\b/.test(t) ||
+    new RegExp("\\b(?:" + verbs + ")\\s+(?:despues|luego|mas tarde|manana)\\b").test(t);
 }
