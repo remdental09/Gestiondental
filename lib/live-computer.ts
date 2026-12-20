@@ -295,6 +295,7 @@ function moreHint(shot: Snapshot): string | undefined {
 function look(args: Record<string, unknown>): ComputerResult {
   const shot = snapshot({ all: args.all === true, query: typeof args.query === "string" ? args.query : undefined });
   const view = [screenTitle(), ...shot.lines];
+  received = { url: location.pathname + location.search, dialog: activeDialog() ? screenTitle() : "", lines: new Set(shot.lines) };
   return { done: true, view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
 }
 
@@ -349,10 +350,15 @@ function changes(before: Fingerprint, after: Fingerprint): string[] {
   if (before.focus !== after.focus && after.focus) out.push("foco en " + after.focus);
   return out.length ? out : ["no se ve ningún cambio"];
 }
+/** Lo último que se le entregó a Niza en una vista (y en qué pantalla): base para mostrar solo lo que cambió. */
+let received: { url: string; dialog: string; lines: Set<string> } | null = null;
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** Cuántas líneas se comparan para «qué cambió» y cuántas se le muestran a Niza en view. */
 const AFTER_LINES = 400;
 const VIEW_LINES = 70;
+/** Vista corta tras actuar: desde cuántas líneas se usa y cuántas líneas nuevas como máximo. */
+const DELTA_MIN_LINES = 25;
+const DELTA_MAX_FRESH = 30;
 
 async function afterAction(before: Before, message: string, extra: Partial<ComputerResult> = {}): Promise<ComputerResult> {
   // Espera a que la pantalla se asiente (animaciones, datos que llegan): sin pausas fijas, en cuanto deja de cambiar.
@@ -361,8 +367,18 @@ async function afterAction(before: Before, message: string, extra: Partial<Compu
   // Una sola lectura sirve para comparar y para mostrar (antes se recorría la página 3 o más veces).
   const shot = snapshot({ maxLines: AFTER_LINES });
   const after = fingerprintOf(shot);
-  const view = { ...shot, lines: shot.lines.slice(0, VIEW_LINES), truncated: shot.truncated || shot.lines.length > VIEW_LINES };
-  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...view.lines], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
+  // Misma pantalla y poco cambio: solo lo nuevo o distinto frente a lo que Niza YA recibió (las referencias eHH siguen
+  // valiendo para lo demás). Cada clic devolvía la pantalla entera, con el menú lateral repetido (auditoría de escritorio, 20-dic-2026).
+  // La base es lo último entregado a Niza, no la pantalla de antes de actuar: lo que cargó solo entre dos lecturas, o lo que
+  // una vista recortada dejó fuera, no se da por conocido.
+  const known = received && received.url === after.url && received.dialog === after.dialog ? received.lines : null;
+  const fresh = known ? shot.lines.filter(line => !known.has(line)) : shot.lines;
+  const delta = !!known && known.size > 0 && shot.lines.length > DELTA_MIN_LINES && fresh.length <= Math.min(DELTA_MAX_FRESH, Math.floor(shot.lines.length / 2));
+  const shown = (delta ? fresh : shot.lines).slice(0, VIEW_LINES);
+  const view = { ...shot, lines: shown, truncated: shot.truncated || (!delta && shot.lines.length > VIEW_LINES) };
+  received = { url: after.url, dialog: after.dialog, lines: new Set(delta ? [...known!, ...shown] : shown) };
+  const note = delta ? [fresh.length ? `(solo lo que cambió; otras ${shot.lines.length - fresh.length} líneas siguen igual y sus referencias valen. look_at_screen muestra todo)` : `(nada nuevo a la vista; ${shot.lines.length} líneas siguen igual y sus referencias valen. look_at_screen muestra todo)`] : [];
+  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...view.lines, ...note], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
 }
 
 // ——— Mouse como persona ———

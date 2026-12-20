@@ -1109,3 +1109,7 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 - `open_agenda_date` acepta «mañana», «el martes», «15 de enero» (`relativeDay` en lib/spoken-datetime.ts, hora de Chile) y la vista por defecto es el día.
 - Reglas `pantalla-elegir-como-persona` y `agenda-fecha-dicha-tal-cual`. Prueba tests/niza-desempate-fechas.test.mjs. Sin voz real.
 - Detener total (misma fase, sobre el PR 1095): botón «Detener» mientras Niza actúa, Esc dos veces (≤1 s) y un clic, la rueda o una tecla del profesional con Niza actuando pausan su cola (lib/live-human-stop.ts; solo eventos reales `isTrusted`, fuera del panel de Niza; el mouse suelto no cuenta). Regla `control-humano-toma-el-mando`. Pruebas tests/niza-detener-humano.test.mjs y scripts/test-niza-human-stop-browser.mjs (manual, aún sin CI).
+
+## Niza en escritorio, fase 2 de la auditoría: vista corta tras actuar (20-dic-2026)
+- `afterAction` (lib/live-computer.ts) devuelve, en la misma pantalla y con poco cambio, solo las líneas nuevas o distintas (+ una nota); antes cada clic traía la pantalla entera (~2.500 caracteres con el menú repetido). Medido en recorrido de 1366 px: Evoluciones 2.544 → 473 caracteres; Escape 2.322 → 612. Pantalla nueva o ventana nueva sigue trayendo la vista completa. Regla `pantalla-vista-corta-tras-actuar`.
+- NO se hizo: «abrir ficha por nombre en una sola llamada» (riesgo de identidad entre homónimos; con el desempate un clic en la fila ya basta) ni cambiar speech_eagerness (ya es configurable en /desarrollador; sin voz real no se mide).

@@ -42,7 +42,7 @@ export const liveComputerFunctions = [
   },
   {
     type: "function" as const, name: "click", strict: false,
-    description: "Hace clic como una persona en cualquier elemento visible: botones, pestañas, menús, opciones de menú, filas, tarjetas, íconos, casillas, piezas del odontograma, días u horas de la agenda. Usa la referencia de look_at_screen (o el texto visible). double=true para doble clic, hover=true solo para pasar el puntero (menús que se abren al pasar). Devuelve lo que cambió y la pantalla nueva (view). Lo delicado (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) devuelve needsVoiceConfirmation: pregunta en voz alta y con su «sí» repite la llamada igual con confirmationId.",
+    description: "Hace clic como una persona en cualquier elemento visible: botones, pestañas, menús, opciones de menú, filas, tarjetas, íconos, casillas, piezas del odontograma, días u horas de la agenda. Usa la referencia de look_at_screen (o el texto visible). double=true para doble clic, hover=true solo para pasar el puntero (menús que se abren al pasar). Devuelve lo que cambió y la pantalla nueva (view); en la misma pantalla solo trae las líneas nuevas o distintas y el resto sigue valiendo con sus referencias. Lo delicado (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) devuelve needsVoiceConfirmation: pregunta en voz alta y con su «sí» repite la llamada igual con confirmationId.",
     parameters: { type: "object", properties: { ref: REF, label: LABEL, context: CONTEXT, double: { type: "boolean" }, hover: { type: "boolean" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
   },
   {
