@@ -31,6 +31,8 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
       return {...current,phase:"waiting",status:"Hay varios borradores. Elige cuál guardar."};
     if (reason==="save_intent_required")
       return {...current,phase:"waiting",status:"Borrador conservado. Falta la orden de guardar."};
+    if (reason==="draft_identity_required")
+      return {...current,phase:"waiting",status:"Identifica el paciente y borrador que deseas guardar."};
     if (value.uncertain===true)
       return {...current,phase:"error",status:"Guardado sin verificar. Revisa la ficha antes de repetir."};
     if (value.pending===true)

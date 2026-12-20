@@ -29,14 +29,44 @@ export function isBudgetPrintRequest(text: string): boolean {
 }
 
 /** La orden expresada en el turno vigente autoriza el guardado, no la elección de herramienta del modelo. */
+const saveWords = (text: string) => normalize(text).replace(/\bpor favor\b/g, " ").replace(/ +/g, " ").trim()
+  .replace(/^(?:(?:niza|ya|ok|dale|bueno) )+/, "")
+  .replace(/^si (?=(?:guarda|guardalo|guardala|guardar|terminalo|terminala|finalizalo|finalizala|dejalo|dejala|confirma)\b)/, "");
+const budgetTarget = /^(?:(?:el|este|ese|la|esta|esa|mi|un|una) )?(?:presupuesto|borrador|cotizacion)\b/;
+const saveStart = /^(?:(?:puedes|podrias|quiero|necesito|quiero que|necesito que|te pido que|me gustaria que) )?(guarda(?:me|lo|la|melo|mela)?|guardar(?:me|lo|la|melo|mela)?|guarde(?:lo|la)?|guardes|termina(?:r|lo|la|me)?|finaliza(?:r|lo|la)?|confirma(?:r|me)?|dejalo listo|dejala lista)(?: (.*))?$/;
+const priceClause = /^(?:sin (?:los )?(?:precios?|valores?)|sin definir (?:los )?(?:precios?|valores?)|aunque falten (?:los )?(?:precios?|valores?)|dejando (?:las )?prestaciones sin (?:precio|valor))$/;
+
 export function isBudgetSaveRequest(text: string): boolean {
-  const t = normalize(text);
-  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes de|se puede guardar|puedo guardar|es posible guardar|quiero saber)\b/.test(t)) return false;
+  const t = saveWords(text);
+  if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes|se puede guardar|puedo guardar|es posible guardar|quiero saber|si|pero|primero|luego|hasta|por que|que pasa|es necesario|es obligatorio|es correcto|es recomendable|funciona|falla|problema|sirve|significa|implica|revisa|dime|comprueba|verifica|al terminar|una vez|en cuanto|mas tarde)\b/.test(t)) return false;
   if (/\b(?:receta|evolucion|documento|odontograma|periodontograma|cita|agenda|certificado|pago|abono)\b/.test(t) && !/\b(?:presupuesto|borrador|cotizacion)\b/.test(t)) return false;
-  if (/\b(?:guarda(?:me|lo|la|melo|mela)?|guardar|guarde|guardalo|guardala|guardamelo|guardamela)\b/.test(t)) return true;
-  // Las expresiones de la instrucción del motor también son órdenes dentro de la tarea de presupuesto.
-  return /\b(?:termina(?:r|lo|la|me)?|finaliza(?:r|lo|la)?|confirma(?:r|me)?) (?:el |este |ese |la |esta |esa )?(?:presupuesto|borrador|cotizacion)\b/.test(t) ||
-    /^(?:niza )?(?:si )?(?:ya )?(?:terminalo|terminala|finalizalo|finalizala|dejalo listo|dejala lista)(?: por favor)?$/.test(t);
+  // Una pregunta informativa no es una orden. Las peticiones corteses «¿puedes guardarlo?» sí lo son.
+  if (/[¿?]/.test(text) && /^(?:guardar|guardar (?:el |este )?presupuesto)\b/.test(t)) return false;
+  const match=saveStart.exec(t);
+  if (!match) return false;
+  const [,verb,tail=""]=match;
+  const rest=tail.replace(/^(?:ahora|ya)\b\s*/, "");
+  if (budgetTarget.test(rest)) return true;
+  const attached=/(?:lo|la|melo|mela)$/.test(verb)||/^dej[ae](?:lo listo|la lista)$/.test(verb);
+  if (attached) return !rest||priceClause.test(rest)||/^(?:en |y |con )/.test(rest);
+  return /^guard/.test(verb)&&(!rest||priceClause.test(rest));
+}
+
+/** Solo una orden referencial inequívoca puede convertir una consulta de estado en escritura. */
+export function isActiveBudgetSaveRequest(text:string):boolean {
+  if(!isBudgetSaveRequest(text))return false;
+  const t=saveWords(text).replace(/^(?:puedes|podrias|quiero que|necesito que|quiero|necesito) /, "");
+  return /^(?:guarda(?:me|lo|la|melo|mela)?|guardar(?:me|lo|la|melo|mela)?|guarde(?:lo|la)?|guardes|terminalo|terminala|finalizalo|finalizala|dejalo listo|dejala lista)(?: ahora| ya)?$/.test(t)||
+    /^(?:guarda(?:me)?|guardar(?:me)?|guarde|guardes|termina|terminar|finaliza|finalizar|confirma|confirmar) (?:(?:el|este|ese|la|esta|esa|mi) )?(?:presupuesto|borrador|cotizacion)(?: actual| ahora| ya)?$/.test(t);
+}
+
+/** La mención de un precio ausente no equivale a aceptar guardarlo sin precio. */
+export function isBudgetUndefinedValueAuthorization(text:string):boolean {
+  if(!isBudgetSaveRequest(text))return false;
+  const match=saveStart.exec(saveWords(text));
+  if(!match)return false;
+  const tail=(match[2]??"").replace(budgetTarget, "").trim();
+  return priceClause.test(tail);
 }
 
 /** Un sí aislado nunca es una orden de guardado; requiere confirmación vinculada al borrador exacto. */

@@ -19,6 +19,12 @@ test("no autoriza sin orden, con otro paciente ni con revisión antigua", async 
     assert.ok("error" in await resolveBudgetSave(text,args,id,handler,()=>true));
   }
 });
+test("un borrador de otro paciente requiere identificar también al paciente exacto",async()=>{
+  const other={...ready,patientId:8,draftId:"d2"};
+  const reads=async()=>other;
+  assert.equal((await resolveBudgetSave("Guárdalo",{draftId:"d2"},7,reads,()=>true)).reason,"patient_mismatch");
+  assert.deepEqual(await resolveBudgetSave("Guarda el presupuesto de la ficha ficticia",{draftId:"d2",patientId:8},7,reads,()=>true),{args:{patientId:8,draftId:"d2",revision:"2"}});
+});
 test("al retomar otro canal pregunta al motor y conserva motivos y opciones de borradores", async () => {
   const calls=[];
   const found=await resolveBudgetSave("Guárdalo",{},null,async(name,args)=>{calls.push(args);return ready;},()=>true);
@@ -90,6 +96,16 @@ test("una consulta de estado solo recupera la orden explícita pendiente del bor
   assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{patientId:8},"d1",7,false),false);
   assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},"d1",7,true),false);
   assert.equal(recoverSaveFromBudgetStatus("Guárdalo",{},null,7,false),false);
+  for(const text of ["¿Por qué falla guardar el presupuesto?","¿Es necesario guardar este presupuesto?","Revisa si guardar el presupuesto funciona","Quiero guardar el presupuesto de Ana, pero primero revisa los valores","Guarda el presupuesto de otra ficha"])
+    assert.equal(recoverSaveFromBudgetStatus(text,{},"d1",7,false),false,text);
+});
+
+test("la consulta de guardado no lee ni escribe; una orden nominada requiere identidad específica",async()=>{
+  for(const text of ["¿Por qué falla guardar el presupuesto?","¿Es necesario guardar el presupuesto?","Revisa si guardar el presupuesto funciona","Quiero guardar el presupuesto de Ana, pero primero revisa los valores"]){
+    const h=harness(text);assert.equal((await runBudgetSave(h.options)).reason,"save_intent_required",text);assert.equal(h.calls.length,0,text);
+  }
+  const named=harness("Guarda el presupuesto de otra ficha");
+  assert.equal((await runBudgetSave(named.options)).reason,"draft_identity_required");assert.equal(named.calls.length,0);
 });
 
 test("no permite que el modelo autorice por su cuenta un guardado sin precio",async()=>{
@@ -103,4 +119,7 @@ test("no permite que el modelo autorice por su cuenta un guardado sin precio",as
   const query=harness("¿Se puede guardar este presupuesto?");
   assert.equal((await runBudgetSave(query.options)).reason,"save_intent_required");
   assert.equal(query.calls.length,0);
+  const comment=harness("Guarda el presupuesto con prestaciones sin precio que me preocupan",{supplied:{draftId:"d1",patientId:7,allowUndefinedValues:true}});
+  await runBudgetSave(comment.options);
+  assert.equal(comment.calls.at(-1).name,"save_budget_draft");assert.equal(comment.calls.at(-1).args.allowUndefinedValues,undefined);
 });

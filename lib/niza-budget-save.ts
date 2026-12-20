@@ -1,4 +1,4 @@
-import { isBudgetSaveAffirmation, isBudgetSaveRequest } from "./niza-budget-presentation.ts";
+import { isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
 import { traceHttp, type NizaTrace, type TraceCode } from "./live-diagnostic-trace.ts";
 
 type Args = Record<string, unknown>;
@@ -37,7 +37,7 @@ async function resolveTarget(supplied:Args,activePatient:number|null,handler:Han
   // Un resultado exitoso pero incompleto no significa que falte el borrador.
   if (!validDraft(draft.draftId)||!validPatient(draft.patientId)||typeof draft.revision!=="string"||!draft.revision.trim())
     return fail("draft_response_invalid","SpeakDent devolvió un borrador sin identidad o revisión verificable. No se guardó nada.");
-  if (draftId&&draft.draftId!==draftId || patientId!==undefined&&draft.patientId!==patientId || activePatient&&!draftId&&draft.patientId!==activePatient)
+  if (draftId&&draft.draftId!==draftId || patientId!==undefined&&draft.patientId!==patientId || activePatient&&patientId===undefined&&draft.patientId!==activePatient)
     return fail("patient_mismatch","La identidad devuelta no coincide con el borrador solicitado. No se guardó nada.");
   if (defined(supplied.revision)&&String(supplied.revision)!==draft.revision)
     return fail("stale_revision","El borrador cambió. Revisa su versión actual antes de guardar.",{conflict:true,revision:draft.revision,draftId:draft.draftId,patientId:draft.patientId});
@@ -75,6 +75,8 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
     trace?.add("input","failed");
     return resultOf(fail("save_intent_required","El borrador sigue preparado. Para guardarlo, pide «guárdalo» o confirma la pregunta de guardado."));
   }
+  const needsTarget=()=>auth()==="direct"&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
+  if(needsTarget()){trace?.add("context","failed");return resultOf(fail("draft_identity_required","Identifica el paciente o borrador exacto antes de guardar el presupuesto solicitado."));}
   trace?.add("input","ok");
   const resolved=await resolveTarget(supplied,activePatient,handler,current,trace);
   if ("error" in resolved) {trace?.add("context",resolved.details?.needsChoice===true?"waiting":"failed");return resultOf(resolved);}
@@ -85,12 +87,12 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
     trace?.add("input","failed");
     return resultOf(fail("save_intent_required","Cambió la orden de guardado. El borrador se conserva; indica si deseas guardarlo."));
   }
+  if(needsTarget()){trace?.add("context","failed");return resultOf(fail("draft_identity_required","Identifica el paciente o borrador exacto antes de guardar el presupuesto solicitado."));}
   if (last==="offer") return {...offerConfirmation(resolved.args),saved:false};
   // La orden de guardar no autoriza por sí sola dejar prestaciones sin precio.
   // Un token exacto incluye esa decisión; si no existe, exigir que el turno la exprese.
   const writeArgs={...resolved.args};
-  const priceText=options.text().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-  const acceptsUndefined=/\b(?:sin (?:precios?|valores?)|sin definir (?:los )?(?:precios?|valores?)|valores? por definir|aunque falten (?:los )?precios?)\b/.test(priceText);
+  const acceptsUndefined=isBudgetUndefinedValueAuthorization(options.text());
   if(writeArgs.allowUndefinedValues===true&&!confirmed&&!acceptsUndefined)delete writeArgs.allowUndefinedValues;
   // No existe un camino alternativo de guardado que salte la lectura o la autorización.
   const write=async()=>await handler!("save_budget_draft",writeArgs,true);
@@ -101,6 +103,6 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
  * ya identificado, ejecutar la orden real una vez. Una consulta normal de estado sigue siendo lectura.
  */
 export function recoverSaveFromBudgetStatus(text:string,args:Args,draftId:string|null,patientId:number|null,alreadyAttempted:boolean):boolean {
-  return !alreadyAttempted && isBudgetSaveRequest(text) && !!draftId && validPatient(patientId) &&
+  return !alreadyAttempted && isActiveBudgetSaveRequest(text) && !!draftId && validPatient(patientId) &&
     (!defined(args.patientId)||args.patientId===patientId);
 }

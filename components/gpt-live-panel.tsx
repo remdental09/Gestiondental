@@ -80,7 +80,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "@/lib/niza-budget-presentation";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -1267,7 +1267,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const a=JSON.parse(requestedItem.arguments || "{}");
                 if(requestedItem.name==="get_budget_operation_status") return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===budgetDraftPatientRef.current)&&recoverSaveFromBudgetStatus(utteranceRef.current,a,budgetDraftIdRef.current,budgetDraftPatientRef.current,budgetSaveAttemptTurnRef.current===budgetTurnRef.current);
                 // La recuperación visual solo vale para un control de guardado, no para una lectura genérica.
-                return ["click","press_button"].includes(requestedItem.name) && typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim());
+                return isActiveBudgetSaveRequest(utteranceRef.current)&&["click","press_button"].includes(requestedItem.name) && typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim());
               } catch { return false; }
             })());
           const item = recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
@@ -1817,8 +1817,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           const rememberedPatient=budgetDraftPatientRef.current;
                           const rememberedDraft=budgetDraftIdRef.current;
                           const ambiguous=typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient;
-                          const useRemembered=rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
-                          const effectiveArgs=useRemembered?{...args,draftId:rememberedDraft}:args;
                           const ticket=budgetSaveConfirmationRef.current;
                           const confirmed=voiceApproved&&ticket!==null&&ticket.id===callArgs.confirmationId&&ticket.turn+1===budgetTurnAtCall;
                           const handler=budgetActionRef.current;
@@ -1826,6 +1824,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           if(confirmed)budgetSaveConfirmationRef.current=null;
                           // Live puede emitir la llamada mientras termina el reconocimiento del turno. No usar un fragmento.
                           for(let waited=0;stillCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                          const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
+                          const contextualSave=isActiveBudgetSaveRequest(finalText)||isBudgetSaveAffirmation(finalText)||isBudgetUndefinedValueAuthorization(finalText);
+                          const useRemembered=contextualSave&&rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
+                          const effectiveArgs=useRemembered?{...args,draftId:rememberedDraft}:args;
                           if(ambiguous){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"El borrador recordado y la ficha abierta son de pacientes distintos. Identifica cuál deseas guardar."};}
                           else result=await runBudgetSave({
                             text:()=>budgetTranscriptFinalRef.current?utteranceRef.current:"",supplied:effectiveArgs,activePatient:rememberedPatient??visible,

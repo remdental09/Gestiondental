@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "../lib/niza-budget-presentation.ts";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "../lib/niza-budget-presentation.ts";
 import { routeLiveContext } from "../lib/live-context-route.ts";
 import { screenActivity } from "../lib/live-screen-activity.ts";
 import { operationPhase } from "../lib/live-orchestrator.ts";
@@ -28,6 +28,23 @@ test("crear, mostrar y guardar presupuestos son solicitudes independientes", () 
   assert.equal(isBudgetDiscardRequest("Elimina el presupuesto guardado"), false);
   assert.equal(isBudgetSaveRequest("No lo guardes"), false);
   assert.equal(isBudgetSaveRequest("Cuando esté listo, guárdalo"), false);
+});
+
+test("solo una petición directa, no preguntas de diagnóstico ni órdenes diferidas, autoriza el guardado",()=>{
+  for(const text of ["¿Por qué falla guardar el presupuesto?","¿Es necesario guardar este presupuesto?","Revisa si guardar el presupuesto funciona","Quiero guardar el presupuesto de Ana, pero primero revisa los valores","¿Guardar el presupuesto?","Guarda el presupuesto si está completo","Guarda la receta y revisa presupuesto","Guardar el presupuesto es obligatorio"]){
+    assert.equal(isBudgetSaveRequest(text),false,text);
+    assert.equal(isActiveBudgetSaveRequest(text),false,text);
+  }
+  for(const text of ["¿Puedes guardarlo?","Niza, por favor guarda el presupuesto","Sí, guárdalo","Guárdame el presupuesto","Quiero que guardes el presupuesto","¿Podrías terminar el borrador?"]){
+    assert.equal(isBudgetSaveRequest(text),true,text);
+    assert.equal(isActiveBudgetSaveRequest(text),true,text);
+  }
+  assert.equal(isBudgetSaveRequest("Guarda el presupuesto de la ficha ficticia"),true);
+  assert.equal(isActiveBudgetSaveRequest("Guarda el presupuesto de la ficha ficticia"),false);
+  for(const text of ["Guárdalo sin precio","Guarda el presupuesto sin precios","Guárdalo aunque falten precios"])
+    assert.equal(isBudgetUndefinedValueAuthorization(text),true,text);
+  for(const text of ["Guárdalo, me preocupa que tenga prestaciones sin precio","Guarda el presupuesto con prestaciones sin precio que me preocupan","¿Se puede guardar sin precio?"])
+    assert.equal(isBudgetUndefinedValueAuthorization(text),false,text);
 });
 
 test("preparar, consultar y enviar un presupuesto nunca navega automáticamente", async () => {
