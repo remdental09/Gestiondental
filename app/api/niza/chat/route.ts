@@ -3,6 +3,7 @@ import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { nizaInstructions } from "@/lib/niza-instructions";
+import { orderGuide } from "@/lib/niza-order-guide";
 import { liveIntelligence, fallbackIntelligence } from "@/lib/live-intelligence";
 import { preferenceInstruction } from "@/lib/niza-preferences";
 import { readNizaPreferences } from "@/app/niza-preferences-db";
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
     const [catalog, preferences] = await Promise.all([clinicalFunctions(user.userId, { vademecum }), readNizaPreferences(user.userId, owner).catch(() => [])]);
     const tools = catalog.filter(tool => !["voice_volume", "show_microphone"].includes(tool.name));
     const date = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", dateStyle: "full" }).format(new Date());
-    const instructions = textRules + nizaInstructions("todos", { vademecum, engines: false, mode }, date) + "\n" + preferenceInstruction(preferences) + "\n" + textRules;
+    const instructions = textRules + nizaInstructions("todos", { vademecum, engines: false, mode }, date) + "\n" + orderGuide(claim.turn.user_text) + "\n" + preferenceInstruction(preferences) + "\n" + textRules;
     const send = async (intelligence: ReturnType<typeof liveIntelligence>) => {
       await trackAi(owner, { calls: 1 });
       return fetch("https://api.openai.com/v1/responses", {

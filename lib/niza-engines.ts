@@ -106,6 +106,10 @@ export class EngineSwitch {
   private readonly all: readonly Named[];
   private readonly timeoutMs: number;
   private instructions: Partial<Record<NizaEngine | "todos", string>>;
+  /** Guía de la orden en curso (lib/niza-order-guide.ts): va al final del instructivo en cada carga, así un select_engine posterior no la pierde. */
+  private guideText = "";
+  private lock: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
   constructor(send: Send, all: readonly Named[], timeoutMs = ENGINE_CONFIRM_MS, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
     this.send = send;
     this.all = all;
@@ -144,7 +148,8 @@ export class EngineSwitch {
       const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
       this.pending = { id, tools, done: finish };
       let sent = false;
-      try { sent = this.send(engineUpdate(tools, id, this.instructions[scope])); } catch { sent = false; }
+      const base = this.instructions[scope];
+      try { sent = this.send(engineUpdate(tools, id, base === undefined ? undefined : this.guideText ? base + "\n" + this.guideText : base)); } catch { sent = false; }
       if (!sent) finish(false);
     });
   }
@@ -164,8 +169,40 @@ export class EngineSwitch {
     const result = await this.select(engineHomes(name)[0] ?? "directo");
     if (!result.loaded) return { blocked: true, reason: "engine_unavailable", message: result.message };
   }
+  /** Una carga a la vez: la que dispara el panel con cada orden y la que pide el modelo no se pisan. */
+  private exclusive<T>(job: () => Promise<T>): Promise<T> {
+    // Sin otra carga en curso arranca de inmediato (el session.update sale en el mismo instante que antes).
+    const wrapped = async () => { try { return await job(); } finally { this.waiting--; } };
+    const run = this.waiting === 0 ? wrapped() : this.lock.then(wrapped, wrapped);
+    this.waiting++;
+    this.lock = run.then(() => undefined, () => undefined);
+    return run;
+  }
+  /**
+   * Prepara la sesión para una orden sin depender de que el modelo se acuerde (20-dic-2026, Luis): carga el motor que la orden
+   * necesita (si se conoce) y deja la guía del manual al final del instructivo, en un solo session.update.
+   * Devuelve true si la sesión quedó lista; si no, nada cambia para el modelo (sigue pudiendo llamar select_engine).
+   */
+  prepare(wanted: NizaEngine | null, guide: string): Promise<boolean> {
+    return this.exclusive(async () => {
+      const keep = this.current === "todos" || !this.on;
+      const scope: NizaEngine | "todos" = keep ? "todos" : wanted ?? (isEngine(this.current) ? this.current : "todos");
+      const sameGuide = guide === this.guideText;
+      if (scope === this.current && sameGuide) return true;
+      if (scope === this.current && this.instructions[scope] === undefined) return true;
+      const before = this.guideText;
+      this.guideText = guide;
+      const tools = scope === "todos" ? this.all : engineTools(this.all, scope);
+      if (await this.request(tools, scope)) { this.current = scope; return true; }
+      this.guideText = before;
+      return false;
+    });
+  }
   /** Carga un motor y devuelve el resultado para el modelo. */
-  async select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+  select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+    return this.exclusive(() => this.selectNow(engine));
+  }
+  private async selectNow(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
     if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
     if (await this.request(engineTools(this.all, engine), engine)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }

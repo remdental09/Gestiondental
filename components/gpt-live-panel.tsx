@@ -60,6 +60,7 @@ import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describe
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { liveFailureMessage, recordLiveFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
+import { engineForOrder, orderGuide } from "@/lib/niza-order-guide";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
@@ -222,6 +223,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const budgetSaveConfirmationRef=useRef<{turn:number;id:string}|null>(null);
   // Tres motores: el orquestador (select_engine) carga las funciones del motor que pide Niza.
   const enginesRef = useRef<EngineSwitch | null>(null);
+  // Cada orden oída carga sola el motor que necesita y consulta el manual (lib/niza-order-guide.ts); Niza no tiene que acordarse.
+  const preparedOrderRef = useRef("");
+  const prepareOrder = (order: string) => {
+    const engines = enginesRef.current;
+    const text = order.trim();
+    if (!engines || !text || preparedOrderRef.current === text) return;
+    preparedOrderRef.current = text;
+    const engine = engineForOrder(text);
+    const guide = orderGuide(text, placeRef.current, engine);
+    // Un «sí» o «gracias» a mitad de una tarea no es una orden nueva: conserva la guía y el motor que ya estaban.
+    if (!guide && !engine) return;
+    void engines.prepare(engine, guide).catch(() => false);
+  };
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
   const handoffSequence=useRef(0);
   const handoffInProgress=useRef(false);
@@ -2457,9 +2471,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
-        if (message.type === "input_audio_buffer.speech_started") { budgetTurnRef.current++; budgetTranscriptFinalRef.current=false; utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; budgetTurnRef.current++; budgetTranscriptFinalRef.current=false; utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        else if (message.type === "input_audio_buffer.speech_stopped") { prepareOrder(utteranceRef.current); }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
-        else if (message.type === "session.input_transcript.done") { budgetTranscriptFinalRef.current=true; const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { budgetTranscriptFinalRef.current=true; const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;
