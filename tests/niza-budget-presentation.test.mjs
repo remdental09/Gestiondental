@@ -101,3 +101,8 @@ test("mostrar, imprimir, descartar y enviar: como la receta, solo una negativa e
   for (const text of ["", "Muéstramelo", "Imprime el presupuesto", "Descártalo", "Envíalo por correo", "Sí"]) assert.equal(isBudgetActionDenied(text), false, text);
   for (const text of ["No lo muestres", "No me lo imprimas", "No lo descartes", "No lo envíes", "Espera", "Todavía no", "Imprímelo después"]) assert.equal(isBudgetActionDenied(text), true, text);
 });
+
+test("negativas dentro de la frase frenan la acción; «no hay problema, guárdalo» no", () => {
+  for (const text of ["Niza, no quiero ver el presupuesto", "Niza, no borres los borradores", "No, espera", "No", "Niza, no lo desechas todavía"]) assert.equal(isBudgetActionDenied(text), true, text);
+  for (const text of ["No hay problema, guárdalo", "Guárdalo, no lleva descuento", "Elimina los otros 3"]) assert.equal(isBudgetActionDenied(text), false, text);
+});
