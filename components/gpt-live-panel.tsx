@@ -54,6 +54,7 @@ import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { activeDialog, liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
+import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopOutcome } from "@/lib/live-stop-ledger";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
@@ -175,7 +176,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const clinicalContext = useRef(new ClinicalContext());
   const visitRef=useRef(new ClinicalVisit());
   const screenRef = useRef(screen);
-  useEffect(() => { screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId); }, [screen]);
+  const handWatchRef = useRef(new HandChangeWatch());
+  useEffect(() => {
+    screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId);
+    // Un cambio de sección, pestaña o ficha que Niza no hizo es del profesional: se le avisa en su siguiente resultado (lib/live-hand-change.ts).
+    handWatchRef.current.observe(screen, { open: sessionOpenRef.current || chatOpenRef.current, working: pendingCallsRef.current > 0 || chatBusyRef.current, sinceToolMs: Date.now() - (lastToolFinishedRef.current ?? 0) });
+  }, [screen]);
   const anamnesisCacheRef = useRef<{ patientId: number; at: number; anamnesis: Anamnesis | null } | null>(null);
   useEffect(() => {
     const onSaved = (event: Event) => {
@@ -2565,7 +2571,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 }
               }
               // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
-              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
+              const handChange = retryReasoning || engineCall ? undefined : handWatchRef.current.take();
+              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, ...(handChange ? { handChange } : {}), visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
               if(!retryReasoning&&!engineCall){
                 try{
                   const result=outcome(JSON.parse(output));
@@ -2991,7 +2998,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   useEffect(() => {
-    if (!sessionOpen && !chatOpen) { setUiWorking(false); return; }
+    if (!sessionOpen && !chatOpen) { setUiWorking(false); handWatchRef.current.reset(); return; }
     const doubleEscape = new DoubleEscape();
     const working = () => pendingCallsRef.current > 0 || chatBusyRef.current;
     const onHuman = (event: Event) => {

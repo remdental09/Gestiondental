@@ -53,7 +53,7 @@ for (const width of [390,1280]) {
  console.log('OK formularios',width);
  await p.close();
 }
- for(const [width,voice] of [[1280,true]]){
+for(const [width,voice] of [[1280,true]]){
  if(process.env.NIZA_CASE && process.env.NIZA_CASE!==width+'-'+voice)continue;
  const p=await browser.newPage({viewport:{width,height:850},isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
  p.setDefaultTimeout(12000);
@@ -103,13 +103,13 @@ for (const width of [390,1280]) {
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',engines:{tools:['open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email','look_at_screen','find_ui_element','scroll_to_element','stop_ui_actions','click','type_text','press_key','choose_option','scroll_screen','list_buttons','press_button','fill_field','select_option','open_agenda_date','close_window','zoom_screen','find_patient','get_patient_record','select_engine'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
    return send({preview:{to:'test@example.test',from:'sender@example.test'}});
   }
-  if(path==='/api/live/usage')return route.fulfill({status:404,json:{error:'sin gasto simulado'}});
+  if(path==='/api/live/usage')return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
   if(path==='/api/mejora')return send({clinicians:[],overall:[],dictados:0,casos:0});
   if(process.env.NIZA_MODULES) return route.fulfill({status:404,json:{error:'Sin datos simulados'}});
   return send({});
@@ -118,7 +118,7 @@ for (const width of [390,1280]) {
  await p.addStyleTag({content:style});
  await p.evaluate(()=>{
   window.RTCPeerConnection=class extends EventTarget{
-   iceGatheringState='complete';addTrack(){return {}} close(){}
+   iceGatheringState='complete';addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}} close(){}
    createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
    createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
      const e=JSON.parse(s);
@@ -187,7 +187,20 @@ for (const width of [390,1280]) {
  await stopBtn.waitFor({timeout:5000});
  await p.mouse.click(5,300);
  await p.getByText('Niza se detuvo').first().waitFor({timeout:3000});
- release3();
+ release3();await p.waitForTimeout(300);
+ // 4) Si el profesional cambia la pantalla a mano, Niza lo sabe en su siguiente resultado; si Niza navega, no hay aviso.
+ await p.unroute('**/api/live/action');
+ await p.waitForTimeout(3200);
+ await p.getByRole('button',{name:'Pacientes'}).first().click();
+ await p.waitForTimeout(600);
+ const hand=await run('¿Dónde estamos?','get_screen_state');
+ assert.match(hand.handChange||'',/cambió la pantalla a mano/,JSON.stringify(hand));
+ const again=await run('¿Dónde estamos?','get_screen_state');
+ assert.equal(again.handChange,undefined,'el aviso llega una sola vez');
+ const nav=await run('Abre Inicio','open_section',{section:'Inicio'});
+ await p.waitForTimeout(600);
+ const after=await run('¿Dónde estamos?','get_screen_state');
+ assert.equal(nav.handChange,undefined);assert.equal(after.handChange,undefined,'lo que navega Niza no es un cambio a mano');
  assert.deepEqual(errors,[]);
  console.log('OK detener',width);
  }catch(e){console.error(width,voice,receipt,(await p.locator('body').innerText()).slice(-450));throw e}
