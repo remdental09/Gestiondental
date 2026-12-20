@@ -110,7 +110,15 @@ async function session({width,voice,label}){
  else await p.getByText('Escribir a Niza',{exact:true}).first().click();
  async function run(text,name,args={},options={}){
   const item={type:'function_call',name,arguments:JSON.stringify(args),call_id:'t'+(++seq)};
-  if(voice){
+  if(voice&&options.noTranscript){
+   // La transcripción de la orden nunca llega (solo speech_started y la llamada).
+   await p.evaluate(({item})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item});
+   await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
+  }else if(voice&&options.noiseAfterOrder){
+   // Ruido o eco tras la orden, sin ninguna transcripción: la orden ya dicha sigue vigente (se resuelve por tiempo).
+   await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'input_audio_buffer.speech_stopped'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
+   await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
+  }else if(voice){
    await p.evaluate(({item,text,delay})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else{
@@ -144,6 +152,26 @@ try{
   const again=await s.run('Guárdalo','save_budget_draft',{draftId:created.draftId});
   assert.equal(again.budgetId,folio);assert.equal(store.writes,before+1);
   ok('A/B guardar '+tag,'folio '+folio);
+  if(voice){
+   // J: un ruido sin transcripción tras «Guárdalo» no deja el guardado pendiente (8:37 del 20-dic).
+   const noisy=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
+   assert.equal(noisy.created,true,JSON.stringify(noisy));
+   const noisyAdd=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:noisy.draftId,revision:noisy.revision,operation:'add',row:resina});
+   assert.equal(noisyAdd.changed,true,JSON.stringify(noisyAdd));
+   const afterNoise=await s.run('Guárdalo','save_budget_draft',{},{noiseAfterOrder:true});
+   assert.equal(afterNoise.verified,true,JSON.stringify(afterNoise));
+   ok('J ruido sin transcripción '+tag,'folio '+afterNoise.budgetId);
+   // K: la transcripción nunca llega: pregunta hablada atada al borrador (como el chat) y el «sí» guarda una sola vez.
+   const k=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
+   const kAdd=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:k.draftId,revision:k.revision,operation:'add',row:resina});
+   assert.equal(kAdd.changed,true,JSON.stringify(kAdd));
+   const writesK=store.writes;
+   const kOffer=await s.run('','save_budget_draft',{},{noTranscript:true});
+   assert.equal(kOffer.needsVoiceConfirmation,true,JSON.stringify(kOffer));assert.equal(store.writes,writesK,'sin el sí no guarda');
+   const kDone=await s.run('Sí','save_budget_draft',{...kOffer.arguments,confirmationId:kOffer.confirmationId},{noTranscript:true});
+   assert.equal(kDone.verified,true,JSON.stringify(kDone));assert.equal(store.writes,writesK+1);
+   ok('K sin transcripción, con pregunta hablada '+tag,'folio '+kDone.budgetId);
+  }
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
   await s.p.waitForTimeout(400);
   const shown=await s.run('Muéstrame el presupuesto '+folio,'preview_budget_pdf',{budgetId:folio},voice?{transcriptDelay:3500}:{});

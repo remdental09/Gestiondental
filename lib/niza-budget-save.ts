@@ -59,6 +59,8 @@ type SaveRun = {
   current:()=>boolean;
   confirmed:boolean;
   contextualRecovery?:boolean;
+  /** La transcripción de la orden no llegó (voz): se sigue el camino del chat, una pregunta hablada atada al borrador exacto. */
+  transcriptMissing?:boolean;
   editorControl?:boolean;
   offerConfirmation:(args:Args)=>Args;
   trace?:NizaTrace;
@@ -73,7 +75,9 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const editorOrder=()=>isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())||isBudgetEditorSaveOrder(options.text());
   const auth=()=>options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
     isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
-  const first=auth();
+  // Sin transcripción no hay texto que autorice: el «sí» hablado, con su confirmationId atado al borrador y a su revisión, hace de orden.
+  const authorize=():"direct"|"confirmed"|"offer"|"none"=>{const a=auth();return a==="none"&&options.transcriptMissing&&!options.editorControl?(confirmed?"confirmed":"offer"):a;};
+  const first=authorize();
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
   if (first==="none") {
     trace?.add("input","failed");
@@ -86,7 +90,7 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   if ("error" in resolved) {trace?.add("context",resolved.details?.needsChoice===true?"waiting":"failed");return resultOf(resolved);}
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
   trace?.add("context","ok");
-  const last=auth();
+  const last=authorize();
   if (last==="none") {
     trace?.add("input","failed");
     return resultOf(fail("save_intent_required","Cambió la orden de guardado. El borrador se conserva; indica si deseas guardarlo."));

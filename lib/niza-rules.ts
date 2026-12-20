@@ -202,6 +202,22 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/live-transcript-turn.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-ruido-sin-transcripcion", tipo: "clic-espera", motores: "gestion",
+    orden: ["guarda", "presupuest", "eco", "voz"], ejemplo: "Guárdalo (con eco de Niza sin transcripción)",
+    regla: "Si tras la orden se abre voz nueva que nunca trae palabras (ruido o eco de Niza), pasados unos segundos desde que termina esa voz la orden ya transcrita vuelve a valer. Las palabras que llegan después de una frase final abren una orden nueva.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "A las 8:37 y 8:38, con el PR 1099 publicado, save_budget_draft siguió respondiendo «Todavía no llegó completa la orden de voz»: la voz nueva sin transcripción dejaba la orden en suspenso." },
+    prueba: "tests/live-transcript-turn.test.mjs", estado: "vigente",
+  },
+  {
+    id: "presupuesto-voz-sin-transcripcion-pregunta", tipo: "confirmacion", motores: "gestion",
+    orden: ["guarda", "presupuest", "voz", "transcripcion"], ejemplo: "Guárdalo (la transcripción de la voz no llega)",
+    regla: "Si la transcripción de la orden de voz no llega a tiempo, no digas «vuelve a pedirlo»: guardar sigue la ruta del chat. SpeakDent devuelve la pregunta hablada atada al borrador exacto y a su revisión; léela, y con el «sí» repite la llamada con su confirmationId. Una sola vez, sin duplicar folio.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "A las 8:37 y 8:38 el chat escrito guardaba el mismo borrador que la voz no podía guardar: la voz dependía de una transcripción que no llegaba." },
+    prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-verificar-folio-repetido", tipo: "motor", motores: "gestion",
     orden: ["presupuest", "folio", "guardado", "verific"], ejemplo: "Verifica el folio del presupuesto guardado",
     regla: "Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.",
