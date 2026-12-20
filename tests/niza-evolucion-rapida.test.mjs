@@ -39,16 +39,14 @@ test("dictado de voz: una sola vuelta al modelo en vez de las vueltas del agente
   assert.ok(voice.ms < agent.ms * 0.75, `voz ${Math.round(voice.ms)} ms vs agente ${Math.round(agent.ms)} ms`);
 });
 
-test("agente: solo fuera de la voz, o por voz si se pide con NIZA_DICTATION_AGENT=1", () => {
-  assert.equal(dictationAgentWanted({ voice: true, listed: true }), false);
+test("agente: la voz usa el mismo motor que la ventana a mano; NIZA_DICTATION_AGENT=0 vuelve a la pasada única", () => {
+  assert.equal(dictationAgentWanted({ voice: true, listed: true }), true);
   assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "1" }), true);
+  assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "0" }), false);
   assert.equal(dictationAgentWanted({ voice: false, listed: true }), true, "el botón Dictar de la ficha queda igual");
+  assert.equal(dictationAgentWanted({ voice: false, listed: true, flag: "0" }), true, "el apagado solo toca la voz");
   assert.equal(dictationAgentWanted({ voice: false, listed: false }), false);
   assert.equal(dictationAgentWanted({ voice: true, listed: false, flag: "1" }), false);
-  const route = read("../app/api/dictation/structure/route.ts");
-  assert.match(route, /record\.origin === "voice"/);
-  const dictation = read("../components/clinical-dictation.tsx");
-  assert.match(dictation, /voiceOriginRef\.current \? \{ origin: "voice" \}/);
 });
 
 test("la propuesta lista viaja con el resultado del motor: sin otra vuelta de Niza", async () => {

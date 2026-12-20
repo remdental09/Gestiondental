@@ -2076,7 +2076,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else output = JSON.stringify(response.ok ? {motor:item.name,prepared:true,saved:false,...result,message:"Propuesta de SpeakDent para revisar; confirma los datos antes de incorporarlos a la ficha."}
                     : {motor:item.name,prepared:false,saved:false,message:typeof result.error === "string" ? result.error : "El motor especializado no respondió. Usa las herramientas de SpeakDent para completar solo lo que el profesional dictó."});
                 } else if (item.name === "structure_clinical_evolution") {
-                  const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown};
+                  const args = JSON.parse(item.arguments || "{}") as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown;evolutionId?:unknown};
                   const patientId = Number(args.patientId);
                   const transcript = typeof args.transcript === "string" ? args.transcript.trim() : "";
                   if (draftRef.current) {
@@ -2084,7 +2084,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   } else if (!Number.isSafeInteger(patientId) || patientId <= 0 || typeof args.fullName !== "string" || !args.fullName.trim() || !transcript || transcript.length > 30000) {
                     output = JSON.stringify({prepared:false,message:"Identifica la ficha y dicta el relato antes de estructurarlo."});
                   } else {
-                    if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
+                    const evolutionId = args.evolutionId === undefined || args.evolutionId === null ? undefined : Number(args.evolutionId);
+                    if (evolutionId !== undefined && (!Number.isSafeInteger(evolutionId) || evolutionId <= 0)) {
+                      output = JSON.stringify({prepared:false,saved:false,message:"evolutionId inválido. Busca el ID exacto con list_patient_evolutions; no se procesó el relato."});
+                    } else if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
                       output = JSON.stringify({prepared:false,saved:false,message:"La fecha clínica es inválida o futura. Confirma la fecha antes de preparar el dictado."});
                     } else if (screenRef.current?.patientId !== patientId || !namesMatch(screenRef.current?.patient??"",args.fullName)) {
                       trace.add("context","blocked");
@@ -2094,7 +2097,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       motorTriedRef.current.delete(patientId);
                       const scope=handoffScope.current;
                       const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,DICTATION_HANDOFF_ENABLED&&(!mobileSession||mobileDisplayRequestRef.current)&&pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
-                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
+                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
                       if(handoff.detached){
                         const id=++handoffSequence.current;
                         handoffInProgress.current=true;

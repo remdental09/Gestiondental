@@ -46,6 +46,7 @@ export const EVOLUTION_FLOW = [
   "Solo si no trajo saveOffer: get_clinical_review_plan con ese reviewId; si inProgress=true el motor sigue trabajando: vuelve a leerlo.",
   "Con ready=true: «Así quedó tu evolución» en una o dos frases y la pregunta saveOffer.question, tal cual. Sin leer avisos, advertencias, dudas ni sugerencias del motor: quedan a la vista en la ficha.",
   "Con su «sí»: save_clinical_review con la revision y el saveOffer.confirmationId, de una vez. Con «no»: pregunta qué cambia.",
+  "Si pide sumar a una atención YA GUARDADA («agrega a la evolución de hoy», «se me olvidó anotar…»): list_patient_evolutions, elige la de esa fecha (si hay varias, pregunta cuál) y structure_clinical_evolution con evolutionId y solo lo nuevo; abre «Sumar a esta sesión» con el mismo motor y lo nuevo se suma a ese registro.",
   "Si agrega o corrige algo: amend_clinical_review con el relato íntegro (todo lo dictado + lo nuevo); el motor lo vuelve a ordenar. Vuelve a leer el plan (get_clinical_review_plan) y ofrece guardar otra vez.",
   "Di «guardada y verificada» solo con saved=true y verified=true; si no hay comprobante, get_clinical_review_status.",
 ] as const;
@@ -54,6 +55,7 @@ const sectionList = EVOLUTION_SECTIONS.map(section => section.label).join(", ");
 
 /** Instructivo de evoluciones para el motor clínico (lib/niza-instructions.ts). Una sola vez, sin repetir en otras secciones. */
 export const EVOLUTION_ENGINE_INSTRUCTION = "Evolución clínica, cómo funciona en SpeakDent. Hay dos caminos y no se mezclan. " +
+  "Sumar a una atención ya guardada («agrega a la evolución de hoy», «súmale a esa sesión», «se me olvidó anotar…»): list_patient_evolutions, la de esa fecha (si hay varias del día, pregunta cuál) y structure_clinical_evolution con su evolutionId y solo lo nuevo, literal; es el mismo motor de dictado en «Sumar a esta sesión»: no repite lo guardado y lo suma a ese registro. No uses revise_existing_evolution para agregar contenido clínico: solo para erratas o un dato mal escrito que te dicte exacto. " +
   "(1) Dictado a Niza: el profesional te cuenta la atención a ti («evoluciona a…», «anota en la evolución…», «te dicto la evolución», «hoy le hice…»). Tú no redactas la evolución: para redactar una evolución nueva SIEMPRE usa primero structure_clinical_evolution, que la entrega al motor de dictado de SpeakDent; nunca la escribas tú ni llames antes a append_clinical_evolution. " +
   "(2) Botón «Dictar» de la ficha, el micrófono de la evolución: el profesional graba él mismo y el motor de transcripción escribe en esa ventana. Mientras ese micrófono graba, el tuyo queda en pausa. Esa revisión es suya: no llames structure_clinical_evolution ni crees otro borrador; si te pide guardarla o corregirla ahí, mírala con look_at_screen y usa sus botones con press_button. " +
   `Partes de una evolución SpeakDent, que el motor ordena solo con lo dictado: ${sectionList}. «Procedimientos realizados» va por pieza, con anestesia, técnica y material si se dijeron; el próximo control va en «Indicaciones». Una sección no dictada queda vacía: no la rellenes ni la preguntes una por una. ` +
@@ -64,7 +66,7 @@ export const EVOLUTION_ENGINE_INSTRUCTION = "Evolución clínica, cómo funciona
   "Si ready=false, di en corto el bloqueo (identidad del paciente o revisión ocupada) y no pulses Guardar para saltarlo. Los avisos del motor nunca bloquean ni se dicen: con el sí se guarda la evolución (si noteOnly=true, solo la nota, sin aplicar el odontograma). Si el motor falla (motorFailed=true), la ventana muestra el dictado literal: lee el plan y ofrece guardarlo así con su sí o volver a dictar. append_clinical_evolution es solo un respaldo cuando no queda ninguna revisión abierta y el motor falló de verdad. Guardar una evolución no aplica el odontograma por fuera de la revisión ni emite recetas. ";
 
 /** Versión corta para la voz (gpt-live): cuándo escuchar, qué entregar y qué decir. Sin nombres de botones. */
-export const EVOLUTION_VOICE_INSTRUCTION = "Evoluciones: si el profesional te dicta una atención, escúchalo sin interrumpir (a lo más «te escucho») hasta que diga que terminó («listo», «eso es todo», «guárdala»); si calla sin cerrar, pregunta «¿algo más o la preparo?». Entonces delega una sola vez con su relato literal completo, todo lo que dijo en sus turnos y en su orden, sin resumir ni redactarlo tú, junto con el paciente y la fecha si no fue hoy. SpeakDent lo ordena en sus secciones (motivo, examen, diagnóstico, procedimientos por pieza, plan, indicaciones), propone diagnósticos y odontograma y lo deja en la ficha sin guardar. Después, sin trámite: «Así quedó tu evolución» en una o dos frases, con los diagnósticos en palabras clínicas, sin códigos CIE ni del arancel, y pregunta de una vez si la guardas, sin más. Nunca leas en voz alta avisos, advertencias, dudas ni sugerencias de SpeakDent (contradicciones, datos faltantes): quedan en la pantalla y no impiden guardar. Guarda solo con su «sí» y apenas lo diga. Si agrega o corrige algo antes de guardar, delega a la misma revisión el relato completo con lo nuevo, para que SpeakDent lo vuelva a ordenar entero; no lo edites tú ni empieces otra. No agregues datos que no dictó (material, anestesia, control). Si el profesional graba con el botón «Dictar» de la ficha, ese dictado no es para ti: tu micrófono se pausa mientras graba; no lo repitas ni lo proceses.";
+export const EVOLUTION_VOICE_INSTRUCTION = "Evoluciones: si el profesional te dicta una atención, escúchalo sin interrumpir (a lo más «te escucho») hasta que diga que terminó («listo», «eso es todo», «guárdala»); si calla sin cerrar, pregunta «¿algo más o la preparo?». Entonces delega una sola vez con su relato literal completo, todo lo que dijo en sus turnos y en su orden, sin resumir ni redactarlo tú, junto con el paciente y la fecha si no fue hoy. SpeakDent lo ordena en sus secciones (motivo, examen, diagnóstico, procedimientos por pieza, plan, indicaciones), propone diagnósticos y odontograma y lo deja en la ficha sin guardar. Después, sin trámite: «Así quedó tu evolución» en una o dos frases, con los diagnósticos en palabras clínicas, sin códigos CIE ni del arancel, y pregunta de una vez si la guardas, sin más. Nunca leas en voz alta avisos, advertencias, dudas ni sugerencias de SpeakDent (contradicciones, datos faltantes): quedan en la pantalla y no impiden guardar. Guarda solo con su «sí» y apenas lo diga. Si agrega o corrige algo antes de guardar, delega a la misma revisión el relato completo con lo nuevo, para que SpeakDent lo vuelva a ordenar entero; no lo edites tú ni empieces otra. Si pide sumar algo a una atención ya guardada, también va a SpeakDent, a esa misma atención, con solo lo nuevo. No agregues datos que no dictó (material, anestesia, control). Si el profesional graba con el botón «Dictar» de la ficha, ese dictado no es para ti: tu micrófono se pausa mientras graba; no lo repitas ni lo proceses.";
 
 /** Guía que devuelve get_evolution_guide: la estructura en datos, para consultar en medio de una tarea. */
 export function evolutionGuide() {
@@ -76,13 +78,14 @@ export function evolutionGuide() {
     paths: {
       dictadoANiza: "El profesional te dicta: structure_clinical_evolution con su relato literal.",
       botonDictarDeLaFicha: "El profesional graba con el micrófono de la evolución: es su revisión; tu micrófono se pausa; solo ayudas con press_button si lo pide.",
-      corregirGuardada: "Evolución ya guardada: list_patient_evolutions + get_evolution y revise_existing_evolution con el texto íntegro.",
+      sumarAGuardada: "Agregar contenido a una atención ya guardada: list_patient_evolutions y structure_clinical_evolution con evolutionId (motor de dictado, «Sumar a esta sesión»).",
+      corregirGuardada: "Solo erratas o un dato mal escrito de una evolución ya guardada, dictado exacto: get_evolution y revise_existing_evolution con el texto íntegro.",
     },
     ask: "Antes: paciente si no está claro y fecha si es ambigua. Después: una sola pregunta, si la guarda. Nunca los avisos, dudas ni sugerencias del motor, ni secciones vacías: quedan en pantalla.",
   };
 }
 
-type SaveOfferPlan = { patientName?: string; changes?: unknown; noteOnly?: boolean };
+type SaveOfferPlan = { patientName?: string; changes?: unknown; noteOnly?: boolean; addsToSession?: string };
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 
 /** La única pregunta para guardar una evolución dictada, y nada más (15-dic-2026, Luis: «eliminemos tantas advertencias de las
@@ -91,6 +94,8 @@ const clip = (text: string, max: number) => text.length > max ? text.slice(0, ma
 export function evolutionSaveQuestion(plan: SaveOfferPlan): string {
   const who = plan.patientName ? ` de ${clip(plan.patientName.replace(/\s+/g, " ").trim(), 80)}` : "";
   const changes=plan.changes as {restorations?:unknown;odontogram?:unknown}|undefined;
+  // «Sumar a esta sesión»: lo nuevo va a la misma atención, no a una evolución aparte.
+  if(plan.addsToSession) return `¿Lo sumo a la atención del ${clip(plan.addsToSession.trim(), 40)}${who}?`;
   if(!plan.noteOnly&&Array.isArray(changes?.restorations)&&changes.restorations.length&&Array.isArray(changes.odontogram)&&changes.odontogram.length)
     return `¿Guardo la evolución${who} y las marcas del odontograma?`;
   return `¿Guardo la evolución${who}?`;
