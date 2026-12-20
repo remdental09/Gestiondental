@@ -160,7 +160,9 @@ export class EngineSwitch {
     if (!this.all.some(tool => tool.name === name)) return {
       blocked: true, reason: "unregistered", message: "La sesión no registró esa herramienta. Comprueba el catálogo y usa una alternativa autorizada. No se ejecutó."
     };
-    if (this.current === "todos" || (isEngine(this.current) && inEngine(name, this.current))) return;
+    // Las herramientas directas forman parte de todos los catálogos enviados. Si un cambio
+    // de motor quedó sin acuse, una llamada directa ya recibida puede ejecutarse igualmente.
+    if (inEngine(name, "directo") || this.current === "todos" || (isEngine(this.current) && inEngine(name, this.current))) return;
     const result = await this.select(engineHomes(name)[0] ?? "directo");
     if (!result.loaded) return { blocked: true, reason: "engine_unavailable", message: result.message };
   }
