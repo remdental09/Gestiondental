@@ -1,0 +1,30 @@
+name: Niza - rutas reales y D1 local aislada
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/staging/live-d1-worker.ts'
+      - 'scripts/run-staging-live-d1.mjs'
+      - 'wrangler.live-staging.jsonc'
+      - 'app/api/live/action/route.ts'
+      - 'app/api/clinical/route.ts'
+      - 'app/mcp/route.ts'
+      - 'app/mcp-evolutions.ts'
+      - '.github/workflows/staging-live-d1.yml'
+permissions:
+  contents: read
+jobs:
+  d1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Validar rutas reales en D1 temporal sin credenciales
+        run: node scripts/run-staging-live-d1.mjs
