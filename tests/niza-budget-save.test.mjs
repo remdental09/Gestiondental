@@ -180,3 +180,18 @@ test("cambiar el editor durante la lectura impide guardar",async()=>{
   assert.equal((await runBudgetSave(h.options)).reason,"save_context_changed");
   assert.equal(writes,0);
 });
+
+test("voz sin transcripción: sigue la ruta del chat (pregunta hablada atada al borrador) y no deja un «pendiente»", async () => {
+  const calls=[];
+  const handler=async(name,args)=>{calls.push(name);return name==="get_budget_draft"?{ok:true,draftId:"d1",patientId:7,revision:"3"}:{ok:true,saved:true,verified:true,budgetId:5}};
+  const base={text:()=>"",supplied:{},activePatient:7,handler,current:()=>true,transcriptMissing:true,offerConfirmation:input=>({needsVoiceConfirmation:true,confirmationId:"c1",arguments:input})};
+  const offer=await runBudgetSave({...base,confirmed:false});
+  assert.equal(offer.saved,false);assert.equal(offer.needsVoiceConfirmation,true);
+  assert.deepEqual(offer.arguments,{patientId:7,draftId:"d1",revision:"3"});
+  assert.ok(!calls.includes("save_budget_draft"),"no guarda sin el sí");
+  const done=await runBudgetSave({...base,confirmed:true});
+  assert.equal(done.verified,true);assert.ok(calls.includes("save_budget_draft"));
+  // Con transcripción que no ordena guardar, sigue sin guardar.
+  const none=await runBudgetSave({...base,text:()=>"Cuéntame del clima",transcriptMissing:false,confirmed:false});
+  assert.equal(none.saved,false);assert.equal(none.reason,"save_intent_required");
+});
