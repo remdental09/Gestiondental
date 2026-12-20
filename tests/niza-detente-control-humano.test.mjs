@@ -13,7 +13,7 @@ const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8"
 test("«detente»: lo que estaba en cola no corre y lo ya terminado se informa", () => {
   const ledger = new LiveStopLedger();
   ledger.queued("c1", "find_patient");
-  ledger.started("c1"); ledger.finished("c1", false);
+  ledger.started("c1"); ledger.finished("c1", "observed");
   ledger.queued("c2", "save_budget_draft");
   ledger.started("c2");
   ledger.queued("c3", "create_appointment");
@@ -26,8 +26,28 @@ test("«detente»: lo que estaba en cola no corre y lo ya terminado se informa",
   assert.equal(ledger.blocks("c3", "write", "create_appointment"), true);
   assert.equal(ledger.blocks("c4", "read", "find_patient"), false);
   // La que estaba corriendo termina y queda informada como tal.
-  ledger.finished("c2", false);
+  ledger.finished("c2", "verified_success");
   assert.deepEqual(ledger.report().completed, ["find_patient", "save_budget_draft"]);
+});
+
+test("lo que esperaba un «sí» o un dato no se informa como hecho (Codex P1)", () => {
+  const ledger = new LiveStopLedger();
+  for (const [id, phase] of [["a", "awaiting_confirmation"], ["b", "awaiting_input"], ["c", "proposal"], ["d", "partial"], ["e", "unknown"], ["f", undefined]]) {
+    ledger.queued(id, "save_reviewed_evolution"); ledger.started(id); ledger.finished(id, phase);
+  }
+  const report = ledger.stop();
+  assert.deepEqual(report.completed, []);
+  assert.equal(report.pending.length, 4);
+  assert.equal(report.failed.length, 2);
+  assert.match(String(stopOutcome(report, false).message), /preparado pero NO hecho/);
+});
+
+test("tras «detente» Niza puede seguir mirando la pantalla para ver qué quedó (Codex P2)", () => {
+  const ledger = new LiveStopLedger();
+  ledger.stop();
+  for (const name of ["get_screen_state", "look_at_screen", "list_buttons"]) { ledger.queued(name, name); assert.equal(ledger.blocks(name, "navigate", name), false, name); }
+  ledger.queued("m", "scroll_screen");
+  assert.equal(ledger.blocks("m", "navigate", "scroll_screen"), true);
 });
 
 test("mientras sigue detenida no corre nada que escriba, navegue o haga clic; la orden nueva reanuda", () => {
@@ -46,11 +66,11 @@ test("mientras sigue detenida no corre nada que escriba, navegue o haga clic; la
   assert.equal(ledger.blocks("old", "write", "send_appointment_email"), true);
   assert.equal(ledger.blocks("n1", "write", "click"), true);
   ledger.skipped("n1");
-  assert.deepEqual(ledger.report(), { completed: [], failed: [], running: [], notRun: ["send_appointment_email", "click"] });
+  assert.deepEqual(ledger.report(), { completed: [], pending: [], failed: [], running: [], notRun: ["send_appointment_email", "click"] });
 });
 
 test("el resultado de stop_ui_actions dice el estado real y conserva lo preparado", () => {
-  const out = stopOutcome({ completed: ["find_patient"], failed: [], running: ["save_budget_draft"], notRun: ["send_appointment_email"] }, true);
+  const out = stopOutcome({ completed: ["find_patient"], pending: [], failed: [], running: ["save_budget_draft"], notRun: ["send_appointment_email"] }, true);
   assert.equal(out.stopped, true);
   assert.match(String(out.message), /Quedó sin hacer: send_appointment_email/);
   assert.match(String(out.message), /compruébalo leyendo/);
@@ -63,7 +83,7 @@ test("el panel frena la cola: la llamada a stop_ui_actions no espera su turno y 
   assert.match(panel, /if \(item\.name === "stop_ui_actions" && !uiPausedRef\.current\) pauseUiControl\(\);\n\s*stopLedgerRef\.current\.queued\(item\.call_id, item\.name\);/);
   assert.match(panel, /stopLedgerRef\.current\.blocks\(item\.call_id, toolKind\(item\.name\), item\.name\)/);
   assert.match(panel, /\{ blocked: true, stopped: true, executed: false, message: STOPPED_CALL_MESSAGE \}/);
-  assert.match(panel, /stopLedgerRef\.current\.finished\(item\.call_id/);
+  assert.match(panel, /stopLedgerRef\.current\.finished\(item\.call_id, operationPhase\(JSON\.parse\(output\)\)\)/);
   // Voz y chat escrito pasan por el mismo detector y la misma reanudación.
   assert.equal((panel.match(/if \(isStopUiOrder\(text\)\) pauseUiControl\(\);\n\s*else (?:if \(text\) )?resumeUiControl\(\);/g) ?? []).length, 2);
 });

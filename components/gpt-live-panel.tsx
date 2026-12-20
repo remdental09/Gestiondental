@@ -2414,7 +2414,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
               resumeJournal.current.finished(journalId, output);
-              try { const phase = operationPhase(JSON.parse(output)); stopLedgerRef.current.finished(item.call_id, phase === "failed" || phase === "unknown"); } catch { stopLedgerRef.current.finished(item.call_id, true); }
+              try { stopLedgerRef.current.finished(item.call_id, operationPhase(JSON.parse(output))); } catch { stopLedgerRef.current.finished(item.call_id, undefined); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.

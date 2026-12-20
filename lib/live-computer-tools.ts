@@ -32,7 +32,7 @@ export const liveComputerFunctions = [
   },
   {
     type: "function" as const, name: "stop_ui_actions", strict: false,
-    description: "Detiene a Niza cuando el profesional diga «detente», «para», «pausa», «alto» o «yo lo hago»: frena el desplazamiento, no ejecuta nada de lo que quedó en cola y no deja correr acciones nuevas (salvo lecturas) hasta su próxima orden. Devuelve el estado real: completed (ya terminó), running (estaba en curso y puede haber llegado al servidor: compruébalo leyendo), notRun (no se hizo) y failed. Lo preparado se conserva. No deshace lo ya enviado.",
+    description: "Detiene a Niza cuando el profesional diga «detente», «para», «pausa», «alto» o «yo lo hago»: frena el desplazamiento, no ejecuta nada de lo que quedó en cola y no deja correr acciones nuevas (salvo lecturas) hasta su próxima orden. Devuelve el estado real: completed (ya terminó), running (estaba en curso y puede haber llegado al servidor: compruébalo leyendo), pending (esperaba un «sí» o un dato: no está hecho), notRun (no se hizo) y failed. Mirar la pantalla (get_screen_state, look_at_screen) sigue permitido. Lo preparado se conserva. No deshace lo ya enviado.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
   {
