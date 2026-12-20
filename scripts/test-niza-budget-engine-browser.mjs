@@ -108,10 +108,10 @@ async function session({width,voice,label}){
  await p.getByText('Escribir a Niza',{exact:true}).first().waitFor();
  if(voice){await p.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();await p.waitForFunction(()=>window.live)}
  else await p.getByText('Escribir a Niza',{exact:true}).first().click();
- async function run(text,name,args={}){
+ async function run(text,name,args={},options={}){
   const item={type:'function_call',name,arguments:JSON.stringify(args),call_id:'t'+(++seq)};
   if(voice){
-   await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
+   await p.evaluate(({item,text,delay})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else{
    call=item;await p.locator('[data-testid="niza-chat"] textarea').fill(text);await p.getByTestId('niza-chat-send').click();
@@ -136,7 +136,7 @@ try{
   const added=await s.run('Agrega una resina compuesta en la 4.6 oclusal y mesial por 85 mil','edit_budget_draft',{draftId:created.draftId,revision:created.revision,operation:'add',row:resina});
   assert.equal(added.changed,true,JSON.stringify(added));assert.deepEqual(added.activeRow.surfaces,['M','O']);
   const before=store.writes;
-  const saved=await s.run('Guárdalo','save_budget_draft',{});
+  const saved=await s.run('Guárdalo','save_budget_draft',{},voice?{transcriptDelay:3500}:{});
   assert.equal(saved.verified,true,JSON.stringify(saved));
   const folio=saved.budgetId;assert.equal(store.writes,before+1);
   assert.deepEqual(store.budgets.find(b=>b.id===folio).items[0].teeth,[46]);

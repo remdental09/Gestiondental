@@ -186,6 +186,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/live-document-delivery.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-espera-transcripcion-voz", tipo: "clic-espera", motores: "gestion",
+    orden: ["guarda", "presupuest", "borrador", "voz"], ejemplo: "Guarda el borrador por voz",
+    regla: "Si guardar llega antes que la transcripción final de voz, espera la orden completa antes de resolver y guardar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "Una herramienta podía llegar antes de una transcripción lenta y rechazar una orden de guardado." },
+    prueba: "scripts/test-niza-budget-engine-browser.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-verificar-folio-repetido", tipo: "motor", motores: "gestion",
     orden: ["presupuest", "folio", "guardado", "verific"], ejemplo: "Verifica el folio del presupuesto guardado",
     regla: "Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.",

@@ -1906,7 +1906,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           const baseCurrent=()=>current()&&channel.readyState==="open"&&budgetTurnRef.current===budgetTurnAtCall&&screenRef.current?.patientId===patientAtCall;
                           if(confirmed)budgetSaveConfirmationRef.current=null;
                           // Live puede emitir la llamada mientras termina el reconocimiento del turno.
-                          for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                          for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
                           const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
                           const editorKey=budgetEditorSaveKey(editorKeyAtCall,editorClickSave,finalText);
                           const stillCurrent=()=>baseCurrent()&&(!listOrder||listCurrent())&&(!editorKey||activeDialog()?.getAttribute("data-niza-budget-editor")===editorKey);
@@ -1914,7 +1914,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           const contextualSave=isActiveBudgetSaveRequest(finalText)||isBudgetSaveAffirmation(finalText)||isBudgetUndefinedValueAuthorization(finalText);
                           const useRemembered=contextualSave&&rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
                           const effectiveArgs=editorKey?{}:useRemembered?{...args,draftId:rememberedDraft}:args;
-                          if(ambiguous){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"El borrador recordado y la ficha abierta son de pacientes distintos. Identifica cuál deseas guardar."};}
+                          if(!budgetTranscriptFinalRef.current){trace.add("input","waiting");result={ok:false,saved:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir guardarlo."};}
+                          else if(ambiguous){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"El borrador recordado y la ficha abierta son de pacientes distintos. Identifica cuál deseas guardar."};}
                           else result=await runBudgetSave({
                             text:()=>budgetTranscriptFinalRef.current?utteranceRef.current:"",supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
                             handler:handler?(name,input,approved)=>editorKey
