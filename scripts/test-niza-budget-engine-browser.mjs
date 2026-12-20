@@ -212,8 +212,10 @@ try{
   assert.notEqual(k1.draftId,k2.draftId);
   const k3=await s.run('Y otro presupuesto nuevo para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
   assert.equal(k3.draftId,k2.draftId,JSON.stringify(k3));assert.equal(k3.reusedEmpty,true);
-  const choose=await s.run('Guárdalo','save_budget_draft',{});
-  assert.equal(choose.saved,false);assert.match(String(choose.message),/borradores/);
+  // Sin draftId, una lectura de la ficha debe pedir elección; «Guárdalo» en el mismo
+  // contexto puede referirse al último borrador creado y no es una solicitud ambigua.
+  const choose=await s.run('Consulta los borradores de la ficha 1','get_budget_draft',{patientId:1});
+  assert.equal(choose.needsChoice,true,JSON.stringify(choose));assert.match(String(choose.message),/borradores/);
   // J: otra ficha sin borrador no toma el de la ficha 1.
   const j=await s.run('Lee el borrador de la ficha 2','get_budget_draft',{patientId:2});
   assert.equal(j.ok,false);
