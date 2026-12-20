@@ -10,6 +10,49 @@ export const COMPARISON_PHRASES = [
   { id: "vidrio", text: "Base de vidrio ionómero y anestesia con lidocaína al dos por ciento." },
 ] as const;
 
+/**
+ * Banco «escritorio» (fase 4 de la auditoría de Niza en PC, 20-dic-2026): 30 órdenes habladas de control de pantalla,
+ * con números dichos como se dictan. Mide cuánto entiende cada modelo (transcripción) y cuánto tarda en responder; qué
+ * herramienta elige Niza con cada orden se prueba a mano con docs/NIZA-PRUEBA-ESCRITORIO.md. Datos ficticios.
+ */
+export const DESKTOP_PHRASES = [
+  { id: "d01", text: "Abre la sección Pacientes." },
+  { id: "d02", text: "Abre la agenda de mañana." },
+  { id: "d03", text: "Muéstrame la agenda de la semana del lunes veintiuno de diciembre." },
+  { id: "d04", text: "Busca a Ana Prueba en el buscador de pacientes." },
+  { id: "d05", text: "Abre la ficha de Ana Prueba." },
+  { id: "d06", text: "Abre la pestaña odontograma de esa ficha." },
+  { id: "d07", text: "Muéstrame las evoluciones de esta ficha." },
+  { id: "d08", text: "Baja un poco." },
+  { id: "d09", text: "Llévame al final de la pantalla." },
+  { id: "d10", text: "Sube al inicio." },
+  { id: "d11", text: "Llévame a los pagos pendientes." },
+  { id: "d12", text: "Haz clic en el botón nuevo paciente." },
+  { id: "d13", text: "Escribe doce en el buscador." },
+  { id: "d14", text: "Elige zirconio en la lista de materiales." },
+  { id: "d15", text: "Cierra esta ventana." },
+  { id: "d16", text: "Detente, yo lo hago." },
+  { id: "d17", text: "Pausa, espera un momento." },
+  { id: "d18", text: "¿En qué pantalla estamos?" },
+  { id: "d19", text: "Abre presupuestos." },
+  { id: "d20", text: "Marca caries oclusal en la pieza uno punto seis." },
+  { id: "d21", text: "Agéndale un control el martes a las diez y media." },
+  { id: "d22", text: "Muéstrame los pagos de esta ficha, sin anular nada." },
+  { id: "d23", text: "Prepara una receta de amoxicilina quinientos miligramos cada ocho horas por siete días." },
+  { id: "d24", text: "Envía el presupuesto por correo, pero espera mi confirmación." },
+  { id: "d25", text: "Recuérdame mañana a las nueve llamar al laboratorio." },
+  { id: "d26", text: "Agranda la pantalla." },
+  { id: "d27", text: "Vuelve al micrófono." },
+  { id: "d28", text: "Abre la última radiografía de esta ficha." },
+  { id: "d29", text: "Elimina el último borrador de presupuesto." },
+  { id: "d30", text: "Abre la ficha de Pérez." },
+] as const;
+
+/** Banco de frases según LIVE_COMPARE_BANK: «escritorio» o, por defecto, el básico de seis frases. */
+export function phraseBank(name?: string): readonly { id: string; text: string }[] {
+  return name === "escritorio" ? DESKTOP_PHRASES : COMPARISON_PHRASES;
+}
+
 const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim();
 
