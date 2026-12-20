@@ -1,7 +1,7 @@
 import { beginAllocation, attachAllocation, cancelAllocation, settleAllocation, type AllocationDb } from "@/app/niza-allocation-db";
 import { readNizaPreferences } from "@/app/niza-preferences-db";
 import { preferenceInstruction } from "@/lib/niza-preferences";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
@@ -120,6 +120,21 @@ export async function POST(request: Request) {
   const input = body as Record<string, unknown>;
   if (input.dcid !== undefined && input.dcid !== LIVE_DATA_CHANNEL_ID) return json({ error: "Canal WebRTC inválido." }, 400);
   let credit: LiveCredit;
+  // Estas lecturas se pueden completar mientras se reservan la sesión y los minutos.
+  const vademecumOn = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
+  const voiceDb = db as unknown as VoiceConfigDb;
+  const historyRead = db.prepare("SELECT MAX(updated_at) AS last_activity FROM live_session_usage WHERE owner_id = ?")
+    .bind(voiceOwner).first<{ last_activity: string | null }>()
+    .then(row => ({ available: true, last: row?.last_activity ?? null }), () => ({ available: false, last: null }));
+  const preparation = Promise.all([
+    clinicalFunctions(user.userId, { vademecum: vademecumOn }),
+    readNizaPreferences(user.userId, personalIdOf(user)).catch(() => []),
+    loadProfile(personalIdOf(user)).catch(() => null),
+    personalIdOf(user) !== user.userId ? loadProfile(user.userId).catch(() => null) : Promise.resolve(null),
+    readVoiceSettings(voiceDb, env as never),
+    safetyIdentifier(voiceOwner),
+    historyRead,
+  ]).then(value => ({ value }), error => ({ error }));
 
   const guardDb=db as unknown as GuardDb;
   const guardToken=crypto.randomUUID();
@@ -127,7 +142,6 @@ export async function POST(request: Request) {
   let attached=false;
   let delivered=false;
   let upstreamUncertain=false;
-  let telemetry: Promise<unknown> | null = null;
   let allocation: { seconds: number; startedMs: number } | null = null;
   const allocationDb = db as unknown as AllocationDb;
   try {
@@ -143,21 +157,9 @@ export async function POST(request: Request) {
       const elapsed = Math.max(0, Math.ceil((Date.now() - allocation.startedMs) / 1000));
       credit = { ...credit, ...liveCreditStatusSeconds(credit.totalSeconds ?? credit.limitMinutes * 60, credit.usedSeconds + elapsed) };
     }
-    const vademecumOn = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
-    // Lecturas independientes en paralelo. El perfil del titular ya contiene el nombre de clínica.
-    const voiceDb = db as unknown as VoiceConfigDb;
-    const historyRead = db.prepare("SELECT MAX(updated_at) AS last_activity FROM live_session_usage WHERE owner_id = ?")
-      .bind(voiceOwner).first<{ last_activity: string | null }>()
-      .then(row => ({ available: true, last: row?.last_activity ?? null }), () => ({ available: false, last: null }));
-    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history] = await Promise.all([
-      clinicalFunctions(user.userId, { vademecum: vademecumOn }),
-      readNizaPreferences(user.userId, personalIdOf(user)).catch(() => []),
-      loadProfile(personalIdOf(user)).catch(() => null),
-      personalIdOf(user) !== user.userId ? loadProfile(user.userId).catch(() => null) : Promise.resolve(null),
-      readVoiceSettings(voiceDb, env as never),
-      safetyIdentifier(voiceOwner),
-      historyRead,
-    ]);
+    const prepared = await preparation;
+    if ("error" in prepared) throw prepared.error;
+    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history] = prepared.value;
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
     const clinicName = personalIdOf(user) !== user.userId
       ? clinicDisplayName(titularProfile?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
@@ -227,10 +229,11 @@ export async function POST(request: Request) {
     }));
     if (fellBack) {
       writes.push(recordVoiceEvent(voiceDb, { model: modelChoice.model, kind: "fallback", ok: false, status: attempts[0]?.status ?? null, code: liveProviderErrorCode(attempts[0]?.code) || null, detail: "a " + voiceModel }));
-      writes.push(blockPrimary(voiceDb, voiceSettings.config, `HTTP ${attempts[0]?.status ?? ""} ${liveProviderErrorCode(attempts[0]?.code)}`.trim()));
+      await blockPrimary(voiceDb, voiceSettings.config, `HTTP ${attempts[0]?.status ?? ""} ${liveProviderErrorCode(attempts[0]?.code)}`.trim());
       console.warn("[niza-live-fallback]", JSON.stringify({ from: modelChoice.model, to: voiceModel, status: attempts[0]?.status, code: liveProviderErrorCode(attempts[0]?.code) }));
     }
-    telemetry = Promise.all(writes);
+    // El registro diagnóstico continúa tras responder al navegador. El bloqueo de un modelo rechazado ya se guardó arriba.
+    waitUntil(Promise.all(writes).catch(() => undefined));
 
     if (!upstream.ok) {
       upstreamUncertain=false;
@@ -316,7 +319,6 @@ export async function POST(request: Request) {
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
     return json({ error: timedOut ? "La conexión tardó demasiado. Vuelve a iniciar la sesión." : "No se pudo conectar con GPT-Live." }, 502);
   } finally {
-    if (telemetry) await telemetry.catch(() => undefined);
     if(!delivered){
       if(attached)await closeGuard(guardDb,voiceOwner,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
       else if(upstreamId){

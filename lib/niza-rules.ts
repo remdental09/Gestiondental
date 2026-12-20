@@ -62,7 +62,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["niza despierta", "activar niza", "hablar con niza"], ejemplo: "Niza, despierta por favor",
     regla: "Al activar por botón o por «Niza, despierta», saluda una sola vez y escucha. Si hay una tarea anterior, espera confirmación para retomarla y verifica las operaciones inciertas.",
     codigo: { archivo: "lib/live-startup.ts", contiene: "export function liveStartupInput" },
-    origen: { fecha: "2026-12-20", motivo: "El profesional informó demoras y errores al activar la voz con el botón o la frase." },
+    origen: { fecha: "2026-12-20", motivo: "El profesional informó demoras y errores al activar la voz con el botón o la frase. Al medir unos 8 segundos en iPhone, se adelantaron lecturas independientes y se quitó el registro diagnóstico de la respuesta inicial." },
     prueba: "tests/live-startup.test.mjs", estado: "vigente",
   },
   {
