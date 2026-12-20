@@ -15,14 +15,15 @@ export function onSpeechStarted(s: TurnState): TurnState { return { ...s, fresh:
 export function onNoise(s: TurnState): TurnState { return s.fresh ? { ...s, fresh: false } : s; }
 
 export function onDelta(s: TurnState, delta: string): TurnState {
-  if (s.fresh && !hasWords(delta)) return s;
+  if ((s.fresh || s.final) && !hasWords(delta)) return s;
   const base = begin(s);
   return { ...base, text: (base.text + delta).slice(-600) };
 }
 
 /** `done` marca la frase completa; si el turno no traía palabras (ruido), se ignora y la orden anterior sigue vigente. */
 export function onDone(s: TurnState, said: string): TurnState {
-  if (s.fresh && !hasWords(said)) return { ...s, fresh: false };
+  // Un final sin palabras (ruido) nunca borra la orden vigente ni abre turno.
+  if (!hasWords(said)) return s.fresh ? { ...s, fresh: false } : { ...s, final: true };
   if (!s.fresh && s.final && said.trim() && said.slice(-600) === s.text) return s; // el mismo final repetido
   const base = begin(s);
   return { ...base, final: true, text: said.trim() ? said.slice(-600) : base.text };

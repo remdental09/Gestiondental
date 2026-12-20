@@ -58,3 +58,9 @@ test("un ruido sin ninguna transcripción se resuelve por tiempo y la orden vuel
   // El mismo final repetido no abre otro turno.
   assert.deepEqual(onDone(s, "Guárdalo"), s);
 });
+
+test("eventos tardíos sin palabras no borran la orden recuperada ni abren turno", async () => {
+  const { onNoise } = await import("../lib/live-transcript-turn.ts");
+  let s = onNoise(onSpeechStarted(onDone(onSpeechStarted(start), "Guárdalo")));
+  for (const next of [onDelta(s, " "), onDelta(s, "."), onDone(s, ""), onDone(s, " … ")]) assert.deepEqual([next.turn, next.text], [1, "Guárdalo"]);
+});
