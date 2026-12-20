@@ -42,5 +42,10 @@
   "presupuesto-guardar-como-receta",
   "presupuesto-acciones-como-receta",
   "pantalla-elegir-como-persona",
-  "agenda-fecha-dicha-tal-cual"
+  "agenda-fecha-dicha-tal-cual",
+  "control-humano-detente",
+  "permiso-lo-leido-no-es-orden",
+  "error-reintento-sin-duplicar",
+  "contexto-cambio-a-mano",
+  "avances-breves-sin-narrar-clics"
 ]

@@ -53,6 +53,7 @@ import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { activeDialog, liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
+import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopOutcome } from "@/lib/live-stop-ledger";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
@@ -243,17 +244,24 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const enginesRef = useRef<EngineSwitch | null>(null);
   const uiPausedRef = useRef(false);
   const [uiStopNotice, setUiStopNotice] = useState("");
+  // «Detente»: además del desplazamiento, frena lo que quedó en cola y lleva la cuenta de lo hecho (lib/live-stop-ledger.ts).
+  const stopLedgerRef = useRef(new LiveStopLedger());
+  const scrollStoppedRef = useRef(false);
   const pauseUiControl = () => {
     uiPausedRef.current = true;
-    return stopUiActions();
+    stopLedgerRef.current.stop();
+    const result = stopUiActions();
+    if (result.stopped) scrollStoppedRef.current = true;
+    return result;
   };
+  const resumeUiControl = () => { uiPausedRef.current = false; scrollStoppedRef.current = false; stopLedgerRef.current.newOrder(); };
   // Cada orden oída carga sola el motor que necesita y consulta el manual (lib/niza-order-guide.ts); Niza no tiene que acordarse.
   const preparedOrderRef = useRef("");
   const prepareOrder = (order: string) => {
     const engines = enginesRef.current;
     const text = order.trim();
     if (isStopUiOrder(text)) pauseUiControl();
-    else if (text) uiPausedRef.current = false;
+    else if (text) resumeUiControl();
     if (!engines || !text || preparedOrderRef.current === text) return;
     preparedOrderRef.current = text;
     const engine = engineForOrder(text);
@@ -457,7 +465,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       setUiStopNotice("");
       if (isStopUiOrder(text)) pauseUiControl();
-      else uiPausedRef.current = false;
+      else resumeUiControl();
       if(isBudgetDiscardRequest(text))discardOrderTurnRef.current=budgetTurnRef.current;
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
       setAppointmentWhatsApp(null);
@@ -1344,6 +1352,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (inner?.type === "response.output_item.done" && initialItem?.type === "function_call" && !handledCalls.has(initialItem.call_id)) {
             const item=initialItem;
             handledCalls.add(initialItem.call_id);
+            // La orden de detenerse no espera su turno en la cola: frena de inmediato lo que viene detrás.
+            if (item.name === "stop_ui_actions" && !uiPausedRef.current) pauseUiControl();
+            stopLedgerRef.current.queued(item.call_id, item.name);
             if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
             pendingCallsRef.current += 1;
             pendingOutputs += 1;
@@ -1452,7 +1463,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
                 ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision());
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
-              const blocked = unavailable ?? (uiPaused
+              // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
+              const stoppedByHuman = !retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name);
+              if (stoppedByHuman) stopLedgerRef.current.skipped(item.call_id); else stopLedgerRef.current.started(item.call_id);
+              const blocked = unavailable ?? (stoppedByHuman
+                ? { blocked: true, stopped: true, executed: false, message: STOPPED_CALL_MESSAGE }
+                : uiPaused
                 ? { blocked: true, message: "El profesional pausó el control de pantalla. Espera una nueva orden." }
                 : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
@@ -1728,11 +1744,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
-                  if (item.name === "stop_ui_actions") uiPausedRef.current = true;
+                  if (item.name === "stop_ui_actions") {
+                    uiPausedRef.current = true;
+                    const outcome = stopOutcome(stopLedgerRef.current.report(), scrollStoppedRef.current || "stopped" in result && result.stopped === true);
+                    setNavigationMessage(String(outcome.message));
+                    output = JSON.stringify({ ...outcome, state: screenState() });
+                  } else {
                   setNavigationMessage(result.message);
                   // Las acciones «como persona» ya esperaron a que la pantalla se asentara (afterAction): no se suma otra pausa.
                   if (!liveComputerNames.has(item.name) && item.name !== "list_buttons") await settleScreen({ minMs: QUIET_MS });
                   output = JSON.stringify({ ...result, state: screenState() });
+                  }
                 } else if (liveScreenNames.has(item.name)) {
                   output = JSON.stringify(screenState());
                 } else if (liveManualNames.has(item.name)) {
@@ -2445,6 +2467,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
               resumeJournal.current.finished(journalId, output);
+              try { stopLedgerRef.current.finished(item.call_id, operationPhase(JSON.parse(output))); } catch { stopLedgerRef.current.finished(item.call_id, undefined); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.
