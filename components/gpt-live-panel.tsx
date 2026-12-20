@@ -79,7 +79,7 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
-import { runBudgetSave } from "@/lib/niza-budget-save";
+import { runBudgetSave, selectBudgetRecoveryTarget } from "@/lib/niza-budget-save";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -1293,17 +1293,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   await new Promise(resolve=>window.setTimeout(resolve,50));
               }
               let recoveryArgs:Record<string,unknown>={};
-              try { recoveryArgs=JSON.parse(requested.arguments||"{}"); } catch { /* lectura sin argumentos válidos */ }
-              const visiblePatient=screenRef.current?.patientId;
-              const rememberedPatient=budgetDraftPatientRef.current;
-              const sameBudgetContext=(visiblePatient==null||rememberedPatient===null||visiblePatient===rememberedPatient)&&
-                (recoveryArgs.patientId==null||recoveryArgs.patientId===(rememberedPatient??visiblePatient));
+              try {
+                const parsed:unknown=JSON.parse(requested.arguments||"{}");
+                if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))recoveryArgs=parsed as Record<string,unknown>;
+              } catch { /* lectura sin argumentos válidos */ }
+              const recoveryTarget=selectBudgetRecoveryTarget(recoveryArgs,budgetDraftIdRef.current,budgetDraftPatientRef.current,screenRef.current?.patientId);
               const isSaveControl=["click","press_button"].includes(requested.name)&&typeof recoveryArgs.label==="string"&&/^guardar (?:el )?presupuesto$/i.test(recoveryArgs.label.trim());
               const recoverBudgetSave=budgetTranscriptFinalRef.current&&budgetTurnRef.current===budgetTurnAtCall&&
                 budgetSaveAttemptTurnRef.current!==budgetTurnAtCall&&isActiveBudgetSaveRequest(utteranceRef.current)&&
-                sameBudgetContext&&(budgetRead||isSaveControl);
-              const recoveredStatusDraft=recoverBudgetSave?budgetDraftIdRef.current:null;
-              const recoveredStatusPatient=recoveredStatusDraft?rememberedPatient:null;
+                recoveryTarget!==null&&(budgetRead||isSaveControl);
               const item = recoverBudgetSave ? {...requested,name:"save_budget_draft"} :
                 recoverNewBudget||recoverNamedBudget?{...requested,name:"open_budget_draft"}:requested;
               const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
@@ -1317,9 +1315,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
               // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
-              if(recoverBudgetSave)callArgs=recoveredStatusDraft&&recoveredStatusPatient!==null
-                ?{draftId:recoveredStatusDraft,patientId:recoveredStatusPatient}
-                :{...((rememberedPatient??visiblePatient)!=null?{patientId:rememberedPatient??visiblePatient}:{})};
+              if(recoverBudgetSave)callArgs=recoveryTarget??{};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {

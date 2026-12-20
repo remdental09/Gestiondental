@@ -11,6 +11,21 @@ const validDraft = (v:unknown):v is string => typeof v==="string" && v.trim().le
 const defined = (v:unknown) => v !== undefined && v !== null && v !== "";
 const stale = () => fail("save_context_changed","Cambió la sesión o la ficha. El borrador se conserva; confirma el contexto antes de guardar.");
 
+/** Conserva las referencias explícitas y rechaza contextos incompatibles antes de escribir. */
+export function selectBudgetRecoveryTarget(args:Args,rememberedDraft:unknown,rememberedPatient:unknown,visiblePatient:unknown):Args|null {
+  if(defined(args.draftId)&&!validDraft(args.draftId)||defined(args.patientId)&&!validPatient(args.patientId))return null;
+  const remembered=validPatient(rememberedPatient)?rememberedPatient:null;
+  const visible=validPatient(visiblePatient)?visiblePatient:null;
+  const requestedPatient=validPatient(args.patientId)?args.patientId:null;
+  const priorDraft=validDraft(rememberedDraft)&&remembered!==null?rememberedDraft:null;
+  const requestedDraft=validDraft(args.draftId)?args.draftId:null;
+  if(remembered!==null&&visible!==null&&remembered!==visible)return null;
+  if(requestedPatient!==null&&(remembered??visible)!==null&&requestedPatient!==(remembered??visible))return null;
+  if(requestedDraft!==null&&priorDraft!==null&&requestedDraft!==priorDraft)return null;
+  const draftId=requestedDraft??priorDraft,patientId=requestedPatient??remembered??visible;
+  return {...(draftId!==null?{draftId}:{}),...(patientId!==null?{patientId}:{})};
+}
+
 function stageResult(value:Args):TraceCode {
   if (value.needsVoiceConfirmation===true || value.needsChoice===true || value.needsPriceDecision===true || value.pending===true) return "waiting";
   if (value.uncertain===true || value.saved===true && value.verified!==true) return "uncertain";

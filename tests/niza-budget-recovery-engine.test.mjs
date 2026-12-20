@@ -25,3 +25,15 @@ test("guardar sigue ejecutándose si un cambio de motor quedó sin acuse",async(
   assert.equal(await engines.ensure("save_budget_draft"),undefined);
   assert.equal(sent,before);
 });
+
+
+test("la recuperación conserva el borrador explícito y rechaza referencias incompatibles",async()=>{
+  const {selectBudgetRecoveryTarget}=await import("../lib/niza-budget-save.ts");
+  assert.deepEqual(selectBudgetRecoveryTarget({draftId:"draft-1",patientId:7},null,null,undefined),{draftId:"draft-1",patientId:7});
+  assert.deepEqual(selectBudgetRecoveryTarget({patientId:7},null,null,undefined),{patientId:7});
+  assert.deepEqual(selectBudgetRecoveryTarget({},"draft-1",7,7),{draftId:"draft-1",patientId:7});
+  assert.equal(selectBudgetRecoveryTarget({draftId:"draft-2"},"draft-1",7,7),null);
+  assert.equal(selectBudgetRecoveryTarget({patientId:8},"draft-1",7,7),null);
+  assert.equal(selectBudgetRecoveryTarget({},"draft-1",7,8),null);
+  assert.equal(selectBudgetRecoveryTarget({patientId:"7"},null,null,undefined),null);
+});
