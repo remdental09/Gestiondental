@@ -32,3 +32,15 @@ test("el panel usa el turno sin borrar en speech_started", async () => {
   assert.doesNotMatch(panel, /speech_started"\) \{ preparedOrderRef\.current = ""; budgetTurnRef\.current\+\+/);
   assert.match(panel, /onSpeechStarted/);
 });
+
+test("mientras habla de nuevo y no se sabe si es ruido, la orden anterior no autoriza escribir", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /budgetTranscriptFinalRef\.current=next\.final&&!next\.fresh/);
+  // «Guárdalo» + «No, espera»: tras speech_started la frase vigente queda en espera hasta resolverse.
+  let s = onDone(onSpeechStarted(start), "Guárdalo");
+  s = onSpeechStarted(s);
+  assert.equal(s.fresh, true);
+  s = onDone(onDelta(s, "No"), "No, espera");
+  assert.deepEqual([s.turn, s.text], [2, "No, espera"]);
+});

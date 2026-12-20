@@ -225,10 +225,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const discardOrderTurnRef=useRef<number|null>(null);
   const budgetTranscriptFinalRef=useRef(false);
   const transcriptFreshRef=useRef(false);
+  const heldFinalRef=useRef(false);
   /** Aplica un paso del turno de voz sobre los refs existentes (turno, frase final, texto). */
   const applyTranscriptTurn=(step:(state:TurnState)=>TurnState)=>{
-    const next=step({turn:budgetTurnRef.current,final:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
-    budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final;utteranceRef.current=next.text;transcriptFreshRef.current=next.fresh;
+    // Mientras habla de nuevo y aún no se sabe si es ruido o una orden, la anterior queda sin vigencia para escribir.
+    const next=step({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
+    heldFinalRef.current=next.final;
+    budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final&&!next.fresh;utteranceRef.current=next.text;transcriptFreshRef.current=next.fresh;
   };
   const budgetSaveAttemptTurnRef=useRef(-1);
   const budgetSaveReceiptRef=useRef<{turn:number;editorKey?:string;result:Record<string,unknown>}|null>(null);
@@ -446,7 +449,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
       budgetTurnRef.current++;
-      budgetTranscriptFinalRef.current=true;
+      budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       setUiStopNotice("");
