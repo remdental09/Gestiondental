@@ -5,14 +5,14 @@
 import {createServer} from "node:http";
 import {readFileSync,writeFileSync} from "node:fs";
 import {closeLiveSideband} from "../lib/live-sideband.ts";
-import {COMPARISON_PHRASES,transcriptAccuracy,summarizeComparison} from "../lib/live-model-compare.ts";
+import {phraseBank,transcriptAccuracy,summarizeComparison} from "../lib/live-model-compare.ts";
 
 const key=process.env.OPENAI_LIVE_TEST_API_KEY;
 if(!key){console.error("NOT EXECUTED: OPENAI_LIVE_TEST_API_KEY is not available in this runner.");process.exit(2);}
 const dir=process.env.LIVE_COMPARE_WAV_DIR;
 if(!dir){console.error("NOT EXECUTED: LIVE_COMPARE_WAV_DIR missing.");process.exit(2);}
 const models=(process.env.LIVE_COMPARE_MODELS||"gpt-live-1.2,gpt-live-1.1").split(",").filter(m=>m==="gpt-live-1.1"||m==="gpt-live-1.2");
-const clips=COMPARISON_PHRASES.map(p=>({...p,audio:readFileSync(dir+"/"+p.id+".wav").toString("base64")}));
+const clips=phraseBank(process.env.LIVE_COMPARE_BANK).map(p=>({...p,audio:readFileSync(dir+"/"+p.id+".wav").toString("base64")}));
 const {chromium}=await import(process.env.LIVE_TEST_PLAYWRIGHT_MODULE);
 const {default:WebSocket}=await import(process.env.LIVE_TEST_WS_MODULE);
 const server=createServer((_,res)=>{res.setHeader("Content-Type","text/html");res.end("<html><title>SpeakDent model compare</title></html>");});

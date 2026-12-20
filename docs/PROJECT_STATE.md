@@ -1118,3 +1118,7 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 
 ## Niza en escritorio, fase 3 de la auditoría: se entera de lo que cambias a mano (20-dic-2026)
 - `lib/live-hand-change.ts` (HandChangeWatch): si la sección, pestaña o ficha cambian sin que Niza opere (ninguna función en curso y >2,5 s desde la última), el siguiente resultado de cualquier función trae `handChange` con «de X a Y» (una sola vez, sin abrir mensajes ni respuestas nuevas). Lo que Niza navega se adopta en silencio; sin sesión abierta no avisa. Regla `contexto-cambio-a-mano` ampliada. Pruebas tests/niza-cambio-a-mano.test.mjs y el paso 4 de scripts/test-niza-human-stop-browser.mjs (manual; su arnés copia el de test-niza-browser.mjs y hay que resincronizarlo si ese cambia). Sin voz real.
+
+## Niza en escritorio, fase 4 de la auditoría: banco de 30 órdenes (20-dic-2026)
+- `DESKTOP_PHRASES` y `phraseBank` (lib/live-model-compare.ts): 30 órdenes habladas de escritorio. El flujo «Niza - cierre WebRTC real aislado» tiene la opción `bank = escritorio` en modo `compare` (1.1 vs 1.2: exactitud de transcripción y tiempo a la primera respuesta; no ejecuta herramientas). Timeout subido a 40 min.
+- docs/NIZA-PRUEBA-ESCRITORIO.md: las mismas 30 órdenes con la herramienta esperada y qué debe pasar, para probar a mano en el PC. Falta que Luis ponga OPENAI_LIVE_TEST_API_KEY en GitHub (Settings → Secrets) y las corra; sin voz real hasta entonces.
