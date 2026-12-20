@@ -25,6 +25,9 @@ export const liveUiNames = new Set(["close_window", "press_button", "list_button
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
 /** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
+/** Igual que isMutatingButton, más los formularios marcados data-live-confirm (p. ej. registrar un pago o abono: su botón
+ * «Confirmar y registrar» guarda el pago al instante, así que pide el mismo «sí» hablado que register_budget_payment). */
+export const needsSpokenYes = (el: Element | null | undefined, label: string) => isMutatingButton(label) || !!el?.closest?.("[data-live-confirm]");
 
 // 20-dic-2026, Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se retiraron las zonas y nombres
 // reservados a la persona (presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de cobro, revisión
@@ -431,7 +434,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (!match) return { pressed: false, message: missingButtonMessage(wanted, dialog) };
   const target = buttons[match.index];
   // Sin ventanas emergentes: lo delicado se pregunta en voz alta y se pulsa solo con el «sí» hablado.
-  if (isMutatingButton(target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
+  if (needsSpokenYes(target.element, target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }

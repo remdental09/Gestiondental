@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { protectedControl, isPaymentVoidControl, allowedLink, runLiveUi } from "../lib/live-ui.ts";
+import { protectedControl, isPaymentVoidControl, allowedLink, runLiveUi, needsSpokenYes } from "../lib/live-ui.ts";
+import { patientGuard } from "../lib/live-context-route.ts";
 import { routeLiveContext } from "../lib/live-context-route.ts";
 
 const root = new URL("../", import.meta.url).pathname;
@@ -96,4 +97,24 @@ test("la revisión farmacológica acepta los clics de Niza; el servidor sigue ex
   const route = read("app/api/documentos/traslado-farmacologico/route.ts");
   assert.match(route, /eq\(patients.ownerId,user.userId\)/);
   assert.match(route, /clinicalReviewer\(await loadRegistration/);
+});
+
+test("registrar un pago desde su formulario pide el «sí» hablado (Codex, PR 1092)", () => {
+  const inForm = { closest: s => s === "[data-live-confirm]" ? {} : null };
+  const outside = { closest: () => null };
+  assert.equal(needsSpokenYes(inForm, "Confirmar y registrar"), true);
+  assert.equal(needsSpokenYes(outside, "Confirmar y registrar"), false);
+  assert.equal(needsSpokenYes(outside, "Cobrar"), true);
+  assert.match(read("components/budget-payment-dialog.tsx"), /<form onSubmit=\{submit\} data-live-confirm/);
+  assert.match(read("lib/live-ui.ts"), /needsSpokenYes\(target\.element, target\.label\) && !approved/);
+});
+
+test("el ejecutor deja que la ruta abra la ficha pedida y luego vale la ficha a la vista (Codex, PR 1092)", () => {
+  let screen = 2;
+  const guard = patientGuard(1, 2, () => screen, () => true);
+  assert.equal(guard(), false, "antes de abrirla");
+  screen = 1;
+  assert.equal(guard(), true, "ya abierta la ficha pedida");
+  assert.equal(guard(2), false);
+  assert.match(read("components/gpt-live-panel.tsx"), /\(callArgs\.patientId===undefined\|\|callArgs\.patientId===patientAtCall\) && !samePatient\(\)\)throw/);
 });

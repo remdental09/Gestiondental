@@ -213,7 +213,7 @@ export function BudgetPaymentDialog({
         <DialogTitle>Registrar pago o abono</DialogTitle>
         <DialogDescription>Se asociará a este tratamiento y actualizará su saldo pendiente. La evolución conserva lo dictado, pero no registra un pago automáticamente.</DialogDescription>
       </DialogHeader>
-      {budget && <form onSubmit={submit} className="space-y-4">
+      {budget && <form onSubmit={submit} data-live-confirm className="space-y-4">
         <div className="rounded-xl border border-[#efe8e2] bg-[#fbf8f5] p-4">
           <p className="text-xs text-[#6e6b7b]">Folio N° {budget.id}</p><p className="font-semibold text-[#594775]">{budget.title}</p>
           <div className="mt-3 grid grid-cols-3 gap-2 text-sm">

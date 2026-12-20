@@ -3,7 +3,7 @@ import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
   activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
-  isMutatingButton, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
+  needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
@@ -352,7 +352,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
   if (blocked) return { done: false, pressed: false, message: blocked };
-  if (!args.hover && isMutatingButton(label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
+  if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
   if (!args.hover && openOutside(el)) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
   const before = fingerprint();
   const dialogs = openAlertDialogs();
@@ -468,7 +468,7 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
   const submitter = name === "Enter" && form && target instanceof HTMLInputElement ? form.querySelector<HTMLElement>('button[type=submit], button:not([type]), input[type=submit]') : null;
   const activates = (name === "Enter" || name === "Space") && target.matches('button, a[href], [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="switch"], summary, input[type=checkbox], input[type=radio]');
   const acting = activates ? label : submitter ? elementLabel(submitter) : "";
-  if (acting && isMutatingButton(acting) && !approved) return askVoiceConfirmation(askAs, askArgs, `Voy a pulsar «${acting}». ¿Lo hago?`);
+  if (acting && needsSpokenYes(activates ? target : submitter, acting) && !approved) return askVoiceConfirmation(askAs, askArgs, `Voy a pulsar «${acting}». ¿Lo hago?`);
   const before = fingerprint();
   const dialogs = openAlertDialogs();
   const allowed = key("keydown", target, name, shift);

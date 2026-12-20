@@ -96,7 +96,7 @@ test('pantalla rápida: sin esperas fijas tras clics, pero con las mismas confir
   assert.doesNotMatch(computer, /await wait\(150\)/);
   // La ventana de aviso de la app sigue igual: 300 ms, o 1,2 s para lo que suele preguntar.
   assert.match(computer, /settleAlertDialog\(dialogs, approved, likelyAsks\(label\) \? 1200 : 300\)/);
-  assert.match(computer, /isMutatingButton\(label\) && !approved\) return askVoiceConfirmation\("click"/);
+  assert.match(computer, /needsSpokenYes\(el, label\) && !approved\) return askVoiceConfirmation\("click"/);
   const panel = read('components/gpt-live-panel.tsx');
   assert.match(panel, /!liveComputerNames\.has\(item\.name\) && item\.name !== "list_buttons"\) await settleScreen/);
   const ui = read('lib/live-ui.ts');

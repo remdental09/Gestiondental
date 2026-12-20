@@ -115,6 +115,7 @@ export function navigationBlocked(root:Document):boolean {
 // El destinatario se fija al recibir la orden, incluso si no se volvió a dictar el ID.
 export function patientGuard(requested:unknown,initial:number|undefined,screen:()=>number|undefined,active:()=>boolean){
   const id=requested===undefined?initial:requested;
+  // 20-dic-2026: con otra ficha abierta, routeLiveContext abre la pedida; desde ahí vale la ficha a la vista (screen()===id).
   return (handlerId:unknown=id)=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0&&
-    (initial===undefined||initial===id)&&active()&&screen()===id&&handlerId===id;
+    active()&&screen()===id&&handlerId===id;
 }
