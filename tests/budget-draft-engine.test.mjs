@@ -119,6 +119,15 @@ test("un folio modificado después de guardar no se declara verificado al repeti
     assert.equal(retry.budgetId, saved.budgetId);
     assert.equal(calls.filter(c => c === "addBudget").length, 1);
     assert.equal(await count(db), 1);
+    const row = await db.prepare("SELECT * FROM budgets WHERE id=?").bind(saved.budgetId).first();
+    const data = decodeBudgetData(row.items);
+    const changedItems = data.items.map(item => ({...item, amount: item.amount + 1000 * (item.quantity ?? 1), ...(item.unitPrice === undefined ? {} : {unitPrice: item.unitPrice + 1000})}));
+    await db.prepare("UPDATE budgets SET title=?,items=? WHERE id=?")
+      .bind(draft.title, encodeBudgetData(changedItems, data), saved.budgetId).run();
+    const repriced = await runDraftOperation("save", { draftId: draft.draftId }, ctx);
+    assert.equal(repriced.verified, false);
+    assert.equal(repriced.modifiedAfterSave, true);
+    assert.equal(await count(db), 1);
   } finally { await mf.dispose(); }
 });
 
