@@ -1329,6 +1329,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const initialItem = recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && initialItem?.type === "function_call" && !handledCalls.has(initialItem.call_id)) {
+            const item=initialItem;
             handledCalls.add(initialItem.call_id);
             if (AGENDA_WRITE_TOOLS.has(initialItem.name)) setTask({ kind: "agenda", at: Date.now() });
             pendingCallsRef.current += 1;
