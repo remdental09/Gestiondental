@@ -119,6 +119,7 @@ const ClinicDialog = lazy(() => import("@/components/clinic-dialog").then(module
 const ProfessionalRegistration = lazy(() => import("@/components/professional-registration").then(module => ({ default: module.ProfessionalRegistration })));
 const BudgetPrintDialog = lazy(() => import("@/components/budget-print-dialog").then(module => ({ default: module.BudgetPrintDialog })));
 const BudgetTrash = lazy(() => import("@/components/budget-trash").then(module => ({ default: module.BudgetTrash })));
+const BudgetOpenDrafts = lazy(() => import("@/components/budget-open-drafts").then(module => ({ default: module.BudgetOpenDrafts })));
 const QuickBudgetDialog = lazy(() => import("@/components/quick-budget-dialog").then(module => ({ default: module.QuickBudgetDialog })));
 const BudgetPaymentDialog = lazy(() => import("@/components/budget-payment-dialog").then(module => ({ default: module.BudgetPaymentDialog })));
 const AnnulEvolutionDialog = lazy(() => import("@/components/evolution-annul").then(module => ({ default: module.AnnulEvolutionDialog })));
@@ -1473,7 +1474,7 @@ export default function Home(){
     setReleasedBusy(true);
     try{
       const draft=await draftRequest("get",{draftId:released.draftId});
-      if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number"){if(draft.reason==="draft_not_found"||draft.status==="saved"||draft.status==="discarded")setReleasedDraft(null);return;}
+      if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number"){if(draft.reason==="draft_not_found"||draft.reason==="budget_gone"||draft.status==="saved"||draft.status==="discarded")setReleasedDraft(null);return;}
       openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
     }finally{setReleasedBusy(false);}
   };
@@ -1575,6 +1576,14 @@ export default function Home(){
       setReleasedDraft(null);
       return {ok:true,shown:true,pending:true,saved:false,draftId:draft.draftId,patientId:draft.patientId,message:"Abriendo el borrador para revisión. No se guardó."};
   };
+  /** «Abrir» en la lista de borradores sin guardar de la pestaña Presupuestos. Devuelve el problema, o null si se abrió. */
+  const openListedDraft=async(draftId:string):Promise<string|null>=>{
+    if(printingBudgetId!==null||modalRef.current||quickBudgetOrigin.current||budgetOriginRef.current)return "Cierra primero el formulario o la vista abierta; el borrador sigue conservado.";
+    const draft=await draftRequest("get",{draftId});
+    if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number")return String(draft.message??"No se pudo abrir el borrador.");
+    const opened=openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
+    return opened.ok===true?null:String(opened.message??"No se pudo abrir el borrador.");
+  };
   const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
     if(!tabAllowed(spaceRole,"presupuestos"))return {ok:false,reason:"permission",message:"Tu rol no permite acceder a Presupuestos en esta clínica."};
     const op=DRAFT_TOOL_OPS[name];
@@ -1606,6 +1615,7 @@ export default function Home(){
     let result:DraftResponse;
     try{result=await draftRequest(op,body);}finally{if(op==="save"){savingRef.current=false;setSaving(false);}}
     reflectShownDraft(result);
+    if(op!=="list"&&op!=="status"&&op!=="get"&&op!=="validate")window.dispatchEvent(new Event("gd-budget-drafts-changed"));
     if(op==="save"&&result.saved===true&&result.verified===true&&typeof result.patientId==="number"){
       requestDriveBackup(result.patientId);
       if(shownDraft.current?.draftId===result.draftId){shownDraft.current=null;if(budgetOriginRef.current)clearDraftOrigin();if(modalRef.current==="budget"||modalRef.current==="editBudget")setModal(null);}
@@ -2323,7 +2333,7 @@ export default function Home(){
   }}
 /></Suspense>}</TabsContent>
             <TabsContent value="odontograma"><OdontogramDateBar dates={chartDates(toothStatuses[selectedId]??emptyOdontogram())} value={chartDate} onChange={setChartDate}/><Suspense fallback={<div className="min-h-[320px] rounded-xl bg-white p-5 text-sm text-[#6e6b7b]" role="status">Cargando odontograma…</div>}><Odontogram key={`${selectedId}-${chartDate??"hoy"}`} focusTooth={voiceToothFocus?.patientId===selectedId&&voiceToothFocus.tab==="odontograma"?voiceToothFocus.tooth:undefined} focusNonce={voiceToothFocus?.nonce} age={patient?ageFromBirthDate(patient.birthDate):null} images={clinicalImages.filter(item=>item.patientId===selectedId)} endo={endoMarks} onOpenEndo={tooth=>{setEndoFocus(tooth);setActiveTab("endodoncia")}} onSetPriorEndo={endoData&&!chartDate?setPriorEndo:undefined} priorEndo={Object.fromEntries((endoData?.cases??[]).filter(c=>c.prior).map(c=>[c.tooth,c.priorYear??""]))} treatments={toothTreatmentMap} planned={plannedTeeth} onSetPlannedDone={chartDate?undefined:setBudgetItemDone} onDeletePlanned={chartDate?undefined:removeBudgetItem} onOpenPlan={()=>setActiveTab("presupuestos")} onDeleteEvent={deleteToothEvent} onEditEvent={editToothEvent} ownNoteTeeth={ownNoteTeeth} onRemoveToothEvolution={writesClinical(spaceRole)?removeToothEvolution:undefined} pastDate={chartDate??undefined} data={chartDate?chartAt(toothStatuses[selectedId]??emptyOdontogram(),chartDate):toothStatuses[selectedId]??emptyOdontogram()} evolutionEvents={toothEvolutionHistory} onSetStatus={chartDate?readOnlyChart:updateTooth} onRemoveLesion={chartDate?readOnlyChart:removeToothLesion} onSetMissingReason={chartDate?readOnlyChart:updateMissingReason} onSetSurface={chartDate?readOnlyChart:updateSurface} onSetCrownDetails={chartDate?readOnlyChart:updateCrownDetails} onApplyToothDictation={chartDate?undefined:applyToothDictation} onEvolveTooth={chartDate?undefined:evolveTooth}/></Suspense></TabsContent>
-            <TabsContent value="presupuestos" data-live-human-only><div className="surface"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-semibold">Planes de tratamiento y presupuestos</h3><p className="mt-1 text-sm text-[#646072]">Organiza prestaciones por fases y revisa total, abonos y saldo en cada plan.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>setQuickBudgetOpen(true)}><Mic className="mr-1 size-4"/>Presupuesto rápido</Button><Button variant="outline" size="sm" onClick={startNewBudget}>Añadir plan</Button></div></div><div className="mt-5 space-y-4">{patientBudgets.length?<>
+            <TabsContent value="presupuestos" data-live-human-only><div className="surface"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-semibold">Planes de tratamiento y presupuestos</h3><p className="mt-1 text-sm text-[#646072]">Organiza prestaciones por fases y revisa total, abonos y saldo en cada plan.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={()=>setQuickBudgetOpen(true)}><Mic className="mr-1 size-4"/>Presupuesto rápido</Button><Button variant="outline" size="sm" onClick={startNewBudget}>Añadir plan</Button></div></div><div className="mt-5 space-y-4">{tabAllowed(spaceRole,"presupuestos")&&!isStaffRole(spaceRole)&&<Suspense fallback={null}><BudgetOpenDrafts key={patient.id} patientId={patient.id} version={patientBudgets.length*2+(modal?1:0)} onOpen={openListedDraft}/></Suspense>}{patientBudgets.length?<>
               <PatientFinanceSummary budgets={patientBudgets} payments={patientPayments}/>
               <Suspense fallback={null}><BudgetCardsBoard budgets={patientBudgets} today={chileTodayIso()} validityDays={budgetValidityDays} onSetAlta={setBudgetAlta} onChangeValidity={saveBudgetValidity} renderDetail={(primary,info)=>{
                 if(primary.isAlternative)return <Suspense fallback={null}><BudgetCard budget={primary} board={info} onEdit={()=>editBudget(primary)} onPrint={()=>setPrintingBudgetId(primary.id)} onDelete={isStaffRole(spaceRole)?undefined:()=>void deleteBudget(primary)}/></Suspense>;

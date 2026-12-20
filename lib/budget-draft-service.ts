@@ -2,8 +2,8 @@
  * Operaciones del motor de borradores expuestas a la app (voz, chat escrito y editor manual usan exactamente esto).
  * La ruta /api/presupuesto/borradores solo agrega la sesión, los permisos y el acceso a D1.
  */
-import { createDraft, discardDraft, draftChoice, draftSummary, editDraft, getDraft, linkManualSave, listDrafts, operationStatus, rememberContext, resolveDraft, saveDraft, validateDraft,
-  type BudgetDraft, type DraftDb, type DraftOwner, type Result, type SaveDeps, type SavedBudget } from "./budget-draft-engine.ts";
+import { createDraft, discardDraft, draftChoice, draftSummary, editDraft, getDraft, linkManualSave, listDrafts, operationStatus, reconcileDrafts, rememberContext, resolveDraft, saveDraft, validateDraft,
+  type BudgetDraft, type RealityCheck, type DraftDb, type DraftOwner, type Result, type SaveDeps, type SavedBudget } from "./budget-draft-engine.ts";
 import type { VoiceTariff } from "./live-budget.ts";
 import type { ToothNumbering } from "./tooth-numbering.ts";
 import { BILLING_UNITS } from "./budget-pricing.ts";
@@ -30,9 +30,28 @@ const numbering = (v: unknown): ToothNumbering | null => v === "chile" || v === 
 
 async function withPatient(ctx: DraftServiceContext, draft: BudgetDraft) { return (await ctx.patient(draft.patientId))?.name; }
 
-/** Resuelve el borrador y comprueba que su ficha sigue siendo de esta clínica. */
+/** Contraste con D1 (fichas y folios reales), con caché por solicitud para no releer lo mismo. */
+function realityOf(ctx: DraftServiceContext): RealityCheck {
+  const patients = new Map<number, Promise<boolean>>(), budgets = new Map<number, Promise<{ patientId: number } | null>>();
+  return {
+    patient: id => { if (!patients.has(id)) patients.set(id, ctx.patient(id).then(Boolean, () => true)); return patients.get(id)!; },
+    budget: async (id, patientId) => {
+      // Ante un error de lectura no se declara inexistente: solo una respuesta vacía de D1 lo hace.
+      if (!budgets.has(id)) budgets.set(id, ctx.readBudget(id).then(b => b ? { patientId: b.patientId } : null, () => ({ patientId: patientId ?? -1 })));
+      const found = await budgets.get(id)!;
+      return !!found && (patientId === undefined || found.patientId === patientId);
+    },
+  };
+}
+const orphanMessage = (draft: BudgetDraft) => draft.sourceBudgetId !== null || draft.parentBudgetId !== null
+  ? "Ese borrador era del presupuesto " + (draft.sourceBudgetId ?? draft.parentBudgetId) + ", que ya no existe en la ficha (eliminado o en papelera). No está activo: no lo muestres ni lo menciones como presupuesto. Si el profesional quiere, se puede descartar."
+  : "La ficha de ese borrador ya no está disponible en esta clínica.";
+
+/** Resuelve el borrador y comprueba que su ficha y su presupuesto de origen siguen existiendo. */
 async function target(ctx: DraftServiceContext, body: Record<string, unknown>, anyPatient = false): Promise<{ draft: BudgetDraft; name: string } | { error: Result }> {
-  const found = await resolveDraft(ctx.db, ctx.owner, { draftId: body.draftId, patientId: body.patientId }, async d => !!(await ctx.patient(d.patientId)));
+  const reality = realityOf(ctx);
+  // Sin draftId, los huérfanos no compiten: ni se eligen ni se ofrecen como opción.
+  const found = await resolveDraft(ctx.db, ctx.owner, { draftId: body.draftId, patientId: body.patientId }, async d => (await reconcileDrafts([d], reality)).live.length === 1);
   if ("error" in found) {
     if (Array.isArray(found.error.drafts)) {
       const named = await Promise.all((found.error.drafts as Array<Record<string, unknown>>).map(async d => ({ ...d, patientName: (await ctx.patient(Number(d.patientId)))?.name })));
@@ -41,9 +60,12 @@ async function target(ctx: DraftServiceContext, body: Record<string, unknown>, a
     return found;
   }
   const patient = await ctx.patient(found.draft.patientId);
-  // Descartar sigue permitido aunque la ficha ya no esté: es la única salida para ese borrador.
+  // Descartar sigue permitido aunque la ficha o el folio ya no estén: es la única salida para ese borrador.
   if (!patient && anyPatient) return { draft: found.draft, name: "" };
   if (!patient) return { error: { ok: false, reason: "patient_unavailable", message: "La ficha de ese borrador ya no está disponible en esta clínica." } };
+  const open = found.draft.status !== "saved" && found.draft.status !== "discarded";
+  if (open && !anyPatient && (await reconcileDrafts([found.draft], reality)).orphaned.length)
+    return { error: { ok: false, reason: "budget_gone", orphaned: true, draftId: found.draft.id, patientId: found.draft.patientId, status: found.draft.status, budgetId: found.draft.sourceBudgetId ?? found.draft.parentBudgetId, message: orphanMessage(found.draft) } };
   return { draft: found.draft, name: patient.name };
 }
 
@@ -52,10 +74,14 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
   if (body.patientId !== undefined && body.patientId !== null && patientId === undefined) return { ok: false, message: "Ficha inválida." };
   if (patientId !== undefined && !(await ctx.patient(patientId))) return { ok: false, reason: "patient_unavailable", message: "Esa ficha no existe en esta clínica o no tienes acceso." };
   if (op === "list") {
-    const drafts = await listDrafts(ctx.db, ctx.owner, { patientId, open: body.includeClosed !== true });
-    return { ok: true, count: drafts.length, drafts: await Promise.all(drafts.map(async d => draftChoice(d, await withPatient(ctx, d)))) };
+    const listed = await listDrafts(ctx.db, ctx.owner, { patientId, open: body.includeClosed !== true });
+    // Abiertos: solo los que todavía tienen ficha y folio de origen. Los huérfanos se cuentan, no se ofrecen.
+    const { live, orphaned } = await reconcileDrafts(listed.filter(d => d.status !== "saved" && d.status !== "discarded"), realityOf(ctx));
+    const drafts = listed.filter(d => live.includes(d) || d.status === "saved" || d.status === "discarded");
+    return { ok: true, count: drafts.length, drafts: await Promise.all(drafts.map(async d => draftChoice(d, await withPatient(ctx, d)))),
+      ...(orphaned.length ? { orphanedDrafts: orphaned.length, message: orphaned.length + " borrador(es) viejo(s) quedaron sin su presupuesto o ficha: no están activos y no se ofrecen." } : {}) };
   }
-  if (op === "status") return operationStatus(ctx.db, ctx.owner, patientId);
+  if (op === "status") return operationStatus(ctx.db, ctx.owner, patientId, realityOf(ctx));
   if (op === "remember") {
     const pick = (k: string) => typeof body[k] === "string" ? String(body[k]).slice(0, 60) : undefined;
     await rememberContext(ctx.db, ctx.owner, { ...(patientId ? { patientId } : {}), ...(id(body.budgetId) ? { viewedBudgetId: id(body.budgetId) } : {}),

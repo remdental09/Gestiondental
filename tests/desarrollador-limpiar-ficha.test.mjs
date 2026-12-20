@@ -33,7 +33,14 @@ test("PATIENT_RESET_STEPS elimina tablas hijas antes que padres y conserva datos
   assert.equal(tables.includes("patient_addresses"), false);
   assert.equal(tables.includes("patient_profiles"), false);
 
+  // Los borradores de presupuesto (y la memoria operativa de Niza) también se limpian; esas tablas llaman space_id al espacio.
+  assert.ok(indexOf("budget_drafts") >= 0 && indexOf("budget_operation_context") >= 0);
   for (const step of PATIENT_RESET_STEPS) {
+    if (step.table === "budget_drafts" || step.table === "budget_operation_context") {
+      assert.match(step.sql, /space_id = \?1/, `${step.table} debe filtrar por espacio`);
+      assert.match(step.sql, /patient_id = \?2|'\$\.patientId'\) END = \?2/, `${step.table} debe filtrar por paciente`);
+      continue;
+    }
     assert.match(step.sql, /owner_id = \?1/, `${step.table} debe filtrar por owner_id`);
     assert.match(step.sql, /patient_id = \?2/, `${step.table} debe filtrar por patient_id`);
   }

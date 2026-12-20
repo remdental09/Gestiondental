@@ -39,6 +39,10 @@ export const PATIENT_RESET_STEPS: readonly ResetSqlStep[] = [
   { table: "payments", sql: "DELETE FROM payments WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "budget_authors", sql: "DELETE FROM budget_authors WHERE owner_id = ?1 AND budget_id IN (SELECT id FROM budgets WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "budget_trash", sql: "DELETE FROM budget_trash WHERE owner_id = ?1 AND patient_id = ?2" },
+  // Borradores de Niza y su memoria operativa: si no, Niza seguiría «recordando» presupuestos de la ficha limpiada.
+  // Estas dos tablas llaman space_id al espacio clínico (el mismo owner_id).
+  { table: "budget_drafts", sql: "DELETE FROM budget_drafts WHERE space_id = ?1 AND patient_id = ?2" },
+  { table: "budget_operation_context", sql: "DELETE FROM budget_operation_context WHERE space_id = ?1 AND CASE WHEN json_valid(state) THEN json_extract(state, '$.patientId') END = ?2" },
   { table: "consent_signatures", sql: "DELETE FROM consent_signatures WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "implant_periimplant_assessments", sql: "DELETE FROM implant_periimplant_assessments WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "biomedical_products", sql: "DELETE FROM biomedical_products WHERE owner_id = ?1 AND patient_id = ?2" },
