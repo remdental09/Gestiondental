@@ -152,7 +152,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmar-acciones-destructivas", tipo: "confirmacion", motores: "base",
     orden: ["elimin", "anul", "borra", "descart", "cobr", "abono", "firm", "cierra sesion", "cancela"], ejemplo: "Elimina ese control",
-    regla: "Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo. Esta confirmación no se salta nunca.",
+    regla: "Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo (un borrador de presupuesto vacío no tiene nada que perder y se descarta con la orden). Esta confirmación no se salta nunca.",
     ancla: { texto: "eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión piden su «sí» hablado" },
     capaVoz: "Eliminar, anular, descartar, cobrar, registrar abonos o firmar siempre piden su «sí» hablado antes.",
     origen: { pr: 740, fecha: "2026-12-09", motivo: "Regla de Luis: guardar y enviar sin preguntar; lo destructivo, siempre con confirmación." },
@@ -173,6 +173,16 @@ export const NIZA_RULES: NizaRule[] = [
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
     origen: { pr: 1083, fecha: "2026-12-19", motivo: "Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo." },
     prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
+  },
+
+  {
+    id: "confirmar-descartar-borradores-una-vez", tipo: "confirmacion", motores: "gestion",
+    orden: ["descart", "elimin", "borra", "los otros", "borrador"], ejemplo: "Elimina los otros 3 borradores",
+    regla: "Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha.",
+    ancla: { texto: "llama discard_budget_draft en ese mismo turno, sin preguntar tú antes", motores: "gestion" },
+    codigo: { archivo: "lib/niza-budget-presentation.ts", contiene: "export function budgetDiscardAuthorization" },
+    origen: { fecha: "2026-12-20", motivo: "Luis en el chat: «Elimina los otros 3» + «Sí» y Niza respondió «No se descartó ninguno… la herramienta no permitió completar el descarte»." },
+    prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
 
   // ── Permisos ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -305,6 +315,23 @@ export const NIZA_RULES: NizaRule[] = [
     codigo: { archivo: "lib/live-idle.ts", contiene: "if (clock.taskOpen) return" },
     origen: { pr: 995, fecha: "2026-12-16", motivo: "Luis: «cuando la estaba enviando se apagó por los 15 segundos»." },
     prueba: "tests/live-idle.test.mjs", estado: "vigente",
+  },
+  {
+    id: "presupuesto-un-solo-borrador-vacio", tipo: "comportamiento", motores: "gestion",
+    orden: ["presupuest", "cotiz", "borrador", "nuevo"], ejemplo: "Necesito un presupuesto para Ana Prueba",
+    regla: "Un presupuesto nuevo reutiliza el borrador vacío de la ficha en vez de crear otro, y los vacíos no se ofrecen como opciones para continuar: solo se pregunta entre los que tienen prestaciones.",
+    ancla: { texto: "Un presupuesto nuevo reutiliza el borrador vacío de la ficha", motores: "gestion" },
+    codigo: { archivo: "lib/budget-draft-engine.ts", contiene: "export function isEmptyDraft" },
+    origen: { fecha: "2026-12-20", motivo: "La ficha de prueba acumulaba dos borradores vacíos y Niza los ofrecía como opciones junto a los que tenían prestaciones." },
+    prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
+  },
+  {
+    id: "paciente-confirmar-una-vez", tipo: "comportamiento", motores: "base",
+    orden: ["paciente", "presupuest", "para ", "ficha de"], ejemplo: "Necesito un presupuesto para Ana Perea Guzmán",
+    regla: "La ficha se confirma una sola vez: con una única coincidencia exacta no preguntes; si el nombre difiere pregunta una vez «¿Te refieres a…?», y un «sí» (aunque venga con error de tipeo, como «Di») la deja confirmada para toda la conversación.",
+    ancla: { texto: "Paciente confirmado una sola vez" },
+    origen: { fecha: "2026-12-20", motivo: "Niza preguntó «¿Es esa la paciente?» y, tras la respuesta, «¿Confirmas que te refieres a…?» por la misma ficha." },
+    prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
   {
     id: "equipo-perfil-sin-correos", tipo: "comportamiento", motores: "base",
