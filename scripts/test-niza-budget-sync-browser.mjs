@@ -194,9 +194,12 @@ try {
     assert.equal(writes,2);
     assert.equal((await runDraftOperation("get",{draftId:toSave,patientId:7},ctx)).saved,true);
     const toDiscard=await seed("Corona de lista ficticia");
+    // La pantalla de chat cubre la aplicación. Sal de ella antes de pulsar el control manual.
+    await page.getByTestId("niza-chat-open-speakdent").click();
     await page.getByTestId("budget-open-drafts").getByRole("button",{name:"Descartar",exact:true}).click();
     await page.getByRole("alertdialog").getByRole("button",{name:"Cancelar"}).click();
     assert.equal(nativeDialogs,0);
+    await page.getByRole("button",{name:"Escribir a Niza"}).first().click();
     await send("Descártalo ahora");
     // La respuesta de la herramienta debe contener una pregunta y su token.
     for(let n=0;n<100&&!pendingDiscard;n++)await page.waitForTimeout(100);
