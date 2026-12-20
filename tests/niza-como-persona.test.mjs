@@ -9,7 +9,7 @@ import { consultNizaManual } from '../lib/niza-manual.ts';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
 test('Niza como persona: mirar, clic, escribir, teclas y listas están declarados y conectados', () => {
-  assert.deepEqual([...liveComputerNames].sort(), ['choose_option', 'click', 'look_at_screen', 'press_key', 'type_text']);
+  assert.deepEqual([...liveComputerNames].sort(), ['choose_option', 'click', 'find_ui_element', 'look_at_screen', 'press_key', 'scroll_to_element', 'stop_ui_actions', 'type_text']);
   assert.deepEqual(liveComputerFunctions.map(f => f.name).sort(), [...liveComputerNames].sort());
   for (const name of liveComputerNames) assert.ok(liveUiNames.has(name) && liveUiFunctions.some(f => f.name === name), name);
   const panel = read('components/gpt-live-panel.tsx');

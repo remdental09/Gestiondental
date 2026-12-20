@@ -47,7 +47,7 @@ test("un pago que no se puede anular sí se ve y se señala", () => {
   const computer = read("lib/live-computer.ts");
   assert.match(computer, /\[solo a mano: puedes señalarlo\]/);
   assert.match(computer, /protectedControl\(el, label\)\) \{ pointAt\(el\); return PAYMENT_VOID_MESSAGE; \}/);
-  assert.match(read("lib/live-ui.ts"), /if \(anchor && !args.direction\) \{ pointAt\(anchor\);/);
+  assert.match(read("lib/live-ui.ts"), /if \(anchor && !args.direction\) \{\s*const result = await revealUiElement\(anchor, dialog \?\? null\);\s*if \(result.done\) pointAt\(anchor, false\);/);
 });
 
 test("press_button sobre «Anular pago» lo señala y no lo pulsa; «Cobrar» sí se pulsa", async () => {

@@ -8,7 +8,7 @@ import { VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
  * Los presupuestos se operan con herramientas específicas de Smart Budget, y eliminar/anular/descartar/cobrar/firmar/cerrar sesión solo
  * con el «sí» hablado, nunca una ventana en pantalla.
  */
-export const liveComputerNames = new Set(["look_at_screen", "click", "type_text", "press_key", "choose_option"]);
+export const liveComputerNames = new Set(["look_at_screen", "find_ui_element", "scroll_to_element", "stop_ui_actions", "click", "type_text", "press_key", "choose_option"]);
 
 const REF = { type: "string", description: "Referencia del elemento tal como la dio look_at_screen (por ejemplo «e12»)" } as const;
 const LABEL = { type: "string", description: "Si no tienes la referencia: el texto del elemento tal como se ve" } as const;
@@ -17,6 +17,24 @@ const CONTEXT = { type: "string", description: "Sección o grupo que distingue e
 export const LIVE_COMPUTER_KEYS = ["Enter", "Escape", "Tab", "Shift+Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Backspace", "Space"] as const;
 
 export const liveComputerFunctions = [
+  {
+    type: "function" as const, name: "find_ui_element", strict: false,
+    description: "Localiza títulos, texto, campos y controles de la vista activa, incluso fuera del área visible. Devuelve referencias, contexto y si están a la vista. Usa context o kind para distinguir coincidencias. Solo inspecciona.",
+    parameters: { type: "object", properties: {
+      query: { type: "string", description: "Texto o nombre del elemento que buscas" }, context: CONTEXT,
+      kind: { type: "string", enum: ["any", "heading", "control", "text"] },
+    }, required: ["query"], additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "scroll_to_element", strict: false,
+    description: "Desplaza los contenedores de la vista activa hasta mostrar un título, texto o control. Usa ref de find_ui_element o look_at_screen, o query y context. Si hay varias coincidencias, elige una referencia. Devuelve inView tras comprobar la posición. No cambia datos.",
+    parameters: { type: "object", properties: { ref: REF, query: { type: "string" }, context: CONTEXT }, additionalProperties: false },
+  },
+  {
+    type: "function" as const, name: "stop_ui_actions", strict: false,
+    description: "Detiene el desplazamiento de pantalla en curso. Úsala cuando el profesional diga «detente», «pausa el scroll» o «yo lo hago». No cancela operaciones clínicas ya enviadas.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
   {
     type: "function" as const, name: "look_at_screen", strict: false,
     description: "Mira la pantalla de SpeakDent como la ve el profesional: títulos, textos, tablas y cada elemento con que se puede interactuar (botones, pestañas, enlaces, casillas, listas, cajas de texto, filas y tarjetas que se pueden tocar, piezas del odontograma), cada uno con una referencia (e1, e2…) y su estado (seleccionada, marcada, vacía, desactivada…). Por defecto muestra lo visible sin desplazarse y avisa si hay más arriba o abajo; all=true trae la pantalla completa y query filtra. Úsala antes de operar una pantalla que no conoces y cada vez que no sepas qué hay; después de click, type_text, press_key o choose_option no hace falta, porque ya traen la pantalla nueva (view). No cambia nada.",

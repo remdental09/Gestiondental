@@ -1,0 +1,29 @@
+name: Niza - control de pantalla
+on:
+  pull_request:
+    paths:
+      - 'lib/live-*.ts'
+      - 'lib/niza-rules.ts'
+      - 'components/gpt-live-panel.tsx'
+      - 'scripts/test-niza-screen-control-browser.mjs'
+      - '.github/workflows/niza-screen-control.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar navegador de prueba
+        run: |
+          npm install --prefix "$RUNNER_TEMP/niza-screen" --no-save --package-lock=false esbuild@0.28.0 playwright@1.51.1
+          node "$RUNNER_TEMP/niza-screen/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verificar pantalla con datos ficticios
+        run: NIZA_BROWSER_MODULES="$RUNNER_TEMP/niza-screen" node scripts/test-niza-screen-control-browser.mjs

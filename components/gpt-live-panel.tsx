@@ -52,6 +52,7 @@ import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
+import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
@@ -225,11 +226,19 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const budgetSaveConfirmationRef=useRef<{turn:number;id:string}|null>(null);
   // Tres motores: el orquestador (select_engine) carga las funciones del motor que pide Niza.
   const enginesRef = useRef<EngineSwitch | null>(null);
+  const uiPausedRef = useRef(false);
+  const [uiStopNotice, setUiStopNotice] = useState("");
+  const pauseUiControl = () => {
+    uiPausedRef.current = true;
+    return stopUiActions();
+  };
   // Cada orden oída carga sola el motor que necesita y consulta el manual (lib/niza-order-guide.ts); Niza no tiene que acordarse.
   const preparedOrderRef = useRef("");
   const prepareOrder = (order: string) => {
     const engines = enginesRef.current;
     const text = order.trim();
+    if (isStopUiOrder(text)) pauseUiControl();
+    else if (text) uiPausedRef.current = false;
     if (!engines || !text || preparedOrderRef.current === text) return;
     preparedOrderRef.current = text;
     const engine = engineForOrder(text);
@@ -431,6 +440,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       budgetTranscriptFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
+      setUiStopNotice("");
+      if (isStopUiOrder(text)) pauseUiControl();
+      else uiPausedRef.current = false;
       if(isBudgetDiscardRequest(text))discardOrderTurnRef.current=budgetTurnRef.current;
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
       setAppointmentWhatsApp(null);
@@ -447,6 +459,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const submitChat = () => {
     const text=chatText.trim();
+    if (text && chatBusyRef.current && isStopUiOrder(text)) {
+      const { stopped } = pauseUiControl();
+      setChatText("");
+      setUiStopNotice(stopped ? "Desplazamiento detenido. Las operaciones clínicas ya enviadas pueden seguir en curso." : "Control de pantalla pausado.");
+      return;
+    }
     if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current || archive.loading || !archive.selectedId()) return;
     if (voiceStatusRef.current==="closing") { setError("La sesión está cerrando. Tu texto se conserva."); return; }
     if (textTransportRef.current && channelRef.current?.readyState==="closed") { setError("Cierra y vuelve a abrir esta misma conversación antes de enviar. No pulses Nuevo si quieres continuar la tarea. Verifica las modificaciones anteriores."); return; }
@@ -640,6 +658,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
+    stopUiActions();
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
     if (silenceTimerRef.current !== null) window.clearInterval(silenceTimerRef.current);
@@ -801,6 +820,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
+    stopUiActions();
     stopCreditTimer();
     const channel = channelRef.current;
     const sessionId = sessionIdRef.current;
@@ -1381,7 +1401,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 (item.name==="save_budget_draft" ? budgetTurnAtCall!==budgetTurnRef.current :
                   !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
                 ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision());
-              const blocked = unavailable ?? (contextChanged
+              const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
+              const blocked = unavailable ?? (uiPaused
+                ? { blocked: true, message: "El profesional pausó el control de pantalla. Espera una nueva orden." }
+                : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
                 : visibleAction && !displayAllowed
                 ? {blocked:true,displayNotRequested:true,message:"Usa la vía directa. Si necesitas abrir una vista, explica cuál y pide que la abran."}
@@ -1405,7 +1428,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               let presentLater: (() => Promise<void>) | null = null;
               // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
               if (displayAllowed && nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
-                const activity = blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
+                const preserveScreenForInternalAction = !displayRequested && ["write", "clinical"].includes(toolKind(item.name));
+                  const activity = uiPausedRef.current || preserveScreenForInternalAction || blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
                   ? null : directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
@@ -1417,7 +1441,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   const notice = await presentScreenActivity(activity, {
                     screen: () => screenRef.current,
-                    active: () => sameTurnAtCall() && editAtCall === navigationRevision() && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
+                    active: () => !uiPausedRef.current && sameTurnAtCall() && editAtCall === navigationRevision() && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
                     blocked: () => !!draftRef.current || saving.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || navigationBlocked(document),
                     navigate: target => navigateRef.current?.(target),
                     settle,
@@ -1650,6 +1674,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   let uiArgs: Record<string, unknown> = {};
                   try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
+                  if (item.name === "stop_ui_actions") uiPausedRef.current = true;
                   setNavigationMessage(result.message);
                   // Las acciones «como persona» ya esperaron a que la pantalla se asentara (afterAction): no se suma otra pausa.
                   if (!liveComputerNames.has(item.name) && item.name !== "list_buttons") await settleScreen({ minMs: QUIET_MS });
@@ -3042,13 +3067,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p></div>)}
         {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
+        {uiStopNotice && <p role="status" className="text-xs text-[#473a6d]">{uiStopNotice}</p>}
       </div>
       {whatsappHandoff}
       {attachmentControl}
       {expandedChat && error && <p role="alert" className="shrink-0 bg-white px-3 py-2 text-sm text-[#b42332]">{error}</p>}
       <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
         <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}} enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
-        <button type="submit" disabled={archive.loading || !archive.selected || chatBusy || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+        <button type="submit" disabled={archive.loading || !archive.selected || (chatBusy && !isStopUiOrder(chatText)) || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
       </form>
       {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
     </div>}

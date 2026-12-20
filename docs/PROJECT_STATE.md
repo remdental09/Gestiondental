@@ -6,6 +6,10 @@
 - Único límite: eliminar, anular o retirar un pago (cliente y servidor). Niza sí lo ve («[solo a mano]») y lo señala (contorno + scroll). El «sí» hablado antes de eliminar, anular, descartar, cobrar, firmar, emitir o cerrar sesión se mantiene (Luis, tarjeta del 20-dic).
 - Siguen: autenticación, roles del servidor, separación entre clínicas y pacientes, verificaciones de integridad y relectura.
 
+## Control de pantalla de Niza · 20 de diciembre de 2026
+- Se integraron búsqueda de elementos, desplazamiento por destino y pausa del control de pantalla en el ejecutor compartido de voz y chat. El desplazamiento verifica la posición, respeta los diálogos y admite ambos ejes. Las escrituras internas conservan la vista cuando no se pide mostrarla.
+- Detalles y pruebas en `docs/NIZA-CONTROL-PANTALLA.md`. Pendiente validar voz real y dispositivos físicos.
+
 ## Registro único de arreglos de Niza · 20 de diciembre de 2026
 - Pedido de Luis: cada arreglo, clic, espera y solución de Niza debe quedar tipificado y enrutado para que no se olvide (el 19-dic el commit 64b27e1 reescribió instrucciones y Niza «olvidó de golpe» arreglos previos; lo corrigió el PR 1085).
 - `lib/niza-rules.ts` es el registro: cada ficha tiene id, tipo (comportamiento, clic-espera, confirmación, permiso, motor, vista), motor, palabras de la orden y frase de ejemplo, regla, origen (PR y fecha), prueba y estado. Sembrado con 26 arreglos reales de diciembre; nada inventado (los que no tienen PR conocido lo dicen).
