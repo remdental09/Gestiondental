@@ -37,8 +37,8 @@ test('pieza y precio literales respetan la preferencia sin inventar equivalencia
 });
 test('el motor espera el acuse correcto, cambia de área y distingue falta de registro', async()=>{
  const sent=[];
- const engines=new EngineSwitch(e=>{sent.push(e);return true},['get_evolution','edit_budget_draft'].map(name=>({name})),500);
- for(const [tool,home] of [['get_evolution','clinico'],['edit_budget_draft','gestion']]){
+ const engines=new EngineSwitch(e=>{sent.push(e);return true},['get_evolution','list_agenda'].map(name=>({name})),500);
+ for(const [tool,home] of [['get_evolution','clinico'],['list_agenda','gestion']]){
   const pending=engines.ensure(tool);
   engines.handle({type:'session.updated',client_event_id:'anterior'});
   assert.notEqual(engines.engine,home);
@@ -47,7 +47,7 @@ test('el motor espera el acuse correcto, cambia de área y distingue falta de re
   assert.equal(engines.engine,home);
  }
  assert.equal((await engines.ensure('ausente')).reason,'unregistered');
- assert.deepEqual(engines.describe(['get_evolution','edit_budget_draft','ausente']).map(t=>[t.registered,t.loaded]),[[true,false],[true,true],[false,false]]);
+ assert.deepEqual(engines.describe(['get_evolution','list_agenda','ausente']).map(t=>[t.registered,t.loaded]),[[true,false],[true,true],[false,false]]);
 });
 test('recuperación del catálogo completo y fallo de transporte',async()=>{
  let attempts=0;
@@ -82,3 +82,4 @@ test('anamnesis distingue permiso, respuesta incompleta y cambio de ficha en esp
  const result=await pending;
  assert.equal(result.ok,false);assert.equal('anamnesis' in result,false);
 });
+

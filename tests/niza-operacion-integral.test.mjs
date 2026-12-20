@@ -45,9 +45,9 @@ test('Live ignora acuse tardío, recupera catálogo incompleto y rechaza funció
  assert.equal((await sw.ensure('inexistente')).reason,'unregistered');
 });
 test('Live no habilita una escritura sin acuse y permite recuperar el motor',async()=>{
- const events=[],sw=new EngineSwitch(e=>{events.push(e);return true},[{name:'save_budget_draft'}],10);
- assert.equal((await sw.ensure('save_budget_draft')).reason,'engine_unavailable');
- const retry=sw.ensure('save_budget_draft');
+ const events=[],sw=new EngineSwitch(e=>{events.push(e);return true},[{name:'create_appointment'}],10);
+ assert.equal((await sw.ensure('create_appointment')).reason,'engine_unavailable');
+ const retry=sw.ensure('create_appointment');
  sw.handle({type:'session.updated',client_event_id:events.at(-1).event_id});
  assert.equal(await retry,undefined);assert.equal(sw.engine,'gestion');
 });
@@ -79,3 +79,4 @@ test('Desde Inicio, cambiar clínica invalida la confirmación sin escribir',asy
  const changed=await runRecordManagement('manage_periodontal_reading',{...args,confirmationId:ask.confirmationId},deps);
  assert.equal(changed.ok,false);assert.equal(writes,0);
 });
+

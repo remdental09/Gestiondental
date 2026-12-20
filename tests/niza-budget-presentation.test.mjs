@@ -66,7 +66,9 @@ test("el panel escrito y de voz usa la solicitud explícita para mostrar y guard
   assert.match(panel, /item.name==="show_budget_draft"&&!isBudgetDisplayRequest\(utteranceRef.current,true\)/);
   assert.match(panel, /result=await runBudgetSave\(/);
   assert.match(panel, /budgetTurnRef\.current===budgetTurnAtCall/);
-  assert.match(panel, /recoverSaveFromBudgetStatus\(/);
+  assert.match(panel, /const recoverBudgetSave=budgetTranscriptFinalRef\.current/);
+  assert.match(panel, /const budgetRead = \["get_budget_operation_status","get_budget_draft","validate_budget_draft","list_budget_drafts","list_patient_budgets"\]/);
+  assert.match(panel, /contextualRecovery:recoverBudgetSave/);
   assert.match(panel, /budgetDraftPatientRef.current=result.patientId/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   // Crear, editar y guardar van al motor del servidor sin abrir pantallas; solo show_budget_draft navega y abre el editor.

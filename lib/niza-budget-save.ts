@@ -11,6 +11,21 @@ const validDraft = (v:unknown):v is string => typeof v==="string" && v.trim().le
 const defined = (v:unknown) => v !== undefined && v !== null && v !== "";
 const stale = () => fail("save_context_changed","Cambió la sesión o la ficha. El borrador se conserva; confirma el contexto antes de guardar.");
 
+/** Conserva las referencias explícitas y rechaza contextos incompatibles antes de escribir. */
+export function selectBudgetRecoveryTarget(args:Args,rememberedDraft:unknown,rememberedPatient:unknown,visiblePatient:unknown):Args|null {
+  if(defined(args.draftId)&&!validDraft(args.draftId)||defined(args.patientId)&&!validPatient(args.patientId))return null;
+  const remembered=validPatient(rememberedPatient)?rememberedPatient:null;
+  const visible=validPatient(visiblePatient)?visiblePatient:null;
+  const requestedPatient=validPatient(args.patientId)?args.patientId:null;
+  const priorDraft=validDraft(rememberedDraft)&&remembered!==null?rememberedDraft:null;
+  const requestedDraft=validDraft(args.draftId)?args.draftId:null;
+  if(remembered!==null&&visible!==null&&remembered!==visible)return null;
+  if(requestedPatient!==null&&(remembered??visible)!==null&&requestedPatient!==(remembered??visible))return null;
+  if(requestedDraft!==null&&priorDraft!==null&&requestedDraft!==priorDraft)return null;
+  const draftId=requestedDraft??priorDraft,patientId=requestedPatient??remembered??visible;
+  return {...(draftId!==null?{draftId}:{}),...(patientId!==null?{patientId}:{})};
+}
+
 function stageResult(value:Args):TraceCode {
   if (value.needsVoiceConfirmation===true || value.needsChoice===true || value.needsPriceDecision===true || value.pending===true) return "waiting";
   if (value.uncertain===true || value.saved===true && value.verified!==true) return "uncertain";
@@ -80,7 +95,28 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const needsTarget=()=>auth()==="direct"&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
   if(needsTarget()){trace?.add("context","failed");return resultOf(fail("draft_identity_required","Identifica el paciente o borrador exacto antes de guardar el presupuesto solicitado."));}
   trace?.add("input","ok");
-  const resolved=await resolveTarget(supplied,activePatient,handler,current,trace);
+  // Tras reconectar puede faltar la referencia local. Recuperar el contexto persistente
+  // antes de escribir y conservar la elección cuando haya más de un borrador.
+  let target=supplied;
+  if(options.contextualRecovery&&!validDraft(target.draftId)) {
+    if(!handler)return resultOf(fail("editor_unavailable","El ejecutor de presupuestos no está disponible."));
+    const patient=validPatient(target.patientId)?target.patientId:activePatient;
+    const status=await handler("get_budget_operation_status",patient?{patientId:patient}:{});
+    if(!current())return resultOf(stale());
+    if(status.ok!==true||!Array.isArray(status.openDrafts))
+      return resultOf(fail("draft_read_failed","No se pudo recuperar el contexto del presupuesto.",status));
+    const choices=status.openDrafts.filter((d):d is Args=>!!d&&typeof d==="object"&&
+      validDraft(d.draftId)&&validPatient(d.patientId)&&(!patient||d.patientId===patient));
+    const context=status.context&&typeof status.context==="object"?status.context as Args:{};
+    const selected=validDraft(context.draftId)?choices.find(d=>d.draftId===context.draftId):undefined;
+    const only=choices.length===1&&!validDraft(context.draftId)&&(!context.savedBudgetId||!!patient)?choices[0]:undefined;
+    const chosen=selected??only;
+    if(!chosen)return resultOf(fail(choices.length?"several_drafts":"no_open_draft",
+      choices.length?"Elige cuál de los borradores deseas guardar.":"No hay un borrador abierto para guardar.",
+      choices.length?{needsChoice:true,drafts:choices}:undefined));
+    target={...target,draftId:chosen.draftId,patientId:chosen.patientId};
+  }
+  const resolved=await resolveTarget(target,activePatient,handler,current,trace);
   if ("error" in resolved) {trace?.add("context",resolved.details?.needsChoice===true?"waiting":"failed");return resultOf(resolved);}
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
   trace?.add("context","ok");
