@@ -46,13 +46,30 @@ test("sin sesión abierta no avisa, y volver al punto de partida no es un cambio
   assert.equal(watch.take(), undefined, "terminó donde empezó");
 });
 
-test("una orden nueva de Niza borra el aviso pendiente y reset limpia todo", () => {
+test("una orden nueva de Niza borra el aviso pendiente y clearPending limpia todo", () => {
   const watch = new HandChangeWatch();
   watch.observe(agenda, quiet);
   watch.observe(ficha, quiet);
   watch.observe({ section: "Pacientes" }, { ...quiet, working: true });
   assert.equal(watch.take(), undefined);
   watch.observe(ficha, quiet);
-  watch.reset();
+  watch.clearPending();
   assert.equal(watch.take(), undefined);
+});
+
+test("dos fichas con el mismo nombre y pestaña son pantallas distintas", () => {
+  const watch = new HandChangeWatch();
+  const uno = { section: "Ficha clínica", tab: "Evoluciones", patient: "Ana Prueba", patientId: 7 };
+  const otra = { ...uno, patientId: 8 };
+  watch.observe(uno, quiet);
+  watch.observe(otra, quiet);
+  assert.match(watch.take() ?? "", /cambió la pantalla a mano/);
+});
+
+test("cerrar y abrir la sesión conserva la pantalla de referencia", () => {
+  const watch = new HandChangeWatch();
+  watch.observe(agenda, quiet);
+  watch.clearPending();
+  watch.observe(ficha, quiet);
+  assert.match(watch.take() ?? "", /Agenda/);
 });

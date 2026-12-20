@@ -2998,7 +2998,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
   useEffect(() => {
-    if (!sessionOpen && !chatOpen) { setUiWorking(false); handWatchRef.current.reset(); return; }
+    if (!sessionOpen && !chatOpen) { setUiWorking(false); handWatchRef.current.clearPending(); return; }
     const doubleEscape = new DoubleEscape();
     const working = () => pendingCallsRef.current > 0 || chatBusyRef.current;
     const onHuman = (event: Event) => {

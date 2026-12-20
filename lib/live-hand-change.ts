@@ -19,7 +19,7 @@ const keyOf = (screen: LiveScreen | undefined) => screen?.section ? [screen.sect
 export class HandChangeWatch {
   private key: string | null = null;
   private label = "";
-  private pending: { from: string; to: string } | null = null;
+  private pending: { from: string; to: string; fromKey: string; toKey: string } | null = null;
 
   observe(screen: LiveScreen | undefined, context: HandContext): void {
     const key = keyOf(screen);
@@ -28,7 +28,7 @@ export class HandChangeWatch {
     if (this.key === null) { this.key = key; this.label = label; return; }
     if (key === this.key) { this.label = label; return; }
     const byHand = context.open && !context.working && context.sinceToolMs > HAND_QUIET_MS;
-    if (byHand) this.pending = { from: this.pending?.from ?? this.label, to: label };
+    if (byHand) this.pending = { from: this.pending?.from ?? this.label, to: label, fromKey: this.pending?.fromKey ?? this.key, toKey: key };
     else this.pending = null; // Niza navegó (o aún opera): lo que había pendiente ya no describe la pantalla.
     this.key = key; this.label = label;
   }
@@ -37,9 +37,11 @@ export class HandChangeWatch {
   take(): string | undefined {
     const change = this.pending;
     this.pending = null;
-    if (!change || change.from === change.to) return undefined;
+    // Volver al punto de partida no es un cambio; se compara por identidad (sección, pestaña y ficha), no por el texto mostrado.
+    if (!change || change.fromKey === change.toKey) return undefined;
     return `El profesional cambió la pantalla a mano: de «${change.from}» a «${change.to}». Lo que sabías de la pantalla anterior puede ya no valer: mira antes de actuar y no sobrescribas lo que él hizo.`;
   }
 
-  reset(): void { this.key = null; this.label = ""; this.pending = null; }
+  /** Al cerrar la sesión: borra el aviso pendiente pero conserva la pantalla de referencia. */
+  clearPending(): void { this.pending = null; }
 }
