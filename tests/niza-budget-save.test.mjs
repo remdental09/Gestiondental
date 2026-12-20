@@ -120,6 +120,32 @@ test("recuperar desde estado confirma la frase final y nunca guarda un borrador 
   const authorized=harness("Guárdalo",options);assert.equal((await runBudgetSave(authorized.options)).verified,true);
 });
 
+test("recupera el borrador persistido aunque la sesión haya perdido sus referencias",async()=>{
+  const calls=[];
+  const result=await runBudgetSave({
+    text:()=>"Guárdalo",supplied:{},activePatient:null,contextualRecovery:true,confirmed:false,current:()=>true,
+    offerConfirmation:()=>{throw Error("no preguntar otra vez")},
+    handler:async(name,args,approved)=>{
+      calls.push({name,args,approved});
+      if(name==="get_budget_operation_status")return {ok:true,context:{draftId:"d1",patientId:7},openDrafts:[{draftId:"d1",patientId:7}]};
+      return name==="get_budget_draft"?ready:saved;
+    },
+  });
+  assert.equal(result.verified,true);
+  assert.deepEqual(calls.map(c=>c.name),["get_budget_operation_status","get_budget_draft","save_budget_draft"]);
+  assert.deepEqual(calls[2],{name:"save_budget_draft",args:{draftId:"d1",patientId:7,revision:"2"},approved:true});
+});
+
+test("la recuperación sin memoria pide elegir si el contexto no identifica un borrador abierto",async()=>{
+  for(const context of [{draftId:null,savedBudgetId:42},{draftId:"otro"}]){
+    let writes=0;
+    const h=harness("Guárdalo",{supplied:{},activePatient:null,contextualRecovery:true,
+      handler:async name=>{if(name==="get_budget_operation_status")return {ok:true,context,openDrafts:[{draftId:"d1",patientId:7}]};writes++;return saved;}});
+    const result=await runBudgetSave(h.options);
+    assert.equal(result.needsChoice,true);assert.equal(writes,0);
+  }
+});
+
 test("no permite que el modelo autorice por su cuenta un guardado sin precio",async()=>{
   const plain=harness("Guárdalo",{supplied:{allowUndefinedValues:true}});
   await runBudgetSave(plain.options);

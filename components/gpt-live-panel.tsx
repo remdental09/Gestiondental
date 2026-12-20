@@ -79,8 +79,8 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
-import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
+import { runBudgetSave } from "@/lib/niza-budget-save";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -1259,19 +1259,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const recoverNewBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isExplicitNewBudgetRequest(utteranceRef.current);
           // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
           const recoverNamedBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isBudgetCreationRequest(utteranceRef.current);
-          // El borrador vive en el servidor: «guárdalo» se recupera aunque esta sesión no recuerde el paciente (cambio de canal o sesión nueva).
-          const recoverBudgetSave=requestedItem?.type==="function_call" &&
-            isBudgetSaveRequest(utteranceRef.current) &&
-            ((() => {
-              try {
-                const a=JSON.parse(requestedItem.arguments || "{}");
-                if(requestedItem.name==="get_budget_operation_status") return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===budgetDraftPatientRef.current)&&recoverSaveFromBudgetStatus(utteranceRef.current,a,budgetDraftIdRef.current,budgetDraftPatientRef.current,budgetSaveAttemptTurnRef.current===budgetTurnRef.current);
-                // La recuperación visual solo vale para un control de guardado, no para una lectura genérica.
-                return isActiveBudgetSaveRequest(utteranceRef.current)&&["click","press_button"].includes(requestedItem.name) && typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim());
-              } catch { return false; }
-            })());
-          const item = recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
-            recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
+          const item = requestedItem;
           if (inner?.type === "response.output_item.done" && item?.type === "function_call" && !handledCalls.has(item.call_id)) {
             handledCalls.add(item.call_id);
             if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
@@ -1290,14 +1278,34 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const originScope=handoffScope.current;
             const turnAtCall = utteranceRef.current;
             const budgetTurnAtCall=budgetTurnRef.current;
-            const recoveredStatusDraft=recoverBudgetSave&&requestedItem?.name==="get_budget_operation_status"?budgetDraftIdRef.current:null;
-            const recoveredStatusPatient=recoveredStatusDraft?budgetDraftPatientRef.current:null;
             const editAtCall = navigationRevision();
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
             const enqueuedAt=performance.now();
             let activityToken = 0;
             let referenceShown = false;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              // La llamada puede llegar antes de la transcripción final. Decidir la recuperación
+              // dentro de la cola, con el turno completo y antes de elegir la herramienta.
+              const requested=requestedItem!;
+              const budgetRead = ["get_budget_operation_status","get_budget_draft","validate_budget_draft","list_budget_drafts","list_patient_budgets"].includes(requested.name);
+              if (budgetRead || requested.name==="save_budget_draft" || requested.name==="click" || requested.name==="press_button") {
+                for(let waited=0;!budgetTranscriptFinalRef.current&&budgetTurnRef.current===budgetTurnAtCall&&channel.readyState==="open"&&waited<2500;waited+=50)
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+              }
+              let recoveryArgs:Record<string,unknown>={};
+              try { recoveryArgs=JSON.parse(requested.arguments||"{}"); } catch { /* lectura sin argumentos válidos */ }
+              const visiblePatient=screenRef.current?.patientId;
+              const rememberedPatient=budgetDraftPatientRef.current;
+              const sameBudgetContext=(visiblePatient==null||rememberedPatient===null||visiblePatient===rememberedPatient)&&
+                (recoveryArgs.patientId==null||recoveryArgs.patientId===(rememberedPatient??visiblePatient));
+              const isSaveControl=["click","press_button"].includes(requested.name)&&typeof recoveryArgs.label==="string"&&/^guardar (?:el )?presupuesto$/i.test(recoveryArgs.label.trim());
+              const recoverBudgetSave=budgetTranscriptFinalRef.current&&budgetTurnRef.current===budgetTurnAtCall&&
+                budgetSaveAttemptTurnRef.current!==budgetTurnAtCall&&isActiveBudgetSaveRequest(utteranceRef.current)&&
+                sameBudgetContext&&(budgetRead||isSaveControl);
+              const recoveredStatusDraft=recoverBudgetSave?budgetDraftIdRef.current:null;
+              const recoveredStatusPatient=recoveredStatusDraft?rememberedPatient:null;
+              const item = recoverBudgetSave ? {...requested,name:"save_budget_draft"} :
+                recoverNewBudget||recoverNamedBudget?{...requested,name:"open_budget_draft"}:requested;
               const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
               if (mobileStep) setMobileProgress(mobileStep);
               const diagnosticStarted=performance.now();
@@ -1311,8 +1319,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
               if(recoverBudgetSave)callArgs=recoveredStatusDraft&&recoveredStatusPatient!==null
                 ?{draftId:recoveredStatusDraft,patientId:recoveredStatusPatient}
-                :{...(typeof callArgs.draftId==="string"?{draftId:callArgs.draftId}:{}),
-                ...(typeof callArgs.patientId==="number"?{patientId:callArgs.patientId}:typeof callArgs.draftId!=="string"&&budgetDraftPatientRef.current!==null?{patientId:budgetDraftPatientRef.current}:{})};
+                :{...((rememberedPatient??visiblePatient)!=null?{patientId:rememberedPatient??visiblePatient}:{})};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
