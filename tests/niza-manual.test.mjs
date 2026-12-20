@@ -36,6 +36,22 @@ test('manual de Niza: la frase de cada ejemplo trae su propio tema y su ejemplo'
   }
 });
 
+test('manual: los mensajes reportados recuperan el ejemplo de presupuesto o de sesión correspondiente', () => {
+  for (const [query, phrase] of [
+    ['Hay un formulario o borrador conservado. Termínalo o descártalo antes de abrir otro', 'formulario o borrador conservado'],
+    ['El borrador sigue preparado. Guarda solo cuando el profesional lo ordene.', 'guarda solo cuando el profesional lo ordene'],
+    ['El borrador sigue preparado. Para guardarlo, pide «guárdalo» o confirma la pregunta de guardado.', 'pide guárdalo o confirma la pregunta'],
+    ['Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir guardarlo.', 'no llegó completa la orden de voz'],
+    ['Prestación 1: falta el nombre de la prestación.', 'falta el nombre de la prestación'],
+    ['Esta ficha tiene varios borradores sin guardar', 'varios borradores sin guardar'],
+    ['invalid_value', 'invalid_value'],
+  ]) {
+    const answer = consultNizaManual({query});
+    assert.ok(answer.examples.some(example => example.phrase.includes(phrase)), query);
+    assert.ok(JSON.stringify(answer).length < 4000, query);
+  }
+});
+
 test('manual de Niza: distingue paciente ya ingresado de paciente nuevo', () => {
   for (const example of NIZA_EXAMPLES.filter(item => item.patient)) assert.equal(patientIntent(example.phrase), example.patient, example.phrase);
   for (const said of ['Nuevo paciente', 'Ingresa a María Soto', 'Regístrala a ella como paciente nueva', 'Créale la ficha a Pedro Rojas', 'nuevo ingreso'])
