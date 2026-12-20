@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "../lib/niza-budget-presentation.ts";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "../lib/niza-budget-presentation.ts";
 import { routeLiveContext } from "../lib/live-context-route.ts";
 import { screenActivity } from "../lib/live-screen-activity.ts";
 import { operationPhase } from "../lib/live-orchestrator.ts";
@@ -20,13 +20,31 @@ test("crear, mostrar y guardar presupuestos son solicitudes independientes", () 
     assert.equal(isBudgetDisplayRequest(text, true), false, text);
   }
   assert.equal(isBudgetDisplayRequest("Muéstramelo", false), false);
-  assert.equal(isBudgetSaveRequest("Guárdalo"), true);
+  for(const text of ["Guárdalo","Guarda el presupuesto","Termínalo","Déjalo listo","Confirma el presupuesto","Finaliza la cotización"])assert.equal(isBudgetSaveRequest(text),true,text);
+  for(const text of ["Sí","Guarda la receta","Déjalo listo sin guardar","Termina la evolución","No confirmes el presupuesto","Cómo guardar el presupuesto","Consulta el estado del presupuesto"])assert.equal(isBudgetSaveRequest(text),false,text);
   assert.equal(isBudgetDiscardRequest("Descarta el borrador"), true);
   assert.equal(isBudgetDiscardRequest("Descártalo"), true);
   assert.equal(isBudgetDiscardRequest("No descartes el borrador"), false);
   assert.equal(isBudgetDiscardRequest("Elimina el presupuesto guardado"), false);
   assert.equal(isBudgetSaveRequest("No lo guardes"), false);
   assert.equal(isBudgetSaveRequest("Cuando esté listo, guárdalo"), false);
+});
+
+test("solo una petición directa, no preguntas de diagnóstico ni órdenes diferidas, autoriza el guardado",()=>{
+  for(const text of ["¿Por qué falla guardar el presupuesto?","¿Es necesario guardar este presupuesto?","Revisa si guardar el presupuesto funciona","Quiero guardar el presupuesto de Ana, pero primero revisa los valores","¿Guardar el presupuesto?","¿Guarda el presupuesto?","¿Guardarlo?","¿Confirma el presupuesto?","Guárdalo en borrador","Guarda el presupuesto sin finalizar","Guarda el presupuesto si está completo","Si guarda el presupuesto","Guarda la receta y revisa presupuesto","Guardar el presupuesto es obligatorio"]){
+    assert.equal(isBudgetSaveRequest(text),false,text);
+    assert.equal(isActiveBudgetSaveRequest(text),false,text);
+  }
+  for(const text of ["¿Puedes guardarlo?","Niza, por favor guarda el presupuesto","Sí, guárdalo","Si, guárdalo","Guárdame el presupuesto","Quiero que guardes el presupuesto","¿Podrías terminar el borrador?"]){
+    assert.equal(isBudgetSaveRequest(text),true,text);
+    assert.equal(isActiveBudgetSaveRequest(text),true,text);
+  }
+  assert.equal(isBudgetSaveRequest("Guarda el presupuesto de la ficha ficticia"),true);
+  assert.equal(isActiveBudgetSaveRequest("Guarda el presupuesto de la ficha ficticia"),false);
+  for(const text of ["Guárdalo sin precio","Guarda el presupuesto sin precios","Guárdalo aunque falten precios"])
+    assert.equal(isBudgetUndefinedValueAuthorization(text),true,text);
+  for(const text of ["Guárdalo, me preocupa que tenga prestaciones sin precio","Guarda el presupuesto con prestaciones sin precio que me preocupan","¿Se puede guardar sin precio?"])
+    assert.equal(isBudgetUndefinedValueAuthorization(text),false,text);
 });
 
 test("preparar, consultar y enviar un presupuesto nunca navega automáticamente", async () => {
@@ -46,7 +64,9 @@ test("preparar, consultar y enviar un presupuesto nunca navega automáticamente"
 test("el panel escrito y de voz usa la solicitud explícita para mostrar y guarda aparte", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /item.name==="show_budget_draft"&&!isBudgetDisplayRequest\(utteranceRef.current,true\)/);
-  assert.match(panel, /item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest/);
+  assert.match(panel, /result=await runBudgetSave\(/);
+  assert.match(panel, /budgetTurnRef\.current===budgetTurnAtCall/);
+  assert.match(panel, /recoverSaveFromBudgetStatus\(/);
   assert.match(panel, /budgetDraftPatientRef.current=result.patientId/);
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   // Crear, editar y guardar van al motor del servidor sin abrir pantallas; solo show_budget_draft navega y abre el editor.

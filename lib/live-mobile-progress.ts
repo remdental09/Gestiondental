@@ -20,14 +20,31 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
   let value: Record<string, unknown>;
   try { value = JSON.parse(output); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(); }
   catch { return { ...current, phase: "error", status: "No se pudo comprobar el resultado" }; }
-  if (current.label === "Guardar presupuesto" && value.saved === false && typeof value.message === "string") {
-    const message=value.message;
-    const status=value.uncertain===true ? "Guardado sin verificar. Revisa la ficha antes de repetir." :
-      /sin precio|valores por definir/i.test(message) ? "Faltan precios. Revisa el borrador." :
-      /cambi[oó]|revisi[oó]n|versi[oó]n/i.test(message) ? "El borrador cambió. Revisa su versión." :
-      /permite|autorizad|permiso/i.test(message) ? "Revisa los permisos del paciente y la clínica." :
-      /borrador|editor/i.test(message) ? "No se encontró el borrador activo." :
-      "Guardado pendiente. Revisa el mensaje de Niza.";
+  if (current.label === "Guardar presupuesto" && value.saved === false) {
+    const reason=String(value.reason??"");
+    if (value.needsVoiceConfirmation===true || value.needsConfirmation===true)
+      return {...current,phase:"waiting",status:"Esperando tu confirmación"};
+    if (value.cancelled===true) return {...current,phase:"finished",status:"Acción cancelada"};
+    if (value.needsPriceDecision===true || Number(value.undefinedPrices)>0)
+      return {...current,phase:"waiting",status:"Faltan precios. Revisa el borrador."};
+    if (value.needsChoice===true || reason==="several_drafts")
+      return {...current,phase:"waiting",status:"Hay varios borradores. Elige cuál guardar."};
+    if (reason==="save_intent_required")
+      return {...current,phase:"waiting",status:"Borrador conservado. Falta la orden de guardar."};
+    if (reason==="draft_identity_required")
+      return {...current,phase:"waiting",status:"Identifica el paciente y borrador que deseas guardar."};
+    if (value.uncertain===true)
+      return {...current,phase:"error",status:"Guardado sin verificar. Revisa la ficha antes de repetir."};
+    if (value.pending===true)
+      return {...current,phase:"working",status:"Guardado en proceso. No repitas la orden."};
+    const status=reason==="no_open_draft"||reason==="draft_not_found"?"No se encontró el borrador activo.":
+      reason==="stale_revision"||reason==="source_changed"||value.conflict===true?"El borrador cambió. Revisa su versión.":
+      reason==="permission"||reason==="authentication"||reason==="request_origin"?"Revisa la sesión y los permisos de la clínica.":
+      reason==="patient_mismatch"||reason==="patient_unavailable"||reason==="draft_identity_invalid"?"Confirma la ficha y el borrador correctos.":
+      reason==="save_context_changed"?"Cambió la sesión o ficha. El borrador se conserva.":
+      reason==="editor_unavailable"?"El ejecutor de presupuestos no está disponible.":
+      reason==="draft_response_invalid"?"No se pudo verificar la identidad del borrador.":
+      "No se completó el guardado. Revisa el mensaje de Niza.";
     return {...current,phase:"error",status};
   }
   if (value.blocked === true) return { ...current, phase: "waiting", status: "Acción detenida; revisa la respuesta de Niza" };
@@ -43,6 +60,8 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
   }
 }
 export function mobileResponseFinished(current: MobileProgress | null, failed: boolean): MobileProgress | null {
+  // El fallo de la respuesta hablada no revierte el recibo del ejecutor ni oculta el motivo de guardado.
+  if(failed&&current?.label==="Guardar presupuesto"&&["finished","waiting","error"].includes(current.phase))return current;
   if (failed) return { ...(current ?? mobileThinking()), phase: "error", status: "La respuesta se interrumpió" };
   if (current?.phase === "thinking") return { ...current, phase: "finished", status: "Respuesta preparada" };
   return current;

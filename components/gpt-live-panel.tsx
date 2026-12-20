@@ -79,8 +79,8 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
-import { resolveBudgetSave } from "@/lib/niza-budget-save";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest } from "@/lib/niza-budget-presentation";
+import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -213,6 +213,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const responseFloorRef = useRef<ReasoningProfile>("medium");
   // Última frase del profesional: si pide escribir (agendar, anular, recetar…), tras buscar no se baja el razonamiento (lib/live-adaptive-reasoning.ts).
   const utteranceRef = useRef("");
+  // Una revisión final de la transcripción del mismo turno no equivale a una orden nueva.
+  const budgetTurnRef=useRef(0);
+  const budgetTranscriptFinalRef=useRef(false);
+  const budgetSaveAttemptTurnRef=useRef(-1);
+  const budgetSaveReceiptRef=useRef<{turn:number;result:Record<string,unknown>}|null>(null);
+  const budgetSaveConfirmationRef=useRef<{turn:number;id:string}|null>(null);
   // Tres motores: el orquestador (select_engine) carga las funciones del motor que pide Niza.
   const enginesRef = useRef<EngineSwitch | null>(null);
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
@@ -404,6 +410,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatReplyRef.current=""; chatSpeechRef.current="";
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
+      budgetTurnRef.current++;
+      budgetTranscriptFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
@@ -1151,6 +1159,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     userVoiceAtRef.current = null;
     userSaidAtRef.current = null;
     utteranceRef.current = "";
+    budgetTurnRef.current++;
+    budgetTranscriptFinalRef.current=false;
+    budgetSaveAttemptTurnRef.current=-1;
+    budgetSaveReceiptRef.current=null;
+    budgetSaveConfirmationRef.current=null;
     setIdleNotice("");
     viewingRef.current = false;
     returnToMicRef.current = false;
@@ -1250,8 +1263,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const recoverBudgetSave=requestedItem?.type==="function_call" &&
             isBudgetSaveRequest(utteranceRef.current) &&
             ((() => {
-              if(!["click","press_button"].includes(requestedItem.name)) return false;
-              try { const a=JSON.parse(requestedItem.arguments || "{}"); return typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim()); } catch { return false; }
+              try {
+                const a=JSON.parse(requestedItem.arguments || "{}");
+                if(requestedItem.name==="get_budget_operation_status") return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===budgetDraftPatientRef.current)&&recoverSaveFromBudgetStatus(utteranceRef.current,a,budgetDraftIdRef.current,budgetDraftPatientRef.current,budgetSaveAttemptTurnRef.current===budgetTurnRef.current);
+                // La recuperación visual solo vale para un control de guardado, no para una lectura genérica.
+                return isActiveBudgetSaveRequest(utteranceRef.current)&&["click","press_button"].includes(requestedItem.name) && typeof a.label==="string" && /^guardar (?:el )?presupuesto$/i.test(a.label.trim());
+              } catch { return false; }
             })());
           const item = recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
@@ -1272,6 +1289,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const originSection=screenRef.current?.section;
             const originScope=handoffScope.current;
             const turnAtCall = utteranceRef.current;
+            const budgetTurnAtCall=budgetTurnRef.current;
+            const recoveredStatusDraft=recoverBudgetSave&&requestedItem?.name==="get_budget_operation_status"?budgetDraftIdRef.current:null;
+            const recoveredStatusPatient=recoveredStatusDraft?budgetDraftPatientRef.current:null;
             const editAtCall = navigationRevision();
             const resumeGateAtCall = callResumeConfirmationPendingRef.current;
             const enqueuedAt=performance.now();
@@ -1289,7 +1309,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
               // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
-              if(recoverBudgetSave)callArgs={...(typeof callArgs.draftId==="string"?{draftId:callArgs.draftId}:{}),
+              if(recoverBudgetSave)callArgs=recoveredStatusDraft&&recoveredStatusPatient!==null
+                ?{draftId:recoveredStatusDraft,patientId:recoveredStatusPatient}
+                :{...(typeof callArgs.draftId==="string"?{draftId:callArgs.draftId}:{}),
                 ...(typeof callArgs.patientId==="number"?{patientId:callArgs.patientId}:typeof callArgs.draftId!=="string"&&budgetDraftPatientRef.current!==null?{patientId:budgetDraftPatientRef.current}:{})};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
@@ -1331,7 +1353,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const displayRequested = explicitMobileDisplay(turnAtCall) && turnAtCall === utteranceRef.current;
               const visibleAction = liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
               const contextChanged = patientAtCall !== screenRef.current?.patientId ||
-                (turnAtCall !== utteranceRef.current && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
+                (item.name==="save_budget_draft" ? budgetTurnAtCall!==budgetTurnRef.current :
+                  turnAtCall !== utteranceRef.current && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
                 ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision());
               const blocked = unavailable ?? (contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
@@ -1418,7 +1441,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 (controlRef ? !!controlRef.closest("[data-budget-print-dialog]")&&isBudgetEmailControl(controlRef.textContent)
                   : isBudgetEmailControl(callArgs.label));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
-              if(taskStop)output=JSON.stringify(taskStop);
+              if(taskStop){
+                if(item.name==="save_budget_draft"){
+                  trace.add(unavailable?"motor":"context","failed");
+                  output=JSON.stringify({...taskStop,ok:false,saved:false,reason:contextChanged?"save_context_changed":unavailable?"engine_unavailable":"save_context_blocked"});
+                }else output=JSON.stringify(taskStop);
+              }
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
@@ -1772,30 +1800,55 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
                     else if(item.name==="discard_budget_draft"&&!isBudgetDiscardRequest(utteranceRef.current))
                       output=JSON.stringify({discarded:false,message:"Conserva el borrador hasta que el profesional pida descartarlo."});
-                    else if(item.name==="save_budget_draft"&&!voiceApproved&&!isBudgetSaveRequest(turnAtCall))
-                      output=JSON.stringify({saved:false,message:"El borrador sigue preparado. Guarda solo cuando el profesional lo ordene."});
                     else if(item.name==="print_budget"&&!isBudgetPrintRequest(utteranceRef.current))
                       output=JSON.stringify({printRequested:false,message:"Imprime solo cuando el profesional lo pida expresamente."});
                     else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&item.name!=="print_budget"&&screenRef.current?.patientId!==args.patientId))
                       output=JSON.stringify({ok:false,message:"Identifica al paciente exacto. No se cambió nada."});
                     else {
-                      let effectiveArgs=args;
-                      let saveProblem:string|undefined;
-                      if(item.name==="save_budget_draft" && !voiceApproved){
-                        if(typeof args.draftId!=="string"&&budgetDraftIdRef.current&& (args.patientId===undefined||args.patientId===budgetDraftPatientRef.current)) effectiveArgs={...args,draftId:budgetDraftIdRef.current};
-                        const resolved=await resolveBudgetSave(turnAtCall,effectiveArgs,budgetDraftPatientRef.current??screenRef.current?.patientId??null,budgetActionRef.current,()=>current()&&utteranceRef.current===turnAtCall);
-                        if("error" in resolved)saveProblem=resolved.error;
-                        else effectiveArgs=resolved.args;
-                      }
-                      const result=saveProblem ? {ok:false,saved:false,message:saveProblem} :
-                        await (budgetActionRef.current?.(item.name,effectiveArgs,tariff,voiceApproved||item.name==="save_budget_draft",protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                      let result:Record<string,unknown>;
+                      if(item.name==="save_budget_draft"){
+                        budgetSaveAttemptTurnRef.current=budgetTurnAtCall;
+                        const prior=budgetSaveReceiptRef.current;
+                        if(prior?.turn===budgetTurnAtCall && (prior.result.saved===true||prior.result.uncertain===true)){
+                          const same=(args.draftId==null||args.draftId===prior.result.draftId)&&(args.patientId==null||args.patientId===prior.result.patientId);
+                          result=same?prior.result:{ok:false,saved:false,reason:"save_intent_required",message:"Ya se procesó una orden de guardado en este turno. Identifica el otro borrador en una nueva orden."};
+                        }else{
+                          const visible=screenRef.current?.patientId??null;
+                          const rememberedPatient=budgetDraftPatientRef.current;
+                          const rememberedDraft=budgetDraftIdRef.current;
+                          const ambiguous=typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient;
+                          const ticket=budgetSaveConfirmationRef.current;
+                          const confirmed=voiceApproved&&ticket!==null&&ticket.id===callArgs.confirmationId&&ticket.turn+1===budgetTurnAtCall;
+                          const handler=budgetActionRef.current;
+                          const stillCurrent=()=>current()&&channel.readyState==="open"&&budgetTurnRef.current===budgetTurnAtCall&&screenRef.current?.patientId===patientAtCall;
+                          if(confirmed)budgetSaveConfirmationRef.current=null;
+                          // Live puede emitir la llamada mientras termina el reconocimiento del turno. No usar un fragmento.
+                          for(let waited=0;stillCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                          const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
+                          const contextualSave=isActiveBudgetSaveRequest(finalText)||isBudgetSaveAffirmation(finalText)||isBudgetUndefinedValueAuthorization(finalText);
+                          const useRemembered=contextualSave&&rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
+                          const effectiveArgs=useRemembered?{...args,draftId:rememberedDraft}:args;
+                          if(ambiguous){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"El borrador recordado y la ficha abierta son de pacientes distintos. Identifica cuál deseas guardar."};}
+                          else result=await runBudgetSave({
+                            text:()=>budgetTranscriptFinalRef.current?utteranceRef.current:"",supplied:effectiveArgs,activePatient:rememberedPatient??visible,
+                            handler:handler?(name,input,approved)=>handler(name,input,undefined,approved):undefined,
+                            current:stillCurrent,confirmed,contextualRecovery:recoverBudgetSave,trace,
+                            offerConfirmation:input=>{
+                              const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?"¿Confirmas guardar este presupuesto dejando las prestaciones sin precio?":"¿Confirmas guardar este borrador como presupuesto?");
+                              budgetSaveConfirmationRef.current={id:question.confirmationId,turn:budgetTurnAtCall};
+                              return {...question,action:"save_budget_draft",arguments:input};
+                            },
+                          });
+                          if(result.saved===true||result.uncertain===true)budgetSaveReceiptRef.current={turn:budgetTurnAtCall,result};
+                        }
+                      }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       if(result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
                       if(item.name==="discard_budget_draft"&&result.discarded===true){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){
                         lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
                       }
                       await settle();
-                      output=JSON.stringify((item.name==="save_budget_draft"||item.name==="register_budget_payment")&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.prepared===true?"Borrador preparado en la conversación.":result.message}:{}),state:screenState()});
+                      output=JSON.stringify(item.name==="register_budget_payment"&&typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):{...result,...(recoverNewBudget?{action:"open_budget_draft",message:result.prepared===true?"Borrador preparado en la conversación.":result.message}:{}),state:screenState()});
                     }
                   }
                 } else if (liveDocumentNames.has(item.name) && docTarget?.mode === "blocked") {
@@ -2396,9 +2449,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
-        if (message.type === "input_audio_buffer.speech_started") { utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        if (message.type === "input_audio_buffer.speech_started") { budgetTurnRef.current++; budgetTranscriptFinalRef.current=false; utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
-        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { budgetTranscriptFinalRef.current=true; const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;

@@ -7,7 +7,7 @@ import {readNizaTraces,subscribeNizaTraces,clearNizaTraces,stageLabels,traceCode
 import {summarizeDiagnosticSamples,type DiagnosticRow,type DiagnosticSample} from "@/lib/live-diagnostics";
 import {clearNizaDiagnostics,readNizaDiagnostics,subscribeNizaDiagnostics} from "@/lib/live-diagnostic-memory";
 
-const labels:Record<string,string>={dictation:"Motor de dictado clínico",chart:"Odontograma",periodontal:"Motor periodontal",agenda:"Agenda",images:"Imagenología",records:"Fichas y evoluciones",specialists:"Motores especializados",navigation:"Navegación"};
+const labels:Record<string,string>={dictation:"Motor de dictado clínico",chart:"Odontograma",periodontal:"Motor periodontal",agenda:"Agenda",images:"Imagenología",records:"Fichas y evoluciones",specialists:"Motores especializados",navigation:"Navegación",budget:"Presupuestos"};
 const statusText={ok:"Comprobado",warning:"Validación pendiente",error:"Fallo",untested:"Sin probar"} as const;
 const statusClass={ok:"text-green-800",warning:"text-amber-800",error:"text-red-800",untested:"text-[#6b6a7c]"} as const;
 const empty:DiagnosticSample[]=[];
