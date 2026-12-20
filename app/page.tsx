@@ -1549,8 +1549,8 @@ export default function Home(){
     const {title,items}=budgetFormRef.current,name=title.trim()||"Presupuesto de tratamiento";
     const created=await draftRequest("create",{patientId:origin.patientId,...(origin.budgetId?{budgetId:origin.budgetId}:{newDraft:true}),title:name,channel:"manual"});
     if(created.ok!==true||typeof created.draftId!=="string"||typeof created.revision!=="string")return created;
-    // Ya había un borrador de Niza para ese folio: nunca se pisa con lo del editor.
-    if(created.resumed===true)return {ok:false,reason:"draft_exists",draftId:created.draftId,message:"Este presupuesto ya tiene un borrador de Niza con cambios sin guardar. Para no perder nada, cierra el editor y pide «muéstrame el borrador», o descarta uno de los dos."};
+    // Ya había un borrador de Niza para ese folio: nunca se pisa con lo del editor. Un borrador vacío reutilizado sí recibe lo del editor.
+    if(created.resumed===true&&created.reusedEmpty!==true)return {ok:false,reason:"draft_exists",draftId:created.draftId,message:"Este presupuesto ya tiene un borrador de Niza con cambios sin guardar. Para no perder nada, cierra el editor y pide «muéstrame el borrador», o descarta uno de los dos."};
     const rows=filledBudgetRows(items);
     const replaced:DraftResponse=rows.length?await draftRequest("edit",{draftId:created.draftId,revision:created.revision,operation:"replace",title:name,items:rows}):created;
     if(replaced.ok!==true||typeof replaced.revision!=="string")return replaced;
@@ -1608,7 +1608,7 @@ export default function Home(){
     }
     if(name==="save_budget_draft"&&!approved)return {ok:true,saved:false,question:"¿Guardo el presupuesto?"};
     const body:Record<string,unknown>={...target,channel:"niza"};
-    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed"])if(args[key]!==undefined)body[key]=args[key];
+    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed"])if(args[key]!==undefined)body[key]=args[key];
     if(op==="edit"){if(tariff)body.tariff=tariff;body.numbering=voiceNumbering;}
     if(op==="protocol")body.protocolRows=protocolRows;
     if(op==="save"){savingRef.current=true;setSaving(true);}
@@ -1622,8 +1622,10 @@ export default function Home(){
       setReleasedDraft(current=>current?.draftId===result.draftId?null:current);
       window.dispatchEvent(new Event("gd-clinical-updated"));
     }
-    if(op==="discard"&&result.discarded===true)setReleasedDraft(current=>current?.draftId===result.draftId?null:current);
-    if(op==="discard"&&result.discarded===true&&shownDraft.current?.draftId===result.draftId){shownDraft.current=null;if(budgetOriginRef.current)clearDraftOrigin();if(modalRef.current==="budget"||modalRef.current==="editBudget")setModal(null);}
+    // Descartar varios: puede haber descartado algunos (los vacíos) aunque falte el «sí» de otros.
+    const gone=op!=="discard"?[]:Array.isArray(result.discardedDraftIds)?result.discardedDraftIds as string[]:result.discarded===true&&typeof result.draftId==="string"?[result.draftId]:[];
+    if(gone.length)setReleasedDraft(current=>current&&gone.includes(current.draftId)?null:current);
+    if(gone.length&&shownDraft.current&&gone.includes(shownDraft.current.draftId)){shownDraft.current=null;if(budgetOriginRef.current)clearDraftOrigin();if(modalRef.current==="budget"||modalRef.current==="editBudget")setModal(null);}
     if(op==="create"||op==="get"||op==="edit")return {...result,numbering:voiceNumbering};
     return result;
   };

@@ -206,9 +206,12 @@ try{
   assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(savedC.totals.total,60000);
   ok('C/D/E continuidad '+tag+' → '+(!voice?'voz':'chat'),'folio '+savedC.budgetId);
   // K: dos borradores de la misma ficha → pide elegir.
-  const k1=await s.run('Nuevo presupuesto para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
+  const k1=await s.run('Nuevo presupuesto «Plan A» para la ficha 1','open_budget_draft',{patientId:1,newDraft:true,title:'Plan A'});
+  // Un borrador vacío nunca se duplica: el segundo «nuevo» crea uno, el tercero lo reutiliza.
   const k2=await s.run('Otro presupuesto nuevo para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
   assert.notEqual(k1.draftId,k2.draftId);
+  const k3=await s.run('Y otro presupuesto nuevo para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
+  assert.equal(k3.draftId,k2.draftId,JSON.stringify(k3));assert.equal(k3.reusedEmpty,true);
   const choose=await s.run('Guárdalo','save_budget_draft',{});
   assert.equal(choose.saved,false);assert.match(String(choose.message),/borradores/);
   // J: otra ficha sin borrador no toma el de la ficha 1.
@@ -221,8 +224,18 @@ try{
   await s.p.keyboard.press('Escape');await s.p.waitForTimeout(400);
   const still=await s.run('Sigue con ese borrador','get_budget_draft',{draftId:k1.draftId});
   assert.equal(still.ok,true);assert.equal(still.status==='draft'||still.status==='ready',true);
-  for(const d of [k1,k2])await s.run('Descarta el borrador','discard_budget_draft',{draftId:d.draftId});
-  ok('K/J varios borradores y aislamiento '+tag);
+  // Caso de Luis (20-dic-2026): «Elimina los otros 2» + «Sí». El vacío se va con la orden; «Plan A» (con título propio) pide UN sí vinculado.
+  const both={patientId:1,draftIds:[k1.draftId,k2.draftId]};
+  const ask=await s.run('Elimina los otros 2','discard_budget_draft',both);
+  assert.equal(ask.needsVoiceConfirmation,true,JSON.stringify(ask));assert.deepEqual(ask.discardedDraftIds,[k2.draftId]);assert.match(String(ask.question),/Plan A/);
+  const refused=await s.run('Sí','discard_budget_draft',{patientId:1,draftIds:[k1.draftId]});
+  assert.notEqual(refused.discarded,true,'un sí sin el confirmationId de esa misma llamada no descarta: '+JSON.stringify(refused));
+  assert.deepEqual(ask.arguments,{patientId:1,draftIds:[k1.draftId]},'el sí queda atado a los borradores resueltos');
+  const yes=await s.run('Sí','discard_budget_draft',{...ask.arguments,confirmationId:ask.confirmationId});
+  assert.equal(yes.discarded,true,JSON.stringify(yes));assert.deepEqual(yes.discardedDraftIds,[k1.draftId]);
+  const none=await s.run('Lee los borradores de la ficha 1','list_budget_drafts',{patientId:1});
+  assert.equal(none.count,0,JSON.stringify(none));
+  ok('K/J varios borradores, vacío sin duplicar, descarte con un solo sí '+tag);
   await s.close();
  }
  // I en navegador: la conexión se corta justo después de que el servidor creó el folio.

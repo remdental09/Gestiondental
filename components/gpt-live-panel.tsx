@@ -81,7 +81,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { santiagoToday } from "@/lib/dictation/spoken";
@@ -217,6 +217,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const utteranceRef = useRef("");
   // Una revisión final de la transcripción del mismo turno no equivale a una orden nueva.
   const budgetTurnRef=useRef(0);
+  /** Turno en que el profesional ordenó descartar borradores: un «sí» suelto en el turno siguiente sigue esa orden. */
+  const discardOrderTurnRef=useRef<number|null>(null);
   const budgetTranscriptFinalRef=useRef(false);
   const budgetSaveAttemptTurnRef=useRef(-1);
   const budgetSaveReceiptRef=useRef<{turn:number;result:Record<string,unknown>}|null>(null);
@@ -429,6 +431,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       budgetTranscriptFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
+      if(isBudgetDiscardRequest(text))discardOrderTurnRef.current=budgetTurnRef.current;
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
       setAppointmentWhatsApp(null);
       resumeJournal.current.heard(text);
@@ -1820,8 +1823,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
-                    else if(item.name==="discard_budget_draft"&&!isBudgetDiscardRequest(utteranceRef.current))
-                      output=JSON.stringify({discarded:false,message:"Conserva el borrador hasta que el profesional pida descartarlo."});
+                    else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:budgetTurnAtCall}))
+                      output=JSON.stringify({discarded:false,notRequested:true,message:"El profesional no pidió descartar en este turno: no se descartó nada. Cuando lo ordene, llama discard_budget_draft en ese mismo turno (sin preguntar tú): la herramienta descarta los vacíos y hace la única pregunta para los que tienen prestaciones."});
                     else if(item.name==="print_budget"&&!isBudgetPrintRequest(utteranceRef.current))
                       output=JSON.stringify({printRequested:false,message:"Imprime solo cuando el profesional lo pida expresamente."});
                     else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&item.name!=="print_budget"&&screenRef.current?.patientId!==args.patientId))
@@ -1863,9 +1866,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           });
                           if(result.saved===true||result.uncertain===true)budgetSaveReceiptRef.current={turn:budgetTurnAtCall,result};
                         }
+                      }else if(item.name==="discard_budget_draft"){
+                        // Una sola confirmación, vinculada a estos borradores y esta ficha: el confirmationId solo sirve para la misma llamada.
+                        result=await (budgetActionRef.current?.(item.name,{...args,contentNeedsConfirmation:true,confirmed:voiceApproved},undefined,voiceApproved)??{ok:false,discarded:false,message:"Editor de presupuestos no disponible."});
+                        // El «sí» queda atado a los borradores ya resueltos (no a un draftId omitido que luego podría apuntar a otro).
+                        const pendingIds=Array.isArray(result.pendingConfirmation)?(result.pendingConfirmation as Array<{draftId?:unknown}>).map(d=>d.draftId).filter((id):id is string=>typeof id==="string"):[];
+                        if(result.needsConfirmation===true&&typeof result.question==="string"&&!voiceApproved&&pendingIds.length&&typeof result.patientId==="number"){
+                          const exact={patientId:result.patientId,draftIds:pendingIds};
+                          const asked=askVoiceConfirmation(item.name,exact,result.question);
+                          result={...result,...asked,discarded:false,arguments:exact,message:String(result.message??"")+" Lee solo esa pregunta; con el «sí» llama discard_budget_draft con patientId="+exact.patientId+", draftIds="+JSON.stringify(pendingIds)+" y confirmationId="+asked.confirmationId+"."};
+                        }
+                        if(result.discarded===true||voiceApproved)discardOrderTurnRef.current=null;
                       }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       if(result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
-                      if(item.name==="discard_budget_draft"&&result.discarded===true){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
+                      if(item.name==="discard_budget_draft"){const gone=Array.isArray(result.discardedDraftIds)?result.discardedDraftIds:result.discarded===true?[result.draftId]:[];if(gone.includes(budgetDraftIdRef.current)){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}}
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){
                         lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
                       }
@@ -2477,7 +2491,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; budgetTurnRef.current++; budgetTranscriptFinalRef.current=false; utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "input_audio_buffer.speech_stopped") { prepareOrder(utteranceRef.current); }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
-        else if (message.type === "session.input_transcript.done") { budgetTranscriptFinalRef.current=true; const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done") { budgetTranscriptFinalRef.current=true; const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;

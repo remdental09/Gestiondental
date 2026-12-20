@@ -78,9 +78,29 @@ export function isBudgetSaveAffirmation(text: string): boolean {
   return /^(?:niza )?(?:si|dale|hazlo|confirmo|de acuerdo|correcto|adelante|ok|okay|vale)(?: (?:si|dale|hazlo|confirmo|por favor))*$/.test(t);
 }
 
+/**
+ * Orden de descartar borradores sin guardar (20-dic-2026, Luis en el chat: «Elimina los otros 3» y luego «Sí»; antes se exigía
+ * la palabra «borrador» y la herramienta se negaba aunque la orden fuera clara). El verbo basta: discard_budget_draft solo
+ * toca borradores sin guardar, y los que tienen prestaciones igual piden un «sí» vinculado a esos borradores exactos.
+ * No cuenta si niega, pregunta cómo, difiere, o apunta a un presupuesto guardado u otra cosa (cita, receta, pago…).
+ */
 export function isBudgetDiscardRequest(text: string): boolean {
   const t = normalize(text);
-  return !/\b(no|nunca|como|espera|todavia|cuando|despues)\b/.test(t) &&
-    /\b(?:descarta(?:r|lo|la|me)?|desecha(?:r|lo|la)?|cancela(?:r|lo|la)?|elimina(?:r|lo|la)?)\b/.test(t) &&
-    /\b(?:borrador|descartalo|descartala|cancelalo|cancelala|desechalo|eliminalo)\b/.test(t);
+  if (!t || /\b(no|nunca|como|espera|todavia|cuando|despues|antes|por que|se puede|puedo)\b/.test(t)) return false;
+  if (/\b(?:guardados?|folios?|emitidos?|pagos?|abonos?|citas?|recetas?|evolucion(?:es)?|documentos?|certificados?|recordatorios?|pacientes?|fichas?|chats?|conversacion(?:es)?)\b/.test(t)) return false;
+  return /\b(?:descart(?:a|ar|es?|alo|ala|alos|alas|ame|amelo|amelos)|desech(?:a|ar|alo|ala|alos|alas)|elimin(?:a|ar|es?|alo|ala|alos|alas)|borr(?:a|ar|es?|alo|ala|alos|alas)|cancel(?:a|ar|alo|ala|alos|alas)|bota(?:lo|la|los|las)?)\b/.test(t);
+}
+
+/**
+ * Quién autoriza discard_budget_draft en este turno:
+ * - "confirmed": el «sí» vinculado (confirmationId de la pregunta que hizo la herramienta para esos borradores exactos).
+ * - "order": la orden del profesional en este turno, o un «sí» suelto justo después de esa orden (si Niza preguntó por su
+ *   cuenta). Con "order" se descartan solo los vacíos; los que tienen prestaciones vuelven con una única pregunta vinculada.
+ * - null: nadie pidió descartar; no se toca nada.
+ */
+export function budgetDiscardAuthorization(input: { text: string; approved: boolean; orderTurn: number | null; turn: number }): "confirmed" | "order" | null {
+  if (input.approved) return "confirmed";
+  if (isBudgetDiscardRequest(input.text)) return "order";
+  if (input.orderTurn !== null && input.orderTurn === input.turn - 1 && isBudgetSaveAffirmation(input.text)) return "order";
+  return null;
 }
