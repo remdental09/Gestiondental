@@ -1,3 +1,5 @@
+import { relativeDay, spokenDate } from "./spoken-datetime.ts";
+import { santiagoToday } from "./biomedical-products.ts";
 import { chileToFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
 import { PATIENT_TAB_GUIDE, PATIENT_TAB_IDS, SECTION_GUIDE, SECTION_IDS, SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS, resolvePatientTab, resolveSection } from "./speakdent-map.ts";
 
@@ -25,7 +27,7 @@ export function parseLiveTooth(value: unknown, numbering?: unknown): number | nu
 }
 
 /** Valida los argumentos que propone el modelo; devuelve null si no corresponden a una pantalla conocida. */
-export function parseLiveNavigation(name: string, args: unknown): LiveNavigation | null {
+export function parseLiveNavigation(name: string, args: unknown, today: string = santiagoToday()): LiveNavigation | null {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const value = args as Record<string, unknown>;
   if (name === "open_section") {
@@ -33,10 +35,14 @@ export function parseLiveNavigation(name: string, args: unknown): LiveNavigation
     return section ? { kind: "section", section } : null;
   }
   if (name === "open_agenda_date") {
-    if (typeof value.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) return null;
-    const date = new Date(value.day + "T12:00:00Z");
-    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value.day) return null;
-    return value.view === "day" || value.view === "week" ? { kind: "agenda", day: value.day, view: value.view } : null;
+    if (typeof value.day !== "string") return null;
+    // El modelo puede pasar lo que dijo el profesional («mañana», «el martes», «15 de enero»): se traduce aquí, en hora de Chile.
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(value.day) ? value.day : spokenDate(value.day, today) ?? relativeDay(value.day, today);
+    if (!day) return null;
+    const date = new Date(day + "T12:00:00Z");
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) return null;
+    const view = value.view === undefined || value.view === null || value.view === "" ? "day" : value.view;
+    return view === "day" || view === "week" ? { kind: "agenda", day, view } : null;
   }
   if (name === "shift_agenda") {
     return (value.direction === "next" || value.direction === "previous") && (value.unit === "day" || value.unit === "week") ? { kind: "agenda_shift", direction: value.direction, unit: value.unit } : null;
@@ -92,7 +98,7 @@ export function liveNavigationProblem(name: string, args: unknown): { message: s
     if (value.tooth !== undefined) return { message: "tooth va solo con tab odontograma o periodontograma: número chileno (14) o FDI con punto (2.6)." };
     return { message: "Los IDs de evoluciones no son válidos; consúltalos con list_patient_evolutions." };
   }
-  if (name === "open_agenda_date") return { message: "Indica day como AAAA-MM-DD (fecha real) y view day o week." };
+  if (name === "open_agenda_date") return { message: "Indica day como AAAA-MM-DD, o como lo dijo el profesional («mañana», «el martes», «15 de enero»), y view day o week." };
   if (name === "shift_agenda") return { message: "Indica direction next o previous y unit day o week." };
   if (name === "open_received_file") return { message: "Indica el imageId exacto de list_received_imaging o list_received_medical y mode imagen o medico." };
   return { message: "Esa pantalla no existe en SpeakDent." };
@@ -102,7 +108,7 @@ export const liveNavigationFunctions = [
   {
     type: "function" as const, name: "open_agenda_date", strict: false,
     description: "Abre la agenda de SpeakDent en un día o una semana concretos, incluida una cita de sábado o domingo. Si el profesional dice una fecha, usa esta función para mostrarla en pantalla, además de consultar list_agenda para responder sobre citas.",
-    parameters: { type: "object", properties: { day: { type: "string", description: "Fecha solicitada AAAA-MM-DD, hora de Chile" }, view: { type: "string", enum: ["day", "week"], description: "day para Día por box; week para Semana" } }, required: ["day", "view"], additionalProperties: false },
+    parameters: { type: "object", properties: { day: { type: "string", description: "Fecha solicitada AAAA-MM-DD (hora de Chile). Si el profesional dijo «hoy», «mañana», «el martes» o «15 de enero», pásalo tal cual y la app lo traduce" }, view: { type: "string", enum: ["day", "week"], description: "day para Día por box (por defecto); week para Semana" } }, required: ["day"], additionalProperties: false },
   },
   {
     type: "function" as const, name: "shift_agenda", strict: false,

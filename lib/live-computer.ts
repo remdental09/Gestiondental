@@ -318,7 +318,7 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
   const shot = snapshot({ all: true, maxLines: 600, maxChars: 60_000 });
   const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el)).includes(normalizeLabel(args.context))));
-  const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index })));
+  const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index, rank: (uiElementInView(el) ? 0 : 1) + (el.closest("header, nav, aside, [role=banner], [role=navigation]") ? 2 : 0) })));
   if (ambiguous) return { error: { done: false, candidates: ambiguous, message: "Hay varios parecidos: " + ambiguous.join(", ") + ". Usa look_at_screen y elige por referencia, o pregunta cuál." } };
   if (!match) return { error: { done: false, message: `No veo «${wanted}» en esta pantalla. Usa look_at_screen (all=true) o desplázate.` } };
   return { element: candidates[match.index] };

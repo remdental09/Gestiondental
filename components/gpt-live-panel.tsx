@@ -53,6 +53,7 @@ import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { activeDialog, liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
+import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopOutcome } from "@/lib/live-stop-ledger";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
@@ -254,7 +255,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     if (result.stopped) scrollStoppedRef.current = true;
     return result;
   };
-  const resumeUiControl = () => { uiPausedRef.current = false; scrollStoppedRef.current = false; stopLedgerRef.current.newOrder(); };
+  const resumeUiControl = () => { setUiStopNotice(""); uiPausedRef.current = false; scrollStoppedRef.current = false; stopLedgerRef.current.newOrder(); };
+  // Control humano (lib/live-human-stop.ts): el botón «Detener», Esc dos veces y lo que haga el profesional con mouse o teclado mientras Niza actúa.
+  const [uiWorking, setUiWorking] = useState(false);
+  const humanStop = (notice: string) => { pauseUiControl(); setUiStopNotice(notice); setUiWorking(false); };
+  const humanStopRef = useRef(humanStop);
+  humanStopRef.current = humanStop;
   // Cada orden oída carga sola el motor que necesita y consulta el manual (lib/niza-order-guide.ts); Niza no tiene que acordarse.
   const preparedOrderRef = useRef("");
   const prepareOrder = (order: string) => {
@@ -2904,6 +2910,26 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     };
   }, [dropSession]);
   const sessionOpen = voiceStatus === "starting" || voiceStatus === "connected" || voiceStatus === "closing";
+  useEffect(() => {
+    if (!sessionOpen && !chatOpen) { setUiWorking(false); return; }
+    const doubleEscape = new DoubleEscape();
+    const working = () => pendingCallsRef.current > 0 || chatBusyRef.current;
+    const onHuman = (event: Event) => {
+      const key = (event as KeyboardEvent).key;
+      if (event.type === "keydown" && key === "Escape") {
+        if (event.isTrusted && doubleEscape.press(Date.now()) && working()) humanStopRef.current(HUMAN_STOP_NOTICE);
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (humanTakesOver({ type: event.type, key, isTrusted: event.isTrusted, repeat: (event as KeyboardEvent).repeat }, working(), !!target?.closest('[data-testid^="gpt-live"], [data-testid^="niza-"]'))) humanStopRef.current(HUMAN_STOP_NOTICE);
+    };
+    const types = ["pointerdown", "wheel", "keydown"] as const;
+    for (const type of types) window.addEventListener(type, onHuman, { capture: true, passive: true });
+    const timer = window.setInterval(() => setUiWorking(previous => { const next = working() && !uiPausedRef.current; return previous === next ? previous : next; }), 300);
+    return () => { for (const type of types) window.removeEventListener(type, onHuman, true); window.clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionOpen, chatOpen]);
+  const stopControl = uiWorking && <button type="button" data-testid="niza-stop" onClick={() => humanStop(BUTTON_STOP_NOTICE)} className="min-h-9 self-start rounded-full border border-[#b42332] bg-white px-4 text-sm font-semibold text-[#b42332] shadow-sm">Detener</button>;
   useEffect(()=>{if(!chatOpen&&!sessionOpen){attachedImageRef.current=null;setAttachedImage(null);}},[chatOpen,sessionOpen]);
 
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
@@ -3325,6 +3351,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
+      {stopControl}
+      {uiStopNotice && !chatOpen && <p role="status" className="text-xs text-[#473a6d]" data-testid="niza-stop-notice">{uiStopNotice}</p>}
       {chatPanel}
       {mobileActivity}
       {nizaMode === "pantalla" && visibleActivity && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
