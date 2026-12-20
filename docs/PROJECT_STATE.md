@@ -1,7 +1,7 @@
 # Estado del proyecto
 
 ## Guardado de presupuesto por voz · 20 de diciembre de 2026
-- Se reconoce «guarda y envíalo» como orden de guardar. El botón Guardar del editor se dirige al motor de presupuestos, que valida la orden y relee el folio. El correo mantiene su confirmación propia.
+- Se reconoce «guarda y envíalo» como orden de guardar. El botón Guardar del editor se dirige al motor de presupuestos, que valida la orden y relee el folio. El correo mantiene su confirmación propia. Se evita abrir secciones por iniciativa de Niza durante estas operaciones.
 - Pruebas con datos ficticios en `tests/niza-budget-save.test.mjs` y `tests/niza-budget-ui-save.test.mjs`. Pendiente prueba con voz real.
 
 ## Niza sin inhibiciones · 20 de diciembre de 2026

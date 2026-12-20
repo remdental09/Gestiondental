@@ -22,6 +22,13 @@ export function isBudgetDisplayRequest(text: string, hasBudgetContext = false): 
   return display && (budget || hasBudgetContext && !other && (pronoun || /\b(?:pantalla|resultado|borrador)\b/.test(t)));
 }
 
+/** Crear o guardar un presupuesto no pide abrir una ficha o sección por iniciativa propia. */
+export function isBudgetPatientNavigationRequest(text:string):boolean {
+  const t=normalize(text);
+  if(/\b(no|nunca|espera|todavia|cuando|despues)\b/.test(t))return false;
+  return /\b(?:abre|abrir|abreme|muestra|muestrame|ir|ve|entra|entrar)\b.*\b(?:ficha|pacientes|agenda|inicio)\b/.test(t);
+}
+
 /** Orden expresa de imprimir (no «cómo imprimo», ni negada). */
 export function isBudgetPrintRequest(text: string): boolean {
   const t = normalize(text);

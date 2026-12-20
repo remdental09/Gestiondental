@@ -82,7 +82,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { isBudgetEditorSaveControl } from "@/lib/niza-budget-ui-save";
@@ -1418,7 +1418,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const directDoc = docTarget?.mode === "direct" ? docTarget.patientId : undefined;
               const budgetConversation=isBudgetCreationRequest(utteranceRef.current)||
                 (budgetDraftPatientRef.current!==null && (budgetDraftTools.has(item.name)||isBudgetDisplayRequest(turnAtCall,true)));
-              const patientNavigationRequested=displayAllowed && (/\b(?:abre|abrir|muestra|muestrame|ir|entra)\b.*\b(?:ficha|pacientes|agenda|inicio)\b/i.test(utteranceRef.current.normalize("NFD").replace(/[\u0300-\u036f]/g,"")) || !isBudgetDisplayRequest(turnAtCall,true));
+              const patientNavigationRequested=displayAllowed && isBudgetPatientNavigationRequest(utteranceRef.current);
               const budgetButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
                 /presupuest|cotizaci[oó]n/i.test(String(callArgs.label??(typeof callArgs.ref==="string"?elementForRef(callArgs.ref)?.textContent:"")??""));
               const blockedBudgetNavigation=budgetConversation&&!patientNavigationRequested&&

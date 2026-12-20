@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isBudgetEditorSaveControl } from "../lib/niza-budget-ui-save.ts";
-import { isBudgetSaveRequest, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "../lib/niza-budget-presentation.ts";
+import { isBudgetSaveRequest, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization, isBudgetPatientNavigationRequest } from "../lib/niza-budget-presentation.ts";
 import { isBudgetEmailRequest } from "../lib/live-budget-delivery.ts";
 
 test("la orden compuesta conserva la intención de guardar y la solicitud de correo",()=>{
@@ -40,4 +40,11 @@ test("el editor y el ejecutor comparten la ruta de guardado verificado",()=>{
   assert.match(panel,/isBudgetEditorSaveControl\(requestedItem.name,a,activeDialog\(\),elementForRef\)/);
   assert.match(panel,/recoverBudgetSave \? \{\.\.\.requestedItem,name:"save_budget_draft"\}/);
   assert.match(panel,/result=await runBudgetSave\(/);
+});
+
+test("una orden de presupuesto no autoriza abrir secciones o fichas automáticamente",()=>{
+  for(const phrase of ["¿Puedes hacer un presupuesto para el paciente?","Guarda y envíalo","Muéstrame el presupuesto","No abras la ficha"])
+    assert.equal(isBudgetPatientNavigationRequest(phrase),false,phrase);
+  for(const phrase of ["Abre la ficha del paciente","Muéstrame la ficha","Ir a la agenda"])
+    assert.equal(isBudgetPatientNavigationRequest(phrase),true,phrase);
 });
