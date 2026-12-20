@@ -76,7 +76,7 @@ test("el panel: carga y búsqueda en paralelo, intención según la última fras
   assert.match(panel, /const search = isEngine\(requested\) \? patientSearchAlongside\(callArgs\.patient/);
   assert.ok(panel.indexOf("const search = isEngine") < panel.indexOf("await engines.select(requested)"), "la búsqueda parte antes de esperar al motor");
   assert.match(panel, /utteranceRef\.current = ""/);
-  assert.match(panel, /session\.input_transcript\.done"\) \{ const said/);
+  assert.match(panel, /session\.input_transcript\.done"\) \{ budgetTranscriptFinalRef\.current=true; const said/);
   assert.match(panel, /if \(toolKind\(item\.name\) === "read"\) \{/);
   assert.match(panel, /presentLater = \(\) => present\(true\)/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
   assert.match(panel, /if \(!deferred\) \{\s*activityToken = \+\+activitySequence\.current;/);
