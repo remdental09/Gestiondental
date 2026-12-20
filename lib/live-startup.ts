@@ -74,6 +74,23 @@ export function liveResumeEvents(context: string, batchId: string) {
 
 export type StartupStage = "microphone" | "ice" | "server" | "remote" | "ready" | "response" | "failed";
 export type StartupTiming = { trigger: "button" | "wake"; marks: Partial<Record<StartupStage, number>> };
+/** Duraciones del servidor, sin identificadores ni contenido de la conversación. */
+export type LiveServerTiming = {
+  validationMs: number;
+  preparationMs: number;
+  providerMs: number;
+  registrationMs: number;
+};
+
+export function liveServerTiming(start: number, validated: number, providerStart: number, providerEnd: number, finished: number): LiveServerTiming {
+  const elapsed = (a: number, b: number) => Math.max(0, Math.round(b - a));
+  return {
+    validationMs: elapsed(start, validated),
+    preparationMs: elapsed(validated, providerStart),
+    providerMs: elapsed(providerStart, providerEnd),
+    registrationMs: elapsed(providerEnd, finished),
+  };
+}
 
 /** Mediciones locales acumuladas, sin audio, transcripciones ni identificadores. */
 export class LiveStartupTiming {

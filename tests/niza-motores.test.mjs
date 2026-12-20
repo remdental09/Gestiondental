@@ -130,7 +130,8 @@ test("la ruta parte con el motor directo y el panel atiende select_engine sin to
   const route = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
   assert.match(route, /engineTools\(allTools, "directo"\)/);
   assert.match(readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8"), /NIZA_ENGINE_INSTRUCTION/);
-  assert.match(route, /engines: engines \? \{ tools: allTools, instructions:/);
+  assert.match(route, /const engineData = engines \? \{ tools: allTools, instructions:/);
+  assert.match(route, /engines: engineData/);
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /enginesRef\.current\?\.handle\(message\)/);
   assert.match(panel, /if \(!retryReasoning && !engineCall\) try \{/);

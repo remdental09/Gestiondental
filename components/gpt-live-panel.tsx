@@ -31,7 +31,7 @@ import { recoverAction } from "@/lib/niza-recovery";
 import { AGENDA_CHANGED } from "@/components/next-controls";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
-import { createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming } from "@/lib/live-startup";
+import { createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
 import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
@@ -365,6 +365,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const startupResponseSeenRef = useRef(false);
   const startupTimerRef = useRef<number | null>(null);
   const [startupTiming, setStartupTiming] = useState<StartupTiming | null>(null);
+  const [serverTiming, setServerTiming] = useState<LiveServerTiming | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<NizaChannel | null>(null);
@@ -1199,6 +1200,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         ] as const).map(([stage, label]) => startupTiming.marks[stage] !== undefined &&
           <div key={stage} className="flex justify-between gap-3"><dt>{label}</dt><dd>{(startupTiming.marks[stage]! / 1000).toLocaleString("es-CL", { maximumFractionDigits: 2 })} s</dd></div>)}
       </dl>
+      {serverTiming && <>
+        <p className="mt-2">Dentro del servidor, por etapa.</p>
+        <dl className="mt-1 space-y-0.5">
+          {([
+            ["validationMs", "Validación"], ["preparationMs", "Preparación de SpeakDent"],
+            ["providerMs", "Solicitud a OpenAI"], ["registrationMs", "Registro de la sesión"],
+          ] as const).map(([stage, label]) =>
+            <div key={stage} className="flex justify-between gap-3"><dt>{label}</dt><dd>{(serverTiming[stage] / 1000).toLocaleString("es-CL", { maximumFractionDigits: 2 })} s</dd></div>)}
+        </dl>
+      </>}
     </details>
   );
   // trigger "wake": abierta con «Niza, despierta»; el servidor responde siempre con el saludo personal.
@@ -1217,6 +1228,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     startupTimingRef.current = startupTrace;
     startupResponseSeenRef.current = false;
     setStartupTiming(null);
+    setServerTiming(null);
     callResumeConfirmationPendingRef.current = resumesMobileCall;
     claps.pause();
     wake.pause();
@@ -2823,13 +2835,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         response = await openSession();
       }
       startupTimingRef.current?.mark("server");
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
       }
       if (data.credit) { personalCreditRef.current=data.credit.period==="saldo"; setCredit(data.credit); }
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
+      if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       if (data.credit) startCreditTimer(data.credit);
       sessionIdRef.current = data.sessionId;
       const adaptive = data.reasoning;

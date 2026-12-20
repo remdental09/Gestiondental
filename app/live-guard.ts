@@ -8,8 +8,15 @@ export type GuardDb={prepare(sql:string):Statement};
 type Guard={owner_id:string;token:string;session_id:string|null;lease_until:number;hard_until:number;provider_until:number;state:string};
 const changed=(r:{meta?:{changes?:number}})=>Boolean(r.meta?.changes);
 export async function reserveLive(db:GuardDb,owner:string,token:string,now=Date.now()){
- await db.prepare("DELETE FROM live_session_guard WHERE owner_id=? AND session_id IS NULL AND lease_until<=?").bind(owner,now).run();
- return changed(await db.prepare("INSERT OR IGNORE INTO live_session_guard(owner_id,token,lease_until,hard_until) VALUES(?,?,?,?)").bind(owner,token,now+LIVE_START_LEASE_MS,now+LIVE_START_LEASE_MS).run());
+ const remove=db.prepare("DELETE FROM live_session_guard WHERE owner_id=? AND session_id IS NULL AND lease_until<=?").bind(owner,now);
+ const insert=db.prepare("INSERT OR IGNORE INTO live_session_guard(owner_id,token,lease_until,hard_until) VALUES(?,?,?,?)").bind(owner,token,now+LIVE_START_LEASE_MS,now+LIVE_START_LEASE_MS);
+ const batch=(db as GuardDb & {batch?:(statements:Statement[])=>Promise<Array<{meta?:{changes?:number}}>>}).batch;
+ if(typeof batch==="function"){
+  const results=await batch.call(db,[remove,insert]);
+  return changed(results[1]);
+ }
+ await remove.run();
+ return changed(await insert.run());
 }
 export async function abandonStart(db:GuardDb,owner:string,token:string){
  await db.prepare("DELETE FROM live_session_guard WHERE owner_id=? AND token=? AND session_id IS NULL").bind(owner,token).run();

@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { asProfessionalTitle, type ClinicianProfile, type ProfessionalTitle } from "@/lib/clinician-profile";
+import { runD1Setup } from "../lib/d1-setup.ts";
 
-type Db = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown>; first<T>(): Promise<T | null> }; run(): Promise<unknown> } };
+type Db = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown>; first<T>(): Promise<T | null> }; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }> } };
 export const profileDb = () => (env as unknown as { DB?: Db }).DB;
 
 // Una sola inicialización por conexión D1, incluso si dos perfiles se leen a la vez al iniciar voz.
@@ -12,14 +13,23 @@ export function ensureProfileTable(database: Db): Promise<void> {
     ready = (async () => {
       await database.prepare(
         "CREATE TABLE IF NOT EXISTS clinician_profiles (owner_id TEXT PRIMARY KEY, email TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL, " +
-        "rut TEXT NOT NULL, specialty TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        "rut TEXT NOT NULL, specialty TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, extra_titles TEXT NOT NULL DEFAULT '', " +
+        "clinic_name TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT 'Chile', title TEXT NOT NULL DEFAULT 'Dr(a).')"
       ).run();
-      for (const sql of [
-        "ALTER TABLE clinician_profiles ADD COLUMN extra_titles TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE clinician_profiles ADD COLUMN clinic_name TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE clinician_profiles ADD COLUMN country TEXT NOT NULL DEFAULT 'Chile'",
-        "ALTER TABLE clinician_profiles ADD COLUMN title TEXT NOT NULL DEFAULT 'Dr(a).'",
-      ]) await database.prepare(sql).run().catch(() => undefined);
+      const columns = [
+        ["extra_titles", "ALTER TABLE clinician_profiles ADD COLUMN extra_titles TEXT NOT NULL DEFAULT ''"],
+        ["clinic_name", "ALTER TABLE clinician_profiles ADD COLUMN clinic_name TEXT NOT NULL DEFAULT ''"],
+        ["country", "ALTER TABLE clinician_profiles ADD COLUMN country TEXT NOT NULL DEFAULT 'Chile'"],
+        ["title", "ALTER TABLE clinician_profiles ADD COLUMN title TEXT NOT NULL DEFAULT 'Dr(a).'"],
+      ];
+      const info = await database.prepare("PRAGMA table_info(clinician_profiles)").all<{ name: string }>().catch(() => null);
+      const existing = info ? new Set(info.results.map(column => column.name)) : null;
+      const missing = columns.filter(([name]) => !existing?.has(name)).map(([, sql]) => sql);
+      try { await runD1Setup(database, missing); }
+      catch {
+        // Otro inicio puede haber añadido una columna mientras se comprobaba el esquema.
+        for (const sql of missing) await database.prepare(sql).run().catch(() => undefined);
+      }
     })();
     profileTables.set(database, ready);
     void ready.catch(() => profileTables.delete(database));

@@ -51,6 +51,21 @@ function fixture(){
  const db={prepare(query){const stmt=sql.prepare(query);const bind=(...args)=>({async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}});return {...bind(),bind}}};
  return {sql,db};
 }
+test('la reserva usa un lote si D1 lo admite y conserva sesiones activas',async()=>{
+ const {sql,db}=fixture();
+ try{
+  let batches=0;
+  db.batch=async statements=>{batches++;const results=[];for(const statement of statements)results.push(await statement.run());return results;};
+  const now=Date.now();
+  assert.equal(await reserveLive(db,'owner','old',now),true);
+  assert.equal(await attachLive(db,'owner','old','active',120,now),true);
+  assert.equal(await reserveLive(db,'owner','expired',now),true);
+  assert.equal(await reserveLive(db,'owner','new',now+91000),true);
+  assert.equal(batches,3);
+  assert.equal(sql.prepare("SELECT session_id FROM live_session_guard WHERE token='old'").get().session_id,'active');
+  assert.equal(sql.prepare("SELECT token FROM live_session_guard WHERE token='expired'").get(),undefined);
+ }finally{sql.close()}
+});
 test('real guard: two concurrent starts, owner isolation, expiry, provider failure and retry',async()=>{
  const {sql,db}=fixture();
  try{

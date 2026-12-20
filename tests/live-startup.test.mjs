@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LIVE_DATA_CHANNEL_ID, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveCommandMatches, liveResumeEvents, liveStartupInput } from "../lib/live-startup.ts";
+import { LIVE_DATA_CHANNEL_ID, createLiveVoiceTransport, LiveStartupTiming, liveServerTiming, liveCommandId, liveCommandMatches, liveResumeEvents, liveStartupInput } from "../lib/live-startup.ts";
 import { rejectedLiveSource } from "../lib/live-idle.ts";
 import { LiveResponseGate, liveProviderErrorField } from "../lib/live-response-gate.ts";
 import { AdaptiveReasoning } from "../lib/live-adaptive-reasoning.ts";
@@ -114,6 +114,18 @@ test("los tiempos son acumulados y no se sobrescriben con eventos repetidos", ()
   assert.deepEqual(timing.mark("ready"), { trigger: "wake", marks: { microphone: 50, ready: 700 } });
   now = 1200;
   assert.equal(timing.mark("response").marks.response, 1100);
+});
+
+test("el servidor informa duraciones independientes por etapa", () => {
+  assert.deepEqual(liveServerTiming(100, 180, 700, 1810, 1950), {
+    validationMs: 80, preparationMs: 520, providerMs: 1110, registrationMs: 140,
+  });
+  assert.deepEqual(liveServerTiming(10, 8, 9, 9, 7), {
+    validationMs: 0, preparationMs: 1, providerMs: 0, registrationMs: 0,
+  });
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.match(read("../app/api/live/session/route.ts"), /serverTiming,/);
+  assert.match(read("../components/gpt-live-panel.tsx"), /setServerTiming\(data.serverTiming \?\? null\)/);
 });
 
 test("la ruta y el panel usan el mismo canal y reservan la continuidad para la confirmación", () => {

@@ -1,6 +1,7 @@
 // Configuración y estado de los modelos de voz de Niza en D1 (migración 0078; también se crean solas si faltan).
 // Sin datos de pacientes: solo modelo, resultado técnico, código de error y latencia.
 import { isLiveVoiceModel, liveModelConfigFromEnv, LIVE_VOICE_MODELS, normalizeLiveModelConfig, type LiveModelConfig, type LiveVoiceModelId } from "../lib/live-models.ts";
+import { runD1Setup } from "../lib/d1-setup.ts";
 
 type Statement = {
   bind(...values: unknown[]): Statement;
@@ -18,7 +19,7 @@ export const VOICE_TABLES_SQL = [
 
 let ensured: Promise<void> | null = null;
 export function ensureVoiceTables(db: VoiceConfigDb): Promise<void> {
-  ensured ??= (async () => { for (const sql of VOICE_TABLES_SQL) await db.prepare(sql).run(); })().catch(error => { ensured = null; throw error; });
+  ensured ??= runD1Setup(db, VOICE_TABLES_SQL).catch(error => { ensured = null; throw error; });
   return ensured;
 }
 /** Solo pruebas. */
