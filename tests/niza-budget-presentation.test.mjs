@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "../lib/niza-budget-presentation.ts";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetDisplayRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "../lib/niza-budget-presentation.ts";
 import { routeLiveContext } from "../lib/live-context-route.ts";
 import { screenActivity } from "../lib/live-screen-activity.ts";
 import { operationPhase } from "../lib/live-orchestrator.ts";
@@ -76,6 +76,7 @@ test("preparar, consultar y enviar un presupuesto nunca navega automáticamente"
 
 test("el panel escrito y de voz usa la solicitud explícita para mostrar y guarda aparte", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  // Abrir una pantalla nunca ocurre por iniciativa de Niza: mostrar exige la petición del profesional.
   assert.match(panel, /item.name==="show_budget_draft"&&!isBudgetDisplayRequest\(utteranceRef.current,true\)/);
   assert.match(panel, /result=await runBudgetSave\(/);
   assert.match(panel, /budgetTurnRef\.current===budgetTurnAtCall/);
@@ -94,4 +95,14 @@ test("un borrador oculto se reconoce como propuesta y espera antes de mostrarse"
   assert.equal(operationPhase({prepared:true,shown:false,saved:false}), "proposal");
   assert.equal(operationPhase({shown:false,displayNotRequested:true}), "awaiting_input");
   assert.equal(operationPhase({shown:false}), "failed");
+});
+
+test("mostrar, imprimir, descartar y enviar: como la receta, solo una negativa explícita frena la llamada de Niza", () => {
+  for (const text of ["", "Muéstramelo", "Imprime el presupuesto", "Descártalo", "Envíalo por correo", "Sí"]) assert.equal(isBudgetActionDenied(text), false, text);
+  for (const text of ["No lo muestres", "No me lo imprimas", "No lo descartes", "No lo envíes", "Espera", "Todavía no", "Imprímelo después"]) assert.equal(isBudgetActionDenied(text), true, text);
+});
+
+test("negativas dentro de la frase frenan la acción; «no hay problema, guárdalo» no", () => {
+  for (const text of ["Niza, no quiero ver el presupuesto", "Niza, no borres los borradores", "No, espera", "No", "Niza, no lo desechas todavía"]) assert.equal(isBudgetActionDenied(text), true, text);
+  for (const text of ["No hay problema, guárdalo", "Guárdalo, no lleva descuento", "Elimina los otros 3"]) assert.equal(isBudgetActionDenied(text), false, text);
 });

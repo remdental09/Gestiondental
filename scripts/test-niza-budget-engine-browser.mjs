@@ -190,7 +190,7 @@ try{
   const printed=await s.run('Imprime el presupuesto '+folio,'print_budget',{budgetId:folio});
   assert.equal(printed.printRequested,true,JSON.stringify(printed));assert.equal(store.prints,prints+1);
   assert.equal(await s.p.locator('[data-budget-print-dialog]').count(),0);
-  assert.equal((await s.run('Revisa la impresora','print_budget',{budgetId:folio})).printRequested,false,'sin orden expresa no imprime');
+  assert.equal((await s.run('No la imprimas todavía','print_budget',{budgetId:folio})).printRequested,false,'con una negativa explícita no imprime');
   ok('M impresión sin vista previa '+tag);
   // H: enviar por correo sin abrir ventanas.
   const mails=store.emails;

@@ -227,6 +227,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-acciones-como-receta", tipo: "confirmacion", motores: "gestion",
+    orden: ["imprim", "descart", "envi", "presupuest"], ejemplo: "Imprime el presupuesto (la transcripción no llega)",
+    regla: "Imprimir, descartar y preparar el correo de un presupuesto siguen la técnica de la receta: la llamada de Niza basta, sin esperar la transcripción ni una frase exacta. Solo una negativa explícita («no lo imprimas», «espera», «después») frena. Se mantienen el «sí» hablado para descartar con contenido y para enviar el correo. Abrir pantallas (mostrar el borrador o el PDF) no cambia: solo cuando el profesional lo pide, sin iniciativa de Niza.",
+    ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
+    origen: { fecha: "2026-12-20", motivo: "Luis: guardar ya funciona tras quitar el filtro de texto; pidió quitar el mismo problema de las demás acciones de presupuesto que dependían de la transcripción." },
+    prueba: "tests/niza-budget-presentation.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-verificar-folio-repetido", tipo: "motor", motores: "gestion",
     orden: ["presupuest", "folio", "guardado", "verific"], ejemplo: "Verifica el folio del presupuesto guardado",
     regla: "Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.",

@@ -117,9 +117,9 @@ export function isBudgetDiscardRequest(text: string): boolean {
  */
 export function budgetDiscardAuthorization(input: { text: string; approved: boolean; orderTurn: number | null; turn: number }): "confirmed" | "order" | null {
   if (input.approved) return "confirmed";
-  if (isBudgetDiscardRequest(input.text)) return "order";
-  if (input.orderTurn !== null && input.orderTurn === input.turn - 1 && isBudgetSaveAffirmation(input.text)) return "order";
-  return null;
+  // La llamada de Niza basta; solo una negativa explícita la frena. Con contenido, la herramienta sigue pidiendo el «sí» hablado.
+  if (isBudgetActionDenied(input.text)) return null;
+  return "order";
 }
 
 /**
@@ -130,6 +130,24 @@ export function isBudgetSaveDenied(text: string): boolean {
   const t = normalize(text);
   if (!t) return false;
   return /\b(?:no|nunca|jamas)\s+(?:lo\s+|la\s+|me\s+|se\s+)?(?:guardes?|guardar|guardemos|guarde|guardalo|guardala)\b/.test(t) ||
-    /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:no|espera|esperate|alto|detente|cancela|cancelalo)\b/.test(t) || /\b(?:espera|esperate)\b/.test(t) ||
+    /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:espera|esperate|alto|detente|cancela|cancelalo)\b/.test(t) || /^\s*no\s*(?:[,.;!]|$)/i.test(text) || /\b(?:espera|esperate)\b/.test(t) ||
     /\bguard\w*\s+(?:despues|luego|mas tarde|manana)\b/.test(t) || /\b(?:no\s+quiero|no\s+deseo)\s+guardar/.test(t);
+}
+
+/**
+ * Negativa o aplazamiento explícito de cualquier acción de presupuesto (mostrar, imprimir, descartar, enviar).
+ * Como en la receta, la llamada de Niza basta; solo «no lo muestres», «espera», «todavía no», «después» la frenan.
+ */
+export function isBudgetActionDenied(text: string): boolean {
+  if (!normalize(text)) return false;
+  const verbs = "guard\\w*|muestr\\w*|mostr\\w*|ensen\\w*|ver|abr\\w*|imprim\\w*|descart\\w*|desech\\w*|borr\\w*|elimin\\w*|envi\\w*|mand\\w*|cancel\\w*";
+  // Una negativa vale dentro de su propia cláusula («Niza, no quiero ver el presupuesto»); «no hay problema, guárdalo» no la frena.
+  const clauseDenial = new RegExp("^(?:niza\\s+)?(?:no|nunca|jamas)\\s+(?:\\w+\\s+){0,3}?(?:" + verbs + ")\\b");
+  for (const clause of text.split(/[,;.!?¿¡:]+/)) {
+    const t = normalize(clause);
+    if (t && clauseDenial.test(t)) return true;
+  }
+  const t = normalize(text);
+  return /\b(?:todavia|aun|ahora)\s+no\b/.test(t) || /^(?:niza\s+)?(?:espera|esperate|alto|detente)\b/.test(t) || /^\s*(?:niza[,\s]+)?no\s*(?:[,.;!]|$)/i.test(text) || /\b(?:espera|esperate|detente)\b/.test(t) ||
+    new RegExp("\\b(?:" + verbs + ")\\s+(?:despues|luego|mas tarde|manana)\\b").test(t);
 }

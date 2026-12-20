@@ -83,7 +83,7 @@ import { recordManagementNames, runRecordManagement } from "@/lib/live-record-ma
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
 import { onSpeechStarted, onDelta, onDone, onNoise, type TurnState } from "@/lib/live-transcript-turn";
-import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
+import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
 import { budgetEditorSaveKey, isBudgetEditorSaveControl } from "@/lib/niza-budget-ui-save";
@@ -1810,7 +1810,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output=JSON.stringify({shown:false,displayNotRequested:true,message:"La vista previa se abrirá cuando el profesional pida verla."});
                   else if((item.name==="prepare_budget_email"||item.name==="send_budget_email")&&
                     (activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId)){
-                    if(item.name==="prepare_budget_email"||!args.reviewId&&isBudgetEmailRequest(utteranceRef.current,true)){
+                    if(item.name==="prepare_budget_email"||!args.reviewId&&!isBudgetActionDenied(utteranceRef.current)){
                       output=JSON.stringify(await offerBudgetEmail(patientId,budgetId));
                     }else{
                       const result=await budgetActionRef.current?.("send_budget_email",args,undefined,voiceApproved)??{sent:false,message:"Correo no disponible."};
@@ -1837,7 +1837,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       if(!handler||!current())output=JSON.stringify({ok:false,message:"La vista previa no está disponible. No se envió nada."});
                       else{
                         const preparingOffer=item.name==="prepare_budget_email" ||
-                          (item.name==="send_budget_email" && !args.reviewId && !callArgs.confirmationId && isBudgetEmailRequest(utteranceRef.current,true));
+                          (item.name==="send_budget_email" && !args.reviewId && !callArgs.confirmationId && !isBudgetActionDenied(utteranceRef.current));
                         let result:Record<string,unknown>=preparingOffer
                           ?await offerBudgetEmail(patientId,budgetId)
                           :await handler.run(item.name,args,voiceApproved);
@@ -1909,8 +1909,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
                     else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:speechPendingAtCall&&budgetTurnRef.current===budgetTurnAtCall+1?budgetTurnAtCall+1:budgetTurnAtCall}))
                       output=JSON.stringify({discarded:false,notRequested:true,message:"El profesional no pidió descartar en este turno: no se descartó nada. Cuando lo ordene, llama discard_budget_draft en ese mismo turno (sin preguntar tú): la herramienta descarta los vacíos y hace la única pregunta para los que tienen prestaciones."});
-                    else if(item.name==="print_budget"&&!isBudgetPrintRequest(utteranceRef.current))
-                      output=JSON.stringify({printRequested:false,message:"Imprime solo cuando el profesional lo pida expresamente."});
+                    else if(item.name==="print_budget"&&isBudgetActionDenied(utteranceRef.current))
+                      output=JSON.stringify({printRequested:false,message:"El profesional pidió esperar: no se imprimió. Imprime cuando lo ordene."});
                     else if(!current()||(!budgetDraftTools.has(item.name)&&item.name!=="list_patient_budgets"&&item.name!=="print_budget"&&screenRef.current?.patientId!==args.patientId))
                       output=JSON.stringify({ok:false,message:"Identifica al paciente exacto. No se cambió nada."});
                     else {
