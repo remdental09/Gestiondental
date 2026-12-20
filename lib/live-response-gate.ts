@@ -1,3 +1,5 @@
+import { liveCommandMatches } from "./live-startup.ts";
+
 /** One continuation per completed tool batch, scoped to one WebRTC data channel.
  * Never repeats a clinical operation. Only a correlated, explicit active-response rejection
  * may requeue the response creation once, after the active response has finished.
@@ -24,8 +26,8 @@ export class LiveResponseGate {
   }
   started(): void { this.inFlight = null; this.retried = false; }
   reject(message: Record<string, unknown>, active: number): boolean {
-    const error = message.error as { code?: unknown; event_id?: unknown } | undefined;
-    if (!this.inFlight || (error?.event_id !== this.inFlight && message.client_event_id !== this.inFlight && message.event_id !== this.inFlight)) return false;
+    const error = message.error as { code?: unknown } | undefined;
+    if (!this.inFlight || !liveCommandMatches(message, this.inFlight)) return false;
     this.inFlight = null;
     if (error?.code === "conversation_already_has_active_response" && active > 0 && !this.retried) {
       this.retried = true;
@@ -46,5 +48,6 @@ export function liveProviderErrorField(value: unknown): string {
   const normalized = value.replace(/\[\d+\]/g, "[]");
   return /^(?:session\.)?delegation\.responses\.(?:model|reasoning(?:\.effort)?|tools(?:\[\])?|instructions|parallel_tool_calls)$/.test(normalized)
     || /^(?:session\.)?(?:model|audio|audio\.output\.voice|speech_eagerness|wake_policy|store|safety_identifier)$/.test(normalized)
-    || /^transport(?:\.sdp|\.type)?$/.test(normalized) ? normalized : "";
+    || /^(?:session\.)?input(?:\[\]\.(?:role|content(?:\[\]\.(?:type|text))?))?$/.test(normalized)
+    || /^transport(?:\.sdp|\.type|\.dcid)?$/.test(normalized) ? normalized : "";
 }

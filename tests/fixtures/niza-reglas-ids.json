@@ -40,5 +40,6 @@
   "presupuesto-ruido-sin-transcripcion",
   "presupuesto-voz-sin-transcripcion-pregunta",
   "presupuesto-guardar-como-receta",
-  "presupuesto-acciones-como-receta"
+  "presupuesto-acciones-como-receta",
+  "voz-inicio-sin-espera-duplicada"
 ]

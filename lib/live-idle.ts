@@ -1,3 +1,5 @@
+import { liveCommandId } from "./live-startup.ts";
+
 // Silencio de la voz: Niza se desactiva tras 15 segundos si no está respondiendo ni usando herramientas.
 // El reloj lo lleva el panel (silenceVerdict, más abajo), no OpenAI: ver la nota «Reloj de silencio propio».
 export const LIVE_IDLE_SECONDS = 15;
@@ -141,13 +143,14 @@ export function isSilenceBreaker(type: unknown): boolean {
 
 /** Solo etiquetas conocidas. El identificador del proveedor nunca sale al registro. */
 export function rejectedLiveSource(message: Record<string, unknown>): string {
-  const detail = message.error as { event_id?: unknown } | undefined;
-  for (const id of [message.client_event_id, detail?.event_id, message.event_id]) {
-    if (typeof id !== "string") continue;
+  const id = liveCommandId(message);
+  if (id) {
     if (id === "speakdent_greeting") return "saludo";
     if (id.startsWith("speakdent_engine_")) return "motor";
     if (id.startsWith("speakdent_reasoning_")) return "razonamiento";
     if (id.startsWith("speakdent_continue_")) return "continuacion";
+    if (id.startsWith("speakdent_resume_context_")) return "contexto";
+    if (id.startsWith("speakdent_resume_confirmed_")) return "continuacion";
   }
   return "";
 }

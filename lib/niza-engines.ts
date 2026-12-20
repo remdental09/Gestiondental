@@ -1,3 +1,5 @@
+import { liveCommandMatches } from "./live-startup.ts";
+
 /** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
  * En vez de entregar ~85 funciones juntas al modelo de delegación, Niza trabaja con un motor a la vez:
  * - directo: navegar, buscar y operar la pantalla (siempre cargado; es el núcleo de los otros dos),
@@ -137,8 +139,7 @@ export class EngineSwitch {
       return;
     }
     if (message.type === "error") {
-      const e = message.error as { event_id?: unknown } | undefined;
-      if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
+      if (liveCommandMatches(message, p.id)) p.done(false);
     }
   }
   private request(tools: readonly Named[], scope: NizaEngine | "todos"): Promise<boolean> {

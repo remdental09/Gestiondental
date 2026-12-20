@@ -31,6 +31,7 @@ import { recoverAction } from "@/lib/niza-recovery";
 import { AGENDA_CHANGED } from "@/components/next-controls";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
+import { createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
 import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
@@ -340,6 +341,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   useEffect(() => { voiceStatusRef.current = voiceStatus; }, [voiceStatus]);
   const [usage, setUsage] = useState<LiveUsageSeconds | null>(null);
   const [error, setError] = useState("");
+  const startupTimingRef = useRef<LiveStartupTiming | null>(null);
+  const startupResponseSeenRef = useRef(false);
+  const startupTimerRef = useRef<number | null>(null);
+  const [startupTiming, setStartupTiming] = useState<StartupTiming | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const channelRef = useRef<NizaChannel | null>(null);
@@ -585,6 +590,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const personalCloseRequestedRef = useRef(false);
   const callResumePendingRef = useRef(false);
   const callResumeConfirmationPendingRef = useRef(false);
+  const resumeOfferedRef = useRef(false);
+  const resumeContextSentRef = useRef(false);
+  const sendResumeContext = () => {
+    const channel = channelRef.current;
+    if (!channel || channel.readyState !== "open" || resumeContextSentRef.current) return;
+    const context = [resumeInstruction(taskRef.current), resumeJournal.current.instruction()].filter(Boolean).join(" ");
+    if (!context) return;
+    resumeContextSentRef.current = true;
+    try { for (const event of liveResumeEvents(context, crypto.randomUUID())) channel.send(JSON.stringify(event)); }
+    catch { setError("No se pudo compartir todo el contexto anterior. Verifica la tarea antes de continuar."); }
+  };
   const callResumeGreetingRef = useRef("");
   const callResumeReadyRef = useRef(false);
   const callResumeCheckRef = useRef<() => void>(() => undefined);
@@ -664,6 +680,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   }, []);
 
   const releaseMedia = useCallback(() => {
+    if (startupTimerRef.current !== null) window.clearTimeout(startupTimerRef.current);
+    startupTimerRef.current = null;
     const closingId=sessionIdRef.current;
     sessionIdRef.current="";
     const waitForServer=Boolean(closingId&&personalCreditRef.current&&!personalCloseRequestedRef.current);
@@ -976,8 +994,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         callResumeConfirmationPendingRef.current = false;
         awaitingAnswerRef.current = false;
         setError("");
-        const channel = channelRef.current;
-        if (channel?.readyState === "open") try { channel.send(JSON.stringify({type:"session.instructions.append",event_id:crypto.randomUUID(),delegation_id:null,content:"El profesional confirmó retomar. Continúa ahora sin volver a preguntar si quiere retomar. " + [resumeInstruction(taskRef.current),resumeJournal.current.instruction()].filter(Boolean).join(" ")})); } catch { /* la confirmación ya llegó por voz */ }
+        sendResumeContext();
       }
       else if (decision === "close") {
         callResumeConfirmationPendingRef.current = false;
@@ -1150,6 +1167,20 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     </div>
   );
 
+  const startupDetails = startupTiming && (
+    <details className="max-w-xs text-left text-xs text-[#473a6d]" data-testid="niza-startup-timing">
+      <summary className="cursor-pointer underline">Tiempo del último inicio</summary>
+      <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la frase de activación" : "el botón"}.</p>
+      <dl className="mt-1 space-y-0.5">
+        {([
+          ["microphone", "Micrófono listo"], ["ice", "Red preparada"], ["server", "Respuesta del servidor"],
+          ["remote", "Respuesta WebRTC aplicada"], ["ready", "Sesión lista"], ["response", "Primera transcripción de voz"],
+          ["failed", "Inicio fallido"],
+        ] as const).map(([stage, label]) => startupTiming.marks[stage] !== undefined &&
+          <div key={stage} className="flex justify-between gap-3"><dt>{label}</dt><dd>{(startupTiming.marks[stage]! / 1000).toLocaleString("es-CL", { maximumFractionDigits: 2 })} s</dd></div>)}
+      </dl>
+    </details>
+  );
   // trigger "wake": abierta con «Niza, despierta»; el servidor responde siempre con el saludo personal.
   const startSession = async (trigger: "button" | "wake" = "button", transport: "voice" | "text" = "voice") => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
@@ -1159,6 +1190,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const resumesMobileCall = !startsInChat && callResumePendingRef.current;
     if(startsInChat){callResumePendingRef.current=false;callResumeReadyRef.current=false;clearCallInterruptionMarker();}
     const continuity = resumeJournal.current.instruction();
+    const offerResume = Boolean(resumeInstruction(taskRef.current) || continuity);
+    resumeOfferedRef.current = offerResume || resumesMobileCall;
+    resumeContextSentRef.current = false;
+    const startupTrace = startsInChat ? null : new LiveStartupTiming(trigger);
+    startupTimingRef.current = startupTrace;
+    startupResponseSeenRef.current = false;
+    setStartupTiming(null);
     callResumeConfirmationPendingRef.current = resumesMobileCall;
     claps.pause();
     wake.pause();
@@ -1226,6 +1264,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
       let peer: RTCPeerConnection | null = null;
       let channel: NizaChannel;
+      let dcid: number | undefined;
+      let micReady: Promise<{ ok: true } | { ok: false; cause: unknown }> | null = null;
       if (startsInChat && !archive.selectedId()) throw new Error("Abre una conversación antes de escribir.");
       if (startsInChat) {
         channel = new NizaTextChannel(mobileSession ? "manos" : nizaModeRef.current);
@@ -1234,22 +1274,30 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
         const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
         setMicEchoCancellation(!noEcho);
-        const stream = await acquireMicStream();
-        if(!orchestratorRef.current.isCurrent(operationEpoch)){
-          releaseMicStream(stream);
-          if (resumesMobileCall) { callResumePendingRef.current = false; callResumeConfirmationPendingRef.current = false; }
-          return;
-        }
-        streamRef.current = stream;
-        halfDuplexRef.current?.stop();
-        halfDuplexRef.current = noEcho ? createHalfDuplex(() => applyMicGate()) : null;
-        applyMicGate();
-        audioRouteRef.current?.sync();
-        peer = new RTCPeerConnection();
-        const voicePeer = peer;
+        // Preparar WebRTC y pedir el micrófono en paralelo. La oferta ya incluye audio aunque aún no llegue la pista.
+        const transport = createLiveVoiceTransport();
+        const voicePeer = transport.peer;
+        const sender = transport.sender;
+        peer = voicePeer;
         peerRef.current = voicePeer;
-        micSenderRef.current = null;
-        stream.getTracks().forEach(track => { const sender = voicePeer.addTrack(track, stream); if (track.kind === "audio") micSenderRef.current = sender; });
+        micSenderRef.current = sender;
+        channel = transport.channel;
+        dcid = transport.dcid;
+        micReady = acquireMicStream().then(async stream => {
+          if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== voicePeer) {
+            releaseMicStream(stream);
+            return;
+          }
+          streamRef.current = stream;
+          halfDuplexRef.current?.stop();
+          halfDuplexRef.current = noEcho ? createHalfDuplex(() => applyMicGate()) : null;
+          applyMicGate();
+          audioRouteRef.current?.sync();
+          const track = stream.getAudioTracks()[0];
+          if (!track) throw new Error("El micrófono no entregó una pista de audio.");
+          await sender.replaceTrack(track);
+          startupTrace?.mark("microphone");
+        }).then(() => ({ ok: true as const }), cause => ({ ok: false as const, cause }));
         voicePeer.ontrack = event => {
           if (peerRef.current !== voicePeer) return;
           const remote = event.streams[0] ?? new MediaStream([event.track]);
@@ -1261,7 +1309,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           bindVoiceOutput(audioRef.current, remote);
           if (!chatOpenRef.current) void audioRef.current.play().catch(() => setError(callResumeConfirmationPendingRef.current ? "Toca el botón de Niza para retomar la conversación." : "Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
         };
-        channel = voicePeer.createDataChannel("oai-events");
       }
       const handledCalls = new Set<string>();
       channelRef.current = channel;
@@ -2569,6 +2616,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (!chatOpenRef.current) listenForHangUp(message);
         if (message.type==="session.input_transcript.delta" && typeof message.delta==="string" && !chatOpenRef.current) appendChat("user",message.delta,"voice",true);
         if (message.type==="session.output_transcript.delta" && typeof message.delta==="string") {
+          if (!startupResponseSeenRef.current && startupTimingRef.current) {
+            startupResponseSeenRef.current = true;
+            setStartupTiming(startupTimingRef.current.mark("response"));
+          }
           if (chatBusyRef.current) chatSpeechRef.current=chatSpeechRef.current+message.delta;
           else if (!chatOpenRef.current) appendChat("assistant",message.delta,"voice",true);
         }
@@ -2588,7 +2639,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; applyTranscriptTurn(onNoise); }, 4000);
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); }
-        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;
@@ -2602,8 +2653,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         let recoveredContinuation = false;
         if (message.type === "error") {
           // Los rechazos de ajustes de sesión no son el fin de una delegación independiente.
-          const providerError = message.error as { event_id?: unknown } | undefined;
-          const rejectedEvent = providerError?.event_id ?? message.client_event_id ?? message.event_id;
+          const rejectedEvent = liveCommandId(message);
           if (!rejectedLiveSource(message) && (typeof rejectedEvent !== "string" || !/^speakdent_(?:reasoning|engine)_/.test(rejectedEvent))) delegatingRef.current = false;
           recoveredContinuation = continuation.reject(message, activeResponseIdsRef.current.size);
           awaitingToolReplyRef.current = continuation.waiting;
@@ -2614,6 +2664,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (message.type === "session.started") {
           if (voiceStatusRef.current === "closing") return;
           liveStartedRef.current=true;
+          if (startupTimerRef.current !== null) window.clearTimeout(startupTimerRef.current);
+          startupTimerRef.current = null;
+          const timing = startupTimingRef.current?.mark("ready");
+          if (timing) setStartupTiming(timing);
           voiceStatusRef.current = "connected";
           setVoiceStatus("connected");
           if (!startsInChat) startSilenceClock(); // solo la conversación de voz tiene reloj de silencio
@@ -2630,7 +2684,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const code = liveProviderErrorCode(detail.code);
           const param = liveProviderErrorField(detail.param);
           const source = rejectedLiveSource(message);
-          if (code === "invalid_value" && lastActivityAtRef.current === null && !startsInChat) {
+          if (code === "invalid_value" && !source && !liveStartedRef.current && lastActivityAtRef.current === null && !startsInChat) {
             startupRejectedRef.current = true;
           }
           console.warn("[niza-live-event]", { code, param, recoveredContinuation });
@@ -2638,7 +2692,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const safeDetail = [code || "unknown", source, param.replace(/\[\]/g, "")].filter(Boolean).join(" ");
             try { recordLiveFailure({ tool: "error_gpt_live", screen: describeScreen(screenRef.current), message: safeDetail, names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca interrumpe la sesión */ }
             if (source !== "motor" && source !== "razonamiento" && source !== "saludo") completeChat(true);
-            if (source !== "motor" && source !== "razonamiento" && source !== "saludo") setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " Campo: " + param + "." : "") + (taskRef.current?.kind === "agenda" ? " Revisa el resultado en la agenda antes de repetir la operación." : ""));
+            if (source === "contexto") setError("No se pudo recuperar todo el contexto anterior. Verifica la tarea antes de continuar.");
+            else if (source !== "motor" && source !== "razonamiento" && source !== "saludo") setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " Campo: " + param + "." : "") + (taskRef.current?.kind === "agenda" ? " Revisa el resultado en la agenda antes de repetir la operación." : ""));
           }
         }
         if (message.type === "session.usage.updated" || message.type === "session.closed") {
@@ -2690,21 +2745,27 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
 
       const offer = await voicePeer.createOffer();
       await voicePeer.setLocalDescription(offer);
-      if (peer.iceGatheringState !== "complete") {
-        await new Promise<void>(resolve => {
-          function finish() {
-            window.clearTimeout(timer);
-            voicePeer.removeEventListener("icegatheringstatechange", checkGathering);
-            resolve();
-          }
-          function checkGathering() {
-            if (voicePeer.iceGatheringState === "complete") finish();
-          }
-          const timer = window.setTimeout(finish, 8000);
-          peer.addEventListener("icegatheringstatechange", checkGathering);
-          checkGathering();
-        });
-      }
+      const iceReady = (async () => {
+        if (voicePeer.iceGatheringState !== "complete") {
+          await new Promise<void>(resolve => {
+            function finish() {
+              window.clearTimeout(timer);
+              voicePeer.removeEventListener("icegatheringstatechange", checkGathering);
+              resolve();
+            }
+            function checkGathering() {
+              if (voicePeer.iceGatheringState === "complete") finish();
+            }
+            const timer = window.setTimeout(finish, 8000);
+            voicePeer.addEventListener("icegatheringstatechange", checkGathering);
+            checkGathering();
+          });
+        }
+        startupTrace?.mark("ice");
+      })();
+      const microphone = await micReady;
+      if (microphone && !microphone.ok) throw microphone.cause;
+      await iceReady;
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
       const localSdp = peer.localDescription?.sdp;
       if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
@@ -2712,7 +2773,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, resumeCall: resumesMobileCall, offerResume, mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       let response = await openSession();
       // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
@@ -2725,7 +2786,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         if (!orchestratorRef.current.isCurrent(operationEpoch) || document.visibilityState !== "visible") break;
         response = await openSession();
       }
-      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
+      startupTimingRef.current?.mark("server");
+      const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
         return;
@@ -2742,21 +2804,36 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       responseFloorRef.current = adaptive?.baseline ?? "medium";
       enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
       callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
-      if (resumesMobileCall) {
-        const resumeGreeting = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : typeof data.greeting === "string" ? data.greeting : callResumeGreetingRef.current;
-        greetingRef.current = guardedCallResumeInstruction(resumeGreeting, [resumeInstruction(taskRef.current), resumeJournal.current.instruction() || continuity].filter(Boolean).join(" "));
-        callResumePendingRef.current = false;
-      } else {
-        // Sesión nueva por decisión del usuario: se conserva la recuperación existente de formularios/documentos activos.
-        greetingRef.current = [typeof data.greeting === "string" ? data.greeting : "", resumeInstruction(taskRef.current), continuity ? "Si el profesional pide retomar, usa este contexto; no ejecutes nada solo por el saludo. " + continuity : ""].filter(Boolean).join(" ");
+      // Servidores anteriores pueden no sembrar el saludo. El respaldo siempre es breve.
+      if (!data.startupSeeded) {
+        greetingRef.current = resumesMobileCall
+          ? guardedCallResumeInstruction(data.interruptionGreeting || "", "")
+          : data.greeting || "";
       }
+      if (resumesMobileCall) callResumePendingRef.current = false;
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
+      startupTimingRef.current?.mark("remote");
+      if (!liveStartedRef.current && orchestratorRef.current.isCurrent(operationEpoch)) {
+        // El plazo empieza después de aplicar el SDP. Una conexión incompleta se cierra y libera su reserva.
+        startupTimerRef.current = window.setTimeout(() => {
+          startupTimerRef.current = null;
+          if (!orchestratorRef.current.isCurrent(operationEpoch) || liveStartedRef.current) return;
+          const timing = startupTimingRef.current?.mark("failed");
+          if (timing) setStartupTiming(timing);
+          releaseMedia();
+          voiceStatusRef.current = "error";
+          setVoiceStatus("error");
+          setError(previous => previous || "GPT-Live no abrió el canal de voz. Vuelve a activar Niza.");
+        }, 20000);
+      }
     } catch (cause) {
       if(!orchestratorRef.current.isCurrent(operationEpoch))return;
       if (resumesMobileCall) {
         callResumePendingRef.current = true;
         callResumeConfirmationPendingRef.current = false;
       }
+      const timing = startupTimingRef.current?.mark("failed");
+      if (timing) setStartupTiming(timing);
       releaseMedia();
       voiceStatusRef.current = "error";
       setVoiceStatus("error");
@@ -2814,7 +2891,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       if (!interrupted && !callResumePendingRef.current) { callResumeReadyRef.current = false; return; }
       callResumeReadyRef.current = false;
       callResumeConfirmationPendingRef.current = true;
-      const resumePrompt = guardedCallResumeInstruction(callResumeGreetingRef.current, [resumeInstruction(taskRef.current), resumeJournal.current.instruction()].filter(Boolean).join(" "));
+      // El contexto extenso se entrega solo después de que el profesional confirme retomar.
+      const resumePrompt = guardedCallResumeInstruction(callResumeGreetingRef.current, "");
+      resumeOfferedRef.current = true;
+      resumeContextSentRef.current = false;
       const channel = channelRef.current;
       if (status === "connected" && channel?.readyState === "open") {
         lastActivityAtRef.current = Date.now();
@@ -3200,6 +3280,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
+        {!chatOpen && startupDetails}
         {!chatOpen && creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
         <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && claps.armed ? "Los aplausos funcionan con la app abierta y la pantalla encendida." : phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
         {phoneWake && !sessionOpen && <PhoneLockedGuide />}
@@ -3315,6 +3396,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       </div>}
       {handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
+      {!chatOpen && startupDetails}
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
       <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
