@@ -75,7 +75,7 @@ type SaveRun = {
 export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const {supplied,activePatient,handler,current,confirmed,offerConfirmation,trace}=options;
   const editorOrder=()=>isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())||isBudgetEditorSaveOrder(options.text());
-  const auth=()=>options.trustModelCall&&!options.editorControl?(isBudgetSaveDenied(options.text())?"none":"direct"):options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
+  const auth=()=>options.trustModelCall?(isBudgetSaveDenied(options.text())?"none":"direct"):options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
     isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
   // Sin transcripción no hay texto que autorice: el «sí» hablado, con su confirmationId atado al borrador y a su revisión, hace de orden.
   const authorize=():"direct"|"confirmed"|"offer"|"none"=>{const a=auth();return a==="none"&&options.transcriptMissing&&!options.editorControl?(confirmed?"confirmed":"offer"):a;};

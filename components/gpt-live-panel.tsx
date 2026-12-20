@@ -1936,7 +1936,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           // Diagnóstico: si la transcripción llegó a tiempo para comprobar una negativa explícita (la llamada de Niza basta para guardar, como en la receta).
                           trace.add("input",budgetTranscriptFinalRef.current?"ok":"timeout",performance.now()-waitStartedAt);
                           const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
-                          const editorKey=budgetEditorSaveKey(editorKeyAtCall,editorClickSave,finalText);
+                          // Con un editor visible, se guarda ese borrador (su identidad manda sobre el recordado); la llamada de Niza basta, como en la receta.
+                          const editorKey=budgetEditorSaveKey(editorKeyAtCall,true,finalText);
                           const stillCurrent=()=>baseCurrent()&&(!listOrder||listCurrent())&&(!editorKey||activeDialog()?.getAttribute("data-niza-budget-editor")===editorKey);
                           const ambiguous=!editorKey&&typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient;
                           const useRemembered=rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);

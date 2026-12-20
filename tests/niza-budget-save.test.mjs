@@ -211,3 +211,14 @@ test("guardar como la receta: la llamada de Niza basta (sin transcripción ni pr
     assert.equal(r.saved,false,said);assert.ok(!calls.includes("save_budget_draft"),said);
   }
 });
+
+test("con un editor visible, la llamada de Niza también basta (sin texto) y una negativa lo frena", async () => {
+  const calls=[];
+  const handler=async(name)=>{calls.push(name);return name==="get_visible_budget_draft"||name==="get_budget_draft"?{ok:true,draftId:"dB",patientId:7,revision:"9"}:{ok:true,saved:true,verified:true,budgetId:6}};
+  const base={supplied:{},activePatient:null,handler,current:()=>true,confirmed:false,trustModelCall:true,editorControl:true,offerConfirmation:()=>{throw new Error("no debe preguntar")}};
+  const ok=await runBudgetSave({...base,text:()=>""});
+  assert.equal(ok.verified,true);
+  calls.length=0;
+  const denied=await runBudgetSave({...base,text:()=>"No lo guardes"});
+  assert.equal(denied.saved,false);assert.ok(!calls.includes("save_budget_draft"));
+});

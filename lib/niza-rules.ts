@@ -215,7 +215,8 @@ export const NIZA_RULES: NizaRule[] = [
     regla: "Si la transcripción de la orden de voz no llega a tiempo, no digas «vuelve a pedirlo»: guardar sigue la ruta del chat. SpeakDent devuelve la pregunta hablada atada al borrador exacto y a su revisión; léela, y con el «sí» repite la llamada con su confirmationId. Una sola vez, sin duplicar folio.",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "gestion" },
     origen: { fecha: "2026-12-20", motivo: "A las 8:37 y 8:38 el chat escrito guardaba el mismo borrador que la voz no podía guardar: la voz dependía de una transcripción que no llegaba." },
-    prueba: "tests/niza-budget-save.test.mjs", estado: "vigente",
+    prueba: "tests/niza-budget-save.test.mjs", estado: "retirada",
+    retiro: { fecha: "2026-12-20", motivo: "Reemplazada por presupuesto-guardar-como-receta: la pregunta hablada producía un bucle de «¿lo guardo?»; guardar sigue la técnica de la receta." },
   },
   {
     id: "presupuesto-guardar-como-receta", tipo: "confirmacion", motores: "gestion",
