@@ -480,10 +480,74 @@ export async function readContext(db: DraftDb, o: DraftOwner): Promise<Operation
   const row = await db.prepare("SELECT state FROM budget_operation_context WHERE space_id=? AND user_id=?").bind(o.space, o.user).first<{ state: string }>();
   try { const v = row ? JSON.parse(row.state) : {}; return v && typeof v === "object" ? v as OperationContext : {}; } catch { return {}; }
 }
-/** Estado real antes de afirmar que algo existe, se guardó o se envió. */
-export async function operationStatus(db: DraftDb, o: DraftOwner, patientId?: number): Promise<Result> {
-  const [context, open] = await Promise.all([readContext(db, o), listDrafts(db, o, { patientId, limit: 10 })]);
-  const recent = (await listDrafts(db, o, { patientId, open: false, limit: 5 })).filter(d => d.status === "saved");
-  return { ok: true, context, openDrafts: open.map(d => draftChoice(d)), recentlySaved: recent.map(d => ({ draftId: d.id, budgetId: d.savedBudgetId, patientId: d.patientId, title: d.title, savedAt: d.savedAt })),
-    message: open.length ? open.length + " borrador(es) sin guardar." : "No hay borradores sin guardar." };
+/** Lo que de verdad existe hoy en la clínica, leído de D1 (fichas y presupuestos), no de la memoria de Niza. */
+export type RealityCheck = {
+  patient(patientId: number): Promise<boolean>;
+  /** Con patientId, además exige que el folio sea de esa ficha. */
+  budget(budgetId: number, patientId?: number): Promise<boolean>;
+};
+/** Todo existe: para usos sin acceso a la clínica (pruebas del motor puro). */
+const TRUST_ALL: RealityCheck = { patient: async () => true, budget: async () => true };
+
+/**
+ * Separa los borradores que se pueden continuar de los que quedaron huérfanos: su ficha ya no está o el presupuesto
+ * que editaban (o del que eran alternativa) ya no existe (eliminado, en papelera o borrado con «Limpiar ficha»).
+ * No escribe nada: un huérfano no se descarta sin orden; solo deja de presentarse como activo. Si el folio vuelve
+ * de la papelera, el borrador reaparece.
+ */
+export async function reconcileDrafts(drafts: BudgetDraft[], check: RealityCheck): Promise<{ live: BudgetDraft[]; orphaned: Array<{ draft: BudgetDraft; reason: "patient_gone" | "budget_gone"; budgetId?: number }> }> {
+  const live: BudgetDraft[] = [], orphaned: Array<{ draft: BudgetDraft; reason: "patient_gone" | "budget_gone"; budgetId?: number }> = [];
+  for (const draft of drafts) {
+    if (!(await check.patient(draft.patientId))) { orphaned.push({ draft, reason: "patient_gone" }); continue; }
+    const ref = draft.sourceBudgetId ?? draft.parentBudgetId;
+    if (ref !== null && !(await check.budget(ref, draft.patientId))) { orphaned.push({ draft, reason: "budget_gone", budgetId: ref }); continue; }
+    live.push(draft);
+  }
+  return { live, orphaned };
+}
+
+/**
+ * Quita de la memoria operativa lo que ya no existe: un folio eliminado, un borrador cerrado o huérfano, una ficha
+ * que ya no está. Devuelve el contexto limpio y lo que se olvidó; si cambió algo, lo deja escrito limpio.
+ */
+export async function verifiedContext(db: DraftDb, o: DraftOwner, check: RealityCheck, liveDraftIds: ReadonlySet<string>): Promise<{ context: OperationContext; forgotten: string[] }> {
+  const stored = await readContext(db, o);
+  const context: OperationContext = { ...stored }, forgotten: string[] = [];
+  const patientId = typeof context.patientId === "number" ? context.patientId : null;
+  if (patientId !== null && !(await check.patient(patientId))) {
+    forgotten.push("ficha " + patientId);
+    for (const key of ["patientId", "draftId", "viewedBudgetId", "savedBudgetId", "pdf", "delivery"] as const) delete context[key];
+  }
+  if (typeof context.draftId === "string" && !liveDraftIds.has(context.draftId)) { forgotten.push("borrador " + context.draftId); delete context.draftId; }
+  for (const key of ["viewedBudgetId", "savedBudgetId"] as const) {
+    const budgetId = context[key];
+    if (typeof budgetId === "number" && !(await check.budget(budgetId))) {
+      forgotten.push("presupuesto " + budgetId);
+      delete context[key];
+      if (key === "viewedBudgetId") { delete context.pdf; delete context.delivery; }
+    }
+  }
+  if (forgotten.length) {
+    try {
+      await db.prepare("UPDATE budget_operation_context SET state=?,updated_at=? WHERE space_id=? AND user_id=?").bind(JSON.stringify(context), stamp(), o.space, o.user).run();
+    } catch { /* se vuelve a limpiar en la próxima consulta */ }
+  }
+  return { context, forgotten: [...new Set(forgotten)] };
+}
+
+/** Estado real antes de afirmar que algo existe, se guardó o se envió: todo contrastado con la ficha actual. */
+export async function operationStatus(db: DraftDb, o: DraftOwner, patientId?: number, check: RealityCheck = TRUST_ALL): Promise<Result> {
+  const listed = await listDrafts(db, o, { patientId, limit: 20 });
+  const { live, orphaned } = await reconcileDrafts(listed, check);
+  const { context, forgotten } = await verifiedContext(db, o, check, new Set(live.map(d => d.id)));
+  const closed = (await listDrafts(db, o, { patientId, open: false, limit: 10 })).filter(d => d.status === "saved" && d.savedBudgetId !== null);
+  const kept = await Promise.all(closed.map(d => check.budget(d.savedBudgetId!, d.patientId)));
+  const recent = closed.filter((_, i) => kept[i]).slice(0, 5);
+  const notes = [
+    live.length ? live.length + " borrador(es) sin guardar." : "No hay borradores sin guardar" + (patientId !== undefined ? " en esta ficha." : "."),
+    orphaned.length ? orphaned.length + " borrador(es) viejo(s) quedaron sin su presupuesto o ficha (eliminados): no existen como presupuesto, no los menciones como activos ni intentes mostrarlos." : "",
+    forgotten.length ? "Olvidé referencias que ya no existen (" + forgotten.join(", ") + "); no las menciones." : "",
+  ].filter(Boolean);
+  return { ok: true, context, openDrafts: live.map(d => draftChoice(d)), recentlySaved: recent.map(d => ({ draftId: d.id, budgetId: d.savedBudgetId, patientId: d.patientId, title: d.title, savedAt: d.savedAt })),
+    ...(orphaned.length ? { orphanedDrafts: orphaned.length } : {}), ...(forgotten.length ? { forgotten } : {}), message: notes.join(" ") };
 }
