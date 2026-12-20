@@ -48,6 +48,12 @@ jobs:
           node scripts/test-smart-budget-voice-browser.mjs
           node scripts/test-niza-budget-sync-browser.mjs
           node scripts/test-smart-budget-identity-browser.mjs
+      - name: Probar motor de presupuestos por voz y chat simulados
+        run: |
+          CLOUDFLARE_DEPLOY=1 pnpm build
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/smart-budget-browser/node_modules/playwright"
+          export CHROMIUM="$(node -e 'process.stdout.write(require(process.env.PLAYWRIGHT_PATH).chromium.executablePath())')"
+          node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
