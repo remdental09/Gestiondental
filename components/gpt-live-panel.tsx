@@ -82,6 +82,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
+import { onSpeechStarted, onDelta, onDone, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -223,6 +224,15 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   /** Turno en que el profesional ordenó descartar borradores: un «sí» suelto en el turno siguiente sigue esa orden. */
   const discardOrderTurnRef=useRef<number|null>(null);
   const budgetTranscriptFinalRef=useRef(false);
+  const transcriptFreshRef=useRef(false);
+  const heldFinalRef=useRef(false);
+  /** Aplica un paso del turno de voz sobre los refs existentes (turno, frase final, texto). */
+  const applyTranscriptTurn=(step:(state:TurnState)=>TurnState)=>{
+    // Mientras habla de nuevo y aún no se sabe si es ruido o una orden, la anterior queda sin vigencia para escribir.
+    const next=step({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
+    heldFinalRef.current=next.final;
+    budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final&&!next.fresh;utteranceRef.current=next.text;transcriptFreshRef.current=next.fresh;
+  };
   const budgetSaveAttemptTurnRef=useRef(-1);
   const budgetSaveReceiptRef=useRef<{turn:number;editorKey?:string;result:Record<string,unknown>}|null>(null);
   const budgetSaveConfirmationRef=useRef<{turn:number;id:string}|null>(null);
@@ -439,7 +449,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
       budgetTurnRef.current++;
-      budgetTranscriptFinalRef.current=true;
+      budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       setUiStopNotice("");
@@ -1200,7 +1210,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     userSaidAtRef.current = null;
     utteranceRef.current = "";
     budgetTurnRef.current++;
-    budgetTranscriptFinalRef.current=false;
+    budgetTranscriptFinalRef.current=false;transcriptFreshRef.current=false;
     budgetSaveAttemptTurnRef.current=-1;
     budgetSaveReceiptRef.current=null;
     budgetSaveConfirmationRef.current=null;
@@ -1347,6 +1357,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const originScope=handoffScope.current;
             const turnAtCall = utteranceRef.current;
             const budgetTurnAtCall=budgetTurnRef.current;
+            // Si la llamada llega mientras se oye voz nueva sin resolver, pertenece a esa voz: vale tanto si resulta ruido (mismo turno) como si es la orden (turno siguiente).
+            const speechPendingAtCall=transcriptFreshRef.current;
+            const turnIsCurrent=()=>speechPendingAtCall?budgetTurnRef.current===budgetTurnAtCall||budgetTurnRef.current===budgetTurnAtCall+1:budgetTurnRef.current===budgetTurnAtCall;
             const recoveredStatusDraft=requestedItem?.name==="get_budget_operation_status"?budgetDraftIdRef.current:null;
             const recoveredStatusPatient=recoveredStatusDraft?budgetDraftPatientRef.current:null;
             const editAtCall = navigationRevision();
@@ -1356,12 +1369,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             let referenceShown = false;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               // En voz la llamada puede adelantarse a la transcripción completa.
-              if(listedAtCall.length||requestedItem?.name==="get_budget_operation_status")for(let waited=0;budgetTurnRef.current===budgetTurnAtCall&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
+              if(listedAtCall.length||requestedItem?.name==="get_budget_operation_status")for(let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
                 await new Promise(resolve=>window.setTimeout(resolve,50));
-              const listOrder=budgetTurnRef.current===budgetTurnAtCall&&budgetTranscriptFinalRef.current
+              const listOrder=turnIsCurrent()&&budgetTranscriptFinalRef.current
                 ?listedBudgetOrder(utteranceRef.current,listedAtCall):null;
               const listTarget=listOrder?.drafts.length===1?listOrder.drafts[0]:null;
-              const lateRecover=!recoverBudgetSave&&!listOrder&&requestedItem?.name==="get_budget_operation_status"&&budgetTurnRef.current===budgetTurnAtCall&&budgetTranscriptFinalRef.current&&(()=>{
+              const lateRecover=!recoverBudgetSave&&!listOrder&&requestedItem?.name==="get_budget_operation_status"&&turnIsCurrent()&&budgetTranscriptFinalRef.current&&(()=>{
                 try { return (screenRef.current?.patientId===undefined||screenRef.current?.patientId===recoveredStatusPatient)&&recoverSaveFromBudgetStatus(utteranceRef.current,JSON.parse(requestedItem.arguments||"{}"),recoveredStatusDraft,recoveredStatusPatient,budgetSaveAttemptTurnRef.current===budgetTurnAtCall); }
                 catch { return false; }
               })();
@@ -1421,7 +1434,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
               const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
-              const sameTurnAtCall = () => budgetTurnRef.current === budgetTurnAtCall;
+              const sameTurnAtCall = () => turnIsCurrent();
               // Teléfono: solo una petición expresa abre vistas; computador: siempre pudo (lib/live-display-gate.ts).
               // Si la llamada llegó antes de que terminara la transcripción, se espera (como en el guardado) para leer la orden completa.
               const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
@@ -1432,7 +1445,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if (mobileSession && displayRequested) mobileDisplayRequestRef.current = true;
               const visibleAction = liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
               const contextChanged = patientAtCall !== screenRef.current?.patientId ||
-                (item.name==="save_budget_draft" ? budgetTurnAtCall!==budgetTurnRef.current :
+                (item.name==="save_budget_draft" ? !turnIsCurrent() :
                   !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
                 ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision());
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
@@ -1891,7 +1904,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
                     else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
-                    else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:budgetTurnAtCall}))
+                    else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:speechPendingAtCall&&budgetTurnRef.current===budgetTurnAtCall+1?budgetTurnAtCall+1:budgetTurnAtCall}))
                       output=JSON.stringify({discarded:false,notRequested:true,message:"El profesional no pidió descartar en este turno: no se descartó nada. Cuando lo ordene, llama discard_budget_draft en ese mismo turno (sin preguntar tú): la herramienta descarta los vacíos y hace la única pregunta para los que tienen prestaciones."});
                     else if(item.name==="print_budget"&&!isBudgetPrintRequest(utteranceRef.current))
                       output=JSON.stringify({printRequested:false,message:"Imprime solo cuando el profesional lo pida expresamente."});
@@ -1912,7 +1925,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                           const ticket=budgetSaveConfirmationRef.current;
                           const confirmed=voiceApproved&&ticket!==null&&ticket.id===callArgs.confirmationId&&ticket.turn+1===budgetTurnAtCall;
                           const handler=budgetActionRef.current;
-                          const baseCurrent=()=>current()&&channel.readyState==="open"&&budgetTurnRef.current===budgetTurnAtCall&&screenRef.current?.patientId===patientAtCall;
+                          const baseCurrent=()=>current()&&channel.readyState==="open"&&turnIsCurrent()&&screenRef.current?.patientId===patientAtCall;
                           if(confirmed)budgetSaveConfirmationRef.current=null;
                           // Live puede emitir la llamada mientras termina el reconocimiento del turno.
                           for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
@@ -2562,10 +2575,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
-        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; budgetTurnRef.current++; budgetTranscriptFinalRef.current=false; utteranceRef.current = ""; if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "input_audio_buffer.speech_stopped") { prepareOrder(utteranceRef.current); }
-        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { utteranceRef.current = (utteranceRef.current + message.delta).slice(-600); }
-        else if (message.type === "session.input_transcript.done") { budgetTranscriptFinalRef.current=true; const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (said.trim()) { taskMeter.heard(); utteranceRef.current = said.slice(-600); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; applyTranscriptTurn(state=>onDelta(state,delta)); }
+        else if (message.type === "session.input_transcript.done") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;
