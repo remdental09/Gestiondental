@@ -137,7 +137,7 @@ test("voz y chat reciben el mismo catálogo de operaciones", () => {
   assert.match(read("lib/live-clinical.ts"), /\[uploadPatientImageTool, clinicOperationsTool\]/);
   assert.match(read("app/api/live/session/route.ts"), /clinicalFunctions\(/);
   assert.match(read("app/api/niza/chat/route.ts"), /clinicalFunctions\(/);
-  assert.match(read("lib/niza-engines.ts"), /const DIRECT = \["manage_clinic_operations"/);
+  assert.match(read("lib/niza-engines.ts"), /const DIRECT = \[[^\n]*"manage_clinic_operations"/);
   assert.match(read("components/gpt-live-panel.tsx"), /clinicOperations\.current\.run/);
 });
 
@@ -195,3 +195,4 @@ test("modificar profesional conserva campos omitidos y verifica RUT sin exponerl
   assert.equal(plan.fields.rut, undefined);
   assert.equal((await niza.run({ action: "apply", reviewId: plan.reviewId }, () => true, true)).verified, true);
 });
+
