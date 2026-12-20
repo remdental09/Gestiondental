@@ -57,6 +57,15 @@ export const NIZA_RULE_KINDS: Record<NizaRuleKind, string> = {
 };
 
 export const NIZA_RULES: NizaRule[] = [
+  {
+    id: "pantalla-localizar-desplazar", tipo: "clic-espera", motores: "base",
+    orden: ["baja", "sube", "desplaz", "scroll", "busca el boton", "detente"],
+    ejemplo: "Niza, baja hasta la sección de pagos",
+    regla: "Para mover la vista pedida, usa scroll_screen para subir o bajar y find_ui_element o scroll_to_element para localizar un título, campo o sección, incluso fuera de vista. Comprueba inView antes de decir que llegó. Si hay varias coincidencias, distingue por contexto. Ante «detente» o «yo lo hago», usa stop_ui_actions y conserva los datos. Para completar o guardar usa primero el motor específico; evita abrir otra vista sin necesidad. Clic, escritura y selección respetan permisos y confirmaciones.",
+    codigo: { archivo: "lib/live-computer.ts", contiene: 'case "scroll_to_element"' },
+    origen: { fecha: "2026-12-20", motivo: "Pedido de Luis de habilitar control de pantalla y desplazamiento para Niza por voz y texto." },
+    prueba: "tests/niza-control-pantalla.test.mjs", estado: "vigente",
+  },
   // ── Vista ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   {
     id: "vista-pc-lleva-la-vista", tipo: "vista", motores: "base",
@@ -65,7 +74,17 @@ export const NIZA_RULES: NizaRule[] = [
     ancla: { texto: "Muestra de inmediato la sección, ficha, pestaña y elemento relacionado con cada acción o consulta, aunque no diga «muéstrame»", modos: ["pantalla"] },
     codigo: { archivo: "lib/live-display-gate.ts", contiene: "allowed: explicit || !mobile" },
     origen: { pr: 1085, fecha: "2026-12-19", motivo: "El commit 64b27e1 aplicó la regla del teléfono al computador y Niza dejó de hacer scroll y abrir fichas." },
-    prueba: "tests/niza-display-gate.test.mjs", estado: "vigente",
+    prueba: "tests/niza-display-gate.test.mjs", estado: "retirada",
+    retiro: { fecha: "2026-12-20", motivo: "Las operaciones internas de guardado deben conservar la vista salvo petición expresa." },
+  },
+  {
+    id: "vista-pc-conserva-en-guardado", tipo: "vista", motores: "base",
+    orden: ["guard", "completa", "crea", "prepara", "muestr", "abre"], ejemplo: "Completa el presupuesto y guarda el borrador",
+    regla: "En el computador, navega y desplaza las consultas cuando corresponda. Al completar o guardar por un motor interno conserva la vista actual salvo petición expresa de verla.",
+    ancla: { texto: "Para completar o guardar mediante un motor interno conserva la vista actual, salvo que el profesional pida verla.", modos: ["pantalla"] },
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "preserveScreenForInternalAction" },
+    origen: { fecha: "2026-12-20", motivo: "Pedido de Luis de conservar la vista al completar y guardar con herramientas internas." },
+    prueba: "tests/niza-control-pantalla.test.mjs", estado: "vigente",
   },
   {
     id: "vista-telefono-solo-si-lo-pide", tipo: "vista", motores: "base",

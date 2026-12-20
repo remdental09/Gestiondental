@@ -8,6 +8,7 @@ import {
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
 import { watchScreen, type ScreenWatch } from "./live-settle.ts";
+import { revealUiElement, stopUiActions, uiElementInView } from "./live-scroll-control.ts";
 
 export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } from "./live-computer-tools.ts";
 
@@ -19,7 +20,10 @@ export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } f
 export type ComputerResult = {
   done?: boolean; pressed?: boolean; message: string; view?: string[]; more?: string; changed?: string[];
   options?: string[]; candidates?: string[]; needsVoiceConfirmation?: boolean; confirmationId?: string; question?: string;
+  inView?: boolean; moved?: boolean; cancelled?: boolean; matches?: UiMatch[]; total?: number;
 };
+
+type UiMatch = { ref: string; label: string; context: string; kind: string; inView: boolean };
 
 // ——— Qué es interactivo ———
 const EXTRA = '[contenteditable="true"], [contenteditable=""], [role="combobox"], [role="textbox"], [role="slider"], [role="spinbutton"], [role="treeitem"], [role="gridcell"][tabindex], [data-tooth-cell]';
@@ -144,6 +148,59 @@ function scopes(): HTMLElement[] {
   // Menús y listas abiertas viven fuera (en un portal): también se ven.
   const popups = Array.from(document.querySelectorAll<HTMLElement>(POPUPS)).filter(el => visible(el) && !base.contains(el) && !own(el) && !el.parentElement?.closest(POPUPS));
   return [...popups, base];
+}
+
+const UI_SEARCH = INTERACTIVE + ', h1, h2, h3, h4, h5, h6, legend, [role="heading"], p, dt, th, [data-niza-anchor]';
+
+/** Busca también títulos fuera del área visible, conservando la referencia del elemento real. */
+function locateUi(args: Record<string, unknown>): { elements: HTMLElement[]; matches: UiMatch[] } {
+  const query = normalizeLabel(typeof args.query === "string" ? args.query.slice(0, 120) : "");
+  const context = normalizeLabel(typeof args.context === "string" ? args.context.slice(0, 120) : "");
+  const kind = String(args.kind ?? "any");
+  if (!query) return { elements: [], matches: [] };
+  const found: Array<{ element: HTMLElement; label: string; context: string; kind: string; rank: number }> = [];
+  const seen = new Set<HTMLElement>();
+  for (const root of scopes()) for (const el of root.querySelectorAll<HTMLElement>(UI_SEARCH)) {
+    if (seen.has(el) || own(el) || !visible(el)) continue;
+    seen.add(el);
+    const heading = el.matches('h1,h2,h3,h4,h5,h6,legend,[role="heading"],[data-niza-anchor]');
+    const control = !heading && isInteractive(el);
+    const category = heading ? "heading" : control ? "control" : "text";
+    if (kind !== "any" && kind !== category) continue;
+    if (el instanceof HTMLInputElement && el.type === "password") continue;
+    const label = elementLabel(el);
+    if (!label) continue;
+    const group = contextLabel(el);
+    if (context && !normalizeLabel(group).includes(context)) continue;
+    const normalized = normalizeLabel(label);
+    const rank = normalized === query ? 0 : normalized.startsWith(query) ? 1 : normalized.includes(query) ? 2 : 3;
+    if (rank < 3) found.push({ element: el, label, context: group, kind: category, rank });
+  }
+  // Una coincidencia exacta tiene prioridad sobre textos largos que contienen la misma palabra.
+  found.sort((a, b) => a.rank - b.rank);
+  const best = found.length ? found.filter(row => row.rank === found[0].rank) : [];
+  return { elements: best.map(row => row.element), matches: best.slice(0, 12).map(row => ({
+    ref: refFor(row.element), label: row.label, context: row.context, kind: row.kind,
+    inView: uiElementInView(row.element, activeDialog() ?? null),
+  })) };
+}
+
+async function scrollToUi(args: Record<string, unknown>): Promise<ComputerResult> {
+  const boundary = activeDialog() ?? null;
+  let el: HTMLElement | null = null;
+  if (typeof args.ref === "string" && args.ref.trim()) {
+    el = elementForRef(args.ref);
+    if (!el || !visible(el) || own(el) || !scopes().some(root => root.contains(el!)))
+      return { done: false, inView: false, message: "La referencia ya no pertenece a la vista activa. Consulta find_ui_element otra vez." };
+  } else {
+    const found = locateUi(args);
+    if (found.elements.length > 1) return { done: false, matches: found.matches, total: found.elements.length, message: "Hay varios destinos. Elige una referencia de matches." };
+    el = found.elements[0] ?? null;
+  }
+  if (!el) return { done: false, inView: false, message: "No encontré ese destino en la vista activa. Indica su nombre o contexto." };
+  // Un menú en un portal tiene su propio contenedor visible.
+  const limit = boundary?.contains(el) ? boundary : scopes().find(root => root !== document.body && root.contains(el!)) ?? null;
+  return revealUiElement(el, limit);
 }
 
 function inView(el: Element): -1 | 0 | 1 {
@@ -346,7 +403,7 @@ function blockedReason(el: HTMLElement, label: string): string | null {
 }
 
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
-  const found = findTarget(args);
+  const found = findTarget(args, isInteractive);
   if (!found.element) return found.error!;
   const el = found.element;
   const label = elementLabel(el);
@@ -573,6 +630,13 @@ export async function runLiveComputer(name: string, args: Record<string, unknown
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
   switch (name) {
     case "look_at_screen": return look(args);
+    case "find_ui_element": {
+      const found = locateUi(args);
+      return { done: true, matches: found.matches, total: found.elements.length,
+        message: found.elements.length ? "Encontré destinos en la vista activa." : "No encontré ese elemento en la vista activa." };
+    }
+    case "scroll_to_element": return scrollToUi(args);
+    case "stop_ui_actions": return { done: true, ...stopUiActions(), message: "Detuve el desplazamiento en curso, si lo había." };
     case "click": return click(args, approved);
     case "type_text": return typeText(args, approved);
     case "press_key": return pressKey(args, approved);

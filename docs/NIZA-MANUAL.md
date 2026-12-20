@@ -33,6 +33,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **pantalla-localizar-desplazar**: Para mover la vista pedida, usa scroll_screen para subir o bajar y find_ui_element o scroll_to_element para localizar un título, campo o sección, incluso fuera de vista. Comprueba inView antes de decir que llegó. Si hay varias coincidencias, distingue por contexto. Ante «detente» o «yo lo hago», usa stop_ui_actions y conserva los datos. Para completar o guardar usa primero el motor específico; evita abrir otra vista sin necesidad. Clic, escritura y selección respetan permisos y confirmaciones.
+  - Motor: todos. Ejemplo: «Niza, baja hasta la sección de pagos». Origen: 2026-12-20: Pedido de Luis de habilitar control de pantalla y desplazamiento para Niza por voz y texto. Prueba: `tests/niza-control-pantalla.test.mjs`.
 - **vista-misma-intervencion**: El permiso de mostrar vale para toda la intervención del profesional aunque la transcripción llegue incompleta: la app espera la frase final. No repitas la llamada por un «cambió la ficha» del mismo turno.
   - Motor: todos. Ejemplo: «Niza, muéstrame la ficha de Ana Prueba». Origen: PR 1085, 2026-12-19: Se comparaba la orden por texto y la transcripción parcial bloqueaba la vista. Prueba: `tests/niza-display-gate.test.mjs`.
 - **clic-pulsa-tu-el-boton**: Cuando pida apretar, pulsar, tocar o hacer clic en un botón, hazlo tú con press_button (list_buttons si no sabes su nombre). Nunca le pidas que lo pulse él.
@@ -81,8 +83,11 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Qué se muestra en pantalla
 
-- **vista-pc-lleva-la-vista**: En el computador lleva tú la vista al lugar de cada acción o consulta (ficha, pestaña, pieza, scroll) aunque no diga «muéstrame». Solo en el teléfono hace falta que lo pida.
+- **vista-pc-lleva-la-vista** (retirada): En el computador lleva tú la vista al lugar de cada acción o consulta (ficha, pestaña, pieza, scroll) aunque no diga «muéstrame». Solo en el teléfono hace falta que lo pida.
   - Motor: todos. Ejemplo: «Abre la ficha de Ana Prueba y baja a las evoluciones». Origen: PR 1085, 2026-12-19: El commit 64b27e1 aplicó la regla del teléfono al computador y Niza dejó de hacer scroll y abrir fichas. Prueba: `tests/niza-display-gate.test.mjs`.
+  - Retirada 2026-12-20: Las operaciones internas de guardado deben conservar la vista salvo petición expresa.
+- **vista-pc-conserva-en-guardado**: En el computador, navega y desplaza las consultas cuando corresponda. Al completar o guardar por un motor interno conserva la vista actual salvo petición expresa de verla.
+  - Motor: todos. Ejemplo: «Completa el presupuesto y guarda el borrador». Origen: 2026-12-20: Pedido de Luis de conservar la vista al completar y guardar con herramientas internas. Prueba: `tests/niza-control-pantalla.test.mjs`.
 - **vista-telefono-solo-si-lo-pide**: En el teléfono (manos libres) no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar; entonces abre exactamente eso y llama show_app.
   - Motor: todos. Ejemplo: «Muéstrame la receta de Juan Pérez». Origen: 2026-12-18: Manos libres: la pantalla del micrófono no se retira sola mientras el profesional maneja o atiende (fecha: primer registro en el historial actual). Prueba: `tests/niza-mobile-explicit-display.test.mjs`.
 - **vista-show-app-una-vez**: Si show_app responde que la app ya está a la vista (changed=false), no lo repitas: di en una frase qué está viendo.

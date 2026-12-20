@@ -26,7 +26,9 @@ test("el visor y el desplazamiento son suaves", () => {
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(css, /\.lz-frame/);
   const ui = readFileSync(new URL("../lib/live-ui.ts", import.meta.url), "utf8");
-  assert.match(ui, /behavior: smooth \? "smooth"/);
+  assert.match(ui, /moveUiScroll\(target, direction\)/);
+  const scroll = readFileSync(new URL("../lib/live-scroll-control.ts", import.meta.url), "utf8");
+  assert.match(scroll, /reducedMotion\(\) \? "instant" : "smooth"/);
   const lienzo = readFileSync(new URL("../components/image-lienzo.tsx", import.meta.url), "utf8");
   assert.match(lienzo, /data-testid="image-frame"/);
   assert.match(lienzo, /image-zoom-in/);

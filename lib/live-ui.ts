@@ -10,7 +10,8 @@ import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isO
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
-import { scrollSettled, settleScreen } from "./live-settle.ts";
+import { settleScreen } from "./live-settle.ts";
+import { moveUiScroll, revealUiElement, type ScrollDirection } from "./live-scroll-control.ts";
 import { changeZoom } from "./live-zoom.ts";
 import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
 
@@ -69,8 +70,8 @@ export const liveUiFunctions = [
   },
   {
     type: "function" as const, name: "scroll_screen", strict: false,
-    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, al inicio o al final. Si hay un diálogo activo, mueve el diálogo; si la página no se mueve, mueve el panel con desplazamiento más grande. Con ref (de look_at_screen) mueve el panel que contiene ese elemento, o lo trae a la vista si no pasas direction.",
-    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom"] }, ref: { type: "string", description: "Referencia de look_at_screen" } }, additionalProperties: false },
+    description: "Mueve la pantalla actual de SpeakDent hacia arriba, abajo, izquierda, derecha, al inicio o al final. Si hay un diálogo activo, mueve el diálogo; si la página no se mueve, mueve el panel con desplazamiento más grande. Con ref (de look_at_screen) mueve el panel que contiene ese elemento, o lo trae a la vista si no pasas direction.",
+    parameters: { type: "object", properties: { direction: { type: "string", enum: ["up", "down", "top", "bottom", "left", "right"] }, ref: { type: "string", description: "Referencia de look_at_screen" } }, additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -133,8 +134,8 @@ export function openOutside(el: HTMLElement): boolean {
   return true;
 }
 /** Señalar un elemento (un pago, una fila): lo trae a la vista y lo marca un momento con un contorno. No cambia nada. */
-export function pointAt(el: HTMLElement) {
-  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+export function pointAt(el: HTMLElement, scroll = true) {
+  if (scroll) el.scrollIntoView?.({ block: "center", behavior: "smooth" });
   if (!el.style) return;
   const before = { outline: el.style.outline, offset: el.style.outlineOffset };
   el.style.outline = "3px solid #594775"; el.style.outlineOffset = "2px";
@@ -385,29 +386,29 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   const dialog = activeDialog();
   if (name === "scroll_screen") {
     const anchor = typeof args.ref === "string" && args.ref ? elementForRef(args.ref) : null;
-    if (typeof args.ref === "string" && args.ref && !anchor) return { done: false, message: "«" + args.ref + "» ya no está en pantalla. Usa look_at_screen otra vez." };
-    if (anchor && !args.direction) { pointAt(anchor); return { done: true, message: "Traje el elemento a la vista y lo señalé." }; }
-    const target = scrollTarget(anchor ?? dialog ?? null);
-    if (!target || !["up", "down", "top", "bottom"].includes(String(args.direction))) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
-    const direction = String(args.direction);
-    // Desplazamiento suave (antes saltaba de golpe y se sentía áspero, sobre todo en las radiografías); con «reducir movimiento» salta.
-    const smooth = !(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    const move = (element: Element) => {
-      const before = element.scrollTop;
-      const max = Math.max(0, element.scrollHeight - element.clientHeight);
-      const step = Math.max(160, element.clientHeight * 0.8);
-      const want = direction === "top" ? 0 : direction === "bottom" ? max : Math.min(max, Math.max(0, before + (direction === "down" ? step : -step)));
-      if (Math.abs(want - before) < 1) return false;
-      element.scrollTo({ top: want, behavior: smooth ? "smooth" : "auto" });
-      return true;
-    };
-    // Se sigue en cuanto el desplazamiento suave termina (antes: 380 ms fijos).
-    const settled = (element: Element) => smooth ? scrollSettled(element, 700) : Promise.resolve();
-    if (move(target)) { await settled(target); return { done: true, message: "Moví la pantalla." }; }
-    // La página ya no se mueve, pero puede haber otro panel que sí (la grilla de la agenda, una lista larga): se prueba ese.
-    if (!anchor && !dialog) for (const other of scrollablePanels()) if (other !== target && move(other)) { await settled(other); return { done: true, message: "Moví el panel con desplazamiento de la pantalla." }; }
-    const edge = direction === "up" || direction === "top" ? "inicio" : "final";
-    return { done: false, atEdge: edge, message: `Ya está al ${edge}: no hay más ${edge === "inicio" ? "arriba" : "abajo"}. Díselo al profesional en una frase («ya estás al ${edge}») y no vuelvas a mover hacia allá.` };
+    if (typeof args.ref === "string" && args.ref && (!anchor || own(anchor) || !visible(anchor) || dialog && !dialog.contains(anchor)))
+      return { done: false, message: "La referencia ya no pertenece a la vista activa. Usa look_at_screen otra vez." };
+    if (anchor && !args.direction) {
+      const result = await revealUiElement(anchor, dialog ?? null);
+      if (result.done) pointAt(anchor, false);
+      return result;
+    }
+    const direction = String(args.direction) as ScrollDirection;
+    if (!["up", "down", "top", "bottom", "left", "right"].includes(direction)) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
+    const focused = document.activeElement;
+    const axis = direction === "left" || direction === "right" ? "x" : "y";
+    const target = dialog ? (anchor ? scrollTarget(anchor, dialog, axis) : dialogScrollTarget(dialog, axis))
+      : scrollTarget(anchor ?? (focused && focused !== document.body && !own(focused) ? focused : null), null, axis);
+    if (!target) return { done: false, message: "Esta vista no tiene más contenido desplazable en esa dirección." };
+    const moved = await moveUiScroll(target, direction);
+    if (moved.moved || moved.cancelled) return moved;
+    // Si la página no se mueve, prueba otro panel desplazable de la vista.
+    if (!anchor && !dialog) for (const other of (axis === "x" ? scrollablePanels("x") : scrollablePanels())) if (other !== target) {
+      const result = await moveUiScroll(other, direction);
+      if (result.moved || result.cancelled) return result;
+    }
+    const edge = direction === "left" ? "izquierda" : direction === "right" ? "derecha" : direction === "up" || direction === "top" ? "inicio" : "final";
+    return { done: false, atEdge: edge, message: `Ya está en el extremo ${edge}: no hay más contenido en esa dirección. Díselo al profesional y no vuelvas a mover hacia allá.` };
   }
   const buttons = visibleButtons();
   if (name === "list_buttons") {
@@ -494,25 +495,39 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
 
-const scrolls = (el: Element) => el.scrollHeight > el.clientHeight + 4 && (el === document.scrollingElement || /(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY));
-/** Paneles visibles con desplazamiento propio, del más grande al más chico. */
-function scrollablePanels(): Element[] {
-  return Array.from(document.querySelectorAll<HTMLElement>("main *, body > div *")).filter(el => !own(el) && scrolls(el) && visible(el))
-    .map(el => ({ el, area: el.getBoundingClientRect().width * el.getBoundingClientRect().height })).sort((a, b) => b.area - a.area).map(item => item.el).slice(0, 6);
-}
-
-/** Qué se desplaza: el panel que contiene al elemento o al diálogo, la página, o si la página no se mueve, el panel visible más grande. */
-function scrollTarget(start: Element | null): Element | null {
-  for (let node = start; node; node = node.parentElement) if (scrolls(node)) return node;
-  const page = document.scrollingElement;
-  if (page && scrolls(page)) return page;
-  let best: Element | null = null, area = 0;
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>("main *, body > div *"))) {
-    if (own(el) || !scrolls(el) || !visible(el)) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width * rect.height > area) { best = el; area = rect.width * rect.height; }
+type ScrollAxis = "x" | "y";
+const scrolls = (el: Element, axis: ScrollAxis = "y") => {
+  const excess = axis === "x" ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+  if (excess <= 4) return false;
+  if (el === document.scrollingElement) return true;
+  const style = getComputedStyle(el);
+  return /^(auto|scroll|overlay)$/.test(axis === "x" ? style.overflowX : style.overflowY);
+};
+/** Nunca desplaza el fondo cuando hay una ventana activa. */
+function dialogScrollTarget(dialog: HTMLElement, axis: ScrollAxis): Element | null {
+  const focused = document.activeElement;
+  if (focused && dialog.contains(focused)) {
+    for (let node: Element | null = focused; node && dialog.contains(node); node = node.parentElement)
+      if (scrolls(node, axis)) return node;
   }
-  return best ?? page;
+  if (scrolls(dialog, axis)) return dialog;
+  return Array.from(dialog.querySelectorAll<HTMLElement>("*")).filter(el => !own(el) && scrolls(el, axis) && visible(el))
+    .sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth)[0] ?? null;
+}
+/** Paneles visibles con desplazamiento propio, del más grande al más chico. */
+function scrollablePanels(axis: ScrollAxis = "y"): Element[] {
+  return Array.from(document.querySelectorAll<HTMLElement>("main *, body > div *")).filter(el => !own(el) && scrolls(el, axis) && visible(el))
+    .map(el => ({ el, area: el.getBoundingClientRect().width * el.getBoundingClientRect().height })).sort((a, b) => b.area - a.area).slice(0, 6).map(item => item.el);
+}
+function scrollTarget(start: Element | null, boundary: Element | null = null, axis: ScrollAxis = "y"): Element | null {
+  for (let node = start; node; node = node.parentElement) {
+    if (scrolls(node, axis)) return node;
+    if (node === boundary) break;
+  }
+  if (boundary) return null;
+  const page = document.scrollingElement;
+  if (page && scrolls(page, axis)) return page;
+  return scrollablePanels(axis)[0] ?? page;
 }
 
 const ASKS = /\b(enviar|reenviar|correo|pdf|imprimir|emitir|elimin\w*|borr\w*|quitar|anular|descartar|limpiar|desconectar|cancelar|cerrar|rechazar|aprobar|vaciar|restaurar|revocar|marcar como realizado|establecer)\b/;
