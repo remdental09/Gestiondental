@@ -1,3 +1,4 @@
+import { patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenRut } from "./live-patient-intake.ts";
@@ -314,7 +315,15 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (isPaymentVoidControl(wanted)) return { done: false, message: PAYMENT_VOID_MESSAGE };
   const controls = visibleControls().filter(control => matchesFilter("", contextLabel(control.element), args.context));
-  const { match, ambiguous } = pickButton(wanted, controls.map((control, index) => ({ label: control.label, index })));
+  const isRut = name === "fill_field" && patientRutLabel(wanted);
+  const marked = isRut ? controls.filter(c => c.element.getAttribute("data-patient-rut") === "true") : [];
+  if (marked.length > 1) return { done:false, message:"Hay más de una casilla de RUT. Identifica el formulario del paciente." };
+  const labels = controls.map((control, index) => {
+    if (!isRut) return { label: control.label, index };
+    const eligible = marked.length ? control === marked[0] : patientRutLabel(control.label);
+    return { label: eligible ? "RUN / RUT" : "", index };
+  });
+  const { match, ambiguous } = pickButton(isRut ? "RUN / RUT" : wanted, labels);
   if (ambiguous) return { done: false, buttons: ambiguous, message: "Hay varios controles parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
   if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
   const target = controls[match.index].element;
@@ -336,7 +345,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   }
   if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
   const typed = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
-  const text = fieldValue(target as unknown as { type?: string }, controls[match.index].label, typed);
+  const text = fieldValue(target as unknown as { type?: string }, isRut ? "RUN / RUT" : controls[match.index].label, typed);
   if (text === null) return { done: false, message: isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? "No entendí el correo «" + typed + "». " + EMAIL_SPELL_HINT : "«" + typed + "» no es una fecha válida para «" + controls[match.index].label + "». Pregunta la fecha (día, mes y año)." };
   setNativeValue(target, text);
   await new Promise(resolve => setTimeout(resolve, 150));
