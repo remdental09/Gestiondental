@@ -23,7 +23,7 @@ test("estado civil: todos los de Chile, en femenino y masculino", () => {
     for (const phrase of phrases) assert.equal(normalizeLiveProfileValue("maritalStatus", phrase), option, phrase);
   }
   // Duda, negación del mismo estado o dos estados distintos: se pregunta.
-  for (const phrase of ["no sé si es viuda", "no es casada", "viuda o casada"]) assert.equal(normalizeLiveProfileValue("maritalStatus", phrase), null, phrase);
+  for (const phrase of ["no sé si es viuda", "no es casada", "viuda o casada", "nunca ha estado casada", "no ha sido casada", "no creo que sea viuda", "creo que es viuda"]) assert.equal(normalizeLiveProfileValue("maritalStatus", phrase), null, phrase);
 });
 
 test("viuda dictada no deja la caja en blanco ni se salta", () => {
@@ -39,7 +39,7 @@ test("viuda dictada no deja la caja en blanco ni se salta", () => {
 
 test("profesión: cualquier oficio, nunca se rechaza; se quita el relleno hablado", () => {
   for (const [said, kept] of [["profesora", "profesora"], ["dueña de casa", "dueña de casa"], ["es jubilado", "jubilado"], ["trabaja como gasfíter", "gasfíter"],
-    ["su profesión es ingeniera comercial", "ingeniera comercial"], ["no trabaja", "no trabaja"], ["Temporero agrícola", "Temporero agrícola"], ["influencer", "influencer"]]) {
+    ["su profesión es ingeniera comercial", "ingeniera comercial"], ["no trabaja", "no trabaja"], ["Temporero agrícola", "Temporero agrícola"], ["influencer", "influencer"], ["profesional independiente", "profesional independiente"], ["profesional de la salud", "profesional de la salud"], ["oficinista", "oficinista"], ["trabajador social", "trabajador social"], ["estudiante", "estudiante"], ["universitario", "universitario"]]) {
     const intake = prepareLivePatientIntake({ occupation: said }, TODAY);
     assert.equal(intake.fields.occupation, kept, said);
     assert.deepEqual(intake.problems, []);

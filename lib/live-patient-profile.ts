@@ -63,17 +63,18 @@ function spokenProfileOption(key: LiveProfileKey, spoken: string): string | null
  * dos distintos («viuda o casada»): entonces Niza pregunta.
  */
 function spokenMaritalStatus(folded: string, rules: Array<[RegExp, string]>): string | null {
-  if (/\b(no se|no sabe|no sabemos|no recuerd[oa]|no estoy segur[oa]|quiza|quizas|tal vez|puede ser)\b/.test(folded)) return null;
+  if (/\b(no se|no sabe|no sabemos|no recuerd[oa]|no estoy segur[oa]|no creo|creo|parece|supongo|quiza|quizas|tal vez|puede ser)\b/.test(folded)) return null;
   const found = new Set<string>();
   for (const [pattern, option] of rules) {
     const global = new RegExp(pattern.source, "g");
     for (const match of folded.matchAll(global)) {
-      const before = folded.slice(0, match.index).trim().split(" ").slice(-2).join(" ");
-      if (/\b(no|ni|nunca|tampoco)( (es|esta|era|fue|son|estan))?$/.test(before)) continue; // «no es casada»
+      // Negación en las 4 palabras previas («no es casada», «nunca ha estado casada», «no ha sido casada»): no vale.
+      const before = folded.slice(0, match.index).trim().split(" ").slice(-4).join(" ");
+      if (/\b(no|ni|nunca|tampoco|jamas|sin)\b/.test(before)) { found.add("?negado"); continue; }
       found.add(option);
     }
   }
-  return found.size === 1 ? [...found][0] : null;
+  return found.size === 1 && !found.has("?negado") ? [...found][0] : null;
 }
 export function normalizeLiveProfileValue(key: LiveProfileKey, value: string): string | null {
   const raw = value.trim().slice(0, 80);
@@ -84,8 +85,9 @@ export function normalizeLiveProfileValue(key: LiveProfileKey, value: string): s
   return key === "occupation" ? spokenOccupation(raw) : raw;
 }
 
-const OCCUPATION_LEAD = /^(?:(?:el|la|su)\s+)?(?:(?:profesi[oó]n|ocupaci[oó]n|oficio|trabajo)(?:\s+u\s+ocupaci[oó]n)?\s*(?:es|:)?\s*)?(?:(?:es|era|está|esta|trabaja|trabajaba|se dedica|se desempeña|se desempena|ejerce)\s+(?:de|como|en|a)?\s*)?(?:(?:un|una)\s+)?/iu;
-const NATIONALITY_LEAD = /^(?:(?:la|su)\s+)?(?:nacionalidad\s*(?:es|:)?\s*)?(?:(?:es|de nacionalidad|nacionalidad)\s+)?/iu;
+// Solo palabras enteras: «profesional independiente» no es «profesión» + «al independiente» (Codex, PR 1127).
+const OCCUPATION_LEAD = /^(?:(?:el|la|su)\s+)?(?:(?:profesi[oó]n|ocupaci[oó]n|oficio|trabajo)(?:\s+u\s+ocupaci[oó]n)?(?:\s*:\s*|\s+es\s+))?(?:(?:es|era|está|esta|trabaja|trabajaba|se dedica|se desempeña|se desempena|ejerce)\s+(?:(?:de|como|en|a)\s+)?)?(?:(?:un|una)\s+)?/iu;
+const NATIONALITY_LEAD = /^(?:(?:la|su)\s+)?(?:nacionalidad(?:\s*:\s*|\s+es\s+))?(?:(?:es|de nacionalidad)\s+)?/iu;
 const freeTextAnswer = (raw: string, lead: RegExp) => raw.replace(lead, "").replace(/[.!¡¿?]+$/u, "").replace(/\s+/g, " ").trim() || raw.trim();
 /**
  * Profesión u oficio: texto libre, nunca se rechaza (21-dic-2026, «en profesión también falla»). Se quita el relleno
