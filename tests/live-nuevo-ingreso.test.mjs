@@ -45,6 +45,11 @@ test('nuevo ingreso por voz: fecha, teléfono y correo dictados quedan en el for
   assert.deepEqual(spokenPhone('9 1234 5678'), { phone: '+56912345678' });
   assert.deepEqual(spokenPhone('nueve uno dos tres cuatro cinco seis siete ocho'), { phone: '+56912345678' });
   assert.deepEqual(spokenPhone('+56 9 1234 5678'), { phone: '+56912345678' });
+  // Dictado en pares y decenas: antes los números en palabras se perdían y el celular quedaba con 8 cifras.
+  assert.deepEqual(spokenPhone('nueve doce treinta y cuatro cincuenta y seis setenta y ocho'), { phone: '+56912345678' });
+  assert.deepEqual(spokenPhone('nueve ochenta y siete sesenta y cinco cuarenta y tres veintiuno'), { phone: '+56987654321' });
+  assert.deepEqual(spokenPhone('9 cero cinco doce treinta y cuatro cincuenta y seis'), { phone: '+56905123456' });
+  assert.deepEqual(spokenPhone('más cincuenta y seis nueve uno dos tres cuatro cinco seis siete ocho'), { phone: '+56912345678' });
   assert.ok('problem' in spokenPhone('1234 5678'));
   assert.deepEqual(spokenEmail('ana punto prueba arroba ejemplo punto cl'), { email: 'ana.prueba@ejemplo.cl' });
 });
