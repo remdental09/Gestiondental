@@ -2,6 +2,9 @@
 export const LIVE_HEARTBEAT_MS=10_000;
 export const LIVE_LEASE_MS=45_000;
 export const LIVE_START_LEASE_MS=90_000;
+/** Tope de vida de una sesión de voz en OpenAI cuando la respuesta no trae expires_at (hoy nunca lo trae).
+ * Pasado este plazo desde que se abrió, la sesión ya no puede seguir facturando y la reserva se libera como no confirmada. */
+export const LIVE_PROVIDER_MAX_SESSION_MS=60*60_000;
 export type LiveEfficiency={observed:number;speech:number;work:number;quiet:number};
 export const emptyEfficiency=():LiveEfficiency=>({observed:0,speech:0,work:0,quiet:0});
 export function countEfficiency(previous:LiveEfficiency,ms:number,speaking:boolean,working:boolean):LiveEfficiency {

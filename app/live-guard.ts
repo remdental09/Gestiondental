@@ -1,5 +1,5 @@
 import { allocationForSession, settleAllocation } from "./niza-allocation-db.ts";
-import {LIVE_LEASE_MS,LIVE_START_LEASE_MS,normalizeEfficiency} from "../lib/live-efficiency.ts";
+import {LIVE_LEASE_MS,LIVE_PROVIDER_MAX_SESSION_MS,LIVE_START_LEASE_MS,normalizeEfficiency} from "../lib/live-efficiency.ts";
 import {closeLiveSideband} from "../lib/live-sideband.ts";
 import {estimateLiveCostMicros} from "../lib/live-usage.ts";
 import {recordAiUsage} from "../lib/ai-usage.ts";
@@ -67,6 +67,19 @@ export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,re
   await db.prepare("UPDATE live_session_efficiency SET fallback_seconds=MAX(fallback_seconds,MAX(0,CAST((?-created_ms+999)/1000 AS INTEGER))) WHERE owner_id=? AND session_id=?").bind(row.provider_until,owner,id).run();
   await db.prepare("UPDATE live_session_usage SET status='unconfirmed',close_reason='provider_expired_unconfirmed',updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(new Date(now).toISOString(),owner,id).run();
   return release();
+ }
+ // OpenAI hoy no devuelve expires_at (provider_until=0). Sin este tope la reserva quedaba «cerrando» para siempre y
+ // bloqueaba «Activar distribución personal»: los minutos asignados en Configuración nunca se aplicaban.
+ // Pasada la vida máxima de una sesión del proveedor ya no puede seguir facturando: se cobra lo observado
+ // (navegador o latidos), no una hora inventada ni el saldo entero, y queda marcada como no confirmada.
+ if(row.provider_until<=0){
+  const seen=await db.prepare("SELECT e.created_ms AS created_ms,MAX(COALESCE(e.observed_seconds,0),COALESCE(u.billable_seconds,0)) AS seconds FROM live_session_efficiency e LEFT JOIN live_session_usage u ON u.owner_id=e.owner_id AND u.session_id=e.session_id WHERE e.owner_id=? AND e.session_id=?").bind(owner,id).first<{created_ms:number;seconds:number}>();
+  const opened=Number(seen?.created_ms)||row.hard_until;
+  if(now>=opened+LIVE_PROVIDER_MAX_SESSION_MS+10000){
+   if(allocation)await settleAllocation(db,owner,id,Math.ceil(Number(seen?.seconds)||0),"provider_unknown_estimate");
+   await db.prepare("UPDATE live_session_usage SET status='unconfirmed',close_reason='provider_lifetime_unconfirmed',updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(new Date(now).toISOString(),owner,id).run();
+   return release();
+  }
  }
  return false;
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { formatLiveMinutes } from "@/lib/live-credit";
 
 type Person = { id: string; name: string; email: string; registered: boolean; availableSeconds: number; spentSeconds: number; revision: number; inUse: boolean };
-type Data = { pool: { enabled: number; funded_seconds: number; frozen: number; revision: number }; totals: { granted: number; spent: number; overrun: number }; users: Person[]; pending: number; holds: { token: string; owner: string; startedMs: number; canReconcile: boolean }[] };
+type Data = { pool: { enabled: number; funded_seconds: number; frozen: number; revision: number }; totals: { granted: number; spent: number; overrun: number }; users: Person[]; pending: number; openVoice?: { open: number }; holds: { token: string; owner: string; startedMs: number; canReconcile: boolean }[] };
 const endpoint = "/api/desarrollador/niza-asignaciones";
 const money = (seconds: number) => "US$ " + (seconds / 60 * 0.05).toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -70,6 +70,8 @@ export function NizaAllocationPanel() {
     {message && <p role="status" className="text-sm">{message}</p>}
     {data && <>
       <p className="text-sm font-semibold">{data.pool.enabled ? "Asignaciones personales activas" : "Preparación · sigue vigente el límite anterior"}</p>
+      {!data.pool.enabled && <p className="text-sm text-amber-800" data-testid="niza-allocation-inactive">Los minutos que guardes por cuenta no se aplican hasta pulsar «Activar distribución personal». Mientras tanto cada cuenta usa el tope general anterior.</p>}
+      {!data.pool.enabled && (data.openVoice?.open ?? 0) > 0 && <p className="text-sm text-amber-800" data-testid="niza-allocation-open-voice">Hay {data.openVoice!.open} sesión(es) de voz abiertas o cerrándose. La activación espera a que terminen; las que quedaron colgadas se liberan solas en máximo una hora.</p>}
       {Boolean(data.pool.frozen) && <p role="alert" className="text-sm text-red-800">Fondo bloqueado por exceso de consumo. Requiere revisión técnica.</p>}
       {Boolean(data.pool.frozen) && <button type="button" disabled={busy || data.pending > 0} className="rounded-lg border px-3 py-2 text-sm"
         onClick={() => { if (window.confirm("¿Ya revisaste el consumo de OpenAI y corregiste el fondo? Se reactivará el uso de Niza.")) void save({ action: "unfreeze", revision: data.pool.revision }); }}>Reactivar tras revisar el consumo</button>}

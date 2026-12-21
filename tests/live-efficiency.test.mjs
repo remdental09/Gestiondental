@@ -173,3 +173,20 @@ test('personal identity is used consistently for guards, billing and quota; clin
  assert.match(usage,/readLiveCredit\(personalIdOf\(user\)/);
  assert.doesNotMatch(usage,/\.bind\([^\n]*user\.userId/);
 });
+test('sin expires_at del proveedor la reserva «cerrando» se libera tras la vida máxima y no inventa minutos',async()=>{
+ const {sql,db}=fixture();
+ try{
+  const now=Date.now(),hour=60*60_000;
+  await reserveLive(db,'a','tok',now);await attachLive(db,'a','tok','s9',30000,now,undefined);
+  sql.prepare("INSERT INTO live_session_usage(session_id,owner_id,model,day,created_at,updated_at,billable_seconds) VALUES ('s9','a','gpt-live-1.1','2026-12-12','t','t',40)").run();
+  const notFound=async()=>new Response(null,{status:404});
+  assert.equal(await closeGuard(db,'a','s9','fake','server_timeout',now+50000,notFound),false);
+  assert.equal(sql.prepare("SELECT state FROM live_session_guard WHERE session_id='s9'").get().state,'closing');
+  assert.equal(await closeGuard(db,'a','s9','fake','server_timeout',now+hour-60000,notFound),false);
+  assert.equal(await closeGuard(db,'a','s9','fake','server_timeout',now+hour+20000,notFound),true);
+  assert.equal(Number(sql.prepare("SELECT COUNT(*) n FROM live_session_guard").get().n),0);
+  const u=sql.prepare("SELECT status,close_reason,billable_seconds FROM live_session_usage WHERE session_id='s9'").get();
+  assert.equal(u.status,'unconfirmed');assert.equal(u.close_reason,'provider_lifetime_unconfirmed');assert.equal(Number(u.billable_seconds),40);
+  assert.equal(Number(sql.prepare("SELECT fallback_seconds FROM live_session_efficiency WHERE session_id='s9'").get().fallback_seconds),0);
+ }finally{sql.close()}
+});
