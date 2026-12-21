@@ -33,7 +33,7 @@ test("el ingreso por voz encuentra el RUT aunque la frase traiga otras palabras"
     assert.equal(result.question, undefined, said);
     assert.equal(result.args.rut, R, said);
   }
-  const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, "Es el 15.625.601-4", true, undefined, true);
+  const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: "15.625.601-4" }, 1, "Es el 15.625.601-4", true, undefined, true);
   assert.match(wrong.question.nextQuestion, /15\.625\.601-4 no valida/);
 });
 
@@ -72,7 +72,7 @@ test("RUT dictado con pausas: se une con las frases anteriores recientes", () =>
     assert.equal(result.args.rut, R, last);
   }
   // Unir nunca hace válido lo que no valida, ni recorta cifras para que calce.
-  const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 5, "601-4", true, undefined, true, ["15, 625,"]);
+  const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: "15.625.601-4" }, 5, "601-4", true, undefined, true, ["15, 625,"]);
   assert.ok(!/Entendí 15\.625\.601-3/.test(wrong.question.nextQuestion));
 });
 
@@ -80,4 +80,29 @@ test("el panel pasa las frases recientes al control del RUT", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /!textTransportRef\.current, previousUtterances\(\)\)/);
   assert.match(panel, /recentUtterancesRef\.current = \[\.\.\.recentUtterancesRef\.current/);
+});
+
+test("si la transcripción no alcanza a llegar, vale el RUT que Niza repitió (si valida)", () => {
+  const check = (rut, text, previous = []) => new LiveRutGuard().check("fill_new_patient_form", { rut }, 1, text, false, undefined, true, previous);
+  // Antes: «No llegó el RUT completo» aunque Niza lo hubiera repetido bien.
+  for (const [text, previous] of [["", []], ["15, 625,", []], ["guion tres", ["quince millones seiscientos veinticinco mil seiscientos uno"]], ["15.625.601-3", []]]) {
+    const result = check(R, text, previous);
+    assert.equal(result.question, undefined, text);
+    assert.equal(result.args.rut, R, text);
+  }
+  // Niza entendió otro número que lo transcrito: se pregunta.
+  assert.match(check("11.111.111-1", "15.625.601-3").question.nextQuestion, /15\.625\.601-3.*¿Es correcto\?/);
+  // Lo que Niza repitió no valida: nunca se escribe.
+  assert.ok(check("15.625.601-4", "").question);
+});
+
+test("lo que Niza repitió se escribe si el número transcrito es el mismo, aunque venga en una forma rara", () => {
+  for (const text of ["15 625 6013", "15,6256013", "uno cinco seis dos cinco seis cero uno tres"]) {
+    const result = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, text, true, undefined, true);
+    assert.equal(result.args.rut, R, text);
+    assert.equal(result.question, undefined, text);
+  }
+  // Otro número distinto de lo dicho: no se escribe.
+  assert.ok(new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, "15 635 6013", true, undefined, true).question);
+  assert.ok(new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, "12.345.678", true, undefined, true).question);
 });

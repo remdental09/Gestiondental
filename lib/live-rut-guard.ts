@@ -109,12 +109,29 @@ export class LiveRutGuard {
     const targetsRut = direct ? typeof raw === "string" && !!raw.trim() || cue.test(transcript) && parsed.status !== "unclear" || !!prior?.body && spokenVerifier(transcript) !== null || !!prior?.awaiting && affirmative(transcript)
       : identity || field || looksLikeRut(raw) || cue.test(transcript) && parsed.status !== "unclear" || !!prior?.body && spokenVerifier(transcript) !== null || !!prior?.awaiting && affirmative(transcript);
     if (!targetsRut) return { args };
-    if (!final) return { args, question: ask("No llegó el RUT completo. ¿Puedes repetirlo con guion y dígito verificador?") };
-
     const apply = (rut: string): Result => {
       this.evidence = { scope, turn, rut };
       return { args: { ...args, [key]: rut, ...(direct ? { documentType: "rut" } : {}) } };
     };
+    // Lo que Niza repitió manda (pedido de Luis, 21-dic-2026): si es un RUT válido (módulo 11) se escribe en el acto.
+    // Solo se pregunta si lo transcrito es claramente OTRO RUT válido. Nunca se escribe un RUT que no valida.
+    const proposal = typeof raw === "string" ? spokenRut(raw) : null;
+    const proposed = proposal?.status === "ok" ? proposal.rut : null;
+    const awaitingAnswer = !!prior?.awaiting && !!prior.rut && turn === prior.turn + 1;
+    const bodyOf = (rut: string) => rut.replace(/[^\dK?]/giu, "").replace(/.$/u, "");
+    const heardBody = parsed.status === "ok" ? bodyOf(parsed.rut) : parsed.status === "missing_dv" ? parsed.heard.replace(/\D/gu, "")
+      : parsed.status === "invalid" ? bodyOf(parsed.heard) : parsed.status === "confirm" || parsed.status === "ambiguous" ? bodyOf(parsed.candidate) : null;
+    // Una transcripción final sin ninguna cifra no respalda un RUT («no lo sé»); si no llegó a tiempo, sí vale lo repetido.
+    const saidNumbers = /\d/u.test(transcript) || numberRuns(fold(transcript)).length > 0 || previous.some(text => /\d/u.test(text) || numberRuns(fold(text)).length > 0);
+    if (proposed && !awaitingAnswer && !(prior?.body && turn === prior.turn + 1 && spokenVerifier(transcript) !== null)
+      && (!final || saidNumbers) && (heardBody === null || heardBody === bodyOf(proposed) || parsed.status === "ok")) {
+      if (parsed.status === "ok" && parsed.rut !== proposed) {
+        this.evidence = { scope, turn, rut: parsed.rut, awaiting: true };
+        return { args, question: ask(`Entendí ${parsed.rut}. ¿Es correcto?`) };
+      }
+      return apply(proposed);
+    }
+    if (!final && !awaitingAnswer) return { args, question: ask("No llegó el RUT completo. ¿Puedes repetirlo con guion y dígito verificador?") };
     if (prior?.awaiting && prior.rut && turn === prior.turn + 1 && affirmative(transcript)) return apply(prior.rut);
     // Repetir el mismo RUT después de «¿Es correcto?» también lo confirma.
     if (prior?.awaiting && prior.rut && turn === prior.turn + 1 && parsed.status === "ok" && parsed.rut === prior.rut) return apply(prior.rut);
@@ -125,8 +142,7 @@ export class LiveRutGuard {
     if (result.status === "ok") {
       // Un RUT que valida (módulo 11) con lo realmente transcrito se escribe en el acto, sea cual sea la forma en que se
       // dictó (cifras, palabras, grupos, puntos). Solo si lo que Niza entendió es OTRO RUT válido se pregunta cuál es.
-      const proposal = typeof raw === "string" ? spokenRut(raw) : null;
-      if (proposal?.status === "ok" && proposal.rut !== result.rut && !dv) {
+      if (proposed && proposed !== result.rut && !dv) {
         this.evidence = { scope, turn, rut: result.rut, awaiting: true };
         return { args, question: ask(`Entendí ${result.rut}. ¿Es correcto?`) };
       }
