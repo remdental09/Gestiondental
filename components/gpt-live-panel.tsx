@@ -154,7 +154,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ nativePatients, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { nativePatients?:{name:string;id:number}[]; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -1127,7 +1127,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
   const localReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || ((voiceStatus === "unconfirmed" || voiceStatus === "error") && !sessionIdRef.current && !peerRef.current));
   const native = useNizaNative(wakeDevice==="desktop", localReady && !dictatingEvolution && pageVisible && !peerRef.current && !sessionIdRef.current, voiceStatus==="connected"&&!chatOpen, {
-    screen:()=>screenRef.current, navigate:target=>!!navigateRef.current?.(target).shown,
+    patients:()=>nativePatients??[], screen:()=>screenRef.current, navigate:target=>!!navigateRef.current?.(target).shown,
     blocked:()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document)||navigationBlocked(document),
     live:()=>startSessionRef.current(),
   });
@@ -3337,7 +3337,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     <strong>Niza local · GPT Live bloqueado</strong>
     <p>Datos ficticios · sin guardado clínico</p>
     {native.control}
-    <p className="mt-1 text-xs">Di «Niza, abre la agenda», «Niza, vuelve atrás» o «Niza, amplía». Para parar di «Detente» o pulsa Esc.</p>
+    <p className="mt-1 text-xs">Prueba «Nisa, anda a la agenda» o «Nisa, revisa la ficha de Ana Pérez». Fichas ficticias de Ana Pérez y Carlos Soto. Agendas de Marta Silva y Luis Rodríguez. Para parar, di «Detente» o pulsa Esc.</p>
   </aside>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.

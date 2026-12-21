@@ -144,7 +144,10 @@ export function listenLocal(host: Host, fail: () => void) {
     };
     function createDecoder(chunk: Chunk) {
       firstSample = chunk.end - chunk.samples.length / 16000;
-      const rec = (decoder = new model!.KaldiRecognizer(16000, grammar()));
+      const rec = (decoder = new model!.KaldiRecognizer(
+        16000,
+        grammar(host.patients?.()),
+      ));
       rec.setWords(true);
       rec.on("error", () => {
         if (decoder === rec) error();

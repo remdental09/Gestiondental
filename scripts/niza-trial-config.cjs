@@ -8,7 +8,7 @@ exports.fixture = function (path) {
     },
     patients: [1, 2].map((id) => ({
       id,
-      name: "Ficha de prueba " + id,
+      name: id === 1 ? "Ana Pérez" : "Carlos Soto",
       phone: "",
       birthDate: "",
       status: "",
@@ -40,7 +40,10 @@ exports.fixture = function (path) {
     ? {
         schedules: [],
         appointments: [],
-        professionals: [],
+        professionals: [
+          { id: 1, name: "Marta Silva", active: true },
+          { id: 2, name: "Luis Rodríguez", active: true },
+        ],
         boxes: [],
         blocks: [],
       }
@@ -92,6 +95,9 @@ exports.buildHome = function (esbuild, trial = false) {
     jsx: "automatic",
     define: {
       __NIZA_TRIAL__: JSON.stringify(trial),
+      __NIZA_PROFESSIONALS__: JSON.stringify(
+        exports.fixture("/api/agenda-box").professionals.map((p) => p.name),
+      ),
       "process.env": "{}",
       "process.env.NODE_ENV": '"production"',
       __BUILD_TIME__: '"2026-12-21T12:00:00Z"',

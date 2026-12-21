@@ -15,7 +15,7 @@ import {
   isStopUiOrder,
 } from "./live-scroll-control.ts";
 import { resolveSection, resolvePatientTab } from "./speakdent-map.ts";
-import type { LiveNavigation } from "./live-navigation.ts";
+import { parseLiveNavigation, type LiveNavigation } from "./live-navigation.ts";
 import type { LiveScreen } from "./live-screen.ts";
 
 import { SPEAKDENT_SECTIONS, SPEAKDENT_PATIENT_TABS } from "./speakdent-map.ts";
@@ -118,13 +118,51 @@ const more = [
     [t.label, ...t.aliases].map((n) => "abre " + n.toLowerCase()),
   ),
 ];
-export const grammar = () =>
+type Person = { name: string; id: number };
+declare const __NIZA_PROFESSIONALS__: string[];
+const travel = [
+  ...(trialOnly
+    ? __NIZA_PROFESSIONALS__.map(
+        (name) => "abre la agenda de " + name.toLowerCase(),
+      )
+    : []),
+  "anda inicio",
+  "anda a inicio",
+  "anda al inicio",
+  "anda presupuesto",
+  "anda a presupuesto",
+  "anda a la agenda",
+  "abre la agenda de hoy",
+  "abre la agenda de mañana",
+  "abre la agenda del doctor",
+  "abre la agenda de la doctora",
+  "revisa la ficha de",
+  "revisa el paciente",
+  "revisa la paciente",
+  "revisa al paciente",
+  "busca paciente",
+  "ve a la agenda",
+  "anda a las fichas",
+  "ir a inicio",
+  "abre la ficha del paciente",
+];
+export const grammar = (people: Person[] = []) =>
   JSON.stringify([
     ...new Set([...orders, ...more].map((s) => "niza " + s)),
+    ...travel.flatMap((order) => ["niza " + order, order]),
+    ...people.slice(0, 500).map(
+      (person) =>
+        "revisa la ficha de " +
+        person.name
+          .toLowerCase()
+          .replace(/[^a-záéíóúüñ ]/g, " ")
+          .trim(),
+    ),
     "detente",
     "[unk]",
   ]);
 export type Host = {
+  patients?: () => Person[];
   screen: () => LiveScreen | undefined;
   blocked: () => boolean;
   navigate: (n: LiveNavigation) => boolean;
@@ -231,7 +269,10 @@ export function nativeEngine(host: Host) {
     );
     held = null;
   }
+  let wakeUntil = 0,
+    problem = "";
   function stop() {
+    wakeUntil = 0;
     pending = undefined;
     release(true);
     hide();
@@ -456,32 +497,80 @@ export function nativeEngine(host: Host) {
       return step();
     }
     const screen = host.screen();
-    if (!screen || host.blocked() || activeDialog()) return false;
+    if (!screen || host.blocked() || activeDialog()) {
+      problem = "Hay una ventana o edición pendiente";
+      return false;
+    }
     const back = cmd === "vuelve atras";
     const requested = cmd.match(/^abre (?:(?:las?|los|el) )?(.+)$/)?.[1];
+    if (cmd === "abre") {
+      problem = "Di qué ficha o sección quieres revisar";
+      return false;
+    }
+    const person = requested?.match(
+      /^(?:ficha (?:de |del )?(?:(?:la |el )?paciente )?|paciente )(.+)$/,
+    )?.[1];
+    const agenda = requested?.match(/^agenda (?:de |del |para )(.+)$/)?.[1];
+    const date =
+      agenda &&
+      /^(?:hoy|manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)$/.test(
+        agenda,
+      )
+        ? parseLiveNavigation("open_agenda_date", {
+            day: agenda.replace("manana", "mañana"),
+          })
+        : null;
+    const professional =
+      agenda && !date
+        ? agenda.replace(/^(?:(?:la |el )?(?:doctor|doctora) )/, "")
+        : "";
+    const matches = person
+      ? (host.patients?.() ?? []).filter((p) => clean(p.name) === person)
+      : [];
+    if (person && (matches.length !== 1 || !person.includes(" "))) {
+      problem =
+        matches.length > 1
+          ? "Hay fichas con el mismo nombre. Usa el buscador."
+          : "Di nombre y apellido de una ficha disponible";
+      return false;
+    }
     const name =
       requested && Object.hasOwn(variants, requested)
         ? variants[requested]
         : requested;
-    const section = resolveSection(name),
+    const section = agenda ? "Agenda" : resolveSection(name),
       tab = resolvePatientTab(name);
     const dest: LiveNavigation | undefined = back
       ? history.at(-1)
-      : section
-        ? { kind: "section", section }
-        : tab && screen.patientId
-          ? { kind: "patient", patientId: screen.patientId, tab }
-          : undefined;
-    if (!dest || !host.navigate(dest)) return false;
+      : person
+        ? { kind: "patient", patientId: matches[0].id, tab: "evoluciones" }
+        : (date ??
+          (section
+            ? { kind: "section", section }
+            : tab && screen.patientId
+              ? { kind: "patient", patientId: screen.patientId, tab }
+              : undefined));
+    if (!dest) {
+      problem = back
+        ? "No hay una pantalla anterior en esta escucha"
+        : "Destino no reconocido o falta abrir una ficha";
+      return false;
+    }
+    if (!host.navigate(dest)) {
+      problem = "No se pudo abrir ese destino";
+      return false;
+    }
     for (let i = 0; i < 30 && epoch === id; i++) {
       await wait(30);
       const now = host.screen();
       if (
-        dest.kind === "section"
-          ? now?.section === dest.section
-          : dest.kind === "patient" &&
-            now?.patientId === dest.patientId &&
-            resolvePatientTab(now?.tab) === dest.tab
+        dest.kind === "agenda"
+          ? now?.section === "Agenda"
+          : dest.kind === "section"
+            ? now?.section === dest.section
+            : dest.kind === "patient" &&
+              now?.patientId === dest.patientId &&
+              resolvePatientTab(now?.tab) === dest.tab
       ) {
         if (epoch !== id) return false;
         if (back) history.pop();
@@ -495,6 +584,35 @@ export function nativeEngine(host: Host) {
                 }
               : { kind: "section", section: screen.section },
           );
+        if (professional) {
+          for (let i = 0; i < 50 && id === epoch; i++) {
+            const filter = document.querySelector(
+              'select[aria-label="Filtrar por profesional"]',
+            );
+            if (
+              filter instanceof HTMLSelectElement &&
+              filter.checkVisibility() &&
+              !filter.disabled
+            ) {
+              const choices = Array.from(filter.options).filter(
+                (o) =>
+                  o.value &&
+                  clean(o.text).replace(/^(?:dra?|doctor|doctora)\.? /, "") ===
+                    professional,
+              );
+              if (choices.length !== 1) break;
+              const result = await runLiveUi("select_option", {
+                label: "Filtrar por profesional",
+                option: choices[0].text,
+              });
+              return !!result.done && filter.value === choices[0].value;
+            }
+            await wait(40);
+          }
+          problem =
+            "Agenda general abierta. No pude seleccionar ese profesional.";
+          return false;
+        }
         if (requested === "sala de espera") {
           for (let i = 0; i < 35 && id === epoch; i++) {
             const room = document.querySelector('[data-testid="waiting-room"]');
@@ -508,25 +626,61 @@ export function nativeEngine(host: Host) {
     }
     return false;
   }
-  const stats = { executed: 0, rejected: 0, executionMs: 0 };
+  const stats = {
+    executed: 0,
+    rejected: 0,
+    executionMs: 0,
+    heard: "",
+    confidence: 0,
+  };
   async function hear(text: string, confidence: number, partial = false) {
     if (closed) return false;
-    const s = clean(text);
+    let s = clean(text).replace(/^nisa\b/, "niza");
+    if (trialOnly && !partial) {
+      stats.heard = text.slice(0, 95);
+      stats.confidence = Math.round(confidence * 100);
+    }
     if (isStopUiOrder(s) || /\bdetente\b/.test(s)) {
       stop();
       return true;
     }
     if (partial) return false;
     const start = performance.now();
-    if (
-      !s.startsWith("niza ") ||
-      !(confidence >= 0.8) ||
-      busy ||
-      (last === s && start - at < 1100)
-    ) {
+    const reject = (reason: string) => {
       stats.rejected++;
+      if (trialOnly) host.notice(reason);
+      return false;
+    };
+    const armed = start < wakeUntil;
+    wakeUntil = 0;
+    if (busy) return reject("La orden anterior sigue en curso");
+    if (s.includes("[unk]")) return reject("No distinguí todas las palabras");
+    if (!(confidence >= 0.8))
+      return reject("Confianza baja · repite más despacio");
+    if (s === "niza") {
+      wakeUntil = start + 4500;
+      host.notice("Te escucho · di la orden");
       return false;
     }
+    if (!s.startsWith("niza ")) {
+      if (
+        (trialOnly || armed) &&
+        !s.includes(" y ") &&
+        /^(?:abre|anda|ve|ir|revisa|busca) (?:a |al )?(?:las? |el |los )?(?:inicio|presupuestos?|agenda|paciente|ficha)(?: |$)/.test(
+          s,
+        )
+      )
+        s = "niza " + s;
+      else return reject("No oí «Niza» al comienzo");
+    }
+    s = s
+      .replace(
+        /^niza (?:anda|ve|ir|revisa|busca|abre)(?: (?:a|al))?(?= |$)/,
+        "niza abre",
+      )
+      .replace(/^niza abre (?:el )?presupuesto$/, "niza abre presupuestos");
+    if (last === s && start - at < 1100) return reject("Orden repetida");
+    problem = "";
     last = s;
     at = start;
     const id = ++epoch;
@@ -571,7 +725,7 @@ export function nativeEngine(host: Host) {
           ? "Di «Niza confirmo» para " + pending.label.slice(0, 32)
           : ok
             ? "Escucha local"
-            : "Sin acción · revisa la vista",
+            : problem || "Sin acción · revisa la vista",
       );
       return ok;
     } catch {

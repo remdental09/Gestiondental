@@ -123,3 +123,23 @@ node scripts/test-niza-audio.cjs $audio
 El ensayo de la página verificó el recorrido Inicio → Agenda → Inicio con WAV, el rechazo hablado de «Niza, necesito hablar contigo» mediante un aviso visual, Escape, apagado, ausencia de tráfico externo observado y respuestas 403 al intentar abrir Live, chatear o escribir datos. El permiso real del micrófono y la voz del profesional siguen sin probarse.
 
 Al repetir Edge con la misma carga programada, sin la suite general simultánea, pasaron 10/10 órdenes y el ensayo de descarte y recuperación. La cola máxima antes del bloqueo forzado fue de 232 ms. Baja, Sube y el clic tardaron 19, 3 y 412 ms de ejecución respectivamente.
+
+## Frases de la prueba de voz en PC
+
+Al decir «Nisa», la transcripción puede mostrar «Niza». El vocabulario acústico conserva una sola ortografía para que las dos formas no compitan por la puntuación de confianza. El enrutador normaliza ambas. Si el detector separa el nombre de la orden, hay 4,5 segundos para continuar con una instrucción de navegación. Sólo en la instancia aislada se admiten también destinos de navegación breves sin activación.
+
+| Frase | Resultado esperado en la prueba local |
+|---|---|
+| Nisa, anda inicio | Inicio |
+| Nisa, anda presupuesto | Sección general de Presupuestos |
+| Nisa, anda a la agenda | Agenda |
+| Nisa, abre la agenda de Marta Silva | Agenda con filtro de Marta Silva |
+| Nisa, abre la agenda de Luis Rodríguez | Agenda con filtro de Luis Rodríguez |
+| Nisa, abre la agenda de mañana | Día solicitado en la agenda |
+| Nisa, revisa la ficha de Ana Pérez | Ficha ficticia 1 |
+| Nisa, revisa el paciente Carlos Soto | Ficha ficticia 2 |
+| Nisa, revisa | Solicita más información sin cambiar de pantalla |
+
+Revisar abre la ficha. No produce análisis clínico. Se exige una coincidencia exacta de nombre completo y única entre los pacientes cargados, sin elegir por similitud. Un error acústico todavía puede producir otro nombre válido, por lo que hay que comprobar el encabezado de la ficha. El vocabulario del piloto incluye hasta 500 nombres cargados al iniciar el reconocedor. El listado de profesionales de la prueba procede de la agenda ficticia. En otra instalación el vocabulario de profesionales requiere integración con la lista real. La selección utiliza el filtro visible de Agenda. Los datos de ensayo no representan pacientes reales.
+
+La pantalla aislada muestra la última frase final y su confianza mínima en memoria. Al apagar la escucha se retira el diagnóstico. No envíes datos clínicos para depurar. Para ejecutar este segundo banco, regenerar los veinte WAV de prueba y usar la variable de entorno NIZA_PHRASES=1 con test-niza-trial.cjs. Sin esa variable se prueba la navegación y el rechazo explícito de GPT Live.

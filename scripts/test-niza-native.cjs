@@ -90,6 +90,41 @@ const bundle = load("esbuild").buildSync({
       if (await probe("niza amplía")) throw Error("Duplicado");
       await again;
       engine.dispose();
+      let chosen,
+        people = [
+          { id: 1, name: "Ana Pérez" },
+          { id: 2, name: "Ana Pérez" },
+        ];
+      const byName = nativeEngine({
+        patients: () => people,
+        blocked: () => false,
+        screen: () => chosen ?? { section: "Inicio" },
+        notice: () => {},
+        live() {
+          throw Error("Live");
+        },
+        navigate: (n) => {
+          chosen = n;
+          return true;
+        },
+      });
+      for (const phrase of [
+        "nisa revisa",
+        "nisa revisa la ficha de Ana Pérez",
+        "niza revisa el paciente Carlos Soto",
+        "niza revisa la ficha de Ana",
+      ]) {
+        if ((await byName.hear(phrase, 1)) || chosen)
+          throw Error("Abrió una ficha incierta");
+      }
+      people.pop();
+      await byName.hear("Nisa", 1);
+      if (
+        !(await byName.hear("revisa la ficha de Ana Pérez", 1)) ||
+        chosen.patientId !== 1
+      )
+        throw Error("Nombre con pausa");
+      byName.dispose();
       return { checks, times };
     });
     console.log(result, requests);

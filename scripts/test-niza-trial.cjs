@@ -5,7 +5,7 @@ const load = require("node:module").createRequire(
     "package.json",
   ),
 );
-const root = "http://127.0.0.1:41825";
+const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
 (async () => {
   const browser = await load("playwright").chromium.launch({
     channel: process.env.NIZA_CHANNEL || "chrome",
@@ -65,15 +65,53 @@ const root = "http://127.0.0.1:41825";
             "base64",
           ),
         );
-      await play(8);
-      await page.waitForURL(/seccion=agenda/, { timeout: 9000 });
-      await play(9);
-      await page.waitForURL(root + "/", { timeout: 9000 });
-      await play(10);
-      await panel
-        .getByText("GPT Live bloqueado en esta prueba", { exact: true })
-        .waitFor({ timeout: 9000 });
-      console.log("OK: Agenda → Inicio y solicitud de Live bloqueada por voz");
+      if (process.env.NIZA_PHRASES) {
+        for (const i of [16, 19, 13, 11, 12, 14, 15, 17, 18]) {
+          await play(i);
+          await page.waitForTimeout(4600);
+          const status = await panel.getByRole("status").innerText();
+          console.log(i, page.url(), status);
+          assert.equal(
+            status,
+            i === 17
+              ? "Di qué ficha o sección quieres revisar"
+              : "Escucha local",
+          );
+          const expected = {
+            16: "seccion=agenda",
+            19: "seccion=agenda",
+            13: "seccion=agenda",
+            11: "",
+            12: "seccion=presupuestos",
+            14: "paciente=1",
+            15: "paciente=2",
+            17: "paciente=2",
+            18: "seccion=agenda",
+          };
+          assert.equal(new URL(page.url()).search.slice(1), expected[i]);
+          if (i === 16 || i === 19)
+            assert.equal(
+              await page
+                .getByLabel("Filtrar por profesional", { exact: true })
+                .inputValue(),
+              i === 16 ? "1" : "2",
+            );
+          if (i === 18)
+            assert.match(await panel.innerText(), /agenda de mañana/);
+        }
+      } else {
+        await play(8);
+        await page.waitForURL(/seccion=agenda/, { timeout: 9000 });
+        await play(9);
+        await page.waitForURL(root + "/", { timeout: 9000 });
+        await play(10);
+        await panel
+          .getByText("GPT Live bloqueado en esta prueba", { exact: true })
+          .waitFor({ timeout: 9000 });
+        console.log(
+          "OK: Agenda → Inicio y solicitud de Live bloqueada por voz",
+        );
+      }
     }
     await page.keyboard.press("Escape");
     await panel

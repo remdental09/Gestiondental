@@ -9,6 +9,7 @@ export function useNizaNative(
   host: Omit<Host, "notice">,
 ) {
   const [enabled, setEnabled] = useState(false);
+  const [, refresh] = useState(0);
   const [wanted, setWanted] = useState(false);
   const [notice, setNotice] = useState("");
   const current = useRef(host);
@@ -43,7 +44,11 @@ export function useNizaNative(
     if (!active) return;
     session.current = listenLocal(
       {
-        notice: setNotice,
+        patients: () => current.current.patients?.() ?? [],
+        notice: (message) => {
+          setNotice(message);
+          refresh((n) => n + 1);
+        },
         screen: () => current.current.screen(),
         blocked: () => current.current.blocked(),
         navigate: (n) => current.current.navigate(n),
@@ -97,6 +102,11 @@ export function useNizaNative(
         </button>
       )}
       <span role="status">{ready && notice}</span>
+      {trialOnly && active && stats?.heard && (
+        <p className="w-full text-xs">
+          Oí «{stats.heard}» · confianza mínima {stats.confidence}%
+        </p>
+      )}
       <details>
         <summary>Uso</summary>
         <p>
