@@ -292,7 +292,8 @@ const css = "dist/client/_next/static/css/";
             number: indices.get(el),
             name,
             scope: contextLabel(el),
-            state: excluded
+            // Una restricción de acción no justifica omitir una prueba de señalamiento.
+            state: excluded && known.has(el)
               ? "Reservado"
               : blocked
                 ? "Deshabilitado"

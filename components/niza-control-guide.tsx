@@ -7,8 +7,9 @@ import {
   sameTarget,
 } from "../lib/niza-targets";
 import { pointAt } from "../lib/live-ui";
+const guideTargets = () => targetList({ includeDisabled: true, includeResults: false });
 function list() {
-  const all = targetList(true).map(describeTarget);
+  const all = guideTargets().map(describeTarget);
   const commands = new Map(namedTargets(all.filter(t => !t.disabled)).map(({ item, command }) => [item.el, command]));
   return all.map(t => ({ ...t, command: commands.get(t.el) }));
 }
@@ -52,7 +53,8 @@ export function NizaControlGuide() {
       <p>
         Elige un destino para resaltarlo sin pulsar. Por voz, di «Niza, muestra
         los números» y luego «Niza, señala el número tres». Los números grises
-        solo permiten señalar.
+        solo permiten señalar. Para señalar una fila, di «Niza, señala el botón
+        resultado de guía» seguido del nombre.
       </p>
       <input
         type="search"
@@ -82,6 +84,7 @@ export function NizaControlGuide() {
           ({ el, index, name, kind, context, disabled, reserved, command }) => (
             <button
               key={index}
+              data-niza-guide-result={name || kind}
               type="button"
               style={{
                 display: "block",
@@ -92,7 +95,7 @@ export function NizaControlGuide() {
                 borderBottom: "1px solid #ded9e7",
               }}
               onClick={(e) => {
-                if (!sameTarget(items[index], targetList(true))) {
+                if (!sameTarget(items[index], guideTargets())) {
                   refresh();
                   setMessage("Cambió la vista. Elige de nuevo.");
                   return;
@@ -103,7 +106,7 @@ export function NizaControlGuide() {
               }}
             >
               <strong>
-                {shownNumber(el) ? shownNumber(el) + " · " : ""}
+                {shownNumber(el) ? "Destino " + shownNumber(el) + " · " : ""}
                 {name || kind}
               </strong>{" "}
               · {kind}

@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const bundle = load("esbuild").buildSync({
   stdin: {
     contents:
-      'import * as api from "./lib/niza-native";Object.assign(window,api)',
+      'import * as api from "./lib/niza-native";import {targetList} from "./lib/niza-targets";Object.assign(window,api,{targetList})',
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -270,6 +270,69 @@ const bundle = load("esbuild").buildSync({
         document.querySelector("input:checked")
       )
         throw Error("Opción no disponible");
+      engine.dispose();
+    });
+    await p.setContent(`<button>Agenda</button>
+      <div data-niza-results>
+        <button data-niza-guide-result="Agenda">Abrir agenda</button>
+        <button>Ajeno a la guía</button>
+      </div><input aria-label="Fecha" value="valor privado">`);
+    await p.evaluate(async () => {
+      let names = [];
+      const engine = nativeEngine({
+        screen: () => ({ section: "Inicio" }),
+        blocked: () => false,
+        navigate: () => false,
+        notice() {},
+        vocabulary(next) {
+          names = next;
+        },
+        live() {
+          throw Error("Live");
+        },
+      });
+      const row = document.querySelector("[data-niza-guide-result]");
+      let clicks = 0;
+      row.onclick = () => {
+        clicks++;
+      };
+      await engine.hear("niza muestra los números", 1);
+      const local = JSON.parse(grammar([], names));
+      if (
+        !local.includes("niza señala el botón resultado de guía agenda") ||
+        local.some(
+          (t) =>
+            t.includes("valor privado") ||
+            (t.includes("resultado de guía") && !t.startsWith("niza señala ")),
+        )
+      )
+        throw Error("Vocabulario de señalamiento incorrecto");
+      if (
+        targetList({ includeResults: false }).length !== 2 ||
+        targetList().length !== 3
+      )
+        throw Error("La guía se incluyó en su propio listado");
+      for (const [command, el] of [
+        ["botón agenda", document.querySelector("button")],
+        ["número 2", document.querySelector("input")],
+        ["botón resultado de guía agenda", row],
+        ["número 3", row],
+      ]) {
+        el.removeAttribute("data-niza-pointed");
+        if (
+          !(await engine.hear("niza señala el " + command, 1)) ||
+          !el.hasAttribute("data-niza-pointed")
+        )
+          throw Error("Destino incorrecto " + command);
+      }
+      if (
+        (await engine.hear("niza pulsa el número 3", 1)) ||
+        (await engine.hear("niza enfoca el botón resultado de guía agenda", 1))
+      )
+        throw Error("La fila solo permite señalar");
+      row.dataset.nizaGuideResult = "Pacientes";
+      if (clicks || (await engine.hear("niza señala el número 3", 1)))
+        throw Error("Se reutilizó un número después de filtrar");
       engine.dispose();
     });
     assert.deepEqual(requests, []);

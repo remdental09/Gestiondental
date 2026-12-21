@@ -80,7 +80,45 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
             "base64",
           ),
         );
-      if (process.env.NIZA_TARGETS) {
+      if (process.env.NIZA_GUIDE_VOICE) {
+        await panel
+          .getByText("Señalar botones y campos", { exact: true })
+          .click();
+        const rows = panel.locator("[data-niza-guide-result]");
+        await rows.first().waitFor();
+        const size = await rows.count();
+        await panel
+          .getByRole("button", { name: "Actualizar lista", exact: true })
+          .click();
+        await page.waitForTimeout(500);
+        assert.equal(await rows.count(), size);
+        await play(0); // Niza, muestra los números
+        await page
+          .locator("[data-niza-numbers] b")
+          .first()
+          .waitFor({ timeout: 15000 });
+        await page.waitForTimeout(1800);
+        await play(9); // Niza, señala el botón resultado de guía buscar control
+        await panel
+          .locator(
+            '[data-niza-guide-result="Buscar control"][data-niza-pointed]',
+          )
+          .waitFor({ timeout: 15000 });
+        assert.equal(await rows.count(), size);
+        console.log(
+          "Respuesta local",
+          (await panel.innerText()).split("Señalar botones")[0],
+        );
+        await page.waitForTimeout(1000);
+        await play(10); // Niza, señala el número uno
+        await page
+          .locator('[aria-label="Ir a Inicio"][data-niza-pointed]')
+          .first()
+          .waitFor({ timeout: 15000 });
+        console.log(
+          "Guía sin recursión, fila por nombre y primer destino por número correctos",
+        );
+      } else if (process.env.NIZA_TARGETS) {
         // WAV de ensayo en español. El audio permanece dentro del MediaStream simulado.
         const badges = page.locator("[data-niza-numbers]");
         await play(6); // Niza, abre la agenda
@@ -163,7 +201,9 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
     await panel
       .getByText("Detenido", { exact: true })
       .waitFor({ timeout: 3000 });
-    await panel.getByText("Local · apagar", { exact: true }).click();
+    await panel
+      .getByRole("button", { name: "Local · apagar", exact: true })
+      .click();
     await toggle.waitFor();
     assert.deepEqual(unexpected, []);
     if (process.env.NIZA_TARGETS) assert.deepEqual([...missing], []);

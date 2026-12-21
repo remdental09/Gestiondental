@@ -470,7 +470,7 @@ window.probe = async (rows) => {
     await engine.hear("niza muestra los números", 1);
     const targets = targetList();
     const items = targets.map(describeTarget);
-    const all = targetList(true);
+    const all = targetList({ includeDisabled: true });
     for (const row of rows) {
       const root = document.querySelector('[data-case="' + row.id + '"]');
       const actual = targets.filter((t) => {

@@ -62,7 +62,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"motor-local-escritorio", tipo:"motor", motores:"base",
     orden:["escucha local"], ejemplo:"Activa la escucha local",
-    regla:"La escucha local de escritorio se pausa durante Live. Señalar solo resalta el control. Si se repite el nombre, usa la sección o el orden de coincidencia de la guía. Si persiste la duda, pide el número antes de elegir. Al cambiar la vista, verifica otra vez el destino. No numeres ocultos ni deshabilitados. Contraseñas y archivos solo se señalan. En el cuestionario de salud y el selector de color de firma, señala la etiqueta visible sin cambiar la respuesta ni el color. No repitas las acciones que ya ejecutó el control local.",
+    regla:"La escucha local de escritorio se pausa durante Live. Señalar solo resalta el control. Si se repite el nombre, usa la sección o el orden de coincidencia de la guía. Si persiste la duda, pide el número antes de elegir. Al cambiar la vista, verifica otra vez el destino. No numeres ocultos ni deshabilitados. Contraseñas, archivos y filas de la guía solo se señalan. Para señalar la fila, antepón «resultado de guía» al nombre. El nombre sin ese prefijo corresponde al control original. En el cuestionario de salud y el selector de color de firma, señala la etiqueta visible sin cambiar la respuesta ni el color. No repitas las acciones que ya ejecutó el control local.",
     codigo:{archivo:"lib/niza-native.ts",contiene:"niza necesito hablar contigo"},
     origen:{fecha:"2026-12-21",motivo:"Separar las órdenes silenciosas de la conversación en escritorio."},
     prueba:"scripts/test-niza-native.cjs",estado:"vigente",

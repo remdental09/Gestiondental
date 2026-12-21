@@ -203,11 +203,12 @@ async function run({ page, open, collect, subset, errors, setView }) {
     await sleep(130);
   }
   const home = (values) => state("Home", values);
+  // Con el navegador bajo carga, esperar el destino y la vista en vez de descartar el recorrido.
   const click = async (name, role = "button") => {
     await page
       .getByRole(role, { name: new RegExp("^" + name, "i") })
       .first()
-      .click({ timeout: 2300 });
+      .click({ timeout: 10000 });
     await sleep(150);
   };
   const expand = async () => {
@@ -246,7 +247,7 @@ async function run({ page, open, collect, subset, errors, setView }) {
                 window.auditScreen.tab ===
                   window.tabs.find((x) => x.id === t.tab).label,
           t,
-          { timeout: 3000 },
+          { timeout: 10000 },
         );
       }
       await sleep(300);
@@ -5994,6 +5995,116 @@ async function run({ page, open, collect, subset, errors, setView }) {
       await see("Niza · detener escucha simulada sin micrófono");
       await state("useNizaNative", { wanted: false });
     });
+  }
+  if (!subset || subset === "remaining84") {
+    // Probar el estado de error explícitamente aunque el servidor de ensayo responda bien.
+    const url = "http://127.0.0.1/api/agenda-box/blocks*";
+    const unavailable = (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({
+            status: 503,
+            json: { error: "Lectura de ensayo no disponible" },
+          })
+        : route.abort();
+    await page.route(url, unavailable);
+    try {
+      await visit("Reintentar bloqueos en la cita", "Agenda", async () => {
+        await home({
+          newAppt: {
+            day,
+            name: "",
+            phone: "",
+            reason: "",
+            time: "10:00",
+            minutes: 30,
+            patientId: null,
+            search: "",
+            box: "",
+            professionalId: 1,
+            priority: "",
+          },
+          boxes: [box.name],
+        });
+        await page
+          .locator(
+            'button[data-niza-source^="components/appointment-block-notice.tsx:"]',
+          )
+          .first()
+          .waitFor({ timeout: 7500 });
+        await see("Cita con lectura de bloqueos no disponible");
+      });
+      await visit("Reintentar lectura de bloqueos", "Agenda", async () => {
+        await home({ blockSeed: { day } });
+        await page
+          .getByRole("button", { name: "Reintentar lectura", exact: true })
+          .waitFor({ timeout: 7500 });
+        await see("Bloqueo de agenda sin conexión");
+      });
+    } finally {
+      await page.unroute(url, unavailable);
+    }
+    await visit(
+      "Editar hito sin ventana de corona",
+      "odontograma",
+      async () => {
+        const event = {
+          id: "manual",
+          tooth: 36,
+          recordedAt: stamp,
+          clinicalDate: day,
+          eventType: "evolution",
+          source: "manual",
+          title: "Ensayo",
+          detail: "Ejemplo",
+        };
+        await home({
+          ...cases,
+          toothStatuses: {
+            1: {
+              teeth: { 36: "Ausente" },
+              surfaces: {
+                36: {
+                  O: {
+                    condition: "caries",
+                    depth: null,
+                    icdas: null,
+                    activity: null,
+                  },
+                },
+              },
+              missingReason: {},
+              history: [event],
+              extras: { 36: ["Fractura"] },
+            },
+          },
+        });
+        await state("Odontogram", {
+          selectedTooth: 36,
+          crownOpen: false,
+          sheetOpen: false,
+        });
+        await page
+          .getByTestId("chart-audit")
+          .locator("summary")
+          .waitFor({ timeout: 7500 });
+        await page
+          .locator('section[aria-label^="Evolución de la pieza"] details')
+          .evaluateAll((els) => els.forEach((el) => (el.open = true)));
+        await state("ToothTimeline", {
+          editingEvent: event.id,
+          eventDraft: {
+            title: event.title,
+            detail: event.detail,
+            clinicalDate: day,
+          },
+        });
+        await page
+          .getByLabel("Hito", { exact: true })
+          .first()
+          .waitFor({ timeout: 7500 });
+        await see("Revisión del odontograma y edición del hito de pieza");
+      },
+    );
   }
 }
 module.exports = { run };

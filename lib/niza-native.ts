@@ -356,7 +356,8 @@ export function nativeEngine(host: Host) {
     draw();
     host.vocabulary?.(
       namedTargets(Array.from(numbered.values()))
-        .filter((t) => !t.item.reserved && t.phrase)
+        // La gramática solo añade «señala». Las restricciones de acción siguen en el destino.
+        .filter((t) => t.phrase)
         .map((t) => (t.item.field ? "el campo " : "el botón ") + t.phrase)
         .filter(Boolean),
     );

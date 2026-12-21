@@ -28,6 +28,7 @@ export const canFocus = (el: HTMLElement) =>
 export function pointOnly(el: HTMLElement) {
   return (
     own(el) ||
+    el.hasAttribute("data-niza-guide-result") ||
     !!pointingLabelInput(el) ||
     !(el instanceof HTMLElement) ||
     !!el.closest(":disabled,[aria-disabled=true]") ||
@@ -37,6 +38,8 @@ export function pointOnly(el: HTMLElement) {
   );
 }
 export function targetName(el: HTMLElement) {
+  const result = el.getAttribute("data-niza-guide-result");
+  if (result) return "Resultado de guía " + result;
   const proxy = pointingLabelInput(el);
   if (proxy) return proxy.getAttribute("aria-label") || el.innerText.trim();
   if (el.dataset.slot === "select-scroll-up-button") return "Subir en la lista";
@@ -76,18 +79,25 @@ export function markNumber(el: HTMLElement, n?: number) {
   else badges.delete(el);
 }
 export const shownNumber = (el: HTMLElement) => badges.get(el);
-export function targetList(includeDisabled = false) {
+export function targetList({
+  includeDisabled = false,
+  includeResults = true,
+} = {}) {
   const normal: HTMLElement[] = [],
     reserved: HTMLElement[] = [];
-  const disabled: HTMLElement[] = [];
+  const disabled: HTMLElement[] = [],
+    results: HTMLElement[] = [];
   for (const el of screenControls(true)) {
     if (el.closest(":disabled,[aria-disabled=true]")) {
       if (includeDisabled) disabled.push(el);
       continue;
     }
-    (pointOnly(el) ? reserved : normal).push(el);
+    // Numerar las filas al final. La lista que las genera nunca debe enumerarse a sí misma.
+    if (el.hasAttribute("data-niza-guide-result")) {
+      if (includeResults) results.push(el);
+    } else (pointOnly(el) ? reserved : normal).push(el);
   }
-  return normal.concat(reserved, disabled);
+  return normal.concat(reserved, results, disabled);
 }
 export function describeTarget(el: HTMLElement, index: number) {
   const kind = kindOf(el);

@@ -31,6 +31,14 @@ const current = new Set(
 const latest = new Set(
   comparable ? baseline.pending178.map((i) => rows[i].id) : [],
 );
+const lastGroup = new Set(
+  comparable ? baseline.pending84.map((i) => rows[i].id) : [],
+);
+if (
+  comparable &&
+  (lastGroup.size !== 84 || [...lastGroup].some((id) => !latest.has(id)))
+)
+  throw Error("Grupo de 84 inconsistente");
 function setting(view) {
   if (!view) return "";
   if (view.startsWith("Página pública"))
@@ -43,7 +51,8 @@ function setting(view) {
   if (view.startsWith("Niza ·")) return "Panel en ensayo sin conexión";
   return "Aplicación de ensayo";
 }
-const { observations, screens, errors } = read("runtime");
+const { observations, screens, errors, repeats = [] } = read("runtime");
+const repeated = new Set(repeats.flatMap((r) => r.views));
 const disabled = new Set();
 const onlyBehindDialog = new Set(),
   seenOutsideDialog = new Set();
@@ -75,6 +84,17 @@ for (const r of observations) {
 }
 const buttons = rows.filter((r) => r.type === "Botón" || r.type === "Campo");
 const verified = buttons.filter((r) => positive.has(r.id) && !failed.has(r.id));
+const reviewed = comparable
+  ? require("./niza-control-disposition.cjs").review({
+      rows,
+      group: lastGroup,
+      observations,
+      positive,
+      failed,
+    })
+  : new Map();
+const pendingCheck = (r) =>
+  !reviewed.has(r.id) && (!positive.has(r.id) || failed.has(r.id));
 const attempts = observations.filter(
   (r) =>
     r.tested === "Señalado" ||
@@ -88,11 +108,13 @@ for (const row of observations) {
   if (!countsByView.has(row.view))
     countsByView.set(row.view, { pares: 0, fallos: 0 });
   const count = countsByView.get(row.view);
-  if (both(row)) count.pares++;
+  if (both(row) && row.number === count.pares + 1) count.pares++;
+  else if (row.number || both(row)) count.fallos++;
   if (bad(row)) count.fallos++;
 }
 const screenResults = screens.map(({ view, section, tab }) => ({
   vista: view,
+  repetida: repeated.has(view),
   seccion: section,
   pestana: tab,
   entorno: setting(view),
@@ -119,6 +141,7 @@ const summary = {
   archivos: files,
   declaraciones: rows.length,
   vistas: screens.length,
+  vistasRepetidas: repeated.size,
   vistasConPruebaDoble: screenResults.filter((x) => x.pares > 0 && !x.fallos)
     .length,
   vinculadas: observed.size,
@@ -138,18 +161,21 @@ const summary = {
   ).length,
   pruebasEnVista: attempts.length,
   aciertosEnVista: proofs.length,
-  porComprobar: buttons.length - verified.length,
+  verificadas84: verified.filter((r) => lastGroup.has(r.id)).length,
+  sinPruebaDirecta: buttons.length - verified.length,
+  sinDestinoPropio: reviewed.size,
+  porComprobar: buttons.filter(pendingCheck).length,
   errores: errors.length + observations.filter(bad).length,
-  motivosPendientes178: Object.fromEntries(
-    Object.entries(
-      Object.groupBy(
-        buttons.filter((r) => latest.has(r.id) && !verified.includes(r)),
-        reason,
-      ),
-    ).map(([key, items]) => [key, items.length]),
+  motivosSinDestino: Object.fromEntries(
+    Object.entries(Object.groupBy([...reviewed.values()], (x) => x.reason)).map(
+      ([reason, items]) => [reason, items.length],
+    ),
   ),
 };
 if (
+  summary.porComprobar ||
+  [...repeated].some((view) => !countsByView.has(view)) ||
+  screens.some((s, i) => s.pares !== screenResults[i].pares) ||
   !screens.length ||
   new Set(screens.map((s) => s.view)).size !== screens.length ||
   !attempts.length ||
@@ -164,6 +190,7 @@ console.log(summary);
 function reason(r) {
   if (failed.has(r.id)) return "Revisar en pantalla";
   if (positive.has(r.id)) return "Nombre y número";
+  if (reviewed.has(r.id)) return reviewed.get(r.id).reason;
   if (r.input === "hidden") return "Campo oculto";
   if (r.filePresentation === "hidden") return "Selector de archivo oculto";
   if (r.filePresentation === "sr-only")
@@ -174,23 +201,6 @@ function reason(r) {
       : "Deshabilitado en el recorrido";
   if (onlyBehindDialog.has(r.id) && !seenOutsideDialog.has(r.id))
     return "Fondo fuera del diálogo activo";
-  if (r.owner === "NizaControlGuide" && observed.has(r.id))
-    return "Resultado de la guía excluido de la numeración";
-  // Motivos revisados en el inventario de este grupo. Nunca otorgan una prueba positiva.
-  if (latest.has(r.id) && !observed.has(r.id)) {
-    if (r.tag === "FolderInput" && r.owner === "FichasMenu")
-      return "Icono del enlace Importar fichas desde Drive";
-    if (r.id.startsWith("lib/live-ui.ts:") && r.source === "Plantilla HTML")
-      return "Ejemplo HTML en un comentario";
-    if (r.source === "Plantilla HTML" && ["website", "sitio"].includes(r.key))
-      return "Campo antispam oculto";
-    if (r.owner === "ClinicalVoiceAssistant")
-      return "Asistente sin instancia en la aplicación";
-    if (r.owner === "ClinicalDictation" && r.key === "dictation-open")
-      return "Variante compacta de Dictar sin instancia";
-    if (r.owner === "GlobalDictation")
-      return "Alta alternativa sustituida por el formulario completo";
-  }
   if (observed.has(r.id)) return "Visto sin ambas pruebas";
   if (r.source === "Plantilla HTML") return "Plantilla HTML fuera de la ficha";
   if (r.id.includes("gpt-live-panel.tsx"))
@@ -202,7 +212,7 @@ function reason(r) {
 }
 const outstanding = (focus) =>
   buttons
-    .filter((r) => focus.has(r.id) && (!positive.has(r.id) || failed.has(r.id)))
+    .filter((r) => focus.has(r.id) && pendingCheck(r))
     .map((r) => ({
       archivo: r.id,
       tipo: r.type,
@@ -253,9 +263,55 @@ const evidence = (r) =>
   r?.command
     ? "Niza, " + r.command + " · Niza, señala el número " + r.number
     : "";
+const status = (r) =>
+  reviewed.has(r.id)
+    ? "Sin destino propio"
+    : pendingCheck(r)
+      ? "Pendiente"
+      : "Verificado";
+const details = ({ id, proof }) => ({
+  archivo: id,
+  control: proof.name,
+  vista: proof.view,
+  entorno: setting(proof.view),
+  ordenes: evidence(proof),
+});
+if (comparable) {
+  const review = buttons
+    .filter((r) => lastGroup.has(r.id))
+    .map((r) => ({
+      archivo: r.id,
+      componente: r.owner,
+      tipo: r.type,
+      estado: status(r),
+      motivo: reason(r),
+      prueba:
+        status(r) === "Verificado"
+          ? details({ id: r.id, proof: positive.get(r.id) })
+          : null,
+      alternativas: (reviewed.get(r.id)?.links || []).map(details),
+    }));
+  fs.writeFileSync(out + "revision84.json", JSON.stringify(review, null, 2));
+  fs.writeFileSync(
+    out + "pendientes84.json",
+    JSON.stringify(outstanding(lastGroup), null, 2),
+  );
+}
 const records = [
   ...buttons.map((r) => {
     const proof = positive.get(r.id);
+    const links = reviewed.get(r.id)?.links || [];
+    const alternative = links
+      .map(
+        ({ proof, id }) =>
+          "Control visible en " +
+          proof.view +
+          " · " +
+          evidence(proof) +
+          " · " +
+          id,
+      )
+      .join(" / ");
     return [
       "Código",
       r.type,
@@ -263,10 +319,10 @@ const records = [
       proof?.view || r.owner || r.tag,
       proof?.scope || r.scope,
       r.source,
-      reason(r) === "Nombre y número" ? "Verificado" : "Pendiente",
+      status(r),
       r.id,
       [r.tag, r.action, r.binding].filter(Boolean).join(" · "),
-      evidence(proof),
+      alternative || evidence(proof),
       reason(r),
       comparable
         ? pending.has(r.id)
@@ -279,6 +335,7 @@ const records = [
         focus.has(r.id) && "Grupo de 531",
         current.has(r.id) && "Grupo de 306",
         latest.has(r.id) && "Grupo de 178",
+        lastGroup.has(r.id) && "Grupo de 84",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -398,6 +455,14 @@ function report(data) {
     start = 0;
     show();
   };
+  const group = $("review");
+  if (group)
+    group.onclick = () => {
+      $("reset").click();
+      $("focus").value = "Grupo de 84";
+      show();
+      $("tools").scrollIntoView({ block: "start" });
+    };
   show();
 }
 const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -406,21 +471,27 @@ const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="v
 <small>SPEAKDENT / NIZA NATIVE · ENSAYO LOCAL</small>
 <h1>Botones y campos en pantalla</h1>
 <div class="metrics">
-<div><b>${summary.conNombreYNumero} / ${buttons.length}</b>declaraciones verificadas en SpeakDent</div>
-${comparable ? "<div><b>" + summary.verificadas178 + " / " + latest.size + "</b>verificadas del grupo de 178</div>" : ""}
-<div><b>${summary.porComprobar}</b>declaraciones por comprobar en total</div>
-<div><b>${proofs.length} / ${attempts.length}</b>pares acertados · ${summary.vistasConPruebaDoble} de ${screens.length} vistas con prueba doble</div></div>
-<p>${summary.botones} botones y ${summary.campos} campos comprobados. El nombre bastó en ${summary.porNombre} declaraciones. En ${summary.porSeccion} se añadió la sección y en ${summary.porOrden}, el orden de coincidencia. Incidencias de ejecución registradas · ${summary.errores}.</p>
+<div><b>${proofs.length} / ${attempts.length}</b>pares de órdenes acertados en ${summary.vistasConPruebaDoble} de ${screens.length} vistas</div>
+<div><b>${summary.conNombreYNumero} / ${buttons.length}</b>declaraciones con prueba directa</div>
+<div><b>${summary.sinDestinoPropio}</b>declaraciones sin destino propio</div>
+<div><b>${summary.porComprobar}</b>declaraciones pendientes</div></div>
+<p>${summary.botones} botones y ${summary.campos} campos comprobados. El nombre bastó en ${summary.porNombre} declaraciones. En ${summary.porSeccion} se añadió la sección y en ${summary.porOrden}, el orden de coincidencia. Vistas repetidas tras agotar el tiempo de espera · ${summary.vistasRepetidas}. Incidencias pendientes de ejecución · ${summary.errores}.</p>
 <p>${Object.entries(summary.entornos)
   .map(([label, n]) => label + " · " + n)
   .join(" &nbsp; / &nbsp; ")}</p>
 ${
   comparable
-    ? "<details><summary>Grupo de 178 · motivos sin prueba doble</summary><ul>" +
-      Object.entries(summary.motivosPendientes178)
+    ? '<button id="review">Ver grupo de 84</button> <span>Con prueba directa · ' +
+      summary.verificadas84 +
+      " &nbsp; Sin destino propio · " +
+      reviewed.size +
+      " &nbsp; Pendientes · " +
+      outstanding(lastGroup).length +
+      "</span><details><summary>¿Qué queda fuera de la numeración?</summary><ul>" +
+      Object.entries(summary.motivosSinDestino)
         .map(([reason, n]) => "<li>" + reason + " · " + n + "</li>")
         .join("") +
-      "</ul><p>Estas declaraciones siguen en el total. Para verlas, pulsa Limpiar, elige Grupo de 178 y filtra por Pendiente. El filtro de la primera auditoría puede ocultar parte del grupo.</p></details>"
+      "</ul><p>Estas declaraciones siguen en el inventario. Cuando hay un control visible, su vista y las órdenes probadas aparecen en la última columna. Esa prueba corresponde al control indicado y se cuenta una sola vez.</p></details>"
     : ""
 }
 <details><summary>Cómo reproducir e interpretar las pruebas</summary>

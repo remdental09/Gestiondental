@@ -177,7 +177,8 @@ export function screenControls(forPointing = false) {
   for (const root of scopes()) {
     const pointOnly = forPointing ? ',[role=searchbox],[role=link],[role=listbox],[contenteditable=plaintext-only],[data-slot=context-menu-trigger],[data-slot=select-scroll-up-button],[data-slot=select-scroll-down-button]' : "";
     for (const el of root.querySelectorAll<HTMLElement>(INTERACTIVE + ",input," + LOCAL_TARGETS + pointOnly)) {
-      if (el.matches('input[type=hidden]') || el.closest("[data-niza-results]")) continue;
+      if (el.matches('input[type=hidden]')) continue;
+      if (el.closest("[data-niza-results]") && !(forPointing && el.matches("button[data-niza-guide-result]"))) continue;
       if (!forPointing && (own(el) || el.matches('input[type=password],input[type=file]'))) continue;
       // No reservar un número a listas vacías o enlaces sin área visible.
       if (forPointing && (el.offsetWidth === 0 || el.offsetHeight === 0)) continue;

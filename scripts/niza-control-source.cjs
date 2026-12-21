@@ -466,7 +466,7 @@ const inventory = () => {
     rows = files.flatMap((f) => scan(f).rows);
   return { files: files.length, rows };
 };
-module.exports = { inventory, plugin, scan };
+module.exports = { inventory, plugin, scan, list };
 if (require.main === module) {
   const { files, rows } = inventory();
   console.log(files, rows.length);
