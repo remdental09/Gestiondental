@@ -8,13 +8,13 @@ export const diagnosticGroups = {
   records:["find_patient","get_patient_record","list_patient_evolutions","get_evolution"],
   specialists:["structure_patient_anamnesis","structure_document_dictation","consult_clinical_catalog","consult_dental_knowledge"],
   navigation:["open_patient_record","open_section","open_agenda_date","shift_agenda"],
-  budget:["open_budget_draft","get_budget_draft","resume_budget_draft","edit_budget_draft","validate_budget_draft","get_budget_operation_status","save_budget_draft"],
+  budget:["make_budget","open_budget_draft","get_budget_draft","resume_budget_draft","edit_budget_draft","validate_budget_draft","get_budget_operation_status","save_budget_draft"],
 } as const;
 export type DiagnosticGroup=keyof typeof diagnosticGroups;
 export type DiagnosticOutcome="observed"|"verified"|"waiting"|"partial"|"failed"|"conflict"|"unverified";
 export type DiagnosticRow={id:string;label:string;status:"ok"|"warning"|"error"|"untested";detail:string;ms?:number};
 export type DiagnosticSample={group:DiagnosticGroup;outcome:DiagnosticOutcome;ms:number};
-const writes=new Set(["save_clinical_review","revise_existing_evolution","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event","save_budget_draft"]);
+const writes=new Set(["save_clinical_review","revise_existing_evolution","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam","create_appointment","move_app_appointment","cancel_app_appointment","cancel_agenda_event","move_agenda_event","save_budget_draft","make_budget"]);
 export function diagnosticSample(tool:string,output:string,elapsed:number):DiagnosticSample|null {
   const group=(Object.keys(diagnosticGroups) as DiagnosticGroup[]).find(key=>(diagnosticGroups[key] as readonly string[]).includes(tool));
   if(!group)return null;
@@ -27,6 +27,9 @@ export function diagnosticSample(tool:string,output:string,elapsed:number):Diagn
     else if(v.uncertain===true||v.saved===true)outcome="unverified";
     else if(v.ok===false||v.saved===false||typeof v.error==="string")outcome="failed";
   }
+  // El armado en un paso responde con una pregunta cuando falta un dato: eso es espera, no falla.
+  else if(tool==="make_budget"&&v.saved===true)outcome=v.verified===true?"verified":"unverified";
+  else if(tool==="make_budget"&&(v.needsPriceDecision===true||v.conflict===true))outcome="waiting";
   else if(group==="budget"&&v.ok===true)outcome="observed";
   else if(group==="budget"&&v.ok===false)outcome=v.needsChoice===true?"waiting":"failed";
   else if((v.cancelled===true&&v.saved!==true)||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string")outcome="waiting";

@@ -7,6 +7,7 @@ import { budgetPdfDigest } from "@/lib/budget-document-proof";
 import { budgetVersionData, decodeBudgetData } from "@/lib/budget-plans";
 import { ensureBudgetDrafts, type DraftDb, type PersistResponse } from "@/lib/budget-draft-engine";
 import { DRAFT_OPS, runDraftOperation, type DraftServiceContext } from "@/lib/budget-draft-service";
+import { loadVoiceTariffs } from "@/app/voice-tariffs";
 import { POST as clinicalPost } from "@/app/api/clinical/route";
 
 export const runtime = "edge";
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.op !== "string" || !DRAFT_OPS.has(body.op)) return json({ ok: false, message: "Operación inválida." }, 400);
   const db = env.DB as unknown as (DraftDb & TeamDb) | undefined;
   if (!db) return json({ ok: false, message: "Base de datos no disponible." }, 503);
+  const saving = body.op === "save" || body.op === "compose" && body.save === true;
   const space = user.userId, personal = personalIdOf(user);
   try {
     await ensureBudgetDrafts(db);
@@ -46,6 +48,7 @@ export async function POST(request: Request) {
         return { id: row.id, patientId: row.patient_id, title: row.title, items: data.items, parentBudgetId: data.parentBudgetId,
           version: budgetVersionData({ title: row.title, status: row.status, ...data }), editable: canChangeBudget(author, space, personal, role as never) };
       },
+      tariffs: async () => (await loadVoiceTariffs(personal)).tariffs,
       hasPayments: async (patientId, budgetId) => !!(await db.prepare("SELECT 1 AS x FROM payments WHERE owner_id=? AND patient_id=? AND budget_id=? LIMIT 1").bind(space, patientId, budgetId).first()),
       readBudget: async budgetId => {
         const row = await readRow(budgetId);
@@ -62,6 +65,6 @@ export async function POST(request: Request) {
     const result = await runDraftOperation(body.op, body, ctx);
     return json(result);
   } catch {
-    return json({ ok: false, uncertain: body.op === "save", message: body.op === "save" ? "No pude confirmar el guardado. El borrador se conserva; vuelve a pedir guardar para comprobarlo sin duplicar." : "No se pudo acceder a los borradores." }, 503);
+    return json({ ok: false, uncertain: saving, message: saving ? "No pude confirmar el guardado. El borrador se conserva; vuelve a pedir guardar para comprobarlo sin duplicar." : "No se pudo acceder a los borradores." }, 503);
   }
 }

@@ -1619,10 +1619,10 @@ export default function Home(){
     if(op!=="list"&&op!=="status"){const adopted=await adoptManualDraft(target);if(adopted)return {...adopted,message:"No pude conservar en el servidor el presupuesto abierto en pantalla: "+String(adopted.message??"")};}
     // El borrador visible es la referencia inequívoca cuando no se nombra otro.
     const shown=shownDraft.current;
-    const otherFolio=op==="create"&&typeof args.budgetId==="number"&&args.budgetId!==shown?.budgetId;
-    if(shown&&!target.draftId&&(target.patientId===undefined||target.patientId===shown.patientId)&&!(op==="create"&&args.newDraft===true)&&!otherFolio){target.draftId=shown.draftId;if(op==="create")return {...await draftRequest("get",{draftId:shown.draftId}),resumed:true,numbering:voiceNumbering};}
+    const otherFolio=(op==="create"||op==="compose")&&typeof args.budgetId==="number"&&args.budgetId!==shown?.budgetId;
+    if(shown&&!target.draftId&&(target.patientId===undefined||target.patientId===shown.patientId)&&!(op==="create"&&args.newDraft===true)&&!(op==="compose"&&args.target==="nuevo")&&!otherFolio){target.draftId=shown.draftId;if(op==="create")return {...await draftRequest("get",{draftId:shown.draftId}),resumed:true,numbering:voiceNumbering};}
     // Antes de cambiar algo, lo que el profesional editó a mano en el editor abierto pasa al servidor.
-    if(shownDraft.current&&op!=="list"&&op!=="status"&&op!=="create"&&(!target.draftId||target.draftId===shownDraft.current.draftId)&&(target.patientId===undefined||target.patientId===shownDraft.current.patientId)){const synced=await syncShownDraft();if(synced&&synced.changed!==true)return {...synced,message:"No pude conservar los cambios hechos en el editor: "+String(synced.message??"")};}
+    if(shownDraft.current&&op!=="list"&&op!=="status"&&op!=="create"&&!(op==="compose"&&(args.target==="nuevo"||otherFolio))&&(!target.draftId||target.draftId===shownDraft.current.draftId)&&(target.patientId===undefined||target.patientId===shownDraft.current.patientId)){const synced=await syncShownDraft();if(synced&&synced.changed!==true)return {...synced,message:"No pude conservar los cambios hechos en el editor: "+String(synced.message??"")};}
     if(editorOrigin&&(visibleBudgetOrigin(args.editorKey)!==editorOrigin||shownDraft.current?.editorKey!==editorOrigin.editorKey||shownDraft.current?.draftId!==args.draftId))return visibleBudgetChanged();
     if(name==="show_budget_draft"){
       const draft=await draftRequest("get",target);
@@ -1634,15 +1634,17 @@ export default function Home(){
     }
     if(name==="save_budget_draft"&&!approved)return {ok:true,saved:false,question:"¿Guardo el presupuesto?"};
     const body:Record<string,unknown>={...target,channel:"niza"};
-    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed"])if(args[key]!==undefined)body[key]=args[key];
-    if(op==="edit"){if(tariff)body.tariff=tariff;body.numbering=voiceNumbering;}
+    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
+    if(op==="edit"&&tariff)body.tariff=tariff;
+    if(op==="edit"||op==="compose")body.numbering=voiceNumbering;
+    const saves=op==="save"||op==="compose"&&args.save===true;
     if(op==="protocol")body.protocolRows=protocolRows;
-    if(op==="save"){savingRef.current=true;setSaving(true);}
+    if(saves){savingRef.current=true;setSaving(true);}
     let result:DraftResponse;
-    try{result=await draftRequest(op,body);}finally{if(op==="save"){savingRef.current=false;setSaving(false);}}
+    try{result=await draftRequest(op,body);}finally{if(saves){savingRef.current=false;setSaving(false);}}
     reflectShownDraft(result);
     if(op!=="list"&&op!=="status"&&op!=="get"&&op!=="validate")window.dispatchEvent(new Event("gd-budget-drafts-changed"));
-    if(op==="save"&&result.saved===true&&result.verified===true&&typeof result.patientId==="number"){
+    if((op==="save"||op==="compose")&&result.saved===true&&result.verified===true&&typeof result.patientId==="number"){
       requestDriveBackup(result.patientId);
       if(shownDraft.current?.draftId===result.draftId){shownDraft.current=null;if(budgetOriginRef.current)clearDraftOrigin();if(modalRef.current==="budget"||modalRef.current==="editBudget")setModal(null);}
       setReleasedDraft(current=>current?.draftId===result.draftId?null:current);
@@ -1652,6 +1654,8 @@ export default function Home(){
     const gone=op!=="discard"?[]:Array.isArray(result.discardedDraftIds)?result.discardedDraftIds as string[]:result.discarded===true&&typeof result.draftId==="string"?[result.draftId]:[];
     if(gone.length)setReleasedDraft(current=>current&&gone.includes(current.draftId)?null:current);
     if(gone.length&&shownDraft.current&&gone.includes(shownDraft.current.draftId)){shownDraft.current=null;if(budgetOriginRef.current)clearDraftOrigin();if(modalRef.current==="budget"||modalRef.current==="editBudget")setModal(null);}
+    // Niza recibe las filas cortas (rows) y el resumen; las completas son solo para el editor abierto.
+    if(op==="compose"){const {items:_items,...short}=result;return short;}
     if(op==="create"||op==="get"||op==="edit")return {...result,numbering:voiceNumbering};
     return result;
   };

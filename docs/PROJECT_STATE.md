@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Presupuestos de Niza en un paso · 21 de diciembre de 2026
+- Ruta principal: make_budget (voz y chat, en los tres motores). Recibe todas las prestaciones dichas en una llamada; el servidor (op «compose», lib/budget-one-step.ts) busca arancel, piezas, zonas y montos, escribe todo junto y, con save=true, guarda y relee. Lo que falta vuelve como una sola pregunta; lo entendido queda anotado. Repetir la llamada no duplica filas, borradores ni folios.
+- Sin una prestación segura del arancel se conserva el nombre dicho y se pregunta el valor: no se inventan códigos ni precios. Numeración: manda la preferencia, salvo que la pieza solo exista en la otra.
+- open/get/edit_budget_draft quedan para quitar filas y correcciones finas. Seguir hablando o cambiar de pantalla ya no rechaza ediciones con paciente o borrador explícito. «Déjalo por definir» autoriza guardar sin valores después de la pregunta. search_budget_tariffs ofrece parecidos cuando no hay coincidencia literal.
+- Pruebas simuladas; pendiente voz real en consulta.
+
 ## Finanzas y Auditoría · 21 de diciembre de 2026
 
 - Nuevo menú tras Caja. Reporte en CLP sobre datos existentes: producción por fecha de prestación terminada, recaudación por fecha del pago, gastos registrados en caja, cartera actual (por plan), anticipos, autoría del presupuesto, movimientos, arqueos, actividad y correcciones de pago. Titular/admin: clínica; dentista: planes con autoría personal registrada. No se muestran gastos de clínica al dentista colaborador.

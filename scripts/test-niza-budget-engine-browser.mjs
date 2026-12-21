@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
 import {runDraftOperation} from '../lib/budget-draft-service.ts';
+import {PRESTACIONES,prestacionLabel} from '../lib/prestaciones-catalog.ts';
+import {effectiveTariffUnit} from '../lib/arancel-smart.ts';
 import {normalizeBudgetItems,withBudgetItemIds,budgetVersionData} from '../lib/budget-plans.ts';
 const require=createRequire(import.meta.url);
 let chromium;try{({chromium}=require('playwright-core'))}catch{({chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright'))}
@@ -33,7 +35,8 @@ const sql=readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.u
 await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
 const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));
-const draftCtx=()=>({db,owner:{space:'clinica-prueba',user:'dentista-prueba'},
+const tariffs=PRESTACIONES.map(p=>({key:'catalog:'+p.code,label:prestacionLabel(p.name),original:p.name,group:p.group,price:p.code==='5003001'?40000:null,unit:effectiveTariffUnit(p.name),favorite:false}));
+const draftCtx=()=>({tariffs:async()=>tariffs,db,owner:{space:'clinica-prueba',user:'dentista-prueba'},
   patient:async id=>patients.find(p=>p.id===id)??null,
   budgetSource:async(patientId,id)=>{const b=store.budgets.find(x=>x.id===id&&x.patientId===patientId);return b?{id:b.id,patientId,title:b.title,items:b.items,parentBudgetId:null,version:budgetVersionData(b),editable:true}:null},
   hasPayments:async()=>false,
@@ -171,6 +174,39 @@ try{
    const kAgain=await s.run('','save_budget_draft',{draftId:k.draftId},{noTranscript:true});
    assert.equal(kAgain.budgetId,kDone.budgetId);assert.equal(store.writes,writesK+1,'sin duplicar');
    ok('K sin transcripción, guarda directo '+tag,'folio '+kDone.budgetId);
+  }
+  // Un paso (21-dic-2026): toda la orden en una llamada, sin abrir ventanas; falta un valor → una pregunta → guarda.
+  const writes1=store.writes;
+  const one=await s.run('Hazle un presupuesto a la ficha de prueba 1: corona de zirconio en la 3.6 y exodoncia de la 4.8, y guárdalo','make_budget',
+   {patientId:1,target:'nuevo',save:true,items:[{treatment:'corona de zirconio',where:'3.6'},{treatment:'exodoncia simple',where:'4.8'}]});
+  assert.equal(one.needsPriceDecision,true,JSON.stringify(one));assert.equal(one.items,undefined,'Niza recibe solo las filas cortas');assert.equal(one.rows.length,2);assert.equal(store.writes,writes1);
+  assert.equal(await s.p.locator('[role=dialog]').count(),0,'no abre ventanas');
+  const priced=await s.run('350 mil, y guárdalo','make_budget',{patientId:1,target:'en_curso',save:true,revision:one.revision,items:[{index:0,price:'350 mil'}]});
+  assert.equal(priced.verified,true,JSON.stringify(priced));assert.equal(priced.totals.total,390000);assert.equal(priced.draftId,one.draftId);assert.equal(store.writes,writes1+1);
+  const follow=await s.run('Guárdalo','save_budget_draft',{draftId:one.draftId});
+  assert.equal(follow.budgetId,priced.budgetId);assert.equal(store.writes,writes1+1,'sin duplicar');
+  // «Déjalos por definir» basta para guardar sin valores (antes volvía a preguntar).
+  const open1=await s.run('Hazle otro presupuesto: corona en la 1.1','make_budget',{patientId:1,target:'nuevo',items:[{treatment:'corona',where:'1.1'}]});
+  assert.match(open1.question,/valor/);
+  const later=await s.run('Déjalo por definir y guárdalo','save_budget_draft',{draftId:open1.draftId,allowUndefinedValues:true});
+  assert.equal(later.verified,true,JSON.stringify(later));
+  const denied=await s.run('Hazle un presupuesto con exodoncia de la 1.8, no lo guardes todavía','make_budget',{patientId:1,target:'nuevo',save:true,items:[{treatment:'exodoncia simple',where:'1.8'}]});
+  assert.equal(denied.saved,false,JSON.stringify(denied));
+  await s.run('Descártalo','discard_budget_draft',{draftId:denied.draftId}).then(async a=>{if(a.needsVoiceConfirmation)await s.run('Sí','discard_budget_draft',{...a.arguments,confirmationId:a.confirmationId})});
+  ok('Un paso '+tag,'folio '+priced.budgetId);
+  if(voice){
+   // El profesional sigue dictando mientras se anota: ninguna de las dos órdenes se pierde.
+   const talk=await s.p.evaluate(async()=>{const out=[];const send=mock.send;mock.send=x=>{const e=JSON.parse(x);if(e.item?.type==='function_call_output')out.push(JSON.parse(e.item.output));return send(x)};
+    const call=(id,args)=>mock.emit({type:'response.event',event:{type:'response.output_item.done',item:{type:'function_call',name:'make_budget',call_id:id,arguments:JSON.stringify(args)}}});
+    mock.emit({type:'session.input_transcript.done',transcript:'Presupuesto con exodoncia de la 2.8'});call('d1',{patientId:2,target:'nuevo',items:[{treatment:'exodoncia simple',where:'2.8'}]});
+    mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:'y también la 3.8'});
+    for(let i=0;out.length<1&&i<200;i++)await new Promise(r=>setTimeout(r,50));
+    call('d2',{patientId:2,target:'en_curso',items:[{treatment:'exodoncia simple',where:'3.8'}]});
+    for(let i=0;out.length<2&&i<200;i++)await new Promise(r=>setTimeout(r,50));mock.send=send;return out});
+   assert.equal(talk[0].ok,true,JSON.stringify(talk[0]));assert.equal(talk[1].rows?.length,2,JSON.stringify(talk[1]));
+   const drop=await s.run('Descarta ese borrador','discard_budget_draft',{draftId:talk[1].draftId});
+   if(drop.needsVoiceConfirmation)await s.run('Sí','discard_budget_draft',{...drop.arguments,confirmationId:drop.confirmationId});
+   ok('Sigue dictando '+tag);
   }
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
   await s.p.waitForTimeout(400);

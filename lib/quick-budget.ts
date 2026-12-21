@@ -273,3 +273,29 @@ export function quickRowToItem(row: QuickRow, amount: number): BudgetItem {
 }
 
 export const QUICK_BUDGET_EXAMPLE = "36 exodoncia. 14 15 resina dos caras. 2.6 endodoncia. Cuadrante 2 pulido radicular. Boca completa destartraje";
+
+/** «Dónde» dicho por el profesional («3.6 y 3.7», «del 14 al 16», «cuadrante 2», «boca completa») → piezas FDI y zonas. */
+export function whereFromSpeech(raw: string, fallback: ToothNumbering): { teeth: number[]; zones: string[]; problems: string[] } {
+  const { numbering, rest } = numberingOf(fold(raw.normalize("NFC")), fallback);
+  // Una coma entre piezas («3.6, 3.7») separa; el punto final de la frase sobra.
+  const segments = segmentsOf(spokenToDigits(rest.replace(/[.\s]+$/, ""), numbering), numbering);
+  const words = segments.flatMap((segment) => segment.words);
+  const teeth = [...new Set(segments.flatMap((segment) => segment.teeth))];
+  const zones = [...new Set(segments.flatMap((segment) => segment.zones))];
+  return {
+    teeth,
+    zones,
+    problems: [...(!teeth.length && !zones.length && !words.length ? [`«${raw.trim()}» no es una pieza válida`] : []), ...segments.flatMap((segment) => segment.problems), ...(words.length ? [`no entendí «${words.join(" ")}»`] : [])],
+  };
+}
+
+/** Prestación del arancel para lo dicho en una pieza; null si no hay una sola respuesta segura. */
+export function quickCodeFor(raw: string, tooth: number | null, saidFaces = 0): string | null {
+  const text = fold(raw.normalize("NFC"));
+  const said = text.match(/\b(\d|un|una|dos|tres|cuatro|cinco)\s+(?:caras?|superficies?)\b/)?.[1];
+  const faces = facesOf(text, Math.max(saidFaces, said ? FACE_WORDS[said] ?? Number(said) : 0));
+  const codes = prestacionCodesForSegment(text, tooth, faces);
+  return codes.length === 1 && !(codes[0] === "5003001" && COMPLEX_EXTRACTION.test(text)) ? codes[0] : null;
+}
+/** ¿Este tratamiento se cobra pieza por pieza? */
+export const chargedPerTooth = (raw: string) => PER_TOOTH.test(fold(raw));

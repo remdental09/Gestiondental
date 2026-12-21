@@ -7,7 +7,7 @@ const targets:Record<string,string>={
  create_appointment:"cita",move_appointment:"moverCita",register_budget_payment:"pagos",save_budget_draft:"presupuestos",
  mark_teeth:"odontograma",set_tooth_surface:"odontograma",set_tooth_status:"odontograma",save_clinical_review:"evoluciones",
  save_reviewed_evolution:"evoluciones",revise_existing_evolution:"correccion",find_patient:"buscar",open_patient_record:"ficha",
- fill_new_patient_form:"ingreso",search_budget_tariffs:"aranceles",edit_budget_draft:"borrador",complete_budget_treatment:"avance",
+ fill_new_patient_form:"ingreso",search_budget_tariffs:"aranceles",make_budget:"borrador",edit_budget_draft:"borrador",complete_budget_treatment:"avance",
  structure_clinical_evolution:"dictado",get_appointment_availability:"disponibilidad",search_agenda_availability:"disponibilidad"
 };
 const modules=["evoluciones","historial","odontograma","periodontograma","imagenes","cadcam","productos","endodoncia","implantologia","ortodoncia","presupuestos","pagos","aranceles","examenes-pases"];
