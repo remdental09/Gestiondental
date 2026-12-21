@@ -232,6 +232,46 @@ const bundle = load("esbuild").buildSync({
         a[8][3] === "Agenda" &&
         a[9][3] === "Inicio",
     );
+    await p.setContent(`<style>label{display:inline-block;position:relative;width:70px;height:36px}input{opacity:0;position:absolute;inset:0}</style>
+      <div role="listbox" aria-label="Sin resultados" style="height:0"></div><a href="/" style="display:block;width:0;height:0"></a>
+      <fieldset class="hq"><legend>Pregunta de prueba</legend><div class="yn">
+        <label><input type="radio" name="test"><span>Sí</span></label>
+        <label><input type="radio" name="test" disabled><span>No</span></label>
+        <label hidden style="display:none"><input type="radio" name="test"><span>Oculta</span></label>
+      </div></fieldset>
+      <label data-testid="signature-ink-otro"><input type="color" aria-label="Elegir otro color"></label>
+      <label><input type="text" value="privado"></label>`);
+    await p.evaluate(async () => {
+      const engine = nativeEngine({
+        screen: () => ({ section: "Inicio" }),
+        blocked: () => false,
+        navigate: () => false,
+        notice() {},
+        live() {
+          throw Error("Live");
+        },
+      });
+      await engine.hear("niza muestra los números", 1);
+      for (const [index, name] of ["sí", "elegir otro color"].entries()) {
+        const label = document.querySelectorAll("label")[index ? 3 : 0];
+        for (const target of ["campo " + name, "número " + (index + 1)]) {
+          label.removeAttribute("data-niza-pointed");
+          if (
+            !(await engine.hear("niza señala el " + target, 1)) ||
+            !label.hasAttribute("data-niza-pointed")
+          )
+            throw Error("Sin señalar " + name);
+        }
+        if (await engine.hear("niza pulsa el número " + (index + 1), 1))
+          throw Error("Etiqueta activada");
+      }
+      if (
+        (await engine.hear("niza señala el número 3", 1)) ||
+        document.querySelector("input:checked")
+      )
+        throw Error("Opción no disponible");
+      engine.dispose();
+    });
     assert.deepEqual(requests, []);
   } finally {
     await browser.close();

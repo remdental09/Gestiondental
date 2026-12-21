@@ -1,4 +1,35 @@
+// Respuestas de lectura vacías para el arranque de Inicio y Agenda, sin servicios reales.
+const emptyReads = new Map([
+  [
+    "/api/appointment-confirmations",
+    { confirmed: {}, declined: [], sent: {}, via: {} },
+  ],
+  ["/api/controles", { controls: [] }],
+  ["/api/agenda-box/blocks", { blocks: [], boxes: [], professionals: [] }],
+  ["/api/asistencia", { statuses: {} }],
+  ["/api/preferencias", { budgetValidityDays: 30 }],
+  ["/api/drive/status", { configured: false, connected: false }],
+  ["/api/calendar", { accounts: [], calendars: [], agendaSynced: 0 }],
+  ["/api/appointment-mail", { sender: { connected: false } }],
+  [
+    "/api/agenda-digest",
+    {
+      digest: {
+        mailConnected: false,
+        from: "",
+        enabled: false,
+        toEmail: "",
+        sendHour: 9,
+        abbreviate: true,
+        lastSentAt: null,
+        lastResult: null,
+      },
+    },
+  ],
+]);
+
 exports.fixture = function (path) {
+  if (emptyReads.has(path)) return emptyReads.get(path);
   if (path === "/api/implantes") return { implants: [], labels: [] };
   if (path === "/api/caja")
     return {
@@ -119,7 +150,7 @@ exports.fixture = function (path) {
               : null;
 };
 exports.auditHelpers =
-  'import {screenControls,kindOf,elementLabel,INTERACTIVE} from "./lib/live-computer";import {targetList,targetName,isField,describeTarget,namedTargets} from "./lib/niza-targets";import {nativeEngine} from "./lib/niza-native";import {activeDialog,own,visible,contextLabel} from "./lib/live-ui";import {SPEAKDENT_PATIENT_TABS as tabs,SPEAKDENT_SECTIONS as sections} from "./lib/speakdent-map";Object.assign(window,{targetList,targetName,isField,describeTarget,namedTargets,nativeEngine,activeDialog,screenControls,kindOf,elementLabel,INTERACTIVE,visible,own,contextLabel,tabs,sections});';
+  'import {pointingLabelInput,screenControls,kindOf,elementLabel,INTERACTIVE} from "./lib/live-computer";import {targetList,targetName,isField,describeTarget,namedTargets} from "./lib/niza-targets";import {nativeEngine} from "./lib/niza-native";import {activeDialog,own,visible,contextLabel} from "./lib/live-ui";import {SPEAKDENT_PATIENT_TABS as tabs,SPEAKDENT_SECTIONS as sections} from "./lib/speakdent-map";Object.assign(window,{pointingLabelInput,targetList,targetName,isField,describeTarget,namedTargets,nativeEngine,activeDialog,screenControls,kindOf,elementLabel,INTERACTIVE,visible,own,contextLabel,tabs,sections});';
 exports.buildHome = function (esbuild, trial = false, audit = false) {
   return esbuild.build({
     stdin: {
@@ -127,7 +158,7 @@ exports.buildHome = function (esbuild, trial = false, audit = false) {
         (audit ? exports.auditHelpers : "") +
         'import Home from "./app/page";import {createRoot} from "react-dom/client";const root=createRoot(document.querySelector("#app"));' +
         (audit
-          ? 'import Dev from "./app/desarrollador/page";import Importer from "./app/importar/page";import CalendarImporter from "./app/importar-calendario/page";let visit=0;window.auditPage=(section)=>{const Page={Dev,Importer,CalendarImporter}[section];window.auditState={};window.auditScreen={section};root.render(<Page key={++visit}/>)};window.auditTrack=(key,pair)=>{window.auditState[key]=pair;return pair};window.resetHome=()=>{window.auditState={};window.auditReady=false;root.render(<Home key={++visit}/>)};window.resetHome();'
+          ? 'import {recordNizaDiagnostic,clearNizaDiagnostics} from "./lib/live-diagnostic-memory";import {recordNizaTrace,clearNizaTraces} from "./lib/live-diagnostic-trace";Object.assign(window,{recordNizaDiagnostic,recordNizaTrace,clearNizaDiagnostics,clearNizaTraces});import Dev from "./app/desarrollador/page";import Importer from "./app/importar/page";import CalendarImporter from "./app/importar-calendario/page";let visit=0;window.auditPage=(section)=>{const Page={Dev,Importer,CalendarImporter}[section];window.auditState={};window.auditScreen={section};root.render(<Page key={++visit}/>)};window.auditTrack=(key,pair)=>{window.auditState[key]=pair;return pair};window.resetHome=()=>{window.auditState={};window.auditReady=false;root.render(<Home key={++visit}/>)};window.resetHome();'
           : "root.render(<Home/>);"),
       loader: "tsx",
       resolveDir: process.cwd(),

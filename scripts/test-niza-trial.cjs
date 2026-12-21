@@ -20,6 +20,11 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
     page.on("console", (m) => {
       if (m.type() === "error") console.log(m.text().slice(0, 150));
     });
+    const missing = new Set();
+    page.on("response", (r) => {
+      if (r.status() === 404 && r.url().startsWith(root + "/api/"))
+        missing.add(new URL(r.url()).pathname);
+    });
     page.on("pageerror", (e) => console.log(e.message));
     page.on("request", (r) => {
       if (
@@ -161,6 +166,7 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
     await panel.getByText("Local · apagar", { exact: true }).click();
     await toggle.waitFor();
     assert.deepEqual(unexpected, []);
+    if (process.env.NIZA_TARGETS) assert.deepEqual([...missing], []);
     for (const route of [
       "/api/live/session",
       "/api/niza/chat",

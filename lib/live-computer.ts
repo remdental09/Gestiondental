@@ -157,6 +157,20 @@ function scopes(): HTMLElement[] {
   return [...popups, base];
 }
 
+// En estos controles el navegador recibe el clic en un input transparente.
+// Para señalar usamos la etiqueta pintada, sin incluir inputs ocultos ni habilitar su activación.
+export function pointingLabelInput(label: HTMLElement): HTMLInputElement | null {
+  if (label.tagName !== "LABEL") return null;
+  const input = (label as HTMLLabelElement).control;
+  if (!(input instanceof HTMLInputElement) || input.parentElement !== label ||
+      !input.matches('fieldset.hq :is(.yn,.pg) > label > input[type=radio],label[data-testid="signature-ink-otro"] > input[type=color]') ||
+      input.closest(":disabled,[aria-disabled=true]") || !visible(input) || !visible(label) ||
+      !label.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+      getComputedStyle(input).opacity !== "0") return null;
+  const rect = label.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1 ? input : null;
+}
+
 /** Los mismos ámbitos y nombres para señalar, numerar y consultar la vista. Nunca se leen valores de campos. */
 export function screenControls(forPointing = false) {
   const found = new Set<HTMLElement>();
@@ -165,6 +179,12 @@ export function screenControls(forPointing = false) {
     for (const el of root.querySelectorAll<HTMLElement>(INTERACTIVE + ",input," + LOCAL_TARGETS + pointOnly)) {
       if (el.matches('input[type=hidden]') || el.closest("[data-niza-results]")) continue;
       if (!forPointing && (own(el) || el.matches('input[type=password],input[type=file]'))) continue;
+      // No reservar un número a listas vacías o enlaces sin área visible.
+      if (forPointing && (el.offsetWidth === 0 || el.offsetHeight === 0)) continue;
+      if (forPointing && el.tagName === "INPUT" && el.parentElement && pointingLabelInput(el.parentElement) === el) {
+        found.add(el.parentElement);
+        continue;
+      }
       const direct = forPointing && el.matches("input,textarea,select,button,summary,a[href]" + pointOnly);
       // Radix oculta las flechas de desplazamiento al lector de pantalla. Sólo se pueden señalar.
       const arrow = forPointing && el.matches('[data-slot=select-scroll-up-button],[data-slot=select-scroll-down-button]') && el.parentElement && visible(el.parentElement);

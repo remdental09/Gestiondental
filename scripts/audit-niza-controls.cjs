@@ -32,6 +32,13 @@ const css = "dist/client/_next/static/css/";
       serviceWorkers: "block",
     });
     await page.addInitScript(() => {
+      // Ninguna vista auditada debe iniciar audio, ni siquiera con el reconocimiento del navegador.
+      window.SpeechRecognition = window.webkitSpeechRecognition = undefined;
+      window.RTCPeerConnection = class {
+        constructor() {
+          throw Error("Comunicación de voz desactivada en ensayo");
+        }
+      };
       window.WebSocket = class {
         constructor() {
           throw Error("Conexión bloqueada en ensayo");
@@ -52,8 +59,21 @@ const css = "dist/client/_next/static/css/";
       const { origin, pathname } = new URL(route.request().url());
       if (/^\/api\/live\/session(?:\/|$)/.test(pathname))
         errors.push([view, "Solicitud de sesión bloqueada"]);
+      // Las dos páginas públicas habilitan su botón sólo al preparar opciones.
+      // Respuesta local ficticia, sin leer credenciales ni iniciar un acceso.
+      if (
+        origin === "http://127.0.0.1" &&
+        route.request().method() === "POST" &&
+        /^\/auth\/llave\/(activar\/)?opciones$/.test(pathname)
+      )
+        return route.fulfill({ json: { challenge: "ensayo" } });
       if (origin !== "http://127.0.0.1" || route.request().method() !== "GET")
         return route.abort();
+      if (pathname === "/portada/llave.js")
+        return route.fulfill({
+          contentType: "application/javascript",
+          body: fs.readFileSync("public/portada/llave.js", "utf8"),
+        });
       if (pathname === "/bundle.js")
         return route.fulfill({
           contentType: "application/javascript; charset=utf-8",
@@ -143,16 +163,18 @@ const css = "dist/client/_next/static/css/";
         for (const el of all) {
           if (
             !(el instanceof HTMLElement || el instanceof SVGElement) ||
-            !visible(el) ||
-            el.matches("label,option") ||
+            (!visible(el) && !known.has(el)) ||
+            (el.matches("label,option") && !pointingLabelInput(el)) ||
             !el.checkVisibility({ opacityProperty: true })
           )
             continue;
           const r = el.getBoundingClientRect();
           if (r.width < 1 || r.height < 1) continue;
+          const proxy = pointingLabelInput(el);
           const field = isField(el);
           const blocked = !!el.closest(":disabled,[aria-disabled=true]");
           const excluded =
+            !!proxy ||
             own(el) ||
             el.matches(
               "input[type=file],input[type=password],input[type=hidden]",
@@ -206,6 +228,7 @@ const css = "dist/client/_next/static/css/";
           // React DOM de ensayo: vincular también componentes que no propagan sus propiedades al nodo.
           const sources = new Set(
             [
+              proxy?.dataset.nizaSource,
               el.dataset.nizaSource,
               el.dataset.nizaInner,
               el.dataset.nizaCall,
@@ -262,7 +285,7 @@ const css = "dist/client/_next/static/css/";
             byName,
             command,
             role: el.getAttribute("role") || "",
-            id: el.dataset.nizaSource || "",
+            id: proxy?.dataset.nizaSource || el.dataset.nizaSource || "",
             tag: el.tagName.toLowerCase(),
             kind: kindOf(el),
             field,
@@ -287,6 +310,8 @@ const css = "dist/client/_next/static/css/";
         }
 
         engine.dispose();
+        if (rows.filter((r) => r.number).length !== known.size)
+          throw Error("Faltan controles numerados por comprobar en la vista");
         const counts = new Map();
         for (const r of rows)
           if (r.state === "Identificado")
@@ -563,6 +588,11 @@ const css = "dist/client/_next/static/css/";
         await page.evaluate((section) => {
           window.auditScreen = { section };
         }, view);
+        if (
+          label === "Acceso por dispositivo" ||
+          label === "Activación en dispositivo"
+        )
+          await page.locator("#accion:enabled").waitFor({ timeout: 5000 });
         await collect(view);
         if (label === "Firma de documento") {
           await page.locator("input[value=representante]").check();

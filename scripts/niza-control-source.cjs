@@ -114,7 +114,11 @@ function scan(
   };
   if (
     /\.[jt]sx$/.test(file) ||
-    (instrument && file === "components/use-niza-chat-history.ts")
+    (instrument &&
+      [
+        "components/use-niza-chat-history.ts",
+        "components/use-niza-wake.ts",
+      ].includes(file))
   ) {
     const visit = (n) => {
       // En el bundle de Playwright únicamente. Preparar estados válidos con los setters
@@ -143,6 +147,29 @@ function scan(
           [
             n.initializer.getStart(),
             "window.auditTrack(" + JSON.stringify(key) + ",",
+          ],
+          [n.initializer.end, ")"],
+        );
+      }
+      // Sólo referencias transitorias de la UI de ensayo. No se llama a sus acciones.
+      if (
+        instrument &&
+        ts.isVariableDeclaration(n) &&
+        ts.isIdentifier(n.name) &&
+        [
+          "quickBudgetOrigin",
+          "aiReviewedRef",
+          "chatBusyRef",
+          "callResumeConfirmationPendingRef",
+        ].includes(n.name.text) &&
+        n.initializer &&
+        ts.isCallExpression(n.initializer) &&
+        n.initializer.expression.getText() === "useRef"
+      ) {
+        inserts.push(
+          [
+            n.initializer.getStart(),
+            "window.auditTrack(" + JSON.stringify(n.name.text) + ",",
           ],
           [n.initializer.end, ")"],
         );
@@ -403,26 +430,35 @@ function scan(
 const plugin = {
   name: "niza-declarations",
   setup(build) {
-    build.onLoad({ filter: /(?:\.tsx|use-niza-chat-history\.ts)$/ }, (args) => {
-      const file = path
-        .relative(process.cwd(), args.path)
-        .split(path.sep)
-        .join("/");
-      if (!/^(app|components)\//.test(file)) return;
-      let contents = scan(file, undefined, true).source;
-      // En Playwright se puede ver el panel normal sin cambiar trialOnly ni iniciar una sesión.
-      if (file === "components/gpt-live-panel.tsx")
-        contents = contents.replace(
-          "if (trialOnly) return <aside",
-          "if (trialOnly && !window.auditPanel) return <aside",
-        );
-      if (file === "app/page.tsx")
-        contents = contents.replace(
-          "const liveNewPatient=",
-          "Object.assign(window,{auditNavigate:liveNavigate,auditScreen:liveScreen,auditReady:!loading&&patients.length>0});const liveNewPatient=",
-        );
-      return { contents, loader: file.endsWith(".tsx") ? "tsx" : "ts" };
-    });
+    build.onLoad(
+      { filter: /(?:\.tsx|use-niza-(?:chat-history|wake)\.ts)$/ },
+      (args) => {
+        const file = path
+          .relative(process.cwd(), args.path)
+          .split(path.sep)
+          .join("/");
+        if (!/^(app|components)\//.test(file)) return;
+        let contents = scan(file, undefined, true).source;
+        // En la auditoría se puede mostrar el estado de escucha sin iniciar el motor de audio.
+        if (file === "components/use-niza-native.tsx")
+          contents = contents.replace(
+            'import { listenLocal } from "../lib/niza-audio";',
+            "const listenLocal = () => null;",
+          );
+        // En Playwright se puede ver el panel normal sin cambiar trialOnly ni iniciar una sesión.
+        if (file === "components/gpt-live-panel.tsx")
+          contents = contents.replace(
+            "if (trialOnly) return <aside",
+            "if (trialOnly && !window.auditPanel) return <aside",
+          );
+        if (file === "app/page.tsx")
+          contents = contents.replace(
+            "const liveNewPatient=",
+            "Object.assign(window,{auditNavigate:liveNavigate,auditScreen:liveScreen,auditReady:!loading&&patients.length>0});const liveNewPatient=",
+          );
+        return { contents, loader: file.endsWith(".tsx") ? "tsx" : "ts" };
+      },
+    );
   },
 };
 const inventory = () => {

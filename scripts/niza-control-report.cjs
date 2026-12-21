@@ -28,6 +28,9 @@ const focus = new Set(
 const current = new Set(
   comparable ? baseline.pending306.map((i) => rows[i].id) : [],
 );
+const latest = new Set(
+  comparable ? baseline.pending178.map((i) => rows[i].id) : [],
+);
 function setting(view) {
   if (!view) return "";
   if (view.startsWith("Página pública"))
@@ -42,6 +45,8 @@ function setting(view) {
 }
 const { observations, screens, errors } = read("runtime");
 const disabled = new Set();
+const onlyBehindDialog = new Set(),
+  seenOutsideDialog = new Set();
 const observed = new Map(),
   positive = new Map(),
   failed = new Set();
@@ -58,6 +63,7 @@ const bad = (r) =>
     ["button", "input", "textarea", "select", "summary"].includes(r.tag));
 for (const r of observations) {
   for (const id of new Set([r.id, ...(r.sources || [])].filter(Boolean))) {
+    (r.state === "Tras diálogo" ? onlyBehindDialog : seenOutsideDialog).add(id);
     if (!observed.has(id)) observed.set(id, new Set());
     observed.get(id).add(r.view);
     if (bad(r)) failed.add(id);
@@ -99,6 +105,7 @@ fs.writeFileSync(
 );
 const summary = {
   verificadas790: verified.filter((r) => priorFocus.has(r.id)).length,
+  verificadas178: verified.filter((r) => latest.has(r.id)).length,
   verificadas306: verified.filter((r) => current.has(r.id)).length,
   verificadas531: verified.filter((r) => focus.has(r.id)).length,
   entornos: Object.fromEntries(
@@ -133,9 +140,18 @@ const summary = {
   aciertosEnVista: proofs.length,
   porComprobar: buttons.length - verified.length,
   errores: errors.length + observations.filter(bad).length,
+  motivosPendientes178: Object.fromEntries(
+    Object.entries(
+      Object.groupBy(
+        buttons.filter((r) => latest.has(r.id) && !verified.includes(r)),
+        reason,
+      ),
+    ).map(([key, items]) => [key, items.length]),
+  ),
 };
 if (
   !screens.length ||
+  new Set(screens.map((s) => s.view)).size !== screens.length ||
   !attempts.length ||
   summary.vistasConPruebaDoble !== screens.length ||
   screenResults.reduce((n, x) => n + x.pares, 0) !== proofs.length ||
@@ -152,7 +168,29 @@ function reason(r) {
   if (r.filePresentation === "hidden") return "Selector de archivo oculto";
   if (r.filePresentation === "sr-only")
     return "Selector de archivo para lector de pantalla";
-  if (disabled.has(r.id)) return "Deshabilitado en el recorrido";
+  if (disabled.has(r.id))
+    return r.props?.disabled === true
+      ? "Indicador siempre deshabilitado"
+      : "Deshabilitado en el recorrido";
+  if (onlyBehindDialog.has(r.id) && !seenOutsideDialog.has(r.id))
+    return "Fondo fuera del diálogo activo";
+  if (r.owner === "NizaControlGuide" && observed.has(r.id))
+    return "Resultado de la guía excluido de la numeración";
+  // Motivos revisados en el inventario de este grupo. Nunca otorgan una prueba positiva.
+  if (latest.has(r.id) && !observed.has(r.id)) {
+    if (r.tag === "FolderInput" && r.owner === "FichasMenu")
+      return "Icono del enlace Importar fichas desde Drive";
+    if (r.id.startsWith("lib/live-ui.ts:") && r.source === "Plantilla HTML")
+      return "Ejemplo HTML en un comentario";
+    if (r.source === "Plantilla HTML" && ["website", "sitio"].includes(r.key))
+      return "Campo antispam oculto";
+    if (r.owner === "ClinicalVoiceAssistant")
+      return "Asistente sin instancia en la aplicación";
+    if (r.owner === "ClinicalDictation" && r.key === "dictation-open")
+      return "Variante compacta de Dictar sin instancia";
+    if (r.owner === "GlobalDictation")
+      return "Alta alternativa sustituida por el formulario completo";
+  }
   if (observed.has(r.id)) return "Visto sin ambas pruebas";
   if (r.source === "Plantilla HTML") return "Plantilla HTML fuera de la ficha";
   if (r.id.includes("gpt-live-panel.tsx"))
@@ -183,6 +221,12 @@ if (comparable)
     JSON.stringify(outstanding(priorFocus), null, 2),
   );
 if (comparable) {
+  if (latest.size !== 178 || [...latest].some((id) => !current.has(id)))
+    throw Error("Grupo de 178 inconsistente");
+  fs.writeFileSync(
+    out + "pendientes178.json",
+    JSON.stringify(outstanding(latest), null, 2),
+  );
   if (
     current.size !== 306 ||
     [...current].some((id) => !buttons.some((x) => x.id === id))
@@ -234,6 +278,7 @@ const records = [
         priorFocus.has(r.id) && "Grupo de 790",
         focus.has(r.id) && "Grupo de 531",
         current.has(r.id) && "Grupo de 306",
+        latest.has(r.id) && "Grupo de 178",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -362,15 +407,23 @@ const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="v
 <h1>Botones y campos en pantalla</h1>
 <div class="metrics">
 <div><b>${summary.conNombreYNumero} / ${buttons.length}</b>declaraciones verificadas en SpeakDent</div>
-${comparable ? "<div><b>" + summary.verificadas306 + " / " + current.size + "</b>verificadas del grupo de 306</div>" : ""}
+${comparable ? "<div><b>" + summary.verificadas178 + " / " + latest.size + "</b>verificadas del grupo de 178</div>" : ""}
 <div><b>${summary.porComprobar}</b>declaraciones por comprobar en total</div>
 <div><b>${proofs.length} / ${attempts.length}</b>pares acertados · ${summary.vistasConPruebaDoble} de ${screens.length} vistas con prueba doble</div></div>
 <p>${summary.botones} botones y ${summary.campos} campos comprobados. El nombre bastó en ${summary.porNombre} declaraciones. En ${summary.porSeccion} se añadió la sección y en ${summary.porOrden}, el orden de coincidencia. Incidencias de ejecución registradas · ${summary.errores}.</p>
 <p>${Object.entries(summary.entornos)
   .map(([label, n]) => label + " · " + n)
-  .join(
-    " &nbsp; / &nbsp; ",
-  )}</p><details><summary>Cómo reproducir e interpretar las pruebas</summary>
+  .join(" &nbsp; / &nbsp; ")}</p>
+${
+  comparable
+    ? "<details><summary>Grupo de 178 · motivos sin prueba doble</summary><ul>" +
+      Object.entries(summary.motivosPendientes178)
+        .map(([reason, n]) => "<li>" + reason + " · " + n + "</li>")
+        .join("") +
+      "</ul><p>Estas declaraciones siguen en el total. Para verlas, pulsa Limpiar, elige Grupo de 178 y filtra por Pendiente. El filtro de la primera auditoría puede ocultar parte del grupo.</p></details>"
+    : ""
+}
+<details><summary>Cómo reproducir e interpretar las pruebas</summary>
 <p>En la pantalla correspondiente di «Niza, muestra los números». Después usa el número que aparezca ahora. Los números del informe corresponden al instante de la prueba y pueden cambiar con los datos o la vista.</p>
 <p><b>Código</b> contiene una fila por declaración de botón o campo. Se exige que las dos órdenes de texto resalten el mismo elemento dentro de la aplicación, al menos en una instancia y sin fallos detectados. Los componentes reutilizados pueden compartir destino. En las páginas públicas, de importación y de administración se inyectó el motor únicamente para la prueba. Estas páginas no ofrecen escucha nativa en el ensayo local. El panel de conversación se probó sin abrir una sesión. Hay ${rows.length} declaraciones en el catálogo completo, incluidas opciones y enlaces.</p>
 <p><b>Pantalla</b> muestra pruebas individuales, incluidas repeticiones. Se ejecutó la interfaz de SpeakDent en Chrome con datos ficticios, respuestas locales y estados de prueba. Se bloquearon las escrituras y GPT Live. La prueba verifica el destino de la transcripción. No mide el acierto acústico del micrófono. Los campos ocultos y los controles deshabilitados quedan fuera de la numeración.</p>

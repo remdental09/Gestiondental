@@ -1,4 +1,9 @@
-import { elementLabel, kindOf, screenControls } from "./live-computer.ts";
+import {
+  elementLabel,
+  kindOf,
+  pointingLabelInput,
+  screenControls,
+} from "./live-computer.ts";
 import { contextLabel, own, labelledBy, CONTROL } from "./live-ui.ts";
 
 export const normalizeTarget = (s: string) =>
@@ -9,6 +14,7 @@ export const normalizeTarget = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 export const isField = (el: HTMLElement) =>
+  !!pointingLabelInput(el) ||
   el.matches(
     "input:not([type=button],[type=submit],[type=reset],[type=image]),select,textarea,[role=textbox],[role=searchbox],[role=combobox],[role=listbox],[role=spinbutton],[role=checkbox],[role=radio],[role=switch],[role=slider],[contenteditable]:not([contenteditable=false])",
   );
@@ -22,6 +28,7 @@ export const canFocus = (el: HTMLElement) =>
 export function pointOnly(el: HTMLElement) {
   return (
     own(el) ||
+    !!pointingLabelInput(el) ||
     !(el instanceof HTMLElement) ||
     !!el.closest(":disabled,[aria-disabled=true]") ||
     el.matches(
@@ -30,6 +37,8 @@ export function pointOnly(el: HTMLElement) {
   );
 }
 export function targetName(el: HTMLElement) {
+  const proxy = pointingLabelInput(el);
+  if (proxy) return proxy.getAttribute("aria-label") || el.innerText.trim();
   if (el.dataset.slot === "select-scroll-up-button") return "Subir en la lista";
   if (el.dataset.slot === "select-scroll-down-button")
     return "Bajar en la lista";
