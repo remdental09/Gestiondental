@@ -126,6 +126,7 @@ function drawBudgetQr(page: PDFPage, url: string, x: number, y: number, size: nu
 
 export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array> {
   const format = input.format ?? DEFAULT_FORMAT;
+  const habilitacion = format.showHabilitacionQr ? input.habilitacion : undefined;
   const { PURPLE, DEEP, LILAC, PALE, CORAL } = pdfColors(format);
   const monochrome = format.palette === "blanco";
   const INK = monochrome ? rgb(0, 0, 0) : DEFAULT_INK;
@@ -179,7 +180,7 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
   const newPage = () => { page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); y = PAGE_H - M; };
   // Con los datos de la clínica al pie, el pie sube para no acercarse al borde de la hoja (margen de impresoras).
   const footY = placement === "pie" ? FOOT + 16 : FOOT;
-  const qrReserve = input.verification || input.habilitacion ? 84 : 0;
+  const qrReserve = input.verification || habilitacion ? 84 : 0;
   const ensure = (needed: number, onNewPage?: () => void) => { if (y - needed < footY + 16 + qrReserve) { newPage(); onNewPage?.(); } };
 
   // ── Cabecera de la clínica (solo primera página). Se calcula todo antes de dibujar: la franja crece si hace falta.
@@ -438,12 +439,12 @@ export async function buildBudgetPdf(input: BudgetPdfInput): Promise<Uint8Array>
       label("Escanee para consultar el registro.", M + qrSize + 5, labelY - 12);
       label("Código " + input.verification.code, M + qrSize + 5, labelY - 24);
     }
-    if (input.habilitacion) {
+    if (habilitacion) {
       const hx = input.verification ? M + (R - M) / 2 : M;
-      drawBudgetQr(page, input.habilitacion.url, hx, qrY, qrSize);
+      drawBudgetQr(page, habilitacion.url, hx, qrY, qrSize);
       label("HABILITACIÓN PROFESIONAL", hx + qrSize + 5, labelY, bold);
       label("Superintendencia de Salud", hx + qrSize + 5, labelY - 12);
-      label("REG-SIS N° " + input.habilitacion.regSis, hx + qrSize + 5, labelY - 24);
+      label("REG-SIS N° " + habilitacion.regSis, hx + qrSize + 5, labelY - 24);
     }
   }
 
