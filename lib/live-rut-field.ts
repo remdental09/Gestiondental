@@ -18,3 +18,13 @@ export function intakeRutProblem(requested: number, selected: number | null | un
   if (patient.rut && !sameRut(rut, patient.rut))
     return "La ficha ya tiene otro documento. Verifica la identidad antes de cambiarlo.";
 }
+
+/**
+ * ¿La caja acepta otra cosa además del RUT? «Buscar paciente por nombre o RUT», «Nombre o RUT», «Buscar paciente por
+ * nombre, RUT, pasaporte o teléfono». Antes se exigía un RUT válido y Niza no podía buscar por nombre (registro del 21-dic-2026).
+ */
+export function mixedRutLabel(label: unknown): boolean {
+  if (typeof label !== "string") return false;
+  const plain = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /\b(?:rut|run)\b/.test(plain) && /\b(?:busca\w*|nombre|pasaporte|telefono|correo|documento)\b/.test(plain);
+}

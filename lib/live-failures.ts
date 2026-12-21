@@ -25,6 +25,8 @@ export function liveFailureMessage(output: string): string | null {
   // Pasos normales de un flujo de varios pasos (la pregunta guiada de un formulario, la vista previa de un correo, el
   // borrador recién creado) y avisos de estado (la pantalla ya llegó al final) no son fallos: llenaban el registro.
   if (typeof value.atEdge === "string" || value.resumeUnavailable === true) return null;
+  // «Ya hay ficha con ese nombre: ¿es esa persona?» es la pregunta que evita duplicar, no un fallo (registro del 21-dic-2026).
+  if (value.alreadyRegistered === true) return null;
   // Un borrador previamente abierto es un bloqueo explícito; un borrador recién preparado no lo es.
   const phase = operationPhase(value);
   const failed = phase === "failed" || phase === "partial" || (value.draftPending === true && value.created === false);

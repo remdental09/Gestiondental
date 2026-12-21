@@ -1,4 +1,4 @@
-import { rutCue as cue } from "./live-rut-field.ts";
+import { mixedRutLabel, rutCue as cue } from "./live-rut-field.ts";
 import { fold, isNumberWord, numberRuns } from "./dictation/spoken.ts";
 import { spokenRut, spokenVerifier, type SpokenRut } from "./live-patient-intake.ts";
 
@@ -7,7 +7,7 @@ type Evidence = { turn: number; scope: string; body?: string; rut?: string; awai
 type RutQuestion = { needsRutClarification: true; nextQuestion: string; message: string };
 type Result = { args: Args; question?: RutQuestion };
 
-const rutLabel = (label: unknown) => typeof label === "string" && cue.test(label);
+const rutLabel = (label: unknown) => typeof label === "string" && cue.test(label) && !mixedRutLabel(label);
 // «sí, está bien», «ya», «dale», «correcto, sí», «así es»: respuestas cortas a «¿Es correcto?». Cualquier cifra,
 // «no», «pero» o «espera» deja de ser un sí (puede venir una corrección).
 const YES_START = /^(?:si+p?|ya|yes|correct[oa]|exact[oa]|exactamente|asi(?:\s+es)?|esta\s+bien|bien|ok(?:ay|ey)?|oka|vale|dale|perfecto|eso(?:\s+es)?|ese(?:\s+es)?|es\s+ese|afirmativo|confirm(?:o|ado)|claro|listo|de\s+acuerdo)\b/u;

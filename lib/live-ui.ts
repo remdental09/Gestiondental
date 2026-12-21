@@ -1,4 +1,4 @@
-import { patientRutLabel } from "./live-rut-field.ts";
+import { mixedRutLabel, patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenRut } from "./live-patient-intake.ts";
@@ -297,6 +297,12 @@ export function fieldValue(target: { type?: string } | null, label: string, text
     const trimmed = text.trim();
     return trimmed ? spokenTime(trimmed) : "";
   }
+  // Buscador por nombre o RUT: un RUT dictado se ordena; un nombre, un teléfono o un RUT a medias se escribe tal cual.
+  if (target?.type !== "email" && mixedRutLabel(label)) {
+    if (/\btelefono\b/.test(normalizeLabel(label)) && /^\+?[\d\s]+$/.test(text.trim())) return text;
+    const rut = spokenRut(text);
+    return rut.status === "ok" ? rut.rut : text;
+  }
   // Correo dictado («luis punto rodriguez arroba gmail punto com», «arroba jotmail») → dirección armada.
   // Si no se entiende, null: nunca se deja escrito «nombre apellido arroba gmail» en la caja (captura de Luis, 10-dic-2026).
   if (isEmailField(target, label)) {
@@ -309,6 +315,14 @@ export function fieldValue(target: { type?: string } | null, label: string, text
     return !text.trim() ? "" : rut.status === "ok" ? rut.rut : null;
   }
   return text;
+}
+
+/** Por qué no se escribió lo dictado: nombra lo que la caja espera (antes todo lo no entendido era «no es una fecha»). */
+export function fieldProblem(target: { type?: string } | null, label: string, text: string): string {
+  if (isEmailField(target, label)) return "No entendí el correo «" + text + "». " + EMAIL_SPELL_HINT;
+  if (target?.type === "date") return "«" + text + "» no es una fecha válida para «" + label + "». Pregunta la fecha (día, mes y año).";
+  if (target?.type === "time") return "«" + text + "» no es una hora válida para «" + label + "». Pregunta la hora (por ejemplo «diez y media»).";
+  return "«" + text + "» no es un RUT válido para «" + label + "». Pide el RUT completo con su dígito verificador.";
 }
 
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
@@ -346,7 +360,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
   const typed = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
   const text = fieldValue(target as unknown as { type?: string }, isRut ? "RUN / RUT" : controls[match.index].label, typed);
-  if (text === null) return { done: false, message: isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? "No entendí el correo «" + typed + "». " + EMAIL_SPELL_HINT : "«" + typed + "» no es una fecha válida para «" + controls[match.index].label + "». Pregunta la fecha (día, mes y año)." };
+  if (text === null) return { done: false, message: fieldProblem(target as unknown as { type?: string }, controls[match.index].label, typed) };
   setNativeValue(target, text);
   await new Promise(resolve => setTimeout(resolve, 150));
   const problem = inputProblem(target, text);
@@ -599,7 +613,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
       continue;
     }
     const value = fieldValue(entry.element as unknown as { type?: string }, entry.box.label, normalizedProfile ?? item.text);
-    if (value === null) { problems.push(isEmailField(entry.element as unknown as { type?: string }, entry.box.label) ? `No entendí el correo «${item.text}». ${EMAIL_SPELL_HINT}` : `No entendí «${item.text}» para «${name}». Pregunta ${entry.box.kind === "hora" ? "la hora (por ejemplo «diez y media»)" : "la fecha (día, mes y año)"}.`); continue; }
+    if (value === null) { problems.push(fieldProblem(entry.element as unknown as { type?: string }, name, item.text)); continue; }
     if (value && isEmailField(entry.element as unknown as { type?: string }, entry.box.label)) emailWritten = value;
     const previous = String(entry.element.value ?? "").trim();
     const finalValue = item.append && previous && value ? previous + (/[.!?]$/.test(previous) ? " " : ". ") + value.charAt(0).toLocaleUpperCase("es-CL") + value.slice(1) : value;
