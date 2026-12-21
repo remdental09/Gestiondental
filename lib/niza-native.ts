@@ -1,0 +1,586 @@
+import {
+  runLiveUi,
+  SELECTOR,
+  activeDialog,
+  visible,
+  own,
+  needsSpokenYes,
+} from "./live-ui.ts";
+import { runLiveComputer } from "./live-computer.ts";
+import { navigationRevision } from "./live-context-route.ts";
+import { refFor } from "./live-refs.ts";
+import {
+  stopUiActions,
+  revealUiElement,
+  isStopUiOrder,
+} from "./live-scroll-control.ts";
+import { resolveSection, resolvePatientTab } from "./speakdent-map.ts";
+import type { LiveNavigation } from "./live-navigation.ts";
+import type { LiveScreen } from "./live-screen.ts";
+
+import { SPEAKDENT_SECTIONS, SPEAKDENT_PATIENT_TABS } from "./speakdent-map.ts";
+
+import { isSaveButton } from "./live-save-outcome.ts";
+import {
+  askVoiceConfirmation,
+  takeVoiceConfirmation,
+} from "./live-voice-confirm.ts";
+export const orders = [
+  "baja",
+  "sube",
+  "sigue bajando",
+  "detente",
+  "amplía",
+  "reduce",
+  "mueve el cursor hacia la derecha",
+  "haz clic",
+  "abre la agenda",
+  "vuelve atrás",
+];
+const numbers =
+  "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte".split(
+    " ",
+  );
+const labels: Record<string, string> = {
+  "abre el menu": "menú",
+  acepta: "aceptar",
+  "pantalla completa": "ver a pantalla completa",
+  "imagen anterior": "imagen anterior",
+  "siguiente imagen": "imagen siguiente",
+};
+// Sólo variantes clínicas que aún no figuran en el mapa compartido.
+const variants: Record<string, string> = {
+  "fichas clinicas": "Pacientes",
+  auditoria: "Finanzas y Auditoría",
+  imaginologia: "Imagenología recibida",
+  "sala de espera": "Agenda",
+};
+const more = [
+  "abre las fichas clínicas",
+  "abre la auditoría",
+  "abre imaginología",
+  "abre la sala de espera",
+  "abre los documentos",
+  "abre las recetas",
+  "abre los certificados",
+  "abre finanzas",
+  "necesito hablar contigo",
+  "confirmo",
+  "muestra los números",
+  "oculta los números",
+  "haz doble clic",
+  "sigue moviéndote",
+  "mueve el cursor un poco",
+  "acerca",
+  "aleja",
+  "restablece el zoom",
+  "amplía la radiografía",
+  "maximiza la imagen",
+  "cierra la ventana",
+  "selecciona la segunda opción",
+  "abre esa pestaña",
+  "selecciona esa casilla",
+  "marca esa opción",
+  "desmarca esa opción",
+  "mantén pulsado",
+  "arrastra",
+  "suelta",
+  "ve al principio",
+  "ve al final",
+  "sigue subiendo",
+  "baja lentamente",
+  "baja más rápido",
+  "sube un poco",
+  "baja un poco",
+  "haz scroll hacia abajo",
+  "y luego",
+  "abre el menú",
+  ...Object.keys(labels),
+  ...["derecha", "izquierda", "arriba", "abajo"].flatMap((d) => [
+    "mueve el cursor hacia " +
+      (["derecha", "izquierda"].includes(d) ? "la " : "") +
+      d,
+    "desplázate hacia " +
+      (["derecha", "izquierda"].includes(d) ? "la " : "") +
+      d,
+    "mueve la imagen hacia la " + d,
+  ]),
+  ...["guardar", "continuar", "cancelar"].map((x) => "pulsa " + x),
+  ...numbers.flatMap((n) => [
+    "pulsa el número " + n,
+    "selecciona el número " + n,
+  ]),
+  ...[...SPEAKDENT_SECTIONS, ...SPEAKDENT_PATIENT_TABS].flatMap((t) =>
+    [t.label, ...t.aliases].map((n) => "abre " + n.toLowerCase()),
+  ),
+];
+export const grammar = () =>
+  JSON.stringify([
+    ...new Set([...orders, ...more].map((s) => "niza " + s)),
+    "detente",
+    "[unk]",
+  ]);
+export type Host = {
+  screen: () => LiveScreen | undefined;
+  blocked: () => boolean;
+  navigate: (n: LiveNavigation) => boolean;
+  notice: (s: string) => void;
+  live: () => void;
+};
+const clean = (s: string) =>
+  s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export function nativeEngine(host: Host) {
+  let epoch = 0,
+    busy = false,
+    closed = false,
+    last = "",
+    at = -Infinity,
+    timer = 0;
+  let x = innerWidth / 2,
+    y = innerHeight / 2;
+  const cursor = document.createElement("div");
+  cursor.style.cssText =
+    "position:fixed;pointer-events:none;z-index:2147483647;border:3px solid white;box-shadow:0 0 0 2px #6332bf;background:#8441ed88;border-radius:50%;width:18px;height:18px;transform:translate(-50%,-50%)";
+  function show() {
+    const zoom = Number(document.documentElement.style.zoom) || 1;
+    cursor.style.left = x / zoom + "px";
+    cursor.style.top = y / zoom + "px";
+    document.body.appendChild(cursor);
+  }
+  let pending:
+    | {
+        el: HTMLElement;
+        label: string;
+        args: Record<string, unknown>;
+        screen: string;
+      }
+    | undefined;
+  let held: HTMLElement | null = null,
+    dx = 1,
+    dy = 0;
+  const screenKey = () => {
+    const s = host.screen();
+    return [s?.section, s?.tab, s?.patientId, navigationRevision()].join("|");
+  };
+  const labelOf = (el: HTMLElement) =>
+    clean(
+      el.getAttribute("aria-label") ||
+        el.innerText ||
+        el.title ||
+        el.getAttribute("value") ||
+        "",
+    );
+  function eligible(el: HTMLElement) {
+    if (
+      !visible(el) ||
+      own(el) ||
+      el.closest('[aria-disabled="true"],:disabled') ||
+      !el.checkVisibility({ opacityProperty: true })
+    )
+      return false;
+    const modal = activeDialog();
+    if (modal && !modal.contains(el)) return false;
+    const r = el.getBoundingClientRect();
+    return el.contains(
+      document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+    );
+  }
+  const controls = () =>
+    Array.from(document.querySelectorAll<HTMLElement>(SELECTOR)).filter(
+      eligible,
+    );
+  let numbered: HTMLElement[] = [],
+    poll = 0;
+  const overlay = document.createElement("div");
+  function hide() {
+    clearInterval(poll);
+    overlay.remove();
+    numbered = [];
+  }
+  function draw() {
+    numbered = controls().slice(0, 20);
+    const zoom = Number(document.documentElement.style.zoom) || 1;
+    overlay.replaceChildren(
+      ...numbered.map((el, i) => {
+        const r = el.getBoundingClientRect(),
+          tag = document.createElement("b");
+        tag.textContent = String(i + 1);
+        tag.style.cssText =
+          "position:fixed;pointer-events:none;z-index:2147483646;background:#49346e;color:white;font: bold 13px sans-serif;padding:2px 4px;border-radius:5px;left:" +
+          Math.max(0, r.left / zoom - 6) +
+          "px;top:" +
+          Math.max(0, r.top / zoom - 7) +
+          "px";
+        return tag;
+      }),
+    );
+  }
+  function release(cancel: boolean) {
+    held?.dispatchEvent(
+      new PointerEvent(cancel ? "pointercancel" : "pointerup", {
+        bubbles: true,
+        clientX: x,
+        clientY: y,
+        pointerId: 1,
+      }),
+    );
+    held = null;
+  }
+  function stop() {
+    pending = undefined;
+    release(true);
+    hide();
+    epoch++;
+    clearTimeout(timer);
+    stopUiActions();
+    host.notice("Detenido");
+  }
+  const history: LiveNavigation[] = [];
+  async function action(cmd: string, id: number): Promise<boolean> {
+    if (cmd === "muestra los numeros") {
+      hide();
+      document.body.appendChild(overlay);
+      draw();
+      poll = window.setInterval(draw, 350);
+      return true;
+    }
+    if (cmd === "oculta los numeros") {
+      hide();
+      return true;
+    }
+    if (
+      ["amplia", "reduce", "acerca", "aleja", "restablece el zoom"].includes(
+        cmd,
+      )
+    ) {
+      const ok = await runLiveUi("zoom_screen", {
+        action: cmd.startsWith("restablece")
+          ? "reset"
+          : ["amplia", "acerca"].includes(cmd)
+            ? "in"
+            : "out",
+      });
+      if (cursor.isConnected) show();
+      return !!ok.done;
+    }
+    if (["amplia la radiografia", "maximiza la imagen"].includes(cmd))
+      return !!(
+        await runLiveUi(
+          "adjust_image",
+          cmd.startsWith("max")
+            ? { action: "set", percent: 400 }
+            : { action: "in" },
+        )
+      ).done;
+    if (/^mueve la imagen hacia la (derecha|izquierda)$/.test(cmd)) {
+      const frame = document.querySelector<HTMLElement>(
+        '[data-testid="image-frame"]',
+      );
+      if (!frame) return false;
+      const before = frame.scrollLeft;
+      frame.scrollLeft += cmd.endsWith("derecha") ? -100 : 100;
+      return before !== frame.scrollLeft;
+    }
+    const move = cmd.match(
+      /^mueve el cursor (?:hacia )?(?:la )?(arriba|abajo|derecha|izquierda|un poco)$/,
+    );
+    if (move || cmd === "sigue moviendote") {
+      const dir = move?.[1];
+      if (dir && dir !== "un poco") {
+        dx = dir === "derecha" ? 1 : dir === "izquierda" ? -1 : 0;
+        dy = dir === "arriba" ? -1 : dir === "abajo" ? 1 : 0;
+      }
+      const distance = !move ? 8 : dir === "un poco" ? 15 : 80;
+      function tick() {
+        if (epoch !== id) return;
+        const a = x,
+          b = y;
+        x = Math.max(0, Math.min(innerWidth - 1, x + dx * distance));
+        y = Math.max(0, Math.min(innerHeight - 1, y + dy * distance));
+        show();
+        held?.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            clientX: x,
+            clientY: y,
+            pointerId: 1,
+            buttons: 1,
+          }),
+        );
+        if (!move && (x !== a || y !== b)) timer = window.setTimeout(tick, 35);
+      }
+      tick();
+      return true;
+    }
+    const hit = cursor.isConnected ? document.elementFromPoint(x, y) : null;
+    if (cmd === "suelta") {
+      release(false);
+      return true;
+    }
+    if (cmd === "manten pulsado" || cmd === "arrastra") {
+      held =
+        hit?.closest<HTMLElement>(
+          'canvas,[data-testid="image-frame"],[data-native-drag]',
+        ) ?? null;
+      if (!held || own(held)) return false;
+      held.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 1,
+          clientX: x,
+          clientY: y,
+          buttons: 1,
+        }),
+      );
+      return true;
+    }
+    if (cmd === "cierra la ventana")
+      return !!(await runLiveUi("close_window", {})).done;
+    const number = cmd.match(/^(?:pulsa|selecciona) el numero (\w+)$/)?.[1];
+    const wanted = Object.hasOwn(labels, cmd)
+      ? clean(labels[cmd])
+      : cmd.match(/^pulsa (guardar|cancelar|continuar)$/)?.[1];
+    const confirm = cmd === "confirmo";
+    if (
+      number ||
+      wanted ||
+      confirm ||
+      /^(haz (doble )?clic|abre esa pestana|selecciona esa casilla|(?:des)?marca esa opcion|selecciona la segunda opcion)$/.test(
+        cmd,
+      )
+    ) {
+      const matches = wanted
+        ? controls().filter((e) => labelOf(e) === wanted)
+        : [];
+      const el = confirm
+        ? pending?.el
+        : number
+          ? numbered[numbers.map(clean).indexOf(number) - 1]
+          : wanted
+            ? matches.length === 1
+              ? matches[0]
+              : null
+            : cmd.includes("segunda")
+              ? controls().filter((e) =>
+                  e.matches("[role=option],[role=radio],input[type=radio]"),
+                )[1]
+              : hit?.closest<HTMLElement>(SELECTOR);
+      if (!el || !eligible(el) || el.closest("[role=alertdialog]"))
+        return false;
+      if (cmd.includes("pestana") && !el.matches("[role=tab]")) return false;
+      if (/casilla|esa opcion/.test(cmd)) {
+        if (!el.matches("input[type=checkbox],[role=checkbox]")) return false;
+        if (
+          el.matches(":checked,[aria-checked=true]") ===
+          !cmd.startsWith("desmarca")
+        )
+          return true;
+      }
+      const label = labelOf(el);
+      if (/\b(niza|ia|gpt|transcribir|dictar|microfono)\b/.test(label))
+        return false;
+      if (!label && !el.matches("input[type=checkbox],[role=checkbox]"))
+        return false;
+      const args = { ref: refFor(el), double: cmd === "haz doble clic" };
+      if (confirm) {
+        const prior = pending;
+        pending = undefined;
+        if (
+          !prior ||
+          prior.screen !== screenKey() ||
+          prior.label !== label ||
+          !takeVoiceConfirmation("click", prior.args)
+        )
+          return false;
+        return !!(await runLiveComputer("click", prior.args, true)).done;
+      }
+      if (
+        needsSpokenYes(el, label) ||
+        isSaveButton(label) ||
+        el.matches(
+          "button[type=submit],input[type=submit],button:not([type])[form]",
+        ) ||
+        el.closest("form") ||
+        /aceptar|confirmar|enviar|registrar|quitar|archivar/.test(label)
+      ) {
+        if (args.double) return false;
+        const ask = askVoiceConfirmation("click", args, "¿Confirmas?");
+        pending = {
+          el,
+          label,
+          args: { ...args, confirmationId: ask.confirmationId },
+          screen: screenKey(),
+        };
+        return false;
+      }
+      return !!(await runLiveComputer("click", args)).done;
+    }
+    const scroll = cmd.match(
+      /^(baja|sube|sigue bajando|sigue subiendo|ve al principio|ve al final|(?:desplazate|haz scroll) hacia (?:la )?(?:arriba|abajo|izquierda|derecha))(?: un poco| lentamente| mas rapido)?$/,
+    );
+    if (scroll) {
+      const repeat = /sigue|lentamente|rapido/.test(cmd);
+      const direction = /sub|arriba/.test(cmd)
+        ? "up"
+        : cmd.endsWith("principio")
+          ? "top"
+          : cmd.endsWith("final")
+            ? "bottom"
+            : cmd.endsWith("izquierda")
+              ? "left"
+              : cmd.endsWith("derecha")
+                ? "right"
+                : "down";
+      const step = async (): Promise<boolean> => {
+        if (id !== epoch) return false;
+        const res = await runLiveUi("scroll_screen", {
+          direction,
+          amount:
+            (repeat && !cmd.endsWith("rapido")) || cmd.endsWith("poco")
+              ? "little"
+              : "page",
+        });
+        if (id === epoch && repeat && res.done)
+          timer = window.setTimeout(
+            () => void step().catch(stop),
+            cmd.endsWith("lentamente") ? 450 : 100,
+          );
+        return !!res.done;
+      };
+      return step();
+    }
+    const screen = host.screen();
+    if (!screen || host.blocked() || activeDialog()) return false;
+    const back = cmd === "vuelve atras";
+    const requested = cmd.match(/^abre (?:(?:las?|los|el) )?(.+)$/)?.[1];
+    const name =
+      requested && Object.hasOwn(variants, requested)
+        ? variants[requested]
+        : requested;
+    const section = resolveSection(name),
+      tab = resolvePatientTab(name);
+    const dest: LiveNavigation | undefined = back
+      ? history.at(-1)
+      : section
+        ? { kind: "section", section }
+        : tab && screen.patientId
+          ? { kind: "patient", patientId: screen.patientId, tab }
+          : undefined;
+    if (!dest || !host.navigate(dest)) return false;
+    for (let i = 0; i < 30 && epoch === id; i++) {
+      await wait(30);
+      const now = host.screen();
+      if (
+        dest.kind === "section"
+          ? now?.section === dest.section
+          : dest.kind === "patient" &&
+            now?.patientId === dest.patientId &&
+            resolvePatientTab(now?.tab) === dest.tab
+      ) {
+        if (epoch !== id) return false;
+        if (back) history.pop();
+        else
+          history.push(
+            screen.patientId && screen.tab
+              ? {
+                  kind: "patient",
+                  patientId: screen.patientId,
+                  tab: resolvePatientTab(screen.tab) ?? screen.tab,
+                }
+              : { kind: "section", section: screen.section },
+          );
+        if (requested === "sala de espera") {
+          for (let i = 0; i < 35 && id === epoch; i++) {
+            const room = document.querySelector('[data-testid="waiting-room"]');
+            if (room) return (await revealUiElement(room)).done;
+            await wait(50);
+          }
+          return false;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+  const stats = { executed: 0, rejected: 0, executionMs: 0 };
+  async function hear(text: string, confidence: number, partial = false) {
+    if (closed) return false;
+    const s = clean(text);
+    if (isStopUiOrder(s) || /\bdetente\b/.test(s)) {
+      stop();
+      return true;
+    }
+    if (partial) return false;
+    const start = performance.now();
+    if (
+      !s.startsWith("niza ") ||
+      !(confidence >= 0.8) ||
+      busy ||
+      (last === s && start - at < 1100)
+    ) {
+      stats.rejected++;
+      return false;
+    }
+    last = s;
+    at = start;
+    const id = ++epoch;
+    clearTimeout(timer);
+    busy = true;
+    host.notice("Ejecutando");
+    try {
+      if (s === "niza necesito hablar contigo" && confidence >= 0.93) {
+        host.live();
+        return true;
+      }
+      const phrase = s.slice(5);
+      const parts = resolveSection(phrase.replace(/^abre (?:la |el )?/, ""))
+        ? [phrase]
+        : phrase.split(/ y (?:luego )?/);
+      if (s !== "niza confirmo") pending = undefined;
+      let ok = false;
+      if (
+        (parts.length <= 4 && !parts.includes("confirmo")) ||
+        parts.length === 1
+      )
+        for (const part of parts) {
+          if (id !== epoch) break;
+          if (
+            parts.length > 1 &&
+            /^(sigue|baja lentamente|baja mas rapido)/.test(part)
+          )
+            return false;
+          ok = await action(part, id);
+          if (!ok) break;
+        }
+      if (id !== epoch) return false;
+      if (ok) stats.executed++;
+      else if (!pending) stats.rejected++;
+      host.notice(
+        pending
+          ? "Di «Niza confirmo» para " + pending.label.slice(0, 32)
+          : ok
+            ? "Escucha local"
+            : "Sin acción · revisa la vista",
+      );
+      return ok;
+    } catch {
+      stats.rejected++;
+      host.notice("Error local");
+      return false;
+    } finally {
+      stats.executionMs = Math.round(performance.now() - start);
+      busy = false;
+    }
+  }
+  return {
+    hear,
+    stats,
+    stop,
+    dispose() {
+      closed = true;
+      stop();
+      cursor.remove();
+    },
+  };
+}

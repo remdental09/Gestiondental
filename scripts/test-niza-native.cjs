@@ -1,0 +1,110 @@
+const { createRequire } = require("node:module");
+const load = createRequire(
+  require("node:path").resolve(
+    process.env.NIZA_BROWSER_MODULES || ".",
+    "package.json",
+  ),
+);
+const { chromium } = load("playwright");
+const assert = require("node:assert/strict");
+const bundle = load("esbuild").buildSync({
+  stdin: {
+    contents:
+      'import * as api from "./lib/niza-native";Object.assign(window,api)',
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  write: false,
+}).outputFiles[0].text;
+(async () => {
+  const browser = await chromium.launch({
+    channel: process.env.NIZA_CHANNEL || "chrome",
+    headless: true,
+  });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const requests = [];
+    p.on("request", (r) => requests.push(r.url()));
+    await p.setContent(
+      '<body style="height:5000px"><button style="position:fixed;left:650px;top:380px;width:90px;height:40px" onclick="window.hits++;this.textContent=\'Listo\'">Ver</button></body>',
+    );
+    await p.addScriptTag({ content: bundle });
+    const result = await p.evaluate(async () => {
+      window.hits = 0;
+      let screen = { section: "Inicio" };
+      const engine = nativeEngine({
+        screen: () => screen,
+        blocked: () => false,
+        navigate: (n) => {
+          screen = n;
+          return true;
+        },
+        notice: () => {},
+        live() {
+          throw Error();
+        },
+      });
+      const checks = [],
+        times = [];
+      for (const s of orders) {
+        const t = performance.now();
+        const ok = await engine.hear("niza " + s, 1);
+        times.push(Math.round(performance.now() - t));
+        if (s === "sigue bajando") await new Promise((r) => setTimeout(r, 450));
+        const y = scrollY;
+        if (s === "detente") await new Promise((r) => setTimeout(r, 500));
+        checks.push([
+          ok,
+          scrollY,
+          document.documentElement.style.zoom,
+          screen.section,
+          hits,
+          y === scrollY,
+        ]);
+      }
+      const probe = async (s, c = 1) => engine.hear(s, c);
+      const negative = [
+        await probe("baja"),
+        await probe("niza sube", 0.2),
+        await probe("la agenda"),
+        await probe("niza consulta"),
+      ];
+      if (negative.some(Boolean)) throw Error("Activación accidental");
+      document.body.innerHTML =
+        '<button disabled>Desactivado</button><button hidden>Oculto</button><button onclick="window.hits++">Eliminar ficha</button><button onclick="window.hits++;this.textContent=\'Abierto\'">Abrir</button>';
+      window.scrollTo(0, 0);
+      await probe("niza muestra los números");
+      if (document.querySelectorAll("b").length !== 2)
+        throw Error("Numeración");
+      await probe("niza pulsa el número uno");
+      if (hits !== 1) throw Error("Acción sin confirmar");
+      engine.stop();
+      await probe("niza confirmo");
+      if (hits !== 1) throw Error("Confirmación caducada");
+      const one = probe("niza baja y luego amplía");
+      await probe("detente");
+      await one;
+      if (document.documentElement.style.zoom)
+        throw Error("Secuencia no cancelada");
+      const again = probe("niza amplía");
+      if (await probe("niza amplía")) throw Error("Duplicado");
+      await again;
+      engine.dispose();
+      return { checks, times };
+    });
+    console.log(result, requests);
+    const a = result.checks;
+    assert(a.every((x) => x[0]));
+    assert(a[0][1] > 0 && a[1][1] === 0 && a[2][1] > 0 && a[3][5]);
+    assert(
+      a[4][2] === "1.25" &&
+        !a[5][2] &&
+        a[7][4] === 1 &&
+        a[8][3] === "Agenda" &&
+        a[9][3] === "Inicio",
+    );
+    assert.deepEqual(requests, []);
+  } finally {
+    await browser.close();
+  }
+})();
