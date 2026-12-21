@@ -1,4 +1,4 @@
-import { db as boxDatabase, ensureBoxSchema } from "@/app/box-db";
+import { db as boxDatabase, ensureBoxSchema, listBoxes } from "@/app/box-db";
 import { PROFESSIONALS_DDL, PROFESSIONAL_COLUMNS_DDL, MAX_PROFESSIONALS, checkProfessional, matchProfessional, nextColor, type Professional } from "@/lib/professionals";
 
 /**
@@ -25,8 +25,8 @@ export async function database(): Promise<Db> {
   return db;
 }
 
-type Row = { id: number; name: string; specialty: string; rut: string; color: string; active: number; is_owner: number; email: string | null };
-const of = (r: Row): Professional => ({ id: r.id, name: r.name, specialty: r.specialty, rut: r.rut, color: r.color, active: r.active === 1, isOwner: r.is_owner === 1, email: (r.email ?? "").toLowerCase() });
+type Row = { id: number; name: string; specialty: string; rut: string; color: string; active: number; is_owner: number; email: string | null; default_box_id: number | null };
+const of = (r: Row): Professional => ({ id: r.id, name: r.name, specialty: r.specialty, rut: r.rut, color: r.color, active: r.active === 1, isOwner: r.is_owner === 1, email: (r.email ?? "").toLowerCase(), defaultBoxId: r.default_box_id ?? null });
 export type OwnerSeed = { name: string; specialty?: string; rut?: string };
 
 /**
@@ -46,7 +46,7 @@ export async function listProfessionals(ownerId: string, seed: OwnerSeed): Promi
     }
   }
   await linkTextProfessionals(db, ownerId);
-  const { results } = await db.prepare("SELECT id, name, specialty, rut, color, active, is_owner, email FROM professionals WHERE owner_id = ? ORDER BY is_owner DESC, active DESC, name").bind(ownerId).all<Row>();
+  const { results } = await db.prepare("SELECT id, name, specialty, rut, color, active, is_owner, email, default_box_id FROM professionals WHERE owner_id = ? ORDER BY is_owner DESC, active DESC, name").bind(ownerId).all<Row>();
   return results.map(of);
 }
 
@@ -73,10 +73,17 @@ async function linkTextProfessionals(db: Db, ownerId: string) {
   }
 }
 
+/** Lectura sin sembrar para identificar al profesional que agenda. */
+export async function bookingProfessionals(ownerId: string): Promise<Professional[]> {
+  const db = await database();
+  const { results } = await db.prepare("SELECT id, name, specialty, rut, color, active, is_owner, email, default_box_id FROM professionals WHERE owner_id = ? AND active = 1 ORDER BY is_owner DESC, name").bind(ownerId).all<Row>();
+  return results.map(of);
+}
+
 /** Profesional del espacio por id (activo o no). */
 export async function getProfessional(ownerId: string, id: number): Promise<Professional | null> {
   const db = await database();
-  const row = await db.prepare("SELECT id, name, specialty, rut, color, active, is_owner, email FROM professionals WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<Row>();
+  const row = await db.prepare("SELECT id, name, specialty, rut, color, active, is_owner, email, default_box_id FROM professionals WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<Row>();
   return row ? of(row) : null;
 }
 /** El profesional por defecto: el dueño (o el primero activo). */
@@ -86,23 +93,29 @@ export async function defaultProfessional(ownerId: string, seed: OwnerSeed): Pro
 }
 
 export type SaveResult = { ok: true; professionals: Professional[] } | { ok: false; error: string };
-export async function saveProfessional(ownerId: string, seed: OwnerSeed, input: { id?: number; name?: unknown; specialty?: unknown; rut?: unknown; color?: unknown; active?: unknown; email?: unknown }): Promise<SaveResult> {
+export async function saveProfessional(ownerId: string, seed: OwnerSeed, input: { id?: number; name?: unknown; specialty?: unknown; rut?: unknown; color?: unknown; active?: unknown; email?: unknown; defaultBoxId?: unknown }): Promise<SaveResult> {
   const db = await database();
   const list = await listProfessionals(ownerId, seed);
   const current = input.id === undefined ? undefined : list.find(p => p.id === input.id);
   if (input.id !== undefined && !current) return { ok: false, error: "Profesional no encontrado." };
   const checked = checkProfessional({ name: input.name ?? current?.name, specialty: input.specialty ?? current?.specialty, rut: input.rut ?? current?.rut, color: input.color ?? current?.color, email: input.email ?? current?.email }, list, input.id);
   if (!checked.ok) return checked;
+  const rawBox = input.defaultBoxId === undefined ? current?.defaultBoxId ?? null : input.defaultBoxId;
+  const defaultBoxId = rawBox === null || rawBox === "" ? null : typeof rawBox === "number" || (typeof rawBox === "string" && /^\d+$/.test(rawBox)) ? Number(rawBox) : NaN;
+  if (input.defaultBoxId !== undefined && defaultBoxId !== null && (!Number.isSafeInteger(defaultBoxId) || defaultBoxId <= 0 ||
+      !(await listBoxes(ownerId)).some(box => box.id === defaultBoxId && box.enabled))) {
+    return { ok: false, error: "Elige un box habilitado de esta clínica o preguntar en cada cita." };
+  }
   const stamp = now();
   if (!current) {
     if (list.length >= MAX_PROFESSIONALS) return { ok: false, error: `Máximo ${MAX_PROFESSIONALS} profesionales.` };
-    await db.prepare("INSERT INTO professionals (owner_id, name, specialty, rut, color, active, is_owner, created_at, updated_at, email) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?)")
-      .bind(ownerId, checked.name, checked.specialty, checked.rut, checked.color ?? nextColor(list.map(p => p.color)), stamp, stamp, checked.email).run();
+    await db.prepare("INSERT INTO professionals (owner_id, name, specialty, rut, color, active, is_owner, created_at, updated_at, email, default_box_id) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)")
+      .bind(ownerId, checked.name, checked.specialty, checked.rut, checked.color ?? nextColor(list.map(p => p.color)), stamp, stamp, checked.email, defaultBoxId).run();
   } else {
     const active = typeof input.active === "boolean" ? input.active : current.active;
     if (!active && current.active && list.filter(p => p.active).length <= 1) return { ok: false, error: "Debe quedar al menos un profesional activo." };
-    await db.prepare("UPDATE professionals SET name = ?, specialty = ?, rut = ?, color = ?, active = ?, updated_at = ?, email = ? WHERE id = ? AND owner_id = ?")
-      .bind(checked.name, checked.specialty, checked.rut, checked.color ?? current.color, active ? 1 : 0, stamp, checked.email, current.id, ownerId).run();
+    await db.prepare("UPDATE professionals SET name = ?, specialty = ?, rut = ?, color = ?, active = ?, updated_at = ?, email = ?, default_box_id = ? WHERE id = ? AND owner_id = ?")
+      .bind(checked.name, checked.specialty, checked.rut, checked.color ?? current.color, active ? 1 : 0, stamp, checked.email, defaultBoxId, current.id, ownerId).run();
     // El nombre en texto de horarios y citas sigue al profesional (respaldo legible).
     if (checked.name !== current.name) {
       await db.prepare("UPDATE box_schedules SET professional = ? WHERE owner_id = ? AND professional_id = ?").bind(checked.name, ownerId, current.id).run();

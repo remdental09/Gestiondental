@@ -19,8 +19,8 @@ function fail(message: string): never { throw new Error(message); }
 const definitions = {
   patient_delete: ["pacientes", "Eliminar definitivamente la ficha completa y sus archivos. Solo titular o administrador", ["patientId"]],
   contact_mark: ["contactos", "Marcar o desmarcar un contacto ya realizado", ["patientId", "list", "contacted"]],
-  professional_create: ["profesionales", "Crear profesional de agenda", ["name", "specialty", "rut", "color", "email"]],
-  professional_update: ["profesionales", "Modificar profesional de agenda", ["id", "name", "specialty", "rut", "color", "email", "active"]],
+  professional_create: ["profesionales", "Crear profesional de agenda", ["name", "specialty", "rut", "color", "email", "defaultBoxId"]],
+  professional_update: ["profesionales", "Modificar profesional de agenda", ["id", "name", "specialty", "rut", "color", "email", "active", "defaultBoxId"]],
   professional_delete: ["profesionales", "Eliminar profesional de agenda", ["id"]],
   mail_settings: ["correo_agenda", "Modificar avisos de citas. Activarlos puede enviar avisos pendientes de inmediato", ["enabled", "sendHour", "message"]],
   control_create: ["controles", "Crear control y cita", ["patientId", "dueOn", "time", "reason", "note", "minutes", "box"]],
@@ -119,7 +119,7 @@ export class NizaClinicOperations {
       ...(text(args.professional) ? { profesional: text(args.professional) } : {})
     }) : ""));
     if (area === "profesionales") return { professionals: rows(data.professionals).map(p => ({
-      id: p.id, name: p.name, specialty: p.specialty, color: p.color, active: p.active, isOwner: p.isOwner, email: p.email,
+      id: p.id, name: p.name, specialty: p.specialty, color: p.color, active: p.active, isOwner: p.isOwner, email: p.email, defaultBoxId: p.defaultBoxId ?? null,
     })) };
     if (area === "contactos") return { today: data.today, lists: Object.fromEntries(
       Object.entries(obj(data.lists)).map(([key, list]) => [key, rows(list).map(p => ({
@@ -195,7 +195,7 @@ export class NizaClinicOperations {
     if (op === "patient_delete" && !id(f.patientId)) fail("Identifica la ficha que se eliminará definitivamente.");
     if (op === "contact_mark" && (!id(f.patientId) || !isCallList(f.list) || typeof f.contacted !== "boolean")) fail("Indica paciente, lista y si fue contactado.");
     if (op === "professional_create" && !text(f.name)) fail("Indica el nombre del profesional.");
-    if (op === "professional_update" && !["name", "specialty", "rut", "color", "email", "active"].some(k => f[k] !== undefined)) fail("Indica qué cambia del profesional.");
+    if (op === "professional_update" && !["name", "specialty", "rut", "color", "email", "active", "defaultBoxId"].some(k => f[k] !== undefined)) fail("Indica qué cambia del profesional.");
     if (op === "mail_settings" && !["enabled", "sendHour", "message"].some(k => f[k] !== undefined)) fail("Indica qué ajuste cambia.");
     if (op === "control_create" && (!id(f.patientId) || !text(f.dueOn) || !text(f.time) || !text(f.reason))) fail("Indica paciente, fecha, hora y motivo del control.");
     if (op === "control_update" && !["dueOn", "time", "reason", "note", "status"].some(k => f[k] !== undefined)) fail("Indica qué cambia.");
@@ -354,6 +354,7 @@ export class NizaClinicOperations {
         if (f.email !== undefined) expected.email = clean(f.email, 120).toLowerCase();
         if (f.color !== undefined) expected.color = f.color;
         if (f.active !== undefined && op === "professional_update") expected.active = f.active;
+        if (f.defaultBoxId !== undefined) expected.defaultBoxId = f.defaultBoxId === null || f.defaultBoxId === "" ? null : Number(f.defaultBoxId);
         expect(found, expected);
       }
       return { message: "Profesional de agenda verificado." };

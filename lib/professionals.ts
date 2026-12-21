@@ -3,7 +3,7 @@
  * Cada horario de box y cada cita apuntan a un profesional (professional_id); el nombre en texto queda como respaldo.
  */
 /** `email` (opcional) es el correo con que el profesional entra a SpeakDent; une al miembro del equipo con su profesional. */
-export type Professional = { id: number; name: string; specialty: string; rut: string; color: string; active: boolean; isOwner: boolean; email: string };
+export type Professional = { id: number; name: string; specialty: string; rut: string; color: string; active: boolean; isOwner: boolean; email: string; defaultBoxId: number | null };
 
 export const PROFESSIONALS_DDL = [
   "CREATE TABLE IF NOT EXISTS professionals (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, name TEXT NOT NULL, specialty TEXT NOT NULL DEFAULT '', rut TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '#473a6d', active INTEGER NOT NULL DEFAULT 1, is_owner INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
@@ -14,6 +14,7 @@ export const PROFESSIONAL_COLUMNS_DDL = [
   "ALTER TABLE box_schedules ADD COLUMN professional_id INTEGER",
   "ALTER TABLE appointments ADD COLUMN professional_id INTEGER",
   "ALTER TABLE professionals ADD COLUMN email TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE professionals ADD COLUMN default_box_id INTEGER",
 ];
 export const MAX_PROFESSIONALS = 50;
 /** Colores del chip del profesional (distintos de la paleta de estados). */

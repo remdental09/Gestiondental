@@ -25,9 +25,9 @@ export async function POST(request: Request) {
   const id = Number(body.id);
   const validId = Number.isSafeInteger(id) && id > 0;
   const result = body.action === "crear"
-    ? await saveProfessional(user.userId, seed, { name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, email: body.email })
+    ? await saveProfessional(user.userId, seed, { name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, email: body.email, defaultBoxId: body.defaultBoxId })
     : body.action === "guardar" && validId
-      ? await saveProfessional(user.userId, seed, { id, name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, active: body.active, email: body.email })
+      ? await saveProfessional(user.userId, seed, { id, name: body.name, specialty: body.specialty, rut: body.rut, color: body.color, active: body.active, email: body.email, defaultBoxId: body.defaultBoxId })
       : body.action === "borrar" && validId
         ? await deleteProfessional(user.userId, seed, id)
         : null;

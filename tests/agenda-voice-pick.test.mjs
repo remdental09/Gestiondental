@@ -39,7 +39,7 @@ test("Niza pregunta el box real antes de agendar: uno, varios, ninguno, deshabil
 });
 test("el servidor valida el box de la clínica antes de la escritura; el sobrecupo no lo omite", () => {
   const route = readFileSync(new URL("../app/api/live/action/route.ts", import.meta.url), "utf8");
-  assert.ok(route.indexOf("voiceBoxChoice(await listBoxes(user.userId), args.box)") < route.indexOf("const result = await clinicalRpc("));
+  assert.ok(route.indexOf("bookingBoxChoice(boxes, professionals, args") < route.indexOf("const result = await clinicalRpc("));
   assert.match(route, /if \(!choice.ok\) return Response.json\(choice.response/);
   assert.match(route, /args.box = choice.box.name/);
   assert.match(route, /selectedBoxId = choice.box.id/);

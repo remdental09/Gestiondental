@@ -51,7 +51,7 @@ test('el correo del profesional se valida y no se repite', () => {
 test('el correo es una columna nueva y opcional: no toca lo que ya hay', () => {
   assert.ok(PROFESSIONAL_COLUMNS_DDL.some(sql => /ALTER TABLE professionals ADD COLUMN email TEXT NOT NULL DEFAULT ''/.test(sql)));
   const db = src('app/professionals-db.ts');
-  assert.match(db, /SELECT id, name, specialty, rut, color, active, is_owner, email FROM professionals/);
+  assert.match(db, /SELECT id, name, specialty, rut, color, active, is_owner, email, default_box_id FROM professionals/);
   assert.match(db, /UPDATE professionals SET [^"]*email = \?/);
 });
 

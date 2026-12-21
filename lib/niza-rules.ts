@@ -60,6 +60,15 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "agenda-box-predeterminado", tipo: "comportamiento", motores: "gestion",
+    orden: ["agend", "cita", "box", "profesional"], ejemplo: "Agenda un control con el box predeterminado",
+    regla: "En create_appointment pasa el profesional y box cuando los indiquen. Si falta box, la app usa el predeterminado del profesional o pregunta. Atiende needsProfessionalSelection y needsBoxSelection conservando el resto de la cita. Un box explícito prevalece y un box deshabilitado requiere elegir otro.",
+    capaVoz: "Si el profesional tiene box predeterminado, agenda allí salvo que indique otro. Si la app pide elegir profesional o box, pregunta solo ese dato y conserva la cita preparada.",
+    codigo: { archivo: "lib/professional-box.ts", contiene: "export function bookingBoxChoice" },
+    origen: { fecha: "2026-12-21", motivo: "Un profesional pidió configurar un box habitual por dentista y preguntar cuando comparte varios boxes." },
+    prueba: "tests/professional-box.test.mjs", estado: "vigente",
+  },
+  {
     id: "cartera-deuda-total-completa", tipo: "comportamiento", motores: "gestion",
     orden: ["me deben", "deud", "moros", "por cobrar"], ejemplo: "Qué pacientes me deben y cuánto me deben en total",
     regla: "Para la cartera de pacientes que deben dinero usa list_call_lists con list=morosos. Da primero count y totalOwedFormatted de toda la cartera, nunca sumes una página. Si solicitan quiénes deben, recorre nextOffset hasta null (limit=40) y entrega cada nombre y saldo; en voz prioriza el total y ofrece continuar por bloques si son muchos. No confundas prestaciones futuras con deuda por prestaciones realizadas. Si la lectura falla, no inventes el total.",
