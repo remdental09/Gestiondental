@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { loadProfile } from "@/app/clinician-profile-db";
+import { intakeSender } from "@/lib/intake-invite";
 import { getDb } from "@/db";
 import { patientIntakePublicLinks } from "@/db/schema";
 import { newVerifyToken } from "@/lib/document-verification";
@@ -32,7 +34,8 @@ export async function POST(request: Request) {
       [link] = await db.select().from(patientIntakePublicLinks).where(eq(patientIntakePublicLinks.ownerId, user.userId)).limit(1);
     }
     if (!link) return fail("No se pudo preparar el enlace. Intenta de nuevo.", 503);
-    return Response.json({ url: `${PUBLIC_INTAKE_URL}?c=${link.publicToken}`, createdAt: link.createdAt }, { headers: noStore });
+    const sender = intakeSender(await loadProfile(user.userId).catch(() => null));
+    return Response.json({ sender, url: `${PUBLIC_INTAKE_URL}?c=${link.publicToken}`, createdAt: link.createdAt }, { headers: noStore });
   } catch {
     return fail("No se pudo preparar el enlace. Intenta de nuevo.", 503);
   }

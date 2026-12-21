@@ -1,4 +1,5 @@
 "use client";
+import { intakeInviteMessage } from "@/lib/intake-invite";
 import {FlowMeter,measure,ranked,remember,resetSequence} from "@/lib/visit-usage";
 import { SPEAKDENT_TITLE, speakDentTabTitle } from "@/lib/browser-title";
 import { sectionLabel } from "@/lib/speakdent-map";
@@ -929,9 +930,9 @@ export default function Home(){
     const shareWindow=window.open("about:blank","_blank");
     try{
       const response=await fetch("/api/ingreso-paciente/publico",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-      const data=await response.json() as {url?:string;error?:string};
+      const data=await response.json() as {url?:string;sender?:string;error?:string};
       if(!response.ok||!data.url)throw new Error(data.error||"No se pudo preparar el enlace de preingreso.");
-      const message=`Completa tus datos antes de tu atención dental en SpeakDent: ${data.url}`;
+      const message=intakeInviteMessage(data.url,data.sender);
       const shareUrl=`https://wa.me/?text=${encodeURIComponent(message)}`;
       if(shareWindow){shareWindow.opener=null;shareWindow.location.replace(shareUrl);}
       else window.location.assign(shareUrl);

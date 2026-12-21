@@ -7,6 +7,8 @@ import { isValidEmail } from "@/lib/appointment-mail";
 import { newVerifyToken } from "@/lib/document-verification";
 import { PHONE_COUNTRIES } from "@/lib/phone-countries";
 import { queueIntakeReceipt } from "@/app/intake-receipt-mail";
+import { loadProfile } from "@/app/clinician-profile-db";
+import { intakePageTitle, intakePreviewTags, intakeSender } from "@/lib/intake-invite";
 import { normalizeIntakeExtra, intakeExtraHasData } from "@/lib/intake-extra";
 import { COMUNAS, REGIONES } from "@/lib/listas/comunas";
 import { CIUDADES_Y_COMUNAS } from "@/lib/listas/ciudades";
@@ -64,13 +66,13 @@ async function activePublicLink(token: unknown) {
   return row ?? null;
 }
 
-function page(title: string, body: string, status = 200, script = "") {
+function page(title: string, body: string, status = 200, script = "", head = "") {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   const nonce = btoa(binary);
   const response = new Response(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title></head><body style="margin:0;background:#f9f4ef;font-family:Arial,Helvetica,sans-serif;color:#37353e"><main style="max-width:560px;margin:0 auto;padding:20px"><section style="background:#fff;border:1px solid #efe9e3;border-radius:14px;padding:24px">${body}</section><p style="font-size:12px;line-height:1.5;color:#6e6b7b;margin:14px 4px">Este formulario recopila tus datos de identificación y contacto y una declaración de salud para preparar tu ficha. Tus respuestas de salud son datos sensibles: las ve solo el personal de la clínica, quedan en tu ficha clínica y el cirujano dentista las revisará contigo en la consulta. No reemplazan la evaluación del cirujano dentista.</p></main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`,
+    `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title>${head}</head><body style="margin:0;background:#f9f4ef;font-family:Arial,Helvetica,sans-serif;color:#37353e"><main style="max-width:560px;margin:0 auto;padding:20px"><section style="background:#fff;border:1px solid #efe9e3;border-radius:14px;padding:24px">${body}</section><p style="font-size:12px;line-height:1.5;color:#6e6b7b;margin:14px 4px">Este formulario recopila tus datos de identificación y contacto y una declaración de salud para preparar tu ficha. Tus respuestas de salud son datos sensibles: las ve solo el personal de la clínica, quedan en tu ficha clínica y el cirujano dentista las revisará contigo en la consulta. No reemplazan la evaluación del cirujano dentista.</p></main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`,
     { status, headers: { ...headers, "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` } },
   );
   return response;
@@ -139,6 +141,8 @@ export async function GET(request: Request) {
   const found = token ? await activeLink(token).catch(() => null) : null;
   const publicLink = token ? null : await activePublicLink(publicToken).catch(() => null);
   if ((token && !found) || (!token && !publicLink)) return invalidPage();
+  // La vista previa de WhatsApp nombra a la clínica (o al profesional) dueña del enlace; si el perfil no carga, el formulario abre igual.
+  const sender = intakeSender(await loadProfile((found ?? publicLink)!.ownerId).catch(() => null));
   const input = "display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:12px;border:1px solid #ded6cf;border-radius:8px;font-size:16px;background:#fff;color:#37353e";
   const label = (id: string, title: string, type: string, auto: string, extra = "") => `<label for="${id}" style="display:block;margin-top:14px;font-size:14px;font-weight:700">${title}<input id="${id}" name="${id}" type="${type}" autocomplete="${auto}" ${extra} style="${input}"></label>`;
   const phoneOptions = PHONE_COUNTRIES.map((country, index) => `<option value="${country.code}" data-dial-code="${country.dialCode}"${index === 0 ? " selected" : ""}>${esc(country.name)} (${country.dialCode})</option>`).join("");
@@ -146,9 +150,9 @@ export async function GET(request: Request) {
   const list = (id: string, items: readonly string[]) => `<datalist id="${id}">${items.map(item => `<option value="${esc(item)}">`).join("")}</datalist>`;
   const suggest = (id: string, title: string, auto: string, listId: string, placeholder: string) => `<label for="${id}" style="display:block;margin-top:14px;font-size:14px;font-weight:700">${title}<input id="${id}" name="${id}" type="text" autocomplete="${auto}" list="${listId}" maxlength="80" placeholder="${esc(placeholder)}" autocapitalize="words" style="${input}"></label>`;
   const extraFields = `<p style="margin:22px 0 0;font-size:13px;color:#6e6b7b">Datos opcionales</p>${suggest("commune", "Comuna", "off", "dl-commune", "Empieza a escribir…")}${suggest("region", "Región", "address-level1", "dl-region", "Se completa al elegir la comuna")}${suggest("city", "Ciudad", "address-level2", "dl-city", "Ej. Santiago")}${suggest("occupation", "Ocupación u oficio", "organization-title", "dl-occupation", "Ej. profesora, estudiante, gasfíter")}${suggest("nationality", "Nacionalidad", "off", "dl-nationality", "Ej. Chilena, Peruana, Venezolana")}<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">Elige una sugerencia o escribe lo tuyo.</p>${`<datalist id="dl-commune">${COMUNAS.map(c => `<option value="${esc(c.nombre)}" label="${esc(c.region)}">`).join("")}</datalist>`}${list("dl-region", REGIONES)}${list("dl-city", CIUDADES_Y_COMUNAS)}${list("dl-occupation", [...new Set(OCUPACIONES)])}${list("dl-nationality", PAISES.map(p => p.gentilicio))}`;
-  return page("Datos de ingreso del paciente",
+  return page(intakePageTitle(sender),
     `${HEALTH_STYLE}<div id="card"><p style="margin:0 0 4px;font-size:13px;color:#6e6b7b">Formulario de ingreso · Paso 1 de 2</p><h1 style="font-size:22px;margin:0 0 8px">Completa tus datos y tu declaración de salud</h1><p style="font-size:14px;line-height:1.5;margin:0 0 16px">Así podremos preparar tu ficha antes de la atención. Toma unos 3 minutos.</p><form id="intake">${label("givenNames", "Nombres *", "text", "given-name", "maxlength=100 required autocapitalize=words")}${label("firstSurname", "Primer apellido *", "text", "family-name", "maxlength=60 required autocapitalize=words")}${label("secondSurname", "Segundo apellido *", "text", "off", "maxlength=60 required autocapitalize=words")}<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">La primera letra de cada palabra se pondrá en mayúscula automáticamente.</p>${label("rut", "RUT / RUN", "text", "off", "maxlength=13 inputmode=text autocapitalize=characters") }<p style="font-size:12px;color:#6e6b7b;margin:5px 0 0">El guion y los puntos se agregan automáticamente. Si no tienes RUT chileno, deja este campo vacío.</p>${label("birth", "Fecha de nacimiento *", "date", "bday", "required")}${label("email", "Correo electrónico *", "email", "email", "maxlength=254 required inputmode=email autocapitalize=none")}${label("email2", "Repite tu correo electrónico *", "email", "email", "maxlength=254 required inputmode=email autocapitalize=none") }<p id="emailCheck" aria-live="polite" style="font-size:12px;color:#6e6b7b;margin:5px 0 0">Escribe el mismo correo en ambos campos.</p>${phoneField}${extraFields}${healthSection(input)}<label aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">Sitio web<input id="website" name="website" tabindex="-1" autocomplete="off"></label><p id="msg" role="alert" style="display:none;margin:14px 0 0;padding:10px;border-radius:8px;background:#fee2e2;color:#7f1d1d;font-size:14px"></p><button id="submit" type="submit" style="width:100%;margin-top:18px;padding:14px;border:0;border-radius:9px;background:#594775;color:#fff;font-size:16px;font-weight:700">Enviar mis datos</button></form></div>`,
-    200, FORM_SCRIPT);
+    200, FORM_SCRIPT, intakePreviewTags(sender));
 }
 
 export async function POST(request: Request) {
