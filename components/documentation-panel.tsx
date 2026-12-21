@@ -451,7 +451,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           return { done: result.sent, emitted: true, emailed: result.sent, signatureRequested: result.sent, signed: false, documentId: doc.id, folio: documentFolio(doc.id), message: result.message };
         }
         const sent = await emailDocumentPdf(doc, true, confirmedTo);
-        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.sent && briefPrescription(doc.kind) ? "Receta enviada." : sent.message };
+        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.sent && briefPrescription(doc.kind) ? "Receta enviada." : sent.sent ? "Documento enviado por correo." : sent.message };
       }
       if (args.downloadPdf === true) {
         if (printBlocked(doc)) return {done:false,emitted:true,downloadRequested:false,message:"Falta el QR de habilitación del documento."};
@@ -512,7 +512,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       voice.key = ""; voice.skipped = []; voice.revision += 1;
       contentRef.current = blankContent(); composingRef.current = false;
       if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
-      return { ...info, saved: true, contentSent: change.content, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin anunciar el folio ni repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
+      return { ...info, saved: true, contentSent: change.content, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado y abierto en la vista de impresión. Si solicita emitir o enviar, usa el documentId devuelto con emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }

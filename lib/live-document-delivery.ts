@@ -1,4 +1,4 @@
-import {documentFolio,describeDocumentFolio} from "./document-folio.ts";
+import {describeDocumentFolio} from "./document-folio.ts";
 import {askVoiceConfirmation,takeVoiceConfirmation} from "./live-voice-confirm.ts";
 import {consentDeliveryMode} from "./live-consent-delivery.ts";
 import {briefPrescription, liveDocumentNext, liveDocumentReady} from "./live-document.ts";
@@ -41,7 +41,7 @@ export async function prepareLiveDocumentDelivery(args:Record<string,unknown>,sa
   // No a los detalles de cómo Niza repite la llamada (si agrega o quita documentId, emit, print o kind), porque una
   // diferencia así volvía a preguntar «¿confirmas enviar…?» una y otra vez (Luis, 16-dic-2026: «pregunta una vez nomás»).
   const confirmArgs={action:"email",deliveryMode,patientId:patient.id,recipient:confirmedTo,documentId:saved.id,status:saved.status,content:saved.content,confirmationId:args.confirmationId};
-  const question=`¿${saved.status==="borrador"?"Emito y envío":"Envío"} ${saved.title}, folio ${documentFolio(saved.id)},${args.email===true&&deliveryMode==="signature"?" para firma remota":""} de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?`;
+  const question=`¿${saved.status==="borrador"?"Emito y envío":"Envío"} ${saved.title}${args.email===true&&deliveryMode==="signature"?" para firma remota":""} de ${recipientName}${confirmedTo?" a "+confirmedTo:""}?`;
   // Consume incluso una confirmación incompleta; no conserva autorizaciones anteriores reutilizables.
   const authorized=takeVoiceConfirmation("fill_clinical_document",confirmArgs);
   if(!authorized)return {ok:false,result:{...askVoiceConfirmation("fill_clinical_document",confirmArgs,question),documentId:saved.id,candidates:[describeDocumentFolio(saved)],emitted:false,emailed:false}};

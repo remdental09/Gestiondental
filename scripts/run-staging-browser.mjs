@@ -223,7 +223,7 @@ try{
  const consentArgs={kind:"consentimiento",documentId:52,emit:true,email:true};
  const consentCall=args=>page.evaluate(args=>window.stagingDocument(args),args);
  let question=await consentCall(consentArgs);
- assert.equal(question.needsVoiceConfirmation,true,JSON.stringify(question));assert.match(question.question,/00052.*firma remota.*fiction@example.invalid/);
+ assert.equal(question.needsVoiceConfirmation,true,JSON.stringify(question));assert.match(question.question,/Consentimiento ficticio.*firma remota.*fiction@example.invalid/);assert.doesNotMatch(question.question,/00052/);assert.equal(question.documentId,52);
  const signatureCount=()=>requests.filter(r=>r.path==="/api/documentos/firma").length;
  const pdfCount=()=>requests.filter(r=>r.path==="/api/documentos/enviar"&&r.body).length;
  assert.equal(signatureCount(),0);assert.equal(pdfCount(),0);

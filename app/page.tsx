@@ -1745,7 +1745,7 @@ export default function Home(){
         if(item.doneOn)return fail("La prestación ya está realizada. No se repitió el cambio.");
         if(!approved){
           visitTreatmentReview.current={key,version,scope,expires:Date.now()+120000};
-          return {saved:false,question:"¿Marco como realizada "+item.label+" ("+(item.teeth?.length?"pieza FDI "+item.teeth.map(formatFdi).join(", "):item.zone||"sin pieza registrada")+", fila "+(index+1)+") del folio "+budgetId+" con fecha "+doneOn+"?"};
+          return {saved:false,question:"¿Marco como realizada "+item.label+" ("+(item.teeth?.length?"pieza FDI "+item.teeth.map(formatFdi).join(", "):item.zone||"sin pieza registrada")+", fila "+(index+1)+") del presupuesto «"+budget.title.slice(0,90)+"» con fecha "+doneOn+"?"};
         }
         const review=visitTreatmentReview.current;visitTreatmentReview.current=null;
         if(!review||review.key!==key||review.scope!==scope||review.expires<Date.now()||review.version!==version)return fail("Cambió la prestación o venció la revisión. Solicita una nueva confirmación.");
@@ -1810,7 +1810,7 @@ export default function Home(){
       const review=voicePaymentReview.current;
       if(!review||review.stage!=="ready"||review.id!==args.reviewId||review.scope!==scope||review.patientId!==patientId||review.expires<=Date.now())return fail("La revisión venció o no corresponde a esta ficha. Prepara de nuevo el abono.");
       const money=(v:number)=>v.toLocaleString("es-CL")+" pesos";
-      if(!approved)return {ok:true,saved:false,question:"¿Confirmas registrar "+money(review.amount)+" por "+review.method+" el "+review.paidOn+" para "+review.patientName.slice(0,90)+", folio "+review.budgetId+" («"+review.title.slice(0,45)+"»)"+(review.allocations.length?", aplicado a "+review.allocations.map(a=>a.label.slice(0,40)+" ("+money(a.amount)+")").join(", "):"")+"? Saldo después: "+money(review.total-review.paid-review.amount)+"."};
+      if(!approved)return {ok:true,saved:false,question:"¿Confirmas registrar "+money(review.amount)+" por "+review.method+" el "+review.paidOn+" para "+review.patientName.slice(0,90)+", presupuesto «"+review.title.slice(0,45)+"»"+(review.allocations.length?", aplicado a "+review.allocations.map(a=>a.label.slice(0,40)+" ("+money(a.amount)+")").join(", "):"")+"? Saldo después: "+money(review.total-review.paid-review.amount)+"."};
       review.stage="saving";savingRef.current=true;
       let attempted=false;
       try{

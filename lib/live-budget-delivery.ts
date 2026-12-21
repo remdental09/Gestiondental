@@ -124,11 +124,11 @@ export async function waitBudgetPreview(deps:{patientId:number;budgetId:number;m
    if(!active())break;
    if(last.ok===false&&last.pending!==true)return {...last,shown:false,...stages(),reason:"preview_rejected"};
    if(last.shown!==true&&last.pending!==true&&typeof last.message==="string"&&!/consulta el estado/i.test(last.message))return {...last,shown:false,...stages(),reason:"render_failed",message:"No se pudo dibujar el PDF: "+last.message};
-   if(last.shown===true){seen=check(budgetId);if(seen.visible)return {ok:true,shown:true,...stages(),budgetId,patientId,mode,message:"La vista previa del presupuesto número "+budgetId+" está visible en pantalla."};}
+   if(last.shown===true){seen=check(budgetId);if(seen.visible)return {ok:true,shown:true,...stages(),budgetId,patientId,mode,message:"La vista previa del presupuesto está visible en pantalla."};}
   }
   await pause(200);
  }
  if(!active())return {ok:false,shown:false,...stages(),reason:"session_changed",message:"Cambió la sesión o la pantalla antes de mostrar el PDF."};
  const reason=!mounted?"dialog_missing":last.shown!==true?"pdf_loading_timeout":seen.reason??"covered";
- return {ok:false,shown:false,...stages(),reason,budgetId,message:(reason==="pdf_loading_timeout"?"El PDF del presupuesto "+budgetId+" no terminó de cargar a tiempo.":PREVIEW_REASONS[reason]??"No se pudo comprobar la vista previa.")+" No se envió nada; puedes pedir verlo de nuevo."};
+ return {ok:false,shown:false,...stages(),reason,budgetId,message:(reason==="pdf_loading_timeout"?"El PDF del presupuesto no terminó de cargar a tiempo.":PREVIEW_REASONS[reason]??"No se pudo comprobar la vista previa.")+" No se envió nada; puedes pedir verlo de nuevo."};
 }

@@ -122,7 +122,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
         const data = await readJson<{ to?: string; error?: string }>(response);
         if (!response.ok) throw new Error(data.error || "No se pudo enviar el correo.");
         const to = data.to ?? confirmedTo;
-        return { ...direct, done: true, emitted: true, emailed: true, documentId: doc.id, folio: documentFolio(doc.id), message: briefPrescription(doc.kind) ? "Receta enviada." : `Folio ${documentFolio(doc.id)}: PDF enviado a ${to}.` };
+        return { ...direct, done: true, emitted: true, emailed: true, documentId: doc.id, folio: documentFolio(doc.id), message: briefPrescription(doc.kind) ? "Receta enviada." : `PDF enviado a ${to}.` };
       } catch (failure) { return { ...direct, done: false, emitted: true, emailed: false, documentId: doc.id, message: failure instanceof Error ? failure.message : "No se pudo enviar el correo." }; }
     }
     if (args.downloadPdf === true) {
@@ -180,7 +180,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
     notify(patient.id);
     const folio = documentFolio(saved.id);
     if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: saved.id, folio, message: "Borrador pendiente guardado en la ficha. Puedes completarlo y editarlo después. No se emitió ni se envió." };
-    return { ...info, saved: true, contentSent: change.content, documentId: saved.id, folio, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin anunciar el folio ni repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${folio} guardado en la ficha. Si solicita emitir o enviar, llama directamente con documentId ${saved.id}, emit=true y email=true según su pedido. La herramienta pedirá la confirmación necesaria.` };
+    return { ...info, saved: true, contentSent: change.content, documentId: saved.id, folio, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado en la ficha. Si solicita emitir o enviar, usa el documentId devuelto con emit=true y email=true según su pedido. La herramienta pedirá la confirmación necesaria.` };
   }
   return next
     ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: lead + "Anotado. Pregunta solo: " + next.question }

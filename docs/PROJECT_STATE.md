@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Folio de documentos por voz · 20 de diciembre de 2026
+- Niza menciona el folio como máximo una vez por documento y tarea. Si el profesional ya lo indicó, continúa sin repetirlo. Puede volver a decirlo si se solicita, cambia o permite distinguir documentos.
+- Los resultados conservan el identificador para las operaciones y la verificación. Los mensajes de guardado, envío y confirmación evitan reiterarlo. Pendiente comprobar el comportamiento con voz real.
+
 ## Inicio de voz de Niza · 20 de diciembre de 2026
 - El micrófono y WebRTC se preparan en paralelo. El canal de eventos se preacuerda cuando el navegador lo permite.
 - La sesión recibe un saludo breve al iniciarse. El contexto anterior se comparte en fragmentos después de que el profesional confirma retomar.

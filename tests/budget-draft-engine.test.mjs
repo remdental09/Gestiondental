@@ -97,6 +97,8 @@ test("Escenarios A/B/C/D: crear, editar desde otro canal y guardar verificado si
     // «Guárdalo» otra vez: idempotente, mismo folio, sin llamar de nuevo a addBudget.
     const again = await runDraftOperation("save", { draftId: created.draftId }, ctx);
     assert.equal(again.budgetId, saved.budgetId); assert.equal(again.alreadySaved, true);
+    assert.ok(saved.message.includes("Presupuesto número " + saved.budgetId + " guardado"));
+    assert.doesNotMatch(again.message, /Presupuesto número|folio \d+/i);
     assert.equal(calls.filter(c => c === "addBudget").length, 1); assert.equal(await count(db), 1);
     const status = await runDraftOperation("status", {}, ctx);
     assert.equal(status.context.savedBudgetId, saved.budgetId); assert.equal(status.openDrafts.length, 0);

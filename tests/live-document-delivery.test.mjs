@@ -49,7 +49,8 @@ test("receta incompleta no afirma que está completa ni solicita autorización d
  const r=await prepareLiveDocumentDelivery(args,incomplete,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
  assert.equal(r.ok,false);assert.equal(r.result.emailed,false);assert.equal(r.result.needsVoiceConfirmation,undefined);assert.match(r.result.message,/incompleta/);
 });
-test("otros documentos mantienen confirmación con folio y destinatario",async()=>{
+test("otros documentos mantienen la confirmación ligada al documento y al destinatario sin repetir el folio",async()=>{
  const r=await prepareLiveDocumentDelivery({...args,kind:"certificado"},{...doc,kind:"certificado",title:"Certificado ficticio"},patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
- assert.equal(r.ok,false);assert.match(r.result.question,/00007.*fiction@example.invalid/);
+ assert.equal(r.ok,false);assert.match(r.result.question,/Certificado ficticio.*fiction@example.invalid/);
+ assert.doesNotMatch(r.result.question,/00007/);assert.doesNotMatch(r.result.message,/00007/);assert.equal(r.result.documentId,7);
 });
