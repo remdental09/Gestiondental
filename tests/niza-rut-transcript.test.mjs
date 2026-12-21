@@ -53,13 +53,9 @@ test("los argumentos cotejados se usan en las rutas reales",()=>{
   assert.match(panel,/!rutCheck\.question \? patientSearchAlongside/);
 });
 
-test("el ingreso por voz verifica una vez incluso un RUT válido que pudo oírse mal",()=>{
+test("el ingreso por voz escribe en el acto un RUT válido que coincide con lo dictado",()=>{
   const guard = new LiveRutGuard();
-  const review = guard.check("fill_new_patient_form",{rut:a},1,"12.345.678-5",true,undefined,true);
-  assert.match(review.question.nextQuestion,/12\.345\.678-5/);
-  const confirmed = guard.check("fill_new_patient_form",{rut:a},2,"sí, correcto",true,undefined,true);
-  assert.equal(confirmed.args.rut,a);
-  assert.equal(confirmed.question,undefined);
-  const chat = new LiveRutGuard().check("fill_new_patient_form",{rut:a},1,a,true,undefined,false);
-  assert.equal(chat.question,undefined);
+  const result = guard.check("fill_new_patient_form",{rut:a},1,"12.345.678-5",true,undefined,true);
+  assert.equal(result.question,undefined);
+  assert.equal(result.args.rut,a);
 });

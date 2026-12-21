@@ -62,6 +62,19 @@ function sourceRut(text: string): SpokenRut {
   }
   return whole;
 }
+/**
+ * El RUT dictado con pausas («quince millones…» · «…seiscientos uno» · «guion tres») llega como varias frases
+ * cortas. Si la última no basta, se lee junto con las anteriores recientes; solo vale si la unión completa valida.
+ */
+function joinedRut(transcript: string, previous: string[]): SpokenRut {
+  const own = sourceRut(transcript);
+  if (own.status === "ok") return own;
+  for (let count = 1; count <= previous.length; count++) {
+    const joined = sourceRut([...previous.slice(-count), transcript].join(" "));
+    if (joined.status === "ok") return joined;
+  }
+  return own;
+}
 const ask = (nextQuestion: string): RutQuestion => ({ needsRutClarification: true, nextQuestion, message: nextQuestion + " No inventes cifras ni continúes con ese documento hasta aclararlo." });
 
 /** Estado efímero por sesión. No guarda ni transmite transcripciones fuera del flujo actual. */
@@ -70,7 +83,7 @@ export class LiveRutGuard {
   private intakeName?: string;
   clear() { this.evidence = undefined; this.intakeName = undefined; }
 
-  check(name: string, args: Args, turn: number, transcript: string, final: boolean, screenPatient?: number, voice = false): Result {
+  check(name: string, args: Args, turn: number, transcript: string, final: boolean, screenPatient?: number, voice = false, previous: string[] = []): Result {
     const direct = name === "fill_new_patient_form" || name === "update_patient_contact";
     const search = name === "find_patient" || name === "select_engine";
     const field = name === "fill_field" && rutLabel(args.label);
@@ -91,7 +104,8 @@ export class LiveRutGuard {
       if (args.resume !== true) this.clear();
       return { args };
     }
-    const parsed = sourceRut(transcript);
+    // Mientras espera un «sí» o el dígito que faltaba, solo cuenta lo último que dijo (no se mezcla con el RUT ya leído).
+    const parsed = prior?.awaiting || prior?.body ? sourceRut(transcript) : joinedRut(transcript, previous);
     const targetsRut = direct ? typeof raw === "string" && !!raw.trim() || cue.test(transcript) && parsed.status !== "unclear" || !!prior?.body && spokenVerifier(transcript) !== null || !!prior?.awaiting && affirmative(transcript)
       : identity || field || looksLikeRut(raw) || cue.test(transcript) && parsed.status !== "unclear" || !!prior?.body && spokenVerifier(transcript) !== null || !!prior?.awaiting && affirmative(transcript);
     if (!targetsRut) return { args };
@@ -109,13 +123,8 @@ export class LiveRutGuard {
     const dv = prior?.body && turn === prior.turn + 1 ? spokenVerifier(transcript) : null;
     const result = dv && prior?.body ? spokenRut(prior.body + "-" + dv) : parsed;
     if (result.status === "ok") {
-      // El ingreso por voz puede guardar al avanzar. Una lectura breve evita aceptar
-      // transcripciones válidas por casualidad, incluso si el modelo oyó lo mismo.
-      if (voice && name === "fill_new_patient_form" && !(prior?.rut === result.rut && !prior.awaiting)) {
-        this.evidence = { scope, turn, rut: result.rut, awaiting: true };
-        return { args, question: ask(`Entendí ${result.rut}. ¿Es correcto?`) };
-      }
-      // Si el modelo y la transcripción discrepan, solo la confirmación del usuario resuelve la discrepancia.
+      // Un RUT que valida (módulo 11) con lo realmente transcrito se escribe en el acto, sea cual sea la forma en que se
+      // dictó (cifras, palabras, grupos, puntos). Solo si lo que Niza entendió es OTRO RUT válido se pregunta cuál es.
       const proposal = typeof raw === "string" ? spokenRut(raw) : null;
       if (proposal?.status === "ok" && proposal.rut !== result.rut && !dv) {
         this.evidence = { scope, turn, rut: result.rut, awaiting: true };
