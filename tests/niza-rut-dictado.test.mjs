@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { spokenRut } from "../lib/live-patient-intake.ts";
 import { LiveRutGuard } from "../lib/live-rut-guard.ts";
 
@@ -60,4 +61,32 @@ test("un no, una corrección o una duda no escriben el RUT", () => {
   guard.check("fill_new_patient_form", { rut: R }, 1, R, true, undefined, true);
   guard.check("fill_new_patient_form", { rut: R }, 2, "espera", true, undefined, true);
   assert.equal(guard.check("fill_new_patient_form", { rut: R }, 3, "sí", true, undefined, true).args.rut, R);
+});
+
+test("RUT dictado con pausas: se une con las frases anteriores recientes", () => {
+  const cases = [
+    [["15, 625,"], "601-3"],
+    [["quince millones seiscientos veinticinco mil"], "seiscientos uno guion tres"],
+    [["Su RUT es 15.625.601"], "guion 3"],
+    [["quince,", "seiscientos veinticinco,"], "seiscientos uno, guion tres"],
+    [["el RUT", "15.625.601-3"], "ya"],
+  ];
+  for (const [previous, last] of cases) {
+    const result = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 5, last, true, undefined, true, previous);
+    assert.equal(result.question?.nextQuestion, `Entendí ${R}. ¿Es correcto?`, last);
+  }
+  // Unir nunca hace válido lo que no valida, ni recorta cifras para que calce.
+  const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 5, "601-4", true, undefined, true, ["15, 625,"]);
+  assert.ok(!/Entendí 15\.625\.601-3/.test(wrong.question.nextQuestion));
+  // Esperando el «sí», lo anterior no cuenta: «espera» no confirma el RUT ya leído.
+  const guard = new LiveRutGuard();
+  guard.check("fill_new_patient_form", { rut: R }, 1, R, true, undefined, true);
+  const waiting = guard.check("fill_new_patient_form", { rut: R }, 2, "espera", true, undefined, true, [R]);
+  assert.match(waiting.question.nextQuestion, /¿El RUT es 15\.625\.601-3\?/);
+});
+
+test("el panel pasa las frases recientes al control del RUT", () => {
+  const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /!textTransportRef\.current, previousUtterances\(\)\)/);
+  assert.match(panel, /recentUtterancesRef\.current = \[\.\.\.recentUtterancesRef\.current/);
 });

@@ -229,6 +229,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const responseFloorRef = useRef<ReasoningProfile>("medium");
   // Última frase del profesional: si pide escribir (agendar, anular, recetar…), tras buscar no se baja el razonamiento (lib/live-adaptive-reasoning.ts).
   const utteranceRef = useRef("");
+  // Frases finales recientes: un RUT dictado con pausas llega en varias (lib/live-rut-guard.ts las une).
+  const recentUtterancesRef = useRef<{ turn: number; text: string; at: number }[]>([]);
+  const previousUtterances = () => { const turn = budgetTurnRef.current, now = Date.now(); return recentUtterancesRef.current.filter(item => item.turn < turn && item.turn >= turn - 3 && now - item.at <= 30_000).map(item => item.text); };
   const rutGuard = useRef(new LiveRutGuard());
   // Una revisión final de la transcripción del mismo turno no equivale a una orden nueva.
   const budgetTurnRef=useRef(0);
@@ -1284,6 +1287,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     userVoiceAtRef.current = null;
     userSaidAtRef.current = null;
     utteranceRef.current = "";
+    recentUtterancesRef.current = [];
     rutGuard.current.clear();
     budgetTurnRef.current++;
     budgetTranscriptFinalRef.current=false;transcriptFreshRef.current=false;
@@ -1504,7 +1508,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 for (let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
                   await new Promise(resolve=>window.setTimeout(resolve,50));
               }
-              const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && budgetTranscriptFinalRef.current, screenRef.current?.patientId, !textTransportRef.current);
+              const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && budgetTranscriptFinalRef.current, screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
               callArgs = rutCheck.args;
               const journalId = operationEpoch + ":" + item.call_id;
               resumeJournal.current.started(journalId, item.name, callArgs);
@@ -2695,7 +2699,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; applyTranscriptTurn(onNoise); }, 4000);
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); }
-        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;
