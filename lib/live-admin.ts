@@ -16,11 +16,12 @@ export const liveAdminFunctions = [{
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }, {
   type: "function" as const, name: "list_call_lists", strict: false,
-  description: "Lista a quién conviene llamar (recepción): sinCita = vinieron y no tienen cita futura; inactivos = hace meses que no vienen; presupuestos = presupuesto sin iniciar; morosos = tratamiento realizado sin pagar. Solo lectura: no envía mensajes ni marca contactos. Sin list devuelve las cuatro con su cantidad y los primeros nombres.",
+  description: "Lista a quién conviene llamar (recepción): sinCita = vinieron y no tienen cita futura; inactivos = hace meses que no vienen; presupuestos = presupuesto sin iniciar; morosos = tratamiento realizado sin pagar. Para morosos devuelve totalOwed (CLP de TODOS los deudores, antes de paginar) y count. Sigue nextOffset con la misma lista para obtener todos los nombres. Solo lectura: no envía mensajes ni marca contactos. Sin list devuelve las cuatro con su cantidad y los primeros nombres.",
   parameters: { type: "object", properties: {
     list: { type: "string", enum: [...CALL_LISTS], description: "Una lista en particular" },
     months: { type: "integer", enum: [...INACTIVE_MONTHS], description: "Meses sin venir para «inactivos» (por defecto 12)" },
-    limit: { type: "integer", minimum: 1, maximum: 10, description: "Cuántos nombres traer por lista (por defecto 5)" },
+    limit: { type: "integer", minimum: 1, maximum: 40, description: "Cuántos nombres traer por página (por defecto 5)" },
+    offset: { type: "integer", minimum: 0, description: "Siguiente página de una sola lista; usa nextOffset hasta null." },
   }, additionalProperties: false },
 }];
 
@@ -60,17 +61,32 @@ export async function runLiveAdmin(name: string, args: Raw, call: Fetcher): Prom
     const wanted = typeof args.list === "string" && (CALL_LISTS as readonly string[]).includes(args.list) ? args.list as CallList : null;
     if (args.list !== undefined && args.list !== null && args.list !== "" && !wanted) return { done: false, message: "Esa lista no existe. Son sinCita, inactivos, presupuestos y morosos.", validLists: [...CALL_LISTS] };
     const months = (INACTIVE_MONTHS as readonly number[]).includes(Number(args.months)) ? Number(args.months) : null;
-    const limit = Number.isInteger(args.limit) && Number(args.limit) >= 1 ? Math.min(Number(args.limit), 10) : 5;
+    const limit = Number.isInteger(args.limit) && Number(args.limit) >= 1 ? Math.min(Number(args.limit), 40) : 5;
+    const offset = Number.isSafeInteger(args.offset) && Number(args.offset) >= 0 ? Number(args.offset) : 0;
+    if (offset && !wanted) return { done: false, message: "Indica la lista que quieres continuar." };
     const { ok, data } = await call("/api/llamar" + (months ? `?meses=${months}` : ""));
     if (!ok || !data.lists || typeof data.lists !== "object") return { done: false, message: (typeof data.error === "string" ? data.error + " " : "") + "No des una cantidad." };
     const lists = data.lists as Partial<Record<CallList, CallEntry[]>>;
     const shown = wanted ? [wanted] : CALL_LISTS;
+    if (shown.some(list => !Array.isArray(lists[list]))) return { done: false, message: "La lista no está completa. No des una cantidad." };
+    const debtors = shown.includes("morosos") ? lists.morosos! : [];
+    // La cartera no depende de la página ni de la aritmética del modelo.
+    if (shown.includes("morosos") && debtors.some(entry => !Number.isSafeInteger(entry.owed) || Number(entry.owed) <= 0))
+      return { done: false, message: "Hay saldos sin verificar. No des un total de deuda." };
+    const totalOwed = debtors.reduce((sum, entry) => sum + (entry.owed ?? 0), 0);
+    if (shown.includes("morosos") && !Number.isSafeInteger(totalOwed)) return { done: false, message: "No se pudo verificar el total de deuda." };
     const result = shown.map(list => {
-      const entries = Array.isArray(lists[list]) ? lists[list] as CallEntry[] : [];
-      return { list, label: CALL_LIST_LABEL[list], count: entries.length, truncated: entries.length > limit, entries: entries.slice(0, limit).map(entryForVoice) };
+      const entries = lists[list]!;
+      const nextOffset = offset + limit < entries.length ? offset + limit : null;
+      return { list, label: CALL_LIST_LABEL[list], count: entries.length, offset, nextOffset,
+        truncated: offset > 0 || nextOffset !== null, entries: entries.slice(offset, offset + limit).map(entryForVoice),
+        ...(list === "morosos" ? { totalOwed, totalOwedFormatted: pesos(totalOwed), currency: "CLP" } : {}) };
     });
     const total = result.reduce((sum, item) => sum + item.count, 0);
-    return { done: true, lists: result, months: NUMBER(data.months) || undefined, readOnly: true, message: total ? "Léeles primero la cantidad de cada lista y después los primeros nombres. No se envió ni marcó nada." : "Las listas están vacías: no hay a quién llamar." };
+    const message = wanted === "morosos"
+      ? `Hay ${debtors.length} pacientes con deuda por prestaciones realizadas; total de la cartera: ${pesos(totalOwed)} CLP.` + (result[0].nextOffset !== null ? " Hay más nombres: continúa con nextOffset si pidieron todos." : "")
+      : total ? "Léeles primero la cantidad de cada lista y después los primeros nombres. No se envió ni marcó nada." : "Las listas están vacías: no hay a quién llamar.";
+    return { done: true, lists: result, months: NUMBER(data.months) || undefined, readOnly: true, message };
   }
   return { done: false, message: "Esa consulta no existe." };
 }

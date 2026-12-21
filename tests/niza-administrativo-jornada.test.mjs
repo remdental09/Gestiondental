@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { liveAdminFunctions, liveAdminNames, runLiveAdmin } from "../lib/live-admin.ts";
 import { engineHomes, inEngine, SELECT_ENGINE } from "../lib/niza-engines.ts";
+import { engineForOrder } from "../lib/niza-order-guide.ts";
 import { nizaInstructions } from "../lib/niza-instructions.ts";
 import { readFileSync } from "node:fs";
 
@@ -70,6 +71,40 @@ test("«a quién llamar»: una lista, meses al pedido, y listas inválidas o vac
   const down = await runLiveAdmin("list_call_lists", {}, async () => ({ ok: false, data: { error: "No se pudieron armar las listas." } }));
   assert.equal(down.done, false);
   assert.match(down.message, /No des una cantidad/);
+});
+
+test("cartera: 55 deudores, total completo en cada página y sin sumar solo los visibles", async () => {
+  const morosos = Array.from({ length: 55 }, (_, i) => entry(i + 1, "Paciente ficticio " + (i + 1), { owed: (55 - i) * 1000 }));
+  const call = fetcher({ "/api/llamar": { data: { lists: { morosos } } } });
+  const first = await runLiveAdmin("list_call_lists", { list: "morosos", limit: 10 }, call);
+  assert.equal(first.lists[0].count, 55);
+  assert.equal(first.lists[0].totalOwed, 1540000);
+  assert.equal(first.lists[0].entries.length, 10);
+  assert.equal(first.lists[0].nextOffset, 10);
+  assert.match(first.message, /1\.540\.000/);
+  const seen = [];
+  let offset = 0;
+  do {
+    const page = await runLiveAdmin("list_call_lists", { list: "morosos", limit: 40, offset }, call);
+    assert.equal(page.done, true);
+    assert.equal(page.lists[0].totalOwed, 1540000);
+    seen.push(...page.lists[0].entries.map(e => e.patientId));
+    offset = page.lists[0].nextOffset;
+  } while (offset !== null);
+  assert.deepEqual(seen, morosos.map(e => e.patientId));
+  assert.equal(engineForOrder("Qué pacientes me deben y cuánto me deben en total"), "gestion");
+});
+
+test("cartera: cero es válido solo con lista vacía verificada; datos incompletos no generan una cifra", async () => {
+  const call = morosos => fetcher({ "/api/llamar": { data: { lists: morosos === undefined ? {} : { morosos } } } });
+  const empty = await runLiveAdmin("list_call_lists", { list: "morosos" }, call([]));
+  assert.equal(empty.lists[0].totalOwed, 0);
+  assert.equal(empty.lists[0].nextOffset, null);
+  for (const invalid of [undefined, [entry(1, "Paciente ficticio")], [entry(2, "Paciente ficticio", { owed: NaN })]]) {
+    const result = await runLiveAdmin("list_call_lists", { list: "morosos" }, call(invalid));
+    assert.equal(result.done, false);
+    assert.equal(result.lists, undefined);
+  }
 });
 
 test("las herramientas administrativas viven en el motor de gestión, consultan datos y derivan las escrituras a una revisión", () => {

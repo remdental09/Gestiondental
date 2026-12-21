@@ -60,6 +60,15 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "cartera-deuda-total-completa", tipo: "comportamiento", motores: "gestion",
+    orden: ["me deben", "deud", "moros", "por cobrar"], ejemplo: "Qué pacientes me deben y cuánto me deben en total",
+    regla: "Para la cartera de pacientes que deben dinero usa list_call_lists con list=morosos. Da primero count y totalOwedFormatted de toda la cartera, nunca sumes una página. Si solicitan quiénes deben, recorre nextOffset hasta null (limit=40) y entrega cada nombre y saldo; en voz prioriza el total y ofrece continuar por bloques si son muchos. No confundas prestaciones futuras con deuda por prestaciones realizadas. Si la lectura falla, no inventes el total.",
+    capaVoz: "Al consultar quiénes deben y cuánto, comunica el total completo verificado y el número de deudores; no confundas el subtotal de una página con el total. Si piden todos los nombres continúa la lista.",
+    codigo: { archivo: "lib/live-admin.ts", contiene: "const totalOwed = debtors.reduce" },
+    origen: { fecha: "2026-12-21", motivo: "Un piloto pidió los deudores y el total; Niza mostró solo diez nombres y no pudo calcular la cartera." },
+    prueba: "tests/niza-administrativo-jornada.test.mjs", estado: "vigente",
+  },
+  {
     id: "documento-folio-una-vez", tipo: "comportamiento", motores: "base",
     orden: ["folio", "documento", "receta", "certificado", "presupuest", "consentimiento", "orden de examenes"],
     ejemplo: "Guarda el certificado y envíalo",
