@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Box predeterminado por profesional · 21 de diciembre de 2026
+- Configuración → Profesionales permite elegir un box habilitado o preguntar en cada cita. Los registros existentes comienzan en modo preguntar.
+- Niza usa el box del profesional identificado, acepta un box indicado expresamente y pide elegir si el predeterminado dejó de estar habilitado. La agenda manual preselecciona el box al cambiar de profesional. Los horarios y citas existentes no cambian.
+
 ## Consulta de deuda por Niza · 21 de diciembre de 2026
 - La lista de morosos entrega la suma completa en CLP y la cantidad de pacientes antes de paginar; las páginas tienen nextOffset para seguir leyendo nombres y saldos. Conserva la definición de deuda por prestaciones realizadas, no el presupuesto pendiente de ejecutar.
 - Si falla la lectura de pacientes, presupuestos o pagos, o un presupuesto es ilegible, la consulta devuelve error en lugar de dar un total parcial. Prueba automatizada con 55 pacientes ficticios; pendiente verificar en chat y voz de producción.

@@ -7,7 +7,9 @@ import { canUseLiveAgendaWrite, liveAgendaAuditKind } from "@/lib/live-agenda-ro
 import { canUseLiveSharedWrite, liveSharedAuditKind } from "@/lib/live-shared-role";
 import { recordEvent } from "@/app/account-events";
 import { listBoxes } from "@/app/box-db";
-import { voiceBoxChoice } from "@/lib/agenda-voice-pick";
+import { bookingBoxChoice } from "@/lib/professional-box";
+import { bookingProfessionals, listProfessionals } from "@/app/professionals-db";
+import { ownerSeedOf } from "@/app/professional-owner";
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user || !["titular","admin","dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
@@ -43,9 +45,17 @@ export async function POST(request: Request) {
   // Niza no puede agendar sin elegir un box real del espacio actual, ni siquiera con aprobación o sobrecupo.
   let selectedBoxId: number | undefined;
   if (data.name === "create_appointment") {
-    const choice = voiceBoxChoice(await listBoxes(user.userId), args.box);
+    // El titular inicial puede no haber abierto todavía Configuración → Profesionales.
+    let professionals = await bookingProfessionals(user.userId);
+    if (!professionals.length && spaceRoleOf(user) === "titular") {
+      await listProfessionals(user.userId, await ownerSeedOf(user));
+      professionals = await bookingProfessionals(user.userId);
+    }
+    const boxes = await listBoxes(user.userId);
+    const choice = bookingBoxChoice(boxes, professionals, args, { email: user.email, isOwner: spaceRoleOf(user) === "titular" });
     if (!choice.ok) return Response.json(choice.response,{headers:{"Cache-Control":"no-store"}});
     args.box = choice.box.name;
+    args.professional = choice.professional.name;
     selectedBoxId = choice.box.id;
     args.deferGoogleSync = true; // decisión del servidor: no esperar servicios de Google al agendar por voz
   }

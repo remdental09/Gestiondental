@@ -1,4 +1,5 @@
 "use client";
+import { defaultBoxFor } from "@/lib/professional-box";
 
 import { AgendaBlockPeriod } from "@/components/agenda-block-period";
 import { CelularWarning } from "@/components/celular-warning";
@@ -195,7 +196,8 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
     if (!isFutureChileAppointment(day, time)) { setNotice("No puedes agendar una hora que ya pasó."); return; }
     const fromSchedule = professionalId ?? (boxId === null ? null : freeSlots(data?.schedules ?? [], boxId, day, [], []).find(s => toMinutes(s.start) <= toMinutes(time) && toMinutes(time) < toMinutes(s.start) + s.minutes)?.professionalId ?? null);
     const active = (id: number | null) => id !== null && professionals.some(p => p.id === id && p.active) ? id : null;
-    setDraft({ boxId, day, time, minutes, professionalId: active(fromSchedule) ?? active(proFilter === "" ? null : proFilter) ?? ownerPro });
+    const chosenProfessionalId = active(fromSchedule) ?? active(proFilter === "" ? null : proFilter) ?? ownerPro;
+    setDraft({ boxId: boxId ?? defaultBoxFor(professionals.find(p => p.id === chosenProfessionalId), boxes), day, time, minutes, professionalId: chosenProfessionalId });
   };
 
   return <div data-testid="agenda-box-day">
@@ -401,7 +403,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
     finally { setBusy(false); }
   };
   const boxSelect = (allOption: boolean) => <label className="space-y-1 text-sm font-medium">Box
-    <select className={fieldCls} value={boxId ?? ""} onChange={event => setBoxId(event.target.value === "" ? null : Number(event.target.value))}>{allOption ? <option value="">Todos los box</option> : <option value="">Sin box</option>}{boxes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+    <select className={fieldCls} value={boxId ?? ""} onChange={event => setBoxId(event.target.value === "" ? null : Number(event.target.value))}>{allOption ? <option value="">Todos los box</option> : <option value="">Elegir box</option>}{boxes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
   </label>;
 
   return <Sheet title="Detalle cita" onClose={onClose} busy={busy} dirty={Boolean(query.trim() || newName.trim() || newPhone.trim() || reason.trim() || blockReason.trim() || note.trim())}>
@@ -428,7 +430,11 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
         {boxSelect(false)}
         <label className="space-y-1 text-sm font-medium">Hora<input type="time" step={900} min={tab === "cita" && draft.day === chileToday() ? chileNowTime() : undefined} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
         <label className="space-y-1 text-sm font-medium">Duración<select className={fieldCls} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>{durationOptions(minutes).map(m => <option key={m} value={m}>{durationLabel(m)}</option>)}</select></label>
-        <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={professionalId ?? ""} onChange={event => setProfessionalId(event.target.value ? Number(event.target.value) : null)} data-testid="slot-professional">{professionals.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="space-y-1 text-sm font-medium">Profesional<select className={fieldCls} value={professionalId ?? ""} onChange={event => {
+          const id = event.target.value ? Number(event.target.value) : null;
+          setProfessionalId(id);
+          setBoxId(defaultBoxFor(professionals.find(p => p.id === id), boxes));
+        }} data-testid="slot-professional">{professionals.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       </div>
       <label className="block space-y-1 text-sm font-medium">Tratamiento / motivo<input className={fieldCls} value={reason} maxLength={500} placeholder="Ej: Control, Destartraje, Evaluación" onChange={event => setReason(event.target.value)} /></label>
       <PriorityField value={priority} day={draft.day} onChange={setPriority} />
@@ -443,7 +449,7 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     <div className="mt-4 flex gap-2">
-      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "bloqueo" && !blockReason.trim()) || (tab === "cita" && !(isNew ? newName.trim().length >= 3 : patient))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
+      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "bloqueo" && !blockReason.trim()) || (tab === "cita" && (boxId === null || !(isNew ? newName.trim().length >= 3 : patient)))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
       <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Cancelar</Button>
     </div>
   </Sheet>;

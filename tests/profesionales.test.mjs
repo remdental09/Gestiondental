@@ -103,6 +103,17 @@ test('con base real: siembra con el dueño, migra nombres escritos, agrega, edit
   assert.equal(sqlite.prepare('SELECT professional_id FROM appointments').get().professional_id, camila);
   assert.equal((await pros.listProfessionals('A', seed)).length, 2, 'no se vuelve a sembrar ni duplica');
   assert.deepEqual((await pros.listProfessionals('B', { name: 'Otra Dueña' })).map(p => p.name), ['Otra Dueña'], 'cada espacio con su lista');
+  assert.equal(list[0].defaultBoxId, null, 'los existentes preguntan hasta configurar');
+  const foreignBox = (await boxDb.listBoxes('B'))[0];
+  assert.equal((await pros.saveProfessional('A', seed, { id: list[0].id, defaultBoxId: foreignBox.id })).ok, false, 'no admite un box ajeno');
+  const chosen = await pros.saveProfessional('A', seed, { id: list[0].id, defaultBoxId: boxes[1].id });
+  assert.ok(chosen.ok);
+  assert.equal((await pros.getProfessional('A', list[0].id)).defaultBoxId, boxes[1].id);
+  await boxDb.saveBox('A', { id: boxes[2].id, enabled: false });
+  assert.equal((await pros.saveProfessional('A', seed, { id: list[0].id, defaultBoxId: boxes[2].id })).ok, false, 'no admite un box deshabilitado');
+  assert.ok((await pros.saveProfessional('A', seed, { id: list[0].id, defaultBoxId: null })).ok);
+  assert.equal((await pros.getProfessional('A', list[0].id)).defaultBoxId, null);
+  await boxDb.saveBox('A', { id: boxes[2].id, enabled: true });
 
   // Agregar, editar (el texto de horarios sigue el nombre), desactivar.
   let r = await pros.saveProfessional('A', seed, { name: 'Pedro Muñoz', specialty: 'Endodoncia', rut: '12.345.678-5' });
