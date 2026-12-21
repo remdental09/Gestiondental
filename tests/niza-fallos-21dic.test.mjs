@@ -21,8 +21,10 @@ test('los buscadores «nombre o RUT» aceptan el nombre; el RUT dictado se orden
     assert.equal(fieldValue({ type: 'search' }, label, 'Ana Prueba'), 'Ana Prueba');
     assert.equal(fieldValue(text, label, '12.345.678 raya 5'), '12.345.678-5');
     assert.equal(fieldValue(text, label, '12.345'), '12.345', 'un RUT a medias también sirve para buscar');
-    assert.equal(fieldValue(text, label, '9 1234 5678'), '9 1234 5678', 'un teléfono no se convierte en RUT');
   }
+  assert.equal(fieldValue(text, 'Nombre o RUT', '123456785'), '12.345.678-5', 'un RUT completo sin puntos se ordena');
+  // 91234567-2 sería un RUT válido, pero la caja también busca teléfonos.
+  assert.equal(fieldValue(text, 'Buscar paciente por nombre, RUT, pasaporte o teléfono', '912345672'), '912345672');
 });
 
 test('la casilla del RUT sigue exigiendo un RUT válido y el aviso nombra lo que falta', () => {
@@ -55,24 +57,27 @@ test('tras detenerse, una orden nueva entregada solo por trozos reanuda', () => 
   const order = new OrderAfterStop();
   order.heard('Necesito un presupuesto', 1000);
   order.stop();
-  assert.equal(order.ready(), false);
+  assert.equal(order.ready(5000), false);
   order.heard(' para Ana', 1800);
-  assert.equal(order.ready(), false, 'es la cola de la frase anterior');
+  assert.equal(order.ready(5000), false, 'es la cola de la frase anterior');
   order.heard('Abre', 9000); order.heard(' el presupuesto', 9300);
-  assert.equal(order.ready(), true);
+  assert.equal(order.ready(9400), false, 'la frase aún no termina');
+  assert.equal(order.ready(10300), true);
   order.resume();
-  assert.equal(order.ready(), false);
+  assert.equal(order.ready(20000), false);
 });
 
 test('otro «detente», el ruido o la cola del «detente» no reanudan', () => {
   const order = new OrderAfterStop();
   order.heard('Detente', 1000); order.stop();
   order.heard(' por favor', 1400);
-  assert.equal(order.ready(), false);
-  order.heard('Niza, detente', 9000);
-  assert.equal(order.ready(), false);
+  assert.equal(order.ready(8000), false);
+  order.heard('Niza, ', 9000);
+  assert.equal(order.ready(9100), false, '«Niza, …» todavía puede ser un «detente» (Codex)');
+  order.heard('detente', 9400);
+  assert.equal(order.ready(12000), false);
   order.stop(); order.heard(' … ', 20000);
-  assert.equal(order.ready(), false);
+  assert.equal(order.ready(30000), false);
 });
 
 test('el caso de la captura: detenida, luego orden nueva → la llamada corre', () => {
@@ -80,9 +85,17 @@ test('el caso de la captura: detenida, luego orden nueva → la llamada corre', 
   ledger.queued('a', 'open_budget_draft'); ledger.stop(); order.stop();
   assert.equal(ledger.blocks('a', 'write', 'open_budget_draft'), true);
   order.heard('Ahora abre el presupuesto', 60000);
-  if (order.ready()) { ledger.newOrder(); order.resume(); }
+  assert.equal(order.mayBelong(59000), false, 'una respuesta anterior a la frase es de la orden detenida');
+  assert.equal(order.mayBelong(60500), true);
+  ledger.queued('c', 'open_budget_draft'); // llega antes de que la frase termine
+  ledger.release('c');
+  assert.equal(ledger.blocks('c', 'write', 'open_budget_draft'), true, 'detenida no se libera nada');
+  if (order.ready(61000)) { ledger.newOrder(); order.resume(); }
   ledger.queued('b', 'open_budget_draft');
   assert.equal(ledger.blocks('b', 'write', 'open_budget_draft'), false);
+  ledger.release('c');
+  assert.equal(ledger.blocks('c', 'write', 'open_budget_draft'), false);
+  ledger.release('a');
   assert.equal(ledger.blocks('a', 'write', 'open_budget_draft'), true, 'lo cancelado no revive');
 });
 
@@ -98,7 +111,7 @@ test('la pantalla no muestra funciones y select_engine no se informa como fallo'
 
 test('el panel usa todo lo anterior y el registro dice si había pregunta o tarea', () => {
   const panel = read('../components/gpt-live-panel.tsx');
-  assert.match(panel, /if \(item\.name !== "stop_ui_actions"\) resumeIfNewOrder\(\);[\s\S]{0,300}stopLedgerRef\.current\.queued/);
+  assert.match(panel, /if \(item\.name !== "stop_ui_actions"\) resumeIfNewOrder\(\);[\s\S]{0,800}stopLedgerRef\.current\.queued/);
   assert.match(panel, /hearOrderAfterStop\(delta\)/);
   assert.match(panel, /askedByVoiceRef\.current = endsWithQuestion\(nizaSaidRef\.current\)/);
   assert.match(panel, /awaitingAnswer: awaitingAnswerRef\.current \|\| askedByVoiceRef\.current/);

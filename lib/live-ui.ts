@@ -299,7 +299,7 @@ export function fieldValue(target: { type?: string } | null, label: string, text
   }
   // Buscador por nombre o RUT: un RUT dictado se ordena; un nombre, un teléfono o un RUT a medias se escribe tal cual.
   if (target?.type !== "email" && mixedRutLabel(label)) {
-    if (/^\+?[\d\s]+$/.test(text.trim())) return text;
+    if (/\btelefono\b/.test(normalizeLabel(label)) && /^\+?[\d\s]+$/.test(text.trim())) return text;
     const rut = spokenRut(text);
     return rut.status === "ok" ? rut.rut : text;
   }

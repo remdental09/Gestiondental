@@ -19,6 +19,7 @@ export class OrderAfterStop {
   private stopped = false;
   private fresh = false;
   private text = "";
+  private startedAt = 0;
 
   /** Niza quedó detenida: lo dicho hasta aquí ya no reanuda. */
   stop(): void { this.stopped = true; this.fresh = false; this.text = ""; }
@@ -30,10 +31,19 @@ export class OrderAfterStop {
     const newPhrase = now - this.lastAt > NEW_ORDER_GAP_MS;
     this.lastAt = now;
     if (!this.stopped) return;
-    if (newPhrase) { this.fresh = true; this.text = ""; }
+    if (newPhrase) { this.fresh = true; this.text = ""; this.startedAt = now; }
     if (this.fresh) this.text = (this.text + delta).slice(-600);
   }
 
-  /** ¿Ya hay una orden nueva (que no es otro «detente»)? */
-  ready(): boolean { return this.stopped && this.fresh && !!this.text.trim() && !isStopUiOrder(this.text); }
+  /** ¿La frase nueva ya terminó? Un comienzo («Niza, …») puede ser otro «detente» y no decide nada (Codex, PR 1132). */
+  settled(now: number): boolean { return now - this.lastAt >= ORDER_SETTLE_MS; }
+
+  /** ¿Ya hay una orden nueva y completa (que no es otro «detente»)? */
+  ready(now: number): boolean { return this.stopped && this.fresh && this.settled(now) && !!this.text.trim() && !isStopUiOrder(this.text); }
+
+  /**
+   * Una llamada llegó antes de dar la frase por terminada: ¿puede ser de esa frase? Solo si su respuesta empezó después de
+   * la frase; la que venía de la orden detenida sigue cancelada aunque la orden nueva reanude.
+   */
+  mayBelong(responseStartedAt: number): boolean { return this.stopped && this.fresh && responseStartedAt >= this.startedAt; }
 }

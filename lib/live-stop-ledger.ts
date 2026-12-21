@@ -80,6 +80,9 @@ export class LiveStopLedger {
     return this.cancelled.has(id) || this.halted;
   }
 
+  /** Llegó durante la pausa, pero pertenece a la orden nueva que la levantó: vuelve a poder correr. */
+  release(id: string): void { const entry = this.entries.get(id); if (!this.halted && entry?.state === "queued") this.cancelled.delete(id); }
+
   started(id: string): void { this.cancelled.delete(id); const entry = this.entries.get(id); if (entry) entry.state = "running"; }
   skipped(id: string): void { this.cancelled.delete(id); const entry = this.entries.get(id); if (entry) entry.state = "notRun"; }
   /** phase = operationPhase() del resultado; sin fase reconocible cuenta como fallida (nunca como hecha). */

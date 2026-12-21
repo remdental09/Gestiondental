@@ -266,6 +266,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const scrollStoppedRef = useRef(false);
   // La orden nueva también cuenta cuando GPT-Live la entrega solo por trozos, sin transcripción final (lib/live-order-resume.ts).
   const orderAfterStopRef = useRef(new OrderAfterStop());
+  /** Cuándo empezó la última respuesta del modelo. */
+  const responseStartedAtRef = useRef(0);
   const orderResumeTimerRef = useRef<number | null>(null);
   const pauseUiControl = () => {
     uiPausedRef.current = true;
@@ -276,12 +278,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return result;
   };
   const resumeUiControl = () => { setUiStopNotice(""); uiPausedRef.current = false; scrollStoppedRef.current = false; orderAfterStopRef.current.resume(); stopLedgerRef.current.newOrder(); };
-  const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready()) resumeUiControl(); };
+  const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready(Date.now())) resumeUiControl(); };
   const hearOrderAfterStop = (delta: string) => {
     orderAfterStopRef.current.heard(delta, Date.now());
     if (!uiPausedRef.current) return;
     if (orderResumeTimerRef.current !== null) window.clearTimeout(orderResumeTimerRef.current);
-    orderResumeTimerRef.current = window.setTimeout(() => { orderResumeTimerRef.current = null; resumeIfNewOrder(); }, ORDER_SETTLE_MS);
+    orderResumeTimerRef.current = window.setTimeout(() => { orderResumeTimerRef.current = null; resumeIfNewOrder(); }, ORDER_SETTLE_MS + 20);
   };
   // Control humano (lib/live-human-stop.ts): el botón «Detener», Esc dos veces y lo que haga el profesional con mouse o teclado mientras Niza actúa.
   const [uiWorking, setUiWorking] = useState(false);
@@ -1401,6 +1403,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
           const output = message.event as {type?:string;delta?:unknown;text?:unknown} | undefined;
           if (chatBusyRef.current && output?.type==="response.output_text.delta" && typeof output.delta==="string") chatReplyRef.current=chatReplyRef.current+output.delta;
+            responseStartedAtRef.current = Date.now();
           if (chatBusyRef.current && output?.type==="response.output_text.done" && typeof output.text==="string" && !chatReplyRef.current) chatReplyRef.current=output.text;
           if (inner?.type === "response.created") {
             activeResponseIdsRef.current.add(inner.response?.id ?? "unknown");
@@ -1452,6 +1455,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             handledCalls.add(initialItem.call_id);
             // Niza ya entendió la orden y la está cumpliendo: si es nueva, la pausa termina antes de decidir si esta llamada corre.
             if (item.name !== "stop_ui_actions") resumeIfNewOrder();
+            // La frase aún no termina: se decide al terminar (puede ser otro «detente»), justo antes de ejecutar.
+            const awaitsOrder = uiPausedRef.current && item.name !== "stop_ui_actions" && orderAfterStopRef.current.mayBelong(responseStartedAtRef.current);
             // La orden de detenerse no espera su turno en la cola: frena de inmediato lo que viene detrás.
             if (item.name === "stop_ui_actions" && !uiPausedRef.current) pauseUiControl();
             stopLedgerRef.current.queued(item.call_id, item.name);
@@ -1571,6 +1576,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 (item.name==="save_budget_draft" ? !turnIsCurrent() :
                   !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
                 ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision());
+              if (awaitsOrder) {
+                for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(Date.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+                resumeIfNewOrder();
+                stopLedgerRef.current.release(item.call_id);
+              }
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               const stoppedByHuman = !retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name);

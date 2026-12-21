@@ -195,8 +195,13 @@ for(const [width,voice] of [[1280,true]]){
   await p.waitForFunction(()=>window.receipt);return p.evaluate(()=>window.receipt);
  };
  assert.equal((await callOnly('open_budget_draft',{newDraft:true})).stopped,true,'sin orden nueva sigue detenida');
+ // «Niza, …» puede terminar en «detente»: la llamada espera la frase completa y no corre.
+ await p.waitForTimeout(1700);
+ await p.evaluate(()=>{mock.emit({type:'session.input_transcript.delta',delta:'Niza, '});mock.emit({type:'response.event',event:{type:'response.created',response:{id:'eco'}}});setTimeout(()=>mock.emit({type:'session.input_transcript.delta',delta:'detente'}),400)});
+ assert.equal((await callOnly('open_budget_draft',{newDraft:true})).stopped,true,'otro detente no reanuda');
  await p.waitForTimeout(1700);
  await p.evaluate(()=>{for(const delta of ['Ahora ','abre un ','presupuesto nuevo'])mock.emit({type:'session.input_transcript.delta',delta})});
+ await p.evaluate(()=>mock.emit({type:'response.event',event:{type:'response.created',response:{id:'nueva'}}}));
  const resumed=await callOnly('open_budget_draft',{newDraft:true});
  assert.notEqual(resumed.stopped,true,'la orden por trozos reanuda: '+JSON.stringify(resumed));
  assert.equal(await p.getByText('Niza se detuvo').count(),0,'el aviso se retira');
