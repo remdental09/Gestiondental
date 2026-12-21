@@ -47,10 +47,15 @@ test("varias prestaciones juntas: piezas, zonas y valores en una pasada", () => 
 });
 
 test("numeración: manda la preferencia salvo que la pieza solo exista en la otra", () => {
-  assert.equal(orderNumbering(["36"], "chile"), "fdi");
-  assert.equal(orderNumbering(["30"], "fdi"), "chile");
-  assert.equal(orderNumbering(["12"], "chile"), "chile");
-  assert.equal(orderNumbering(["12"], null), "chile");
+  assert.deepEqual(orderNumbering(["36"], "chile"), ["fdi"]);
+  assert.deepEqual(orderNumbering(["30"], "fdi"), ["chile"]);
+  assert.deepEqual(orderNumbering(["12"], "chile"), ["chile"]);
+  assert.deepEqual(orderNumbering(["12"], null), ["chile"]);
+  assert.deepEqual(orderNumbering(["12", "36", "1.4", "cuadrante 2"], "chile"), [null, "fdi", "chile", "chile"], "12 no se reinterpreta");
+  assert.deepEqual(orderNumbering(["12 y 36"], "chile"), [null]);
+  const mixed = apply([{ treatment: "exodoncia simple", where: "12" }, { treatment: "exodoncia simple", where: "36" }], [], { numbering: "chile" });
+  assert.deepEqual(mixed.items.map(i => i.teeth), [[36]]); assert.match(mixed.problems[0].reason, /FDI o chilena/);
+  assert.deepEqual(apply([{ treatment: "exodoncia simple", where: "12 FDI" }, { treatment: "exodoncia simple", where: "36" }], [], { numbering: "chile" }).items.map(i => i.teeth), [[12], [36]]);
   assert.deepEqual(apply([{ treatment: "exodoncia simple", where: "30" }], [], { numbering: "chile" }).items[0].teeth, [36]);
   assert.deepEqual(apply([{ treatment: "exodoncia simple", where: "36" }], [], { numbering: "chile" }).items[0].teeth, [36]);
 });
@@ -79,6 +84,23 @@ test("repetir no duplica; un valor nuevo corrige la fila; «las coronas a…» c
 test("valor total por varias piezas y descuento general", () => {
   const r = apply([{ treatment: "corona", where: "1.1 y 2.1", price: "500 mil", priceIsTotal: true }], [], { discountPercent: 10 });
   assert.equal(r.items.length, 1); assert.deepEqual(r.items[0].teeth, [11, 21]); assert.equal(r.items[0].discountPercent, 10);
+});
+
+test("un descuento pedido después se aplica a lo ya anotado", () => {
+  const crown = { treatment: "corona de zirconio", where: "3.6", price: "300 mil" };
+  const base = apply([crown, { treatment: "exodoncia simple", where: "4.8" }]).items;
+  const one = apply([{ treatment: "corona de zirconio", where: "3.6", discountPercent: 10 }], base);
+  assert.deepEqual([one.updated, one.items.map(i => i.discountPercent ?? 0)], [1, [10, 0]]);
+  assert.equal(apply([{ index: 1, discountPercent: 5 }], base).items[1].discountPercent, 5);
+  assert.deepEqual(apply([], base, { discountPercent: 15 }).items.map(i => i.discountPercent), [15, 15]);
+  assert.equal(apply([crown], one.items).items[0].discountPercent, 10, "repetir la orden no quita el descuento");
+});
+
+test("la unidad de cobro configurada manda: por grupo es una fila", () => {
+  const group = [...tariffs, { key: "custom:9", label: "Corona de zirconio", original: "Corona de zirconio", group: "", price: 300000, unit: "grupo", favorite: false }];
+  const order = where => applyOneStep([], [{ treatment: "corona de zirconio", where }], { tariffs: group, numbering: "fdi" }).items;
+  assert.deepEqual(order("1.1 y 2.1").map(i => [i.teeth, i.amount]), [[[11, 21], 300000]]);
+  assert.equal(order("cuadrante 2").length, 1);
 });
 
 test("«déjalos por definir» responde la pregunta; negar o preguntar no", () => {

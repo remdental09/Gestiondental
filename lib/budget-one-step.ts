@@ -50,47 +50,64 @@ export function matchTariff(treatment: string, tooth: number | null, faces: numb
 }
 
 /**
- * Numeración de la orden completa. Manda la preferencia del profesional; si con ella alguna pieza no existe
- * («pieza 36» en numeración chilena) y con la otra todas existen, el profesional habló en la otra.
+ * Numeración de cada referencia. Manda la preferencia del profesional; si una pieza no existe en ella y sí en la otra
+ * («36» con numeración chilena), se lee en la otra. Entonces un número sin etiqueta que vale en las dos y apunta a piezas
+ * distintas («12» en la misma orden) quedó ambiguo: null = se pregunta, nunca se reinterpreta en silencio.
  */
-export function orderNumbering(wheres: readonly string[], preference: ToothNumbering | null | undefined): ToothNumbering {
+export function orderNumbering(wheres: readonly string[], preference: ToothNumbering | null | undefined): Array<ToothNumbering | null> {
   const first = preference ?? "chile", other: ToothNumbering = first === "chile" ? "fdi" : "chile";
-  const fits = (n: ToothNumbering) => wheres.every((w) => !whereFromSpeech(w, n).problems.length);
-  return !fits(first) && fits(other) ? other : first;
+  const read = wheres.map((w) => ({ own: whereFromSpeech(w, first), alt: whereFromSpeech(w, other) }));
+  const switched = read.some(({ own, alt }) => own.problems.length > 0 && !alt.problems.length);
+  return read.map(({ own, alt }) => {
+    if (!switched || own.problems.length && alt.problems.length) return first;
+    if (own.teeth.some((t) => !alt.teeth.includes(t))) return null;
+    return own.problems.length ? other : first;
+  });
 }
 
 const itemKey = (item: BudgetItem) => [item.code ?? item.customTariffId ?? plain(item.label), (item.teeth ?? []).join(","), item.zone ?? "", (item.surfaces ?? []).join("")].join("|");
 export const whereText = (item: Pick<BudgetItem, "teeth" | "zone">) => item.zone ? zoneLabel(item.zone) : (item.teeth ?? []).map(formatFdiTooth).join(", ");
 const text = (value: unknown) => typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
 
+const GROUP_UNITS = new Set<string>(["grupo", "sextante", "cuadrante", "arcada", "boca"]);
+
 /** Aplica al borrador las prestaciones dichas. Repetir la misma orden no duplica filas: solo completa o corrige su valor. */
 export function applyOneStep(current: readonly BudgetItem[], incoming: readonly unknown[], ctx: { tariffs: readonly CatalogTariff[]; numbering?: ToothNumbering | null; discountPercent?: unknown }): OneStepResult {
   const problems: OneStepProblem[] = [], options: Record<string, Option[]> = {};
   let items = [...current], added = 0, updated = 0, repeated = 0;
   const rows = incoming.map((raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {});
-  const numbering = orderNumbering(rows.map((r) => text(r.where)).filter(Boolean), ctx.numbering);
+  const numberings = orderNumbering(rows.map((r) => text(r.where) || "boca completa"), ctx.numbering);
   const touched = new Set<number>();
 
-  const setPrice = (index: number, price: number, name: string) => {
-    const same = items[index].unitPrice === price || items[index].unitPrice === undefined && items[index].amount === price;
+  /** Corrige valor o descuento de una fila ya anotada; si no cambia nada es la misma orden repetida. */
+  const patchRow = (index: number, price: number | null, discount: unknown, name: string) => {
+    const old = items[index];
     touched.add(index);
-    if (same) { repeated++; return; }
-    const result = editVoiceBudget("x", items, { operation: "update", index, row: { unitPrice: price } });
+    const row = {
+      ...(price !== null && old.unitPrice !== price && !(old.unitPrice === undefined && old.amount === price) ? { unitPrice: price } : {}),
+      ...(discount !== undefined && discount !== (old.discountPercent ?? 0) ? { discountPercent: discount } : {}),
+    };
+    if (!Object.keys(row).length) { repeated++; return; }
+    const result = editVoiceBudget("x", items, { operation: "update", index, row });
     if (result.ok) { items = result.items; updated++; } else problems.push({ treatment: name, reason: result.message });
   };
 
-  for (const row of rows) {
+  // «Hazle un 10 % de descuento», sin nombrar prestaciones: va a todo lo anotado.
+  if (!rows.length && ctx.discountPercent !== undefined) items.forEach((item, i) => { if (item.label.trim()) patchRow(i, null, ctx.discountPercent, item.label); });
+  for (const [n, row] of rows.entries()) {
+    const discount = row.discountPercent ?? ctx.discountPercent, numbering = numberings[n];
     const treatment = text(row.treatment).slice(0, 180), where = text(row.where), saidPrice = text(row.price);
     const name = treatment || (typeof row.index === "number" ? items[row.index]?.label ?? "" : "") || "prestación";
     const price = saidPrice ? spokenPesos(saidPrice) : null;
     if (saidPrice && price === null) problems.push({ treatment: name, reason: `no me quedó claro el valor «${saidPrice}»: ¿cuántos pesos son?` });
     if (row.index !== undefined) {
       if (typeof row.index !== "number" || !items[row.index]?.label.trim()) problems.push({ treatment: name, reason: "esa prestación no está en el borrador" });
-      else if (price !== null) setPrice(row.index, price, name);
+      else if (price !== null || discount !== undefined) patchRow(row.index, price, discount, name);
       else if (!saidPrice) problems.push({ treatment: name, reason: "¿qué valor tiene?" });
       continue;
     }
     if (!treatment) { problems.push({ treatment: name, reason: "¿qué tratamiento es?" }); continue; }
+    if (!numbering) { problems.push({ treatment, reason: `¿«${where}» es en numeración FDI o chilena?` }); continue; }
     const place = where ? whereFromSpeech(where, numbering) : { teeth: [], zones: [], problems: [] };
     if (place.problems.length) { problems.push({ treatment, reason: `${place.problems[0]}: ¿en qué pieza o zona va?` }); continue; }
     const surfaces = row.surfaces === undefined ? [] : budgetSurfaces(row.surfaces);
@@ -99,19 +116,21 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
     // «Las coronas a 300 mil», sin pieza: pone el valor en las filas ya anotadas que no lo tienen.
     if (!where && price !== null) {
       const open = items.flatMap((item, i) => item.label.trim() && !item.amount && !touched.has(i) && plain(item.label) === plain(treatment) ? [i] : []);
-      if (open.length) { for (const i of open) setPrice(i, price, treatment); continue; }
+      if (open.length) { for (const i of open) patchRow(i, price, discount, treatment); continue; }
     }
 
     const together = row.priceIsTotal === true && place.teeth.length + place.zones.length > 1;
     let teeth = place.teeth, zones = place.zones;
-    if (zones.length && chargedPerTooth(treatment) && !together) {
+    // La unidad de cobro del arancel manda (grupo, sextante, arcada… = una fila); sin una unidad que lo diga, decide el tratamiento.
+    const covered = zones.flatMap((z) => zoneTeeth(z));
+    const first = matchTariff(treatment, teeth[0] ?? (chargedPerTooth(treatment) ? covered[0] : undefined) ?? null, surfaces.length, ctx.tariffs);
+    const perTooth = first?.unit === "pieza" || first?.unit === "cara" || !GROUP_UNITS.has(first?.unit ?? "") && chargedPerTooth(treatment);
+    if (zones.length && perTooth && !together) {
       // «Cuadrante 2, exodoncia» se cobra por pieza. Con una zona enorme no se adivina.
-      const covered = zones.flatMap((z) => zoneTeeth(z));
       if (covered.length > 16) { problems.push({ treatment, reason: "se cobra por pieza: ¿en qué piezas?" }); continue; }
       teeth = [...new Set([...teeth, ...covered])]; zones = [];
     }
-    const first = matchTariff(treatment, teeth[0] ?? null, surfaces.length, ctx.tariffs);
-    const eachTooth = teeth.length > 1 && !together && (chargedPerTooth(treatment) || first?.unit === "pieza" || first?.unit === "cara");
+    const eachTooth = teeth.length > 1 && !together && perTooth;
     const targets: Array<{ teeth?: number[]; zone?: string }> = [
       ...(eachTooth ? teeth.map((t) => ({ teeth: [t] })) : teeth.length ? [{ teeth }] : []), ...zones.map((zone) => ({ zone })),
     ];
@@ -123,15 +142,14 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
       const result = editVoiceBudget("x", [], { operation: "add", row: {
         label: treatment.replace(/^./, (c) => c.toUpperCase()), ...target, ...(tariff ? { tariffKey: tariff.key } : {}), ...(price !== null ? { unitPrice: price } : {}),
         ...(surfaces.length ? { surfaces } : {}), ...(row.quantity !== undefined ? { quantity: row.quantity } : {}), ...(text(row.phase) ? { phase: text(row.phase) } : {}), ...(text(row.detail) ? { area: text(row.detail) } : {}),
-        ...(row.discountPercent !== undefined || ctx.discountPercent !== undefined ? { discountPercent: row.discountPercent ?? ctx.discountPercent } : {}),
+        ...(discount !== undefined ? { discountPercent: discount } : {}),
       } }, tariff ?? undefined);
       if (!result.ok) { problems.push({ treatment, reason: result.message }); break; }
       const next = result.items[0];
       if (!tariff && price === null) options[next.label] = similarTariffs(treatment, ctx.tariffs, 3).map((t) => ({ label: t.label, price: t.price, tariffKey: t.key }));
       const index = items.findIndex((item) => itemKey(item) === itemKey(next));
       if (index >= 0) {
-        // Ya estaba: una corrección de valor lo cambia; sin valor nuevo es la misma orden repetida.
-        if (price !== null) setPrice(index, price, treatment); else repeated++;
+        patchRow(index, price, discount, treatment);
         continue;
       }
       items = [...items.filter((item) => item.label.trim() || item.amount), next];
