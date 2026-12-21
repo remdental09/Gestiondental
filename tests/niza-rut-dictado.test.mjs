@@ -106,3 +106,34 @@ test("lo que Niza repitió se escribe si el número transcrito es el mismo, aunq
   assert.ok(new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, "15 635 6013", true, undefined, true).question);
   assert.ok(new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, "12.345.678", true, undefined, true).question);
 });
+
+test("cifras sueltas mezcladas con pares y «raya», como se dicta un celular", () => {
+  const cases = [
+    ["ocho, once, catorce, sesenta y seis, raya ocho", "8.111.466-8"],
+    ["Ocho, uno, uno, uno, cuatro, seis, seis, raya 8", "8.111.466-8"],
+    ["ocho, uno, uno, uno, cuatro, sesenta y seis, raya, ocho.", "8.111.466-8"],
+    ["8, 1, 1, 1, 4, 66, raya 8", "8.111.466-8"],
+    ["uno, dos, tres, cuatro, cinco, seis, setenta y ocho, raya cinco", "12.345.678-5"],
+    ["doce, treinta y cuatro, cincuenta y seis, setenta y ocho, raya 5", "12.345.678-5"],
+  ];
+  for (const [said, rut] of cases) {
+    assert.deepEqual(spokenRut(said), { status: "ok", rut }, said);
+    // Niza puede pasar lo oído tal cual, en palabras, o ya en cifras: en ambos casos se escribe.
+    for (const proposal of [said, rut]) {
+      const result = new LiveRutGuard().check("fill_new_patient_form", { rut: proposal }, 1, said, true, undefined, true);
+      assert.equal(result.question, undefined, `${said} / ${proposal}`);
+      assert.equal(result.args.rut, rut, `${said} / ${proposal}`);
+    }
+  }
+  // Un par mal oído cambia el número y el verificador ya no calza: no se escribe.
+  assert.equal(spokenRut("ocho, once, catorce, sesenta y siete, raya ocho").status, "invalid");
+  // Sin raya, la última cifra puede ser el verificador: vale lo que Niza repitió si son las mismas cifras.
+  const noDash = new LiveRutGuard().check("fill_new_patient_form", { rut: "8.111.466-8" }, 1, "ocho, once, catorce, sesenta y seis, ocho", true, undefined, true);
+  assert.equal(noDash.args.rut, "8.111.466-8");
+  assert.equal(noDash.question, undefined);
+});
+
+test("un verificador dicho que no calza no se cambia por un RUT más corto con las mismas cifras", () => {
+  const result = new LiveRutGuard().check("fill_new_patient_form", { rut: "8.111.466-8" }, 1, "81.114.668-5", true, undefined, true);
+  assert.ok(result.question);
+});
