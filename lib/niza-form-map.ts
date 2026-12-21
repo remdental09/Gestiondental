@@ -69,6 +69,8 @@ export type NizaForm = {
   /** Botón que lo abre y dónde está. */
   button: string;
   where: string;
+  /** Ventana previa que se abre primero en el celular y el botón con que se pasa al formulario. */
+  via?: { title: string; button: string };
   /** Cajas en el orden de la pantalla, con su nombre visible. */
   fields: string[];
   save: string;
@@ -90,6 +92,7 @@ export const NIZA_FORMS: NizaForm[] = [
     id: "anamnesis", title: "Anamnesis médico-odontológica",
     orden: ["anamnesis"],
     button: "Anamnesis", where: "arriba de la ficha del paciente",
+    via: { title: "Resumen de anamnesis", button: "Agregar antecedentes" },
     fields: ["Alergias", "Medicamentos de uso habitual", "Otras enfermedades", "Cirugías previas", "Hospitalizaciones", "Reacciones previas a anestesia", "Embarazo / lactancia", "Tabaco", "Alcohol", "Última visita al dentista", "Antecedentes odontológicos", "Observaciones"],
     save: "Guardar anamnesis",
     files: ["components/anamnesis-dialog.tsx"],

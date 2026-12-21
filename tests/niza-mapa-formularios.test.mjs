@@ -15,7 +15,7 @@ const editar = () => NIZA_FORMS.find(form => form.id === "editar_datos").fields.
 test("mapa: los nombres de cajas, botones y ventanas existen tal cual en el código", () => {
   for (const form of NIZA_FORMS) {
     const code = [...form.files, "app/page.tsx"].map(file => readFileSync(new URL("../" + file, import.meta.url), "utf8")).join("\n");
-    for (const text of [form.title, form.save, form.button, ...form.fields]) assert.ok(code.includes(text), `${form.id}: «${text}» ya no está en ${form.files.join(", ")}`);
+    for (const text of [form.title, form.save, form.button, ...(form.via ? [form.via.title, form.via.button] : []), ...form.fields]) assert.ok(code.includes(text), `${form.id}: «${text}» ya no está en ${form.files.join(", ")}`);
   }
 });
 

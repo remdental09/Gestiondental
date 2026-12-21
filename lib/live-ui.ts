@@ -599,13 +599,23 @@ function formBoxes(additional = false): Array<{ box: FormBox; element: Control }
 async function openMappedForm(id: unknown): Promise<UiResult | null> {
   const form = formById(id);
   if (!form) return { done: false, message: "Ese formulario no está en el mapa. Ábrelo con su botón y usa fill_form sin form." };
-  const isOpen = () => { const dialog = activeDialog(); return !!dialog && normalizeLabel(dialogTitle(dialog)) === normalizeLabel(form.title); };
-  const other = isOpen() ? undefined : activeDialog();
+  const showing = (title: string) => { const dialog = activeDialog(); return !!dialog && normalizeLabel(dialogTitle(dialog)) === normalizeLabel(title); };
+  const isOpen = () => showing(form.title);
+  // Con avisos, el botón suma su número («Anamnesis 2»): es el mismo botón.
+  const press = (label: string) => {
+    const found = visibleButtons().find(button => normalizeLabel(button.label).replace(/ ?\d+$/, "") === normalizeLabel(label));
+    found?.element.click();
+    return !!found;
+  };
+  const { via } = form;
+  const atSummary = () => !!via && showing(via.title);
+  const other = isOpen() || atSummary() ? undefined : activeDialog();
   if (other) return { done: false, message: `Está abierta la ventana «${dialogTitle(other) || "sin título"}». Termínala o ciérrala antes de abrir «${form.title}»; no se escribió nada.` };
-  if (!isOpen()) {
-    const exact = visibleButtons().find(button => normalizeLabel(button.label) === normalizeLabel(form.button));
-    if (!exact) return { done: false, message: `No se abrió «${form.title}»: el botón «${form.button}» está ${form.where}. Ve ahí primero y repite la llamada; no se escribió nada.` };
-    exact.element.click();
+  if (!isOpen() && !atSummary() && !press(form.button)) return { done: false, message: `No se abrió «${form.title}»: el botón «${form.button}» está ${form.where}. Ve ahí primero y repite la llamada; no se escribió nada.` };
+  // En el celular, Anamnesis muestra antes un resumen: se pasa al formulario con su botón.
+  for (let waited = 0; via && waited < 2000 && !isOpen(); waited += 50) {
+    if (atSummary() && press(via.button)) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
   }
   // Las últimas secciones llegan después («Datos adicionales» se carga aparte): si se dictaba antes, «sexo» o «profesión»
   // no encontraban su caja y se perdían. El mapa dice cuál es la última caja: se escribe recién cuando está.

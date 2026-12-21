@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright-core");
 const { build } = require("esbuild");
 const { NIZA_FORMS } = await import("../lib/niza-form-map.ts");
+const { emptyAnamnesis } = await import("../lib/anamnesis.ts");
 const { outputFiles: [app] } = await build({ stdin: { contents: `
   import Home from './app/page'; import {createRoot} from 'react-dom/client'; import {readFormOutline} from './lib/live-ui';
   Object.assign(window,{readFormOutline}); createRoot(document.querySelector('#app')).render(<Home/>);`, loader: "tsx", resolveDir: process.cwd() },
@@ -16,11 +17,11 @@ const css = "dist/client/_next/static/css/", style = readFileSync(css + readdirS
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium", args: ["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 try {
   await Promise.all([390, 1366].map(async width => {
-    const page = await browser.newPage({ viewport: { width, height: 850 }, deviceScaleFactor: 2 });
+    const page = await browser.newPage({ viewport: { width, height: 850 }, deviceScaleFactor: 2, hasTouch: width < 600, isMobile: width < 600 });
     page.setDefaultTimeout(12000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    let saved = null;
+    let saved = null, anamnesisSaved = width < 600 ? null : { ...emptyAnamnesis(), allergies: "penicilina", updatedAt: "2026-12-01T12:00:00Z" };
     const patient = { id: 1, name: "Ficha de prueba 1", phone: "", birthDate: "", status: "", allergies: "", history: "", reason: "", rut: "", email: "test@example.test" };
     const data = { viewer: { registered: true, spaceRole: "titular", name: "Prueba", budgetCreationScope: "a".repeat(64) }, patients: [patient], trash: [], notes: [], appointments: [], clinicalImages: [], periodontalExams: {}, toothStatuses: {}, payments: [], budgets: [] };
     await page.route("**/*", async route => {
@@ -28,7 +29,7 @@ try {
       const body = request.postData()?.startsWith("{") ? request.postDataJSON() : {};
       if (path === "/") return route.fulfill({ contentType: "text/html", body: '<meta name="viewport" content="width=device-width"><div id="app"></div>' });
       if (path === "/api/clinical") { if (body.action === "updatePatient") saved = body; return send(body.action ? { ok: true } : data); }
-      if (path === "/api/anamnesis") return send({ anamnesis: null });
+      if (path === "/api/anamnesis") return send({ anamnesis: anamnesisSaved });
       if (path === "/api/auditoria") return send({ findings: [] });
       if (path === "/api/live/session") return send({ sessionId: "simulada", sdp: "v=0", startupSeeded: true, engines: { tools: ["fill_form", "fill_field", "open_section", "get_screen_state", "open_patient_record", "press_button", "close_window"].map(name => ({ name })) } });
       if (path === "/api/live/usage") return send({ appEstimate: { sessions: 0, finalized: 0, seconds: 0, activeSeconds: 0, standbySeconds: 0, amountUsd: 0 } });
@@ -87,6 +88,10 @@ try {
     assert.equal(wrong.done, false); assert.match(wrong.message, /Editar datos del paciente/);
     const save = await run("Sí, guarda", "press_button", { label: "Guardar" });
     assert.equal(save.closed, true, JSON.stringify(save)); assert.ok(saved, "se envió el guardado");
+    // En el PC el botón lleva el número de avisos; en el celular (sin mouse) abre antes un resumen. Igual llega al formulario.
+    const trigger = await page.getByRole("button", { name: /^Anamnesis/ }).first().innerText();
+    const touch = await page.evaluate(() => matchMedia("(hover: none)").matches);
+    assert.equal(touch, width < 600); if (!touch) assert.match(trigger, /\d/, "el botón trae avisos: " + trigger);
     const anamnesis = await run("Anamnesis: alergias penicilina, remedios losartán", "fill_form", { form: "anamnesis", dictado: "alergias penicilina, remedios losartán", finish: true });
     assert.deepEqual(anamnesis.written, ["Alergias", "Medicamentos de uso habitual"], JSON.stringify(anamnesis));
     const outline = await page.evaluate(() => window.readFormOutline());
