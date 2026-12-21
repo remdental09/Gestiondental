@@ -5,6 +5,7 @@ export type DraftResponse = Record<string, unknown> & { ok?: boolean; draftId?: 
 
 /** Niza por voz y por texto llaman a lo mismo: el nombre de la herramienta se traduce a una operación del motor. */
 export const DRAFT_TOOL_OPS: Record<string, string> = {
+  make_budget: "compose",
   open_budget_draft: "create", resume_budget_draft: "get", get_budget_draft: "get", list_budget_drafts: "list",
   edit_budget_draft: "edit", apply_budget_protocol: "protocol", validate_budget_draft: "validate",
   save_budget_draft: "save", discard_budget_draft: "discard", get_budget_operation_status: "status",
@@ -21,10 +22,10 @@ export async function draftRequest(op: string, body: Record<string, unknown>, re
       if (!response.ok) return { ...data, ok: false, httpStatus: response.status, message: typeof data.message === "string" ? data.message : typeof data.error === "string" ? data.error : "Error de SpeakDent (" + response.status + ")." };
       return data;
     }
-    return { ok: false, uncertain: op === "save", message: "SpeakDent no respondió como se esperaba (" + response.status + ")." };
+    return { ok: false, uncertain: op === "save" || op === "compose" && body.save === true, message: "SpeakDent no respondió como se esperaba (" + response.status + ")." };
   } catch {
     // Sin conexión: el borrador sigue en el servidor. Un guardado queda por verificar, nunca se da por perdido ni por hecho.
-    return { ok: false, offline: true, uncertain: op === "save", reason: "offline",
+    return { ok: false, offline: true, uncertain: op === "save" || op === "compose" && body.save === true, reason: "offline",
       message: op === "save" ? "Se perdió la conexión al guardar. El borrador se conserva; al volver la conexión pide guardar de nuevo y compruebo si el folio ya existe." : "Sin conexión con SpeakDent. El borrador se conserva en el servidor; repite cuando vuelva la conexión." };
   }
 }

@@ -3,7 +3,7 @@ import { explicitMobileDisplay } from "./live-show-phrase.ts";
 // La intención de presentar una vista se obtiene del turno del profesional.
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-export const budgetDraftTools = new Set(["open_budget_draft", "get_budget_draft", "edit_budget_draft", "apply_budget_protocol", "save_budget_draft", "show_budget_draft", "discard_budget_draft", "list_budget_drafts", "resume_budget_draft", "validate_budget_draft", "get_budget_operation_status"]);
+export const budgetDraftTools = new Set(["make_budget", "open_budget_draft", "get_budget_draft", "edit_budget_draft", "apply_budget_protocol", "save_budget_draft", "show_budget_draft", "discard_budget_draft", "list_budget_drafts", "resume_budget_draft", "validate_budget_draft", "get_budget_operation_status"]);
 
 export function isBudgetCreationRequest(text: string): boolean {
   const t = normalize(text);
@@ -80,6 +80,12 @@ export function isBudgetUndefinedValueAuthorization(text:string):boolean {
   if(!match)return false;
   const tail=(match[2]??"").replace(budgetTarget, "").trim();
   return priceClause.test(tail);
+}
+
+/** Respuesta o encargo de dejar los valores para después: «déjalos por definir», «guárdalo sin precio». */
+export function acceptsUndefinedValues(text:string):boolean {
+  const t=normalize(text);
+  return isBudgetUndefinedValueAuthorization(text)||!/\b(?:no|nunca|que|cual|cuales|cuanto)\b/.test(t)&&/\b(?:por definir|sin definir|sin (?:los )?(?:precios?|valor(?:es)?))\b/.test(t);
 }
 
 /** Orden explícita de pulsar Guardar en el editor de presupuesto identificado. */

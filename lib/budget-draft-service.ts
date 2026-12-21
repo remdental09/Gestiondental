@@ -2,10 +2,12 @@
  * Operaciones del motor de borradores expuestas a la app (voz, chat escrito y editor manual usan exactamente esto).
  * La ruta /api/presupuesto/borradores solo agrega la sesión, los permisos y el acceso a D1.
  */
-import { createDraft, discardDraft, draftChoice, isEmptyDraft, draftSummary, editDraft, getDraft, linkManualSave, listDrafts, operationStatus, reconcileDrafts, rememberContext, resolveDraft, saveDraft, validateDraft,
+import { createDraft, discardDraft, draftChoice, isEmptyDraft, draftSummary, editDraft, getDraft, linkManualSave, listDrafts, operationStatus, readContext, reconcileDrafts, rememberContext, resolveDraft, saveDraft, validateDraft,
   type BudgetDraft, type RealityCheck, type DraftDb, type DraftOwner, type Result, type SaveDeps, type SavedBudget } from "./budget-draft-engine.ts";
 import type { VoiceTariff } from "./live-budget.ts";
 import type { ToothNumbering } from "./tooth-numbering.ts";
+import { applyOneStep, oneStepSpeech, whereText, type CatalogTariff } from "./budget-one-step.ts";
+import { budgetTotals } from "./budget-plans.ts";
 import { BILLING_UNITS } from "./budget-pricing.ts";
 
 export type DraftServiceContext = SaveDeps & {
@@ -15,9 +17,11 @@ export type DraftServiceContext = SaveDeps & {
   patient(patientId: number): Promise<{ id: number; name: string } | null>;
   /** Presupuesto guardado para editar, leído desde D1 con su versión exacta. */
   budgetSource(patientId: number, budgetId: number): Promise<(SavedBudget & { version: string; editable: boolean }) | null>;
+  /** Arancel personal completo; lo usa el presupuesto en un paso. */
+  tariffs?(): Promise<CatalogTariff[]>;
   hasPayments(patientId: number, budgetId: number): Promise<boolean>;
 };
-export const DRAFT_OPS = new Set(["list", "get", "create", "edit", "protocol", "validate", "save", "discard", "link", "status", "remember"]);
+export const DRAFT_OPS = new Set(["list", "get", "create", "compose", "edit", "protocol", "validate", "save", "discard", "link", "status", "remember"]);
 
 const id = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
 function tariffOf(v: unknown): VoiceTariff | undefined {
@@ -103,6 +107,7 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
     if (Array.isArray(result.drafts)) result.drafts = await Promise.all((result.drafts as Array<Record<string, unknown>>).map(async d => ({ ...d, patientName: (await ctx.patient(Number(d.patientId)))?.name })));
     return result;
   }
+  if (op === "compose") return composeOperation(ctx, body, patientId);
   if (op === "discard") return discardOperation(ctx, body, patientId);
   const found = await target(ctx, body);
   if ("error" in found) return found.error;
@@ -133,6 +138,97 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
     return budgetId ? linkManualSave(ctx.db, ctx.owner, draft, budgetId, ctx) : { ok: false, message: "Folio inválido." };
   }
   return { ok: false, message: "Operación de borrador no disponible." };
+}
+
+const COMPOSE_RETRY_MS = 120_000;
+/**
+ * Presupuesto en un paso (make_budget): elige el borrador, resuelve todas las prestaciones, las escribe juntas y, si se pidió, guarda.
+ * Repetir la misma llamada nunca duplica: ni filas, ni borradores, ni folios.
+ */
+async function composeOperation(ctx: DraftServiceContext, body: Record<string, unknown>, patientId: number | undefined): Promise<Result> {
+  if (!patientId) return { ok: false, message: "Identifica al paciente antes de preparar el presupuesto." };
+  const incoming = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
+  const byIndex = incoming.some(row => row && typeof row === "object" && (row as Record<string, unknown>).index !== undefined);
+  const tariffs = incoming.length ? await ctx.tariffs?.() ?? [] : [];
+  const apply = (items: BudgetDraft["items"]) => applyOneStep(items, incoming, { tariffs, numbering: numbering(body.numbering), discountPercent: body.discountPercent });
+  const create = (extra: Record<string, unknown>) => runDraftOperation("create", { patientId, title: body.title, channel: body.channel, ...extra }, ctx);
+  const byDraft = (draftId: unknown) => target(ctx, { draftId, patientId });
+  const isNew = body.target !== "en_curso" && !byIndex && body.draftId === undefined && body.budgetId === undefined;
+
+  let found: Awaited<ReturnType<typeof target>>;
+  if (body.draftId !== undefined) found = await byDraft(body.draftId);
+  else if (body.budgetId !== undefined) {
+    const opened = await create({ budgetId: body.budgetId });
+    if (opened.ok !== true) return opened;
+    found = await byDraft(opened.draftId);
+  } else if (isNew) {
+    // La misma orden repetida (reintento, eco, corte): se reconoce por su contenido reciente y se continúa, no se crea otro.
+    const recent = (await listDrafts(ctx.db, ctx.owner, { patientId, open: false, limit: 10 }))
+      .filter(d => d.sourceBudgetId === null && d.status !== "discarded" && Date.now() - Date.parse(d.updatedAt) < COMPOSE_RETRY_MS);
+    const fresh = apply([]);
+    const total = budgetTotals(fresh.items).total;
+    // Uno ya guardado solo cuenta como repetición si la orden también pedía guardar y suma exactamente lo mismo.
+    const again = fresh.items.length ? recent.find(d => {
+      if (d.status === "saved" && (body.save !== true || d.totals.total !== total)) return false;
+      const r = apply(d.items);
+      return !r.added && !r.updated && d.items.length === fresh.items.length;
+    }) : undefined;
+    if (again) found = await byDraft(again.id);
+    else {
+      const opened = await create({ newDraft: true });
+      if (opened.ok !== true) return opened;
+      found = await byDraft(opened.draftId);
+    }
+  } else {
+    found = await target(ctx, { patientId });
+    if ("error" in found && found.error.noDraft === true && !byIndex) {
+      // «Agrégale una corona» justo después de guardar: se refiere al presupuesto recién guardado de esta ficha.
+      const last = await readContext(ctx.db, ctx.owner);
+      const recent = last.patientId === patientId && last.savedBudgetId && Date.now() - Date.parse(last.at ?? "") < 30 * 60_000 ? await create({ budgetId: last.savedBudgetId }) : null;
+      const opened = recent?.ok === true ? recent : await create({ newDraft: true });
+      if (opened.ok !== true) return opened;
+      found = await byDraft(opened.draftId);
+    }
+  }
+  if ("error" in found) return found.error;
+  let draft = found.draft;
+  const name = found.name;
+  if (byIndex && String(body.revision ?? "") !== draft.revision)
+    return { ok: false, changed: false, conflict: true, reason: "stale_revision", ...composeView(draft, name), message: "El borrador cambió. No se modificó nada: ubica la fila en rows y repite con esta revision." };
+
+  let step = apply(draft.items);
+  // La misma orden recién guardada: se responde con ese folio, verificado, sin crear otro.
+  if (draft.status === "saved" && !step.added && !step.updated) return { ...composeView(draft, name), ...(await runDraftOperation("save", { draftId: draft.id, patientId }, ctx)), question: undefined };
+  const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 180) : undefined;
+  const pending = () => step.added > 0 || step.updated > 0 || title !== undefined && title !== draft.title;
+  // Sin index, un cruce con otra edición se resuelve solo: se relee y se aplica sobre lo vigente.
+  for (let attempt = 0; pending(); attempt++) {
+    const written = await editDraft(ctx.db, ctx.owner, draft, { revision: draft.revision, operation: step.added || step.updated ? "rows" : "title", items: step.items, title }, {});
+    if (written.ok !== true && (written.conflict !== true || byIndex || attempt >= 2)) return { ...written, patientId, patientName: name, saved: false };
+    const now = await getDraft(ctx.db, ctx.owner, draft.id);
+    if (!now) return { ok: false, message: "No se pudo releer el borrador." };
+    draft = now;
+    if (written.ok === true) break;
+    step = apply(draft.items);
+  }
+
+  const view = composeView(draft, name, step);
+  const done = { ok: true, prepared: true, saved: false, shown: false, added: step.added, updated: step.updated, ...view };
+  if (!step.problems.length && body.save === true) {
+    const saved = await runDraftOperation("save", { draftId: draft.id, patientId, allowUndefinedValues: body.allowUndefinedValues }, ctx);
+    if (saved.saved === true) return { ...view, ...saved, question: undefined };
+    return { ...done, ...saved, ok: saved.needsPriceDecision === true, question: saved.needsPriceDecision === true ? view.question : undefined };
+  }
+  return { ...done, message: view.question ? "Anotado en el borrador. Haz solo esa pregunta y vuelve a llamar make_budget con target=en_curso."
+    : "Borrador listo, sin guardar. Di summary y espera «guárdalo» (save_budget_draft)." };
+}
+/** Lo justo para hablar: filas cortas, total, resumen y la única pregunta. `items` es para el editor abierto; Niza no lo recibe. */
+function composeView(draft: BudgetDraft, name: string, step?: Pick<ReturnType<typeof applyOneStep>, "problems" | "options">): Result {
+  const full = draftSummary(draft, name), totals = full.totals as { total: number };
+  const speech = oneStepSpeech(draft.items, totals.total, step?.problems ?? [], step?.options ?? {});
+  return { draftId: draft.id, patientId: draft.patientId, patientName: name, budgetId: draft.sourceBudgetId, title: draft.title, revision: draft.revision, status: draft.status, items: full.items, totals,
+    rows: draft.items.flatMap((item, index) => item.label.trim() ? [{ index, treatment: item.label, ...(whereText(item) ? { where: (item.zone ? "" : "FDI ") + whereText(item) } : {}), amount: item.amount || null }] : []),
+    summary: speech.summary, ...(speech.question ? { question: speech.question } : {}), ...(step?.problems.length ? { notAdded: step.problems } : {}) };
 }
 
 const money = (n: number) => "$" + Math.round(n).toLocaleString("es-CL");

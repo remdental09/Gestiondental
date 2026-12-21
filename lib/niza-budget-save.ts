@@ -64,6 +64,8 @@ type SaveRun = {
   /** Como la receta: la llamada de Niza a guardar basta (voz o chat); solo una negativa explícita la frena. Sin preguntas ni texto previo. */
   trustModelCall?:boolean;
   editorControl?:boolean;
+  /** ¿El profesional ya respondió, para este borrador, que lo guarda con valores por definir? */
+  undefinedAccepted?:(draftId:unknown)=>boolean;
   offerConfirmation:(args:Args)=>Args;
   trace?:NizaTrace;
 };
@@ -104,7 +106,7 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const writeArgs={...resolved.args};
   const acceptsUndefined=isBudgetUndefinedValueAuthorization(options.text());
   if(acceptsUndefined)writeArgs.allowUndefinedValues=true;
-  else if(writeArgs.allowUndefinedValues===true&&!confirmed)delete writeArgs.allowUndefinedValues;
+  else if(writeArgs.allowUndefinedValues===true&&!confirmed&&!options.undefinedAccepted?.(writeArgs.draftId))delete writeArgs.allowUndefinedValues;
   // No existe un camino alternativo de guardado que salte la lectura o la autorización.
   const write=async()=>await handler!("save_budget_draft",writeArgs,true);
   return trace?trace.run("write",write,stageResult):write();

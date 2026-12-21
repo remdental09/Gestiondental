@@ -585,6 +585,23 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/agenda-google-rapida.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-en-un-paso", tipo: "motor", motores: "base",
+    orden: ["presupuest", "cotiz"], ejemplo: "Hazle un presupuesto a Juan: corona de zirconio en la 3.6 por 350 mil y resina en 1.4 y 1.5",
+    regla: "Un presupuesto se arma con make_budget en una sola llamada con todas las prestaciones dichas; no busques el arancel ni agregues fila por fila. Haz solo la pregunta que devuelva y di el resumen una vez.",
+    ancla: { texto: "Luego llama make_budget UNA vez con todo lo dicho" },
+    codigo: { archivo: "lib/budget-draft-service.ts", contiene: "async function composeOperation" },
+    origen: { fecha: "2026-12-21", motivo: "Luis: «hay que simplificar los presupuestos, la ruta es complicada, no salen bien». Cada prestación pedía buscar arancel, leer revisión y editar; ningún borrador de Niza pasó de una prestación." },
+    prueba: "tests/niza-presupuesto-un-paso.test.mjs", estado: "vigente",
+  },
+  {
+    id: "presupuesto-sigue-mientras-dicta", tipo: "clic-espera", motores: "gestion",
+    orden: ["presupuest", "agrega", "tambien"], ejemplo: "Agrega una resina en la 1.4 (y sigue dictando)",
+    regla: "Que el profesional siga hablando o cambie de pantalla no detiene lo que ya se está anotando en un presupuesto con paciente o borrador indicado.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "const budgetByIdentity" },
+    origen: { fecha: "2026-12-21", motivo: "Decir la prestación siguiente mientras se anotaba la anterior la rechazaba con «Cambió la ficha o el formulario»." },
+    prueba: "scripts/test-niza-budget-engine-browser.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-un-solo-borrador-vacio", tipo: "comportamiento", motores: "gestion",
     orden: ["presupuest", "cotiz", "borrador", "nuevo"], ejemplo: "Necesito un presupuesto para Ana Prueba",
     regla: "Un presupuesto nuevo reutiliza el borrador vacío de la ficha en vez de crear otro, y los vacíos no se ofrecen como opciones para continuar: solo se pregunta entre los que tienen prestaciones.",

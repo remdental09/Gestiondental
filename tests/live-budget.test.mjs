@@ -26,6 +26,7 @@ test("las herramientas están registradas, se exigen ficha y revisión y no escr
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  const route=readFileSync(new URL("../app/api/live/budget-tariffs/route.ts",import.meta.url),"utf8");
+ const tariffs=readFileSync(new URL("../app/voice-tariffs.ts",import.meta.url),"utf8");
  const tools=readFileSync(new URL("../lib/live-clinical.ts",import.meta.url),"utf8");
  assert.match(tools,/liveBudgetFunctions/);
  assert.match(panel,/screenRef\.current\?\.patientId!==args\.patientId/);
@@ -35,7 +36,8 @@ test("las herramientas están registradas, se exigen ficha y revisión y no escr
  assert.match(page,/draftRequest\(op,body\)/);
  assert.match(page,/onBudgetAction=\{liveBudgetAction\}/);
  assert.match(route,/personalIdOf\(user\)/);
- assert.match(route,/!hidden\.includes\(item\.code\)/);
+ assert.match(route,/loadVoiceTariffs\(owner\)/);
+ assert.match(tariffs,/!hidden\.includes\(item\.code\)/);
 });
 
 import {prepareVoiceBudgetSave} from "../lib/live-budget.ts";
@@ -168,7 +170,7 @@ test("el borrador identifica cada prestación sin precio para preguntarla por vo
  const rows=[{label:"Composite",amount:0},{label:"Control",amount:25000},{label:"Corona",amount:0}];
  const view=draftBudgetView(7,"Plan",rows,"rev",null);
  assert.deepEqual(view.missingPrices,[{index:0,label:"Composite"},{index:2,label:"Corona"}]);
- assert.match(LIVE_BUDGET_INSTRUCTION,/pregunta al profesional cuánto costará/);
+ assert.match(LIVE_BUDGET_INSTRUCTION,/Los valores que falten se preguntan juntos, una sola vez/);
  const edited=editVoiceBudget("Plan",rows,{operation:"update",index:0,row:{unitPrice:45000}});
  assert.equal(edited.ok,true);
  assert.deepEqual(draftBudgetView(7,"Plan",edited.items,"rev2",null).missingPrices,[{index:2,label:"Corona"}]);

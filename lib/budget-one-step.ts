@@ -1,0 +1,178 @@
+/**
+ * Presupuesto en un solo paso (21-dic-2026, Luis: «hay que simplificar los presupuestos; la ruta es complicada»).
+ * Niza entrega todo lo dicho de una vez y aquí, por código, se buscan las prestaciones del arancel, las piezas y los valores.
+ * Nada se rechaza en bloque: lo que se entiende queda en el borrador y lo que falta vuelve como una sola pregunta.
+ */
+import { budgetSurfaces, editVoiceBudget, spokenPesos, type VoiceTariff } from "./live-budget.ts";
+import { chargedPerTooth, quickCodeFor, whereFromSpeech } from "./quick-budget.ts";
+import { formatFdiTooth, type ToothNumbering } from "./tooth-numbering.ts";
+import { zoneLabel, zoneTeeth } from "./treatment-zones.ts";
+import type { BudgetItem } from "./budget-plans.ts";
+
+export type CatalogTariff = VoiceTariff & { group: string; original: string };
+type Option = { label: string; price: number | null; tariffKey: string };
+export type OneStepProblem = { treatment: string; reason: string };
+export type OneStepResult = { items: BudgetItem[]; added: number; updated: number; repeated: number; problems: OneStepProblem[]; options: Record<string, Option[]> };
+
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const FILLER = new Set(["de", "del", "la", "el", "los", "las", "en", "con", "por", "para", "un", "una", "y", "o", "a", "al", "incluye", "incluido"]);
+/** Palabras con contenido, sin plural: «coronas de zirconio» = «corona zirconio». */
+const words = (text: string) => [...new Set(plain(text).split(" ").filter((w) => w && !FILLER.has(w)).map((w) => w.length > 4 ? w.replace(/(?<=[aeiou])s$|(?<=[lnrdz])es$/, "") : w))];
+const priced = (t: VoiceTariff) => (t.price ?? 0) > 0;
+const better = (a: CatalogTariff, b: CatalogTariff) => Number(b.favorite) - Number(a.favorite) || Number(priced(b)) - Number(priced(a)) || a.label.length - b.label.length;
+
+/** Aranceles parecidos a lo dicho, del más cercano al menos; tolera conectores, plurales y palabras de más. */
+export function similarTariffs<T extends CatalogTariff>(query: string, tariffs: readonly T[], limit = 12): T[] {
+  const said = words(query);
+  if (!said.length) return [];
+  return tariffs.flatMap((tariff) => {
+    const has = words(`${tariff.label} ${tariff.original} ${tariff.group} ${tariff.key}`);
+    const hits = said.filter((w) => has.some((h) => h === w || w.length > 3 && h.startsWith(w))).length;
+    return hits ? [{ tariff, hits }] : [];
+  }).sort((a, b) => b.hits - a.hits || better(a.tariff, b.tariff)).filter((entry, _i, all) => entry.hits === all[0].hits || entry.hits * 2 > said.length)
+    .slice(0, limit).map((entry) => entry.tariff);
+}
+
+/**
+ * Prestación segura del arancel: el nombre exacto, la regla clínica del dictado o un nombre casi igual.
+ * Si no hay una sola respuesta segura devuelve null: se conserva el nombre dicho y no se inventa ni el código ni el valor.
+ */
+export function matchTariff(treatment: string, tooth: number | null, faces: number, tariffs: readonly CatalogTariff[]): CatalogTariff | null {
+  const name = plain(treatment);
+  const exact = tariffs.filter((t) => plain(t.label) === name || plain(t.original) === name).sort(better);
+  if (exact.length) return exact[0];
+  const code = quickCodeFor(treatment, tooth, faces);
+  const byCode = code ? tariffs.find((t) => t.key === "catalog:" + code) : undefined;
+  if (byCode) return byCode;
+  const said = words(treatment);
+  const close = tariffs.filter((t) => { const has = words(t.label); return said.length > 0 && said.every((w) => has.includes(w)) && said.length / has.length > 0.6; });
+  return close.length === 1 ? close[0] : null;
+}
+
+/**
+ * Numeración de cada referencia. Manda la preferencia del profesional; si una pieza no existe en ella y sí en la otra
+ * («36» con numeración chilena), se lee en la otra. Entonces un número sin etiqueta que vale en las dos y apunta a piezas
+ * distintas («12» en la misma orden) quedó ambiguo: null = se pregunta, nunca se reinterpreta en silencio.
+ */
+export function orderNumbering(wheres: readonly string[], preference: ToothNumbering | null | undefined): Array<ToothNumbering | null> {
+  const first = preference ?? "chile", other: ToothNumbering = first === "chile" ? "fdi" : "chile";
+  const read = wheres.map((w) => ({ own: whereFromSpeech(w, first), alt: whereFromSpeech(w, other) }));
+  const switched = read.some(({ own, alt }) => own.problems.length > 0 && !alt.problems.length);
+  return read.map(({ own, alt }) => {
+    if (!switched || own.problems.length && alt.problems.length) return first;
+    if (own.teeth.some((t) => !alt.teeth.includes(t))) return null;
+    return own.problems.length ? other : first;
+  });
+}
+
+const itemKey = (item: BudgetItem) => [item.code ?? item.customTariffId ?? plain(item.label), (item.teeth ?? []).join(","), item.zone ?? "", (item.surfaces ?? []).join("")].join("|");
+export const whereText = (item: Pick<BudgetItem, "teeth" | "zone">) => item.zone ? zoneLabel(item.zone) : (item.teeth ?? []).map(formatFdiTooth).join(", ");
+const text = (value: unknown) => typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+
+const GROUP_UNITS = new Set<string>(["grupo", "sextante", "cuadrante", "arcada", "boca"]);
+
+/** Aplica al borrador las prestaciones dichas. Repetir la misma orden no duplica filas: solo completa o corrige su valor. */
+export function applyOneStep(current: readonly BudgetItem[], incoming: readonly unknown[], ctx: { tariffs: readonly CatalogTariff[]; numbering?: ToothNumbering | null; discountPercent?: unknown }): OneStepResult {
+  const problems: OneStepProblem[] = [], options: Record<string, Option[]> = {};
+  let items = [...current], added = 0, updated = 0, repeated = 0;
+  const rows = incoming.map((raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {});
+  const numberings = orderNumbering(rows.map((r) => text(r.where) || "boca completa"), ctx.numbering);
+  const touched = new Set<number>();
+
+  /** Corrige valor o descuento de una fila ya anotada; si no cambia nada es la misma orden repetida. */
+  const patchRow = (index: number, price: number | null, discount: unknown, name: string) => {
+    const old = items[index];
+    touched.add(index);
+    const row = {
+      ...(price !== null && old.unitPrice !== price && !(old.unitPrice === undefined && old.amount === price) ? { unitPrice: price } : {}),
+      ...(discount !== undefined && discount !== (old.discountPercent ?? 0) ? { discountPercent: discount } : {}),
+    };
+    if (!Object.keys(row).length) { repeated++; return; }
+    const result = editVoiceBudget("x", items, { operation: "update", index, row });
+    if (result.ok) { items = result.items; updated++; } else problems.push({ treatment: name, reason: result.message });
+  };
+
+  // «Hazle un 10 % de descuento», sin nombrar prestaciones: va a todo lo anotado.
+  if (!rows.length && ctx.discountPercent !== undefined) items.forEach((item, i) => { if (item.label.trim()) patchRow(i, null, ctx.discountPercent, item.label); });
+  for (const [n, row] of rows.entries()) {
+    const discount = row.discountPercent ?? ctx.discountPercent, numbering = numberings[n];
+    const treatment = text(row.treatment).slice(0, 180), where = text(row.where), saidPrice = text(row.price);
+    const name = treatment || (typeof row.index === "number" ? items[row.index]?.label ?? "" : "") || "prestación";
+    const price = saidPrice ? spokenPesos(saidPrice) : null;
+    if (saidPrice && price === null) problems.push({ treatment: name, reason: `no me quedó claro el valor «${saidPrice}»: ¿cuántos pesos son?` });
+    if (row.index !== undefined) {
+      if (typeof row.index !== "number" || !items[row.index]?.label.trim()) problems.push({ treatment: name, reason: "esa prestación no está en el borrador" });
+      else if (price !== null || discount !== undefined) patchRow(row.index, price, discount, name);
+      else if (!saidPrice) problems.push({ treatment: name, reason: "¿qué valor tiene?" });
+      continue;
+    }
+    if (!treatment) { problems.push({ treatment: name, reason: "¿qué tratamiento es?" }); continue; }
+    if (!numbering) { problems.push({ treatment, reason: `¿«${where}» es en numeración FDI o chilena?` }); continue; }
+    const place = where ? whereFromSpeech(where, numbering) : { teeth: [], zones: [], problems: [] };
+    if (place.problems.length) { problems.push({ treatment, reason: `${place.problems[0]}: ¿en qué pieza o zona va?` }); continue; }
+    const surfaces = row.surfaces === undefined ? [] : budgetSurfaces(row.surfaces);
+    if (!surfaces) { problems.push({ treatment, reason: "¿en qué caras: mesial, oclusal, distal, vestibular o palatina?" }); continue; }
+
+    // «Las coronas a 300 mil», sin pieza: pone el valor en las filas ya anotadas que no lo tienen.
+    if (!where && price !== null) {
+      const open = items.flatMap((item, i) => item.label.trim() && !item.amount && !touched.has(i) && plain(item.label) === plain(treatment) ? [i] : []);
+      if (open.length) { for (const i of open) patchRow(i, price, discount, treatment); continue; }
+    }
+
+    const together = row.priceIsTotal === true && place.teeth.length + place.zones.length > 1;
+    let teeth = place.teeth, zones = place.zones;
+    // La unidad de cobro del arancel manda (grupo, sextante, arcada… = una fila); sin una unidad que lo diga, decide el tratamiento.
+    const covered = zones.flatMap((z) => zoneTeeth(z));
+    const first = matchTariff(treatment, teeth[0] ?? (chargedPerTooth(treatment) ? covered[0] : undefined) ?? null, surfaces.length, ctx.tariffs);
+    const perTooth = first?.unit === "pieza" || first?.unit === "cara" || !GROUP_UNITS.has(first?.unit ?? "") && chargedPerTooth(treatment);
+    if (zones.length && perTooth && !together) {
+      // «Cuadrante 2, exodoncia» se cobra por pieza. Con una zona enorme no se adivina.
+      if (covered.length > 16) { problems.push({ treatment, reason: "se cobra por pieza: ¿en qué piezas?" }); continue; }
+      teeth = [...new Set([...teeth, ...covered])]; zones = [];
+    }
+    const eachTooth = teeth.length > 1 && !together && perTooth;
+    const targets: Array<{ teeth?: number[]; zone?: string }> = [
+      ...(eachTooth ? teeth.map((t) => ({ teeth: [t] })) : teeth.length ? [{ teeth }] : []), ...zones.map((zone) => ({ zone })),
+    ];
+    if (!targets.length) targets.push({});
+    if (together && zones.length) { problems.push({ treatment, reason: "¿cuál es el valor de cada zona?" }); continue; }
+
+    for (const target of targets) {
+      const tariff = eachTooth ? matchTariff(treatment, target.teeth![0], surfaces.length, ctx.tariffs) : first;
+      const result = editVoiceBudget("x", [], { operation: "add", row: {
+        label: treatment.replace(/^./, (c) => c.toUpperCase()), ...target, ...(tariff ? { tariffKey: tariff.key } : {}), ...(price !== null ? { unitPrice: price } : {}),
+        ...(surfaces.length ? { surfaces } : {}), ...(row.quantity !== undefined ? { quantity: row.quantity } : {}), ...(text(row.phase) ? { phase: text(row.phase) } : {}), ...(text(row.detail) ? { area: text(row.detail) } : {}),
+        ...(discount !== undefined ? { discountPercent: discount } : {}),
+      } }, tariff ?? undefined);
+      if (!result.ok) { problems.push({ treatment, reason: result.message }); break; }
+      const next = result.items[0];
+      if (!tariff && price === null) options[next.label] = similarTariffs(treatment, ctx.tariffs, 3).map((t) => ({ label: t.label, price: t.price, tariffKey: t.key }));
+      const index = items.findIndex((item) => itemKey(item) === itemKey(next));
+      if (index >= 0) {
+        patchRow(index, price, discount, treatment);
+        continue;
+      }
+      items = [...items.filter((item) => item.label.trim() || item.amount), next];
+      added++;
+    }
+  }
+  return { items, added, updated, repeated, problems, options };
+}
+
+const pesos = (n: number) => "$" + Math.round(n).toLocaleString("es-CL");
+/** Resumen listo para decir y la única pregunta que falta, si falta algo. */
+export function oneStepSpeech(items: readonly BudgetItem[], total: number, problems: readonly OneStepProblem[], options: OneStepResult["options"]) {
+  const groups = new Map<string, { label: string; places: string[]; amount: number; count: number }>();
+  for (const item of items) if (item.label.trim()) {
+    const key = item.label + "|" + item.amount, place = whereText(item), group = groups.get(key) ?? { label: item.label, places: [], amount: item.amount, count: 0 };
+    group.count++; if (place) group.places.push(place); groups.set(key, group);
+  }
+  const lines = [...groups.values()].map((g) => g.label + (g.places.length ? " en " + g.places.join(", ") : "") + (g.amount ? ", " + pesos(g.amount) + (g.count > 1 ? " cada una" : "") : ", sin valor"));
+  const missing = [...new Set(items.filter((i) => i.label.trim() && !i.amount).map((i) => i.label))];
+  const ask = problems.map((p) => `${p.treatment}: ${p.reason}`);
+  if (missing.length) {
+    const hint = missing.length === 1 ? (options[missing[0]] ?? []).filter((o) => (o.price ?? 0) > 0) : [];
+    ask.push("¿Qué valor tiene " + missing.join(" y ") + (hint.length ? " (en tu arancel: " + hint.map((o) => o.label + " " + pesos(o.price!)).join("; ") + ")" : "") + ", o lo dejo por definir?");
+  }
+  return { summary: lines.length ? lines.join("; ") + ". Total " + pesos(total) + "." : "", question: ask.join(" ") };
+}

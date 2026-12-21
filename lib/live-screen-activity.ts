@@ -56,7 +56,7 @@ const agendaActions = new Map([
 ]);
 
 const activityLabels: Record<string, string> = {
-  list_patient_budgets: "Consultar presupuestos del paciente", open_budget_draft: "Preparar presupuesto",
+  list_patient_budgets: "Consultar presupuestos del paciente", make_budget: "Armar presupuesto", open_budget_draft: "Preparar presupuesto",
   edit_budget_draft: "Editar presupuesto", save_budget_draft: "Guardar presupuesto",
   show_budget_draft: "Mostrar borrador", discard_budget_draft: "Descartar borrador", preview_budget_pdf: "Mostrar presupuesto",
   search_budget_tariffs: "Buscar aranceles",

@@ -291,6 +291,12 @@ export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, 
     if (!t || !rows) return { ok: false, changed: false, message: budgetItemsProblem(Array.isArray(input.items) ? input.items as BudgetItem[] : [], true)?.message ?? "Revisa el título y las prestaciones." };
     if (!preservesBudgetClinicalHistory(draft.items, rows)) return { ok: false, changed: false, message: "No se puede cambiar el historial clínico de una prestación iniciada o realizada." };
     title = t; items = rows.length ? rows : [blankRow()];
+  } else if (op === "rows") {
+    // Filas ya resueltas por el servidor (presupuesto en un paso); conservan el historial como cualquier edición.
+    const rows = Array.isArray(input.items) ? normalizeBudgetItems(input.items, true) : null;
+    if (!rows || !preservesBudgetClinicalHistory(draft.items, rows)) return { ok: false, changed: false, message: rows ? "No se puede cambiar el historial clínico de una prestación iniciada o realizada." : budgetItemsProblem(input.items, true)?.message ?? "Revisa las prestaciones." };
+    items = rows;
+    if (typeof input.title === "string" && input.title.trim()) title = input.title.trim().slice(0, 180);
   } else if (op === "protocol") {
     const result = applyVoiceProtocol(items, ctx.protocolRows);
     if (!result.ok) return { ...result, changed: false };
