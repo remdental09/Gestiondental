@@ -24,12 +24,16 @@ const priorFocus = new Set(
 const focus = new Set(
   comparable ? baseline.pending531.map((i) => rows[i].id) : [],
 );
+// Incluye 12 candidatas anteriores al grupo de 531.
+const current = new Set(
+  comparable ? baseline.pending306.map((i) => rows[i].id) : [],
+);
 function setting(view) {
   if (!view) return "";
   if (view.startsWith("Página pública"))
     return "Página pública · motor inyectado";
   if (
-    /^(Desarrollador|Importación) ·/.test(view) ||
+    /^(Desarrollador|Importación|Recuperación) ·/.test(view) ||
     ["Consultas de soporte", "Borrador de respuesta de soporte"].includes(view)
   )
     return "Ruta auxiliar · motor inyectado";
@@ -95,6 +99,7 @@ fs.writeFileSync(
 );
 const summary = {
   verificadas790: verified.filter((r) => priorFocus.has(r.id)).length,
+  verificadas306: verified.filter((r) => current.has(r.id)).length,
   verificadas531: verified.filter((r) => focus.has(r.id)).length,
   entornos: Object.fromEntries(
     [...new Set(verified.map((r) => setting(positive.get(r.id).view)))].map(
@@ -178,6 +183,15 @@ if (comparable)
     JSON.stringify(outstanding(priorFocus), null, 2),
   );
 if (comparable) {
+  if (
+    current.size !== 306 ||
+    [...current].some((id) => !buttons.some((x) => x.id === id))
+  )
+    throw Error("Grupo de 306 inconsistente");
+  fs.writeFileSync(
+    out + "pendientes306.json",
+    JSON.stringify(outstanding(current), null, 2),
+  );
   for (const [set, total] of [
     [focus, 531],
     [priorFocus, 790],
@@ -219,6 +233,7 @@ const records = [
       [
         priorFocus.has(r.id) && "Grupo de 790",
         focus.has(r.id) && "Grupo de 531",
+        current.has(r.id) && "Grupo de 306",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -347,7 +362,7 @@ const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="v
 <h1>Botones y campos en pantalla</h1>
 <div class="metrics">
 <div><b>${summary.conNombreYNumero} / ${buttons.length}</b>declaraciones verificadas en SpeakDent</div>
-${comparable ? "<div><b>" + summary.verificadas531 + " / " + focus.size + "</b>verificadas del grupo de 531</div>" : ""}
+${comparable ? "<div><b>" + summary.verificadas306 + " / " + current.size + "</b>verificadas del grupo de 306</div>" : ""}
 <div><b>${summary.porComprobar}</b>declaraciones por comprobar en total</div>
 <div><b>${proofs.length} / ${attempts.length}</b>pares acertados · ${summary.vistasConPruebaDoble} de ${screens.length} vistas con prueba doble</div></div>
 <p>${summary.botones} botones y ${summary.campos} campos comprobados. El nombre bastó en ${summary.porNombre} declaraciones. En ${summary.porSeccion} se añadió la sección y en ${summary.porOrden}, el orden de coincidencia. Incidencias de ejecución registradas · ${summary.errores}.</p>

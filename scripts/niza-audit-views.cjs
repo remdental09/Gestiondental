@@ -3513,5 +3513,1202 @@ async function run({ page, open, collect, subset, errors, setView }) {
       await see("Cambiar material de fase");
     });
   }
+  if (!subset || subset === "forms") {
+    await visit("Cita por confirmar", "Agenda", async () => {
+      await home({
+        pendingDelete: { who: lite.name, when: day, detail: "Prueba" },
+      });
+      await see("Confirmación de borrado sin ejecutar");
+    });
+    await visit("Política de planes", "presupuestos", async () => {
+      await home(cases);
+      await state("BudgetCardsBoard", {
+        editingValidity: true,
+        validityText: "60",
+      });
+      await state("BudgetTrash", {
+        rows: [
+          {
+            id: 2,
+            groupId: 2,
+            total: 50000,
+            title: "Plan descartado",
+            daysLeft: 3,
+          },
+        ],
+        error: "",
+      });
+      await expand();
+      await see("Vigencia y recuperación de presupuestos");
+    });
+    await visit("Clínica y marca", "Inicio", async () => {
+      await home({ clinicOpen: true });
+      await sleep(400);
+      await page.evaluate(() => {
+        const b = window.auditState,
+          f = b["ClinicDialog.form"][0];
+        b["ClinicDialog.original"][1](f);
+        b["ClinicDialog.form"][1]({
+          ...f,
+          clinicName: "Clínica de ensayo",
+          logo: "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=",
+        });
+      });
+      await state("ClinicDialog", { loading: false, error: "" });
+      await see("Logotipo y datos modificados");
+    });
+    await visit("Contacto respondido", "Inicio", async () => {
+      await home({ contactOpen: true });
+      await state("ContactDialog", { sent: true });
+      await see("Acuse de recibo de contacto");
+    });
+    await visit("Importación con numeración", "Configuración", async () => {
+      const tables = {
+        pacientes: [{ Nombre: "Ana", Apellido: "Pérez", DNI: "11111111-1" }],
+        tratamientos: [
+          {
+            Zona: "21",
+            "Nombre Paciente": lite.name,
+            "DNI Paciente": "11111111-1",
+            "Número Plan de tratamiento": "1",
+          },
+        ],
+      };
+      await state("ConfiguracionPanel", { tables });
+      await state("SignatureEditor", {
+        mark: "",
+        locked: false,
+        hasImage: true,
+        dirty: true,
+      });
+      await expand();
+      await see("Elegir numeración y guardar timbre editado");
+      await state("ConfiguracionPanel", { numbering: "chile" });
+      await see("Importación con numeración chilena");
+      await state("ConfiguracionPanel", { confirming: true });
+      await see("Confirmar carga de historial sin importar");
+    });
+    await visit("Opciones del preingreso", "Pacientes", async () => {
+      await click("Preingreso");
+      await state("PreingresoMenu", { waitingRoomExpanded: true });
+      await see("Preingreso para sala de espera");
+    });
+  }
+  if (!subset || subset === "profiles") {
+    const email = "ensayo@example.test";
+    await visit("Paciente con pasaporte", "Pacientes", async () => {
+      await click("Nuevo paciente");
+      await home({ docType: "pasaporte" });
+      await expand();
+      await see("País del documento extranjero");
+    });
+    const stampMark = await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.getContext("2d").fillText("Ensayo", 20, 30);
+      return c.toDataURL();
+    });
+    await mock("documentos/imagen", {
+      documentMark: stampMark,
+      stampMark,
+      locked: false,
+      stampLocked: false,
+    });
+    await visit("Timbre desplazado", "Configuración", async () => {
+      await home({ viewerEmail: email, calendarSnapshotAt: stamp });
+      await expand();
+      await sleep(400);
+      await expand();
+      await page.evaluate(() => {
+        const [x, set] = window.auditState["StampPlacement.layout"];
+        set({ ...x, dx: 0.2 });
+      });
+      await state("SpeakDentPrintSettings", {
+        key: "ensayo",
+        printers: [{ name: "Impresora de prueba", default: true }],
+      });
+      await see("Impresora ficticia y posición de timbre");
+    });
+    await page.unroute("http://127.0.0.1/api/documentos/imagen*");
+    await visit("Calendarios disponibles", "Inicio", async () => {
+      await home({ profileOpen: true, viewerEmail: email });
+      await sleep(450);
+      await expand();
+      await state("CalendarSources", {
+        accounts: [
+          {
+            id: "demo",
+            email,
+            connectedAt: stamp,
+            lastSyncAt: stamp,
+            lastResult: null,
+            ok: true,
+            canWrite: true,
+          },
+        ],
+        choices: [
+          {
+            account: "demo",
+            id: "ejemplo",
+            summary: "Ensayo",
+            enabled: true,
+            isPrimary: false,
+          },
+        ],
+        error: "",
+      });
+      await expand();
+      await see("Selección de calendario en perfil");
+    });
+    await mock("desarrollador", {
+      dentists: [],
+      summary: require("../lib/developer-dashboard.ts").dashboardSummary([]),
+      generatedAt: stamp,
+    });
+    await visit("Diagnóstico de operación", "Inicio", async () => {
+      await page.evaluate(() => window.auditPage("Dev"));
+      await sleep(750);
+      await state("NizaDeveloperPanel", {
+        summary: {
+          canEditCredit: true,
+          officialOrganizationCost: null,
+          officialCostConfigured: false,
+        },
+        failures: [
+          { at: stamp, tool: "prueba", screen: "Inicio", reason: "Ensayo" },
+        ],
+        error: "",
+      });
+      const professional = {
+        professionalId: "demo",
+        email,
+        status: "pendiente",
+        fullName: "Luz Rojas",
+        profession: "Ejemplo",
+        regSis: "",
+        specialties: [],
+        run: "",
+        validationCode: "",
+        issuedOn: day,
+        updatedAt: stamp,
+        reviewNote: "",
+      };
+      await state("PrestadoresReview", {
+        rows: [
+          professional,
+          { ...professional, professionalId: "otro", status: "aprobado" },
+        ],
+        loading: false,
+        error: "",
+      });
+      const rows = ["api", "formulario", "turnos", "voz", "menu"].map(
+        (source) => ({
+          source,
+          task: "agenda",
+          previous: "inicio",
+          seconds: 1,
+          result: source === "api" ? "aceptado" : "uno",
+          total: 3,
+        }),
+      );
+      await state("SpeakDentUsageDashboard", {
+        rows,
+        loading: false,
+        error: "",
+      });
+      await expand();
+      await see(
+        "Desarrollador · comprobación de prestadores y actividad ficticia",
+      );
+    });
+    await page.unroute("http://127.0.0.1/api/desarrollador*");
+    await visit("Visor de malla", "cadcam", async () => {
+      await state("CadcamPanel", {
+        viewing: {
+          key: "1",
+          format: "stl",
+          url: "/ensayo.stl",
+          name: "Ensayo",
+        },
+        loaded: true,
+        error: "",
+      });
+      await sleep(450);
+      await state("CadViewer", { state: "listo" });
+      await see("Controles del visor de malla en estado listo");
+    });
+  }
+  if (!subset || subset === "course") {
+    const { newCase } = require("../lib/endodontics.ts");
+    const c = newCase("demo", 36, day);
+    const sessionEntry = {
+      id: "uno",
+      date: day,
+      steps: [],
+      irrigants: [],
+      medication: "",
+      temporary: "",
+      notes: "Ejemplo",
+    };
+    c.sessions = [sessionEntry];
+    c.obturation.date = day;
+    c.followUps = [
+      {
+        id: "uno",
+        date: day,
+        pai: 1,
+        symptoms: "",
+        outcome: "",
+        notes: "Ejemplo",
+      },
+    ];
+    c.rx = [{ imageId: 1, stage: "Inicial", date: day }];
+    const exam = {
+      id: 1,
+      recordedAt: stamp,
+      teeth: { 36: { sites: { MV: { depth: 7, bleeding: true } } } },
+    };
+    await visit("Seguimiento de conductos", "endodoncia", async () => {
+      await home({
+        clinicalImages: [
+          {
+            id: 1,
+            patientId: 1,
+            kind: "RX endodoncia",
+            url: "/prueba-rx.png",
+            addedAt: day,
+            name: "ensayo.png",
+            note: "Prueba",
+            createdAt: stamp,
+            size: 300,
+            tooth: 36,
+            contentType: "image/png",
+          },
+        ],
+      });
+      const change = (v) => state("EndodonticsPanel", v);
+      const data = { version: 1, cases: [c] };
+      await change({
+        data,
+        selectedId: "demo",
+        section: "Sesiones",
+        session: { ...sessionEntry, id: "", toChart: false },
+      });
+      await expand();
+      await see("Sesión de endodoncia con nota escrita");
+      await change({ section: "Controles" });
+      await expand();
+      await see("Seguimiento con obturación previa");
+      await change({ section: "RX" });
+      await expand();
+      await see("Radiografía asociada a conducto");
+      await change({
+        section: "Informe",
+        data: {
+          version: 1,
+          cases: [{ ...c, closedReason: "Derivado a especialista" }],
+        },
+      });
+      await see("Ficha de endodoncia cerrada");
+    });
+    await visit("Alertas de examen", "Inicio", async () => {
+      await home({ section: "Resumen", periodontalExams: { 1: [exam] } });
+      await see("Resumen de atención periodontal");
+    });
+    await visit("Seguimiento de pieza tratada", "odontograma", async () => {
+      const crown = {
+        source: "evolution",
+        material: "Zirconio",
+        foundation: "tooth",
+        clinicalDate: day,
+      };
+      const stages = ["Sin hallazgos", "Fractura", "Corona"].map((status) => ({
+        status,
+        surfaces: {},
+        missingReason: null,
+        crown: status === "Corona" ? crown : null,
+      }));
+      const history = [1, 2].map((i) => ({
+        id: "demo" + i,
+        tooth: 36,
+        recordedAt: "2026-12-1" + i + "T12:00:00Z",
+        clinicalDate: "2026-12-1" + i,
+        eventType: "status",
+        source: "manual",
+        title: "Ensayo",
+        detail: "Ejemplo",
+        before: stages[i - 1],
+        after: stages[i],
+      }));
+      const data = {
+        teeth: { 36: "Corona" },
+        surfaces: {},
+        missingReason: {},
+        crowns: { 36: crown },
+        history,
+        extras: { 36: ["Fractura"] },
+      };
+      const plan = {
+        ...budget,
+        items: [
+          { ...item, tooth: 36, teeth: [36], label: "Corona en pieza 36" },
+        ],
+      };
+      await home({
+        budgets: [plan],
+        periodontalExams: { 1: [exam] },
+        toothStatuses: { 1: data },
+        endoByPatient: {
+          1: { version: 1, cases: [{ ...c, prior: true, priorYear: "2022" }] },
+        },
+      });
+      await state("Odontogram", { selectedTooth: 36, crownOpen: false });
+      await expand();
+      await see("Historia de corona y endodoncia anterior");
+      await state("Odontogram", { view3d: true, crownOpen: false });
+      await sleep(400);
+      await expand();
+      await see("Opciones de soporte y etapas de la corona");
+    });
+  }
+  if (!subset || subset === "clarify") {
+    await visit("Dictado con plan y diagnóstico", "evoluciones", async () => {
+      const diagnoses = [{ code: "DA08.0", title: "Ejemplo", tooth: 16 }];
+      await home({ ...cases, notes: [{ ...note, diagnoses }] });
+      const change = (v) => state("ClinicalDictation", v);
+      const body = "Ensayo de atención en pieza 16";
+      const planned = {
+        id: "linea",
+        tooth: null,
+        zones: [],
+        surfaces: [],
+        kind: "plan",
+        category: "otro",
+        what: "Ejemplo",
+        prestacion: "Prueba",
+        state: "ok",
+        pendingBudget: true,
+        canBudget: true,
+      };
+      const match = {
+        budgetId: 1,
+        budgetTitle: budget.title,
+        index: 0,
+        label: item.label,
+        from: "pendiente",
+        to: "realizado",
+      };
+      await change({
+        ...changes,
+        workingText: "Texto para corregir",
+        evolutionBody: body,
+        outcome: {
+          proposal: {
+            ...proposal,
+            evolution: { title: note.title, body },
+            transcript: "Prueba de interfaz",
+          },
+        },
+        dxItems: [
+          {
+            ...review,
+            decision: "rejected",
+            code: "",
+            title: "Ejemplo",
+            findingsText: "",
+            codeSearch: "caries",
+          },
+        ],
+        lines: [planned],
+      });
+      await page.evaluate(() =>
+        window.auditState["ClinicalDictation.lineSelected"][1](
+          new Set(["linea"]),
+        ),
+      );
+      await state("EvolutionLinesBlock", { openId: "linea" });
+      await expand();
+      await see("Selección de zonas y destino de presupuesto");
+      await change({
+        lines: [
+          {
+            ...planned,
+            kind: "realizado",
+            pendingBudget: false,
+            match,
+            options: [match, { ...match, index: 1, label: "Otra prestación" }],
+          },
+        ],
+        dxItems: [],
+      });
+      await state("EvolutionLinesBlock", { openId: "linea" });
+      await expand();
+      await see("Elegir entre dos prestaciones coincidentes");
+    });
+    await visit("Anulación de nota dictada", "evoluciones", async () => {
+      await home(cases);
+      await state("ClinicalDictation", {
+        open: true,
+        transcript: "Anula la última evolución",
+      });
+      await state("VoiceCommandCard", { mode: "annul" });
+      await see("Motivo de anulación de la última nota");
+      await state("VoiceCommandCard", { step: "confirm" });
+      await see("Confirmar o volver sin anular");
+    });
+    await visit("Respuesta de pieza por voz", "odontograma", async () => {
+      await click("Seleccionar pieza FDI");
+      const change = (v) => state("ToothDictation", v);
+      await change({
+        open: true,
+        mode: "plan",
+        step: "plan",
+        choosing: false,
+        planText: "Ensayo",
+        answerMethod: "voice",
+        answerReady: false,
+        audioStatus: "recording",
+      });
+      await see("Interfaz de grabación simulada sin micrófono");
+      await change({
+        audioStatus: "idle",
+        answerReady: true,
+        answerMethod: "manual",
+        planText: "Ensayo",
+      });
+      await see("Revisión previa al análisis de pieza");
+      await change({
+        proposalReady: true,
+        diagnosisPreview: { changes: [], held: [], otherTeeth: [] },
+        planItems: [item, { ...item, label: "Otra prestación" }],
+      });
+      await expand();
+      await see("Plan con dos prestaciones para pieza");
+    });
+  }
+  if (!subset || subset === "more") {
+    await visit("Ortodoncia con registros", "ortodoncia", async () => {
+      const { emptyOrtho, PHOTO_SLOTS } = require("../lib/orthodontics.ts");
+      const data = emptyOrtho();
+      data.templates = [
+        {
+          id: "demo",
+          label: "Inicial",
+          date: day,
+          photos: { [PHOTO_SLOTS[0].key]: 1 },
+        },
+      ];
+      data.controls = [
+        {
+          id: "c1",
+          date: day,
+          notes: "Prueba",
+          upperArch: "",
+          lowerArch: "",
+          elastics: "",
+          hygiene: "",
+        },
+      ];
+      const image = {
+        id: 1,
+        patientId: 1,
+        kind: "Foto ortodoncia",
+        url: "/prueba-foto.png",
+        tooth: null,
+        name: "foto.png",
+        note: "",
+        addedAt: day,
+        createdAt: stamp,
+        size: 300,
+        contentType: "image/png",
+      };
+      await home({
+        clinicalImages: [image, { ...image, id: 2, kind: "RX ortodoncia" }],
+      });
+      for (const section of [
+        "Resumen",
+        "Fotos",
+        "Controles",
+        "RX y CF",
+        "Plan técnico",
+      ]) {
+        await state("OrthodonticsPanel", {
+          data,
+          dirty: true,
+          loaded: true,
+          section,
+        });
+        await expand();
+        await see("Ortodoncia con historial · " + section);
+      }
+    });
+    await visit("Importación con coincidencias", "Configuración", async () => {
+      await page.evaluate(() =>
+        window.auditState["PatientImportPanel.existing"][1](
+          new Set(["111111111"]),
+        ),
+      );
+      await state("PatientImportPanel", {
+        sheets: [
+          {
+            id: "demo",
+            file: "ejemplo.csv",
+            sheet: "Hoja",
+            header: ["Nombre completo", "RUT"],
+            rows: [
+              [lite.name, "11.111.111-1"],
+              ["Luz Rojas", ""],
+            ],
+            firstLine: 2,
+            mapping: ["nombreCompleto", "rut"],
+          },
+        ],
+      });
+      await expand();
+      await see("Omitir o completar fichas coincidentes");
+    });
+    await visit("Cambiar plazo del plan", "presupuestos", async () => {
+      await home(cases);
+      await page
+        .locator('[data-testid^="budget-filter-"]')
+        .first()
+        .waitFor({ timeout: 5000 });
+      await page
+        .getByRole("button", { name: "Cambiar", exact: true })
+        .first()
+        .click({ timeout: 5000 });
+      await sleep(300);
+      await see("Edición del plazo de vigencia");
+    });
+    await visit("Nuevo precio por prestación", "aranceles", async () => {
+      await state("ArancelesPanel", {
+        creating: true,
+        loaded: true,
+        loadError: "",
+      });
+      await state("CreatePrestacionDialog", {
+        specialty: "operatoria",
+        name: "Ensayo",
+        dimension: "",
+        single: "5000",
+      });
+      await see("Prestación de precio único");
+    });
+    await visit("Hora hasta medianoche", "Agenda", async () => {
+      await home({ blockSeed: { day, time: "23:00", minutes: 60 } });
+      await state("AgendaBlockDialog", { allDay: false, end: "24:00" });
+      await see("Fin de bloqueo a medianoche");
+    });
+    await visit("Teléfono en espera", "Agenda", async () => {
+      await state("AgendaBoxDay", { data: agenda, day, waitlistOpen: true });
+      await state("WaitlistSheet", {
+        name: "Luz Rojas",
+        query: "Luz Rojas",
+        patient: null,
+      });
+      await see("Nuevo contacto de la lista de espera");
+    });
+  }
+  if (!subset || subset === "recordsPlus") {
+    await visit("Detalle de antecedentes", "evoluciones", async () => {
+      const { emptyAnamnesis, withFollowUp } = require("../lib/anamnesis.ts");
+      const saved = { ...emptyAnamnesis(), conditions: ["asma"] };
+      const q = require("../lib/clinical-alerts.ts")
+        .clinicalAlerts(saved, {})
+        .alerts.find((x) => x.question).question;
+      const change = (v) => state("AnamnesisButton", v);
+      await change({ saved, loadedFor: 1, peek: true });
+      await expand();
+      await see("Resumen de antecedentes y preguntas abiertas");
+      await change({
+        saved: withFollowUp(
+          saved,
+          q.id,
+          q.options[0][0],
+          q.basis,
+          new Date().toISOString().slice(0, 10),
+        ),
+      });
+      await expand();
+      await see("Revisión de respuesta registrada");
+      await change({ peek: false, open: true });
+      await state("AnamnesisDialog", {
+        mode: "interview",
+        transcript: "Ejemplo",
+        turns: [{ speaker: "paciente", text: "Ejemplo" }],
+      });
+      await expand();
+      await see("Entrevista de antecedentes simulada");
+    });
+    await visit("Consentimiento con enlace", "Documentación", async () => {
+      const change = (v) => state("DocumentationPanel", v);
+      await home(cases);
+      await change({ requestedPatientId: 1, query: "" });
+      await sleep(450);
+      const doc = {
+        id: 1,
+        patientId: 1,
+        kind: "consentimiento",
+        title: "Ensayo",
+        content: "{}",
+        status: "emitido",
+        createdBy: "test@example.test",
+        createdAt: stamp,
+        issuedAt: stamp,
+      };
+      await change({
+        documentsState: { patientId: 1, documents: [doc], error: "" },
+        activeDocumentId: 1,
+        composing: false,
+      });
+      await state("ConsentSigningCard", {
+        link: {
+          url: "https://example.test/ensayo",
+          message: "Prueba",
+          whatsapp: null,
+        },
+      });
+      await expand();
+      await see("Enlace de consentimiento listo sin enviar");
+      await change({
+        activeDocumentId: null,
+        kind: "consentimiento",
+        composing: true,
+      });
+      await state("ConsentTemplatePicker", {
+        specialty: require("../lib/consent-templates.ts")
+          .CONSENT_SPECIALTIES[0],
+      });
+      await expand();
+      await see("Procedimientos para consentimiento");
+      await change({
+        kind: "certificado",
+        content: {
+          descripcion: "Ejemplo",
+          indicacion: "Ejemplo",
+          diagnostico: "Ensayo",
+          motivo: "Prueba",
+        },
+      });
+      await expand();
+      await see("Certificado con texto para corregir");
+      await page.evaluate(() => {
+        const bag = window.auditState;
+        bag["RewriteDocumentButton.change"][1]({
+          before: {},
+          after: bag["DocumentationPanel.content"][0],
+        });
+      });
+      await see("Deshacer corrección de certificado");
+    });
+    await visit("Próxima consulta de hoy", "Inicio", async () => {
+      const start = Date.now() + 120000;
+      const event = {
+        id: 1,
+        title: lite.name,
+        startAt: new Date(start).toISOString(),
+        endAt: new Date(start + 1800000).toISOString(),
+        sourceTimeZone: "America/Santiago",
+        allDay: false,
+        status: "confirmed",
+        patientId: 1,
+      };
+      await home({
+        calendarEvents: [
+          event,
+          {
+            ...event,
+            id: 2,
+            startAt: new Date(start + 2100000).toISOString(),
+            endAt: new Date(start + 3900000).toISOString(),
+          },
+        ],
+      });
+      await expand();
+      await see("Ficha de cita próxima y paciente siguiente");
+    });
+    await visit("Recarga de caja", "Caja", async () => {
+      await state("CashRegisterSection", {
+        current: null,
+        error: "Prueba",
+        busy: false,
+      });
+      await see("Reintentar consulta de caja");
+    });
+  }
+  if (!subset || subset === "checks") {
+    await visit("Edición de prioridad", "evoluciones", async () => {
+      await home({
+        ...cases,
+        modal: "editAppointment",
+        editingAppointmentId: 1,
+        apptDate: day,
+        apptTime: "10:00",
+      });
+      await state("usePriorities", { loaded: true, error: "", items: [] });
+      await home({
+        priorityEdit: {
+          on: true,
+          note: "Ejemplo",
+          remindDays: 1,
+          repeatEvery: 0,
+        },
+      });
+      await expand();
+      await see("Datos de prioridad al cambiar cita");
+    });
+    await visit("Programación de seguimiento", "evoluciones", async () => {
+      await home(cases);
+      await state("PatientNextControl", { formFor: 1 });
+      await state("ScheduleControlForm", {
+        dueOn: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+        time: "10:00",
+        reason: "Ejemplo",
+      });
+      await see("Control con fecha y motivo");
+      await state("PatientNextControl", {
+        formFor: null,
+        notice: { patientId: 1, status: "ok", day, time: "10:00" },
+      });
+      await see("Aviso de control agendado simulado");
+    });
+    await visit("Identificación radiográfica", "imagenes", async () => {
+      await state("PatientImages", { auto: false, choosingRadiograph: true });
+      await see("Tipo de radiografía en el lienzo");
+    });
+    await visit("Revisión de transferencia", "Documentación", async () => {
+      const change = (v) => state("DocumentationPanel", v);
+      await change({ requestedPatientId: 1, query: "" });
+      await sleep(450);
+      await change({ kind: "receta", composing: true });
+      await expand();
+      await page.evaluate(() => {
+        const bag = window.auditState,
+          content = bag["DocumentationPanel.content"][0],
+          key = JSON.stringify([1, content, "", "", ""]);
+        bag["PharmacologyTransferCard.preview"][1]({
+          key,
+          value: {
+            medication: { nombre: "Ejemplo", cantidad: "", via: "", dosis: "" },
+            reference: {
+              principle: "Ensayo",
+              indication: "Ejemplo",
+              presentation: "Prueba",
+              source: "Ejemplo",
+              reviewId: 1,
+              version: "demo",
+            },
+            exclusions: "",
+            maximum: "",
+            assessment: { issues: [] },
+            fingerprint: "demo",
+          },
+        });
+      });
+      await state("PharmacologyTransferCard", { confirmed: true });
+      await expand();
+      await see("Confirmación de traspaso sin incorporar datos");
+    });
+  }
+  if (!subset || subset === "billing") {
+    const email = "ensayo@example.test";
+    await visit("Cita para paciente conocido", "Agenda", async () => {
+      await state("AgendaBoxDay", { data: agenda, day, draft: appt });
+      await state("SlotSheet", { tab: "bloqueo", blockReason: "Ensayo" });
+      await expand();
+      await see("Franja con motivo de bloqueo");
+    });
+    await visit("Historial de ficha anulado", "historial", async () => {
+      await home({
+        ...cases,
+        notes: [
+          note,
+          { ...note, id: 43, status: "anulada", annulledAt: stamp },
+        ],
+      });
+      await expand();
+      await see("Mostrar entradas anuladas de ficha");
+    });
+    await visit("Abono preparado", "presupuestos", async () => {
+      await home({ ...cases, paymentBudgetId: 1 });
+      await state("BudgetPaymentDialog", {
+        amountText: "100",
+        paidOn: "2026-01-12",
+        method: "efectivo",
+        requestId: "ensayo",
+      });
+      await see("Abono listo sin registrar");
+    });
+    await visit("Enlace configurado", "Pagos", async () => {
+      await home({ ...cases, paymentLinkPatientId: 1, paymentLinkBudgetId: 1 });
+      await page.evaluate(() => {
+        const [patients, set] = window.auditState["Home.patients"];
+        set(
+          patients.map((x) => ({
+            ...x,
+            phone: "+56900000000",
+            email: "prueba@example.test",
+          })),
+        );
+      });
+      const urls = {
+        mercadopago: "https://example.test/ensayo",
+        transbank: "",
+      };
+      await state("usePaymentLinks", {
+        paymentUrls: urls,
+        savedUrls: urls,
+        loadingLink: false,
+        linkError: "",
+      });
+      await state("PaymentLinkPanel", { amount: "100" });
+      await see("Compartir enlace configurado sin enviar");
+    });
+    await visit("Prestaciones con precio propio", "presupuestos", async () => {
+      const origin = {
+        scope: "a".repeat(64),
+        patientId: 1,
+        mode: "budget",
+        budgetId: null,
+        parentId: null,
+        version: null,
+        editorKey: "ensayo",
+      };
+      await home({
+        ...cases,
+        modal: "budget",
+        budgetOrigin: origin,
+        budgetItems: [{ ...item, label: "Consulta" }],
+        budgetTitle: budget.title,
+      });
+      await state("BudgetItemsEditor", {
+        customs: [
+          {
+            id: 11,
+            name: "Consulta de ensayo",
+            specialty: "general",
+            price: 10000,
+          },
+        ],
+      });
+      await page
+        .getByPlaceholder(/rehabilitación protésica/)
+        .first()
+        .focus({ timeout: 5000 });
+      await sleep(450);
+      await see("Coincidencias del catálogo y del arancel propio");
+    });
+    await visit("Formato modificado", "presupuestos", async () => {
+      await home({ ...cases, printingBudgetId: 1 });
+      await sleep(450);
+      const saved = require("../lib/budget-format.ts").DEFAULT_FORMAT;
+      const clinic = { ...saved.clinic, name: "Ejemplo" };
+      await state("BudgetPrintBody", {
+        saved,
+        draft: { ...saved, clinic },
+        profileClinic: clinic,
+        editable: true,
+        loadFailed: false,
+        resend: {
+          receiptId: "ensayo",
+          token: 1,
+          digest: "demo",
+          to: email,
+          from: email,
+        },
+      });
+      await expand();
+      await see("Recuperar datos clínicos y guardar formato");
+    });
+    await visit("Correo de remitente", "Imagenología recibida", async () => {
+      await state("InboxSenders", {
+        senders: [],
+        pending: null,
+        email,
+        error: "",
+      });
+      await expand();
+      await see("Solicitud preparada sin enviar el código");
+    });
+  }
+  function implantCase() {
+    const treatmentPlan =
+      require("../lib/implants.ts").emptyImplantTreatmentPlan();
+    const implant = {
+      id: 1,
+      phase: "cirugia",
+      note: "",
+      brand: "",
+      system: "",
+      connection: "",
+      tooth: "16",
+      diameter: null,
+      length: null,
+      placedOn: day,
+      torque: null,
+      isq: null,
+      productId: null,
+      images: [],
+      history: [{ phase: "cirugia", date: day }],
+      stageNotes: {},
+      treatmentPlan,
+    };
+    const draft = {
+      ...implant,
+      productId: "",
+      diameter: "",
+      length: "",
+      torque: "",
+      isq: "",
+      treatmentPlan: {
+        ...treatmentPlan,
+        plannedDiameter: "",
+        plannedLength: "",
+      },
+    };
+    return { implant, draft };
+  }
+  if (!subset || subset === "adaptive") {
+    const viewport = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await visit("Cámara de ortodoncia", "ortodoncia", async () => {
+        const data = require("../lib/orthodontics.ts").emptyOrtho();
+        data.templates = [
+          { id: "demo", label: "Inicial", date: day, photos: {} },
+        ];
+        await state("OrthodonticsPanel", {
+          data,
+          loaded: true,
+          section: "Fotos",
+        });
+        await state("CameraButton", { android: true });
+        await see("Fotos de ortodoncia · modo Android simulado");
+      });
+      await visit("Imagen de implante", "implantologia", async () => {
+        const { implant, draft } = implantCase();
+        await state("ImplantologyPanel", {
+          implants: [implant],
+          draft,
+          baseline: JSON.stringify(draft),
+          tab: "imagenes",
+        });
+        await state("CameraButton", { android: true });
+        await see("Imagen de implante · modo Android simulado");
+        await state("ImplantologyPanel", {
+          open: {
+            id: 1,
+            url: "/imagen.png",
+            name: "Ensayo",
+            note: "Prueba",
+            kind: "Foto clínica",
+            addedAt: day,
+          },
+        });
+        await see("Visor de imagen del implante en móvil");
+        await state("ImplantologyPanel", {
+          open: null,
+          tab: "etapas",
+          stage: { phase: "cirugia", date: day, eventDate: day, note: "" },
+        });
+        await state("CameraButton", { android: true });
+        await expand();
+        await see("Fotos de etapa · modo Android simulado");
+      });
+      await visit("Tratamiento profesional", "Configuración", async () => {
+        await expand();
+        await sleep(450);
+        await state("ProfessionalTitleSetting", {
+          state: "listo",
+          title: "Dr.",
+          name: "Prueba",
+        });
+        await see("Tratamiento profesional en móvil");
+      });
+      await visit("Cita prioritaria móvil", "evoluciones", async () => {
+        await home({
+          ...cases,
+          modal: "editAppointment",
+          editingAppointmentId: 1,
+          apptDate: day,
+          apptTime: "10:00",
+        });
+        await state("usePriorities", { loaded: true, error: "", items: [] });
+        await home({
+          priorityEdit: {
+            on: true,
+            note: "Ejemplo",
+            remindDays: 1,
+            repeatEvery: 0,
+          },
+        });
+        await see("Editar prioridad en móvil");
+      });
+      await visit("Prioridad de franja", "Agenda", async () => {
+        await state("AgendaBoxDay", { data: agenda, day, draft: appt });
+        await state("SlotSheet", {
+          tab: "cita",
+          patient: lite,
+          priority: { on: true, remindDays: 3, repeatEvery: 1 },
+        });
+        await see("Prioridad al crear una cita en móvil");
+      });
+      await visit("Certificado móvil", "Documentación", async () => {
+        const change = (v) => state("DocumentationPanel", v);
+        await change({ requestedPatientId: 1, query: "" });
+        await sleep(450);
+        await change({
+          kind: "certificado",
+          composing: true,
+          content: {
+            descripcion: "Ejemplo",
+            indicacion: "Ejemplo",
+            diagnostico: "Ensayo",
+            motivo: "Prueba",
+          },
+        });
+        await expand();
+        await see("Edición de certificado en móvil");
+      });
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  }
+  if (!subset || subset === "recovery") {
+    const result = {
+      source: "Ensayo",
+      text: "Ensayo.",
+      redraftedNote: "Nota ficticia.",
+    };
+    await visit("Vista previa local", "Inicio", async () => {
+      await state("GlobalDictation", { open: true, transcript: "Ensayo" });
+      await state("useTextCorrection", { result });
+      await see("Vista previa de nota sin incorporar");
+    });
+    await visit("Error de carga y nota de etapa", "implantologia", async () => {
+      await state("ImplantologyPanel", {
+        implants: null,
+        error: "Error de ensayo",
+        draft: null,
+      });
+      await see("Recuperar listado de implantes");
+      const { implant, draft } = implantCase();
+      await state("ImplantologyPanel", {
+        implants: [implant],
+        draft,
+        baseline: JSON.stringify(draft),
+        error: "",
+        tab: "etapas",
+        stage: null,
+      });
+      await state("ImplantologyPanel", {
+        stage: {
+          phase: "cirugia",
+          date: day,
+          eventDate: day,
+          note: "Ensayo",
+          pasted: [],
+        },
+      });
+      await expand();
+      await state("StageDictation", { open: true, transcript: "Ensayo" });
+      await state("useTextCorrection", { result });
+      await see("Nota de etapa corregida sin incorporar");
+    });
+    await visit("Deshacer estado de prestación", "evoluciones", async () => {
+      await home({ ...cases, treeOpen: true });
+      await expand();
+      await page.evaluate(() =>
+        window.auditState["BudgetTree.openBudgets"][1](new Set([1])),
+      );
+      await state("BudgetTree", { itemOpen: "1:1" });
+      await see("Prestación terminada en árbol de presupuesto");
+    });
+    await visit("Protocolo múltiple", "presupuestos", async () => {
+      const origin = {
+        scope: "a".repeat(64),
+        patientId: 1,
+        mode: "budget",
+        budgetId: null,
+        parentId: null,
+        version: null,
+        editorKey: "ensayo",
+      };
+      await home({
+        ...cases,
+        modal: "budget",
+        budgetOrigin: origin,
+        budgetItems: budget.items,
+        budgetTitle: budget.title,
+      });
+      await state("BudgetProtocols", { open: true });
+      const rows = ["Consulta", "Control"].map((label) => ({
+        label,
+        phase: "1 · Planificación",
+        quantity: "1",
+        billingUnit: "prestación",
+      }));
+      await state("BudgetProtocols", {
+        draft: { name: "Dos filas", rows },
+        editing: "demo",
+        saved: [
+          {
+            name: "Dos filas",
+            id: "demo",
+            rows: rows.map((r) => ({ ...r, quantity: 1 })),
+          },
+        ],
+        loading: false,
+      });
+      await expand();
+      await see("Protocolo con dos prestaciones");
+    });
+    await visit("Dashboard con actividad", "Dashboard", async () => {
+      const year = Number(day.slice(0, 4)),
+        month = Number(day.slice(5, 7));
+      const data = require("../lib/dashboard.ts").buildDashboard(
+        {
+          patients: [
+            { id: 1, name: "Paciente ficticio", birthDate: "", createdAt: day },
+          ],
+          calendar: [],
+          appointments: [],
+          evolutions: [],
+          budgets: ["A", "B"].map((authorId, i) => ({
+            ...budget,
+            id: i + 1,
+            authorId,
+            authorName: "Equipo " + authorId,
+          })),
+          payments: [
+            { budgetId: 1, amount: 1000, method: "cash", paidOn: day },
+          ],
+          profiles: new Map(),
+          confirmedEvents: new Set(),
+          declinedEvents: new Set(),
+          attendance: {},
+        },
+        {
+          year,
+          month,
+          today: day,
+          validityDays: 30,
+          professional: "",
+          titularId: "A",
+          titularName: "Equipo A",
+          clinicName: "Ensayo",
+          methodLabel: (m) => m,
+        },
+      );
+      await state("DashboardPanel", {
+        query: { year, month, professional: "" },
+      });
+      await sleep(350);
+      await state("DashboardPanel", {
+        state: { key: year + "-" + month + "-", data, error: "" },
+      });
+      await expand();
+      await see("Dashboard de dos profesionales con actividad ficticia");
+    });
+  }
 }
 module.exports = { run };

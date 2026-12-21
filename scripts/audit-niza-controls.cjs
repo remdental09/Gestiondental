@@ -228,6 +228,23 @@ const css = "dist/client/_next/static/css/";
               ])
                 if (p?.[attr]) sources.add(p[attr]);
             }
+          // Solo el control principal puede acreditar estas llamadas con envoltorio.
+          const primary = el.matches('button[data-testid="document-dictate"]')
+            ? ["DictateDocumentButton"]
+            : el.matches('button[data-testid="document-rewrite-button"]')
+              ? ["RewriteDocumentButton"]
+              : el.matches(
+                    '[data-testid="edit-priority"] > button[aria-pressed], [data-testid="appt-priority"] > button[aria-pressed]',
+                  )
+                ? ["PrioritySwitch", "PriorityEditField"]
+                : el.matches('input[type=file][capture="environment"]')
+                  ? ["CameraButton"]
+                  : [];
+          if (key && primary.length)
+            for (let owner = el[key]?.return; owner; owner = owner.return) {
+              const id = owner.memoizedProps?.["data-niza-call"];
+              if (id && primary.includes(owner.type?.name)) sources.add(id);
+            }
           // Estos componentes de campo envuelven el input en una etiqueta o un div.
           // Atribuir únicamente el input principal al primer componente de campo.
           if (key && field && el.matches("input:not([type=hidden]),textarea")) {
@@ -484,6 +501,41 @@ const css = "dist/client/_next/static/css/";
           view = label;
         },
       });
+    }
+    // Los límites de error sustituyen la aplicación. El motor sólo se carga en el ensayo.
+    if (!subset || subset === "errors") {
+      for (const [file, label] of [
+        ["error", "pantalla"],
+        ["global-error", "aplicación"],
+      ]) {
+        view = "Recuperación · Error de " + label;
+        const script = (
+          await load("esbuild").build({
+            stdin: {
+              contents:
+                require("./niza-trial-config.cjs").auditHelpers +
+                'import Page from "./app/' +
+                file +
+                '";import {createRoot} from "react-dom/client";window.auditScreen={section:"Recuperación"};createRoot(' +
+                (file === "global-error"
+                  ? "document"
+                  : 'document.getElementById("app")') +
+                ').render(<Page error={new Error("Ensayo")} reset={()=>{}}/>);',
+              loader: "tsx",
+              resolveDir: process.cwd(),
+            },
+            bundle: true,
+            write: false,
+            jsx: "automatic",
+            define: { __NIZA_TRIAL__: "true", __NIZA_PROFESSIONALS__: "[]" },
+            plugins: [require("./niza-control-source.cjs").plugin],
+          })
+        ).outputFiles[0].text;
+        await page.goto("http://127.0.0.1/");
+        await page.addScriptTag({ content: script });
+        await page.getByRole("button", { name: "Reintentar" }).waitFor();
+        await collect(view);
+      }
     }
     if (!subset || subset === "public") {
       const helper = load("esbuild").buildSync({
