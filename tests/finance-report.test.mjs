@@ -37,3 +37,30 @@ test("bitácora de pagos captura cambios y se revierte junto con la escritura",a
  assert.equal(db.prepare("SELECT count(*) AS count FROM finance_payment_audit WHERE owner_id='b'").get().count,0);
  db.close();
 });
+
+test("dashboard: cada paciente y tramo reconcilian producción, pagos, deuda y anticipos",()=>{
+ const r=report();
+ assert.equal(r.granularity,"week");assert.equal(r.timeline.length,5);
+ for(const key of ["produced","collected"]){
+   assert.equal(r.patients.reduce((sum,p)=>sum+p[key],0),r.summary[key]);
+   assert.equal(r.timeline.reduce((sum,p)=>sum+p[key],0),r.summary[key]);
+   for(const p of r.patients)assert.equal(p.timeline.reduce((sum,t)=>sum+t[key],0),p[key]);
+ }
+ assert.equal(r.patients.reduce((sum,p)=>sum+p.owed,0),r.summary.totalOwed);
+ assert.equal(r.patients.reduce((sum,p)=>sum+p.advance,0),r.summary.advance);
+ assert.equal(r.patients.find(p=>p.patientId===2).collected,5000);
+ assert.deepEqual(report("a").patients.map(p=>p.patientId),[1]);
+ assert.equal(report("a").timeline.reduce((sum,p)=>sum+p.collected,0),30000);
+ const long=makeFinanceReport(input,"2026-01-01","2026-12-31");
+ assert.equal(long.granularity,"month");assert.equal(long.timeline.length,12);
+ assert.equal(long.timeline.at(-1).produced,180000);
+ const empty=makeFinanceReport(input,"2026-12-01","2026-12-02");
+ assert.equal(empty.granularity,"day");assert.equal(empty.timeline.length,2);assert.equal(empty.summary.produced,0);assert.equal(empty.summary.totalOwed,140000);
+});
+test("dashboard incluye paciente pagado y pago sin plan solo en ámbito autorizado",()=>{
+ const r=makeFinanceReport({...input,budgets:[...input.budgets,record(3,3,"a",40000)],patients:[...input.patients,{id:3,name:"Paciente C"},{id:4,name:"Paciente D"}],payments:[...input.payments,payment(4,3,3,40000),payment(5,4,null,3000)]},"2026-12-01","2026-12-31");
+ assert.equal(r.patients.find(p=>p.patientId===3).owed,0);
+ assert.equal(r.patients.find(p=>p.patientId===3).collected,40000);
+ assert.equal(r.patients.find(p=>p.patientId===4).collected,3000);
+ assert.equal(r.debtors.some(p=>p.patientId===3),false);
+});

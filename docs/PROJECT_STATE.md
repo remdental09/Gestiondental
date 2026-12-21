@@ -1143,3 +1143,8 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 - docs/NIZA-PRUEBA-ESCRITORIO.md: las mismas 30 órdenes con la herramienta esperada y qué debe pasar, para probar a mano en el PC. Falta que Luis ponga OPENAI_LIVE_TEST_API_KEY en GitHub (Settings → Secrets) y las corra; sin voz real hasta entonces.
 
 - Niza (21-dic-2026): el ingreso, modificación y búsqueda por RUN/RUT cotejan la propuesta con el texto final de voz o chat. Se conserva el cuerpo al pedir el verificador; cuando el modelo discrepa de la transcripción o se ingresa por voz, se confirma la lectura exacta una sola vez. No se completan ceros ni se calcula el verificador. El servidor rechaza intentos de guardar o buscar un RUT ambiguo o inválido.
+
+### Finanzas: dashboard visual y análisis individual
+- Dashboard inicial con indicadores, series temporales de producción/recaudación, ranking interactivo de pacientes, medios de pago y prestaciones.
+- Vista Pacientes con búsqueda, gráfico individual, saldos actuales y acceso a ficha; los importes por período y saldos actuales usan el mismo informe autorizado.
+- El gráfico agrupa días, bloques de siete días o meses según el rango. No cambia pagos, planes ni bitácora.

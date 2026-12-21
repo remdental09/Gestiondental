@@ -15,6 +15,8 @@ export type FinanceInput = {
 export const financeRange = (from:string, to:string) => validIsoDate(from) && validIsoDate(to) && from<=to && Date.parse(to)-Date.parse(from)<=366*86400000;
 const total=(values:number[])=>{const value=values.reduce((s,n)=>s+n,0);if(!Number.isSafeInteger(value))throw Error("Monto fuera de rango");return value;};
 const money=(n:number)=>{if(!Number.isSafeInteger(n)||n<0)throw Error("Monto inválido");return n;};
+type FinancePoint={day:string;produced:number;collected:number};
+type PatientMetrics={patientId:number;name:string;owed:number;advance:number;produced:number;collected:number;timeline:FinancePoint[]};
 export function makeFinanceReport(input:FinanceInput, from:string, to:string, personalId?:string) {
   if(!financeRange(from,to))throw Error("Período inválido");
   const inside=(day:string)=>day>=from&&day<=to;
@@ -24,6 +26,27 @@ export function makeFinanceReport(input:FinanceInput, from:string, to:string, pe
   const period=payments.filter(p=>inside(p.paid_on));
   const people=new Map(input.patients.map(p=>[p.id,p.name]));
   const byPatient=new Map<number,{patientId:number;name:string;owed:number;advance:number}>();
+  const patientMetrics=new Map<number,PatientMetrics>();
+  const patientPoints=new Map<number,Map<string,FinancePoint>>();
+  const span=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
+  const granularity=span>90?"month":span>14?"week":"day";
+  const bin=(day:string)=>granularity==="month"?day.slice(0,7)+"-01":granularity==="week"?new Date(Date.parse(from)+Math.floor((Date.parse(day)-Date.parse(from))/(7*86400000))*7*86400000).toISOString().slice(0,10):day;
+  const timeline=new Map<string,FinancePoint>();
+  for(let ms=Date.parse(from);ms<=Date.parse(to);ms+=86400000){
+    const day=bin(new Date(ms).toISOString().slice(0,10));if(!timeline.has(day))timeline.set(day,{day,produced:0,collected:0});
+  }
+  const metric=(id:number)=>{
+    if(!patientMetrics.has(id))patientMetrics.set(id,{patientId:id,name:people.get(id)||"Ficha no encontrada",owed:0,advance:0,produced:0,collected:0,timeline:[]});
+    return patientMetrics.get(id)!;
+  };
+  const addPoint=(id:number,date:string,key:"produced"|"collected",amount:number)=>{
+    const day=bin(date),m=metric(id);m[key]=total([m[key],amount]);
+    if(!patientPoints.has(id))patientPoints.set(id,new Map());
+    const points=patientPoints.get(id)!;
+    if(!points.has(day))points.set(day,{day,produced:0,collected:0});
+    const point=points.get(day)!,group=timeline.get(day)!;
+    point[key]=total([point[key],amount]);group[key]=total([group[key],amount]);
+  };
   const authors=new Map<string,{id:string;name:string;produced:number;collected:number}>();
   const author=(id:string|null,name:string|null)=>{const key=id||"";if(!authors.has(key))authors.set(key,{id:key,name:name||"Sin autor identificado",produced:0,collected:0});return authors.get(key)!;};
   const alerts:{kind:string;ref:string;detail:string;amount?:number}[]=[];
@@ -40,13 +63,15 @@ export function makeFinanceReport(input:FinanceInput, from:string, to:string, pe
     if(balance.hasUndefinedValue){undefinedValues++;alerts.push({kind:"valor_pendiente",ref:String(b.id),detail:"Plan con prestaciones sin precio definido"});}
     const patient=byPatient.get(b.patient_id)||{patientId:b.patient_id,name:people.get(b.patient_id)||"Ficha no encontrada",owed:0,advance:0};
     patient.owed=total([patient.owed,balance.toCollect]);patient.advance=total([patient.advance,balance.advance]);byPatient.set(b.patient_id,patient);
+    const m=metric(b.patient_id);m.owed=patient.owed;m.advance=patient.advance;
     for(const item of data.items.filter(item=>item.doneOn&&inside(item.doneOn))){
       const value=money(budgetItemTotal(item)), group=author(b.author_id,b.author_name);
-      group.produced=total([group.produced,value]);serviceTotals.set(item.label,total([serviceTotals.get(item.label)||0,value]));
+      addPoint(b.patient_id,item.doneOn!,"produced",value);group.produced=total([group.produced,value]);serviceTotals.set(item.label,total([serviceTotals.get(item.label)||0,value]));
     }
   }
   const methodTotals=new Map<string,number>(); const candidates=new Map<string,number>();
   for(const p of period){
+    addPoint(p.patient_id,p.paid_on,"collected",p.amount);
     methodTotals.set(p.method,total([methodTotals.get(p.method)||0,p.amount]));
     const budget=p.budget_id===null?undefined:byId.get(p.budget_id);
     const linked=budget?.patient_id===p.patient_id?budget:undefined;
@@ -73,7 +98,8 @@ export function makeFinanceReport(input:FinanceInput, from:string, to:string, pe
     return {id:a.id,paymentId:a.payment_id,actorId:a.actor_id,action:a.action,reason:a.reason,before:fields(before),after:fields(after),at:a.created_at};
   });
   const paymentAudit=personalId?[]:(input.paymentAudit??[]).filter(a=>inside(chileDay(a.at)));
-  return {currency:"CLP",from,to,scope:personalId?"own":"clinic",snapshotAt:new Date().toISOString(),summary:{
+  for(const m of patientMetrics.values())m.timeline=[...(patientPoints.get(m.patientId)?.values()??[])].sort((a,b)=>a.day.localeCompare(b.day));
+  return {granularity,timeline:[...timeline.values()],patients:[...patientMetrics.values()].sort((a,b)=>b.owed-a.owed||b.collected-a.collected||a.patientId-b.patientId),currency:"CLP",from,to,scope:personalId?"own":"clinic",snapshotAt:new Date().toISOString(),summary:{
     produced:total(groups.map(g=>g.produced)),collected,expenses,cashIn,netRecorded:expenses===null?null:collected-expenses,
     totalOwed:total(debtorRows.map(p=>p.owed)),debtorCount:debtorRows.length,advance:total([...byPatient.values()].map(p=>p.advance)),undefinedValues,
     paymentsCount:period.length,alertsCount:alerts.length,eventsCount:events.length,adjustmentsCount:adjustments.length},
