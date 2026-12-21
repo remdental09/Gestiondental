@@ -497,7 +497,7 @@ export const livePatientFunctions = [{
     type: "object",
     properties: {
       name: { type: "string", description: "Nombres y apellidos tal como se dictaron" },
-      rut: { type: "string", description: "RUT, RUN, root, rol RUT, rol único tributario o nacional del paciente. Usa esta función incluso si el ingreso ya creó la ficha. Envía el número tal como se dictó, con su dígito verificador; o el número de pasaporte / documento extranjero tal como se deletreó" },
+      rut: { type: "string", description: "RUT, RUN, root, rol RUT, rol único tributario o nacional del paciente. Usa esta función incluso si el ingreso ya creó la ficha. RUT chileno: conviértelo a cifras sueltas seguidas, sin puntos ni espacios, guion y dígito verificador (0-9 o K): «8.111.466 raya 8» → 8111466-8, «diez millones… trece, ka» → 10000013-K. Pasaporte o documento extranjero: el número de pasaporte / documento extranjero tal como se deletreó" },
       documentType: { type: "string", enum: ["rut", "pasaporte", "extranjero"], description: "rut (por defecto); pasaporte si dice «pasaporte» o el paciente es extranjero sin RUT y da su pasaporte; extranjero para otro documento de su país (DNI, cédula)" },
       occupation: { type: "string", description: "Profesión, oficio u ocupación, texto libre tal como la dijo (cualquiera: «dueña de casa», «jubilado», «gasfíter», «estudiante»); nunca se rechaza" },
       gender: { type: "string", description: "Género si el profesional lo dice o corrige. Si no lo dice, omítelo: SpeakDent lo deduce de nombres evidentes y solo pide preguntarlo si el nombre es raro o ambiguo" },
