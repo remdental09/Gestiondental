@@ -192,7 +192,7 @@ import { NO_PRIORITY, PriorityDialog, PriorityEditField, PriorityField, Priority
 import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 import type { LiveNavigation } from "@/lib/live-navigation";
 import { liveProfilePatch } from "@/lib/live-patient-profile";
-import { autoSkippedNote, livePatientPending, namesMatch, newPatientGuide, settleProfileMisses, registeredMatches, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
+import { autoSkippedNote, inferredGenderNote, livePatientPending, namesMatch, newPatientGuide, settleProfileMisses, registeredMatches, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
 import { INSTALLED_APP_COOKIE_VALUE, isInstalledDisplay, NIZA_LAUNCHER_KEY } from "@/lib/install-app";
 import { addDismissed, INTAKE_ALERT_DISMISSED_KEY, INTAKE_ALERT_SOUND_KEY, intakesToAnnounce, newArrivals, playIntakeChime, readDismissed, type IntakeAlertItem } from "@/lib/intake-alert";
@@ -427,7 +427,7 @@ export default function Home(){
   const [saving,setSaving]=useState(false),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState("");
   const [exporting,setExporting]=useState(false),[exportError,setExportError]=useState("");
   const savingRef=useRef(false);
-  const newPatientSkippedRef=useRef<NewPatientStepKey[]>([]);
+  const newPatientSkippedRef=useRef<NewPatientStepKey[]>([]);const newPatientQuickRef=useRef(false);
   const newPatientMissRef=useRef<Record<string,number>>({});
   // Ingreso por voz: la ficha se crea apenas hay nombre y apellido y luego se actualiza con cada dato que Niza anota.
   const liveIntakeRef=useRef<{id:number;at:number;reasonSet:boolean}|null>(null);
@@ -914,7 +914,7 @@ export default function Home(){
   };
   // «Crear paciente» dictado: abre el formulario vacío; los datos sensibles se escriben a mano. Si el dictado traía la atención, se lleva a la ficha nueva al guardar.
   const pendingDictationRef=useRef("");
-  const openNewPatientForm=(text:string)=>{newPatientSkippedRef.current=[];newPatientMissRef.current={};resetModal();pendingDictationRef.current=text;patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};modalRef.current="patient";setPatientAttemptedSave(false);setPatientError("");setModal("patient");setMobileNav(false);window.setTimeout(()=>nameRef.current?.focus(),50)};
+  const openNewPatientForm=(text:string)=>{newPatientSkippedRef.current=[];newPatientMissRef.current={};newPatientQuickRef.current=false;resetModal();pendingDictationRef.current=text;patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};modalRef.current="patient";setPatientAttemptedSave(false);setPatientError("");setModal("patient");setMobileNav(false);window.setTimeout(()=>nameRef.current?.focus(),50)};
   const choosePendingPatientIntake=(intakeId:number,intakeOverride?:PendingPatientIntake)=>{
     const intake=intakeOverride??pendingPatientIntakes.find(item=>item.id===intakeId);
     if(!intake)return;
@@ -1976,12 +1976,15 @@ export default function Home(){
         });
         if(data.patient?.id!==patientId||data.patient?.name!==name)return {saved:false,verificationFailed:true,message:"No pude verificar el nombre. Revisa la ficha; no repitas la escritura."};
         setPatients(previous=>previous.map(item=>item.id===patientId?{...item,name}:item));
-        if(liveIntakeRef.current?.id===patientId){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};}
+        if(liveIntakeRef.current?.id===patientId){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};newPatientQuickRef.current=false;}
         return {saved:true,verified:true,patientId,name,message:"Nombre corregido y verificado. No preguntes otros datos."};
       }catch(e){return {saved:false,message:e instanceof Error?e.message:"No pude confirmar la corrección. Revisa la ficha antes de repetir."};}
     }
     // Género, estado civil o educación que no calzan dos veces: se dejan en blanco y se sigue (no quedar pegada en «Datos adicionales»).
     const {intake,autoSkipped}=settleProfileMisses(spoken,newPatientMissRef.current),skippedNote=autoSkippedNote(autoSkipped);
+    // «Ficha rápida» (21-dic-2026): con nombre y apellido (y RUT si lo dijo) se crea y no se pregunta nada más.
+    if(intake.quick)newPatientQuickRef.current=true;
+    let genderNote="";
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
     // Ingreso en curso: la ficha ya se creó con el nombre y el apellido; cada dato nuevo se guarda de inmediato en ella.
     const current=liveIntakeRef.current,currentPatient=current&&Date.now()-current.at<20*60_000?patients.find(item=>item.id===current.id):undefined;
@@ -2006,7 +2009,9 @@ export default function Home(){
       if(f.phone!==undefined){payload.phone=f.phone;written.push("teléfono")}
       if(f.email!==undefined){payload.email=f.email;written.push("correo")}
       if(f.reason!==undefined){payload.reason=f.reason;written.push("motivo")}
-      const extras=liveProfilePatch(f);if(Object.keys(extras).length||f.documentCountry!==undefined){payload.profile={...emptyProfile(),...(currentPatient.profile??{}),...extras,...(f.documentCountry!==undefined?{documentCountry:f.documentCountry}:{})};written.push(...Object.keys(extras));if(f.documentCountry!==undefined)written.push("país del documento")}
+      const extras=liveProfilePatch(f);
+      if(f.gender===undefined&&intake.inferredGender&&!String(currentPatient.profile?.gender??"").trim()){extras.gender=intake.inferredGender;genderNote=inferredGenderNote(intake.inferredGender)}
+      if(Object.keys(extras).length||f.documentCountry!==undefined){payload.profile={...emptyProfile(),...(currentPatient.profile??{}),...extras,...(f.documentCountry!==undefined?{documentCountry:f.documentCountry}:{})};written.push(...Object.keys(extras));if(f.documentCountry!==undefined)written.push("país del documento")}
       let latest=currentPatient;
       if(written.length){
         try{
@@ -2019,9 +2024,9 @@ export default function Home(){
         }catch(e){return {filled:false,created:true,saved:false,inProgress:true,error:e instanceof Error?e.message:"No se pudo guardar ese dato.",patientId:currentPatient.id,message:e instanceof Error?e.message:"No se pudo guardar ese dato."}}
       }
       current.at=Date.now();
-      const guide=newPatientGuide({name:latest.name,rut:latest.rut||"",phone:latest.phone||"",birthDate:latest.birthDate||"",...liveProfilePatch(latest.profile??{}),email:latest.email||"",reason:current.reasonSet?latest.reason:""},newPatientSkippedRef.current);
-      if(saveNow||!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};return {filled:true,created:true,saved:true,...(f.rut&&payload.documentType==="rut"?{verified:true}:{}),inProgress:false,patientId:latest.id,name:latest.name,written,message:skippedNote+"Todo quedó guardado en la ficha. No preguntes nada más."}}
-      return {filled:true,created:true,saved:true,...(f.rut&&payload.documentType==="rut"?{verified:true}:{}),inProgress:true,patientId:latest.id,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:skippedNote+"Guardé "+(written.join(", ")||"nada nuevo")+" en la ficha. "+guide.message};
+      const guide=newPatientGuide({name:latest.name,rut:latest.rut||"",phone:latest.phone||"",birthDate:latest.birthDate||"",...liveProfilePatch(latest.profile??{}),email:latest.email||"",reason:current.reasonSet?latest.reason:""},newPatientSkippedRef.current,newPatientQuickRef.current);
+      if(saveNow||!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};newPatientQuickRef.current=false;return {filled:true,created:true,saved:true,...(f.rut&&payload.documentType==="rut"?{verified:true}:{}),inProgress:false,patientId:latest.id,name:latest.name,written,message:skippedNote+genderNote+"Todo quedó guardado en la ficha. No preguntes nada más."}}
+      return {filled:true,created:true,saved:true,...(f.rut&&payload.documentType==="rut"?{verified:true}:{}),inProgress:true,patientId:latest.id,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:skippedNote+genderNote+"Guardé "+(written.join(", ")||"nada nuevo")+" en la ficha. "+guide.message};
     }
     liveIntakeRef.current=null;
     // ¿Ya está ingresado? Mismo RUT: nunca se duplica. Mismo nombre: se pregunta si es otra persona.
@@ -2030,6 +2035,7 @@ export default function Home(){
     if(found.byRut.length)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:`Ya está ingresado con ese documento: ${found.byRut[0].name}. Abre su ficha con open_patient_record (patientId ${found.byRut[0].id}); no se crea otra.`};
     if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:`Ya hay ficha con ese nombre: ${found.byName.map(item=>item.name+(item.rut?" (RUT "+item.rut+")":"")).join("; ")}. Pregunta si es esa persona y abre su ficha; solo si dice que es otra persona, repite con differentPerson=true.`};
     if(modalRef.current!=="patient")openNewPatientForm("");
+    if(intake.quick)newPatientQuickRef.current=true;
     if(intake.skip?.length)newPatientSkippedRef.current=[...new Set([...newPatientSkippedRef.current,...intake.skip])];
     const f=intake.fields,draft:PatientDraft={...patientDraftRef.current},written:string[]=[];
     if(f.name!==undefined){setName(f.name);draft.name=f.name;written.push("nombre")}
@@ -2039,6 +2045,7 @@ export default function Home(){
     if(f.phone!==undefined){setPhone(f.phone);draft.phone=f.phone;written.push("teléfono")}
     if(f.email!==undefined){setEmail(f.email);draft.email=f.email;written.push("correo")}
     const extras=liveProfilePatch(f);if(Object.keys(extras).length){changeProfile(extras);written.push(...Object.keys(extras))}
+    if(f.gender===undefined&&intake.inferredGender&&!profileRef.current.gender){changeProfile({gender:intake.inferredGender});written.push("gender");genderNote=inferredGenderNote(intake.inferredGender)}
     if(f.reason!==undefined){setReason(f.reason);draft.reason=f.reason;written.push("motivo")}
     patientDraftRef.current=draft;setPatientError("");
     const shown={name:draft.name,rut:draft.rut,birthDate:draft.birthDate,phone:draft.phone,email:draft.email};
@@ -2054,26 +2061,26 @@ export default function Home(){
         const extrasNow=liveProfilePatch(profileRef.current);
         liveIntakeRef.current={id:created.id,at:Date.now(),reasonSet:Boolean(draft.reason.trim())};
         resetModal();
-        const guide=newPatientGuide({...draft,...extrasNow,name:created.name},newPatientSkippedRef.current);
-        if(!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={}}
-        return {filled:true,created:true,saved:true,inProgress:Boolean(guide.nextQuestion),patientId:created.id,name:created.name,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:skippedNote+"Ficha creada y guardada; lo que sigas dictando se guarda de inmediato. "+(guide.nextQuestion?guide.message:"Ya están todos los datos.")};
+        const guide=newPatientGuide({...draft,...extrasNow,name:created.name},newPatientSkippedRef.current,newPatientQuickRef.current);
+        if(!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};newPatientQuickRef.current=false}
+        return {filled:true,created:true,saved:true,inProgress:Boolean(guide.nextQuestion),patientId:created.id,name:created.name,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:skippedNote+genderNote+"Ficha creada y guardada; lo que sigas dictando se guarda de inmediato. "+(guide.nextQuestion?guide.message:"Ya están todos los datos.")};
       }catch(e){return {filled:true,created:false,form:shown,message:e instanceof Error?e.message:"No se pudo crear la ficha."}}
       finally{savingRef.current=false;setSaving(false)}
     }
     if(!saveNow){
       // Ingreso guiado: se pregunta una caja a la vez hasta que el profesional diga «está bien» (save=true).
-      const guide=newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current);
-      return {filled:true,written,created:false,inProgress:true,form:shown,pending,nextQuestion:guide.nextQuestion,remaining:guide.remaining,canSave:guide.canSave,message:skippedNote+"Escribí "+(written.join(", ")||"nada nuevo")+" en «Nuevo paciente». Aún no se guarda. "+guide.message};
+      const guide=newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current,newPatientQuickRef.current);
+      return {filled:true,written,created:false,inProgress:true,form:shown,pending,nextQuestion:guide.nextQuestion,remaining:guide.remaining,canSave:guide.canSave,message:skippedNote+genderNote+"Escribí "+(written.join(", ")||"nada nuevo")+" en «Nuevo paciente». Aún no se guarda. "+guide.message};
     }
-    if(!draft.name||draft.name.trim().split(/\s+/).filter(Boolean).length<2)return {filled:written.length>0,written,created:false,inProgress:true,form:shown,nextQuestion:newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current).nextQuestion,message:"Para guardar falta el nombre y al menos un apellido. Pregúntalo: ¿Nombre y apellido del paciente?"};
+    if(!draft.name||draft.name.trim().split(/\s+/).filter(Boolean).length<2)return {filled:written.length>0,written,created:false,inProgress:true,form:shown,nextQuestion:newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current,newPatientQuickRef.current).nextQuestion,message:"Para guardar falta el nombre y al menos un apellido. Pregúntalo: ¿Nombre y apellido del paciente?"};
     if(savingRef.current)return {filled:true,created:false,message:"Ya se está guardando la ficha. Espera el resultado."};
     savingRef.current=true;setSaving(true);
     try{
       const intakeId=selectedPatientIntakeId??undefined;
       const created=await savePatientDraft(draft,intakeId);
       if(intakeId)setPendingPatientIntakes(previous=>previous.filter(item=>item.id!==intakeId));
-      resetModal();newPatientSkippedRef.current=[];newPatientMissRef.current={};
-      return {filled:true,created:true,patientId:created.id,name:created.name,rut:created.rut||"",pending,message:"Ficha creada"+(pending.length?". Queda pendiente: "+pending.join(", ")+"; se completa después en «Editar datos».":".")};
+      resetModal();newPatientSkippedRef.current=[];newPatientMissRef.current={};newPatientQuickRef.current=false;
+      return {filled:true,created:true,patientId:created.id,name:created.name,rut:created.rut||"",pending,message:genderNote+"Ficha creada"+(pending.length?". Queda pendiente: "+pending.join(", ")+"; se completa después en «Editar datos».":".")};
     }catch(e){return {filled:true,created:false,form:shown,message:e instanceof Error?e.message:"No se pudo crear la ficha."}}
     finally{savingRef.current=false;setSaving(false)}
   };

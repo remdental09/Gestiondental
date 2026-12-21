@@ -80,6 +80,15 @@ export async function bookingProfessionals(ownerId: string): Promise<Professiona
   return results.map(of);
 }
 
+/** Guarda el box predeterminado de un profesional cuando lo dice por voz («el predeterminado es el 1»). Solo boxes habilitados. */
+export async function setProfessionalDefaultBox(ownerId: string, professionalId: number, boxId: number): Promise<boolean> {
+  if (!Number.isSafeInteger(professionalId) || professionalId <= 0 || !Number.isSafeInteger(boxId) || boxId <= 0) return false;
+  if (!(await listBoxes(ownerId)).some(box => box.id === boxId && box.enabled)) return false;
+  const db = await database();
+  const result = await db.prepare("UPDATE professionals SET default_box_id = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND active = 1").bind(boxId, now(), professionalId, ownerId).run() as { meta?: { changes?: number } };
+  return (result.meta?.changes ?? 0) > 0;
+}
+
 /** Profesional del espacio por id (activo o no). */
 export async function getProfessional(ownerId: string, id: number): Promise<Professional | null> {
   const db = await database();

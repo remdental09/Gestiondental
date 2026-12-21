@@ -10,6 +10,12 @@
 ## Box predeterminado por profesional · 21 de diciembre de 2026
 - Configuración → Profesionales permite elegir un box habilitado o preguntar en cada cita. Los registros existentes comienzan en modo preguntar.
 - Niza usa el box del profesional identificado, acepta un box indicado expresamente y pide elegir si el predeterminado dejó de estar habilitado. La agenda manual preselecciona el box al cambiar de profesional. Los horarios y citas existentes no cambian.
+- Por voz, «el predeterminado es el 1» (o rememberBox=true) agenda en ese box y lo deja guardado como predeterminado del profesional (solo titular o el propio profesional). «El predeterminado» sin número y sin box guardado responde que no hay uno guardado y pregunta. Una pregunta de box ya no cuenta como «relectura fallida» en los incidentes de Niza.
+
+## Ingreso por voz: ficha rápida, género y estado civil · 21 de diciembre de 2026
+- fill_new_patient_form con quick=true crea la ficha con nombre y apellido (y RUT si se dijo) y termina sin preguntar más; el resto queda para «Editar datos».
+- El género se completa solo con nombres evidentes (lib/gender-from-name.ts: listas + terminación -a/-o con excepciones); nombres raros o ambiguos se preguntan. Nunca pisa un género ya guardado ni el que diga el profesional.
+- Estado civil acepta los de Chile (soltero/a, casado/a, viudo/a, divorciado/a, separado/a, conviviente civil) en frases («quedó viuda», «viuda, no tiene pareja»), diminutivos e inglés. Profesión es texto libre sin rechazo; se quita el relleno hablado. Nombres de caja en español (profesion, estadoCivil…) también se aceptan.
 
 ## Consulta de deuda por Niza · 21 de diciembre de 2026
 - La lista de morosos entrega la suma completa en CLP y la cantidad de pacientes antes de paginar; las páginas tienen nextOffset para seguir leyendo nombres y saldos. Conserva la definición de deuda por prestaciones realizadas, no el presupuesto pendiente de ejecutar.

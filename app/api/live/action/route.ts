@@ -8,7 +8,7 @@ import { canUseLiveSharedWrite, liveSharedAuditKind } from "@/lib/live-shared-ro
 import { recordEvent } from "@/app/account-events";
 import { listBoxes } from "@/app/box-db";
 import { bookingBoxChoice } from "@/lib/professional-box";
-import { bookingProfessionals, listProfessionals } from "@/app/professionals-db";
+import { bookingProfessionals, listProfessionals, setProfessionalDefaultBox } from "@/app/professionals-db";
 import { ownerSeedOf } from "@/app/professional-owner";
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     return Response.json({bookingSetup:true, boxes},{headers:{"Cache-Control":"no-store"}});
   }
   // Niza no puede agendar sin elegir un box real del espacio actual, ni siquiera con aprobación o sobrecupo.
-  let selectedBoxId: number | undefined;
+  let selectedBoxId: number | undefined, defaultBoxSaved = false;
   if (data.name === "create_appointment") {
     // El titular inicial puede no haber abierto todavía Configuración → Profesionales.
     let professionals = await bookingProfessionals(user.userId);
@@ -54,6 +54,11 @@ export async function POST(request: Request) {
     const boxes = await listBoxes(user.userId);
     const choice = bookingBoxChoice(boxes, professionals, args, { email: user.email, isOwner: spaceRoleOf(user) === "titular" });
     if (!choice.ok) return Response.json(choice.response,{headers:{"Cache-Control":"no-store"}});
+    // «El predeterminado es el 1»: queda guardado para sus próximas citas. Solo el titular o el propio profesional.
+    const self = (user.email ?? "").trim().toLowerCase();
+    if (choice.rememberDefault && (spaceRoleOf(user) === "titular" || (!!self && choice.professional.email === self)))
+      defaultBoxSaved = await setProfessionalDefaultBox(user.userId, choice.professional.id, choice.box.id).catch(() => false);
+    delete args.rememberBox;
     args.box = choice.box.name;
     args.professional = choice.professional.name;
     selectedBoxId = choice.box.id;
@@ -66,7 +71,7 @@ export async function POST(request: Request) {
       const boxes = (await listBoxes(user.userId)).filter(box => box.enabled).map(({id,name}) => ({id,name}));
       value = {...(value as Record<string,unknown>), boxes};
     }
-    if (data.name === "create_appointment" && selectedBoxId !== undefined) value = {...(value as Record<string,unknown>), selectedBoxId};
+    if (data.name === "create_appointment" && selectedBoxId !== undefined) value = {...(value as Record<string,unknown>), selectedBoxId, ...(defaultBoxSaved ? { defaultBoxSaved: true, defaultBoxNote: "Ese box quedó como predeterminado para las próximas citas." } : {})};
   }
   // El motor periodontal ya releyó la instantánea exacta. Conserva el ID aunque el examen sea extenso.
   if (data.name === "save_periodontal_exam" && value && typeof value === "object" && !Array.isArray(value)) {
