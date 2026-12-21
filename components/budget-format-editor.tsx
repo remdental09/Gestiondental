@@ -9,10 +9,10 @@ const POSITIONS: Array<{ key: NamePosition; label: string; hint: string }> = [
 ];
 
 /** Controles del diseño del PDF (colores, nombre, datos, condiciones). Los usan Configuración y la vista previa del presupuesto. */
-export function BudgetFormatEditor({ format, onChange, logo, profileClinic }: { format: BudgetFormat; onChange: (next: BudgetFormat) => void; logo: { has: boolean; embeddable: boolean }; profileClinic?: BudgetClinicData | null }) {
+export function BudgetFormatEditor({ format, onChange, logo, profileClinic, hasHabilitacionQr }: { format: BudgetFormat; onChange: (next: BudgetFormat) => void; logo: { has: boolean; embeddable: boolean }; profileClinic?: BudgetClinicData | null; hasHabilitacionQr?: boolean }) {
   const set = (patch: Partial<BudgetFormat>) => onChange({ ...format, ...patch });
   const pickPalette = (palette: PaletteKey) => set(palette === "propio" ? { palette } : { palette, primary: PALETTES[palette].primary, accent: PALETTES[palette].accent });
-  const check = (key: "showRut" | "showSpecialty" | "showTitles" | "showLogo" | "showChile" | "keepDefaultNotes", label: string, disabled = false) =>
+  const check = (key: "showRut" | "showSpecialty" | "showTitles" | "showLogo" | "showHabilitacionQr" | "showChile" | "keepDefaultNotes", label: string, disabled = false) =>
     <label className={"flex items-center gap-2 text-sm " + (disabled ? "text-[#a5a4b0]" : "text-[#37353e]")}><input type="checkbox" className="size-4 accent-[#594775]" checked={format[key] && !disabled} disabled={disabled} onChange={e => set({ [key]: e.target.checked })}/>{label}</label>;
   const setClinic = (patch: Partial<BudgetClinicData>) => set({ clinic: { ...format.clinic, ...patch } });
   const hasProfile = Boolean(profileClinic && Object.values(profileClinic).some(Boolean));
@@ -58,8 +58,10 @@ export function BudgetFormatEditor({ format, onChange, logo, profileClinic }: { 
         {check("showTitles", "Otros títulos (de tu perfil)")}
         {check("showRut", "RUT")}
         {check("showChile", "Numeración chilena junto a la FDI")}
+        {check("showHabilitacionQr", "QR de la Superintendencia de Salud")}
         {check("showLogo", logo.has ? (logo.embeddable ? "Logo de la clínica" : "Logo de la clínica (súbelo en PNG o JPG para que salga en el PDF)") : "Logo de la clínica (agrégalo en el perfil de la clínica)", !logo.embeddable)}
       </div>
+      {format.showHabilitacionQr && <p className="text-xs text-[#6e6b7b]">{hasHabilitacionQr === false ? "Para mostrar el QR, sube y aprueba tu certificado de inscripción en Habilitación para emitir recetas." : "El QR de habilitación se mostrará junto a la verificación del presupuesto cuando esté disponible."}</p>}
       <label className="block text-sm text-[#37353e]">N° de registro de prestador (opcional)
         <input maxLength={60} value={format.registry} onChange={e => set({ registry: e.target.value })} placeholder="Ej.: 123456 (Superintendencia de Salud)" className="mt-1 block min-h-10 w-full rounded-lg border border-[#dfd8d2] bg-white px-3 text-base sm:text-sm"/>
       </label>
