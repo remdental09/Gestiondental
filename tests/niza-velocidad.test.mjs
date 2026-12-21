@@ -73,7 +73,7 @@ test("select_engine con paciente: el nivel siguiente sigue las mismas reglas que
 
 test("el panel: carga y búsqueda en paralelo, intención según la última frase, pantalla de las lecturas después del resultado", () => {
   const panel = read("../components/gpt-live-panel.tsx");
-  assert.match(panel, /const search = isEngine\(requested\) \? patientSearchAlongside\(callArgs\.patient/);
+  assert.match(panel, /const search = isEngine\(requested\) && !rutCheck\.question \? patientSearchAlongside\(callArgs\.patient/);
   assert.ok(panel.indexOf("const search = isEngine") < panel.indexOf("await engines.select(requested)"), "la búsqueda parte antes de esperar al motor");
   assert.match(panel, /applyTranscriptTurn\(state=>onDone\(state,said\)\)/);
   assert.match(panel, /if \(toolKind\(item\.name\) === "read"\) \{/);

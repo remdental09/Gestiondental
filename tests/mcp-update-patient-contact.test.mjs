@@ -162,3 +162,12 @@ test('acepta el RUN / RUT tal como se dictó por voz («… raya 5», en palabra
     assert.equal(result.result.structuredContent.patient.rut, '123456785', said);
   }
 });
+
+test('rechaza texto con cifras válidas pero contexto o verificador ambiguo, sin escribir', async () => {
+  for (const said of ['12.345.678-5 o seis', '81114668', '12.345.678-6']) {
+    const patient = { id: 8, ownerId: 'owner-1', name: 'Paciente María de Prueba', birthDate: '1980-01-01', rut: '', phone: '', email: '', updatedAt: '' };
+    const result = await call(createHandler(patient), { patientId: 8, fullName: 'Paciente María de Prueba', identityBirthDate: '1980-01-01', rut: said, confirmed: true });
+    assert.equal(result.result.structuredContent.saved, false, said);
+    assert.equal(patient.rut, '');
+  }
+});

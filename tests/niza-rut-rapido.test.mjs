@@ -27,3 +27,16 @@ test("ingreso directo sin cambio de motor y pregunta breve",()=>{
   assert.match(livePatientFunctions[0].description,/Con RUT válido, pasa a nextQuestion/);
   assert.equal(newPatientGuide({name:"Ana Prueba"}).nextQuestion,"¿Cuál es su RUT, con el dígito verificador?");
 });
+
+test("RUN no completado por inferencia: no rellena ceros ni acepta cuerpos ambiguos",()=>{
+  assert.equal(spokenRut("ocho, once, cuatrocientos sesenta y seis guion ocho").status,"unclear");
+  assert.equal(spokenRut("81114668").status,"ambiguous"); // también puede ser el cuerpo de 8 cifras
+  assert.equal(spokenRut("8111466").status,"missing_dv");
+  assert.equal(spokenRut("12.345.678 guion cinco o seis").status,"unclear");
+  assert.deepEqual(spokenRut("1 2 3 4 5 6 7 0 raya letra ka"),{status:"ok",rut:"12.345.670-K"});
+});
+
+test("si el dictado termina en guion solo pide el verificador; ca se entiende como K",()=>{
+  assert.deepEqual(spokenRut("12.345.678 guion"),{status:"missing_dv",heard:"12.345.678"});
+  assert.deepEqual(spokenRut("12.345.670 raya ca"),{status:"ok",rut:"12.345.670-K"});
+});

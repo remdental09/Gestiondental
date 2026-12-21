@@ -498,7 +498,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "paciente-rut-literal", tipo: "comportamiento", motores: "base",
     orden: ["rut", "run", "raya", "guion"], ejemplo: "Su RUT es 12.345.678 raya 5",
-    regla: "El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo convierte y valida. Si falta el dígito verificador, pregunta solo ese dígito.",
+    regla: "El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo compara con la transcripción final y valida. Si falta el dígito verificador, conserva el cuerpo y pregunta solo ese dígito. En un ingreso por voz o si la IA y la transcripción difieren, confirma una sola vez la lectura sin inventar cifras.",
     ancla: { texto: "Pasa lo oído literalmente en rut" },
     origen: { pr: 1024, fecha: "2026-12-17", motivo: "Convertía o inventaba cifras del RUT dictado." },
     prueba: "tests/niza-rut-rapido.test.mjs", estado: "vigente",

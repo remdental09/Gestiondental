@@ -305,7 +305,7 @@ export function fieldValue(target: { type?: string } | null, label: string, text
   }
   if (/\b(rut|run)\b/.test(normalizeLabel(label))) {
     const rut = spokenRut(text);
-    if (rut.status === "ok") return rut.rut;
+    return !text.trim() ? "" : rut.status === "ok" ? rut.rut : null;
   }
   return text;
 }
