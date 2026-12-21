@@ -49,7 +49,7 @@ test('fill_new_patient_form recibe skip y Niza sabe cuándo guardar', () => {
 
 test('la pantalla guía el ingreso y solo guarda con save=true', () => {
   const page = read('../app/page.tsx');
-  assert.match(page, /newPatientGuide\(\{\.\.\.draft,\.\.\.liveProfilePatch\(profileRef\.current\)\},newPatientSkippedRef\.current\)/);
+  assert.match(page, /newPatientGuide\(\{\.\.\.draft,\.\.\.liveProfilePatch\(profileRef\.current\)\},newPatientSkippedRef\.current,newPatientQuickRef\.current\)/);
   assert.match(page, /nextQuestion:guide\.nextQuestion/);
   assert.match(page, /inProgress:true/);
   assert.match(page, /falta el nombre y al menos un apellido/);

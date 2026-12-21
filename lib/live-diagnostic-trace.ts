@@ -7,6 +7,17 @@ const safeMs=(n:number)=>Number.isFinite(n)?Math.max(0,Math.min(300000,Math.roun
 export function traceHttp(status:number):TraceCode{
  return status>=200&&status<300?"ok":status>=400&&status<500?"http_4xx":status>=500&&status<600?"http_5xx":"http_other";
 }
+/** Relectura tras una escritura de agenda: solo es «failed» si se escribió y no coincide. Una pregunta pendiente
+ * (needsBoxSelection, needsProfessionalSelection, cruce…) no escribió nada: es «waiting», no un fallo (21-dic-2026). */
+export function postReadCode(output:string):TraceCode{
+ let v:Record<string,unknown>;
+ try{const p=JSON.parse(output);if(!p||typeof p!=="object"||Array.isArray(p))return "failed";v=p as Record<string,unknown>;}catch{return "failed";}
+ if(v.verified===true)return "ok";
+ if(v.verified===false||v.verificationFailed===true)return v.verificationUnavailable===true?"uncertain":"failed";
+ const asking=Object.keys(v).some(k=>/^needs[A-Z]/.test(k)&&v[k]===true)||typeof v.nextQuestion==="string"||Array.isArray(v.existingPatients);
+ if(asking)return "waiting";
+ return typeof v.error==="string"?"failed":"uncertain";
+}
 export class NizaTrace{
  private points:TracePoint[]=[];
  private group:DiagnosticGroup|undefined;

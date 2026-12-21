@@ -46,7 +46,7 @@ import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase
 import { evolutionSavedView } from "@/lib/live-evolution-return";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
-import { NizaTrace, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
+import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
@@ -2540,7 +2540,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if(reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
                       const read=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
                       return read.ok?await read.json() as unknown:null;
-                    }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===true?"ok":"failed";}catch{return "failed";}});
+                    }),postReadCode);
 
                 }
                 }
