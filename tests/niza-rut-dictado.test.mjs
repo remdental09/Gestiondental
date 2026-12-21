@@ -132,3 +132,8 @@ test("cifras sueltas mezcladas con pares y «raya», como se dicta un celular", 
   assert.equal(noDash.args.rut, "8.111.466-8");
   assert.equal(noDash.question, undefined);
 });
+
+test("un verificador dicho que no calza no se cambia por un RUT más corto con las mismas cifras", () => {
+  const result = new LiveRutGuard().check("fill_new_patient_form", { rut: "8.111.466-8" }, 1, "81.114.668-5", true, undefined, true);
+  assert.ok(result.question);
+});

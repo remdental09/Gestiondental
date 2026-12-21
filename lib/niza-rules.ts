@@ -498,10 +498,18 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "paciente-rut-literal", tipo: "comportamiento", motores: "base",
     orden: ["rut", "run", "raya", "guion"], ejemplo: "Su RUT es 12.345.678 raya 5",
-    regla: "El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo compara con la transcripción final y valida. Si falta el dígito verificador, conserva el cuerpo y pregunta solo ese dígito. En un ingreso por voz o si la IA y la transcripción difieren, confirma una sola vez la lectura sin inventar cifras.",
+    regla: "El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo compara con la transcripción final y valida. Si falta el dígito verificador, conserva el cuerpo y pregunta solo ese dígito. Si el RUT valida, la app lo escribe en el acto: repítelo en voz alta y sigue; solo si la transcripción es claramente otro número, confirma una sola vez sin inventar cifras.",
     ancla: { texto: "Pasa lo oído literalmente en rut" },
     origen: { pr: 1024, fecha: "2026-12-17", motivo: "Convertía o inventaba cifras del RUT dictado." },
     prueba: "tests/niza-rut-rapido.test.mjs", estado: "vigente",
+  },
+  {
+    id: "paciente-rut-dictado-mixto", tipo: "comportamiento", motores: "base",
+    orden: ["rut", "run", "raya", "once", "doce"], ejemplo: "Ocho, once, catorce, sesenta y seis, raya ocho",
+    regla: "Un RUT dictado en cifras sueltas mezcladas con pares («ocho, once, catorce, sesenta y seis, raya ocho») se pasa tal cual: cada número dicho vale sus cifras en orden y la app comprueba el dígito verificador. No lo agrupes ni lo conviertas tú.",
+    codigo: { archivo: "lib/live-patient-intake.ts", contiene: "Cifras sueltas mezcladas con pares" },
+    origen: { pr: 1126, fecha: "2026-12-21", motivo: "Un RUT dictado como «cinco, siete, …, once, raya 4» no se entendía y costó 5 intentos (GPT-Live 1.2)." },
+    prueba: "tests/niza-rut-dictado.test.mjs", estado: "vigente",
   },
   {
     id: "receta-via-dicha", tipo: "comportamiento", motores: "clinico",

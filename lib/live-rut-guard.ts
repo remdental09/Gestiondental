@@ -124,7 +124,7 @@ export class LiveRutGuard {
     // Una transcripción final sin ninguna cifra no respalda un RUT («no lo sé»); si no llegó a tiempo, sí vale lo repetido.
     const saidNumbers = /\d/u.test(transcript) || numberRuns(fold(transcript)).length > 0 || previous.some(text => /\d/u.test(text) || numberRuns(fold(text)).length > 0);
     if (proposed && !awaitingAnswer && !(prior?.body && turn === prior.turn + 1 && spokenVerifier(transcript) !== null)
-      && (!final || saidNumbers) && (heardBody === null || heardBody === bodyOf(proposed) || heardBody === proposed.replace(/[^\dK]/giu, "") || parsed.status === "ok")) {
+      && (!final || saidNumbers) && (heardBody === null || heardBody === bodyOf(proposed) || (parsed.status === "missing_dv" || parsed.status === "ambiguous") && heardBody === proposed.replace(/[^\dK]/giu, "") || parsed.status === "ok")) {
       if (parsed.status === "ok" && parsed.rut !== proposed) {
         this.evidence = { scope, turn, rut: parsed.rut, awaiting: true };
         return { args, question: ask(`Entendí ${parsed.rut}. ¿Es correcto?`) };
