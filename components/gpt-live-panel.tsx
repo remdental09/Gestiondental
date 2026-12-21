@@ -81,6 +81,7 @@ import { runListClinicalDocuments } from "@/lib/live-document-catalog";
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
+import { LivePhoneGuard } from "@/lib/live-phone-guard";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
@@ -234,6 +235,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const recentUtterancesRef = useRef<{ turn: number; text: string; at: number }[]>([]);
   const previousUtterances = () => { const turn = budgetTurnRef.current, now = Date.now(); return recentUtterancesRef.current.filter(item => item.turn < turn && item.turn >= turn - 3 && now - item.at <= 30_000).map(item => item.text); };
   const rutGuard = useRef(new LiveRutGuard());
+  const phoneGuard = useRef(new LivePhoneGuard());
   // Una revisión final de la transcripción del mismo turno no equivale a una orden nueva.
   const budgetTurnRef=useRef(0);
   /** Turno en que el profesional ordenó descartar borradores: un «sí» suelto en el turno siguiente sigue esa orden. */
@@ -1290,6 +1292,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     utteranceRef.current = "";
     recentUtterancesRef.current = [];
     rutGuard.current.clear();
+    phoneGuard.current.clear();
     budgetTurnRef.current++;
     budgetTranscriptFinalRef.current=false;transcriptFreshRef.current=false;
     budgetSaveAttemptTurnRef.current=-1;
@@ -1511,6 +1514,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               }
               const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && budgetTranscriptFinalRef.current, screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
               callArgs = rutCheck.args;
+              const phoneCheck = rutCheck.question ? { args: callArgs } : phoneGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, screenRef.current?.patientId, previousUtterances());
+              callArgs = phoneCheck.args;
               const journalId = operationEpoch + ":" + item.call_id;
               resumeJournal.current.started(journalId, item.name, callArgs);
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
@@ -1565,7 +1570,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 ?{ok:false,saved:false,discarded:false,reason:"context_changed",message:"Cambió la lista de borradores. No se modificó nada; indica cuál quieres usar."}
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
-              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??listStop??(communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??phoneCheck.question??listStop??(communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayAllowed) : undefined;

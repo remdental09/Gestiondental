@@ -521,6 +521,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-rut-dictado.test.mjs", estado: "vigente",
   },
   {
+    id: "paciente-telefono-dictado", tipo: "comportamiento", motores: "base",
+    orden: ["telefono", "celular", "fono", "whatsapp"], ejemplo: "Su celular es nueve, once, veintidós, treinta y tres, cuarenta y cuatro",
+    regla: "El teléfono se pasa tal como se oyó (pares, grupos, «doble uno»). Si es válido la app lo escribe en el acto: repítelo en voz alta y sigue, sin preguntar si es correcto. Si lo dictó con pausas, la app une las frases. Solo si la transcripción es claramente otro número se confirma una vez.",
+    codigo: { archivo: "lib/live-phone-guard.ts", contiene: "export class LivePhoneGuard" },
+    origen: { pr: 1130, fecha: "2026-12-21", motivo: "Luis pidió usar con el teléfono la misma técnica del RUT dictado." },
+    prueba: "tests/niza-telefono-dictado.test.mjs", estado: "vigente",
+  },
+  {
     id: "receta-via-dicha", tipo: "comportamiento", motores: "clinico",
     orden: ["via", "por boca", "oral", "sublingual", "topic", "enjuague"], ejemplo: "Vía oral, por boca",
     regla: "La vía dicha con palabras comunes («por boca», «bajo la lengua», «enjuague») se pasa tal cual en el dictado del medicamento: la app la lleva a oral, sublingual, etc. No cambies el medicamento.",

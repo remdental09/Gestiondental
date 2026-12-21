@@ -12,11 +12,11 @@ const rutLabel = (label: unknown) => typeof label === "string" && cue.test(label
 // «no», «pero» o «espera» deja de ser un sí (puede venir una corrección).
 const YES_START = /^(?:si+p?|ya|yes|correct[oa]|exact[oa]|exactamente|asi(?:\s+es)?|esta\s+bien|bien|ok(?:ay|ey)?|oka|vale|dale|perfecto|eso(?:\s+es)?|ese(?:\s+es)?|es\s+ese|afirmativo|confirm(?:o|ado)|claro|listo|de\s+acuerdo)\b/u;
 const NOT_YES = /\b(?:no|pero|espera|aguarda|cambia|corrige|mal|incorrect[oa]|equivocad[oa]|error|otro|otra|falta)\b/u;
-const affirmative = (text: string) => {
+export const affirmative = (text: string) => {
   const value = fold(text).replace(/[¡!¿?.,;:]+/gu, " ").replace(/\s+/g, " ").trim();
   return !!value && value.split(" ").length <= 8 && YES_START.test(value) && !NOT_YES.test(value) && !/\d/u.test(value) && !numberRuns(value).length;
 };
-const negative = (text: string) => /^(?:no|nop|incorrect[oa]|equivocad[oa]|esta\s+mal|mal)\b/u.test(fold(text).replace(/[¡!¿?.,;:]+/gu, " ").trim());
+export const negative = (text: string) => /^(?:no|nop|incorrect[oa]|equivocad[oa]|esta\s+mal|mal)\b/u.test(fold(text).replace(/[¡!¿?.,;:]+/gu, " ").trim());
 export function looksLikeRut(value: unknown): boolean {
   return typeof value === "string" && !!value.trim() && (cue.test(value) || /^[\d. ,;\-–—k]+$/iu.test(value.trim()) || spokenRut(value).status !== "unclear");
 }
