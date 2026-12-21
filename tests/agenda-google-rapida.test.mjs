@@ -6,16 +6,35 @@ import { cachedAccessToken, cachedLiveEvents, forgetLiveEvents, mapLimit, withDe
 // 21-dic-2026: «Se demora ene con la agenda de Google, retrasa las respuestas». Cada pregunta de agenda pedía un token nuevo
 // a Google, leía los tramos de 31 días uno tras otro y repetía todo en la página siguiente. Datos ficticios.
 
-test('el token de Google se reutiliza mientras vale y no se pide dos veces a la vez', async () => {
+test('el token de Google se reutiliza mientras vale', async () => {
   let calls = 0, clock = 1_000;
   const refresh = async () => { calls++; return { token: 't' + calls, expiresInSec: 3600 }; };
-  const [a, b] = await Promise.all([cachedAccessToken('k1', refresh, () => clock), cachedAccessToken('k1', refresh, () => clock)]);
-  assert.equal(a, 't1'); assert.equal(b, 't1'); assert.equal(calls, 1);
+  assert.equal(await cachedAccessToken('k1', refresh, () => clock), 't1');
+  assert.equal(await cachedAccessToken('k1', refresh, () => clock), 't1'); assert.equal(calls, 1);
   clock += 50 * 60_000;
   assert.equal(await cachedAccessToken('k1', refresh, () => clock), 't1', 'a los 50 min sigue valiendo');
   clock += 6 * 60_000;
   assert.equal(await cachedAccessToken('k1', refresh, () => clock), 't2', 'a 5 min de vencer se renueva');
   assert.equal(calls, 2);
+});
+
+test('una renovación que quedó colgada en otra petición no bloquea a la siguiente (Codex, PR 1128)', async () => {
+  const stuck = cachedAccessToken('k3', () => new Promise(() => {}));
+  const next = await withDeadline(cachedAccessToken('k3', async () => ({ token: 'nuevo', expiresInSec: 3600 })), 200, 'colgado');
+  assert.equal(next, 'nuevo');
+  void stuck;
+  const hung = cachedLiveEvents('colgada', () => new Promise(() => {}));
+  assert.equal(await withDeadline(cachedLiveEvents('colgada', async () => 'leido'), 200, 'colgado'), 'leido');
+  void hung;
+});
+
+test('lo leído mientras la app escribía en Google no se recuerda', async () => {
+  let release;
+  const reading = cachedLiveEvents('durante', () => new Promise(resolve => { release = resolve; }));
+  forgetLiveEvents();
+  release('viejo');
+  assert.equal(await reading, 'viejo');
+  assert.equal(await cachedLiveEvents('durante', async () => 'nuevo'), 'nuevo');
 });
 
 test('un token rechazado no se recuerda: la próxima vez se vuelve a pedir', async () => {
@@ -37,7 +56,6 @@ test('lo leído en vivo vale unos segundos y una escritura en Google lo descarta
   assert.equal(await cachedLiveEvents('r', load, () => clock), 3, 'tras escribir en Google se vuelve a leer');
   let failing = 0;
   await assert.rejects(cachedLiveEvents('f', async () => { failing++; throw new Error('503'); }));
-  await new Promise(resolve => setImmediate(resolve));
   assert.equal(await cachedLiveEvents('f', async () => { failing++; return 'ok'; }), 'ok', 'un fallo no se recuerda');
   assert.equal(failing, 2);
 });
