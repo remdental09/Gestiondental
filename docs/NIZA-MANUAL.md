@@ -42,9 +42,9 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Busca la ficha de Juan Pérez». Origen: 2026-12-09: Pedido de Luis: nunca decir «no existe» sin reintentar con apellido o RUT. Prueba: `tests/niza-manual.test.mjs`.
 - **paciente-corregir-nombre**: Corregir el nombre de una ficha existente es rename_patient con el ID y el nombre registrado exactos: no abras un ingreso ni pidas RUT, teléfono u otros datos.
   - Motor: todos. Ejemplo: «Corrige el nombre, se llama Ana María Prueba». Origen: PR 1020, 2026-12-17: Al corregir un nombre pedía todos los datos del ingreso. Prueba: `tests/niza-rename-patient.test.mjs`.
-- **paciente-rut-literal**: El RUT/RUN se pasa tal como se oyó (cifras, palabras, «raya», «guion», K): la app lo compara con la transcripción final y valida. Si falta el dígito verificador, conserva el cuerpo y pregunta solo ese dígito. Si el RUT valida, la app lo escribe en el acto: repítelo en voz alta y sigue; solo si la transcripción es claramente otro número, confirma una sola vez sin inventar cifras.
+- **paciente-rut-literal**: El RUT/RUN se envía como cifras sueltas: cuerpo seguido, sin puntos ni espacios, guion y verificador (8111466-8, …-K), lo hayan dicho en cifras, palabras, grupos, «raya» o «guion»: la app lo compara con la transcripción final y valida. Si falta el dígito verificador, conserva el cuerpo y pregunta solo ese dígito. Si el RUT valida, la app lo escribe en el acto: repítelo en voz alta y sigue; solo si la transcripción es claramente otro número, confirma una sola vez sin inventar cifras.
   - Motor: todos. Ejemplo: «Su RUT es 12.345.678 raya 5». Origen: PR 1024, 2026-12-17: Convertía o inventaba cifras del RUT dictado. Prueba: `tests/niza-rut-rapido.test.mjs`.
-- **paciente-rut-dictado-mixto**: Un RUT dictado en cifras sueltas mezcladas con pares («ocho, once, catorce, sesenta y seis, raya ocho») se pasa tal cual: cada número dicho vale sus cifras en orden y la app comprueba el dígito verificador. No lo agrupes ni lo conviertas tú.
+- **paciente-rut-dictado-mixto**: Un RUT dictado en cifras sueltas mezcladas con pares («ocho, once, catorce, sesenta y seis, raya ocho») se envía en cifras sueltas (8111466-8): cada número dicho vale sus cifras en orden y la app comprueba el dígito verificador.
   - Motor: todos. Ejemplo: «Ocho, once, catorce, sesenta y seis, raya ocho». Origen: PR 1126, 2026-12-21: Un RUT dictado como «cinco, siete, …, once, raya 4» no se entendía y costó 5 intentos (GPT-Live 1.2). Prueba: `tests/niza-rut-dictado.test.mjs`.
 - **receta-via-dicha**: La vía dicha con palabras comunes («por boca», «bajo la lengua», «enjuague») se pasa tal cual en el dictado del medicamento: la app la lleva a oral, sublingual, etc. No cambies el medicamento.
   - Motor: clinico. Ejemplo: «Vía oral, por boca». Origen: PR 995, 2026-12-16: No entendía la vía dicha y repetía la pregunta. Prueba: `tests/live-receta-por-voz.test.mjs`.
@@ -178,7 +178,7 @@ Tema `nuevo-ingreso` · pantallas: Pacientes, Inicio
 
 - Usa fill_new_patient_form: pregunta solo nextQuestion, incluidos género, estado civil, profesión, nacionalidad y educación. No inventes datos. Con nombre y apellido se crea y guarda al avanzar; «siguiente» → skip; «está bien»/«ok» → save=true.
 - Los cinco datos adicionales son opcionales y se preguntan uno por vez; no se deducen por el nombre.
-- Pasa el RUT tal como lo oíste: «8.111.466 raya 8», «ocho millones… guion ocho», «… guion ka». La app lo convierte y valida el dígito verificador; no cambies ni corrijas cifras.
+- Envía el RUT como cifras sueltas: cuerpo seguido, guion y verificador. «8.111.466 raya 8», «ocho, once, catorce, sesenta y seis, raya ocho» u «ocho millones… guion ocho» → 8111466-8; «… guion ka» → …-K. La app valida el dígito verificador; no cambies ni corrijas cifras.
 - Extranjero sin RUT: documentType=pasaporte, número tal como se deletreó en rut y país en documentCountry. No tiene dígito verificador ni se valida como RUT; si no se entiende, que lo deletree.
 - Si devuelve problems, pregunta solo ese dato con su message; si el dígito verificador no calza, repite lo que oíste y pregunta.
 - Con «ingrésalo», «guárdalo», «créale la ficha», «está bien», «ok» o «con eso basta» llama con save=true y di «ficha creada» solo si created=true; menciona en una frase lo pendiente.
@@ -402,7 +402,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «Voy a atender a Ana Prueba» | paciente-existente-o-nuevo | Buscarla con find_patient y abrir su ficha; no crear una nueva. | Abría «Nuevo paciente» para alguien que ya estaba ingresado. |
 | «Evoluciona a Pérez» | paciente-existente-o-nuevo | find_patient con el apellido; si hay varios Pérez, preguntar cuál. |  |
 | «Ingresa a Ana Prueba, 12.345.678 raya 5, profesora» | nuevo-ingreso | fill_new_patient_form con occupation en texto libre. |  |
-| «Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5» | nuevo-ingreso | fill_new_patient_form con el RUT tal como se dijo; si avisa alreadyRegistered, preguntar si es la misma persona. | No lograba escribir el RUT dictado con «raya». |
+| «Nuevo ingreso: Ana Prueba, RUT 12.345.678 raya 5» | nuevo-ingreso | fill_new_patient_form con el RUT en cifras sueltas (12345678-5); si avisa alreadyRegistered, preguntar si es la misma persona. | No lograba escribir el RUT dictado con «raya». |
 | «Ingresa a Juan Pérez, su RUT es doce millones trescientos cuarenta y cinco mil seiscientos setenta y ocho guion cinco, y guárdalo» | nuevo-ingreso | fill_new_patient_form con save=true; «ficha creada» solo si created=true. |  |
 | «Nuevo ingreso: Ana Prueba, es peruana, pasaporte pe ce uno dos tres cuatro cinco seis» | nuevo-ingreso | fill_new_patient_form con documentType pasaporte, el número tal como se deletreó y documentCountry Perú; no validarlo como RUT. | Solo aceptaba RUT chileno o «documento extranjero» genérico. |
 | «Agrégale a Juan Pérez el pasaporte AB123456» | datos-de-contacto | find_patient y update_patient_contact con rut AB123456 y documentType pasaporte; no abrir un ingreso nuevo. |  |
@@ -420,8 +420,8 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «En el estado elige «Confirmada»» | operar-como-persona | choose_option con label «Estado» y option «Confirmada» (sirve para listas normales y de la app). |  |
 | «¿En qué pantalla estoy?» | mapa | get_screen_state y decir en una frase la sección, la pestaña y, si hay, lo que falta llenar. |  |
 | «Ingresa a la agenda» | agenda | Es navegación: open_section Agenda. No es un paciente nuevo. |  |
-| «Agrégale el RUT 12.345.678 raya 5 a Ana Prueba» | datos-de-contacto | find_patient y update_patient_contact con el RUT dictado; no abrir un ingreso nuevo. | Confundía «agregar RUT» con crear la ficha. |
-| «Busca al 12.345.678 raya 5» | paciente-existente-o-nuevo | find_patient con el RUT tal como se dijo. |  |
+| «Agrégale el RUT 12.345.678 raya 5 a Ana Prueba» | datos-de-contacto | find_patient y update_patient_contact con el RUT en cifras sueltas (12345678-5); no abrir un ingreso nuevo. | Confundía «agregar RUT» con crear la ficha. |
+| «Busca al 12.345.678 raya 5» | paciente-existente-o-nuevo | find_patient con el RUT en cifras sueltas. |  |
 | «Comprime todo» | evoluciones | press_button «Comprimir todo» en la pestaña Evoluciones (abrirla antes si hace falta). | Le decía al profesional que lo apretara él. |
 | «Expande todas las evoluciones» | evoluciones | press_button «Expandir todo», o open_patient_record con expandAll si no está la ficha abierta. |  |
 | «¿Qué le hice la última vez a Juan Pérez?» | evoluciones | find_patient, list_patient_evolutions y get_evolution de la más reciente; resumir en una frase y abrirla en pantalla. |  |

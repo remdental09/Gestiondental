@@ -137,3 +137,19 @@ test("un verificador dicho que no calza no se cambia por un RUT más corto con l
   const result = new LiveRutGuard().check("fill_new_patient_form", { rut: "8.111.466-8" }, 1, "81.114.668-5", true, undefined, true);
   assert.ok(result.question);
 });
+
+test("Niza envía el RUT en cifras sueltas (cuerpo seguido, guion y verificador) y la app lo lee", () => {
+  for (const [sent, rut] of [["8111466-8", "8.111.466-8"], ["12345678-5", "12.345.678-5"], ["10000013-K", "10.000.013-K"], ["10000013K", "10.000.013-K"], ["10000013-k", "10.000.013-K"]]) {
+    assert.deepEqual(spokenRut(sent), { status: "ok", rut }, sent);
+    for (const said of [rut, rut.replace("-", " raya "), sent]) {
+      const result = new LiveRutGuard().check("fill_new_patient_form", { rut: sent }, 1, said, true, undefined, true);
+      assert.equal(result.question, undefined, `${sent} / ${said}`);
+      assert.equal(result.args.rut, rut, `${sent} / ${said}`);
+    }
+  }
+  const instructions = readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8");
+  assert.match(instructions, /Envía el RUT en rut como cifras sueltas/);
+  assert.doesNotMatch(instructions, /Pasa lo oído literalmente en rut/);
+  const tool = readFileSync(new URL("../lib/live-patient-intake.ts", import.meta.url), "utf8");
+  assert.match(tool, /conviértelo a cifras sueltas seguidas/);
+});
