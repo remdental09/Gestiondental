@@ -1,0 +1,239 @@
+const { createRequire } = require("node:module");
+const load = createRequire(
+  require("node:path").resolve(
+    process.env.NIZA_BROWSER_MODULES || ".",
+    "package.json",
+  ),
+);
+const { chromium } = load("playwright");
+const assert = require("node:assert/strict");
+const bundle = load("esbuild").buildSync({
+  stdin: {
+    contents:
+      'import * as api from "./lib/niza-native";Object.assign(window,api)',
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  write: false,
+}).outputFiles[0].text;
+(async () => {
+  const browser = await chromium.launch({
+    channel: process.env.NIZA_CHANNEL || "chrome",
+    headless: true,
+  });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const requests = [];
+    p.on("request", (r) => requests.push(r.url()));
+    await p.setContent(
+      '<body style="height:5000px"><button style="position:fixed;left:650px;top:380px;width:90px;height:40px" onclick="window.hits++;this.textContent=\'Listo\'">Ver</button></body>',
+    );
+    await p.addScriptTag({ content: bundle });
+    const result = await p.evaluate(async () => {
+      window.hits = 0;
+      let screen = { section: "Inicio" };
+      const engine = nativeEngine({
+        screen: () => screen,
+        blocked: () => false,
+        navigate: (n) => {
+          screen = n;
+          return true;
+        },
+        notice: () => {},
+        live() {
+          throw Error();
+        },
+      });
+      const checks = [],
+        times = [];
+      for (const s of orders) {
+        const t = performance.now();
+        const ok = await engine.hear("niza " + s, 1);
+        times.push(Math.round(performance.now() - t));
+        if (s === "sigue bajando") await new Promise((r) => setTimeout(r, 450));
+        const y = scrollY;
+        if (s === "detente") await new Promise((r) => setTimeout(r, 500));
+        checks.push([
+          ok,
+          scrollY,
+          document.documentElement.style.zoom,
+          screen.section,
+          hits,
+          y === scrollY,
+        ]);
+      }
+      const probe = async (s, c = 1) => engine.hear(s, c);
+      const negative = [
+        await probe("baja"),
+        await probe("niza sube", 0.2),
+        await probe("la agenda"),
+        await probe("niza consulta"),
+      ];
+      if (negative.some(Boolean)) throw Error("Activación accidental");
+      document.body.innerHTML =
+        '<button disabled>Desactivado</button><button hidden>Oculto</button><button onclick="window.hits++">Eliminar ficha</button><button onclick="window.hits++;this.textContent=\'Abierto\'">Abrir</button>';
+      window.scrollTo(0, 0);
+      await probe("niza muestra los números");
+      if (document.querySelectorAll("b").length !== 2)
+        throw Error("Numeración");
+      await probe("niza pulsa el número uno");
+      if (hits !== 1) throw Error("Acción sin confirmar");
+      engine.stop();
+      await probe("niza confirmo");
+      if (hits !== 1) throw Error("Confirmación caducada");
+      document.body.innerHTML =
+        "<button>Ver</button>".repeat(30) +
+        '<label>Ciudad<input value="secreto"/></label><select aria-label="Comuna"><option>A</option></select><textarea aria-label="Nota"></textarea><input type="password">';
+      if (await probe("niza señala ver")) throw Error("Nombre repetido");
+      if (document.querySelectorAll("b").length !== 33)
+        throw Error("Campos y numeración");
+      if (
+        !(await probe("nisa señala el número treinta y uno")) ||
+        !document.querySelector("input[data-niza-pointed]") ||
+        hits !== 1
+      )
+        throw Error("Señalar campo");
+      if (
+        !(await probe("niza enfoca el campo ciudad")) ||
+        document.activeElement.value !== "secreto"
+      )
+        throw Error("Foco");
+      if (await probe("niza señala secreto"))
+        throw Error("Valor usado como nombre");
+      document.querySelector("button").textContent = "Otro";
+      if (await probe("niza pulsa el número uno"))
+        throw Error("Destino cambiado");
+      engine.stop();
+      document.body.innerHTML =
+        '<button>Inicio</button><section aria-label="Ingreso"><button>Ver</button></section><section aria-label="Agenda"><button>Ver</button></section><select aria-label="Estado"><option>Otro</option><option>Alta</option></select><input disabled><input type=hidden><input type=password value="clave"><input type=file><div style="height:1100px"></div><input aria-label="Dirección (opcional)">';
+      await probe("niza muestra los números");
+      if (
+        !(await probe("niza señala el botón ver en agenda")) ||
+        !document.querySelector("[aria-label=Agenda] button[data-niza-pointed]")
+      )
+        throw Error("Señaló otra sección");
+      if (
+        !(await probe("niza señala alta")) ||
+        document.querySelector("select").selectedIndex !== 0
+      )
+        throw Error("Opción de lista");
+      if (
+        (await probe("niza enfoca el número seis")) ||
+        (await probe("niza pulsa el número siete")) ||
+        (await probe("niza señala clave"))
+      )
+        throw Error("Control protegido");
+      if (!(await probe("niza señala el campo número cinco")))
+        throw Error("Campo fuera de vista");
+      await new Promise((r) => setTimeout(r, 650));
+      const address = document.querySelector("[aria-label^=Direc]");
+      if (
+        address.getBoundingClientRect().top > innerHeight ||
+        !address.hasAttribute("data-niza-pointed")
+      )
+        throw Error("Desplazamiento");
+      if (
+        !(await probe("niza enfoca el campo direccion opcional")) ||
+        document.activeElement !== address
+      )
+        throw Error("Nombre con signos");
+      if (await probe("niza señala el botón número cinco"))
+        throw Error("Tipo incorrecto");
+      const replacement = address.cloneNode();
+      replacement.removeAttribute("data-niza-pointed");
+      address.replaceWith(replacement);
+      await new Promise((r) => setTimeout(r, 470));
+      if (
+        (await probe("niza señala el número cinco")) ||
+        replacement.hasAttribute("data-niza-pointed")
+      )
+        throw Error("Número reasignado");
+      if (
+        !(await probe("niza señala el número ocho")) ||
+        !replacement.hasAttribute("data-niza-pointed")
+      )
+        throw Error("Control dinámico");
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div role="dialog" aria-modal="true"><button>Salir</button></div>',
+      );
+      if (await probe("niza señala inicio")) throw Error("Atravesó un diálogo");
+      engine.stop();
+      document.body.innerHTML =
+        '<button>Ver</button><button id="second">Ver</button><button id="piece">Pieza 1.6</button><input aria-label="Número de teléfono">';
+      await probe("niza muestra los números");
+      for (const [label, selector] of [
+        ["botón ver coincidencia dos", "#second"],
+        ["botón pieza uno punto seis", "#piece"],
+        ["campo número de teléfono", "input"],
+      ]) {
+        if (
+          !(await probe("niza señala el " + label)) ||
+          !document.querySelector(selector + "[data-niza-pointed]")
+        )
+          throw Error("Destino incorrecto para " + label);
+      }
+      engine.stop();
+      document.body.innerHTML = "<button>A</button>";
+      const one = probe("niza baja y luego amplía");
+      await probe("detente");
+      await one;
+      if (document.documentElement.style.zoom)
+        throw Error("Secuencia no cancelada");
+      const again = probe("niza amplía");
+      if (await probe("niza amplía")) throw Error("Duplicado");
+      await again;
+      engine.dispose();
+      let chosen,
+        people = [
+          { id: 1, name: "Ana Pérez" },
+          { id: 2, name: "Ana Pérez" },
+        ];
+      const byName = nativeEngine({
+        patients: () => people,
+        blocked: () => false,
+        screen: () => chosen ?? { section: "Inicio" },
+        notice: () => {},
+        live() {
+          throw Error("Live");
+        },
+        navigate: (n) => {
+          chosen = n;
+          return true;
+        },
+      });
+      for (const phrase of [
+        "nisa revisa",
+        "nisa revisa la ficha de Ana Pérez",
+        "niza revisa el paciente Carlos Soto",
+        "niza revisa la ficha de Ana",
+      ]) {
+        if ((await byName.hear(phrase, 1)) || chosen)
+          throw Error("Abrió una ficha incierta");
+      }
+      people.pop();
+      await byName.hear("Nisa", 1);
+      if (
+        !(await byName.hear("revisa la ficha de Ana Pérez", 1)) ||
+        chosen.patientId !== 1
+      )
+        throw Error("Nombre con pausa");
+      byName.dispose();
+      return { checks, times };
+    });
+    console.log(result, requests);
+    const a = result.checks;
+    assert(a.every((x) => x[0]));
+    assert(a[0][1] > 0 && a[1][1] === 0 && a[2][1] > 0 && a[3][5]);
+    assert(
+      a[4][2] === "1.25" &&
+        !a[5][2] &&
+        a[7][4] === 1 &&
+        a[8][3] === "Agenda" &&
+        a[9][3] === "Inicio",
+    );
+    assert.deepEqual(requests, []);
+  } finally {
+    await browser.close();
+  }
+})();

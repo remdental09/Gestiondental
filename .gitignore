@@ -52,3 +52,5 @@ tools/capturadora/build/
 /android/build/
 /android/app/build/
 /android/local.properties
+/public/niza-local/
+/.niza-audit/

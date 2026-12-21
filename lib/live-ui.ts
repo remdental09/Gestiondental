@@ -134,14 +134,23 @@ export function openOutside(el: HTMLElement): boolean {
   window.open(el.href, "_blank", "noopener");
   return true;
 }
+const activeOutlines = new WeakMap<HTMLElement, { outline: string; offset: string; timer: ReturnType<typeof setTimeout> }>();
 /** Señalar un elemento (un pago, una fila): lo trae a la vista y lo marca un momento con un contorno. No cambia nada. */
 export function pointAt(el: HTMLElement, scroll = true) {
   if (scroll) el.scrollIntoView?.({ block: "center", behavior: "smooth" });
   if (!el.style) return;
-  const before = { outline: el.style.outline, offset: el.style.outlineOffset };
+  const previous = activeOutlines.get(el);
+  if (previous) clearTimeout(previous.timer);
+  const { outline, offset } = previous ?? { outline: el.style.outline, offset: el.style.outlineOffset };
   el.style.outline = "3px solid #594775"; el.style.outlineOffset = "2px";
   el.setAttribute("data-niza-pointed", "");
-  setTimeout(() => { el.style.outline = before.outline; el.style.outlineOffset = before.offset; el.removeAttribute("data-niza-pointed"); }, 2500);
+  const timer = setTimeout(() => {
+    el.style.outline = outline;
+    el.style.outlineOffset = offset;
+    el.removeAttribute("data-niza-pointed");
+    activeOutlines.delete(el);
+  }, 2500);
+  activeOutlines.set(el, { outline, offset, timer });
 }
 function matchesFilter(label: string, context: string, filter: unknown) {
   return typeof filter !== "string" || normalizeLabel(label + " " + context).includes(normalizeLabel(filter.slice(0, 120)));
@@ -424,11 +433,11 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
       : scrollTarget(anchor ?? (focused && focused !== document.body && !own(focused) ? focused : null), null, axis);
     if (!target) return { done: false, message: "Esta vista no tiene más contenido desplazable en esa dirección." };
     const amount: ScrollAmount | undefined = args.amount === "little" ? "little" : undefined;
-    const moved = await moveUiScroll(target, direction, amount);
+    const moved = await moveUiScroll(target, direction, amount, args.instant === true);
     if (moved.moved || moved.cancelled) return moved;
     // Si la página no se mueve, prueba otro panel desplazable de la vista.
     if (!anchor && !dialog) for (const other of (axis === "x" ? scrollablePanels("x") : scrollablePanels())) if (other !== target) {
-      const result = await moveUiScroll(other, direction, amount);
+      const result = await moveUiScroll(other, direction, amount, args.instant === true);
       if (result.moved || result.cancelled) return result;
     }
     const edge = direction === "left" ? "izquierda" : direction === "right" ? "derecha" : direction === "up" || direction === "top" ? "inicio" : "final";
