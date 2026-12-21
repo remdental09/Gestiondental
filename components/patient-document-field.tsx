@@ -25,7 +25,7 @@ export function PatientDocumentField({ value, docType, onChange, inputRef, testI
       </select>
     </label>
     <label className="block space-y-1.5 text-sm font-medium">{NUMBER_LABEL[docType]}
-      <Input ref={inputRef} inputMode="text" autoCapitalize="characters" autoComplete="off" value={value} maxLength={isForeignType(docType) ? 30 : 14} onChange={(event) => onChange(event.target.value, docType)} onBlur={() => { if (value.trim() && isValidDocument(value, docType)) { const next = displayDocument(value, docType); if (next !== value) onChange(next, docType); } }} placeholder={PLACEHOLDER[docType]} aria-invalid={invalid} data-testid={testId} />
+      <Input ref={inputRef} inputMode="text" autoCapitalize="characters" autoComplete="off" value={value} maxLength={isForeignType(docType) ? 30 : 14} onChange={(event) => onChange(event.target.value, docType)} onBlur={() => { if (value.trim() && isValidDocument(value, docType)) { const next = displayDocument(value, docType); if (next !== value) onChange(next, docType); } }} placeholder={PLACEHOLDER[docType]} aria-invalid={invalid} data-patient-rut={docType === "rut" ? "true" : undefined} data-testid={testId} />
     </label>
     {invalid && <p className="text-sm text-[#a43542]" role="alert">{documentInvalidMessage(docType)}</p>}
     {isForeignType(docType) && onCountryChange && <label className="block space-y-1.5 text-sm font-medium">{docType === "pasaporte" ? "País del pasaporte" : "País del documento"}

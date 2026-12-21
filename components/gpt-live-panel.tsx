@@ -79,6 +79,7 @@ import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { runListClinicalDocuments } from "@/lib/live-document-catalog";
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
+import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
@@ -1825,6 +1826,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   screenRef.current?.patientId===budgetControl.patientId) {
                   // El diálogo protege sus botones. El envío usa el folio y el PDF verificados del diálogo.
                   output=JSON.stringify(await offerBudgetEmail(budgetControl.patientId,budgetControl.budgetId));
+                } else if (item.name === "fill_field" && patientRutLabel(callArgs.label) && !callArgs.context &&
+                  !activeDialog() && !document.querySelector('[data-patient-rut="true"]') &&
+                  typeof patientAtCall === "number" && newPatientRef.current) {
+                  // La ficha se pudo crear tras el apellido. Nunca abrir un ingreso desde fill_field.
+                  const intake = prepareLivePatientIntake({ rut: callArgs.text, documentType: "rut" }, santiagoToday());
+                  const result = await newPatientRef.current({ ...intake, rutTargetId: patientAtCall }, false);
+                  if (typeof result.message === "string") setNavigationMessage(result.message);
+                  output = JSON.stringify({ ...result, done: result.saved === true && result.verified === true });
                 } else if (liveUiNames.has(item.name)) {
                   const uiArgs = callArgs;
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);

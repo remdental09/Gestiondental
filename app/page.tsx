@@ -67,6 +67,7 @@ import { SpaceRoleContext } from "@/components/space-role";
 import { Input } from "@/components/ui/input";
 import { CountryPhoneInput } from "@/components/country-phone-input";
 import { PredictiveInput } from "@/components/predictive-input";
+import { intakeRutProblem, sameRut } from "@/lib/live-rut-field";
 import { PatientDocumentField } from "@/components/patient-document-field";
 import { emptyProfile, profilePhonesValid, type PatientProfile } from "@/lib/patient-profile";
 import { DOCUMENT_SHORT_LABEL, asDocumentType, displayDocument, documentTypeOf, isValidDocument, patientDocumentText, type DocumentType } from "@/lib/patient-document";
@@ -1984,6 +1985,12 @@ export default function Home(){
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
     // Ingreso en curso: la ficha ya se creó con el nombre y el apellido; cada dato nuevo se guarda de inmediato en ella.
     const current=liveIntakeRef.current,currentPatient=current&&Date.now()-current.at<20*60_000?patients.find(item=>item.id===current.id):undefined;
+    if(intake.rutTargetId!==undefined){
+      const problem=modalRef.current||section!=="Ficha clínica"||savingRef.current
+        ? "Vuelve a la ficha del ingreso y espera a que termine el guardado."
+        : intakeRutProblem(intake.rutTargetId,selectedIdRef.current,currentPatient,intake.fields.rut??"");
+      if(problem)return {filled:false,saved:false,message:problem};
+    }
     if(intake.resume&&(Object.keys(intake.fields).length||intake.differentPerson||saveNow||intake.skip?.length))return {filled:false,inProgress:true,message:"Para retomar, llama solo con resume=true y sin otros datos."};
     if(intake.resume&&!currentPatient&&modalRef.current!=="patient")return {resumeUnavailable:true,filled:false,message:"No hay un ingreso activo en esta pantalla. Identifica la ficha existente; no crees otra."};
     if(currentPatient&&selectedId!==currentPatient.id&&!intake.differentPerson)return {filled:false,inProgress:true,message:"El ingreso sigue vinculado a otra ficha. Identifícala y vuelve a abrirla antes de continuar; no se escribió nada."};
@@ -2004,6 +2011,8 @@ export default function Home(){
       if(written.length){
         try{
           const data=await persist(payload);
+          if(f.rut && payload.documentType==="rut" && (data.patient?.id!==currentPatient.id || !sameRut(f.rut,data.patient?.rut)))
+            return {filled:false,saved:false,verified:false,message:"No pude verificar el RUT devuelto por la ficha. Revisa el ingreso antes de repetir."};
           latest={...currentPatient,...data.patient} as Patient;
           if(f.reason!==undefined)current.reasonSet=true;
           setPatients(previous=>previous.map(item=>item.id===latest.id?{...item,...data.patient}:item));
@@ -2011,8 +2020,8 @@ export default function Home(){
       }
       current.at=Date.now();
       const guide=newPatientGuide({name:latest.name,rut:latest.rut||"",phone:latest.phone||"",birthDate:latest.birthDate||"",...liveProfilePatch(latest.profile??{}),email:latest.email||"",reason:current.reasonSet?latest.reason:""},newPatientSkippedRef.current);
-      if(saveNow||!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};return {filled:true,created:true,saved:true,inProgress:false,patientId:latest.id,name:latest.name,written,message:skippedNote+"Todo quedó guardado en la ficha. No preguntes nada más."}}
-      return {filled:true,created:true,saved:true,inProgress:true,patientId:latest.id,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:skippedNote+"Guardé "+(written.join(", ")||"nada nuevo")+" en la ficha. "+guide.message};
+      if(saveNow||!guide.nextQuestion){liveIntakeRef.current=null;newPatientSkippedRef.current=[];newPatientMissRef.current={};return {filled:true,created:true,saved:true,...(f.rut&&payload.documentType==="rut"?{verified:true}:{}),inProgress:false,patientId:latest.id,name:latest.name,written,message:skippedNote+"Todo quedó guardado en la ficha. No preguntes nada más."}}
+      return {filled:true,created:true,saved:true,...(f.rut&&payload.documentType==="rut"?{verified:true}:{}),inProgress:true,patientId:latest.id,written,nextQuestion:guide.nextQuestion,remaining:guide.remaining,message:skippedNote+"Guardé "+(written.join(", ")||"nada nuevo")+" en la ficha. "+guide.message};
     }
     liveIntakeRef.current=null;
     // ¿Ya está ingresado? Mismo RUT: nunca se duplica. Mismo nombre: se pregunta si es otra persona.

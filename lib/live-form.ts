@@ -1,3 +1,4 @@
+import { patientRutLabel } from "./live-rut-field.ts";
 import { fold } from "./dictation/spoken.ts";
 import { digitsFromWords } from "./live-document.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
@@ -37,6 +38,11 @@ export const isOptionalLabel = (label: string) => /\(\s*opcional\s*\)/i.test(lab
 /** Busca la caja por su nombre dicho («motivo» → «Motivo de consulta», «alergia» → «Alergias (fármacos…)»). */
 export function pickBox(name: string, boxes: FormBox[]): { match?: FormBox; ambiguous?: string[] } {
   const items = boxes.map((box, index) => ({ label: cleanLabel(box.label), index }));
+  if (patientRutLabel(cleanLabel(name))) {
+    const hits = items.filter(item => patientRutLabel(item.label));
+    if (hits.length === 1) return { match: boxes[hits[0].index] };
+    return hits.length ? { ambiguous: hits.map(item => item.label) } : {};
+  }
   const direct = pickButton(cleanLabel(name), items);
   if (direct.match) return { match: boxes[direct.match.index] };
   if (direct.ambiguous) return { ambiguous: direct.ambiguous };

@@ -11,7 +11,7 @@ import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut,
 
 export type LivePatientFields = LiveProfileFields & { name?: string; rut?: string; docType?: DocumentType; documentCountry?: string; birthDate?: string; phone?: string; email?: string; reason?: string; occupation?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
-export type LivePatientIntake = { fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[]; rename?: { patientId: number; expectedName: string } };
+export type LivePatientIntake = { rutTargetId?: number; fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[]; rename?: { patientId: number; expectedName: string } };
 
 export type SpokenRut =
   | { status: "ok"; rut: string }
@@ -80,7 +80,7 @@ export function spokenRut(value: string): SpokenRut {
   let text = fold(value.normalize("NFC")).replace(/\s+/g, " ").trim();
   // El reconocimiento de voz puede transcribir «RUT» como «root». Corrige solo
   // cuando abre el campo y antes de una cifra, para no tocar el número dictado.
-  text = text.replace(/^(?:(?:el|su)\s+)?(?:(?:numero|nro)\s+de[l]?\s+)?(?:root|r\.?\s*u\.?\s*[tn]\.?)(?=\s|[:,./-]|\d|$)(?:\s*\/\s*r\.?\s*u\.?\s*[tn]\.?)?(?:\s+(?:es|numero|nro|chileno))*\s*[:,]?\s*/u, "");
+  text = text.replace(/^(?:(?:el|su)\s+)?(?:(?:numero|nro)\s+de[l]?\s+)?(?:rol\s+unico\s+(?:tributario|nacional)|(?:rol\s+)?(?:root|r\.?\s*u\.?\s*[tn]\.?))(?=\s|[:,./-]|\d|$)(?:\s*\/\s*r\.?\s*u\.?\s*[tn]\.?)?(?:\s+(?:es|numero|nro|chileno))*\s*[:,]?\s*/u, "");
   if (!text) return { status: "unclear" };
   text = text
     .replace(/\b(?:digito(?:\s+verificador)?|verificador)\b(?:\s+(?:es|numero))?/gu, " guion ")
@@ -472,7 +472,7 @@ export const livePatientFunctions = [{
     type: "object",
     properties: {
       name: { type: "string", description: "Nombres y apellidos tal como se dictaron" },
-      rut: { type: "string", description: "RUN/RUT tal como se dictó, con su dígito verificador; o el número de pasaporte / documento extranjero tal como se deletreó" },
+      rut: { type: "string", description: "RUT, RUN, root, rol RUT, rol único tributario o nacional del paciente. Usa esta función incluso si el ingreso ya creó la ficha. Envía el número tal como se dictó, con su dígito verificador; o el número de pasaporte / documento extranjero tal como se deletreó" },
       documentType: { type: "string", enum: ["rut", "pasaporte", "extranjero"], description: "rut (por defecto); pasaporte si dice «pasaporte» o el paciente es extranjero sin RUT y da su pasaporte; extranjero para otro documento de su país (DNI, cédula)" },
       occupation: { type: "string", description: "Profesión u ocupación, texto libre tal como la dijo" },
       gender: { type: "string", description: "Género declarado explícitamente; no inferirlo del nombre" },

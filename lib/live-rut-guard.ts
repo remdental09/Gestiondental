@@ -1,3 +1,4 @@
+import { rutCue as cue } from "./live-rut-field.ts";
 import { fold, isNumberWord, numberRuns } from "./dictation/spoken.ts";
 import { spokenRut, spokenVerifier, type SpokenRut } from "./live-patient-intake.ts";
 
@@ -6,7 +7,6 @@ type Evidence = { turn: number; scope: string; body?: string; rut?: string; awai
 type RutQuestion = { needsRutClarification: true; nextQuestion: string; message: string };
 type Result = { args: Args; question?: RutQuestion };
 
-const cue = /\b(?:r\.?\s*u\.?\s*[tn]\.?|root)\b/iu;
 const rutLabel = (label: unknown) => typeof label === "string" && cue.test(label);
 // «sí, está bien», «ya», «dale», «correcto, sí», «así es»: respuestas cortas a «¿Es correcto?». Cualquier cifra,
 // «no», «pero» o «espera» deja de ser un sí (puede venir una corrección).
@@ -48,7 +48,7 @@ function rutSpans(text: string): string[] {
 /** Extrae solo lo realmente transcrito y nunca busca trozos válidos dentro de una serie inválida. */
 function sourceRut(text: string): SpokenRut {
   const value = fold(text).trim();
-  const matches = [...value.matchAll(/\b(?:r\.?\s*u\.?\s*[tn]\.?|root)\b/giu)];
+  const matches = [...value.matchAll(new RegExp(cue.source, "giu"))];
   const raw = matches.length ? value.slice(matches[0].index!) : value.replace(/^(?:busca(?:me)?|encuentra|consulta|abre)\s+(?:(?:al|el|la|por)\s+)?/u, "");
   // Los otros campos empiezan por sus rótulos, no por el número que el modelo eligió.
   const part = raw.split(/\s*[,;]?\s+(?:y\s+)?(?:su\s+)?(?:telefono|celular|correo|email|fecha de nacimiento|nacimiento|direccion|profesion|ocupacion|motivo)\b/u, 1)[0]
