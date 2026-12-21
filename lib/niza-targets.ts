@@ -107,6 +107,74 @@ export function sameTarget(t: Target, list: HTMLElement[]) {
     isField(t.el) === t.field
   );
 }
+const units =
+  "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete veintiocho veintinueve".split(
+    " ",
+  );
+const tens =
+  "cero diez veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(
+    " ",
+  );
+function sayDigits(code: string): string {
+  const n = Number(code);
+  if (code.length > 2 || (code.length > 1 && code.startsWith("0")))
+    return Array.from(code, (d) => units[Number(d)]).join(" ");
+  return (
+    units[n] ?? tens[Math.floor(n / 10)] + (n % 10 ? " y " + units[n % 10] : "")
+  );
+}
+// La etiqueta visible conserva su ortografía. El vocabulario local recibe sólo palabras.
+export const spokenLabel = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/(\d)\.(?=\d)/g, "$1 punto ")
+    .replace(/\d+/g, sayDigits)
+    .replace(/%/g, " por ciento ")
+    .replace(/[^a-záéíóúüñ]+/g, " ")
+    .trim();
+
+export function namedTargets(items: Target[]) {
+  const groups = new Map<
+    string,
+    { total: number; contexts: Map<string, number> }
+  >();
+  const labels = items.map((item) => {
+    const label = spokenLabel(item.name);
+    const key = String(item.field) + normalizeTarget(label);
+    const context = spokenLabel(item.context);
+    const place = normalizeTarget(context);
+    const group = groups.get(key) ?? {
+      total: 0,
+      contexts: new Map<string, number>(),
+    };
+    group.contexts.set(place, (group.contexts.get(place) ?? 0) + 1);
+    groups.set(key, group);
+    return { item, label, context, place, group, ordinal: ++group.total };
+  });
+  return labels.map(({ item, label, context, place, group, ordinal }) => {
+    const section = context && group.contexts.get(place) === 1;
+    const qualifier =
+      group.total === 1
+        ? ""
+        : section
+          ? " en " + context
+          : " coincidencia " + sayDigits(String(ordinal));
+    const phrase = label ? label + qualifier : "";
+    return {
+      item,
+      phrase,
+      method:
+        group.total === 1
+          ? "Nombre"
+          : section
+            ? "Nombre y sección"
+            : "Nombre y orden",
+      command: phrase
+        ? "señala el " + (item.field ? "campo " : "botón ") + phrase
+        : "",
+    };
+  });
+}
 export function matchTargets(items: Target[], wanted: string, type?: string) {
   const candidates = items.filter(
     (t) => !type || (type === "campo" ? t.field : !t.field),
@@ -117,19 +185,27 @@ export function matchTargets(items: Target[], wanted: string, type?: string) {
     (t) => t.name && normalizeTarget(t.name) === name,
   );
   if (direct.length) return direct;
+  const same = (label: string) => normalizeTarget(spokenLabel(label)) === name;
+  const simple = candidates.filter((t) => t.name && same(t.name));
+  if (simple.length) return simple;
   const qualified = candidates.filter(
     (t) =>
       t.context &&
       t.name &&
-      normalizeTarget(t.name + " en " + t.context) === name,
+      (same(t.name + " en " + t.context) ||
+        normalizeTarget(t.name + " en " + t.context) === name),
   );
   if (qualified.length) return qualified;
-  // Las opciones nativas se señalan mediante su lista, sin cambiar la selección.
+  const indexed = namedTargets(candidates)
+    .filter((t) => normalizeTarget(t.phrase) === name)
+    .map((t) => t.item);
+  if (indexed.length) return indexed;
   return candidates.filter(
     (t) =>
       t.el instanceof HTMLSelectElement &&
       Array.from(t.el.options).some(
-        (o) => !o.hidden && normalizeTarget(o.label) === name,
+        (o) =>
+          !o.hidden && (normalizeTarget(o.label) === name || same(o.label)),
       ),
   );
 }

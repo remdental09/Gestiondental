@@ -159,6 +159,21 @@ const bundle = load("esbuild").buildSync({
       );
       if (await probe("niza señala inicio")) throw Error("Atravesó un diálogo");
       engine.stop();
+      document.body.innerHTML =
+        '<button>Ver</button><button id="second">Ver</button><button id="piece">Pieza 1.6</button><input aria-label="Número de teléfono">';
+      await probe("niza muestra los números");
+      for (const [label, selector] of [
+        ["botón ver coincidencia dos", "#second"],
+        ["botón pieza uno punto seis", "#piece"],
+        ["campo número de teléfono", "input"],
+      ]) {
+        if (
+          !(await probe("niza señala el " + label)) ||
+          !document.querySelector(selector + "[data-niza-pointed]")
+        )
+          throw Error("Destino incorrecto para " + label);
+      }
+      engine.stop();
       document.body.innerHTML = "<button>A</button>";
       const one = probe("niza baja y luego amplía");
       await probe("detente");

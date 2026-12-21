@@ -1,142 +1,189 @@
-// El informe sólo usa el catálogo del repositorio y el DOM de ensayo aislado.
+// Sólo se acepta una pareja de órdenes sobre el mismo elemento de la pantalla.
 const fs = require("node:fs");
 const out = ".niza-audit/";
-const { files, rows } = JSON.parse(
-  fs.readFileSync(out + "source.json", "utf8"),
-);
-const { observations, screens, errors } = JSON.parse(
-  fs.readFileSync(out + "runtime.json", "utf8"),
-);
-const observed = new Map();
-for (const r of observations)
-  if (r.id) {
-    if (!observed.has(r.id)) observed.set(r.id, new Set());
-    observed.get(r.id).add(r.view);
-  }
-const isolated = JSON.parse(fs.readFileSync(out + "cases.json", "utf8"));
-const byId = new Map(isolated.map((p) => [p.id, p]));
-if (rows.length !== byId.size || rows.some((r) => !byId.has(r.id)))
-  throw Error("Catálogo y pruebas de componentes de distinta versión");
-const baseline =
-  fs.existsSync(out + "before-source.json") &&
-  fs.existsSync(out + "before-runtime.json");
-const original = baseline
-  ? JSON.parse(fs.readFileSync(out + "before-source.json", "utf8")).rows
-  : [];
-const previous = new Set(
-  baseline
-    ? JSON.parse(
-        fs.readFileSync(out + "before-runtime.json", "utf8"),
-      ).observations.map((r) => r.id)
-    : [],
-);
-// Una edición puede desplazar líneas. Sólo comparar si se conserva el orden de archivo, etiqueta y propietario.
-const comparable =
-  original.length === rows.length &&
-  rows.every(
-    (r, i) =>
-      r.id.split(":")[0] === original[i].id.split(":")[0] &&
-      r.tag === original[i].tag &&
-      r.owner === original[i].owner,
-  );
+const read = (name) =>
+  JSON.parse(fs.readFileSync(out + name + ".json", "utf8"));
+const { files, rows } = read("source");
+const baseline = require("./niza-screen-baseline.json");
+// Índices del inventario en b069b2d. Ignorar desplazamientos de línea, nunca cambios de estructura.
+const shape = require("node:crypto")
+  .createHash("sha256")
+  .update(
+    JSON.stringify(
+      rows.map((x) => [x.id.split(":")[0], x.owner, x.tag, x.type]),
+    ),
+  )
+  .digest("hex");
+const comparable = shape === baseline.shape;
 const pending = new Set(
-  comparable
-    ? rows.filter((_, i) => !previous.has(original[i].id)).map((r) => r.id)
-    : [],
+  comparable ? baseline.pending.map((i) => rows[i].id) : [],
 );
-const witnessed = new Set(
-  observations.filter((r) => r.tested === "Señalado").map((r) => r.id),
+const focus = new Set(
+  comparable ? baseline.pending790.map((i) => rows[i].id) : [],
 );
-const labels = new Map();
-for (const r of observations)
-  if (r.id && r.name && !labels.has(r.id)) labels.set(r.id, r.name);
-function proof(r) {
-  const p = byId.get(r.id);
-  if (p.status !== "Señalado") return p.status;
-  if (r.tag === "option") return "A través de la lista";
-  if (p.named === p.targets) return "Nombre y número";
-  if (p.named) return "Nombre parcial y número";
-  return p.duplicate ? "Repetido · por número" : "Por número";
+function setting(view) {
+  if (!view) return "";
+  if (view.startsWith("Página pública"))
+    return "Página pública · motor inyectado";
+  if (/^(Desarrollador|Importación) ·/.test(view))
+    return "Ruta auxiliar · motor inyectado";
+  if (view.startsWith("Niza ·")) return "Panel en ensayo sin conexión";
+  return "Aplicación de ensayo";
+}
+const { observations, screens, errors } = read("runtime");
+const disabled = new Set();
+const observed = new Map(),
+  positive = new Map(),
+  failed = new Set();
+const both = (r) =>
+  r.tested === "Señalado" &&
+  ["Nombre", "Nombre y sección", "Nombre y orden"].includes(r.byName) &&
+  r.number > 0 &&
+  !!r.command;
+const bad = (r) =>
+  r.tested === "Revisar número" ||
+  r.byName === "Revisar nombre" ||
+  r.state === "Sin nombre" ||
+  (r.state === "Fuera del motor" &&
+    ["button", "input", "textarea", "select", "summary"].includes(r.tag));
+for (const r of observations) {
+  for (const id of new Set([r.id, ...(r.sources || [])].filter(Boolean))) {
+    if (!observed.has(id)) observed.set(id, new Set());
+    observed.get(id).add(r.view);
+    if (bad(r)) failed.add(id);
+    if (r.state === "Deshabilitado") disabled.add(id);
+    const prev = positive.get(id);
+    if (both(r) && (!prev || r.byName.length < prev.byName.length))
+      positive.set(id, r);
+  }
 }
 const buttons = rows.filter((r) => r.type === "Botón" || r.type === "Campo");
-const verified = buttons.filter((r) => byId.get(r.id).status === "Señalado");
-const missed = buttons.filter((r) => byId.get(r.id).status === "Revisar");
-const failures = observations.filter(
+const verified = buttons.filter((r) => positive.has(r.id) && !failed.has(r.id));
+const attempts = observations.filter(
   (r) =>
+    r.tested === "Señalado" ||
     r.tested === "Revisar número" ||
-    r.state === "Sin nombre" ||
-    (r.state === "Fuera del motor" &&
-      ["button", "input", "textarea", "select", "summary", "a"].includes(
-        r.tag,
-      )),
+    r.byName === "Revisar nombre",
 );
+const proofs = attempts.filter(both);
 const summary = {
+  verificadas790: verified.filter((r) => focus.has(r.id)).length,
+  entornos: Object.fromEntries(
+    [...new Set(verified.map((r) => setting(positive.get(r.id).view)))].map(
+      (k) => [
+        k,
+        verified.filter((r) => setting(positive.get(r.id).view) === k).length,
+      ],
+    ),
+  ),
   archivos: files,
   declaraciones: rows.length,
   vistas: screens.length,
   vinculadas: observed.size,
   pendientesIniciales: pending.size,
-  pendientesVistas: [...pending].filter((id) => observed.has(id)).length,
+  pendientesVerificadas: verified.filter((r) => pending.has(r.id)).length,
   botonesYCampos: buttons.length,
-  habilitadosAislados: verified.length + missed.length,
-  verificadosAislados: verified.length,
-  conNombreYNumero: verified.filter((r) => proof(r) === "Nombre y número")
+  conNombreYNumero: verified.length,
+  botones: verified.filter((r) => r.type === "Botón").length,
+  campos: verified.filter((r) => r.type === "Campo").length,
+  porNombre: verified.filter((r) => positive.get(r.id).byName === "Nombre")
     .length,
-  pruebasEnVista: observations.filter((r) => r.tested === "Señalado").length,
-  errores:
-    errors.length +
-    failures.length +
-    isolated.filter((p) => p.status === "Revisar").length,
+  porSeccion: verified.filter(
+    (r) => positive.get(r.id).byName === "Nombre y sección",
+  ).length,
+  porOrden: verified.filter(
+    (r) => positive.get(r.id).byName === "Nombre y orden",
+  ).length,
+  pruebasEnVista: attempts.length,
+  aciertosEnVista: proofs.length,
+  porComprobar: buttons.length - verified.length,
+  errores: errors.length + observations.filter(bad).length,
 };
+if (
+  !screens.length ||
+  !attempts.length ||
+  summary.errores ||
+  proofs.length !== attempts.length
+)
+  process.exitCode = 1;
 fs.writeFileSync(out + "resumen.json", JSON.stringify(summary, null, 2));
-if (summary.errores) process.exitCode = 1;
+console.log(summary);
+function reason(r) {
+  if (failed.has(r.id)) return "Revisar en pantalla";
+  if (positive.has(r.id)) return "Nombre y número";
+  if (r.input === "hidden") return "Campo oculto";
+  if (disabled.has(r.id)) return "Deshabilitado en el recorrido";
+  if (observed.has(r.id)) return "Visto sin ambas pruebas";
+  if (r.source === "Plantilla HTML") return "Plantilla HTML fuera de la ficha";
+  if (r.id.includes("gpt-live-panel.tsx"))
+    return "Estado pendiente del panel de Niza";
+  if (r.id.includes("components/ui/")) return "Componente reutilizable";
+  if (r.id.startsWith("app/") && !r.id.startsWith("app/page.tsx"))
+    return "Otra ruta";
+  return "Estado sin comprobar";
+}
+const outstanding = buttons
+  .filter((r) => focus.has(r.id) && (!positive.has(r.id) || failed.has(r.id)))
+  .map((r) => ({
+    archivo: r.id,
+    tipo: r.type,
+    componente: r.owner,
+    nombre: r.name || r.key || r.binding || r.calls?.[0] || r.tag,
+    motivo: reason(r),
+  }));
+if (comparable)
+  fs.writeFileSync(
+    out + "pendientes790.json",
+    JSON.stringify(outstanding, null, 2),
+  );
+const evidence = (r) =>
+  r?.command
+    ? "Niza, " + r.command + " · Niza, señala el número " + r.number
+    : "";
 const records = [
-  ...rows.map((r) => {
-    const p = byId.get(r.id);
-    const label =
-      labels.get(r.id) ||
-      r.name ||
-      p.names?.find(Boolean) ||
-      r.key ||
-      r.binding ||
-      r.tag;
+  ...buttons.map((r) => {
+    const proof = positive.get(r.id);
     return [
       "Código",
       r.type,
-      label,
-      r.owner || r.tag,
-      r.scope,
-      r.source + (r.repeat ? " · repetible" : ""),
-      observed.has(r.id) ? "Visto" : "Sin vínculo en vista",
+      proof?.name || r.name || r.key || r.binding || r.calls?.[0] || r.tag,
+      proof?.view || r.owner || r.tag,
+      proof?.scope || r.scope,
+      r.source,
+      reason(r) === "Nombre y número" ? "Verificado" : "Pendiente",
       r.id,
-      [r.tag, r.input, r.action, r.key, r.binding, ...(r.calls || [])]
-        .filter(Boolean)
-        .join(" · "),
-      [...(observed.get(r.id) || [])].join(" · "),
-      proof(r),
+      [r.tag, r.action, r.binding].filter(Boolean).join(" · "),
+      evidence(proof),
+      reason(r),
       comparable
         ? pending.has(r.id)
           ? "Pendientes iniciales"
           : "Vistas iniciales"
         : "",
-      witnessed.has(r.id) ? "Señalado en vista" : "",
+      proof?.byName || "",
+      focus.has(r.id) ? "Grupo de 790" : "",
+      setting(proof?.view),
     ];
   }),
-  ...observations.map((r) => [
-    "Pantalla",
-    r.field ? "Campo" : r.kind,
-    r.name || "Sin etiqueta",
-    r.view,
-    r.scope,
-    r.state,
-    r.tested || "Sin prueba individual",
-    r.id || "Sin enlace directo",
-    r.tag,
-    r.inView ? "En primer plano" : "Fuera de vista o cubierto",
-    "",
-    "",
-    "",
-  ]),
+  ...observations
+    .filter((r) => both(r) || bad(r))
+    .map((r) => [
+      "Pantalla",
+      r.field ? "Campo" : r.kind,
+      r.name || "Sin etiqueta",
+      r.view,
+      r.scope,
+      r.state,
+      r.tested || "Sin prueba individual",
+      (r.sources || []).join(" · ") || r.id || "Sin enlace directo",
+      r.tag,
+      evidence(r),
+      both(r) ? "Nombre y número" : "Revisar en pantalla",
+      "",
+      r.byName,
+      "",
+      setting(r.view),
+    ]),
 ];
 function report(data) {
   const $ = (id) => document.getElementById(id);
@@ -151,6 +198,8 @@ function report(data) {
     ["place", 3],
     ["case", 10],
     ["baseline", 11],
+    ["focus", 13],
+    ["environment", 14],
   ]) {
     for (const name of [...new Set(data.map((x) => x[col]))]
       .filter(Boolean)
@@ -171,6 +220,8 @@ function report(data) {
           ["place", 3],
           ["case", 10],
           ["baseline", 11],
+          ["focus", 13],
+          ["environment", 14],
         ].every(([id, j]) => !$(id).value || x[j] === $(id).value),
     );
     $("count").textContent =
@@ -187,7 +238,7 @@ function report(data) {
       for (const cols of [
         [2, 1, 8],
         [3, 4],
-        [5, 6, 10, 12, 11],
+        [5, 6, 10, 12, 11, 13, 14],
         [7, 9],
       ]) {
         const cell = tr.insertCell();
@@ -223,14 +274,23 @@ const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="v
 <title>SpeakDent · Inventario de controles</title>
 <style>body{background:#faf9fc;color:#34284a;font:15px/1.45 system-ui;margin:auto;padding:3vw;max-width:1300px}h1{letter-spacing:-.04em;line-height:1.1}small{letter-spacing:.1em}section{display:flex;gap:8px;flex-wrap:wrap;padding:12px 0}input,button,select{font:inherit;border:1px solid #bdb4ce;border-radius:7px;padding:7px;background:white;color:inherit;max-width:100%}input{flex:1 1 280px}button{cursor:pointer}button:disabled{opacity:.45}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:14px;text-align:left}td,th{padding:10px;overflow-wrap:anywhere;vertical-align:top}th{background:#49346e;color:white;position:sticky;top:0}td{border-bottom:1px solid #dbd5e7}tr:nth-child(odd){background:white}td div{font-size:13px;color:#645a76;margin-top:4px}@media(max-width:620px){td,th{padding:4px;font-size:12px}td div{font-size:11px}}.metrics{display:grid;gap:1em;grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}.metrics div{border:1px solid #e3ddeb;border-radius:12px;background:white;padding:14px}.metrics b{display:block;font-size:1.65rem;color:#453374}summary{cursor:pointer;font-weight:600}button:enabled:hover{background:#eee7ff}details{margin:1em 0}#count{align-self:center}</style>
 <small>SPEAKDENT / NIZA NATIVE · ENSAYO LOCAL</small>
-<h1>Botones, campos y destinos</h1>
-<div class="metrics"><div><b>${rows.length}</b>declaraciones en ${files} archivos examinados</div><div><b>${summary.verificadosAislados} / ${summary.habilitadosAislados}</b>botones y campos habilitados en montaje aislado</div><div><b>${summary.pruebasEnVista}</b>señalamientos en ${screens.length} vistas, con repeticiones</div><div><b>${summary.errores}</b>incidencias detectadas</div></div>
-<p>Se vincularon ${observed.size} declaraciones al recorrido de la aplicación. ${comparable ? "De las " + summary.pendientesIniciales + " pendientes iniciales, " + summary.pendientesVistas + " se vincularon en esta pasada." : ""}</p>
-<details open><summary>Cómo leer las pruebas</summary>
-<p><b>Pantalla</b> muestra elementos de SpeakDent con datos ficticios. Cada «Señalado» verifica el destino de una orden por número con desplazamiento simulado. Las opciones nativas se identifican a través de su lista. Las vistas pueden repetir controles.</p>
-<p><b>Código</b> incluye plantillas públicas, componentes reutilizables y estados condicionados. El montaje aislado reproduce la etiqueta y propiedades literales con datos de ensayo, sin expresiones de la ficha, estilos de la página ni acciones de guardado. ${summary.conNombreYNumero} declaraciones de botón o campo respondieron también por nombre. Un rótulo dinámico o repetido puede requerir su número. Los componentes compuestos se desglosan en sus controles internos.</p>
-<p>Las pruebas de órdenes usan texto. La cobertura aislada no garantiza la transcripción de cada nombre con un micrófono ni la disponibilidad del asistente en páginas públicas. Los controles ocultos y deshabilitados quedan fuera de la numeración.</p></details>
-<section id="tools">${comparable ? '<select id="baseline" aria-label="Primera auditoría"><option value="">Primera auditoría</option></select>' : '<select id="baseline" hidden><option value=""></option></select>'}<select id="case" aria-label="Montaje aislado"><option value="">Montaje aislado</option></select><input id="filter" type="search" placeholder="Buscar un nombre, módulo o archivo…" aria-label="Buscar"><select id="mode" aria-label="Origen"><option value="">Código y pantalla</option></select><select id="kind" aria-label="Tipo"><option value="">Todos los tipos</option></select><select id="place" aria-label="Vista"><option value="">Todas las vistas y componentes</option></select><select id="state" aria-label="Nombre"><option value="">Todas las etiquetas</option></select><select id="status" aria-label="Prueba"><option value="">Toda la evidencia</option></select><button id="reset">Limpiar</button></section>
+<h1>Botones y campos en pantalla</h1>
+<div class="metrics">
+<div><b>${summary.conNombreYNumero} / ${buttons.length}</b>declaraciones verificadas en SpeakDent</div>
+${comparable ? "<div><b>" + summary.verificadas790 + " / " + focus.size + "</b>verificadas del grupo de 790</div>" : ""}
+<div><b>${summary.porComprobar}</b>declaraciones por comprobar en total</div>
+<div><b>${proofs.length} / ${attempts.length}</b>pares de órdenes acertados en ${screens.length} vistas</div></div>
+<p>${summary.botones} botones y ${summary.campos} campos comprobados. El nombre bastó en ${summary.porNombre} declaraciones. En ${summary.porSeccion} se añadió la sección y en ${summary.porOrden}, el orden de coincidencia. Incidencias de ejecución registradas · ${summary.errores}.</p>
+<p>${Object.entries(summary.entornos)
+  .map(([label, n]) => label + " · " + n)
+  .join(
+    " &nbsp; / &nbsp; ",
+  )}</p><details><summary>Cómo reproducir e interpretar las pruebas</summary>
+<p>En la pantalla correspondiente di «Niza, muestra los números». Después usa el número que aparezca ahora. Los números del informe corresponden al instante de la prueba y pueden cambiar con los datos o la vista.</p>
+<p><b>Código</b> contiene una fila por declaración de botón o campo. Se exige que las dos órdenes de texto resalten el mismo elemento dentro de la aplicación, al menos en una instancia y sin fallos detectados. Los componentes reutilizados pueden compartir destino. En las páginas públicas, de importación y de administración se inyectó el motor únicamente para la prueba. Estas páginas no ofrecen escucha nativa en el ensayo local. El panel de conversación se probó sin abrir una sesión. Hay ${rows.length} declaraciones en el catálogo completo, incluidas opciones y enlaces.</p>
+<p><b>Pantalla</b> muestra pruebas individuales, incluidas repeticiones. Se ejecutó la interfaz de SpeakDent en Chrome con datos ficticios, respuestas locales y estados de prueba. Se bloquearon las escrituras y GPT Live. La prueba verifica el destino de la transcripción. No mide el acierto acústico del micrófono. Los campos ocultos y los controles deshabilitados quedan fuera de la numeración.</p>
+</details>
+<section id="tools"><select id="focus" aria-label="Grupo actual"><option value="">Todos los grupos</option></select><select id="environment" aria-label="Entorno"><option value="">Todos los entornos</option></select>${comparable ? '<select id="baseline" aria-label="Primera auditoría"><option value="">Primera auditoría</option></select>' : '<select id="baseline" hidden><option value=""></option></select>'}<select id="case" aria-label="Método o motivo"><option value="">Método o motivo</option></select><input id="filter" type="search" placeholder="Buscar un nombre, módulo o archivo…" aria-label="Buscar"><select id="mode" aria-label="Origen"><option value="">Código y pantalla</option></select><select id="kind" aria-label="Tipo"><option value="">Todos los tipos</option></select><select id="place" aria-label="Vista"><option value="">Todas las vistas y componentes</option></select><select id="state" aria-label="Nombre"><option value="">Origen o estado</option></select><select id="status" aria-label="Prueba"><option value="">Toda la evidencia</option></select><button id="reset">Limpiar</button></section>
 <section><button id="prev">Anterior</button><span id="count" aria-live="polite"></span><button id="next">Siguiente</button></section>
 <table><thead><tr><th>Control</th><th>Ubicación</th><th>Nombre y prueba</th><th>Archivo y detalle</th></tr></thead><tbody id="list"></tbody></table>`;
 const js =
@@ -248,4 +308,3 @@ fs.writeFileSync(
   html + '<script src="/controles.js"></script></html>',
 );
 fs.writeFileSync(out + "controles.js", js);
-console.log("Declaraciones vinculadas", observed.size, "de", rows.length);

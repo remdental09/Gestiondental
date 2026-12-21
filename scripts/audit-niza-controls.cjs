@@ -9,6 +9,8 @@ const fs = require("node:fs"),
 const { fixture, buildHome } = require("./niza-trial-config.cjs");
 const { inventory } = require("./niza-control-source.cjs");
 const out = ".niza-audit";
+const subset = process.env.NIZA_VIEWS || "";
+const suffix = subset ? "-" + subset.replace(/[^a-z0-9]/gi, "") : "";
 fs.mkdirSync(out, { recursive: true });
 const catalog = inventory();
 fs.writeFileSync(out + "/source.json", JSON.stringify(catalog));
@@ -27,8 +29,15 @@ const css = "dist/client/_next/static/css/";
     const page = await browser.newPage({
       viewport: { width: 1440, height: 950 },
       reducedMotion: "reduce",
+      serviceWorkers: "block",
     });
     await page.addInitScript(() => {
+      window.WebSocket = class {
+        constructor() {
+          throw Error("Conexión bloqueada en ensayo");
+        }
+      };
+      if (window.speechSynthesis) window.speechSynthesis.speak = () => {};
       if (navigator.mediaDevices)
         navigator.mediaDevices.getUserMedia = async () => {
           throw new Error("Audio desactivado en la auditoría");
@@ -41,6 +50,8 @@ const css = "dist/client/_next/static/css/";
     });
     await page.route("**/*", (route) => {
       const { origin, pathname } = new URL(route.request().url());
+      if (/^\/api\/live\/session(?:\/|$)/.test(pathname))
+        errors.push([view, "Solicitud de sesión bloqueada"]);
       if (origin !== "http://127.0.0.1" || route.request().method() !== "GET")
         return route.abort();
       if (pathname === "/bundle.js")
@@ -66,6 +77,18 @@ const css = "dist/client/_next/static/css/";
       return route.abort();
     });
     async function open() {
+      if (await page.evaluate(() => !!window.resetHome)) {
+        await page.evaluate(() => {
+          window.auditScreen = null;
+          history.replaceState(null, "", "/");
+          window.resetHome();
+        });
+        await page.waitForFunction(() => window.auditReady, null, {
+          timeout: 9000,
+        });
+        await page.waitForTimeout(150);
+        return;
+      }
       await page.goto("http://127.0.0.1/");
       await page.addStyleTag({
         content: fs.readFileSync(
@@ -77,140 +100,194 @@ const css = "dist/client/_next/static/css/";
       await page
         .getByTestId("gpt-live-trial")
         .first()
-        .waitFor({ timeout: 10000 });
-    }
-    async function collect(label) {
-      await page.waitForTimeout(450);
-      const result = await page.evaluate(async () => {
-        const known = new Set(targetList());
-        const dialog = activeDialog();
-        const normalize = (s) =>
-          s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
-        const engine = nativeEngine({
-          screen: () => window.auditScreen,
-          blocked: () => false,
-          navigate: () => false,
-          notice: () => {},
-          live() {
-            throw Error("Live");
-          },
-        });
-        await engine.hear("niza muestra los números", 1);
-        let pointed = null;
-        const indices = new Map([...known].map((el, i) => [el, i + 1]));
-        const original = HTMLElement.prototype.scrollIntoView;
-        // Mantenemos la misma geometría durante la prueba de correspondencia.
-        HTMLElement.prototype.scrollIntoView = function () {
-          pointed = this;
-        };
-        const all = [
-          ...new Set([
-            ...known,
-            ...document.querySelectorAll(
-              INTERACTIVE + ",input,[data-niza-source]",
-            ),
-          ]),
-        ];
-        const rows = [];
-        for (const el of all) {
-          if (
-            !(el instanceof HTMLElement || el instanceof SVGElement) ||
-            !visible(el) ||
-            el.matches("label,option") ||
-            !el.checkVisibility({ opacityProperty: true })
-          )
-            continue;
-          const r = el.getBoundingClientRect();
-          if (r.width < 1 || r.height < 1) continue;
-          const field = isField(el);
-          const blocked = !!el.closest(":disabled,[aria-disabled=true]");
-          const excluded =
-            own(el) ||
-            el.matches(
-              "input[type=file],input[type=password],input[type=hidden]",
-            );
-          const name = targetName(el);
-          const inView = el.contains(
-            document.elementFromPoint(
-              r.left + r.width / 2,
-              r.top + r.height / 2,
-            ),
-          );
-          let tested = "";
-          if (known.has(el)) {
-            pointed = null;
-            const ok = await engine.hear(
-              "niza señala el número " + indices.get(el),
-              1,
-            );
-            tested =
-              ok &&
-              (pointed === el || el instanceof SVGElement) &&
-              el.hasAttribute("data-niza-pointed")
-                ? "Señalado"
-                : "Revisar número";
-          }
-          if (el instanceof HTMLSelectElement) {
-            for (const option of el.options) {
-              if (!option.dataset.nizaSource || option.hidden) continue;
-              rows.push({
-                id: option.dataset.nizaSource,
-                tag: "option",
-                kind: "opción",
-                name: option.label,
-                scope: name,
-                state: "En lista",
-                tested: tested === "Señalado" ? "Lista señalada" : "",
-                inView: false,
-              });
-            }
-          }
-          rows.push({
-            tested,
-            role: el.getAttribute("role") || "",
-            id: el.dataset.nizaSource || "",
-            tag: el.tagName.toLowerCase(),
-            kind: kindOf(el),
-            field,
-            number: indices.get(el),
-            name,
-            scope: contextLabel(el),
-            state: excluded
-              ? "Reservado"
-              : blocked
-                ? "Deshabilitado"
-                : !known.has(el)
-                  ? dialog && !dialog.contains(el)
-                    ? "Tras diálogo"
-                    : el.matches("[role=tabpanel],[role=tablist]")
-                      ? "Contenedor"
-                      : "Fuera del motor"
-                  : !name
-                    ? "Sin nombre"
-                    : "Identificado",
-            inView,
-          });
-        }
-        HTMLElement.prototype.scrollIntoView = original;
-        engine.dispose();
-        const counts = new Map();
-        for (const r of rows)
-          if (r.state === "Identificado")
-            counts.set(
-              normalize(r.name),
-              (counts.get(normalize(r.name)) || 0) + 1,
-            );
-        for (const r of rows)
-          if (r.state === "Identificado" && counts.get(normalize(r.name)) > 1)
-            r.state = "Nombre repetido";
-        return {
-          rows,
-          title: document.querySelector("h1")?.innerText || "",
-          section: window.auditScreen?.section,
-          tab: window.auditScreen?.tab,
-        };
+        .waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => window.auditReady, null, {
+        timeout: 9000,
       });
-      for (const r of result.rows) observations.push({ ...r, view: label });
+      await page.waitForTimeout(150);
+    }
+    const checked = new Set();
+    async function collect(label, extra = false) {
+      await page.waitForTimeout(350);
+      const result = await page.evaluate(
+        async (done) => {
+          const known = new Set(targetList());
+          const phrases = new Map(
+            namedTargets([...known].map(describeTarget)).map((entry) => [
+              entry.item.el,
+              entry,
+            ]),
+          );
+          const dialog = activeDialog();
+          const normalize = (s) =>
+            s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+          const engine = nativeEngine({
+            screen: () => window.auditScreen,
+            blocked: () => false,
+            navigate: () => false,
+            notice: () => {},
+            live() {
+              throw Error("Live");
+            },
+          });
+          await engine.hear("niza muestra los números", 1);
+          const indices = new Map([...known].map((el, i) => [el, i + 1]));
+          const all = [
+            ...new Set([
+              ...known,
+              ...document.querySelectorAll(
+                INTERACTIVE + ",input,[data-niza-source]",
+              ),
+            ]),
+          ];
+          const rows = [];
+          for (const el of all) {
+            if (
+              !(el instanceof HTMLElement || el instanceof SVGElement) ||
+              !visible(el) ||
+              el.matches("label,option") ||
+              !el.checkVisibility({ opacityProperty: true })
+            )
+              continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+            const field = isField(el);
+            const blocked = !!el.closest(":disabled,[aria-disabled=true]");
+            const excluded =
+              own(el) ||
+              el.matches(
+                "input[type=file],input[type=password],input[type=hidden]",
+              );
+            const name = targetName(el);
+            const inView = el.contains(
+              document.elementFromPoint(
+                r.left + r.width / 2,
+                r.top + r.height / 2,
+              ),
+            );
+            let tested = "",
+              byName = "",
+              command = "";
+            const reset = () => el.removeAttribute("data-niza-pointed");
+            if (
+              known.has(el) &&
+              (!done || !done.includes(el.dataset.nizaSource))
+            ) {
+              reset();
+              const ok = await engine.hear(
+                "niza señala el número " + indices.get(el),
+                1,
+              );
+              tested =
+                ok && el.hasAttribute("data-niza-pointed")
+                  ? "Señalado"
+                  : "Revisar número";
+              reset();
+              const spoken = phrases.get(el);
+              command = spoken?.command;
+              byName =
+                command &&
+                (await engine.hear("niza " + command, 1)) &&
+                el.hasAttribute("data-niza-pointed")
+                  ? spoken.method
+                  : "Revisar nombre";
+            }
+            if (el instanceof HTMLSelectElement) {
+              for (const option of el.options) {
+                if (!option.dataset.nizaSource || option.hidden) continue;
+                rows.push({
+                  id: option.dataset.nizaSource,
+                  tag: "option",
+                  kind: "opción",
+                  name: option.label,
+                  scope: name,
+                  state: "En lista",
+                  tested: tested === "Señalado" ? "Lista señalada" : "",
+                  inView: false,
+                });
+              }
+            }
+            // React DOM de ensayo: vincular también componentes que no propagan sus propiedades al nodo.
+            const sources = new Set(
+              [
+                el.dataset.nizaSource,
+                el.dataset.nizaInner,
+                el.dataset.nizaCall,
+              ].filter(Boolean),
+            );
+            const key = Object.keys(el).find((k) =>
+              k.startsWith("__reactFiber$"),
+            );
+            if (key)
+              for (
+                let node = el[key]?.return;
+                node && typeof node.type !== "string";
+                node = node.return
+              ) {
+                const p = node.memoizedProps;
+                for (const attr of [
+                  "data-niza-call",
+                  "data-niza-inner",
+                  "data-niza-source",
+                ])
+                  if (p?.[attr]) sources.add(p[attr]);
+              }
+            rows.push({
+              sources: [...sources],
+              tested,
+              byName,
+              command,
+              role: el.getAttribute("role") || "",
+              id: el.dataset.nizaSource || "",
+              tag: el.tagName.toLowerCase(),
+              kind: kindOf(el),
+              field,
+              number: indices.get(el),
+              name,
+              scope: contextLabel(el),
+              state: excluded
+                ? "Reservado"
+                : blocked
+                  ? "Deshabilitado"
+                  : !known.has(el)
+                    ? dialog && !dialog.contains(el)
+                      ? "Tras diálogo"
+                      : el.matches("[role=tabpanel],[role=tablist]")
+                        ? "Contenedor"
+                        : "Fuera del motor"
+                    : !name
+                      ? "Sin nombre"
+                      : "Identificado",
+              inView,
+            });
+          }
+
+          engine.dispose();
+          const counts = new Map();
+          for (const r of rows)
+            if (r.state === "Identificado")
+              counts.set(
+                normalize(r.name),
+                (counts.get(normalize(r.name)) || 0) + 1,
+              );
+          for (const r of rows)
+            if (r.state === "Identificado" && counts.get(normalize(r.name)) > 1)
+              r.state = "Nombre repetido";
+          return {
+            rows,
+            title: document.querySelector("h1")?.innerText || "",
+            section: window.auditScreen?.section,
+            tab: window.auditScreen?.tab,
+          };
+        },
+        extra ? [...checked] : null,
+      );
+      for (const r of result.rows) {
+        if (r.tested === "Señalado" && r.byName !== "Revisar nombre" && r.id)
+          checked.add(r.id);
+        if (!extra || r.tested || !checked.has(r.id))
+          observations.push({ ...r, view: label });
+      }
       screens.push({
         view: label,
         section: result.section,
@@ -218,164 +295,239 @@ const css = "dist/client/_next/static/css/";
         title: result.title,
         total: result.rows.length,
       });
-      console.log(label, result.section, result.tab || "", result.rows.length);
+      console.log(
+        label,
+        result.section,
+        result.rows.length,
+        result.rows
+          .filter(
+            (x) =>
+              x.byName === "Revisar nombre" || x.tested === "Revisar número",
+          )
+          .map((x) => [x.id, x.command?.slice(0, 60)])
+          .slice(0, 3),
+      );
+      fs.writeFileSync(
+        out + "/progress" + suffix + ".json",
+        JSON.stringify({ observations, screens, errors }),
+      );
     }
     await open();
     const targets = await page.evaluate(() => [
       ...sections.map((s) => ({ kind: "section", section: s.id })),
       ...tabs.map((t) => ({ kind: "patient", patientId: 1, tab: t.id })),
     ]);
-    for (const target of targets) {
-      view = target.section || "Ficha · " + target.tab;
-      try {
-        if (!(await page.locator("#app > *").count())) await open();
-        const nav = await page.evaluate((t) => window.auditNavigate(t), target);
-        if (!nav.shown) {
-          errors.push([view, "Ruta no disponible"]);
-          continue;
-        }
-        await page
-          .waitForFunction(
-            (t) =>
-              t.kind === "section"
-                ? window.auditScreen?.section === t.section
-                : window.auditScreen?.patientId === t.patientId &&
-                  window.auditScreen.tab ===
-                    window.tabs.find((tab) => tab.id === t.tab).label,
+    if (!subset || subset === "routes")
+      for (const target of targets) {
+        view = target.section || "Ficha · " + target.tab;
+        try {
+          if (!(await page.locator("#app > *").count())) await open();
+          const nav = await page.evaluate(
+            (t) => window.auditNavigate(t),
             target,
-            { timeout: 2500 },
-          )
-          .catch(() => errors.push([view, "Sin verificación de ruta"]));
-        await collect(view);
-      } catch (e) {
-        errors.push([view, e.message.slice(0, 120)]);
-      }
-    }
-    for (const [target, label, extra] of [
-      [{ kind: "section", section: "Pacientes" }, "Nuevo paciente"],
-      [{ kind: "section", section: "Pacientes" }, "Preingreso"],
-      [{ kind: "patient", patientId: 1, tab: "evoluciones" }, "Anamnesis"],
-      [{ kind: "section", section: "Agenda" }, "Nueva cita"],
-      [
-        { kind: "patient", patientId: 1, tab: "presupuestos" },
-        "Presupuesto rápido",
-      ],
-      [{ kind: "section", section: "Configuración" }, "Agregar profesional"],
-      [{ kind: "patient", patientId: 1, tab: "endodoncia" }, "Abrir ficha FDI"],
-      ...["Fotos", "Diagnóstico", "Plan técnico", "Controles", "RX y CF"].map(
-        (label) => [
-          { kind: "patient", patientId: 1, tab: "ortodoncia" },
-          label,
-        ],
-      ),
-      [{ kind: "section", section: "Inventario" }, "Nuevo material"],
-      [{ kind: "section", section: "Aranceles" }, "Crear prestación"],
-      [{ kind: "section", section: "Pacientes" }, "Exportar / Importar"],
-      [
-        { kind: "patient", patientId: 1, tab: "productos" },
-        "Registrar sin foto",
-      ],
-      [
-        { kind: "patient", patientId: 1, tab: "implantologia" },
-        "Registrar implante en",
-      ],
-      [
-        { kind: "patient", patientId: 1, tab: "odontograma" },
-        "Seleccionar pieza FDI",
-      ],
-      [
-        { kind: "patient", patientId: 1, tab: "periodontograma" },
-        "Nuevo examen",
-      ],
-      ...["Agregar box", "Colores propios", "Pantalla completa"].map(
-        (label) => [{ kind: "section", section: "Configuración" }, label],
-      ),
-      ...["Lista de espera", "Colores", "Semana"].map((label) => [
-        { kind: "section", section: "Agenda" },
-        label,
-      ]),
-      ...[
-        "Añadir registro",
-        "Editar datos",
-        "Programar próxima cita",
-        "Documentación",
-      ].map((label) => [
-        { kind: "patient", patientId: 1, tab: "evoluciones" },
-        label,
-      ]),
-      [{ kind: "patient", patientId: 1, tab: "presupuestos" }, "Añadir plan"],
-      ...[
-        "Receta médica",
-        "Receta magistral",
-        "Orden médica",
-        "Certificado médico",
-        "Consentimiento informado",
-      ].map((section) => [
-        { kind: "patient", patientId: 1, tab: "evoluciones" },
-        "Documentación",
-        section,
-      ]),
-      ...[
-        "Escribir a mano",
-        "Evolucionar por prestaciones preconfiguradas",
-        "Ver historial de la pieza",
-      ].map((section) => [
-        { kind: "patient", patientId: 1, tab: "odontograma" },
-        "Seleccionar pieza FDI",
-        section,
-      ]),
-    ]) {
-      view = "Abrir · " + label + (extra ? " · " + extra : "");
-      try {
-        await open();
-        await page.evaluate((t) => window.auditNavigate(t), target);
-        const button = page
-          .getByRole(target.tab === "ortodoncia" ? "tab" : "button", {
-            name: new RegExp("^" + label, "i"),
-          })
-          .first();
-        await button.click({ timeout: 3500 });
-        if (extra)
-          await page
-            .getByRole("button", { name: new RegExp("^" + extra, "i") })
-            .first()
-            .click({ timeout: 3000 });
-        await collect(view);
-        if (label === "Abrir ficha FDI") {
-          for (const name of [
-            "Conductos",
-            "Sesiones",
-            "Obturación",
-            "RX",
-            "Controles",
-            "Informe",
-          ]) {
-            view = "Endodoncia · " + name;
-            await page
-              .getByRole("tab", { name, exact: true })
-              .last()
-              .click({ timeout: 3000 });
-            await collect(view);
+          );
+          if (!nav.shown) {
+            errors.push([view, "Ruta no disponible"]);
+            continue;
           }
+          await page
+            .waitForFunction(
+              (t) =>
+                t.kind === "section"
+                  ? window.auditScreen?.section === t.section
+                  : window.auditScreen?.patientId === t.patientId &&
+                    window.auditScreen.tab ===
+                      window.tabs.find((tab) => tab.id === t.tab).label,
+              target,
+              { timeout: 2500 },
+            )
+            .catch(() => errors.push([view, "Sin verificación de ruta"]));
+          await collect(view);
+        } catch (e) {
+          errors.push([view, e.message.slice(0, 120)]);
         }
-      } catch {
-        errors.push([view, "Apertura no verificada"]);
+      }
+    if (!subset || subset === "dialogs")
+      for (const [target, label, extra] of [
+        [{ kind: "section", section: "Pacientes" }, "Nuevo paciente"],
+        [{ kind: "section", section: "Pacientes" }, "Preingreso"],
+        [{ kind: "patient", patientId: 1, tab: "evoluciones" }, "Anamnesis"],
+        [{ kind: "section", section: "Agenda" }, "Nueva cita"],
+        [
+          { kind: "patient", patientId: 1, tab: "presupuestos" },
+          "Presupuesto rápido",
+        ],
+        [{ kind: "section", section: "Configuración" }, "Agregar profesional"],
+        [
+          { kind: "patient", patientId: 1, tab: "endodoncia" },
+          "Abrir ficha FDI",
+        ],
+        ...["Fotos", "Diagnóstico", "Plan técnico", "Controles", "RX y CF"].map(
+          (label) => [
+            { kind: "patient", patientId: 1, tab: "ortodoncia" },
+            label,
+          ],
+        ),
+        [{ kind: "section", section: "Inventario" }, "Nuevo material"],
+        [{ kind: "section", section: "Aranceles" }, "Crear prestación"],
+        [{ kind: "section", section: "Pacientes" }, "Exportar / Importar"],
+        [
+          { kind: "patient", patientId: 1, tab: "productos" },
+          "Registrar sin foto",
+        ],
+        [
+          { kind: "patient", patientId: 1, tab: "implantologia" },
+          "Registrar implante en",
+        ],
+        [
+          { kind: "patient", patientId: 1, tab: "odontograma" },
+          "Seleccionar pieza FDI",
+        ],
+        [
+          { kind: "patient", patientId: 1, tab: "periodontograma" },
+          "Nuevo examen",
+        ],
+        ...["Agregar box", "Colores propios", "Pantalla completa"].map(
+          (label) => [{ kind: "section", section: "Configuración" }, label],
+        ),
+        ...["Lista de espera", "Colores", "Semana"].map((label) => [
+          { kind: "section", section: "Agenda" },
+          label,
+        ]),
+        ...[
+          "Añadir registro",
+          "Editar datos",
+          "Programar próxima cita",
+          "Documentación",
+        ].map((label) => [
+          { kind: "patient", patientId: 1, tab: "evoluciones" },
+          label,
+        ]),
+        [{ kind: "patient", patientId: 1, tab: "presupuestos" }, "Añadir plan"],
+        ...[
+          "Receta médica",
+          "Receta magistral",
+          "Orden médica",
+          "Certificado médico",
+          "Consentimiento informado",
+        ].map((section) => [
+          { kind: "patient", patientId: 1, tab: "evoluciones" },
+          "Documentación",
+          section,
+        ]),
+        ...[
+          "Escribir a mano",
+          "Evolucionar por prestaciones preconfiguradas",
+          "Ver historial de la pieza",
+        ].map((section) => [
+          { kind: "patient", patientId: 1, tab: "odontograma" },
+          "Seleccionar pieza FDI",
+          section,
+        ]),
+      ]) {
+        view = "Abrir · " + label + (extra ? " · " + extra : "");
+        try {
+          await open();
+          await page.evaluate((t) => window.auditNavigate(t), target);
+          const button = page
+            .getByRole(target.tab === "ortodoncia" ? "tab" : "button", {
+              name: new RegExp("^" + label, "i"),
+            })
+            .first();
+          await button.click({ timeout: 3500 });
+          if (extra)
+            await page
+              .getByRole("button", { name: new RegExp("^" + extra, "i") })
+              .first()
+              .click({ timeout: 3000 });
+          await collect(view);
+          if (label === "Abrir ficha FDI") {
+            for (const name of [
+              "Conductos",
+              "Sesiones",
+              "Obturación",
+              "RX",
+              "Controles",
+              "Informe",
+            ]) {
+              view = "Endodoncia · " + name;
+              await page
+                .getByRole("tab", { name, exact: true })
+                .last()
+                .click({ timeout: 3000 });
+              await collect(view);
+            }
+          }
+        } catch {
+          console.warn("Falló", view);
+          errors.push([view, "Apertura no verificada"]);
+        }
+      }
+    if (!subset || !["routes", "dialogs"].includes(subset)) {
+      await require("./niza-audit-views.cjs").run({
+        page,
+        open,
+        collect,
+        subset,
+        errors,
+        setView: (label) => {
+          view = label;
+        },
+      });
+    }
+    if (!subset || subset === "public") {
+      const helper = load("esbuild").buildSync({
+        stdin: {
+          contents: require("./niza-trial-config.cjs").auditHelpers,
+          resolveDir: process.cwd(),
+        },
+        bundle: true,
+        write: false,
+        define: { __NIZA_TRIAL__: "true", __NIZA_PROFESSIONALS__: "[]" },
+      }).outputFiles[0].text;
+      for (const [
+        label,
+        body,
+      ] of await require("./niza-public-views.cjs").pages()) {
+        view = "Página pública · " + label;
+        const url = "http://127.0.0.1/ensayo";
+        await page.route(
+          url,
+          (r) => r.fulfill({ body, contentType: "text/html; charset=utf-8" }),
+          { times: 1 },
+        );
+        await page.goto(url);
+        await page.addScriptTag({ content: helper });
+        await page.evaluate((section) => {
+          window.auditScreen = { section };
+        }, view);
+        await collect(view);
+        if (label === "Firma de documento") {
+          await page.locator("input[value=representante]").check();
+          await collect(view + " · representante");
+        }
+        if (label === "Ingreso de paciente") {
+          await page.locator("fieldset.hq input[type=radio]").first().check();
+          await collect(view + " · detalle");
+        }
       }
     }
   } finally {
     fs.writeFileSync(
-      out + "/runtime.json",
+      out + "/runtime" + suffix + ".json",
       JSON.stringify({ observations, screens, errors }),
     );
     await browser.close();
-    if (!process.env.NIZA_SKIP_REPORT) {
-      await require("./test-niza-control-cases.cjs").run(catalog);
+    if (!subset && !process.env.NIZA_SKIP_REPORT) {
       require("./niza-control-report.cjs");
     }
     if (
       errors.length ||
       observations.some(
-        (x) => x.tested === "Revisar número" || x.state === "Sin nombre",
+        (x) =>
+          x.tested === "Revisar número" ||
+          x.byName === "Revisar nombre" ||
+          x.state === "Sin nombre",
       )
     )
       process.exitCode = 1;

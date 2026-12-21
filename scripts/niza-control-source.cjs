@@ -114,6 +114,36 @@ function scan(
   };
   if (/\.[jt]sx$/.test(file)) {
     const visit = (n) => {
+      // En el bundle de Playwright únicamente. Preparar estados válidos con los setters
+      // de React sin sustituir el JSX ni instalar código de ensayo en la aplicación.
+      if (
+        instrument &&
+        ts.isVariableDeclaration(n) &&
+        ts.isArrayBindingPattern(n.name) &&
+        n.initializer &&
+        ts.isCallExpression(n.initializer) &&
+        /^(React\.)?useState$/.test(n.initializer.expression.getText())
+      ) {
+        const state = n.name.elements[0]?.getText();
+        let parent = n.parent;
+        while (
+          parent &&
+          !ts.isFunctionDeclaration(parent) &&
+          !ts.isArrowFunction(parent) &&
+          !ts.isFunctionExpression(parent)
+        )
+          parent = parent.parent;
+        const owner =
+          parent?.name?.getText() || parent?.parent?.name?.getText() || file;
+        const key = owner + "." + state;
+        inserts.push(
+          [
+            n.initializer.getStart(),
+            "window.auditTrack(" + JSON.stringify(key) + ",",
+          ],
+          [n.initializer.end, ")"],
+        );
+      }
       if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
         const tag = n.tagName.getText(),
           type = classify(tag, n);
@@ -282,6 +312,12 @@ function scan(
               ))
           )
             inserts.push([n.tagName.end, ' data-niza-source="' + id + '"']);
+          else if (instrument && ["Botón", "Campo"].includes(type)) {
+            const key = file.startsWith("components/ui/")
+              ? "data-niza-inner"
+              : "data-niza-call";
+            inserts.push([n.tagName.end, " " + key + '="' + id + '"']);
+          }
         }
       }
       ts.forEachChild(n, visit);
@@ -292,6 +328,11 @@ function scan(
     for (const m of source.matchAll(
       /<(button|input|select|textarea|option|summary|a)\b([^<>]*?)>/gi,
     )) {
+      if (instrument)
+        inserts.push([
+          m.index + 1 + m[1].length,
+          " data-niza-source='" + loc(m.index) + "'",
+        ]);
       const tag = m[1].toLowerCase(),
         a = m[2];
       if (tag === "a" && !/\bhref\s*=/.test(a)) continue;
@@ -342,7 +383,7 @@ function scan(
     }
   }
   if (instrument)
-    for (const [pos, str] of inserts.reverse())
+    for (const [pos, str] of inserts.sort(([a], [b]) => b - a))
       source = source.slice(0, pos) + str + source.slice(pos);
   return { rows, source };
 }
@@ -356,10 +397,16 @@ const plugin = {
         .join("/");
       if (!/^(app|components)\//.test(file)) return;
       let contents = scan(file, undefined, true).source;
+      // En Playwright se puede ver el panel normal sin cambiar trialOnly ni iniciar una sesión.
+      if (file === "components/gpt-live-panel.tsx")
+        contents = contents.replace(
+          "if (trialOnly) return <aside",
+          "if (trialOnly && !window.auditPanel) return <aside",
+        );
       if (file === "app/page.tsx")
         contents = contents.replace(
           "const liveNewPatient=",
-          "Object.assign(window,{auditNavigate:liveNavigate,auditScreen:liveScreen});const liveNewPatient=",
+          "Object.assign(window,{auditNavigate:liveNavigate,auditScreen:liveScreen,auditReady:!loading&&patients.length>0});const liveNewPatient=",
         );
       return { contents, loader: "tsx" };
     });

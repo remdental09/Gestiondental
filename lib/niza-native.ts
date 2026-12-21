@@ -14,6 +14,7 @@ import {
   shownNumber,
   describeTarget,
   matchTargets,
+  namedTargets,
   sameTarget,
   targetList,
   type Target,
@@ -354,9 +355,9 @@ export function nativeEngine(host: Host) {
     document.body.appendChild(overlay);
     draw();
     host.vocabulary?.(
-      Array.from(numbered.values())
-        .filter((t) => !t.reserved)
-        .map((t) => t.name)
+      namedTargets(Array.from(numbered.values()))
+        .filter((t) => !t.item.reserved && t.phrase)
+        .map((t) => (t.item.field ? "el campo " : "el botón ") + t.phrase)
         .filter(Boolean),
     );
     poll = window.setInterval(draw, 350);
@@ -482,10 +483,16 @@ export function nativeEngine(host: Host) {
     }
     if (cmd === "cierra la ventana")
       return !!(await runLiveUi("close_window", {})).done;
-    const numberedType = cmd.match(
-      /^(?:senala|enfoca) (?:el )?(campo|boton) numero /,
-    )?.[1];
-    if (numberedType) cmd = cmd.replace(numberedType + " numero ", "numero ");
+    const typedNumber = cmd.match(
+      /^(?:senala|enfoca) (?:el )?(campo|boton) numero (.+)$/,
+    );
+    const numberedType = typedNumber?.[1];
+    if (typedNumber) {
+      // «Número de teléfono» y «Número de ficha» son rótulos completos.
+      const runs = numberRuns(typedNumber[2]);
+      if (runs.length === 1 && runs[0].text === typedNumber[2])
+        cmd = cmd.replace(numberedType + " numero ", "numero ");
+    }
     const number = cmd.match(
       /^(?:pulsa|selecciona|senala|enfoca) (?:el )?numero (.+)$/,
     )?.[1];

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  describeTarget,
+  describeTarget, namedTargets,
   normalizeTarget as normalize,
   targetList,
   shownNumber,
@@ -8,7 +8,9 @@ import {
 } from "../lib/niza-targets";
 import { pointAt } from "../lib/live-ui";
 function list() {
-  return targetList(true).map(describeTarget);
+  const all = targetList(true).map(describeTarget);
+  const commands = new Map(namedTargets(all.filter(t => !t.disabled)).map(({ item, command }) => [item.el, command]));
+  return all.map(t => ({ ...t, command: commands.get(t.el) }));
 }
 export function NizaControlGuide() {
   const [items, setItems] = useState<ReturnType<typeof list>>([]);
@@ -21,7 +23,7 @@ export function NizaControlGuide() {
   const matches = items.filter((x) =>
     normalize(
       [
-        x.name,
+        x.name, x.command,
         x.kind,
         x.context,
         String(shownNumber(x.el) ?? ""),
@@ -77,7 +79,7 @@ export function NizaControlGuide() {
         style={{ maxHeight: "30vh", overflowY: "auto" }}
       >
         {matches.map(
-          ({ el, index, name, kind, context, disabled, reserved }) => (
+          ({ el, index, name, kind, context, disabled, reserved, command }) => (
             <button
               key={index}
               type="button"
@@ -111,6 +113,7 @@ export function NizaControlGuide() {
                   ? " · solo señalar"
                   : ""}
               {context && <div>{context}</div>}
+              {command && <div>«Niza, {command}»</div>}
             </button>
           ),
         )}
