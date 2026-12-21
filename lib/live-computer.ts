@@ -57,7 +57,10 @@ export function isInteractive(el: HTMLElement): boolean {
 const clean = (text: string | null | undefined, max = 120) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 export function elementLabel(el: HTMLElement): string {
-  if(el.matches("[data-tooth-cell],[data-tooth-mobile]"))return "Pieza "+(el.dataset.toothCell||el.dataset.toothMobile);
+  if (el.matches("[data-tooth-cell],[data-tooth-mobile]")) {
+    const code = el.dataset.toothCell || el.dataset.toothMobile || "";
+    return "Pieza FDI " + code.replace(/^(\d)(\d)$/, "$1.$2");
+  }
   if (el.matches(CONTROL)) return clean(controlLabel(el as Control), 80);
   if (el.matches('input[type=password],input[type=file],input[type=hidden]')) return "";
   const aria = el.getAttribute("aria-label") || labelledBy(el);
@@ -155,12 +158,17 @@ function scopes(): HTMLElement[] {
 }
 
 /** Los mismos ámbitos y nombres para señalar, numerar y consultar la vista. Nunca se leen valores de campos. */
-export function screenControls() {
+export function screenControls(forPointing = false) {
   const found = new Set<HTMLElement>();
   for (const root of scopes()) {
-    for (const el of root.querySelectorAll<HTMLElement>(INTERACTIVE + ",input," + LOCAL_TARGETS)) {
-      if (own(el) || el.matches('input[type=hidden],input[type=password],input[type=file]')) continue;
-      if (visible(el) && isInteractive(el) && el.checkVisibility({ opacityProperty: true })) found.add(el);
+    const pointOnly = forPointing ? ',[role=searchbox],[role=link],[role=listbox],[contenteditable=plaintext-only],[data-slot=context-menu-trigger],[data-slot=select-scroll-up-button],[data-slot=select-scroll-down-button]' : "";
+    for (const el of root.querySelectorAll<HTMLElement>(INTERACTIVE + ",input," + LOCAL_TARGETS + pointOnly)) {
+      if (el.matches('input[type=hidden]') || el.closest("[data-niza-results]")) continue;
+      if (!forPointing && (own(el) || el.matches('input[type=password],input[type=file]'))) continue;
+      const direct = forPointing && el.matches("input,textarea,select,button,summary,a[href]" + pointOnly);
+      // Radix oculta las flechas de desplazamiento al lector de pantalla. Sólo se pueden señalar.
+      const arrow = forPointing && el.matches('[data-slot=select-scroll-up-button],[data-slot=select-scroll-down-button]') && el.parentElement && visible(el.parentElement);
+      if ((direct || isInteractive(el)) && (visible(el) || arrow) && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) found.add(el);
     }
   }
   return Array.from(found);

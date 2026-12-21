@@ -28,6 +28,12 @@ const css = "dist/client/_next/static/css/";
       viewport: { width: 1440, height: 950 },
       reducedMotion: "reduce",
     });
+    await page.addInitScript(() => {
+      if (navigator.mediaDevices)
+        navigator.mediaDevices.getUserMedia = async () => {
+          throw new Error("Audio desactivado en la auditoría");
+        };
+    });
     let view = "Inicio";
     page.on("pageerror", (e) => {
       errors.push([view, e.message.slice(0, 140)]);
@@ -42,6 +48,8 @@ const css = "dist/client/_next/static/css/";
           contentType: "application/javascript; charset=utf-8",
           body: bundle,
         });
+      if (/^\/api\/(live|niza|openai)(\/|$)/.test(pathname))
+        return route.abort();
       if (pathname.startsWith("/api/"))
         return route.fulfill(
           fixture(pathname)
@@ -74,7 +82,7 @@ const css = "dist/client/_next/static/css/";
     async function collect(label) {
       await page.waitForTimeout(450);
       const result = await page.evaluate(async () => {
-        const known = new Set(screenControls());
+        const known = new Set(targetList());
         const dialog = activeDialog();
         const normalize = (s) =>
           s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
@@ -88,10 +96,13 @@ const css = "dist/client/_next/static/css/";
           },
         });
         await engine.hear("niza muestra los números", 1);
-        let index = 0;
+        let pointed = null;
+        const indices = new Map([...known].map((el, i) => [el, i + 1]));
         const original = HTMLElement.prototype.scrollIntoView;
         // Mantenemos la misma geometría durante la prueba de correspondencia.
-        HTMLElement.prototype.scrollIntoView = function () {};
+        HTMLElement.prototype.scrollIntoView = function () {
+          pointed = this;
+        };
         const all = [
           ...new Set([
             ...known,
@@ -103,7 +114,7 @@ const css = "dist/client/_next/static/css/";
         const rows = [];
         for (const el of all) {
           if (
-            !(el instanceof HTMLElement) ||
+            !(el instanceof HTMLElement || el instanceof SVGElement) ||
             !visible(el) ||
             el.matches("label,option") ||
             !el.checkVisibility({ opacityProperty: true })
@@ -111,16 +122,14 @@ const css = "dist/client/_next/static/css/";
             continue;
           const r = el.getBoundingClientRect();
           if (r.width < 1 || r.height < 1) continue;
-          const isField = el.matches(
-            "input,textarea,select,[contenteditable=true],[role=textbox],[role=combobox]",
-          );
+          const field = isField(el);
           const blocked = !!el.closest(":disabled,[aria-disabled=true]");
           const excluded =
             own(el) ||
             el.matches(
               "input[type=file],input[type=password],input[type=hidden]",
             );
-          const name = elementLabel(el);
+          const name = targetName(el);
           const inView = el.contains(
             document.elementFromPoint(
               r.left + r.width / 2,
@@ -128,12 +137,33 @@ const css = "dist/client/_next/static/css/";
             ),
           );
           let tested = "";
-          if (known.has(el) && !blocked && inView) {
-            const ok = await engine.hear("niza señala el número " + ++index, 1);
+          if (known.has(el)) {
+            pointed = null;
+            const ok = await engine.hear(
+              "niza señala el número " + indices.get(el),
+              1,
+            );
             tested =
-              ok && el.hasAttribute("data-niza-pointed")
+              ok &&
+              (pointed === el || el instanceof SVGElement) &&
+              el.hasAttribute("data-niza-pointed")
                 ? "Señalado"
                 : "Revisar número";
+          }
+          if (el instanceof HTMLSelectElement) {
+            for (const option of el.options) {
+              if (!option.dataset.nizaSource || option.hidden) continue;
+              rows.push({
+                id: option.dataset.nizaSource,
+                tag: "option",
+                kind: "opción",
+                name: option.label,
+                scope: name,
+                state: "En lista",
+                tested: tested === "Señalado" ? "Lista señalada" : "",
+                inView: false,
+              });
+            }
           }
           rows.push({
             tested,
@@ -141,7 +171,8 @@ const css = "dist/client/_next/static/css/";
             id: el.dataset.nizaSource || "",
             tag: el.tagName.toLowerCase(),
             kind: kindOf(el),
-            field: isField,
+            field,
+            number: indices.get(el),
             name,
             scope: contextLabel(el),
             state: excluded
@@ -220,7 +251,7 @@ const css = "dist/client/_next/static/css/";
         errors.push([view, e.message.slice(0, 120)]);
       }
     }
-    for (const [target, label] of [
+    for (const [target, label, extra] of [
       [{ kind: "section", section: "Pacientes" }, "Nuevo paciente"],
       [{ kind: "section", section: "Pacientes" }, "Preingreso"],
       [{ kind: "patient", patientId: 1, tab: "evoluciones" }, "Anamnesis"],
@@ -273,8 +304,28 @@ const css = "dist/client/_next/static/css/";
         label,
       ]),
       [{ kind: "patient", patientId: 1, tab: "presupuestos" }, "Añadir plan"],
+      ...[
+        "Receta médica",
+        "Receta magistral",
+        "Orden médica",
+        "Certificado médico",
+        "Consentimiento informado",
+      ].map((section) => [
+        { kind: "patient", patientId: 1, tab: "evoluciones" },
+        "Documentación",
+        section,
+      ]),
+      ...[
+        "Escribir a mano",
+        "Evolucionar por prestaciones preconfiguradas",
+        "Ver historial de la pieza",
+      ].map((section) => [
+        { kind: "patient", patientId: 1, tab: "odontograma" },
+        "Seleccionar pieza FDI",
+        section,
+      ]),
     ]) {
-      view = "Abrir · " + label;
+      view = "Abrir · " + label + (extra ? " · " + extra : "");
       try {
         await open();
         await page.evaluate((t) => window.auditNavigate(t), target);
@@ -284,7 +335,29 @@ const css = "dist/client/_next/static/css/";
           })
           .first();
         await button.click({ timeout: 3500 });
+        if (extra)
+          await page
+            .getByRole("button", { name: new RegExp("^" + extra, "i") })
+            .first()
+            .click({ timeout: 3000 });
         await collect(view);
+        if (label === "Abrir ficha FDI") {
+          for (const name of [
+            "Conductos",
+            "Sesiones",
+            "Obturación",
+            "RX",
+            "Controles",
+            "Informe",
+          ]) {
+            view = "Endodoncia · " + name;
+            await page
+              .getByRole("tab", { name, exact: true })
+              .last()
+              .click({ timeout: 3000 });
+            await collect(view);
+          }
+        }
       } catch {
         errors.push([view, "Apertura no verificada"]);
       }
@@ -295,7 +368,10 @@ const css = "dist/client/_next/static/css/";
       JSON.stringify({ observations, screens, errors }),
     );
     await browser.close();
-    require("./niza-control-report.cjs");
+    if (!process.env.NIZA_SKIP_REPORT) {
+      await require("./test-niza-control-cases.cjs").run(catalog);
+      require("./niza-control-report.cjs");
+    }
     if (
       errors.length ||
       observations.some(

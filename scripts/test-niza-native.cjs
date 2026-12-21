@@ -104,6 +104,62 @@ const bundle = load("esbuild").buildSync({
       if (await probe("niza pulsa el número uno"))
         throw Error("Destino cambiado");
       engine.stop();
+      document.body.innerHTML =
+        '<button>Inicio</button><section aria-label="Ingreso"><button>Ver</button></section><section aria-label="Agenda"><button>Ver</button></section><select aria-label="Estado"><option>Otro</option><option>Alta</option></select><input disabled><input type=hidden><input type=password value="clave"><input type=file><div style="height:1100px"></div><input aria-label="Dirección (opcional)">';
+      await probe("niza muestra los números");
+      if (
+        !(await probe("niza señala el botón ver en agenda")) ||
+        !document.querySelector("[aria-label=Agenda] button[data-niza-pointed]")
+      )
+        throw Error("Señaló otra sección");
+      if (
+        !(await probe("niza señala alta")) ||
+        document.querySelector("select").selectedIndex !== 0
+      )
+        throw Error("Opción de lista");
+      if (
+        (await probe("niza enfoca el número seis")) ||
+        (await probe("niza pulsa el número siete")) ||
+        (await probe("niza señala clave"))
+      )
+        throw Error("Control protegido");
+      if (!(await probe("niza señala el campo número cinco")))
+        throw Error("Campo fuera de vista");
+      await new Promise((r) => setTimeout(r, 650));
+      const address = document.querySelector("[aria-label^=Direc]");
+      if (
+        address.getBoundingClientRect().top > innerHeight ||
+        !address.hasAttribute("data-niza-pointed")
+      )
+        throw Error("Desplazamiento");
+      if (
+        !(await probe("niza enfoca el campo direccion opcional")) ||
+        document.activeElement !== address
+      )
+        throw Error("Nombre con signos");
+      if (await probe("niza señala el botón número cinco"))
+        throw Error("Tipo incorrecto");
+      const replacement = address.cloneNode();
+      replacement.removeAttribute("data-niza-pointed");
+      address.replaceWith(replacement);
+      await new Promise((r) => setTimeout(r, 470));
+      if (
+        (await probe("niza señala el número cinco")) ||
+        replacement.hasAttribute("data-niza-pointed")
+      )
+        throw Error("Número reasignado");
+      if (
+        !(await probe("niza señala el número ocho")) ||
+        !replacement.hasAttribute("data-niza-pointed")
+      )
+        throw Error("Control dinámico");
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div role="dialog" aria-modal="true"><button>Salir</button></div>',
+      );
+      if (await probe("niza señala inicio")) throw Error("Atravesó un diálogo");
+      engine.stop();
+      document.body.innerHTML = "<button>A</button>";
       const one = probe("niza baja y luego amplía");
       await probe("detente");
       await one;

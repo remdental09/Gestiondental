@@ -134,14 +134,23 @@ export function openOutside(el: HTMLElement): boolean {
   window.open(el.href, "_blank", "noopener");
   return true;
 }
+const activeOutlines = new WeakMap<HTMLElement, { outline: string; offset: string; timer: ReturnType<typeof setTimeout> }>();
 /** Señalar un elemento (un pago, una fila): lo trae a la vista y lo marca un momento con un contorno. No cambia nada. */
 export function pointAt(el: HTMLElement, scroll = true) {
   if (scroll) el.scrollIntoView?.({ block: "center", behavior: "smooth" });
   if (!el.style) return;
-  const before = { outline: el.style.outline, offset: el.style.outlineOffset };
+  const previous = activeOutlines.get(el);
+  if (previous) clearTimeout(previous.timer);
+  const { outline, offset } = previous ?? { outline: el.style.outline, offset: el.style.outlineOffset };
   el.style.outline = "3px solid #594775"; el.style.outlineOffset = "2px";
   el.setAttribute("data-niza-pointed", "");
-  setTimeout(() => { el.style.outline = before.outline; el.style.outlineOffset = before.offset; el.removeAttribute("data-niza-pointed"); }, 2500);
+  const timer = setTimeout(() => {
+    el.style.outline = outline;
+    el.style.outlineOffset = offset;
+    el.removeAttribute("data-niza-pointed");
+    activeOutlines.delete(el);
+  }, 2500);
+  activeOutlines.set(el, { outline, offset, timer });
 }
 function matchesFilter(label: string, context: string, filter: unknown) {
   return typeof filter !== "string" || normalizeLabel(label + " " + context).includes(normalizeLabel(filter.slice(0, 120)));

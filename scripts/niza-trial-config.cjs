@@ -123,7 +123,7 @@ exports.buildHome = function (esbuild, trial = false, audit = false) {
     stdin: {
       contents:
         (audit
-          ? 'import {screenControls,kindOf,elementLabel,INTERACTIVE} from "./lib/live-computer";import {nativeEngine} from "./lib/niza-native";import {activeDialog,own,visible,contextLabel} from "./lib/live-ui";import {SPEAKDENT_PATIENT_TABS as tabs,SPEAKDENT_SECTIONS as sections} from "./lib/speakdent-map";Object.assign(window,{nativeEngine,activeDialog,screenControls,kindOf,elementLabel,INTERACTIVE,visible,own,contextLabel,tabs,sections});'
+          ? 'import {screenControls,kindOf,elementLabel,INTERACTIVE} from "./lib/live-computer";import {targetList,targetName,isField} from "./lib/niza-targets";import {nativeEngine} from "./lib/niza-native";import {activeDialog,own,visible,contextLabel} from "./lib/live-ui";import {SPEAKDENT_PATIENT_TABS as tabs,SPEAKDENT_SECTIONS as sections} from "./lib/speakdent-map";Object.assign(window,{targetList,targetName,isField,nativeEngine,activeDialog,screenControls,kindOf,elementLabel,INTERACTIVE,visible,own,contextLabel,tabs,sections});'
           : "") +
         'import Home from "./app/page";import {createRoot} from "react-dom/client";createRoot(document.querySelector("#app")).render(<Home/>);',
       loader: "tsx",

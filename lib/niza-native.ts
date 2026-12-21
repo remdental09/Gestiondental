@@ -1,13 +1,23 @@
 import {
   runLiveUi,
   SELECTOR,
-  CONTROL,
   pointAt,
   activeDialog,
   visible,
   own,
   needsSpokenYes,
 } from "./live-ui.ts";
+import {
+  canFocus,
+  pointOnly,
+  markNumber,
+  shownNumber,
+  describeTarget,
+  matchTargets,
+  sameTarget,
+  targetList,
+  type Target,
+} from "./niza-targets.ts";
 import { numberRuns } from "./dictation/spoken.ts";
 import {
   runLiveComputer,
@@ -242,40 +252,91 @@ export function nativeEngine(host: Host) {
     );
   }
   const controls = () => screenControls().filter(eligible);
-  let numbered: HTMLElement[] = [],
-    titles: string[] = [],
+  const numbered = new Map<number, Target>();
+  let nextNumber = 1,
+    numberedView = "",
     poll = 0,
     layout = "";
   const overlay = document.createElement("div");
   overlay.setAttribute("aria-hidden", "true");
+  overlay.dataset.nizaNumbers = "";
   function hide() {
     clearInterval(poll);
     overlay.remove();
-    numbered = [];
-    titles = [];
+    for (const item of numbered.values()) markNumber(item.el);
+    numbered.clear();
+    nextNumber = 1;
+    numberedView = "";
     layout = "";
     host.vocabulary?.([]);
   }
   function draw() {
-    numbered = controls();
-    titles = numbered.map(elementLabel);
+    const view = screenKey();
     const zoom = Number(document.documentElement.style.zoom) || 1;
-    const points = numbered.map((el) => {
+    // El desplazamiento mueve las etiquetas, nunca reasigna un número a otro control.
+    const points: number[][] = [];
+    const current = targetList();
+    const used = new Set<HTMLElement>();
+    for (const [n, item] of numbered) {
+      if (view === numberedView && sameTarget(item, current)) used.add(item.el);
+      else {
+        markNumber(item.el);
+        numbered.delete(n);
+      }
+    }
+    numberedView = view;
+    for (const [index, el] of current.entries()) {
+      if (used.has(el)) continue;
+      const item = describeTarget(el, index);
+      markNumber(el, nextNumber);
+      numbered.set(nextNumber++, item);
+    }
+    for (const [n, item] of numbered) {
+      const { el } = item;
       const r = el.getBoundingClientRect();
-      return [
-        Math.max(0, Math.round(r.left / zoom) - 6),
-        Math.max(0, Math.round(r.top / zoom) - 7),
-      ];
-    });
+      if (
+        !r.width ||
+        !r.height ||
+        r.top >= innerHeight ||
+        r.bottom <= 0 ||
+        r.left >= innerWidth ||
+        r.right <= 0
+      )
+        continue;
+
+      const x = (Math.max(r.left, 0) + Math.min(innerWidth, r.right)) / 2;
+      const y = (Math.max(r.top, 0) + Math.min(innerHeight, r.bottom)) / 2;
+      if (!el.contains(document.elementFromPoint(x, y))) continue;
+      let left = Math.max(0, Math.round(r.left / zoom) - 6);
+      let top = Math.max(0, Math.round(r.top / zoom) - 7);
+      const width = String(n).length * 8 + 8;
+      // Una celda dental puede contener otro botón con el mismo origen.
+      while (
+        points.some(
+          ([, a, b, w]) =>
+            Math.abs(top - b) < 18 && left < a + w && a < left + width,
+        )
+      ) {
+        left += width;
+        if (left + width > innerWidth / zoom) {
+          left = 0;
+          top += 19;
+        }
+      }
+      points.push([n, left, top, width]);
+    }
     const next = JSON.stringify(points);
     if (next === layout) return;
     layout = next;
     overlay.replaceChildren(
-      ...points.map(([left, top], i) => {
-        const tag = document.createElement("b");
-        tag.textContent = String(i + 1);
+      ...points.map(([n, left, top]) => {
+        const restricted = numbered.get(n)?.reserved;
+        const tag = document.createElement(restricted ? "span" : "b");
+        tag.textContent = String(n);
         tag.style.cssText =
-          "position:fixed;pointer-events:none;z-index:2147483646;background:#49346e;color:white;font:bold 13px sans-serif;padding:2px 4px;border-radius:5px;left:" +
+          "position:fixed;pointer-events:none;z-index:2147483646;background:" +
+          (restricted ? "#52616d" : "#49346e") +
+          ";color:white;font:bold 13px sans-serif;padding:2px 4px;border-radius:5px;left:" +
           left +
           "px;top:" +
           top +
@@ -286,9 +347,18 @@ export function nativeEngine(host: Host) {
   }
   function showNumbers() {
     clearInterval(poll);
+    for (const t of numbered.values()) markNumber(t.el);
+    numbered.clear();
+    nextNumber = 1;
+    layout = "";
     document.body.appendChild(overlay);
     draw();
-    host.vocabulary?.(screenControls().map(elementLabel).filter(Boolean));
+    host.vocabulary?.(
+      Array.from(numbered.values())
+        .filter((t) => !t.reserved)
+        .map((t) => t.name)
+        .filter(Boolean),
+    );
     poll = window.setInterval(draw, 350);
   }
   function release(cancel: boolean) {
@@ -412,6 +482,10 @@ export function nativeEngine(host: Host) {
     }
     if (cmd === "cierra la ventana")
       return !!(await runLiveUi("close_window", {})).done;
+    const numberedType = cmd.match(
+      /^(?:senala|enfoca) (?:el )?(campo|boton) numero /,
+    )?.[1];
+    if (numberedType) cmd = cmd.replace(numberedType + " numero ", "numero ");
     const number = cmd.match(
       /^(?:pulsa|selecciona|senala|enfoca) (?:el )?numero (.+)$/,
     )?.[1];
@@ -424,47 +498,47 @@ export function nativeEngine(host: Host) {
         !Number.isInteger(runs[0].value)
       )
         return false;
-      const index = runs[0].value - 1;
-      target = numbered[index];
+      const item = numbered.get(runs[0].value);
       if (
-        !target ||
-        controls()[index] !== target ||
-        elementLabel(target) !== titles[index]
+        !item ||
+        numberedView !== screenKey() ||
+        !sameTarget(item, targetList()) ||
+        (numberedType && item.field !== (numberedType === "campo")) ||
+        (item.reserved && !cmd.startsWith("senala "))
       ) {
         problem = "Revisa los números de la vista actual";
         return false;
       }
+      target = item.el;
     }
     const point = cmd.match(
       /^(senala|enfoca) (?:(?:el |la )?(campo|boton) )?(.+)$/,
     );
     if (point) {
-      const field = CONTROL + ", [role=textbox],[contenteditable=true]";
       const matches = target
         ? [target]
-        : screenControls().filter(
-            (el) =>
-              (!point[2] || el.matches(field) === (point[2] === "campo")) &&
-              labelOf(el) === point[3],
-          );
+        : matchTargets(
+            targetList().map(describeTarget),
+            point[3],
+            point[2],
+          ).map((t) => t.el);
       if (matches.length > 1) {
         showNumbers();
         problem =
           "Hay " +
           matches.length +
-          " coincidencias. Di «Niza, señala el número…»";
+          " coincidencias · " +
+          matches
+            .slice(0, 6)
+            .map((el) => shownNumber(el))
+            .join(", ") +
+          ". Di «Niza, señala el número…»";
         return false;
       }
       const el = matches[0];
       if (!el) return false;
       if (point[1] === "enfoca") {
-        if (
-          !el.matches(field) ||
-          el.closest(
-            "[aria-disabled=true],:disabled,[readonly],[aria-readonly=true]",
-          )
-        )
-          return false;
+        if (!canFocus(el)) return false;
         el.focus({ preventScroll: true });
         if (document.activeElement !== el) return false;
       }
@@ -501,9 +575,7 @@ export function nativeEngine(host: Host) {
               : hit?.closest<HTMLElement>(SELECTOR);
       if (
         !el ||
-        el.matches(
-          "canvas,[aria-label].cursor-pointer:not(button,input,select,textarea,a,[role=button])",
-        ) ||
+        pointOnly(el) ||
         !screenControls().includes(el) ||
         !eligible(el) ||
         el.closest("[role=alertdialog]")

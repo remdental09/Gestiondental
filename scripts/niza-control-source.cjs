@@ -214,7 +214,43 @@ function scan(
             handler && ts.isIdentifier(handler)
               ? handler.text
               : event?.name.getText() || "";
+          const props = {};
+          for (const k of [
+            "aria-label",
+            "name",
+            "title",
+            "placeholder",
+            "alt",
+            "label",
+            "kind",
+            "role",
+            "type",
+            "testId",
+            "ariaLabel",
+            "data-testid",
+            "tabIndex",
+            "contentEditable",
+            "hidden",
+            "disabled",
+            "readOnly",
+          ]) {
+            if (value(n, k)) props[k] = value(n, k);
+            else if (attr(n, k) && !attr(n, k).initializer) props[k] = true;
+          }
+          const child =
+            ts.isJsxOpeningElement(n) &&
+            n.parent.children.find(
+              (c) => ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c),
+            );
+          const slot =
+            attr(n, "asChild") && child
+              ? (child.openingElement || child).tagName.getText()
+              : "";
           rows.push({
+            props,
+            text,
+            label,
+            slot,
             id,
             tag,
             type,
@@ -288,6 +324,12 @@ function scan(
               : /button|summary/.test(tag)
                 ? "Botón"
                 : "Campo",
+        props: Object.fromEntries(
+          ["name", "title", "placeholder", "aria-label", "type", "role"]
+            .map((k) => [k, read(k)])
+            .filter(([, v]) => v && !v.includes("${")),
+        ),
+        text: text && !text.includes("${") ? text : "",
         name: name.includes("\${") ? "" : name,
         key: read("id") || read("name"),
         owner: "HTML",
@@ -328,7 +370,7 @@ const inventory = () => {
     rows = files.flatMap((f) => scan(f).rows);
   return { files: files.length, rows };
 };
-module.exports = { inventory, plugin };
+module.exports = { inventory, plugin, scan };
 if (require.main === module) {
   const { files, rows } = inventory();
   console.log(files, rows.length);

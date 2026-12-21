@@ -75,7 +75,38 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
             "base64",
           ),
         );
-      if (process.env.NIZA_PHRASES) {
+      if (process.env.NIZA_TARGETS) {
+        // WAV de ensayo en español. El audio permanece dentro del MediaStream simulado.
+        const badges = page.locator("[data-niza-numbers]");
+        await play(6); // Niza, abre la agenda
+        await page.waitForURL(/seccion=agenda/, { timeout: 12000 });
+        const date = page.locator("input[type=date]:visible").first();
+        await date.waitFor();
+        const before = await date.inputValue();
+        await page.waitForTimeout(900);
+        await play(0); // Niza, muestra los números
+        await badges.locator("b").first().waitFor({ timeout: 12000 });
+        await page.waitForTimeout(1500);
+        await play(7); // Niza, señala el campo fecha
+        await page
+          .locator("input[type=date][data-niza-pointed]")
+          .first()
+          .waitFor({ timeout: 12000 });
+        assert.equal(
+          await date.evaluate((el) => el === document.activeElement),
+          false,
+        );
+        await page.waitForTimeout(950);
+        await play(8); // Niza, enfoca el campo fecha
+        await page
+          .locator("input[type=date]:focus")
+          .waitFor({ timeout: 12000 });
+        assert.equal(await date.inputValue(), before);
+        await page.waitForTimeout(950);
+        await play(3); // Niza, oculta los números
+        await badges.waitFor({ state: "detached", timeout: 12000 });
+        console.log("Agenda, números, señalamiento y foco en fecha correctos");
+      } else if (process.env.NIZA_PHRASES) {
         for (const i of [16, 19, 13, 11, 12, 14, 15, 17, 18]) {
           await play(i);
           await page.waitForTimeout(4600);
