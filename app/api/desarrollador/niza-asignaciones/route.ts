@@ -36,6 +36,7 @@ export async function GET() {
           spentSeconds: a?.spent_seconds ?? 0, revision: a?.revision ?? 0, inUse: holds.has(p.id) };
       }).sort((a,b) => Number(b.registered)-Number(a.registered) || a.name.localeCompare(b.name, "es")),
       pending: data.holds.length,
+      openVoice: data.openVoice,
       holds: data.holds.map(h => ({ token: h.token, owner: persons.get(h.owner_id)?.name || h.owner_id, startedMs: h.started_ms, canReconcile: Boolean(h.can_reconcile) })),
     });
   } catch { return json({ error: "No se pudo cargar la distribución." }, 503); }
@@ -76,7 +77,8 @@ export async function PUT(request: Request) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (/pool_exceeded/.test(msg)) return json({ error: "La asignación supera el fondo disponible." }, 409);
-    if (/changed|in_use|voice_active|session_in_use/.test(msg)) return json({ error: "Los datos cambiaron o hay una sesión activa. Actualiza y vuelve a intentar." }, 409);
+    if (/voice_active/.test(msg)) return json({ error: "No se activó: hay sesiones de Niza abiertas o cerrándose. Termina las conversaciones de voz; las que quedaron colgadas se liberan solas en máximo una hora." }, 409);
+    if (/changed|in_use|session_in_use/.test(msg)) return json({ error: "Los datos cambiaron o hay una sesión activa. Actualiza y vuelve a intentar." }, 409);
     return json({ error: "No se pudo guardar la distribución." }, 503);
   }
 }

@@ -77,25 +77,28 @@ export async function isAllocatedSession(db: AllocationDb, owner: string, sessio
   return Boolean(await first(db, "SELECT token FROM niza_allocation_sessions WHERE owner_id=? AND session_id=?", owner, session));
 }
 /** Provider-confirmed duration, or full reservation if provider expiry is confirmed. */
-export async function settleAllocation(db: AllocationDb, owner: string, session: string, seconds: number | null) {
+export async function settleAllocation(db: AllocationDb, owner: string, session: string, seconds: number | null, reason = "provider_final") {
   const h = await allocationForSession(db, owner, session);
   if (!h) return;
   if (seconds !== null && (!Number.isSafeInteger(seconds) || seconds < 0)) throw Error("invalid_duration");
   const actual = seconds === null ? h.reserved_seconds : Math.max(15, seconds);
   await run(db, "UPDATE niza_allocation_sessions SET state='settled',charged_seconds=?,overrun_seconds=?,reason=?,closed_at=? WHERE token=? AND owner_id=? AND state='held'",
     Math.min(actual, h.reserved_seconds), Math.max(0, actual - h.reserved_seconds),
-    seconds === null ? "provider_expired_estimate" : "provider_final", now(), h.token, owner);
+    seconds === null ? "provider_expired_estimate" : reason, now(), h.token, owner);
 }
 export async function allocationAdminData(db: AllocationDb) {
   await ensureAllocations(db);
-  const [p, totals, accounts, holds] = await Promise.all([
+  const [p, totals, accounts, holds, voice] = await Promise.all([
     pool(db),
     first<{ granted: number; spent: number; overrun: number }>(db, "SELECT COALESCE(SUM(granted_seconds),0) AS granted,COALESCE(SUM(spent_seconds),0) AS spent,(SELECT COALESCE(SUM(overrun_seconds),0) FROM niza_allocation_sessions) AS overrun FROM niza_allocations"),
     db.prepare("SELECT * FROM niza_allocations").all<Account>(),
     db.prepare("SELECT s.owner_id,s.token,s.started_ms,s.reserved_seconds,NOT EXISTS(SELECT 1 FROM live_session_guard g WHERE g.token=s.token AND g.lease_until>?) AS can_reconcile FROM niza_allocation_sessions s WHERE s.state='held'").bind(Date.now()).all<{ owner_id: string; token: string; started_ms: number; reserved_seconds: number; can_reconcile: number }>(),
+    // Cualquier reserva de voz (abierta o cerrándose) impide activar o reactivar; el panel lo explica.
+    first<{ open: number }>(db, "SELECT COUNT(*) AS open FROM live_session_guard"),
   ]);
   if (!p || !totals) throw Error("pool_missing");
-  return { pool: p, totals, accounts: accounts.results, holds: holds.results };
+  return { pool: p, totals, accounts: accounts.results, holds: holds.results,
+    openVoice: { open: Number(voice?.open) || 0 } };
 }
 export async function setAllocation(db: AllocationDb, owner: string, minutes: number, revision: number, actor: string) {
   await ensureAllocations(db);
