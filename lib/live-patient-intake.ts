@@ -253,7 +253,10 @@ const DIGIT_WORDS: Record<string, string> = { cero: "0", uno: "1", una: "1", dos
 
 /** Teléfono en formato internacional. Un número chileno de 9 cifras (celular 9…, fijo 2…) recibe +56. */
 export function spokenPhone(value: string): { phone: string } | { problem: string } {
-  const words = fold(value).replace(/\b(?:mas)\b/gu, "+").split(/\s+/u).map(word => DIGIT_WORDS[word] ?? word).join(" ");
+  // Los números dichos en palabras («treinta y cuatro», «doce») valen sus cifras: antes se perdían y el celular quedaba corto.
+  let said = fold(value).replace(/\b(?:mas)\b/gu, "+");
+  for (const run of numberRuns(said).filter(item => item.spoken).reverse()) said = said.slice(0, run.start) + " " + String(run.value) + " " + said.slice(run.end);
+  const words = said.split(/\s+/u).map(word => DIGIT_WORDS[word] ?? word).join(" ");
   const plus = words.trim().startsWith("+") || words.trim().startsWith("00");
   let digits = words.replace(/\D/g, "");
   if (words.trim().startsWith("00")) digits = digits.slice(2);
