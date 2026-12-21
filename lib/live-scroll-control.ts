@@ -116,7 +116,7 @@ export function uiElementInView(el: Element, boundary: Element | null = null): b
 }
 
 /** Espera a la posición real. La intervención manual invalida el movimiento en curso. */
-async function move(run: ScrollRun, el: Element, position: number, axis: "x" | "y" = "y"): Promise<boolean> {
+async function move(run: ScrollRun, el: Element, position: number, axis: "x" | "y" = "y", instant = false): Promise<boolean> {
   if (current !== run || sequence !== run.id) return false;
   const read = () => axis === "x" ? el.scrollLeft : el.scrollTop;
   const before = read();
@@ -124,10 +124,10 @@ async function move(run: ScrollRun, el: Element, position: number, axis: "x" | "
   const wanted = Math.max(0, Math.min(max, position));
   if (Math.abs(wanted - before) < 1) return false;
   run.moving.add(el);
-  el.scrollTo({ ...(axis === "x" ? { left: wanted } : { top: wanted }), behavior: reducedMotion() ? "instant" : "smooth" });
+  el.scrollTo({ ...(axis === "x" ? { left: wanted } : { top: wanted }), behavior: instant || reducedMotion() ? "instant" : "smooth" });
   const deadline = Date.now() + 900;
   let last = before, stable = 0;
-  while (current === run && Date.now() < deadline) {
+  while (current === run && Math.abs(read()-wanted)>=1 && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 25));
     const next = read();
     stable = Math.abs(next - last) < 0.5 ? stable + 1 : 0;
@@ -180,7 +180,7 @@ export async function revealUiElement(el: Element, boundary: Element | null = nu
 export type ScrollAmount = "little" | "page";
 export const scrollStep = (size: number, amount?: ScrollAmount) => amount === "little" ? Math.max(80, size * 0.35) : Math.max(120, size * 0.8);
 
-export async function moveUiScroll(el: Element, direction: ScrollDirection, amount?: ScrollAmount) {
+export async function moveUiScroll(el: Element, direction: ScrollDirection, amount?: ScrollAmount, instant = false) {
   const run = begin();
   try {
     const horizontal = direction === "left" || direction === "right";
@@ -189,7 +189,7 @@ export async function moveUiScroll(el: Element, direction: ScrollDirection, amou
     const step = scrollStep(size, amount);
     const position = direction === "top" ? 0 : direction === "bottom" ? max
       : (horizontal ? el.scrollLeft : el.scrollTop) + (direction === "down" || direction === "right" ? step : -step);
-    const moved = await move(run, el, position, horizontal ? "x" : "y");
+    const moved = await move(run, el, position, horizontal ? "x" : "y", instant);
     const cancelled = current !== run;
     return { done: moved && !cancelled, moved, ...(cancelled ? { cancelled: true } : {}),
       message: cancelled ? "El desplazamiento se detuvo." : moved ? "Moví la pantalla." : "La vista ya está en ese extremo." };

@@ -410,11 +410,11 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
       : scrollTarget(anchor ?? (focused && focused !== document.body && !own(focused) ? focused : null), null, axis);
     if (!target) return { done: false, message: "Esta vista no tiene más contenido desplazable en esa dirección." };
     const amount: ScrollAmount | undefined = args.amount === "little" ? "little" : undefined;
-    const moved = await moveUiScroll(target, direction, amount);
+    const moved = await moveUiScroll(target, direction, amount, args.instant === true);
     if (moved.moved || moved.cancelled) return moved;
     // Si la página no se mueve, prueba otro panel desplazable de la vista.
     if (!anchor && !dialog) for (const other of (axis === "x" ? scrollablePanels("x") : scrollablePanels())) if (other !== target) {
-      const result = await moveUiScroll(other, direction, amount);
+      const result = await moveUiScroll(other, direction, amount, args.instant === true);
       if (result.moved || result.cancelled) return result;
     }
     const edge = direction === "left" ? "izquierda" : direction === "right" ? "derecha" : direction === "up" || direction === "top" ? "inicio" : "final";

@@ -27,7 +27,7 @@ async function load() {
       document.head.appendChild(script);
     });
   return w.Vosk!.createModel(
-    new URL("/niza-local/es-042.tar.gz", location.origin).href,
+    new URL("/niza-local/es-042-r2.tar.gz", location.origin).href,
     -1,
   );
 }
@@ -41,7 +41,8 @@ export function listenLocal(host: Host, fail: () => void) {
   const stats = Object.assign(engine.stats, {
     recognitionMs: 0,
     errors: 0,
-    unintended: 0,
+    overloads: 0,
+    maxQueueMs: 0,
   });
   function close() {
     if (signal.aborted) return;
@@ -110,31 +111,61 @@ export function listenLocal(host: Host, fail: () => void) {
     stream.getAudioTracks()[0].addEventListener("ended", error, { signal });
     const input = context.createMediaStreamSource(stream);
     const processor = new AudioWorkletNode(context, "niza-pcm");
+    const clock = context;
+    type Chunk = { samples: Float32Array; end: number };
+    // Vosk 0.0.8 entrega un parcial o final por bloque. No llenar la cola del worker.
+    const pending: Chunk[] = [],
+      sent: number[] = [];
     let decoder: Decoder | undefined,
-      started = 0;
+      firstSample = 0,
+      cutoff = clock.currentTime;
+    function pump() {
+      if (!decoder || signal.aborted) return;
+      while (sent.length < 2 && pending.length) {
+        const chunk = pending.shift()!;
+        sent.push(chunk.end);
+        decoder.acceptWaveformFloat(chunk.samples, 16000);
+      }
+    }
+    function checkLag(end: number) {
+      const ms = Math.round((clock.currentTime - end) * 1000);
+      stats.maxQueueMs = Math.max(stats.maxQueueMs, ms);
+      if (ms <= 850 && pending.length < 22) return true;
+      stats.overloads++;
+      stop();
+      host.notice("Audio atrasado descartado · repite la orden");
+      return false;
+    }
     reset = () => {
       decoder?.remove();
+      decoder = undefined;
+      sent.length = pending.length = 0;
+      cutoff = clock.currentTime;
+    };
+    function createDecoder(chunk: Chunk) {
+      firstSample = chunk.end - chunk.samples.length / 16000;
       const rec = (decoder = new model!.KaldiRecognizer(16000, grammar()));
-      started = performance.now();
       rec.setWords(true);
       rec.on("error", () => {
         if (decoder === rec) error();
       });
+      const accept = () => {
+        if (signal.aborted || decoder !== rec) return false;
+        const end = sent.shift();
+        if (end === undefined || !checkLag(end)) return false;
+        pump();
+        return true;
+      };
       rec.on("partialresult", ({ result }) => {
-        if (
-          !signal.aborted &&
-          decoder === rec &&
-          /\bdetente\b/.test(result.partial)
-        )
-          stop();
+        if (accept() && /\bdetente\b/.test(result.partial)) stop();
       });
       rec.on("result", ({ result }) => {
-        if (signal.aborted || decoder !== rec || !result.text) return;
+        if (!accept() || !result.text) return;
         const words = result.result ?? [];
         stats.recognitionMs = Math.max(
           0,
           Math.round(
-            performance.now() - started - (words.at(-1)?.end ?? 0) * 1000,
+            (clock.currentTime - firstSample - (words.at(-1)?.end ?? 0)) * 1000,
           ),
         );
         void engine.hear(
@@ -142,11 +173,18 @@ export function listenLocal(host: Host, fail: () => void) {
           words.length ? Math.min(...words.map((w) => w.conf)) : 0,
         );
       });
-    };
-    reset();
+    }
     processor.onprocessorerror = error;
-    processor.port.onmessage = ({ data }) => {
-      if (!signal.aborted) decoder?.acceptWaveformFloat(data, 16000);
+    processor.port.onmessage = ({ data }: MessageEvent<Chunk>) => {
+      if (
+        signal.aborted ||
+        data.end <= cutoff ||
+        !checkLag(sent[0] ?? data.end)
+      )
+        return;
+      if (!decoder) createDecoder(data);
+      pending.push(data);
+      pump();
     };
     input.connect(processor).connect(context.destination);
     host.notice("Escucha local");

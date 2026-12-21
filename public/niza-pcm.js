@@ -1,5 +1,5 @@
 class NizaPCM extends AudioWorkletProcessor {
-  buffer = new Float32Array(1600);
+  buffer = new Float32Array(640);
   offset = 0;
   process(inputs) {
     const channel = inputs[0]?.[0];
@@ -7,7 +7,10 @@ class NizaPCM extends AudioWorkletProcessor {
       for (const value of channel) {
         this.buffer[this.offset++] = value;
         if (this.offset === this.buffer.length) {
-          this.port.postMessage(this.buffer);
+          this.port.postMessage({
+            samples: this.buffer,
+            end: currentTime + channel.length / sampleRate,
+          });
           this.offset = 0;
         }
       }

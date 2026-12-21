@@ -232,7 +232,8 @@ export const openAlertDialogs = (): Element[] => typeof document === "undefined"
 export async function settleAlertDialog(before: Element[], approved: boolean, waitMs = 600): Promise<{ text: string; accepted: boolean } | null> {
   if (typeof document === "undefined") return null;
   // Se mira cada 100 ms y por última vez al cumplirse waitMs (antes se dormía 100 ms más tras la última mirada).
-  for (let waited = 0; ; waited += 100) {
+  const started = performance.now();
+  for (;;) {
     const dialog = openAlertDialogs().find(element => !before.includes(element));
     if (dialog) {
       // El texto de la ventana sin el de sus botones («No, conservar», «Sí, eliminar»).
@@ -245,8 +246,9 @@ export async function settleAlertDialog(before: Element[], approved: boolean, wa
       button?.click();
       return { text, accepted: approved && !!button };
     }
+    const waited = performance.now() - started;
     if (waited >= waitMs) break;
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await new Promise(resolve => setTimeout(resolve, Math.min(100, waitMs - waited)));
   }
   return null;
 }

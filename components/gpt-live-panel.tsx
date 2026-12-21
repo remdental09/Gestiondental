@@ -1,4 +1,5 @@
 "use client";
+import {trialOnly} from "@/lib/niza-native";
 import {useNizaNative} from "./use-niza-native";
 
 import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
@@ -1229,6 +1230,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // trigger "wake": abierta con «Niza, despierta»; el servidor responde siempre con el saludo personal.
   const startSession = async (trigger: "button" | "wake" = "button", transport: "voice" | "text" = "voice") => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
+    if(trialOnly)return;
     native.pause();
     const startsInChat=transport==="text";
     if (startsInChat !== chatOpenRef.current) return; // ninguna acción escrita abre voz, ni un despertar abre el chat
@@ -3331,6 +3333,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
     </div>}
   </div>;
+  if (trialOnly) return <aside style={{bottom:16,right:16,zIndex:2147483600,maxHeight:"80vh",overflow:"auto"}} data-testid="gpt-live-trial" className="fixed bottom-4 right-4 z-50 max-w-xs rounded-xl border bg-white p-3 text-sm text-[#473a6d] shadow-lg">
+    <strong>Niza local · GPT Live bloqueado</strong>
+    <p>Datos ficticios · sin guardado clínico</p>
+    {native.control}
+    <p className="mt-1 text-xs">Di «Niza, abre la agenda», «Niza, vuelve atrás» o «Niza, amplía». Para parar di «Detente» o pulsa Esc.</p>
+  </aside>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
   if (floating && launcher && !draft) {

@@ -25,6 +25,10 @@ import {
   askVoiceConfirmation,
   takeVoiceConfirmation,
 } from "./live-voice-confirm.ts";
+// Sólo el servidor de ensayo define esta constante al compilar.
+declare const __NIZA_TRIAL__: boolean;
+export const trialOnly =
+  typeof __NIZA_TRIAL__ !== "undefined" && __NIZA_TRIAL__;
 export const orders = [
   "baja",
   "sube",
@@ -436,6 +440,7 @@ export function nativeEngine(host: Host) {
         if (id !== epoch) return false;
         const res = await runLiveUi("scroll_screen", {
           direction,
+          instant: !repeat,
           amount:
             (repeat && !cmd.endsWith("rapido")) || cmd.endsWith("poco")
               ? "little"
@@ -530,6 +535,11 @@ export function nativeEngine(host: Host) {
     host.notice("Ejecutando");
     try {
       if (s === "niza necesito hablar contigo" && confidence >= 0.93) {
+        if (trialOnly) {
+          host.notice("GPT Live bloqueado en esta prueba");
+          stats.rejected++;
+          return false;
+        }
         host.live();
         return true;
       }

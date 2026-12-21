@@ -15,6 +15,10 @@ if ((Get-FileHash $Zip).Hash -ne '09B239888F633EF2F0B4E09736E3D9936ACFD810BC65D5
 $assets = New-Item -ItemType Directory -Force public/niza-local
 tar.exe -xf $Zip -C $work
 if ($LASTEXITCODE) { throw 'Error al extraer modelo' }
-tar.exe -czf "$assets/es-042.tar.gz" -C $work vosk-model-small-es-0.42
+# Menos silencio para órdenes cortas. Cambiar la URL invalida la caché IndexedDB de Vosk.
+$config=Join-Path $work 'vosk-model-small-es-0.42/conf/model.conf'
+$settings=[IO.File]::ReadAllText($config).Replace('rule2.min-trailing-silence=0.5','rule2.min-trailing-silence=0.32')
+[IO.File]::WriteAllText($config,$settings)
+tar.exe -czf "$assets/es-042-r2.tar.gz" -C $work vosk-model-small-es-0.42
 if ($LASTEXITCODE) { throw 'Error al preparar modelo' }
 Copy-Item -LiteralPath $Runtime -Destination "$assets/vosk.js"

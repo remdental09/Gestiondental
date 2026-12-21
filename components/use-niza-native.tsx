@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { listenLocal } from "../lib/niza-audio";
-import type { Host } from "../lib/niza-native";
+import { trialOnly, type Host } from "../lib/niza-native";
 
 export function useNizaNative(
   desktop: boolean,
@@ -23,7 +23,9 @@ export function useNizaNative(
   });
   useEffect(() => {
     try {
-      setEnabled(desktop && localStorage.getItem("niza.native") === "1");
+      setEnabled(
+        desktop && (trialOnly || localStorage.getItem("niza.native") === "1"),
+      );
     } catch {
       setEnabled(false);
     }
@@ -81,7 +83,9 @@ export function useNizaNative(
             ? "Local · apagar"
             : wanted
               ? "Local en pausa"
-              : "Local · micrófono apagado"}
+              : trialOnly
+                ? "Activar micrófono local"
+                : "Local · micrófono apagado"}
       </button>
       {active && (
         <button
@@ -104,6 +108,10 @@ export function useNizaNative(
         <p>
           Fin de voz → resultado ≈ {stats?.recognitionMs ?? 0} ms · ejecución{" "}
           {stats?.executionMs ?? 0} ms
+        </p>
+        <p>
+          Demora máxima de audio {stats?.maxQueueMs ?? 0} ms · descartes por
+          sobrecarga {stats?.overloads ?? 0}
         </p>
         <button
           type="button"

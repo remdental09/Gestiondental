@@ -22,13 +22,15 @@ test("adjust_image está registrada y Niza sabe usarla", () => {
   assert.match(nizaInstructions("directo", {}, "2026-12-13"), /adjust_image/);
 });
 
-test("el visor y el desplazamiento son suaves", () => {
+test("el visor y el desplazamiento conservan la animación salvo movimiento reducido o paso nativo directo", () => {
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(css, /\.lz-frame/);
   const ui = readFileSync(new URL("../lib/live-ui.ts", import.meta.url), "utf8");
-  assert.match(ui, /moveUiScroll\(target, direction, amount\)/);
+  assert.match(ui, /moveUiScroll\(target, direction, amount, args\.instant === true\)/);
   const scroll = readFileSync(new URL("../lib/live-scroll-control.ts", import.meta.url), "utf8");
-  assert.match(scroll, /reducedMotion\(\) \? "instant" : "smooth"/);
+  const native = readFileSync(new URL("../lib/niza-native.ts", import.meta.url), "utf8");
+  assert.match(native, /instant: !repeat/);
+  assert.match(scroll, /instant \|\| reducedMotion\(\) \? "instant" : "smooth"/);
   const lienzo = readFileSync(new URL("../components/image-lienzo.tsx", import.meta.url), "utf8");
   assert.match(lienzo, /data-testid="image-frame"/);
   assert.match(lienzo, /image-zoom-in/);
