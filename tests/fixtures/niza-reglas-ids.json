@@ -24,6 +24,7 @@
   "paciente-corregir-nombre",
   "paciente-rut-literal",
   "paciente-rut-dictado-mixto",
+  "paciente-telefono-dictado",
   "receta-via-dicha",
   "espera-tarea-en-curso-no-corta",
   "equipo-perfil-sin-correos",

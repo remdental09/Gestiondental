@@ -4,6 +4,7 @@ import { fold, numberRuns } from "./dictation/spoken.ts";
 import { normalizeIdentityNumbers } from "./dictation/identity-numbers.ts";
 import { normalizePatientName, storedNameMatchScore } from "../app/patient-identity.ts";
 import { inferGenderFromName, type InferredGender } from "./gender-from-name.ts";
+import { chileMobile } from "./celular.ts";
 import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut, isValidForeignDocument, type DocumentType } from "./patient-document.ts";
 
 // Ingreso de un paciente nuevo por voz (Niza). El modelo entrega lo que oyó; aquí se ordena el formato
@@ -267,22 +268,42 @@ export function spokenBirthDate(value: string, today: string): { date: string } 
   return { date: result };
 }
 
-const DIGIT_WORDS: Record<string, string> = { cero: "0", uno: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9" };
+/** Cifras de un teléfono dicho o escrito: cada número vale sus cifras, y una pausa («nueve, mil ciento veintidós») separa grupos. */
+function phoneDigits(said: string): string {
+  return said.split(/[,;]/u).map(part => {
+    for (const run of numberRuns(part).filter(item => item.spoken).reverse()) part = part.slice(0, run.start) + " " + String(run.value) + " " + part.slice(run.end);
+    return part.replace(/\D/g, "");
+  }).join("");
+}
 
-/** Teléfono en formato internacional. Un número chileno de 9 cifras (celular 9…, fijo 2…) recibe +56. */
+/**
+ * Teléfono en formato internacional. Un número chileno de 9 cifras (celular 9…, fijo 2…) recibe +56. Se aceptan pares,
+ * grupos, «doble uno», el 0 inicial antiguo y «+56» repetido; nunca se agregan ni se quitan cifras para que calce.
+ */
 export function spokenPhone(value: string): { phone: string } | { problem: string } {
-  // Los números dichos en palabras («treinta y cuatro», «doce») valen sus cifras: antes se perdían y el celular quedaba corto.
-  let said = fold(value).replace(/\b(?:mas)\b/gu, "+");
-  for (const run of numberRuns(said).filter(item => item.spoken).reverse()) said = said.slice(0, run.start) + " " + String(run.value) + " " + said.slice(run.end);
-  const words = said.split(/\s+/u).map(word => DIGIT_WORDS[word] ?? word).join(" ");
-  const plus = words.trim().startsWith("+") || words.trim().startsWith("00");
-  let digits = words.replace(/\D/g, "");
-  if (words.trim().startsWith("00")) digits = digits.slice(2);
-  if (plus) return digits.length >= 8 && digits.length <= 15 ? { phone: "+" + digits } : { problem: "No entendí el teléfono completo." };
-  if (digits.length === 11 && digits.startsWith("56")) return { phone: "+" + digits };
-  if (digits.length === 9) return { phone: "+56" + digits };
-  if (digits.length === 8) return { problem: "Faltan cifras: un celular chileno tiene 9 (empieza con 9)." };
-  return { problem: "No entendí el teléfono completo." };
+  const said = fold(value).replace(/\bmas\b/gu, "+")
+    .replace(/\b(doble|triple)\s+(\p{L}+|\d)(?![\d\p{L}])/gu, (match, times: string, digit: string) => {
+      const run = numberRuns(digit)[0];
+      return run && run.value < 10 ? ` ${(run.value + " ").repeat(times === "doble" ? 2 : 3)}` : match;
+    });
+  const international = /^\s*(?:\+|00)/u.test(said);
+  let digits = phoneDigits(said);
+  // «nueve mil ciento veintidós…» sin pausa marcada: el 9 del celular va aparte del grupo de mil.
+  if (!international && digits.length !== 9 && /\bnueve mil\b/u.test(said)) {
+    const split = phoneDigits(said.replace(/\bnueve mil\b/u, "nueve, mil"));
+    if (/^(?:56)?9\d{8}$/u.test(split)) digits = split;
+  }
+  if (/^\s*00/u.test(said)) digits = digits.slice(2);
+  if (international && !digits.startsWith("56")) return digits.length >= 8 && digits.length <= 15 ? { phone: "+" + digits } : { problem: "No entendí el teléfono completo." };
+  const mobile = chileMobile(digits);
+  if (mobile) return { phone: "+" + mobile };
+  const national = international || digits.length > 9 && digits.startsWith("56") ? digits.slice(2) : digits;
+  if (/^[2-9]\d{8}$/u.test(national)) return { phone: "+56" + national };
+  if (!national) return { problem: "No entendí el teléfono completo." };
+  const heard = national.split("").join(" "), missing = 9 - national.length;
+  if (national.length < 9) return { problem: `Entendí ${heard}: ${missing === 1 ? "falta 1 cifra" : `faltan ${missing} cifras`} (un celular chileno tiene 9 y empieza con 9).` };
+  if (national.length > 9) return { problem: `Entendí ${heard}: ${missing === -1 ? "sobra 1 cifra" : `sobran ${-missing} cifras`} (un celular chileno tiene 9 y empieza con 9).` };
+  return { problem: `Entendí ${heard}, pero un celular chileno empieza con 9.` };
 }
 
 /** Correo dictado («ana punto perez arroba jotmail» → ana.perez@hotmail.com): ver lib/spoken-email.ts. */
