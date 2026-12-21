@@ -11,14 +11,15 @@ export function BudgetFormatPanel() {
   const [format, setFormat] = useState<BudgetFormat | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [logo, setLogo] = useState({ has: false, embeddable: false });
+  const [hasHabilitacionQr, setHasHabilitacionQr] = useState<boolean | undefined>(undefined);
   const [profileClinic, setProfileClinic] = useState<BudgetClinicData | null>(null);
   const [busy, setBusy] = useState<"" | "guardar" | "vista">("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     let live = true;
-    fetch("/api/presupuesto/formato").then(r => r.ok ? r.json() as Promise<{ format: BudgetFormat; hasLogo: boolean; logoEmbeddable: boolean; profileClinic?: BudgetClinicData | null }> : null)
-      .then(data => { if (!live) return; if (!data) setLoadFailed(true); setFormat(data?.format ?? { ...DEFAULT_FORMAT }); if (data) { setLogo({ has: data.hasLogo, embeddable: data.logoEmbeddable }); setProfileClinic(data.profileClinic ?? null); } })
+    fetch("/api/presupuesto/formato").then(r => r.ok ? r.json() as Promise<{ format: BudgetFormat; hasLogo: boolean; logoEmbeddable: boolean; hasHabilitacionQr?: boolean; profileClinic?: BudgetClinicData | null }> : null)
+      .then(data => { if (!live) return; if (!data) setLoadFailed(true); setFormat(data?.format ?? { ...DEFAULT_FORMAT }); if (data) { setLogo({ has: data.hasLogo, embeddable: data.logoEmbeddable }); setProfileClinic(data.profileClinic ?? null); setHasHabilitacionQr(data.hasHabilitacionQr); } })
       .catch(() => { if (live) { setLoadFailed(true); setFormat({ ...DEFAULT_FORMAT }); } });
     return () => { live = false; };
   }, []);
@@ -62,7 +63,7 @@ export function BudgetFormatPanel() {
       </div>
     </div>
 
-    <BudgetFormatEditor format={format} onChange={next => { setFormat(next); setMessage(null); }} logo={logo} profileClinic={profileClinic}/>
+    <BudgetFormatEditor format={format} onChange={next => { setFormat(next); setMessage(null); }} logo={logo} profileClinic={profileClinic} hasHabilitacionQr={hasHabilitacionQr}/>
 
     {message && <p role={message.ok ? "status" : "alert"} className={"rounded-lg p-3 text-sm " + (message.ok ? "bg-emerald-50 text-emerald-900" : "bg-rose-50 text-rose-800")}>{message.text}</p>}
   </section>;
