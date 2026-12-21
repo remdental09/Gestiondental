@@ -1148,3 +1148,7 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 - Dashboard inicial con indicadores, series temporales de producción/recaudación, ranking interactivo de pacientes, medios de pago y prestaciones.
 - Vista Pacientes con búsqueda, gráfico individual, saldos actuales y acceso a ficha; los importes por período y saldos actuales usan el mismo informe autorizado.
 - El gráfico agrupa días, bloques de siete días o meses según el rango. No cambia pagos, planes ni bitácora.
+
+## Niza en escritorio · piloto local (21-dic-2026)
+
+Las etapas 5 a 9 continúan en [NIZA-NATIVE.md](NIZA-NATIVE.md). Piloto local optativo de escritorio, con Vosk en WebAssembly y traspaso explícito al panel de Live. Los recursos de voz se preparan fuera de Git. La etapa 10 queda abierta hasta probar voz chilena, ruido, sesiones largas, consumo real y confirmaciones con una cuenta de ensayo. Mantener desactivado en producción hasta provisionar el modelo y validar la seguridad de la interacción.
