@@ -27,7 +27,8 @@ test('el chat sigue en la pantalla manos libres pero nunca abre la sesión de vo
   assert.match(route,/aiLimitResponse\(owner, "text"/);
   assert.match(route,/store: false/);
   assert.match(route,/spaceRoleOf\(user\)/);
-  assert.match(panel,/const wakeReady = !chatOpen &&/);
+  assert.match(panel,/const localReady = !chatOpen &&/);
+  assert.match(panel, /const wakeReady = localReady && !dictatingEvolution && !native.active/);
   assert.match(panel,/!sessionOpen \|\| chatOpen\) return;\s*setCallAudioSession\(true\)/);
   assert.match(panel,/sessionOpen && !chatOpen \? Math.max\(elapsed/);
   assert.match(panel,/if \(!startsInChat\) startSilenceClock\(\)/);

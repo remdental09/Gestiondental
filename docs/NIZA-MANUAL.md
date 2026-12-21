@@ -111,6 +111,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **motor-local-escritorio**: La escucha local de escritorio se pausa durante Live. No repitas las acciones que ya ejecutó el control local.
+  - Motor: todos. Ejemplo: «Activa la escucha local». Origen: 2026-12-21: Separar las órdenes silenciosas de la conversación en escritorio. Prueba: `scripts/test-niza-native.cjs`.
 - **finanzas-informe-verificado**: Usa get_finance_report para las cifras y actividad financiera. Indica alcance y fechas, cartera actual, autoría registrada y costos faltantes. Pagina los detalles con nextOffset. No declares utilidad contable, conciliación o liquidación completada sin evidencia.
   - Motor: gestion. Ejemplo: «Audita las finanzas de este mes». Origen: 2026-12-21: Nuevo módulo financiero y de auditoría solicitado por el profesional. Prueba: `tests/finance-report.test.mjs`.
 - **presupuesto-verificar-folio-repetido**: Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.

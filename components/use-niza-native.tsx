@@ -1,0 +1,125 @@
+import { useState, useEffect, useRef } from "react";
+import { listenLocal } from "../lib/niza-audio";
+import type { Host } from "../lib/niza-native";
+
+export function useNizaNative(
+  desktop: boolean,
+  ready: boolean,
+  live: boolean,
+  host: Omit<Host, "notice">,
+) {
+  const [enabled, setEnabled] = useState(false);
+  const [wanted, setWanted] = useState(false);
+  const [notice, setNotice] = useState("");
+  const current = useRef(host);
+  current.current = host;
+  const session = useRef<ReturnType<typeof listenLocal> | null>(null);
+  const totals = useRef({
+    liveRequests: 0,
+    unintended: 0,
+    executed: 0,
+    rejected: 0,
+    errors: 0,
+  });
+  useEffect(() => {
+    try {
+      setEnabled(desktop && localStorage.getItem("niza.native") === "1");
+    } catch {
+      setEnabled(false);
+    }
+  }, [desktop]);
+  const active = enabled && wanted && ready;
+  function pause() {
+    const s = session.current;
+    if (!s) return;
+    session.current = null;
+    s.close();
+    for (const key of ["executed", "rejected", "errors"] as const)
+      totals.current[key] += s.stats[key];
+  }
+  useEffect(() => {
+    if (!active) return;
+    session.current = listenLocal(
+      {
+        notice: setNotice,
+        screen: () => current.current.screen(),
+        blocked: () => current.current.blocked(),
+        navigate: (n) => current.current.navigate(n),
+        live: () => {
+          totals.current.liveRequests++;
+          pause();
+          current.current.live();
+        },
+      },
+      () => {
+        setWanted(false);
+        setNotice("Error local · revisa modelo y micrófono");
+      },
+    );
+    return pause;
+  }, [active]);
+  const stats = session.current?.stats;
+  const control = enabled && (
+    <div
+      data-testid="gpt-live-native"
+      className="flex flex-wrap items-center gap-1 rounded-xl bg-white p-1 text-xs text-[#473a6d] shadow"
+    >
+      <button
+        type="button"
+        disabled={!ready && !wanted}
+        aria-pressed={wanted}
+        onClick={() => {
+          pause();
+          setNotice("");
+          setWanted(!wanted);
+        }}
+        className="px-2 py-1"
+      >
+        {live
+          ? "GPT Live · minutos"
+          : active
+            ? "Local · apagar"
+            : wanted
+              ? "Local en pausa"
+              : "Local · micrófono apagado"}
+      </button>
+      {active && (
+        <button
+          type="button"
+          className="rounded-lg bg-red-700 px-2 py-1 text-white"
+          onClick={() => session.current?.stop()}
+        >
+          Detener
+        </button>
+      )}
+      <span role="status">{ready && notice}</span>
+      <details>
+        <summary>Uso</summary>
+        <p>
+          Locales {totals.current.executed + (stats?.executed ?? 0)} ·
+          rechazadas {totals.current.rejected + (stats?.rejected ?? 0)} ·
+          errores {totals.current.errors + (stats?.errors ?? 0)} · solicitudes
+          Live {totals.current.liveRequests}
+        </p>
+        <p>
+          Fin de voz → resultado ≈ {stats?.recognitionMs ?? 0} ms · ejecución{" "}
+          {stats?.executionMs ?? 0} ms
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            totals.current.unintended++;
+            session.current?.stop();
+            setNotice(
+              "Activaciones involuntarias reportadas " +
+                totals.current.unintended,
+            );
+          }}
+        >
+          Reportar activación involuntaria
+        </button>
+      </details>
+    </div>
+  );
+  return { active, control, pause };
+}

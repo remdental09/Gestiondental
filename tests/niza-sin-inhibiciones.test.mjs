@@ -3,12 +3,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { join, sep } from "node:path";
 import { protectedControl, isPaymentVoidControl, allowedLink, runLiveUi, needsSpokenYes } from "../lib/live-ui.ts";
 import { patientGuard } from "../lib/live-context-route.ts";
 import { routeLiveContext } from "../lib/live-context-route.ts";
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const read = path => readFileSync(join(root, path), "utf8");
 function sources(dir, out = []) {
   for (const name of readdirSync(join(root, dir))) {
@@ -21,7 +22,7 @@ function sources(dir, out = []) {
 
 test("ninguna zona de SpeakDent queda reservada a la persona (data-live-human-only / HUMAN_ONLY)", () => {
   // lib/niza-rules.ts solo los nombra en el motivo del cambio.
-  for (const file of [...sources("app"), ...sources("components"), ...sources("lib")].filter(file => file !== "lib/niza-rules.ts")) {
+  for (const file of [...sources("app"), ...sources("components"), ...sources("lib")].filter(file => file.split(sep).join("/") !== "lib/niza-rules.ts")) {
     const code = read(file);
     assert.doesNotMatch(code, /data-live-human-only/, file);
     assert.doesNotMatch(code, /\bHUMAN_ONLY\b|isHumanBudgetControl|HUMAN_MESSAGE/, file);

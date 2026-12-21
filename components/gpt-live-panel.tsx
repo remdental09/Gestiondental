@@ -1,4 +1,5 @@
 "use client";
+import {useNizaNative} from "./use-niza-native";
 
 import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
 
@@ -541,6 +542,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const halfDuplexRef = useRef<HalfDuplex | null>(null);
   // Mientras el profesional graba con el botón «Dictar» de la ficha, el micrófono de Niza se silencia (lib/live-evolution-mic.ts).
   const evolutionMicRef = useRef(false);
+  const [dictatingEvolution,setDictatingEvolution]=useState(false);
   const applyMicGate = () => {
     const open = !chatOpenRef.current && nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
@@ -575,7 +577,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const swapMicRef = useRef(swapMic);
   swapMicRef.current = swapMic;
   useEffect(() => {
-    const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); };
+    const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); setDictatingEvolution(evolutionMicRef.current); };
     window.addEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
     return () => window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
     // applyMicGate solo lee refs.
@@ -1122,7 +1124,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const wakePlace = { phone: phoneWake, handsFreeScreen, visible: pageVisible };
   const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
-  const wakeReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || ((voiceStatus === "unconfirmed" || voiceStatus === "error") && !sessionIdRef.current && !peerRef.current));
+  const localReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || ((voiceStatus === "unconfirmed" || voiceStatus === "error") && !sessionIdRef.current && !peerRef.current));
+  const native = useNizaNative(wakeDevice==="desktop", localReady && !dictatingEvolution && pageVisible && !peerRef.current && !sessionIdRef.current, voiceStatus==="connected"&&!chatOpen, {
+    screen:()=>screenRef.current, navigate:target=>!!navigateRef.current?.(target).shown,
+    blocked:()=>!!draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||liveDictationBridge.isSaving(screenRef.current?.patientId)||blockingDialog(document)||navigationBlocked(document),
+    live:()=>startSessionRef.current(),
+  });
+  const wakeReady = localReady && !dictatingEvolution && !native.active;
   const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
   const claps = useNizaClapWake(wakeReady && pageVisible && wakeShown, () => { void startSession("wake"); }, voiceStatus);
@@ -1142,7 +1150,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     phoneWakeTried.current = true;
     void wake.enable();
   });
-  const wakeControl = (compact = false) => wakeShown && (
+  const wakeControl = (compact = false) => !native.active && wakeShown && (
     <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
       <div className={`flex items-center justify-end gap-1 ${compact ? "" : "flex-wrap"}`}>
         <button type="button" aria-pressed={anyWakeArmed} data-testid="niza-wake-toggle"
@@ -1221,6 +1229,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // trigger "wake": abierta con «Niza, despierta»; el servidor responde siempre con el saludo personal.
   const startSession = async (trigger: "button" | "wake" = "button", transport: "voice" | "text" = "voice") => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
+    native.pause();
     const startsInChat=transport==="text";
     if (startsInChat !== chatOpenRef.current) return; // ninguna acción escrita abre voz, ni un despertar abre el chat
     textTransportRef.current=startsInChat;
@@ -3347,7 +3356,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             <span className="w-10 text-right tabular-nums">{voicePercent}%</span>
           </label>
         </header> : <>
-        {wakeControl()}
+        {native.control}{wakeControl()}
         <div className="space-y-2">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
           <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{chatOpen ? "Chat escrito. La voz está desactivada." : listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
@@ -3387,7 +3396,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   if (compactView) {
     return (
       <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
-        {wakeControl()}
+        {native.control}{wakeControl()}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
         <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
@@ -3417,14 +3426,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
-        {wakeControl(true)}
+        {native.control}{wakeControl(true)}
       </div>
     );
   }
 
   return (
     <section className={floating ? "fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+52px)] right-3 z-30 max-h-[min(46dvh,420px)] w-[min(calc(100vw-5.5rem),300px)] space-y-2.5 overflow-y-auto rounded-xl border border-[#e2dfea] bg-white p-3 shadow-xl print:hidden sm:bottom-[calc(max(16px,env(safe-area-inset-bottom))+60px)] sm:right-4 sm:max-h-[70vh] sm:w-[min(calc(100vw-2rem),380px)] sm:space-y-3 sm:p-4" : "space-y-4 rounded-xl border border-[#e2dfea] bg-white p-5"} aria-labelledby="gpt-live-title" data-testid={floating ? "gpt-live-floating" : "gpt-live-panel"}>
-      {wakeControl()}
+      {native.control}{wakeControl()}
       {floating ? <><h2 id="gpt-live-title" className="text-sm font-semibold text-[#2b2540]">{chatOpen ? "Chat escrito con Niza" : "Asistente de voz"}</h2>{sessionOpen && !chatOpen && !launcher && launcherUsedRef.current && <p role="status" className="rounded-lg bg-[#f3eae0] px-3 py-2 text-sm font-medium text-[#473a6d]" data-testid="niza-return-hint">{VIEW_RETURN_HINT}</p>}{!chatOpen && creditBar}</> : <><div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="gpt-live-title" className="text-lg font-semibold text-[#2b2540]">Niza · mi consumo</h2>
