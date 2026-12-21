@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'components/finance-panel.tsx'
+      - 'components/finance-dashboard.tsx'
       - 'lib/finance-report.ts'
       - 'app/api/finanzas/**'
       - 'scripts/test-finance-browser.mjs'
