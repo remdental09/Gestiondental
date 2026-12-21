@@ -1141,3 +1141,5 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 ## Niza en escritorio, fase 4 de la auditoría: banco de 30 órdenes (20-dic-2026)
 - `DESKTOP_PHRASES` y `phraseBank` (lib/live-model-compare.ts): 30 órdenes habladas de escritorio. El flujo «Niza - cierre WebRTC real aislado» tiene la opción `bank = escritorio` en modo `compare` (1.1 vs 1.2: exactitud de transcripción y tiempo a la primera respuesta; no ejecuta herramientas). Timeout subido a 40 min.
 - docs/NIZA-PRUEBA-ESCRITORIO.md: las mismas 30 órdenes con la herramienta esperada y qué debe pasar, para probar a mano en el PC. Falta que Luis ponga OPENAI_LIVE_TEST_API_KEY en GitHub (Settings → Secrets) y las corra; sin voz real hasta entonces.
+
+- Presupuestos: en Configuración → Mi presupuesto (PDF) y en la vista previa, «Qué datos mostrar» permite activar o desactivar el QR de la Superintendencia. Usa el certificado aprobado del autor y conserva por separado el QR de verificación del presupuesto. Los formatos anteriores mantienen el QR habilitado cuando está disponible.
