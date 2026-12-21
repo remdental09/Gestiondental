@@ -3098,6 +3098,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   const sessionOpenRef = useRef(false);
   useEffect(() => { launcherRef.current = launcher; if (launcher) launcherUsedRef.current = true; }, [launcher]);
+  // La barra de minutos debe verse al abrir la pantalla del micrófono, antes de tocar hablar (antes solo llegaba al iniciar la sesión).
+  useEffect(() => { if (floating && launcher && !sessionOpenRef.current) void refreshSummary(true); }, [floating, launcher, refreshSummary]);
   // Cada vez que vuelve la pantalla del micrófono (colgar, «Ir a SpeakDent» y volver, reabrir la app) se despejan las ventanas emergentes.
   useEffect(() => {
     if (!launcher) return;

@@ -51,6 +51,8 @@ test('el servidor no abre una sesión sin minutos y el panel corta a Niza al ago
   assert.match(panel, /if \(data\.credit\) startCreditTimer\(data\.credit\)/);
   assert.match(panel, /data-testid="gpt-live-credit"/);
   assert.match(panel, /floating \? <><h2[^]*?\{creditBar\}/);
+  // La barra de minutos se carga al abrir la pantalla del micrófono, no solo al iniciar la sesión.
+  assert.match(panel, /if \(floating && launcher && !sessionOpenRef\.current\) void refreshSummary\(true\)/);
   const usage = readFileSync(new URL('../app/api/live/usage/route.ts', import.meta.url), 'utf8');
   assert.match(usage, /export async function PUT[^]*?if \(!isDeveloper\(user\.email\)\) return json\(\{ error: "Solo el desarrollador/);
   assert.match(usage, /if \(developerView && !isDeveloper\(user\.email\)\) return json[^]*?403/);
