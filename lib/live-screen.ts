@@ -1,4 +1,5 @@
 import type { ScreenDetails } from "./live-ui.ts";
+import type { FormNews } from "./niza-form-map.ts";
 
 /**
  * Estado de la pantalla para Niza: en qué sección quedó, qué pestaña y ficha están abiertas, si hay un diálogo y qué
@@ -12,23 +13,23 @@ export type LiveScreen = {
   patientId?: number;
   patientSafety?: { birthDate?: string; allergies?: string; history?: string };
 };
-export type LiveScreenState = LiveScreen & ScreenDetails;
+export type LiveScreenState = LiveScreen & ScreenDetails & { form?: FormNews };
 
 export const liveScreenNames = new Set(["get_screen_state"]);
 
 export const liveScreenFunctions = [{
   type: "function" as const, name: "get_screen_state", strict: false,
-  description: "Dice qué hay en la pantalla de SpeakDent ahora: sección, pestaña y ficha abiertas, diálogo abierto, campos obligatorios vacíos o con error (pendingFields) y avisos (alerts). Úsala antes de actuar si no sabes dónde está el profesional, y después de llenar un formulario para ver qué falta. No cambia nada.",
+  description: "Dice qué hay en la pantalla de SpeakDent ahora: sección, pestaña y ficha abiertas, diálogo abierto, campos obligatorios vacíos o con error (pendingFields) y avisos (alerts); con un formulario abierto, form trae todas sus cajas, casillas y botones. Úsala antes de actuar si no sabes dónde está el profesional, y después de llenar un formulario para ver qué falta. No cambia nada.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }];
 
 /** Junta la pantalla que informa la app con lo que se ve en ella (diálogo, campos pendientes y avisos). */
-export function liveScreenState(screen: LiveScreen | undefined, details: ScreenDetails): LiveScreenState {
+export function liveScreenState(screen: LiveScreen | undefined, details: ScreenDetails, form?: FormNews): LiveScreenState {
   const base: LiveScreen = screen?.section ? { section: screen.section } : { section: "desconocida" };
   if (screen?.tab) base.tab = screen.tab;
   if (screen?.patient) base.patient = screen.patient;
   if (screen?.patientId && Number.isSafeInteger(screen.patientId) && screen.patientId > 0) base.patientId = screen.patientId;
-  return { ...base, ...(details.dialog ? { dialog: details.dialog } : {}), pendingFields: details.pendingFields, alerts: details.alerts };
+  return { ...base, ...(details.dialog ? { dialog: details.dialog } : {}), pendingFields: details.pendingFields, alerts: details.alerts, ...(form ? { form } : {}) };
 }
 
 /** Texto breve del estado (para el panel y para el registro de fallos, sin el nombre del paciente). */

@@ -51,7 +51,8 @@ import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
-import { activeDialog, liveUiNames, readScreenDetails, runLiveUi } from "@/lib/live-ui";
+import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
+import { FormOutlineGate } from "@/lib/niza-form-map";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
 import { HandChangeWatch } from "@/lib/live-hand-change";
@@ -211,7 +212,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       return cached?.patientId === patientId ? cached.anamnesis : null;
     }
   };
-  const screenState = () => liveScreenState(screenRef.current, readScreenDetails());
+  // Estructura del formulario abierto: Niza la recibe una vez, apenas se abre (lib/niza-form-map.ts).
+  const formGateRef = useRef(new FormOutlineGate());
+  const screenState = (full = false) => liveScreenState(screenRef.current, readScreenDetails(), formGateRef.current.next(readFormOutline(), full));
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
@@ -1311,6 +1314,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     recentUtterancesRef.current = [];
     rutGuard.current.clear();
     phoneGuard.current.clear();
+    formGateRef.current.clear();
     budgetTurnRef.current++;
     budgetTranscriptFinalRef.current=false;transcriptFreshRef.current=false;
     budgetSaveAttemptTurnRef.current=-1;
@@ -1883,7 +1887,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   output = JSON.stringify({ ...result, state: screenState() });
                   }
                 } else if (liveScreenNames.has(item.name)) {
-                  output = JSON.stringify(screenState());
+                  output = JSON.stringify(screenState(true));
                 } else if (liveManualNames.has(item.name)) {
                   let manualArgs: Record<string, unknown> = {};
                   try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }

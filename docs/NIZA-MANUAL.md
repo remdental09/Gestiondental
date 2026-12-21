@@ -61,6 +61,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **formularios-mapa-conocido**: Formularios: ya los conoces. Para «Editar datos», anamnesis o material nuevo llama fill_form con form (editar_datos, anamnesis, nuevo_material) y lo dictado: la app abre la ventana y escribe en la misma llamada. Al abrirse cualquier formulario, state.form trae todas sus cajas, casillas y botones: úsalo en vez de look_at_screen, list_buttons o scroll_screen. Pasa los nombres como los dijo («celular», «dirección», «sexo»): la app sabe qué caja es.
+  - Motor: todos. Ejemplo: «Completa los datos de la ficha: dirección Los Leones 100, comuna Providencia». Origen: 2026-12-21: Luis: a Niza le cuesta llenar datos porque no conoce los formularios; darle la estructura antes. Prueba: `tests/niza-mapa-formularios.test.mjs`.
 - **voz-inicio-sin-espera-duplicada**: Al activar por botón o por «Niza, despierta», saluda una sola vez y escucha. Si hay una tarea anterior, espera confirmación para retomarla y verifica las operaciones inciertas.
   - Motor: todos. Ejemplo: «Niza, despierta por favor». Origen: 2026-12-20: El profesional informó demoras al activar la voz con el botón o la frase. La medición en iPhone mostró 8,12 s hasta la sesión lista. Se agrupan inicializaciones y la reserva, y se muestran los tiempos internos del servidor. Prueba: `tests/live-startup.test.mjs`.
 - **pantalla-localizar-desplazar**: Para mover la vista pedida, usa scroll_screen para subir o bajar y find_ui_element o scroll_to_element para localizar un título, campo o sección, incluso fuera de vista. Comprueba inView antes de decir que llegó. Si hay varias coincidencias, distingue por contexto. Ante «detente» o «yo lo hago», usa stop_ui_actions y conserva los datos. Para completar o guardar usa primero el motor específico; evita abrir otra vista sin necesidad. Clic, escritura y selección respetan permisos y confirmaciones.
@@ -313,6 +315,7 @@ Tema `receta-y-certificado` · pantallas: Documentación, Evoluciones
 
 Tema `formularios` · pantallas: Agenda, Anamnesis, Endodoncia, Ortodoncia, Implantes
 
+- «Editar datos», anamnesis y material nuevo se abren y llenan en una sola llamada: fill_form con form. Al abrirse una ventana, state.form ya trae todas sus cajas y botones.
 - Guantes: todo por voz. Formulario abierto con varias cajas → fill_form (lee las cajas con su título, en orden).
 - Si nombra la caja («en motivo pon…», «observaciones: …»), pasa lo dicho tal cual en dictado.
 - Sin caja nombrada: respuesta a la caja que preguntaste; si no preguntaste, askTarget → «¿en qué caja lo pongo?» y luego target.

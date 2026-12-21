@@ -1158,3 +1158,8 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 - Dashboard inicial con indicadores, series temporales de producción/recaudación, ranking interactivo de pacientes, medios de pago y prestaciones.
 - Vista Pacientes con búsqueda, gráfico individual, saldos actuales y acceso a ficha; los importes por período y saldos actuales usan el mismo informe autorizado.
 - El gráfico agrupa días, bloques de siete días o meses según el rango. No cambia pagos, planes ni bitácora.
+
+## Mapa de formularios de Niza (21-dic-2026, pedido de Luis: «darle la estructura antes»)
+- `lib/niza-form-map.ts`: nombres hablados de cada caja (`FIELD_NAMES`: «celular», «dirección», «sexo»…), estructura de «Editar datos», anamnesis y material nuevo (`NIZA_FORMS`) y `FormOutlineGate`, que entrega `state.form` (cajas, casillas y botones) una vez por formulario al abrirse cualquier ventana. Sin alias para el RUT: saltarían su verificación.
+- `fill_form` tiene `form`: abre la ventana, espera la última caja del mapa (los datos adicionales cargan aparte) y escribe en la misma llamada. Ahora está en el motor directo; antes no se cargaba al empezar y Niza llenaba caja por caja.
+- Al agregar o renombrar una caja de esos formularios, actualizar el mapa: `tests/niza-mapa-formularios.test.mjs` y `scripts/test-niza-form-map-browser.mjs` (manual, requiere build) lo comparan con la app. Falta probar con voz real.

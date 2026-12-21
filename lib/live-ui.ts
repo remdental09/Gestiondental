@@ -1,13 +1,14 @@
 import { mixedRutLabel, patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
-import { spokenRut } from "./live-patient-intake.ts";
+import { spokenPhone, spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { DIALOG_CLOSE, hasUnsavedTyping, isCloseLabel } from "./live-cleanup.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
 import { isSaveButton, saveOutcome } from "./live-save-outcome.ts";
 import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
+import { formById, pickByFieldName, type FormOutline } from "./niza-form-map.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
@@ -297,6 +298,11 @@ export function fieldValue(target: { type?: string } | null, label: string, text
     const trimmed = text.trim();
     return trimmed ? spokenTime(trimmed) : "";
   }
+  // Teléfono dicho en palabras («nueve, ocho siete seis cinco…») → cifras. Uno que ya viene en cifras se escribe tal cual.
+  if (target?.type === "tel" && /[a-záéíóúñ]/i.test(text)) {
+    const phone = spokenPhone(text);
+    return "phone" in phone ? phone.phone.replace(/^\+56(\d)(\d{4})(\d{4})$/, "$1 $2 $3") : null;
+  }
   // Buscador por nombre o RUT: un RUT dictado se ordena; un nombre, un teléfono o un RUT a medias se escribe tal cual.
   if (target?.type !== "email" && mixedRutLabel(label)) {
     if (/\btelefono\b/.test(normalizeLabel(label)) && /^\+?[\d\s]+$/.test(text.trim())) return text;
@@ -322,7 +328,16 @@ export function fieldProblem(target: { type?: string } | null, label: string, te
   if (isEmailField(target, label)) return "No entendí el correo «" + text + "». " + EMAIL_SPELL_HINT;
   if (target?.type === "date") return "«" + text + "» no es una fecha válida para «" + label + "». Pregunta la fecha (día, mes y año).";
   if (target?.type === "time") return "«" + text + "» no es una hora válida para «" + label + "». Pregunta la hora (por ejemplo «diez y media»).";
+  if (target?.type === "tel") return "No entendí el teléfono «" + text + "». Pide el número completo.";
   return "«" + text + "» no es un RUT válido para «" + label + "». Pide el RUT completo con su dígito verificador.";
+}
+
+/** Opción de una lista como se dice: el texto exacto, el dato del paciente («mujer» → «Femenino») o la medida («una hora» → «1 h»). */
+function pickSpokenOption(label: string, said: string, options: ButtonInfo[]) {
+  const profileKey = profileKeyForLabel(cleanLabel(label));
+  const profile = profileKey && said ? normalizeLiveProfileValue(profileKey, said) : null;
+  const picked = pickButton(profile ?? said, options);
+  return picked.match || picked.ambiguous ? picked : pickButton(spokenOption(said), options);
 }
 
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
@@ -337,16 +352,19 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
     const eligible = marked.length ? control === marked[0] : patientRutLabel(control.label);
     return { label: eligible ? "RUN / RUT" : "", index };
   });
-  const { match, ambiguous } = pickButton(isRut ? "RUN / RUT" : wanted, labels);
+  let { match, ambiguous } = pickButton(isRut ? "RUN / RUT" : wanted, labels);
+  // Como lo dice la persona: «celular» → «Número de teléfono», «dirección» → «Calle y número» (lib/niza-form-map.ts).
+  if (!match && !ambiguous && !isRut) ({ match, ambiguous } = pickByFieldName(wanted, labels));
   if (ambiguous) return { done: false, buttons: ambiguous, message: "Hay varios controles parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
-  if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. Usa list_buttons o abre antes la sección." };
+  if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. " + (activeDialog() && controls.length ? "Las cajas de esta ventana son: " + controls.slice(0, 40).map(control => cleanLabel(control.label)).join(", ") + "." : "Usa list_buttons o abre antes la sección.") };
   const target = controls[match.index].element;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
-  if (name === "select_option") {
-    if (!(target instanceof HTMLSelectElement)) return { done: false, message: "«" + controls[match.index].label + "» no es una lista desplegable; usa fill_field." };
-    const wantedOption = typeof args.option === "string" ? args.option.slice(0, 120) : "";
+  // Lista o caja: la app sabe cuál es. Niza no tiene que acertar entre select_option y fill_field.
+  if (target instanceof HTMLSelectElement) {
+    const said = name === "select_option" ? args.option : args.text;
+    const wantedOption = typeof said === "string" ? said.slice(0, 120) : "";
     const options = Array.from(target.options);
-    const picked = pickButton(wantedOption, options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index })));
+    const picked = pickSpokenOption(controls[match.index].label, wantedOption, options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index })));
     if (picked.ambiguous) return { done: false, buttons: picked.ambiguous, message: "Hay varias opciones parecidas: " + picked.ambiguous.join(", ") + ". Pregunta cuál." };
     if (!picked.match) return { done: false, buttons: options.map(option => option.textContent?.trim() || option.value).slice(0, 60), message: "Esa opción no existe en la lista. Estas son las que hay." };
     const option = options[picked.match.index];
@@ -357,7 +375,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
     if (problem) return { done:false, message:problem };
     return { done: true, message: "Elegí «" + picked.match.label + "» en «" + controls[match.index].label + "»." };
   }
-  if (target instanceof HTMLSelectElement) return { done: false, message: "«" + controls[match.index].label + "» es una lista; usa select_option." };
+  if (name === "select_option") return { done: false, message: "«" + controls[match.index].label + "» no es una lista desplegable; usa fill_field." };
   const typed = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
   const text = fieldValue(target as unknown as { type?: string }, isRut ? "RUN / RUT" : controls[match.index].label, typed);
   if (text === null) return { done: false, message: fieldProblem(target as unknown as { type?: string }, controls[match.index].label, typed) };
@@ -577,7 +595,40 @@ function formBoxes(additional = false): Array<{ box: FormBox; element: Control }
   });
 }
 
+/** Abre el formulario del mapa con su propio botón, si no está ya abierto. Devuelve el problema, o null si quedó listo. */
+async function openMappedForm(id: unknown): Promise<UiResult | null> {
+  const form = formById(id);
+  if (!form) return { done: false, message: "Ese formulario no está en el mapa. Ábrelo con su botón y usa fill_form sin form." };
+  const showing = (title: string) => { const dialog = activeDialog(); return !!dialog && normalizeLabel(dialogTitle(dialog)) === normalizeLabel(title); };
+  const isOpen = () => showing(form.title);
+  // Con avisos, el botón suma su número («Anamnesis 2»): es el mismo botón.
+  const press = (label: string) => {
+    const found = visibleButtons().find(button => normalizeLabel(button.label).replace(/ ?\d+$/, "") === normalizeLabel(label));
+    found?.element.click();
+    return !!found;
+  };
+  const { via } = form;
+  const atSummary = () => !!via && showing(via.title);
+  const other = isOpen() || atSummary() ? undefined : activeDialog();
+  if (other) return { done: false, message: `Está abierta la ventana «${dialogTitle(other) || "sin título"}». Termínala o ciérrala antes de abrir «${form.title}»; no se escribió nada.` };
+  if (!isOpen() && !atSummary() && !press(form.button)) return { done: false, message: `No se abrió «${form.title}»: el botón «${form.button}» está ${form.where}. Ve ahí primero y repite la llamada; no se escribió nada.` };
+  // En el celular, Anamnesis muestra antes un resumen: se pasa al formulario con su botón.
+  for (let waited = 0; via && waited < 2000 && !isOpen(); waited += 50) {
+    if (atSummary() && press(via.button)) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  // Las últimas secciones llegan después («Datos adicionales» se carga aparte): si se dictaba antes, «sexo» o «profesión»
+  // no encontraban su caja y se perdían. El mapa dice cuál es la última caja: se escribe recién cuando está.
+  const last = normalizeLabel(form.fields.at(-1)!);
+  const ready = () => isOpen() && formBoxes().some(({ box }) => normalizeLabel(cleanLabel(box.label)) === last);
+  for (let waited = 0; waited < 4000 && !ready(); waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+  if (!isOpen()) return { done: false, message: `Pulsé «${form.button}», pero «${form.title}» no se abrió. No se escribió nada.` };
+  if (!ready()) return { done: false, message: `«${form.title}» todavía está cargando. No se escribió nada: repite la misma llamada.` };
+  return null;
+}
+
 async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
+  if (args.form !== undefined) { const problem = await openMappedForm(args.form); if (problem) return problem; }
   const dialog = activeDialog();
   const scope = dialog ?? document.body;
   if (formScope?.deref() !== scope) additionalProfileScope = false;
@@ -604,8 +655,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
       const options = Array.from(entry.element.options);
       const optionItems = options.map((option, index) => ({ label: option.textContent?.trim() || option.value, index }));
       if (!item.text) { setNativeValue(entry.element, ""); intended.push({ label: entry.box.label, value: "" }); written.push(name); continue; }
-      let picked = pickButton(normalizedProfile ?? item.text, optionItems.filter(option => Boolean(options[option.index].value)));
-      if (!picked.match && !picked.ambiguous) picked = pickButton(spokenOption(item.text), optionItems.filter(option => Boolean(options[option.index].value)));
+      const picked = pickSpokenOption(entry.box.label, item.text, optionItems.filter(option => Boolean(options[option.index].value)));
       if (!picked.match) { problems.push(picked.ambiguous ? `En «${name}» hay varias opciones parecidas: ${picked.ambiguous.join(", ")}. Pregunta cuál.` : `«${item.text}» no está entre las opciones de «${name}»: ${options.map(option => option.textContent?.trim()).filter(Boolean).slice(0, 10).join(", ")}.`); continue; }
       setNativeValue(entry.element as Control, options[picked.match.index].value);
       intended.push({ label: entry.box.label, value: optionItems[picked.match.index].label });
@@ -666,4 +716,39 @@ export function readScreenDetails(): ScreenDetails {
   const alerts = [...new Set(Array.from(scope.querySelectorAll<HTMLElement>('[role="alert"]')).filter(element => !own(element) && visible(element))
     .map(element => (element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean))].slice(0, 5);
   return { ...(dialogTitle ? { dialog: dialogTitle } : {}), pendingFields, alerts };
+}
+
+/**
+ * Estructura del formulario abierto en una ventana: cajas (con su tipo, opciones y si están llenas), casillas y botones.
+ * Va una vez en state.form para que Niza lo conozca entero apenas se abre. No incluye lo escrito en las cajas, solo si están llenas y qué casillas están marcadas.
+ */
+export function readFormOutline(): FormOutline | null {
+  const dialog = typeof document === "undefined" ? undefined : activeDialog();
+  if (!dialog) return null;
+  const entries = formBoxes();
+  if (!entries.length) return null;
+  const title = dialogTitle(dialog);
+  const boxes = entries.map(({ box }) => {
+    const notes = [box.kind === "texto" ? "" : box.kind, box.required ? "obligatoria" : "", box.value.trim() ? "llena" : "vacía"].filter(Boolean).join(", ");
+    const options = box.kind === "lista" && box.options?.length ? ": " + box.options.slice(0, 8).join("; ") + (box.options.length > 8 ? "…" : "") : "";
+    return `${cleanLabel(box.label)} (${notes})${options}`;
+  });
+  const groups = new Map<string, string[]>();
+  const buttons: string[] = [];
+  for (const { label, context, element } of visibleButtons()) {
+    if (element.matches("label")) continue;
+    if (element.matches('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"], [role="switch"]')) {
+      const marked = (element as HTMLInputElement).checked || element.getAttribute("aria-checked") === "true";
+      const group = context || title;
+      groups.set(group, [...(groups.get(group) ?? []), label.slice(0, 60) + (marked ? " (marcada)" : "")]);
+    } else if (!buttons.includes(label)) buttons.push(label.slice(0, 60));
+  }
+  return {
+    title, boxes,
+    choices: [...groups].slice(0, 6).map(([group, items]) => `${group.slice(0, 60)}: ${items.slice(0, 20).join("; ")}`),
+    // Los del final (Cancelar, Guardar) importan más que una lista larga de horas o días.
+    buttons: buttons.length > 14 ? [...buttons.slice(0, 8), "…", ...buttons.slice(-5)] : buttons,
+    empty: entries.filter(entry => !entry.box.value.trim()).map(entry => cleanLabel(entry.box.label)),
+    key: normalizeLabel(title + " " + entries.map(entry => entry.box.label).join(" ")),
+  };
 }

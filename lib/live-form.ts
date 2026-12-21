@@ -2,6 +2,7 @@ import { patientRutLabel } from "./live-rut-field.ts";
 import { fold } from "./dictation/spoken.ts";
 import { digitsFromWords } from "./live-document.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
+import { NIZA_FORM_IDS, otherFieldNames, pickByFieldName } from "./niza-form-map.ts";
 
 // Dictado guiado en cualquier formulario con varias cajas (feedback de un colega dentista, 9-dic-2026):
 // «si hay distintas cajas que llenar, el dictado debe ser guiado; si es una caja da lo mismo; y si la caja tiene
@@ -18,7 +19,7 @@ export type FormBox = { label: string; value: string; kind: FormBoxKind; require
 export type FormGuide = { form: string; asked?: string; skipped: string[]; pending?: string };
 export type FormWrite = { label: string; text: string; append?: boolean };
 export type FormArgs = {
-  section?: unknown; fields?: unknown; dictado?: unknown; respuesta?: unknown; target?: unknown; skip?: unknown; append?: unknown; finish?: unknown;
+  form?: unknown; section?: unknown; fields?: unknown; dictado?: unknown; respuesta?: unknown; target?: unknown; skip?: unknown; append?: unknown; finish?: unknown;
 };
 export type FormPlan = { writes: FormWrite[]; skipped: string[]; problems: string[]; askTarget?: { text: string; options: string[] }; guide: FormGuide };
 
@@ -46,6 +47,9 @@ export function pickBox(name: string, boxes: FormBox[]): { match?: FormBox; ambi
   const direct = pickButton(cleanLabel(name), items);
   if (direct.match) return { match: boxes[direct.match.index] };
   if (direct.ambiguous) return { ambiguous: direct.ambiguous };
+  const byName = pickByFieldName(cleanLabel(name), items);
+  if (byName.match) return { match: boxes[byName.match.index] };
+  if (byName.ambiguous) return { ambiguous: byName.ambiguous };
   // Singular/plural y palabras sueltas: cada palabra dicha (≥ 4 letras) debe empezar una palabra de la etiqueta.
   const stem = (word: string) => word.replace(/(?:iones|es|s)$/, "");
   const said = normalizeLabel(name).split(" ").filter(word => word.length >= 4 && !["campo", "caja", "casilla"].includes(word)).map(stem);
@@ -73,11 +77,14 @@ function labelPattern(label: string): string {
 function spokenNames(boxes: FormBox[]): Array<{ pattern: string; box: FormBox }> {
   const firstWords = boxes.map(box => normalizeLabel(cleanLabel(box.label)).split(" ")[0] ?? "");
   const out: Array<{ pattern: string; box: FormBox }> = [];
+  const labels = boxes.map(box => box.label);
   boxes.forEach((box, index) => {
     const full = labelPattern(box.label);
     if (full) out.push({ pattern: full, box });
     const first = firstWords[index];
     if (first.length >= 4 && firstWords.filter(word => word === first).length === 1 && full !== labelPattern(first)) out.push({ pattern: labelPattern(first), box });
+    // «dirección», «celular», «sexo»: como lo dice la persona, aunque la caja tenga otro título.
+    for (const said of otherFieldNames(box.label, labels)) if (said !== first) out.push({ pattern: labelPattern(said), box });
   });
   return out.sort((a, b) => b.pattern.length - a.pattern.length);
 }
@@ -276,6 +283,7 @@ export const liveFormFunctions = [{
   parameters: {
     type: "object",
     properties: {
+      form: { type: "string", enum: NIZA_FORM_IDS, description: "Formulario a llenar. Si no está abierto, la app lo abre sola y escribe en la misma llamada: editar_datos y anamnesis en la ficha abierta, nuevo_material en Inventario. Si solo pidió cambiar datos puntuales, agrega finish=true." },
       section: { type: "string", enum: ["datos_adicionales", "todo"], description: "datos_adicionales: solo las cinco cajas de identificación ampliada en Editar datos. Mantén esta sección durante la guía; todo vuelve al formulario completo." },
       dictado: { type: "string", description: "Lo que dijo el profesional, tal cual, con los títulos de las cajas si los nombró" },
       respuesta: { type: "string", description: "Respuesta a la caja que preguntaste (nextQuestion), o texto sin caja" },
