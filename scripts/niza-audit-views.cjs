@@ -226,7 +226,7 @@ async function run({ page, open, collect, subset, errors, setView }) {
   async function see(label) {
     current = label;
     setView(label);
-    await collect(label, true);
+    await collect(label);
   }
   async function visit(label, target, steps) {
     current = label;
@@ -2204,6 +2204,1313 @@ async function run({ page, open, collect, subset, errors, setView }) {
       await state("BiomedicalProducts", { more: true, otherKind: true });
       await expand();
       await see("Tipo de componente implantológico");
+    });
+  }
+  if (!subset || subset === "followup") {
+    const email = "prueba@example.test";
+    await visit("Ayuda en Inicio", "Inicio", async () => {
+      await home({ viewerEmail: email });
+      await state("HelpPanel", {
+        open: true,
+        showAll: true,
+        question: "¿Cómo abro la agenda?",
+        log: [{ question: "Ensayo", answer: "Ejemplo", topics: ["agenda"] }],
+      });
+      await see("Ayuda de navegación");
+    });
+    await visit("Buscador por nombre", "Inicio", async () => {
+      await state("PatientSearch", {
+        query: "Ana",
+        listOpen: true,
+        panelOpen: true,
+      });
+      await see("Sugerencias de pacientes");
+      await state("PatientSearch", {
+        query: "Nombre ficticio",
+        listOpen: true,
+        panelOpen: true,
+      });
+      await see("Búsqueda sin coincidencias");
+    });
+    await visit("Personas sin cita", "Controles", async () => {
+      await state("ControlsSection", { view: "llamar" });
+      await sleep(400);
+      const row = {
+        patientId: 1,
+        name: lite.name,
+        phone: "",
+        message: "Ensayo",
+        detail: "Prueba",
+        whatsapp: null,
+        contactedOn: null,
+      };
+      const data = {
+        today: day,
+        months: 12,
+        lists: {
+          sinCita: [row, { ...row, patientId: 2, contactedOn: day }],
+          inactivos: [row],
+          presupuestos: [],
+          morosos: [],
+        },
+        unassignedFutureEvents: 0,
+      };
+      await state("CallLists", { data, showContacted: true, error: "" });
+      await see("Controles · pacientes para llamar");
+      await state("CallLists", { tab: "inactivos" });
+      await see("Controles · pacientes inactivos");
+    });
+    await visit("Remitentes de informes", "Imagenología recibida", async () => {
+      await state("InboxSenders", {
+        senders: [{ id: 1, email, verified: false }],
+        error: "",
+      });
+      await expand();
+      await see("Remitente sin confirmar");
+      await state("InboxSenders", { pending: 1, code: "000000" });
+      await see("Código de remitente ficticio");
+    });
+    await visit("Herramientas de nota", "evoluciones", async () => {
+      await page.setViewportSize({ width: 1900, height: 1100 });
+      await home({
+        ...cases,
+        notes: [
+          { ...note, annulledAt: null, editable: true, mine: true },
+          { ...note, id: 12, annulledAt: stamp, status: "annulled" },
+        ],
+      });
+      await expand();
+      await see("Evoluciones vigentes y anuladas");
+      await page.evaluate(() =>
+        window.auditState["EvolutionHistory.expanded"][1](new Set([11])),
+      );
+      await sleep(300);
+      await state("EvolutionRail", {
+        open: true,
+        docsOpen: true,
+        helpOpen: true,
+      });
+      await see("Herramientas y documentación de evolución");
+    });
+    await page.setViewportSize({ width: 1440, height: 950 });
+    await visit("Borradores recuperables", "presupuestos", async () => {
+      const draft = {
+        draftId: "prueba",
+        title: "Ensayo",
+        statusLabel: "En edición",
+        items: 1,
+        firstItems: ["Consulta"],
+        total: 10000,
+        updatedAt: stamp,
+        budgetId: null,
+      };
+      await state("BudgetOpenDrafts", { drafts: [draft], message: null });
+      await expand();
+      await see("Planes pendientes de la ficha");
+      await state("BudgetOpenDrafts", { confirmId: "prueba" });
+      await see("Confirmación de descarte de plan");
+    });
+    await visit("Sondaje dictado", "periodontograma", async () => {
+      await state("PerioDictation", { phase: "recording" });
+      await see("Captura periodontal simulada");
+      await state("PerioDictation", {
+        phase: "review",
+        text: "Pieza tres seis movilidad uno",
+        help: true,
+      });
+      await see("Transcripción periodontal para revisar");
+    });
+    await visit("Firma protegida", "Configuración", async () => {
+      await state("SignatureEditor", {
+        mark: "",
+        locked: true,
+        codeSentTo: email,
+        code: "000000",
+      });
+      await expand();
+      await see("Revisión de código de timbre");
+      await state("SignatureEditor", { codeSentTo: null });
+      await see("Solicitud de código de timbre");
+    });
+    await visit("Campos de importes", "Caja", async () => {
+      await state("OpenForm", { amount: 100 });
+      await see("Importe de apertura");
+      await state("CashRegisterSection", {
+        current: { today: day, detail, outside: [], lastFund: null },
+        form: "gasto",
+      });
+      await see("Importe del movimiento");
+      await state("CashRegisterSection", { form: "cierre" });
+      await see("Importes de cierre");
+      await state("CashRegisterSection", {
+        view: "cerradas",
+        closed: [{ ...session, closedAt: stamp, countedCash: 1000 }],
+        shown: null,
+      });
+      await see("Sesiones anteriores de caja");
+    });
+    await visit("Importes en editor", "presupuestos", async () => {
+      const origin = {
+        scope: "a".repeat(64),
+        patientId: 1,
+        mode: "budget",
+        budgetId: null,
+        parentId: null,
+        version: null,
+        editorKey: "ensayo",
+      };
+      await home({
+        ...cases,
+        modal: "budget",
+        budgetOrigin: origin,
+        budgetItems: [item],
+        budgetTitle: budget.title,
+      });
+      await expand();
+      await see("Precios unitarios y descuentos");
+    });
+    await visit("Documento y celular", "Pacientes", async () => {
+      await click("Nuevo paciente");
+      await expand();
+      await see("Campos de identidad y contacto");
+    });
+  }
+  if (!subset || subset === "slots") {
+    await visit("Agenda múltiple", "Agenda", async () => {
+      const blocked = {
+        id: 1,
+        boxId: 1,
+        day,
+        start: "11:00",
+        end: "11:30",
+        reason: "Reunión",
+        repeat: "weekly",
+        until: null,
+        note: "Prueba",
+      };
+      const change = (v) => state("AgendaBoxDay", v);
+      const data = {
+        ...agenda,
+        boxes: [box, { ...box, id: 2, name: "Box dos" }],
+        professionals: [pro, { ...pro, id: 2, name: "Luz Rojas" }],
+        blocks: [
+          blocked,
+          {
+            ...blocked,
+            id: 2,
+            professionalId: 1,
+            boxId: null,
+            start: "12:00",
+            end: "12:30",
+          },
+        ],
+        schedules: [
+          {
+            id: 1,
+            boxId: 1,
+            professionalId: 1,
+            weekdays: [1],
+            start: "09:00",
+            end: "14:00",
+            validFrom: day,
+            validTo: "",
+            blockMinutes: 30,
+          },
+        ],
+      };
+      await change({ data, day, mobile: true, legendOpen: true, proFilter: 1 });
+      await page.evaluate(() =>
+        window.auditState["AgendaBoxDay.hidden"][1](new Set(["anulada"])),
+      );
+      await see("Filtros y horas de dos boxes");
+      await change({ selectedBlock: blocked });
+      await see("Liberar bloqueo recurrente");
+      await change({
+        selectedBlock: null,
+        draft: { ...appt, patientId: null },
+      });
+      await state("SlotSheet", { query: "Ana", patient: null });
+      await see("Elegir paciente del horario");
+      await state("SlotSheet", { patient: lite, tab: "bloqueo" });
+      await see("Bloquear intervalo");
+    });
+    await visit("Recuperación de planes", "Inicio", async () => {
+      const origin = {
+        scope: "a".repeat(64),
+        patientId: 1,
+        mode: "budget",
+        budgetId: null,
+        parentId: null,
+        version: null,
+        editorKey: "ensayo",
+      };
+      await home({ budgetOrigin: origin, budgetHidden: false });
+      await see("Plan abierto en otra sección");
+      await home({
+        budgetOrigin: null,
+        releasedDraft: { draftId: "ensayo", scope: origin.scope, patientId: 1 },
+      });
+      await see("Plan pendiente de recuperar");
+      await home({
+        clinicalReview: {
+          patientId: 1,
+          heading: "Revisión",
+          details: ["Ejemplo"],
+        },
+      });
+      await see("Confirmación de revisión clínica");
+    });
+  }
+  if (!subset || subset === "review") {
+    await visit("Dictado para corregir", "evoluciones", async () => {
+      await home(cases);
+      const change = (v) => state("ClinicalDictation", v);
+      const transcript = "Paciente Luis Campos. Control simulado.";
+      await change({
+        open: true,
+        transcript,
+        formError: "Ensayo",
+        audioRetry: "main",
+        lastStructured: transcript,
+      });
+      await see("Reintento tras error de dictado");
+      await change({
+        audioRetry: null,
+        literalFallback: true,
+        patientConfirmed: false,
+      });
+      await see("Revisión del texto sin estructurar");
+      const question = "¿Cuál es la pieza?";
+      await change({
+        ...changes,
+        literalFallback: false,
+        transcript,
+        formError: "",
+        outcome: {
+          proposal: {
+            ...proposal,
+            clarifications: [question],
+            diagnosisPrompts: [
+              {
+                id: "d1",
+                question: "¿Qué diagnóstico corresponde?",
+                tooth: 16,
+                options: [{ title: "Ejemplo", code: "X" }],
+              },
+            ],
+          },
+        },
+        answers: { [question]: "16" },
+        patientConfirmed: false,
+      });
+      await expand();
+      await see("Aclaración y sugerencia de diagnóstico");
+      await change({ outcome: null, transcript: "Anula la evolución de hoy" });
+      await see("Revisión de orden de anulación");
+    });
+    await visit("Revisión por pieza", "odontograma", async () => {
+      await click("Seleccionar pieza FDI");
+      const change = (v) => state("ToothDictation", v);
+      const text = "Hoy realicé una restauración";
+      await change({
+        open: true,
+        mode: "plan",
+        step: "plan",
+        choosing: false,
+        rawAnswerText: text,
+        planText: text,
+        answerMethod: "voice",
+        answerReady: true,
+        reviewDraft: { text },
+      });
+      await expand();
+      await see("Texto recibido para la pieza");
+      await change({ audioStatus: "starting" });
+      await see("Estado previo a grabar sin micrófono");
+      await change({ audioStatus: "transcribing" });
+      await see("Estado de transcripción simulada");
+      await change({
+        audioStatus: "idle",
+        reviewDraft: null,
+        proposalReady: true,
+        diagnosisPreview: {
+          changes: [
+            {
+              kind: "surface",
+              id: "p1",
+              tooth: 16,
+              surface: "O",
+              finding: { condition: "caries" },
+            },
+          ],
+          held: [],
+          otherTeeth: [],
+          question: "¿Qué cara?",
+        },
+        planItems: [item],
+      });
+      await expand();
+      await see("Superficie y propuesta de tratamiento");
+    });
+  }
+  if (!subset || subset === "records") {
+    await visit("Diseños disponibles", "cadcam", async () => {
+      const scan = {
+        id: 1,
+        kind: "diseno",
+        name: "ensayo.stl",
+        format: "stl",
+        size: 1200,
+        takenOn: day,
+        arch: "",
+        source: "",
+        job: "",
+        software: "",
+        teeth: "16",
+        status: "",
+        note: "",
+        viewable: true,
+        storage: "app",
+        isFolder: false,
+        driveUrl: "",
+      };
+      const change = (v) => state("CadcamPanel", v);
+      await change({
+        kind: "diseno",
+        items: [scan, { ...scan, id: 2, isFolder: true, storage: "drive" }],
+        space: {
+          usedBytes: 3000,
+          quotaBytes: 100000,
+          pct: 3,
+          warning: false,
+          exceeded: false,
+          drive: {
+            connected: true,
+            email: "prueba@example.test",
+            picker: true,
+          },
+        },
+        error: "",
+        loaded: true,
+        adding: true,
+        fields: scan,
+      });
+      await page.evaluate(() =>
+        window.auditState["CadcamPanel.file"][1](
+          new File(["solid demo"], "ensayo.stl"),
+        ),
+      );
+      await expand();
+      await see("Diseño con archivo seleccionado");
+      await change({ source: "elegir", storage: "drive" });
+      await see("Selector de diseño externo sin conectar");
+    });
+    await visit("Comprobante con advertencia", "presupuestos", async () => {
+      await home({ ...cases, paymentBudgetId: 1 });
+      await state("BudgetPaymentDialog", {
+        receipt: {
+          provider: "Demo",
+          operation: "Ejemplo",
+          draftId: 1,
+          possibleDuplicate: true,
+          reviewRequired: true,
+          amount: 10000,
+          date: day,
+          method: "efectivo",
+        },
+        amountText: "10000",
+      });
+      await expand();
+      await see("Revisión de comprobante duplicado");
+    });
+    await visit("Identificación interrumpida", "Inicio", async () => {
+      await state("GlobalDictation", {
+        open: true,
+        audioRetry: "main",
+        transcript: "Consulta ficticia",
+        error: "Reintentar identificación",
+      });
+      await see("Reintento de identificación");
+    });
+    await visit("Importación de contactos", "Configuración", async () => {
+      await expand();
+      const change = (v) => state("PatientImportPanel", v);
+      await page.evaluate(() =>
+        window.auditState["PatientImportPanel.existing"][1](
+          new Set(["111111111"]),
+        ),
+      );
+      await change({
+        sheets: [
+          {
+            id: "1",
+            file: "prueba.csv",
+            sheet: "Ensayo",
+            header: ["Nombre", "RUT", "Correo"],
+            rows: [
+              [lite.name, "11.111.111-1", "prueba@example.test"],
+              ["Luz Rojas", "22.222.222-2", ""],
+            ],
+            firstLine: 2,
+            mapping: ["name", "rut", "email"],
+          },
+        ],
+      });
+      await expand();
+      await see("Importación con duplicados");
+      await change({ confirming: true });
+      await see("Confirmación de la importación");
+      const tally = { creados: 1, actualizados: 0, omitidos: 0, errores: 1 };
+      await change({
+        confirming: false,
+        summary: {
+          pacientes: tally,
+          citas: tally,
+          evoluciones: tally,
+          noImportado: [],
+          rejected: [{}],
+          failedBatches: 0,
+        },
+      });
+      await see("Resumen con filas rechazadas");
+    });
+    await mock("desarrollador", {
+      dentists: [],
+      summary: require("../lib/developer-dashboard.ts").dashboardSummary([]),
+      generatedAt: stamp,
+    });
+    await visit("Mensajes de soporte", "Inicio", async () => {
+      await page.evaluate(() => window.auditPage("Dev"));
+      await sleep(650);
+      const msg = {
+        id: 1,
+        email: "prueba@example.test",
+        name: "Prueba",
+        topic: "Consulta",
+        message: "Mensaje ficticio",
+        source: "app",
+        createdAt: stamp,
+        resolvedAt: null,
+      };
+      await state("ContactInbox", {
+        messages: [msg, { ...msg, id: 2, resolvedAt: stamp }],
+        error: "",
+      });
+      await expand();
+      await see("Consultas de soporte");
+      await state("ContactInbox", { replying: 1, draft: "Prueba" });
+      await see("Borrador de respuesta de soporte");
+    });
+    await page.unroute("http://127.0.0.1/api/desarrollador*");
+  }
+  if (!subset || subset === "images") {
+    await visit("Verificación de imagen", "imagenes", async () => {
+      const url = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+      const picture = { id: 1, url, tooth: 16, view: "Transversal" };
+      const change = (v) => state("PatientImages", v);
+      await change({
+        windows: true,
+        auto: false,
+        holds: [
+          {
+            ...picture,
+            ask: true,
+            verdict: { message: "Prueba", found: "panoramica" },
+          },
+        ],
+        offers: [
+          {
+            ...picture,
+            cuts: [{ view: "Transversal", url }],
+            chosen: ["Transversal"],
+          },
+        ],
+      });
+      await expand();
+      await see("Revisar radiografía y cortes");
+      await change({ offers: [], holds: [] });
+      const capture = (v) => state("CaptureLink", v);
+      await capture({
+        state: {
+          kind: "receiving",
+          status: { viewer: "Blue Sky Plan", title: "Prueba", marked: [] },
+        },
+        held: [{ ...picture, why: "Ensayo" }],
+      });
+      await see("Opciones de captura simulada");
+      for (const kind of ["other", "missing"]) {
+        await capture({ state: { kind }, held: [] });
+        await see(
+          kind === "other" ? "Captura en otra ficha" : "Capturadora ausente",
+        );
+      }
+    });
+    await visit("Edición simultánea de etapa", "implantologia", async () => {
+      const treatmentPlan =
+        require("../lib/implants.ts").emptyImplantTreatmentPlan();
+      const implant = {
+        id: 1,
+        phase: "cirugia",
+        note: "",
+        brand: "",
+        system: "",
+        connection: "",
+        tooth: "16",
+        diameter: null,
+        length: null,
+        placedOn: day,
+        torque: null,
+        isq: null,
+        productId: null,
+        images: [],
+        history: [{ phase: "cirugia", date: day }],
+        stageNotes: { cirugia: "Nota previa" },
+        treatmentPlan,
+      };
+      const draft = {
+        ...implant,
+        productId: "",
+        diameter: "",
+        length: "",
+        torque: "",
+        isq: "",
+        treatmentPlan: {
+          ...treatmentPlan,
+          plannedDiameter: "",
+          plannedLength: "",
+        },
+      };
+      const change = (v) => state("ImplantologyPanel", v);
+      await change({
+        implants: [implant, { ...implant, id: 2, tooth: "17" }],
+        draft,
+        baseline: JSON.stringify(draft),
+        tab: "etapas",
+      });
+      const stage = {
+        phase: "cirugia",
+        date: "2026-12-20",
+        dateFrom: null,
+        eventDate: day,
+        note: "Anotación",
+        noteFrom: "",
+        pasted: [{ name: "prueba.png" }],
+      };
+      await change({ stage });
+      await expand();
+      await see("Conflicto de fecha, anotación e imagen pegada");
+      await change({
+        stage: { ...stage, pasted: [], noteFrom: "Nota previa", date: day },
+      });
+      await state("StageDictation", {
+        open: true,
+        transcript: "Prueba",
+        error: "Prueba",
+        retryable: true,
+      });
+      await see("Revisar dictado de etapa");
+    });
+  }
+  if (!subset || subset === "patient") {
+    const future = new Date(Date.now() + 7 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const event = {
+      id: 8,
+      title: lite.name,
+      startAt: future + "T13:00:00.000Z",
+      endAt: future + "T13:30:00.000Z",
+      sourceTimeZone: "America/Santiago",
+      htmlLink: null,
+      status: "confirmed",
+      allDay: false,
+      patientId: 1,
+    };
+    await visit("Citas próximas", "evoluciones", async () => {
+      await home({
+        isDeveloper: true,
+        calendarEvents: [event],
+        notes: [
+          note,
+          {
+            ...note,
+            id: 13,
+            status: "anulada",
+            annulledAt: stamp,
+            createdAt: stamp,
+          },
+        ],
+        appointments: [
+          {
+            ...appt,
+            day: future.split("-").reverse().join("-"),
+            time: "12:30",
+            start: "12:30",
+            createdAt: stamp,
+          },
+        ],
+        railNotice: { text: "Ejemplo", tone: "ok", at: Date.now() },
+      });
+      await expand();
+      await see("Ficha con cita futura y nota anulada");
+      await home({ modal: "editPatient", name: lite.name });
+      await expand();
+      await see("Editar documento y celular");
+    });
+    await visit("Preingreso recibido", "Pacientes", async () => {
+      await click("Nuevo paciente");
+      await home({
+        pendingPatientIntakes: [{ id: 1, name: lite.name, receivedAt: stamp }],
+        patientAttemptedSave: true,
+        name: "",
+        rut: "123",
+        email: "ejemplo",
+      });
+      await expand();
+      await see("Preingreso por revisar y datos inválidos");
+    });
+    await visit("Avisos del inicio", "Inicio", async () => {
+      await home({ ...cases, loadError: "Ejemplo" });
+      await expand();
+      await see("Inicio con actividad y aviso de recarga");
+    });
+    await visit("Cita futura editable", "Agenda", async () => {
+      const newAppt = {
+        day: future,
+        name: "",
+        phone: "",
+        reason: "",
+        time: "10:00",
+        minutes: 30,
+        patientId: null,
+        search: "Ana",
+        box: "",
+        professionalId: 1,
+        priority: "",
+      };
+      await home({
+        agendaView: "semana",
+        calendarEvents: [event],
+        weekStart: future,
+        voiceAgendaDay: future,
+      });
+      await expand();
+      await see("Cita de la próxima semana");
+      await home({ newAppt, agendaError: "solo lectura", boxes: [box.name] });
+      await see("Cita en calendario de solo lectura");
+      await home({ newAppt: { ...newAppt, name: lite.name, patientId: 1 } });
+      await see("Profesional de una cita vinculada");
+      await home({
+        newAppt: null,
+        agendaEdit: {
+          event,
+          title: lite.name,
+          day: future,
+          time: "10:00",
+          end: "10:30",
+          was: null,
+          initial: "",
+        },
+        agendaError: "solo lectura",
+      });
+      await see("Editar cita sin acceso de escritura");
+    });
+  }
+  if (!subset || subset === "history") {
+    await page.evaluate(() => {
+      window.auditPanel = true;
+    });
+    await visit("Conversación local ficticia", "Inicio", async () => {
+      const change = (v) => state("GptLivePanel", v);
+      await change({
+        launcher: true,
+        chatOpen: true,
+        chatText: "Prueba",
+        chatHistory: [
+          { id: "uno", role: "user", text: "Prueba", source: "text" },
+        ],
+      });
+      await state("useNizaChatHistory", {
+        selected: "uno",
+        conversations: [{ id: "uno", title: "Prueba" }],
+        more: 1,
+        older: 2,
+        error: "Ejemplo",
+        loading: false,
+      });
+      await expand();
+      await see("Niza · historial ficticio paginado");
+      await change({ confirmDeleteChat: true });
+      await see("Niza · confirmación en historial sin enviar");
+      await change({
+        chatOpen: false,
+        launcher: false,
+        startupTiming: { trigger: "button", marks: {} },
+        handoffNotice: { text: "Prueba", message: "Ensayo", tone: "ok" },
+        wakeDevice: "phone",
+        handsFreeScreen: true,
+      });
+      await expand();
+      await see("Niza · aviso de dictado y ajustes de teléfono");
+    });
+    await page.evaluate(() => {
+      window.auditPanel = false;
+    });
+  }
+  if (!subset || subset === "pricing") {
+    await visit("Protocolo guardado", "presupuestos", async () => {
+      const origin = {
+        scope: "a".repeat(64),
+        patientId: 1,
+        mode: "budget",
+        budgetId: null,
+        parentId: null,
+        version: null,
+        editorKey: "ensayo",
+      };
+      await home({
+        ...cases,
+        modal: "budget",
+        budgetOrigin: origin,
+        budgetItems: budget.items,
+        budgetTitle: budget.title,
+      });
+      await state("BudgetProtocols", { open: true });
+      const draft = {
+        name: "Protocolo de ejemplo",
+        rows: [
+          {
+            label: "Consulta",
+            phase: "1 · Planificación",
+            quantity: "1",
+            billingUnit: "prestación",
+          },
+        ],
+      };
+      await state("BudgetProtocols", {
+        draft,
+        editing: "demo",
+        saved: [
+          { ...draft, id: "demo", rows: [{ ...draft.rows[0], quantity: 1 }] },
+        ],
+        loading: false,
+      });
+      await expand();
+      await see("Aplicación y edición de protocolo guardado");
+    });
+    await visit("Crear variantes de prestación", "aranceles", async () => {
+      await state("ArancelesPanel", {
+        creating: true,
+        loaded: true,
+        loadError: "",
+      });
+      await state("CreatePrestacionDialog", {
+        specialty: "operatoria",
+        name: "Ejemplo",
+        dimension: "__own",
+        ownText: "Uno,Dos",
+        rows: { Uno: { on: true, price: "5000" } },
+      });
+      await expand();
+      await see("Precios por variante de prestación");
+    });
+  }
+  if (!subset || subset === "waiting") {
+    const today = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "America/Santiago",
+    }).format(new Date());
+    const entry = {
+      id: 1,
+      patientId: 2,
+      name: "Luz Rojas",
+      phone: "",
+      preference: "cualquiera",
+      note: "Ensayo",
+      createdAt: stamp,
+    };
+    await mock("lista-espera", { entries: [entry] });
+    await visit("Atención del día", "Agenda", async () => {
+      const change = (v) => state("AgendaBoxDay", v);
+      const waiting = {
+        ...appt,
+        day: today,
+        status: "en_espera",
+        arrivedAt: new Date().toISOString(),
+      };
+      await change({
+        data: { ...agenda, appointments: [waiting] },
+        day: today,
+      });
+      await see("Paciente esperando box");
+      await change({ freed: { ...appt, day: today } });
+      await sleep(350);
+      await see("Sugerencia tras liberar una hora");
+      await change({ freed: null, waitlistOpen: true });
+      await sleep(350);
+      await state("WaitlistSheet", { patient: lite });
+      await see("Lista de espera con paciente seleccionado");
+    });
+    const block = {
+      id: 1,
+      boxId: 1,
+      day: today,
+      start: "09:00",
+      end: "10:00",
+      reason: "Reunión",
+      repeat: "weekly",
+      until: null,
+      note: "Prueba",
+    };
+    await mock("agenda-box/blocks", {
+      boxes: [box],
+      professionals: [pro],
+      blocks: [block],
+    });
+    await visit("Agenda con bloqueos", "Agenda", async () => {
+      await home({ blockSeed: { day: today, time: "11:00" } });
+      await sleep(400);
+      await state("AgendaBlockDialog", {
+        repeat: "weekly",
+        until: today,
+        scope: "id:1",
+        reason: "Ejemplo",
+        start: "11:00",
+        end: "11:30",
+        allDay: false,
+      });
+      await expand();
+      await see("Bloqueo semanal existente y nueva franja");
+    });
+    for (const path of ["lista-espera", "agenda-box/blocks"])
+      await page.unroute("http://127.0.0.1/api/" + path + "*");
+  }
+  if (!subset || subset === "technical") {
+    await visit("Pieza con múltiples vistas", "odontograma", async () => {
+      const data = {
+        teeth: { 36: "Corona" },
+        surfaces: {
+          36: {
+            O: {
+              condition: "caries",
+              depth: null,
+              icdas: null,
+              activity: null,
+            },
+          },
+        },
+        missingReason: {},
+        history: [],
+        extras: { 36: ["Fractura"] },
+      };
+      await home({ ...cases, toothStatuses: { 1: data } });
+      await state("Odontogram", { selectedTooth: 36, view3d: true });
+      await state("Tooth3DModal", { grown: true, videoFailed: true });
+      await see("Corona con lesión y selector de vista");
+      await state("Odontogram", { selectedTooth: 11, view3d: true });
+      await state("Tooth3DModal", { videoFailed: true });
+      await see("Cara palatina de incisivo");
+    });
+    await visit("Recuperación de arancel", "aranceles", async () => {
+      await state("ArancelesPanel", {
+        loaded: true,
+        loadError: "",
+        hidden: ["5001001"],
+        showHidden: true,
+        query: "consulta de urgencia",
+        renamingCode: "5001003",
+        codeDraft: "Consulta",
+      });
+      await expand();
+      await see("Editar nombre y recuperar prestación oculta");
+    });
+    await mock("desarrollador", {
+      dentists: [],
+      summary: require("../lib/developer-dashboard.ts").dashboardSummary([]),
+      generatedAt: stamp,
+    });
+    await visit("Administración de prueba", "Inicio", async () => {
+      await page.evaluate(() => window.auditPage("Dev"));
+      await sleep(700);
+      await state("NizaDeveloperPanel", {
+        summary: {
+          canEditCredit: true,
+          officialOrganizationCost: null,
+          officialCostConfigured: false,
+        },
+        error: "",
+      });
+      const data = {
+        pool: { enabled: 0, funded_seconds: 600, frozen: 1, revision: 1 },
+        totals: { granted: 0, spent: 0, overrun: 0 },
+        users: [
+          {
+            id: "demo",
+            name: "Ensayo",
+            email: "prueba@example.test",
+            registered: true,
+            availableSeconds: 0,
+            spentSeconds: 0,
+            revision: 1,
+            inUse: false,
+          },
+        ],
+        pending: 0,
+        holds: [
+          {
+            canReconcile: true,
+            token: "demo",
+            owner: "Demo",
+            startedMs: Date.parse(stamp),
+          },
+        ],
+      };
+      await state("NizaAllocationPanel", { data, fund: "12", fundDirty: true });
+      await state("UserAllocation", { value: "2" });
+      await state("NizaDiagnostics", { serverDeveloper: true });
+      await expand();
+      await see("Desarrollador · fondo ficticio y diagnóstico sin conexión");
+      await state("NizaDiagnosticRecovery", { selected: "recheck_storage" });
+      await expand();
+      await see("Desarrollador · confirmación sin ejecutar diagnóstico");
+      const drug = {
+        principio: "Ensayo",
+        indicacion: "",
+        forma: "",
+        fuente: { url: "https://example.test/", titulo: "Ejemplo" },
+        adulto: {},
+        contraindicaciones: [],
+        precauciones: [],
+        pediatrico: [],
+        grave: "",
+      };
+      await state("PharmacologyValidationPanel", {
+        loaded: true,
+        canReview: true,
+        selected: "demo",
+        rows: [
+          {
+            candidate: { id: "demo", hash: "demo", precheck: "", drug },
+            review: {
+              id: 1,
+              decision: "reviewed",
+              scope: "Prueba",
+              note: "Ejemplo",
+              reviewed_at: stamp,
+              evidence: "Prueba",
+              reviewer_email: "prueba@example.test",
+            },
+          },
+        ],
+      });
+      await expand();
+      await see("Desarrollador · revisión registrada simulada");
+      await state("PharmacologyRegimenEditor", { loaded: true });
+      await expand();
+      await see("Desarrollador · campos de pauta vacíos");
+    });
+    await page.unroute("http://127.0.0.1/api/desarrollador*");
+  }
+  if (!subset || subset === "intakePlus") {
+    await visit("Inicio con pacientes recientes", "Inicio", async () => {
+      const today = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "America/Santiago",
+      }).format(new Date());
+      const event = {
+        id: 1,
+        title: lite.name,
+        startAt: today + "T14:00:00Z",
+        endAt: today + "T14:30:00Z",
+        sourceTimeZone: "America/Santiago",
+        htmlLink: null,
+        status: "confirmed",
+        allDay: false,
+        patientId: 1,
+      };
+      await home({
+        ...cases,
+        calendarEvents: [
+          event,
+          {
+            ...event,
+            id: 2,
+            startAt: today + "T18:00:00Z",
+            endAt: today + "T18:30:00Z",
+          },
+        ],
+      });
+      await state("TodayPanel", { recentOpen: true });
+      await see("Actividad y lista de pacientes recientes");
+      await state("TodayPanel", { query: "Ana" });
+      await see("Paciente encontrado al inicio");
+    });
+    await visit("Preferencias de dictado", "Inicio", async () => {
+      await home({ profileOpen: true });
+      await expand();
+      await sleep(350);
+      await state("PersonalGlossaryPanel", {
+        state: {
+          terms: [
+            {
+              id: 1,
+              heard: "Ejemplo",
+              written: "Prueba",
+              hits: 3,
+              active: true,
+            },
+          ],
+          enabled: true,
+          activateAt: 3,
+        },
+        error: "",
+      });
+      await expand();
+      await see("Términos personales de dictado");
+    });
+    await visit("Revisión de antecedentes", "evoluciones", async () => {
+      const saved = {
+        ...require("../lib/anamnesis.ts").emptyAnamnesis(),
+        allergies: "Penicilina",
+        anticoagulants: "si",
+        conditions: ["diabetes"],
+      };
+      await state("AnamnesisButton", { saved, loadedFor: 1, open: true });
+      await expand();
+      await see("Preguntas de seguimiento de antecedentes");
+    });
+    await visit("Prestación por zona", "presupuestos", async () => {
+      const origin = {
+        scope: "a".repeat(64),
+        patientId: 1,
+        mode: "budget",
+        budgetId: null,
+        parentId: null,
+        version: null,
+        editorKey: "ensayo",
+      };
+      const line = {
+        ...item,
+        teeth: [],
+        tooth: null,
+        label: "Restauración pieza 16",
+        discountAmount: 5000,
+        code: "5001003",
+      };
+      await home({
+        ...cases,
+        modal: "budget",
+        budgetOrigin: origin,
+        budgetItems: [line],
+        budgetTitle: budget.title,
+      });
+      await state("BudgetItemsEditor", { prices: { 5001003: 40000 } });
+      await expand();
+      await see("Descuento fijo y números de pieza ambiguos");
+      await state("WherePicker", { pending: "cuadrante" });
+      await see("Selección de cuadrante");
+      await state("PrestacionField", { open: true });
+      await see("Resultados de prestación");
+    });
+    await visit("Presupuesto por texto", "presupuestos", async () => {
+      await home({ quickBudgetOpen: true });
+      await state("QuickBudgetBody", {
+        text: "Consulta de urgencia y limpieza dental",
+        pricesState: "ready",
+        prices: { 5001003: 30000 },
+      });
+      await expand();
+      await see("Presupuesto rápido con resultado");
+    });
+    await visit("Receta con dos filas", "Documentación", async () => {
+      const change = (v) => state("DocumentationPanel", v);
+      await change({ requestedPatientId: 1, query: "" });
+      await sleep(450);
+      const row = {
+        nombre: "Ejemplo",
+        cantidad: "",
+        pauta: "Prueba",
+        dosis: "",
+        via: "",
+        frecuencia: "",
+        duracion: "",
+      };
+      await change({
+        kind: "receta",
+        composing: true,
+        content: {
+          medicamentos: JSON.stringify([row, { ...row, nombre: "Ensayo" }]),
+          prescripcion: "Prueba",
+          diagnostico: "",
+          indicacion: "",
+          instrucciones: "",
+        },
+      });
+      await expand();
+      await see("Edición de dos líneas de receta");
+    });
+  }
+  if (!subset || subset === "notices") {
+    await visit("Resumen con actividad", "Inicio", async () => {
+      await home({ ...cases, section: "Resumen" });
+      await sleep(400);
+      const finding = {
+        key: "demo",
+        patientName: lite.name,
+        patientId: 1,
+        message: "Ensayo",
+        fix: "Ejemplo",
+        rule: "prueba",
+        severity: "alta",
+        decision: "abierta",
+      };
+      await state("useAudit", {
+        report: {
+          findings: [finding, { ...finding, key: "demo2", decision: "real" }],
+          abiertas: 1,
+          real: 1,
+          falsa: 0,
+          precision: null,
+          iaDisponible: false,
+          pendientesIA: 0,
+          titular: true,
+        },
+      });
+      await expand();
+      await see("Observaciones de auditoría y actividad");
+    });
+    await visit("Recepción de formulario", "Inicio", async () => {
+      await home({
+        viewerEmail: "prueba@example.test",
+        intakeAlertSound: false,
+        pendingPatientIntakes: [
+          { id: 5, name: lite.name, receivedAt: new Date().toISOString() },
+        ],
+      });
+      await see("Aviso de preingreso reciente");
+    });
+    await visit("Aclarar evolución", "evoluciones", async () => {
+      await home(cases);
+      const change = (v) => state("ClinicalDictation", v);
+      await change({
+        ...changes,
+        outcome: { proposal, aiError: "Ensayo de recuperación" },
+        literalFallback: true,
+      });
+      await see("Dictado literal con error de corrección");
+      await change({
+        amend: { ...note, label: "Ejemplo" },
+        outcome: null,
+        literalFallback: false,
+      });
+      await see("Adición a sesión existente");
+      const body = "Consulta de prueba";
+      await change({
+        ...changes,
+        amend: null,
+        evolutionBody: body,
+        teeth: [],
+        perioItems: [],
+        dxItems: [],
+        dxSearch: "caries",
+        outcome: {
+          proposal: {
+            ...proposal,
+            transcript: body,
+            evolution: { title: note.title, body },
+          },
+        },
+      });
+      await expand();
+      await see("Avisos y diagnósticos sugeridos");
+    });
+    await visit("Material asignado a cirugía", "implantologia", async () => {
+      const treatmentPlan =
+        require("../lib/implants.ts").emptyImplantTreatmentPlan();
+      const implant = {
+        id: 1,
+        phase: "cirugia",
+        note: "",
+        brand: "",
+        system: "",
+        connection: "",
+        tooth: "16",
+        diameter: null,
+        length: null,
+        placedOn: day,
+        torque: null,
+        isq: null,
+        productId: null,
+        images: [],
+        history: [{ phase: "cirugia", date: day }],
+        stageNotes: {},
+        treatmentPlan,
+      };
+      const draft = {
+        ...implant,
+        productId: "",
+        diameter: "",
+        length: "",
+        torque: "",
+        isq: "",
+        treatmentPlan: {
+          ...treatmentPlan,
+          plannedDiameter: "",
+          plannedLength: "",
+        },
+      };
+      await state("ImplantologyPanel", {
+        implants: [implant],
+        draft,
+        baseline: JSON.stringify(draft),
+        tab: "etapas",
+        stage: { phase: "cirugia", date: day, eventDate: day, note: "" },
+      });
+      await sleep(450);
+      const product = {
+        id: 1,
+        patientId: 1,
+        imageId: null,
+        category: "implante",
+        brand: "Ensayo",
+        reference: "",
+        lot: "",
+        serial: "",
+        expiry: "",
+        manufacturer: "",
+        tooth: "16",
+        note: "",
+        placedOn: day,
+        aiRead: false,
+        createdByName: "Prueba",
+        createdAt: stamp,
+        imageUrl: "",
+        thumbUrl: "",
+        model: "",
+        diameter: "",
+        length: "",
+        registration: "",
+        manufactured: "",
+        gtin: "",
+        details: [{ name: "Prueba", value: "Ensayo" }],
+        code: "",
+        kind: "Otro",
+        implantId: 1,
+        stage: "cirugia",
+      };
+      await state("BiomedicalProducts", {
+        products: [product, { ...product, id: 2, implantId: null, stage: "" }],
+        error: "",
+      });
+      await expand();
+      await see("Material registrado y pendiente de asignación");
+      await page
+        .getByTestId("stage-pieces")
+        .getByRole("button", { name: /^Editar / })
+        .first()
+        .click({ timeout: 10000 });
+      await sleep(200);
+      await state("BiomedicalProducts", { more: true });
+      await expand();
+      await see("Cambiar material de fase");
     });
   }
 }

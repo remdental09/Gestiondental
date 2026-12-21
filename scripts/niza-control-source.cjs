@@ -112,7 +112,10 @@ function scan(
     const p = tree.getLineAndCharacterOfPosition(offset);
     return file + ":" + (p.line + 1) + ":" + (p.character + 1);
   };
-  if (/\.[jt]sx$/.test(file)) {
+  if (
+    /\.[jt]sx$/.test(file) ||
+    (instrument && file === "components/use-niza-chat-history.ts")
+  ) {
     const visit = (n) => {
       // En el bundle de Playwright únicamente. Preparar estados válidos con los setters
       // de React sin sustituir el JSX ni instalar código de ensayo en la aplicación.
@@ -302,6 +305,12 @@ function scan(
                   ? "Ver asociación"
                   : "Revisar",
             input: value(n, "type"),
+            filePresentation:
+              value(n, "type") === "file"
+                ? value(n, "className")
+                    .split(/\s+/)
+                    .find((token) => token === "hidden" || token === "sr-only")
+                : undefined,
           });
           if (
             instrument &&
@@ -315,7 +324,11 @@ function scan(
           else if (instrument && ["Botón", "Campo"].includes(type)) {
             const key = file.startsWith("components/ui/")
               ? "data-niza-inner"
-              : "data-niza-call";
+              : /^(MoneyInput|BudgetDecimalField|CountryPhoneInput|MedicationNameInput|PatientDocumentField|PredictiveInput)$/.test(
+                    tag,
+                  )
+                ? "data-niza-field-call"
+                : "data-niza-call";
             inserts.push([n.tagName.end, " " + key + '="' + id + '"']);
           }
         }
@@ -390,7 +403,7 @@ function scan(
 const plugin = {
   name: "niza-declarations",
   setup(build) {
-    build.onLoad({ filter: /\.tsx$/ }, (args) => {
+    build.onLoad({ filter: /(?:\.tsx|use-niza-chat-history\.ts)$/ }, (args) => {
       const file = path
         .relative(process.cwd(), args.path)
         .split(path.sep)
@@ -408,7 +421,7 @@ const plugin = {
           "const liveNewPatient=",
           "Object.assign(window,{auditNavigate:liveNavigate,auditScreen:liveScreen,auditReady:!loading&&patients.length>0});const liveNewPatient=",
         );
-      return { contents, loader: "tsx" };
+      return { contents, loader: file.endsWith(".tsx") ? "tsx" : "ts" };
     });
   },
 };

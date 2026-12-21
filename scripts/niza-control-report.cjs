@@ -18,14 +18,20 @@ const comparable = shape === baseline.shape;
 const pending = new Set(
   comparable ? baseline.pending.map((i) => rows[i].id) : [],
 );
-const focus = new Set(
+const priorFocus = new Set(
   comparable ? baseline.pending790.map((i) => rows[i].id) : [],
+);
+const focus = new Set(
+  comparable ? baseline.pending531.map((i) => rows[i].id) : [],
 );
 function setting(view) {
   if (!view) return "";
   if (view.startsWith("Página pública"))
     return "Página pública · motor inyectado";
-  if (/^(Desarrollador|Importación) ·/.test(view))
+  if (
+    /^(Desarrollador|Importación) ·/.test(view) ||
+    ["Consultas de soporte", "Borrador de respuesta de soporte"].includes(view)
+  )
     return "Ruta auxiliar · motor inyectado";
   if (view.startsWith("Niza ·")) return "Panel en ensayo sin conexión";
   return "Aplicación de ensayo";
@@ -66,8 +72,30 @@ const attempts = observations.filter(
     r.byName === "Revisar nombre",
 );
 const proofs = attempts.filter(both);
+// La cuenta por pantalla conserva las repeticiones de la misma plantilla.
+const countsByView = new Map();
+for (const row of observations) {
+  if (!countsByView.has(row.view))
+    countsByView.set(row.view, { pares: 0, fallos: 0 });
+  const count = countsByView.get(row.view);
+  if (both(row)) count.pares++;
+  if (bad(row)) count.fallos++;
+}
+const screenResults = screens.map(({ view, section, tab }) => ({
+  vista: view,
+  seccion: section,
+  pestana: tab,
+  entorno: setting(view),
+  pares: countsByView.get(view)?.pares ?? 0,
+  fallos: countsByView.get(view)?.fallos ?? 0,
+}));
+fs.writeFileSync(
+  out + "pantallas.json",
+  JSON.stringify(screenResults, null, 2),
+);
 const summary = {
-  verificadas790: verified.filter((r) => focus.has(r.id)).length,
+  verificadas790: verified.filter((r) => priorFocus.has(r.id)).length,
+  verificadas531: verified.filter((r) => focus.has(r.id)).length,
   entornos: Object.fromEntries(
     [...new Set(verified.map((r) => setting(positive.get(r.id).view)))].map(
       (k) => [
@@ -79,6 +107,8 @@ const summary = {
   archivos: files,
   declaraciones: rows.length,
   vistas: screens.length,
+  vistasConPruebaDoble: screenResults.filter((x) => x.pares > 0 && !x.fallos)
+    .length,
   vinculadas: observed.size,
   pendientesIniciales: pending.size,
   pendientesVerificadas: verified.filter((r) => pending.has(r.id)).length,
@@ -102,6 +132,8 @@ const summary = {
 if (
   !screens.length ||
   !attempts.length ||
+  summary.vistasConPruebaDoble !== screens.length ||
+  screenResults.reduce((n, x) => n + x.pares, 0) !== proofs.length ||
   summary.errores ||
   proofs.length !== attempts.length
 )
@@ -112,6 +144,9 @@ function reason(r) {
   if (failed.has(r.id)) return "Revisar en pantalla";
   if (positive.has(r.id)) return "Nombre y número";
   if (r.input === "hidden") return "Campo oculto";
+  if (r.filePresentation === "hidden") return "Selector de archivo oculto";
+  if (r.filePresentation === "sr-only")
+    return "Selector de archivo para lector de pantalla";
   if (disabled.has(r.id)) return "Deshabilitado en el recorrido";
   if (observed.has(r.id)) return "Visto sin ambas pruebas";
   if (r.source === "Plantilla HTML") return "Plantilla HTML fuera de la ficha";
@@ -122,20 +157,40 @@ function reason(r) {
     return "Otra ruta";
   return "Estado sin comprobar";
 }
-const outstanding = buttons
-  .filter((r) => focus.has(r.id) && (!positive.has(r.id) || failed.has(r.id)))
-  .map((r) => ({
-    archivo: r.id,
-    tipo: r.type,
-    componente: r.owner,
-    nombre: r.name || r.key || r.binding || r.calls?.[0] || r.tag,
-    motivo: reason(r),
-  }));
+const outstanding = (focus) =>
+  buttons
+    .filter((r) => focus.has(r.id) && (!positive.has(r.id) || failed.has(r.id)))
+    .map((r) => ({
+      archivo: r.id,
+      tipo: r.type,
+      componente: r.owner,
+      nombre: r.name || r.key || r.binding || r.calls?.[0] || r.tag,
+      motivo: reason(r),
+    }));
+if (comparable)
+  fs.writeFileSync(
+    out + "pendientes531.json",
+    JSON.stringify(outstanding(focus), null, 2),
+  );
 if (comparable)
   fs.writeFileSync(
     out + "pendientes790.json",
-    JSON.stringify(outstanding, null, 2),
+    JSON.stringify(outstanding(priorFocus), null, 2),
   );
+if (comparable) {
+  for (const [set, total] of [
+    [focus, 531],
+    [priorFocus, 790],
+    [pending, 1378],
+  ]) {
+    if (
+      set.size !== total ||
+      [...set].some((id) => !pending.has(id)) ||
+      (set === focus && [...set].some((id) => !priorFocus.has(id)))
+    )
+      throw Error("Grupo de auditoría inconsistente: " + total);
+  }
+}
 const evidence = (r) =>
   r?.command
     ? "Niza, " + r.command + " · Niza, señala el número " + r.number
@@ -161,7 +216,12 @@ const records = [
           : "Vistas iniciales"
         : "",
       proof?.byName || "",
-      focus.has(r.id) ? "Grupo de 790" : "",
+      [
+        priorFocus.has(r.id) && "Grupo de 790",
+        focus.has(r.id) && "Grupo de 531",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       setting(proof?.view),
     ];
   }),
@@ -201,7 +261,11 @@ function report(data) {
     ["focus", 13],
     ["environment", 14],
   ]) {
-    for (const name of [...new Set(data.map((x) => x[col]))]
+    for (const name of [
+      ...new Set(
+        data.flatMap((x) => (id === "focus" ? x[col].split(" · ") : [x[col]])),
+      ),
+    ]
       .filter(Boolean)
       .sort((a, b) => a.localeCompare(b, "es"))) {
       $(id).add(new Option(name, name));
@@ -222,7 +286,13 @@ function report(data) {
           ["baseline", 11],
           ["focus", 13],
           ["environment", 14],
-        ].every(([id, j]) => !$(id).value || x[j] === $(id).value),
+        ].every(
+          ([id, j]) =>
+            !$(id).value ||
+            (id === "focus"
+              ? x[j].split(" · ").includes($(id).value)
+              : x[j] === $(id).value),
+        ),
     );
     $("count").textContent =
       (results.length ? start + 1 : 0) +
@@ -277,9 +347,9 @@ const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="v
 <h1>Botones y campos en pantalla</h1>
 <div class="metrics">
 <div><b>${summary.conNombreYNumero} / ${buttons.length}</b>declaraciones verificadas en SpeakDent</div>
-${comparable ? "<div><b>" + summary.verificadas790 + " / " + focus.size + "</b>verificadas del grupo de 790</div>" : ""}
+${comparable ? "<div><b>" + summary.verificadas531 + " / " + focus.size + "</b>verificadas del grupo de 531</div>" : ""}
 <div><b>${summary.porComprobar}</b>declaraciones por comprobar en total</div>
-<div><b>${proofs.length} / ${attempts.length}</b>pares de órdenes acertados en ${screens.length} vistas</div></div>
+<div><b>${proofs.length} / ${attempts.length}</b>pares acertados · ${summary.vistasConPruebaDoble} de ${screens.length} vistas con prueba doble</div></div>
 <p>${summary.botones} botones y ${summary.campos} campos comprobados. El nombre bastó en ${summary.porNombre} declaraciones. En ${summary.porSeccion} se añadió la sección y en ${summary.porOrden}, el orden de coincidencia. Incidencias de ejecución registradas · ${summary.errores}.</p>
 <p>${Object.entries(summary.entornos)
   .map(([label, n]) => label + " · " + n)

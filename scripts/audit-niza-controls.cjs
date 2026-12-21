@@ -100,200 +100,203 @@ const css = "dist/client/_next/static/css/";
       await page
         .getByTestId("gpt-live-trial")
         .first()
-        .waitFor({ timeout: 15000 });
+        .waitFor({ timeout: 60000 });
       await page.waitForFunction(() => window.auditReady, null, {
         timeout: 9000,
       });
       await page.waitForTimeout(150);
     }
-    const checked = new Set();
-    async function collect(label, extra = false) {
+    // Una declaración compartida puede tener un nombre o número distinto en cada vista.
+    async function collect(label) {
       await page.waitForTimeout(350);
-      const result = await page.evaluate(
-        async (done) => {
-          const known = new Set(targetList());
-          const phrases = new Map(
-            namedTargets([...known].map(describeTarget)).map((entry) => [
-              entry.item.el,
-              entry,
-            ]),
+      const result = await page.evaluate(async () => {
+        const known = new Set(targetList());
+        const phrases = new Map(
+          namedTargets([...known].map(describeTarget)).map((entry) => [
+            entry.item.el,
+            entry,
+          ]),
+        );
+        const dialog = activeDialog();
+        const normalize = (s) =>
+          s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+        const engine = nativeEngine({
+          screen: () => window.auditScreen,
+          blocked: () => false,
+          navigate: () => false,
+          notice: () => {},
+          live() {
+            throw Error("Live");
+          },
+        });
+        await engine.hear("niza muestra los números", 1);
+        const indices = new Map([...known].map((el, i) => [el, i + 1]));
+        const all = [
+          ...new Set([
+            ...known,
+            ...document.querySelectorAll(
+              INTERACTIVE + ",input,[data-niza-source]",
+            ),
+          ]),
+        ];
+        const rows = [];
+        for (const el of all) {
+          if (
+            !(el instanceof HTMLElement || el instanceof SVGElement) ||
+            !visible(el) ||
+            el.matches("label,option") ||
+            !el.checkVisibility({ opacityProperty: true })
+          )
+            continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1) continue;
+          const field = isField(el);
+          const blocked = !!el.closest(":disabled,[aria-disabled=true]");
+          const excluded =
+            own(el) ||
+            el.matches(
+              "input[type=file],input[type=password],input[type=hidden]",
+            );
+          const name = targetName(el);
+          const inView = el.contains(
+            document.elementFromPoint(
+              r.left + r.width / 2,
+              r.top + r.height / 2,
+            ),
           );
-          const dialog = activeDialog();
-          const normalize = (s) =>
-            s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
-          const engine = nativeEngine({
-            screen: () => window.auditScreen,
-            blocked: () => false,
-            navigate: () => false,
-            notice: () => {},
-            live() {
-              throw Error("Live");
-            },
-          });
-          await engine.hear("niza muestra los números", 1);
-          const indices = new Map([...known].map((el, i) => [el, i + 1]));
-          const all = [
-            ...new Set([
-              ...known,
-              ...document.querySelectorAll(
-                INTERACTIVE + ",input,[data-niza-source]",
-              ),
-            ]),
-          ];
-          const rows = [];
-          for (const el of all) {
-            if (
-              !(el instanceof HTMLElement || el instanceof SVGElement) ||
-              !visible(el) ||
-              el.matches("label,option") ||
-              !el.checkVisibility({ opacityProperty: true })
-            )
-              continue;
-            const r = el.getBoundingClientRect();
-            if (r.width < 1 || r.height < 1) continue;
-            const field = isField(el);
-            const blocked = !!el.closest(":disabled,[aria-disabled=true]");
-            const excluded =
-              own(el) ||
-              el.matches(
-                "input[type=file],input[type=password],input[type=hidden]",
-              );
-            const name = targetName(el);
-            const inView = el.contains(
-              document.elementFromPoint(
-                r.left + r.width / 2,
-                r.top + r.height / 2,
-              ),
+          let tested = "",
+            byName = "",
+            command = "";
+          const reset = () => el.removeAttribute("data-niza-pointed");
+          if (known.has(el)) {
+            reset();
+            const ok = await engine.hear(
+              "niza señala el número " + indices.get(el),
+              1,
             );
-            let tested = "",
-              byName = "",
-              command = "";
-            const reset = () => el.removeAttribute("data-niza-pointed");
-            if (
-              known.has(el) &&
-              (!done || !done.includes(el.dataset.nizaSource))
-            ) {
-              reset();
-              const ok = await engine.hear(
-                "niza señala el número " + indices.get(el),
-                1,
-              );
-              tested =
-                ok && el.hasAttribute("data-niza-pointed")
-                  ? "Señalado"
-                  : "Revisar número";
-              reset();
-              const spoken = phrases.get(el);
-              command = spoken?.command;
-              byName =
-                command &&
-                (await engine.hear("niza " + command, 1)) &&
-                el.hasAttribute("data-niza-pointed")
-                  ? spoken.method
-                  : "Revisar nombre";
-            }
-            if (el instanceof HTMLSelectElement) {
-              for (const option of el.options) {
-                if (!option.dataset.nizaSource || option.hidden) continue;
-                rows.push({
-                  id: option.dataset.nizaSource,
-                  tag: "option",
-                  kind: "opción",
-                  name: option.label,
-                  scope: name,
-                  state: "En lista",
-                  tested: tested === "Señalado" ? "Lista señalada" : "",
-                  inView: false,
-                });
-              }
-            }
-            // React DOM de ensayo: vincular también componentes que no propagan sus propiedades al nodo.
-            const sources = new Set(
-              [
-                el.dataset.nizaSource,
-                el.dataset.nizaInner,
-                el.dataset.nizaCall,
-              ].filter(Boolean),
-            );
-            const key = Object.keys(el).find((k) =>
-              k.startsWith("__reactFiber$"),
-            );
-            if (key)
-              for (
-                let node = el[key]?.return;
-                node && typeof node.type !== "string";
-                node = node.return
-              ) {
-                const p = node.memoizedProps;
-                for (const attr of [
-                  "data-niza-call",
-                  "data-niza-inner",
-                  "data-niza-source",
-                ])
-                  if (p?.[attr]) sources.add(p[attr]);
-              }
-            rows.push({
-              sources: [...sources],
-              tested,
-              byName,
-              command,
-              role: el.getAttribute("role") || "",
-              id: el.dataset.nizaSource || "",
-              tag: el.tagName.toLowerCase(),
-              kind: kindOf(el),
-              field,
-              number: indices.get(el),
-              name,
-              scope: contextLabel(el),
-              state: excluded
-                ? "Reservado"
-                : blocked
-                  ? "Deshabilitado"
-                  : !known.has(el)
-                    ? dialog && !dialog.contains(el)
-                      ? "Tras diálogo"
-                      : el.matches("[role=tabpanel],[role=tablist]")
-                        ? "Contenedor"
-                        : "Fuera del motor"
-                    : !name
-                      ? "Sin nombre"
-                      : "Identificado",
-              inView,
-            });
+            tested =
+              ok && el.hasAttribute("data-niza-pointed")
+                ? "Señalado"
+                : "Revisar número";
+            reset();
+            const spoken = phrases.get(el);
+            command = spoken?.command;
+            byName =
+              command &&
+              (await engine.hear("niza " + command, 1)) &&
+              el.hasAttribute("data-niza-pointed")
+                ? spoken.method
+                : "Revisar nombre";
           }
+          if (el instanceof HTMLSelectElement) {
+            for (const option of el.options) {
+              if (!option.dataset.nizaSource || option.hidden) continue;
+              rows.push({
+                id: option.dataset.nizaSource,
+                tag: "option",
+                kind: "opción",
+                name: option.label,
+                scope: name,
+                state: "En lista",
+                tested: tested === "Señalado" ? "Lista señalada" : "",
+                inView: false,
+              });
+            }
+          }
+          // React DOM de ensayo: vincular también componentes que no propagan sus propiedades al nodo.
+          const sources = new Set(
+            [
+              el.dataset.nizaSource,
+              el.dataset.nizaInner,
+              el.dataset.nizaCall,
+            ].filter(Boolean),
+          );
+          const key = Object.keys(el).find((k) =>
+            k.startsWith("__reactFiber$"),
+          );
+          if (key)
+            for (
+              let node = el[key]?.return;
+              node && typeof node.type !== "string";
+              node = node.return
+            ) {
+              const p = node.memoizedProps;
+              for (const attr of [
+                "data-niza-call",
+                "data-niza-inner",
+                "data-niza-source",
+              ])
+                if (p?.[attr]) sources.add(p[attr]);
+            }
+          // Estos componentes de campo envuelven el input en una etiqueta o un div.
+          // Atribuir únicamente el input principal al primer componente de campo.
+          if (key && field && el.matches("input:not([type=hidden]),textarea")) {
+            for (let owner = el[key]?.return; owner; owner = owner.return) {
+              const id = owner.memoizedProps?.["data-niza-field-call"];
+              if (id) {
+                sources.add(id);
+                break;
+              }
+            }
+          }
+          rows.push({
+            sources: [...sources],
+            tested,
+            byName,
+            command,
+            role: el.getAttribute("role") || "",
+            id: el.dataset.nizaSource || "",
+            tag: el.tagName.toLowerCase(),
+            kind: kindOf(el),
+            field,
+            number: indices.get(el),
+            name,
+            scope: contextLabel(el),
+            state: excluded
+              ? "Reservado"
+              : blocked
+                ? "Deshabilitado"
+                : !known.has(el)
+                  ? dialog && !dialog.contains(el)
+                    ? "Tras diálogo"
+                    : el.matches("[role=tabpanel],[role=tablist]")
+                      ? "Contenedor"
+                      : "Fuera del motor"
+                  : !name
+                    ? "Sin nombre"
+                    : "Identificado",
+            inView,
+          });
+        }
 
-          engine.dispose();
-          const counts = new Map();
-          for (const r of rows)
-            if (r.state === "Identificado")
-              counts.set(
-                normalize(r.name),
-                (counts.get(normalize(r.name)) || 0) + 1,
-              );
-          for (const r of rows)
-            if (r.state === "Identificado" && counts.get(normalize(r.name)) > 1)
-              r.state = "Nombre repetido";
-          return {
-            rows,
-            title: document.querySelector("h1")?.innerText || "",
-            section: window.auditScreen?.section,
-            tab: window.auditScreen?.tab,
-          };
-        },
-        extra ? [...checked] : null,
-      );
-      for (const r of result.rows) {
-        if (r.tested === "Señalado" && r.byName !== "Revisar nombre" && r.id)
-          checked.add(r.id);
-        if (!extra || r.tested || !checked.has(r.id))
-          observations.push({ ...r, view: label });
-      }
+        engine.dispose();
+        const counts = new Map();
+        for (const r of rows)
+          if (r.state === "Identificado")
+            counts.set(
+              normalize(r.name),
+              (counts.get(normalize(r.name)) || 0) + 1,
+            );
+        for (const r of rows)
+          if (r.state === "Identificado" && counts.get(normalize(r.name)) > 1)
+            r.state = "Nombre repetido";
+        return {
+          rows,
+          title: document.querySelector("h1")?.innerText || "",
+          section: window.auditScreen?.section,
+          tab: window.auditScreen?.tab,
+        };
+      });
+      for (const r of result.rows) observations.push({ ...r, view: label });
       screens.push({
         view: label,
         section: result.section,
         tab: result.tab,
         title: result.title,
         total: result.rows.length,
+        pares: result.rows.filter(
+          (r) => r.tested === "Señalado" && r.byName?.startsWith("Nombre"),
+        ).length,
       });
       console.log(
         label,
@@ -307,10 +310,11 @@ const css = "dist/client/_next/static/css/";
           .map((x) => [x.id, x.command?.slice(0, 60)])
           .slice(0, 3),
       );
-      fs.writeFileSync(
-        out + "/progress" + suffix + ".json",
-        JSON.stringify({ observations, screens, errors }),
-      );
+      if (subset || screens.length % 10 === 0)
+        fs.writeFileSync(
+          out + "/progress" + suffix + ".json",
+          JSON.stringify({ observations, screens, errors }),
+        );
     }
     await open();
     const targets = await page.evaluate(() => [
@@ -426,6 +430,12 @@ const css = "dist/client/_next/static/css/";
         ]),
       ]) {
         view = "Abrir · " + label + (extra ? " · " + extra : "");
+        if (
+          subset === "dialogs" &&
+          process.env.NIZA_DIALOG &&
+          process.env.NIZA_DIALOG !== view
+        )
+          continue;
         try {
           await open();
           await page.evaluate((t) => window.auditNavigate(t), target);
@@ -434,12 +444,12 @@ const css = "dist/client/_next/static/css/";
               name: new RegExp("^" + label, "i"),
             })
             .first();
-          await button.click({ timeout: 3500 });
+          await button.click({ timeout: 10000 });
           if (extra)
             await page
               .getByRole("button", { name: new RegExp("^" + extra, "i") })
               .first()
-              .click({ timeout: 3000 });
+              .click({ timeout: 10000 });
           await collect(view);
           if (label === "Abrir ficha FDI") {
             for (const name of [
@@ -454,12 +464,12 @@ const css = "dist/client/_next/static/css/";
               await page
                 .getByRole("tab", { name, exact: true })
                 .last()
-                .click({ timeout: 3000 });
+                .click({ timeout: 10000 });
               await collect(view);
             }
           }
-        } catch {
-          console.warn("Falló", view);
+        } catch (e) {
+          console.warn("Falló", view, e.message.slice(0, 160));
           errors.push([view, "Apertura no verificada"]);
         }
       }
@@ -522,6 +532,8 @@ const css = "dist/client/_next/static/css/";
       require("./niza-control-report.cjs");
     }
     if (
+      !screens.length ||
+      screens.some((screen) => !screen.pares) ||
       errors.length ||
       observations.some(
         (x) =>
