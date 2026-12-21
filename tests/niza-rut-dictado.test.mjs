@@ -30,37 +30,32 @@ test("el ingreso por voz encuentra el RUT aunque la frase traiga otras palabras"
   for (const said of ["Es el 15.625.601-3", "El 15, 625, 601-3.", "Ya, 15.625.601-3", "Sí, 15, 625, 601, guion 3",
     "Ingresa a Juan Pérez, 15.625.601-3", "15.625.601-3, ingrésalo", "Ya, quince millones seiscientos veinticinco mil seiscientos uno, guion tres"]) {
     const result = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, said, true, undefined, true);
-    assert.equal(result.question?.nextQuestion, `Entendí ${R}. ¿Es correcto?`, said);
+    assert.equal(result.question, undefined, said);
+    assert.equal(result.args.rut, R, said);
   }
   const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, "Es el 15.625.601-4", true, undefined, true);
   assert.match(wrong.question.nextQuestion, /15\.625\.601-4 no valida/);
 });
 
-test("«¿Es correcto?» acepta los sí habituales y repetir el mismo RUT", () => {
-  for (const yes of ["sí", "Sí.", "sí, está bien", "ya", "dale", "sí, perfecto", "correcto, sí", "sí, ese es", "así es, sí", "sí, sí", "ok", "15.625.601-3", "Sí, 15, 625, 601-3"]) {
-    const guard = new LiveRutGuard();
-    guard.check("fill_new_patient_form", { rut: R }, 1, "15, 625, 601-3", true, undefined, true);
-    const result = guard.check("fill_new_patient_form", { rut: R }, 2, yes, true, undefined, true);
-    assert.equal(result.question, undefined, yes);
-    assert.equal(result.args.rut, R, yes);
+test("si lo que Niza entendió es lo que dijo el profesional, se escribe en el acto, sin importar cómo lo dijo", () => {
+  for (const said of ["15, 625, 601-3", "15.625.601-3", "quince millones seiscientos veinticinco mil seiscientos uno guion tres", "15 millones 625.601-3"]) {
+    const result = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 1, said, true, undefined, true);
+    assert.equal(result.question, undefined, said);
+    assert.equal(result.args.rut, R, said);
   }
 });
 
-test("un no, una corrección o una duda no escriben el RUT", () => {
-  const reply = (text) => {
-    const guard = new LiveRutGuard();
-    guard.check("fill_new_patient_form", { rut: R }, 1, R, true, undefined, true);
-    return guard.check("fill_new_patient_form", { rut: R }, 2, text, true, undefined, true);
-  };
-  assert.match(reply("no").question.nextQuestion, /de nuevo/);
-  assert.match(reply("no, es 15.625.601-4").question.nextQuestion, /15\.625\.601-4 no valida/);
-  assert.match(reply("sí, pero el verificador es cuatro").question.nextQuestion, /¿El RUT es 15\.625\.601-3\?/);
-  assert.match(reply("espera").question.nextQuestion, /¿El RUT es 15\.625\.601-3\?/);
-  // Tras la nueva pregunta, un sí sí lo escribe.
+test("si Niza entendió otro RUT válido que el dictado, no se escribe: se pregunta", () => {
+  const other = "11.111.111-1";
   const guard = new LiveRutGuard();
-  guard.check("fill_new_patient_form", { rut: R }, 1, R, true, undefined, true);
-  guard.check("fill_new_patient_form", { rut: R }, 2, "espera", true, undefined, true);
-  assert.equal(guard.check("fill_new_patient_form", { rut: R }, 3, "sí", true, undefined, true).args.rut, R);
+  const result = guard.check("fill_new_patient_form", { rut: other }, 1, "15, 625, 601-3", true, undefined, true);
+  assert.match(result.question.nextQuestion, /15\.625\.601-3.*¿Es correcto\?/);
+  assert.equal(guard.check("fill_new_patient_form", { rut: other }, 2, "sí", true, undefined, true).args.rut, R);
+});
+
+test("un verificador que no calza nunca se escribe ni se corrige", () => {
+  const result = new LiveRutGuard().check("fill_new_patient_form", { rut: "15.625.601-4" }, 1, "15, 625, 601-4", true, undefined, true);
+  assert.match(result.question.nextQuestion, /no valida/);
 });
 
 test("RUT dictado con pausas: se une con las frases anteriores recientes", () => {
@@ -73,16 +68,12 @@ test("RUT dictado con pausas: se une con las frases anteriores recientes", () =>
   ];
   for (const [previous, last] of cases) {
     const result = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 5, last, true, undefined, true, previous);
-    assert.equal(result.question?.nextQuestion, `Entendí ${R}. ¿Es correcto?`, last);
+    assert.equal(result.question, undefined, last);
+    assert.equal(result.args.rut, R, last);
   }
   // Unir nunca hace válido lo que no valida, ni recorta cifras para que calce.
   const wrong = new LiveRutGuard().check("fill_new_patient_form", { rut: R }, 5, "601-4", true, undefined, true, ["15, 625,"]);
   assert.ok(!/Entendí 15\.625\.601-3/.test(wrong.question.nextQuestion));
-  // Esperando el «sí», lo anterior no cuenta: «espera» no confirma el RUT ya leído.
-  const guard = new LiveRutGuard();
-  guard.check("fill_new_patient_form", { rut: R }, 1, R, true, undefined, true);
-  const waiting = guard.check("fill_new_patient_form", { rut: R }, 2, "espera", true, undefined, true, [R]);
-  assert.match(waiting.question.nextQuestion, /¿El RUT es 15\.625\.601-3\?/);
 });
 
 test("el panel pasa las frases recientes al control del RUT", () => {

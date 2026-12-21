@@ -123,13 +123,8 @@ export class LiveRutGuard {
     const dv = prior?.body && turn === prior.turn + 1 ? spokenVerifier(transcript) : null;
     const result = dv && prior?.body ? spokenRut(prior.body + "-" + dv) : parsed;
     if (result.status === "ok") {
-      // El ingreso por voz puede guardar al avanzar. Una lectura breve evita aceptar
-      // transcripciones válidas por casualidad, incluso si el modelo oyó lo mismo.
-      if (voice && name === "fill_new_patient_form" && !(prior?.rut === result.rut && !prior.awaiting)) {
-        this.evidence = { scope, turn, rut: result.rut, awaiting: true };
-        return { args, question: ask(`Entendí ${result.rut}. ¿Es correcto?`) };
-      }
-      // Si el modelo y la transcripción discrepan, solo la confirmación del usuario resuelve la discrepancia.
+      // Un RUT que valida (módulo 11) con lo realmente transcrito se escribe en el acto, sea cual sea la forma en que se
+      // dictó (cifras, palabras, grupos, puntos). Solo si lo que Niza entendió es OTRO RUT válido se pregunta cuál es.
       const proposal = typeof raw === "string" ? spokenRut(raw) : null;
       if (proposal?.status === "ok" && proposal.rut !== result.rut && !dv) {
         this.evidence = { scope, turn, rut: result.rut, awaiting: true };
