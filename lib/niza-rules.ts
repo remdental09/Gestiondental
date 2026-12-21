@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "formularios-mapa-conocido", tipo: "clic-espera", motores: "base",
+    orden: ["formulario", "editar datos", "edita los datos", "completa los datos", "completa la ficha", "llena los datos", "datos adicionales", "actualiza los datos"], ejemplo: "Completa los datos de la ficha: dirección Los Leones 100, comuna Providencia",
+    regla: "Formularios: ya los conoces. Para «Editar datos», anamnesis o material nuevo llama fill_form con form (editar_datos, anamnesis, nuevo_material) y lo dictado: la app abre la ventana y escribe en la misma llamada. Al abrirse cualquier formulario, state.form trae todas sus cajas, casillas y botones: úsalo en vez de look_at_screen, list_buttons o scroll_screen. Pasa los nombres como los dijo («celular», «dirección», «sexo»): la app sabe qué caja es.",
+    codigo: { archivo: "lib/niza-form-map.ts", contiene: "export class FormOutlineGate" },
+    origen: { fecha: "2026-12-21", motivo: "Luis: a Niza le cuesta llenar datos porque no conoce los formularios; darle la estructura antes." },
+    prueba: "tests/niza-mapa-formularios.test.mjs", estado: "vigente",
+  },
+  {
     id: "finanzas-informe-verificado", tipo: "motor", motores: "gestion",
     orden: ["finanzas","auditori","recaud","liquid","cartera"], ejemplo: "Audita las finanzas de este mes",
     regla: "Usa get_finance_report para las cifras y actividad financiera. Indica alcance y fechas, cartera actual, autoría registrada y costos faltantes. Pagina los detalles con nextOffset. No declares utilidad contable, conciliación o liquidación completada sin evidencia.",

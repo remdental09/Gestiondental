@@ -9,6 +9,7 @@
 import type { NizaEngine } from "./niza-engines.ts";
 import { consultNizaManual } from "./niza-manual.ts";
 import { rulesForOrder } from "./niza-rules.ts";
+import { formGuideForOrder } from "./niza-form-map.ts";
 
 const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.]+/g, " ") + " ";
 
@@ -39,10 +40,13 @@ export function orderGuide(order: string, screen?: string, engine?: NizaEngine |
   if (query.split(/\s+/).filter(Boolean).length < 3) return "";
   const answer = consultNizaManual({ query, screen }, { topics: 2, examples: 2 });
   const fixes = rulesForOrder(query);
-  if (!answer.topics.length && !answer.examples.length && !fixes.length) return "";
+  // Un paciente nuevo se ingresa con fill_new_patient_form: su formulario no es «Editar datos».
+  const form = answer.patientIntent === "nuevo" ? "" : formGuideForOrder(query);
+  if (!answer.topics.length && !answer.examples.length && !fixes.length && !form) return "";
   const head = ["", "GUÍA DEL MANUAL PARA LA ORDEN QUE ACABAS DE OÍR (la aplicó la app por ti; síguela y no la leas en voz alta):"];
   if (answer.patientIntent) head.push(answer.patientIntent === "nuevo" ? "- Es un paciente NUEVO: ingreso." : "- Es un paciente que YA tiene ficha: búscalo con find_patient y abre su ficha; no crees una ficha nueva.");
   if (engine) head.push(`- Ya está cargado el motor «${engine}»: no vuelvas a pedirlo con select_engine.`);
+  if (form) head.push("- " + form);
   for (const rule of fixes) head.push(`- Regla fija [${rule.id}]: ${rule.regla}`);
   for (const example of answer.examples) head.push(`- Parecida a «${example.phrase}»: ${example.action}${example.before ? ` (antes fallaba: ${example.before})` : ""}`);
   const topics: string[] = [];

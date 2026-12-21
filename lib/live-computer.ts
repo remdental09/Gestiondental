@@ -7,6 +7,7 @@ import {
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
+import { pickByFieldName } from "./niza-form-map.ts";
 import { watchScreen, type ScreenWatch } from "./live-settle.ts";
 import { revealUiElement, stopUiActions, uiElementInView } from "./live-scroll-control.ts";
 
@@ -321,6 +322,11 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el)).includes(normalizeLabel(args.context))));
   const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index, rank: (uiElementInView(el) ? 0 : 1) + (el.closest("header, nav, aside, [role=banner], [role=navigation]") ? 2 : 0) })));
   if (ambiguous) return { error: { done: false, candidates: ambiguous, message: "Hay varios parecidos: " + ambiguous.join(", ") + ". Usa look_at_screen y elige por referencia, o pregunta cuál." } };
+  if (!match) {
+    const boxes = candidates.filter(el => el.matches(CONTROL) || isTextTarget(el)).map(el => ({ label: elementLabel(el), el }));
+    const byName = pickByFieldName(wanted, boxes);
+    if (byName.match) return { element: byName.match.el };
+  }
   if (!match) return { error: { done: false, message: `No veo «${wanted}» en esta pantalla. Usa look_at_screen (all=true) o desplázate.` } };
   return { element: candidates[match.index] };
 }

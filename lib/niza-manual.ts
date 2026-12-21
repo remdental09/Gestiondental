@@ -227,6 +227,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
     keywords: "formulario cajas caja campo campos casilla llenar llena completar dictado guiado guia pon escribe anota motivo observaciones nota indicaciones anamnesis alergias medicamentos cirugias cita fecha hora endodoncia ortodoncia implante control siguiente listo",
     screens: ["Agenda", "Anamnesis", "Endodoncia", "Ortodoncia", "Implantes"],
     rules: [
+      "«Editar datos», anamnesis y material nuevo se abren y llenan en una sola llamada: fill_form con form. Al abrirse una ventana, state.form ya trae todas sus cajas y botones.",
       "Guantes: todo por voz. Formulario abierto con varias cajas → fill_form (lee las cajas con su título, en orden).",
       "Si nombra la caja («en motivo pon…», «observaciones: …»), pasa lo dicho tal cual en dictado.",
       "Sin caja nombrada: respuesta a la caja que preguntaste; si no preguntaste, askTarget → «¿en qué caja lo pongo?» y luego target.",
