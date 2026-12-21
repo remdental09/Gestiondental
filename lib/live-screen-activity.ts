@@ -38,6 +38,7 @@ const sectionActions: Record<string, [string, string]> = {
   find_patient: ["Buscar paciente", "Pacientes"],
   list_received_imaging: ["Consultar imagenología recibida", "Imagenología recibida"],
   list_received_medical: ["Consultar exámenes y pases", "Exámenes y pases"],
+  get_finance_report: ["Consultar finanzas", "Finanzas y Auditoría"],
   get_cash_status: ["Consultar caja", "Caja"],
   list_team: ["Consultar equipo", "Equipo"],
   list_call_lists: ["Consultar listas de seguimiento", "Controles"],

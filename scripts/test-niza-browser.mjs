@@ -8,6 +8,7 @@ const {chromium}=require('playwright-core');
 const {build}=require('esbuild');
 // Motor real de borradores de presupuesto sobre D1 local (Miniflare): el navegador conversa con él como en producción.
 const {runDraftOperation}=await import('../lib/budget-draft-service.ts');
+const {makeFinanceReport}=await import('../lib/finance-report.ts');
 const {normalizeBudgetItems,withBudgetItemIds}=await import('../lib/budget-plans.ts');
 const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
 const draftMf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("x")}}',compatibilityDate:'2026-05-01',d1Databases:{DB:'niza-browser-'+randomUUID()}});
@@ -69,6 +70,11 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   if(path==='/api/dental-numbering')return send({numbering:'chile'});
   if(path==='/api/anamnesis')return send({anamnesis:null});
   if(path==='/api/auditoria')return send({findings:[]});
+  if(path==='/api/finanzas'){
+   const query=new URL(r.url()).searchParams,from=query.get('from')||'2026-12-01',to=query.get('to')||'2026-12-31';
+   const mock={budgets:[{id:1,patient_id:1,author_id:'profesional',author_name:'Prueba',status:'vigente',items:JSON.stringify([{label:'Control',amount:100000,doneOn:from}])}],patients:[{id:1,name:'Ficha de prueba 1'}],payments:[{id:1,patient_id:1,budget_id:1,amount:30000,method:'transferencia',paid_on:from}],movements:[],closures:[],events:[],adjustments:[]};
+   return send(makeFinanceReport(mock,from,to,data.viewer.spaceRole==='dentista'?'profesional':undefined));
+  }
   if(path==='/api/live/action'&&body.name==='save_periodontal_exam'){
    assert.equal(body.approved,true);
    assert.equal(body.args.patientId,1);
@@ -103,7 +109,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['get_finance_report','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
@@ -154,6 +160,10 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   for(const {id} of SPEAKDENT_SECTIONS){
    const result=await open('Abre la sección '+id,'open_section',{section:id});
    assert.equal(result.shown,true,id+' '+JSON.stringify(result));assert.equal(result.state.section,id);
+   if(id==='Finanzas y Auditoría'){
+    const panel=p.getByTestId('finance-panel');await panel.getByText('Producción realizada',{exact:true}).waitFor();
+    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Finanzas no debe desbordar el ancho');
+   }
   }
   for(const {id,label} of SPEAKDENT_PATIENT_TABS){
    const result=await open('Abre la ficha de prueba 1 en '+label,'open_patient_record',{tab:id});
@@ -163,6 +173,8 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   console.log('OK módulos',data.viewer.spaceRole,width,voice?'voz':'chat');
   await p.close();continue;
  }
+ const finances=await run('Consulta el informe financiero de diciembre','get_finance_report',{from:'2026-12-01',to:'2026-12-31',section:'debtors'});
+ assert.equal(finances.done,true,JSON.stringify(finances));assert.equal(finances.summary.totalOwed,70000);assert.equal(finances.summary.collected,30000);
  const consult=await run('Consulta periodoncia de la segunda ficha','consult_specialty_record',{patientId:2,specialty:'periodoncia'});
  assert.equal(consult.patientId,2,JSON.stringify(consult));assert.equal(consult.exam,null);
  // Equivalencia operativa: la misma consulta por ID funciona desde Pacientes (antes solo desde Inicio) sin cambiar de pantalla.

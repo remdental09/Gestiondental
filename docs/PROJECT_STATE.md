@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Finanzas y Auditoría · 21 de diciembre de 2026
+
+- Nuevo menú tras Caja. Reporte en CLP sobre datos existentes: producción por fecha de prestación terminada, recaudación por fecha del pago, gastos registrados en caja, cartera actual (por plan), anticipos, autoría del presupuesto, movimientos, arqueos, actividad y correcciones de pago. Titular/admin: clínica; dentista: planes con autoría personal registrada. No se muestran gastos de clínica al dentista colaborador.
+- Niza consulta el mismo informe con get_finance_report por voz y chat, con totales globales y detalle paginado. La consulta falla si no verifica las lecturas; el saldo no es utilidad contable.
+- Comparación manual de cartola CSV de transferencias, solo propuestas de coincidencia; simulación de liquidaciones por porcentaje, sin contabilizar ni emitir pagos. Exportaciones CSV. Pendientes: costos completos, reglas de liquidación y conciliación persistentes, integración bancaria/tributaria, y auditoría atómica y exhaustiva para las demás escrituras. Migración 0080: bitácora transaccional de altas, cambios y bajas de pagos con monto, fecha y medio antes/después; el actor se obtiene del registro existente cuando consta. No reconstruye cambios históricos. La bitácora es administrativa, se exporta en CSV y queda pendiente su respaldo separado de las fichas en Drive.
+
+
 ## Box predeterminado por profesional · 21 de diciembre de 2026
 - Configuración → Profesionales permite elegir un box habilitado o preguntar en cada cita. Los registros existentes comienzan en modo preguntar.
 - Niza usa el box del profesional identificado, acepta un box indicado expresamente y pide elegir si el predeterminado dejó de estar habilitado. La agenda manual preselecciona el box al cambiar de profesional. Los horarios y citas existentes no cambian.

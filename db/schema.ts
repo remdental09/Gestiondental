@@ -776,3 +776,21 @@ export const nizaVoiceEvents = sqliteTable("niza_voice_events", {
   kind: text("kind").notNull(), ok: integer("ok").notNull(), status: integer("status"), code: text("code"),
   latencyMs: integer("latency_ms"), detail: text("detail"),
 }, t => [index("niza_voice_events_model_at_idx").on(t.model, t.atMs)]);
+
+
+// Bitácora transaccional de pagos. Las altas, cambios y bajas se registran mediante triggers en D1.
+export const financePaymentAudit = sqliteTable("finance_payment_audit", {
+  id: integer("id").primaryKey({autoIncrement:true}),
+  ownerId: text("owner_id").notNull(),
+  paymentId: integer("payment_id").notNull(),
+  patientId: integer("patient_id").notNull(),
+  budgetId: integer("budget_id"),
+  action: text("action").notNull(),
+  beforeAmount: integer("before_amount"),
+  afterAmount: integer("after_amount"),
+  beforeMethod: text("before_method"),
+  afterMethod: text("after_method"),
+  beforeDay: text("before_day"),
+  afterDay: text("after_day"),
+  at: text("at").notNull(),
+}, table => [index("finance_payment_audit_owner_at").on(table.ownerId, table.at, table.id)]);

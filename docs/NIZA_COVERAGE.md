@@ -1,6 +1,6 @@
 # Cobertura operativa de Niza
 
-El catálogo con vademécum habilitado contiene 134 herramientas de negocio e interfaz. Voz agrega select_engine al activar motores. El chat excluye voice_volume y show_microphone. Los permisos se aplican en la cuenta, las rutas y los manejadores. El registro por sí solo no acredita ejecución.
+El catálogo con vademécum habilitado contiene 138 herramientas de negocio e interfaz. Voz agrega select_engine al activar motores. El chat excluye voice_volume y show_microphone. Los permisos se aplican en la cuenta, las rutas y los manejadores. El registro por sí solo no acredita ejecución.
 
 ## Accesos por pantalla
 
@@ -16,6 +16,7 @@ Cada sección admite open_section y cada pestaña de ficha admite open_patient_r
 | Menú · Controles | manage_clinic_operations, list_call_lists | controles, control_create, control_update, control_delete, contactos, contact_mark |
 | Menú · Presupuestos | list_patient_budgets, search_budget_tariffs, list_budget_protocols, apply_budget_protocol, open_budget_draft, get_budget_draft, list_budget_drafts, resume_budget_draft, validate_budget_draft, get_budget_operation_status, edit_budget_draft, discard_budget_draft, show_budget_draft, save_budget_draft, preview_budget_pdf, print_budget, close_budget_preview, output_budget_pdf, prepare_budget_email, send_budget_email, complete_budget_treatment | — |
 | Menú · Caja | get_cash_status, manage_clinic_operations | caja, cash_open, cash_movement, cash_void, cash_close |
+| Menú · Finanzas y Auditoría | open_section, get_finance_report | — |
 | Menú · Pagos | list_patient_payments, manage_patient_finance, prepare_budget_payment, register_budget_payment, open_payment_receipt_scanner | — |
 | Menú · Imagenología recibida | list_received_imaging, open_received_file, manage_clinic_operations | bandeja, inbox_classify, inbox_assign, inbox_discard |
 | Menú · Exámenes y pases | list_received_medical, open_received_file, manage_clinic_operations | bandeja, inbox_classify, inbox_assign, inbox_discard |
@@ -52,6 +53,7 @@ La tabla aplica las reglas de navegación de la interfaz. Una vista visible no c
 | Menú · Controles | Sí | Sí | Sí | Sí | Sí |
 | Menú · Presupuestos | Sí | Sí | Sí | Sí | No |
 | Menú · Caja | Sí | Sí | Sí | Sí | No |
+| Menú · Finanzas y Auditoría | Sí | Sí | Sí | No | No |
 | Menú · Pagos | Sí | Sí | Sí | Sí | No |
 | Menú · Imagenología recibida | Sí | Sí | Sí | No | No |
 | Menú · Exámenes y pases | Sí | Sí | Sí | No | No |
@@ -111,7 +113,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `create_appointment` | gestion | rama propia del panel | Sí | Sí | patientId, newPatient, phone, differentPerson, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes∗, reason∗, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
 | `create_reminder` | gestion | liveReminderNames | Sí | Sí | text∗, eventDate, daysBefore, time, frequency, everyHours, everyDays, patientId, patientName, note, repeatEvent, confirmationId |  |
 | `delete_reminder` | gestion | liveReminderNames | Sí | Sí | id∗, confirmationId |  |
-| `discard_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
+| `discard_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, draftIds, confirmationId |  |
 | `edit_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, revision∗, operation∗, title, notes, index, row, confirmationId | title, add, update, remove, notes |
 | `fill_clinical_document` | todos | liveDocumentNames | Sí | Sí | patientId, newDraft, list, kind∗, medications, removeMedication, instrucciones, prescripcion, diagnostico, examenes, motivo, observaciones, vigencia, templateId, procedimiento, descripcion, riesgos, alternativas, declaracion, skip, save, allowIncompleteDraft, expectedRevision, emit, print, downloadPdf, email, documentId, confirmationId |  |
 | `fill_field` | todos | liveUiNames | Sí | Sí | label∗, text∗, confirmationId |  |
@@ -119,6 +121,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `fill_new_patient_form` | todos | livePatientNames | Sí | Sí | name, rut, documentType, occupation, gender, maritalStatus, nationality, education, documentCountry, birthDate, phone, email, reason, skip, save, resume, differentPerson, confirmationId |  |
 | `find_evolutions_by_date` | clinico | /api/live/action | Sí | Sí | clinicalDate∗, patientId, afterId, responseOffset, responseVersion, confirmationId |  |
 | `find_patient` | todos | rama propia del panel | Sí | Sí | query∗, responseOffset, responseVersion, confirmationId |  |
+| `find_ui_element` | todos | liveUiNames | Sí | Sí | query∗, context, kind, confirmationId |  |
 | `get_appointment_availability` | gestion | /api/live/action | Sí | Sí | day, time, minutes, boxesOnly, responseOffset, responseVersion, confirmationId |  |
 | `get_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
 | `get_budget_operation_status` | gestion | liveBudgetNames | Sí | Sí | patientId, confirmationId |  |
@@ -129,6 +132,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `get_dental_chart` | clinico | /api/live/action | Sí | Sí | patientId∗, responseOffset, responseVersion, confirmationId |  |
 | `get_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, evolutionId∗, responseOffset, responseVersion, confirmationId |  |
 | `get_evolution_guide` | clinico | rama propia del panel | Sí | Sí | confirmationId |  |
+| `get_finance_report` | gestion | liveAdminNames | Sí | Sí | from, to, section, offset, confirmationId |  |
 | `get_patient_record` | todos | rama propia del panel | Sí | Sí | patientId∗, responseOffset, responseVersion, confirmationId |  |
 | `get_screen_state` | todos | liveScreenNames | Sí | Sí | confirmationId |  |
 | `import_clinical_records` | todos | nizaFileNames | Sí | Sí | numbering, confirmationId |  |
@@ -162,7 +166,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `mark_teeth` | clinico | liveChartNames | Sí | Sí | patientId, fullName∗, identityBirthDate, identityRut, changes∗, confirmationId |  |
 | `move_agenda_event` | gestion | /api/live/action | Sí | Sí | agendaRef∗, day∗, time∗, newDay∗, newTime∗, minutes, confirmed∗, confirmationId |  |
 | `move_app_appointment` | gestion | /api/live/action | Sí | Sí | appointmentId∗, patientId∗, fullName∗, identityRut, identityBirthDate, day∗, time∗, minutes, box, professional, acceptOverlap, confirmed∗, confirmationId |  |
-| `open_agenda_date` | todos | liveNavigationNames | Sí | Sí | day∗, view∗, confirmationId |  |
+| `open_agenda_date` | todos | liveNavigationNames | Sí | Sí | day∗, view, confirmationId |  |
 | `open_budget_draft` | todos | liveBudgetNames | Sí | Sí | patientId∗, budgetId, title, newDraft, confirmationId |  |
 | `open_patient_record` | todos | liveNavigationNames | Sí | Sí | patientId∗, tab, evolutionIds, expandAll, imageId, tooth, numbering, confirmationId |  |
 | `open_payment_receipt_scanner` | gestion | liveBudgetNames | Sí | Sí | patientId∗, budgetId∗, confirmationId |  |
@@ -194,7 +198,8 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `save_clinical_review` | clinico | rama propia del panel | Sí | Sí | patientId∗, reviewId∗, revision∗, confirmationId |  |
 | `save_periodontal_exam` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, identityBirthDate, identityRut, teeth∗, epb, classification, confirmed∗, confirmationId |  |
 | `save_reviewed_evolution` | clinico | rama propia del panel | Sí | Sí | expectedRevision∗, confirmationId |  |
-| `scroll_screen` | todos | liveUiNames | Sí | Sí | direction, ref, confirmationId |  |
+| `scroll_screen` | todos | liveUiNames | Sí | Sí | direction, ref, amount, confirmationId |  |
+| `scroll_to_element` | todos | liveUiNames | Sí | Sí | ref, query, context, confirmationId |  |
 | `search_agenda_availability` | gestion | /api/live/action | Sí | Sí | from∗, to∗, minutes, boxId, professionalId, offset, limit, responseOffset, responseVersion, confirmationId |  |
 | `search_budget_tariffs` | gestion | liveBudgetNames | Sí | Sí | query∗, confirmationId |  |
 | `select_option` | todos | liveUiNames | Sí | Sí | label∗, option∗, confirmationId |  |
@@ -207,7 +212,8 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `show_app` | todos | liveViewNames | Sí | Sí | confirmationId |  |
 | `show_budget_draft` | gestion | liveBudgetNames | Sí | Sí | patientId, draftId, confirmationId |  |
 | `show_microphone` | todos | liveViewNames | Sí | No (audio) | confirmationId |  |
-| `structure_clinical_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, transcript∗, clinicalDate, confirmationId |  |
+| `stop_ui_actions` | todos | liveUiNames | Sí | Sí | confirmationId |  |
+| `structure_clinical_evolution` | clinico | rama propia del panel | Sí | Sí | patientId∗, fullName∗, transcript∗, clinicalDate, evolutionId, confirmationId |  |
 | `structure_document_dictation` | clinico | liveSpecialistNames | Sí | Sí | patientId, kind∗, transcript∗, confirmationId |  |
 | `structure_patient_anamnesis` | clinico | liveSpecialistNames | Sí | Sí | patientId∗, transcript∗, mode∗, confirmationId | interview, dictation |
 | `track_patient_tasks` | todos | rama propia del panel | Sí | Sí | patientId∗, action∗, tasks, confirmationId | start, status, skip, clear |
@@ -242,6 +248,7 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/budget-cards-board.tsx | 3 | 1 | 0 | 1 |
 | components/budget-format-editor.tsx | 3 | 8 | 0 | 4 |
 | components/budget-format-panel.tsx | 2 | 0 | 0 | 2 |
+| components/budget-open-drafts.tsx | 2 | 0 | 0 | 0 |
 | components/budget-payment-dialog.tsx | 8 | 9 | 1 | 7 |
 | components/budget-plan.tsx | 18 | 4 | 1 | 9 |
 | components/budget-print-dialog.tsx | 14 | 0 | 0 | 4 |
@@ -284,9 +291,10 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/evolution-history.tsx | 7 | 2 | 1 | 4 |
 | components/evolution-lines.tsx | 4 | 2 | 4 | 8 |
 | components/evolution-rail.tsx | 7 | 0 | 0 | 0 |
+| components/finance-panel.tsx | 9 | 5 | 0 | 2 |
 | components/global-dictation.tsx | 11 | 8 | 0 | 10 |
 | components/google-drive-backup.tsx | 1 | 0 | 0 | 1 |
-| components/gpt-live-panel.tsx | 36 | 7 | 1 | 4 |
+| components/gpt-live-panel.tsx | 37 | 7 | 1 | 4 |
 | components/help-panel.tsx | 5 | 1 | 0 | 2 |
 | components/image-lienzo.tsx | 14 | 0 | 0 | 1 |
 | components/implant-sheet.tsx | 24 | 10 | 1 | 9 |
@@ -340,7 +348,7 @@ Conteo estático de etiquetas JSX por archivo. Incluye variantes condicionales y
 | components/priority.tsx | 8 | 4 | 1 | 5 |
 | components/professional-registration.tsx | 1 | 5 | 3 | 6 |
 | components/professional-title.tsx | 0 | 0 | 1 | 1 |
-| components/professionals-panel.tsx | 7 | 5 | 0 | 1 |
+| components/professionals-panel.tsx | 7 | 5 | 1 | 2 |
 | components/profile-dialog.tsx | 4 | 5 | 3 | 5 |
 | components/quick-budget-dialog.tsx | 6 | 1 | 1 | 4 |
 | components/radiograph-canvas.tsx | 2 | 0 | 0 | 1 |
