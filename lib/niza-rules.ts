@@ -537,6 +537,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/live-idle.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-google-sin-esperas", tipo: "clic-espera", motores: "gestion",
+    orden: ["agenda", "cita", "confirm", "google", "hora"], ejemplo: "¿Qué citas tengo en la agenda mañana?",
+    regla: "La agenda de Google se lee rápido: lo recién leído vale unos segundos para la página siguiente o la repregunta, así que pide nextOffset sin miedo. Si googleCheck dice imported_only, Google tardó: informa con lo importado y dilo, sin repetir la consulta.",
+    codigo: { archivo: "app/drive-oauth.ts", contiene: "withDeadline(readLiveGoogleAgendaNow(ownerId, from, to), LIVE_AGENDA_DEADLINE_MS, null)" },
+    origen: { fecha: "2026-12-21", motivo: "Colega de Luis: «se demora ene con la agenda de Google, retrasa las respuestas». Cada consulta pedía un token nuevo y leía los tramos uno tras otro." },
+    prueba: "tests/agenda-google-rapida.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-un-solo-borrador-vacio", tipo: "comportamiento", motores: "gestion",
     orden: ["presupuest", "cotiz", "borrador", "nuevo"], ejemplo: "Necesito un presupuesto para Ana Prueba",
     regla: "Un presupuesto nuevo reutiliza el borrador vacío de la ficha en vez de crear otro, y los vacíos no se ofrecen como opciones para continuar: solo se pregunta entre los que tienen prestaciones.",

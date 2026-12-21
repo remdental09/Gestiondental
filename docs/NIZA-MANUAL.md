@@ -79,6 +79,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Haz clic en la pestaña Evoluciones y escribe en el buscador». Origen: 2026-12-20: Auditoría de escritorio: cada clic devolvía la pantalla entera (≈2.500 caracteres, con el menú lateral repetido) y el modelo la leía en cada paso. Prueba: `scripts/test-niza-screen-control-browser.mjs`.
 - **espera-tarea-en-curso-no-corta**: Con una receta, certificado, ingreso o formulario a medio hacer la conversación no se corta a los 15 s: espera hasta 45 s. Termina la tarea antes de despedirte.
   - Motor: todos. Ejemplo: «Hazle una receta y envíasela». Origen: PR 995, 2026-12-16: Luis: «cuando la estaba enviando se apagó por los 15 segundos». Prueba: `tests/live-idle.test.mjs`.
+- **agenda-google-sin-esperas**: La agenda de Google se lee rápido: lo recién leído vale unos segundos para la página siguiente o la repregunta, así que pide nextOffset sin miedo. Si googleCheck dice imported_only, Google tardó: informa con lo importado y dilo, sin repetir la consulta.
+  - Motor: gestion. Ejemplo: «¿Qué citas tengo en la agenda mañana?». Origen: 2026-12-21: Colega de Luis: «se demora ene con la agenda de Google, retrasa las respuestas». Cada consulta pedía un token nuevo y leía los tramos uno tras otro. Prueba: `tests/agenda-google-rapida.test.mjs`.
 
 ### Confirmaciones por voz
 
