@@ -60,6 +60,15 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "finanzas-informe-verificado", tipo: "motor", motores: "gestion",
+    orden: ["finanzas","auditori","recaud","liquid","cartera"], ejemplo: "Audita las finanzas de este mes",
+    regla: "Usa get_finance_report para las cifras y actividad financiera. Indica alcance y fechas, cartera actual, autoría registrada y costos faltantes. Pagina los detalles con nextOffset. No declares utilidad contable, conciliación o liquidación completada sin evidencia.",
+    capaVoz: "Para cifras financieras usa el informe del servidor. Si falla, no inventes montos.",
+    codigo: {archivo:"lib/live-admin.ts",contiene:"get_finance_report"},
+    origen: {fecha:"2026-12-21",motivo:"Nuevo módulo financiero y de auditoría solicitado por el profesional."},
+    prueba:"tests/finance-report.test.mjs", estado:"vigente",
+  },
+  {
     id: "agenda-box-predeterminado", tipo: "comportamiento", motores: "gestion",
     orden: ["agend", "cita", "box", "profesional"], ejemplo: "Agenda un control con el box predeterminado",
     regla: "En create_appointment pasa el profesional y box cuando los indiquen. Si falta box, la app usa el predeterminado del profesional o pregunta. Atiende needsProfessionalSelection y needsBoxSelection conservando el resto de la cita. Un box explícito prevalece y un box deshabilitado requiere elegir otro.",

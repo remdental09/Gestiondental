@@ -36,6 +36,7 @@ export const SPEAKDENT_SECTIONS = [
   section("Controles", "controles y seguimientos programados de pacientes", ["seguimientos", "reevaluaciones"], "controles"),
   section("Presupuestos", "presupuestos de todos los pacientes (revisión humana)", ["planes de tratamiento", "cotizaciones"], "presupuestos"),
   section("Caja", "apertura, cierre, arqueo y gastos del día", ["arqueo"], "caja"),
+  section("Finanzas y Auditoría", "informe financiero, cartera, ingresos y gastos, conciliación y registro de actividad", ["finanzas","auditoria general","auditoria financiera","rentabilidad","liquidaciones","conciliacion bancaria"], "finanzas"),
   section("Pagos", "abonos y pagos registrados; enlaces de cobro", ["abonos", "cobros"]),
   section("Imagenología recibida", "radiografías e informes recibidos por correo, pendientes de asignar", ["imagenes recibidas", "radiografias recibidas", "bandeja de imagenes"]),
   section("Exámenes y pases", "exámenes médicos y pases recibidos, pendientes de asignar", ["examenes", "pases", "interconsultas", "examenes medicos"]),

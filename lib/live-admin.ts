@@ -3,14 +3,18 @@
 import { CASH_METHODS, CASH_METHOD_LABEL, type CashDetail, type CashPayment } from "./cash.ts";
 import { CALL_LISTS, CALL_LIST_LABEL, INACTIVE_MONTHS, type CallEntry, type CallList } from "./call-lists.ts";
 
-export const liveAdminNames = new Set(["get_cash_status", "list_call_lists"]);
+export const liveAdminNames = new Set(["get_cash_status", "list_call_lists", "get_finance_report"]);
 
-export const LIVE_ADMIN_INSTRUCTION = "Para leer rápidamente el estado de caja usa get_cash_status. Para abrir, cerrar, registrar o anular movimientos usa manage_clinic_operations con area caja y sus operaciones. La persona debe indicar los valores y confirmar. Para listas de contacto usa list_call_lists. No afirmes que se envió un mensaje por consultar la lista.";
+export const LIVE_ADMIN_INSTRUCTION = "Para leer rápidamente el estado de caja usa get_cash_status. Para abrir, cerrar, registrar o anular movimientos usa manage_clinic_operations con area caja y sus operaciones. La persona debe indicar los valores y confirmar. Para listas de contacto usa list_call_lists. No afirmes que se envió un mensaje por consultar la lista. Para finanzas, auditoría, cartera y producción usa get_finance_report. Comunica cifras del servidor, alcance y fechas; la cartera es actual, el saldo registrado no es utilidad contable. Para detalles usa nextOffset. No afirmes haber conciliado ni liquidado.";
 
 const NUMBER = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : 0;
 const pesos = (value: number) => "$" + Math.round(value).toLocaleString("es-CL");
 
 export const liveAdminFunctions = [{
+  type: "function" as const, name: "get_finance_report", strict: false,
+  description: "Informe financiero y auditoría de SpeakDent por período (CLP), con producción realizada, recaudación, gastos de caja, cartera actual, anticipos, alertas y actividad. El titular/admin ve clínica; dentista ve sus planes de autoría registrada. Para detalle elige sección y pagina. No liquida ni concilia automáticamente.",
+  parameters: { type: "object", properties: { from: {type:"string",description:"Fecha inicial AAAA-MM-DD, por defecto inicio del mes"}, to: {type:"string",description:"Fecha final AAAA-MM-DD, por defecto hoy"}, section:{type:"string",enum:["summary","debtors","authors","services","methods","payments","movements","closures","events","adjustments","paymentAudit","alerts"]}, offset:{type:"integer",minimum:0} }, additionalProperties:false },
+}, {
   type: "function" as const, name: "get_cash_status", strict: false,
   description: "Lee el estado de la caja de hoy: si está abierta, fondo inicial, cobrado por medio de pago, gastos, ingresos y efectivo esperado en la gaveta. Para cambios usa manage_clinic_operations. Úsala para «¿cómo va la caja?» o «¿cuánto llevo cobrado hoy?».",
   parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -52,6 +56,21 @@ function entryForVoice(entry: CallEntry): Raw {
 }
 
 export async function runLiveAdmin(name: string, args: Raw, call: Fetcher): Promise<Raw> {
+  if (name === "get_finance_report") {
+    const sections=["summary","debtors","authors","services","methods","payments","movements","closures","events","adjustments","paymentAudit","alerts"];
+    const section=args.section===undefined?"summary":String(args.section);
+    if(!sections.includes(section)||[args.from,args.to].some(d=>d!==undefined&&(typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)))||args.offset!==undefined&&(!Number.isSafeInteger(args.offset)||Number(args.offset)<0))return {done:false,message:"Indica fechas y sección válidas."};
+    const params=new URLSearchParams();
+    if(typeof args.from==="string")params.set("from",args.from);
+    if(typeof args.to==="string")params.set("to",args.to);
+    const {ok,data}=await call("/api/finanzas?"+params.toString());
+    if(!ok||!data.summary||data.currency!=="CLP")return {done:false,message:"No se pudo verificar el informe. No des cifras."};
+    const offset=Number(args.offset)||0, rows=data[section];
+    if(section!=="summary"&&!Array.isArray(rows))return {done:false,message:"Detalle no disponible."};
+    return {done:true,currency:data.currency,from:data.from,to:data.to,scope:data.scope,snapshotAt:data.snapshotAt,summary:data.summary,section,
+      ...(Array.isArray(rows)?{count:rows.length,offset,entries:rows.slice(offset,offset+15),nextOffset:offset+15<rows.length?offset+15:null}:{}),
+      message:"Cartera actual. El saldo registrado excluye costos no registrados y no es utilidad contable. Autoría de planes no equivale a ejecutor clínico. La bitácora histórica puede ser incompleta."};
+  }
   if (name === "get_cash_status") {
     const { ok, data } = await call("/api/caja");
     if (!ok) return { done: false, message: (typeof data.error === "string" ? data.error + " " : "") + "No des una cifra." };
