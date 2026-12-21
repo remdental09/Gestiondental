@@ -6,8 +6,9 @@ import { Check, Copy, ExternalLink, Mail, QrCode, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { intakeInviteText } from "@/lib/intake-invite";
 
-type CreatedLink = { url: string; expiresAt: string; emailStatus: "not_requested" | "sent" | "failed" };
+type CreatedLink = { url: string; sender?: string; expiresAt: string; emailStatus: "not_requested" | "sent" | "failed" };
 
 const qrFor = (url: string) => {
   if (!url) return "";
@@ -51,7 +52,7 @@ export function PatientIntakeDialog({ open, onOpenChange }: { open: boolean; onO
   };
   const share = async () => {
     if (!created || !navigator.share) return;
-    try { await navigator.share({ title: "Formulario de datos de ingreso", text: "Completa tus datos básicos antes de tu atención dental.", url: created.url }); }
+    try { await navigator.share({ title: "Formulario de datos de ingreso", text: `${intakeInviteText(created.sender)}.`, url: created.url }); }
     catch { /* El paciente o profesional puede cancelar la hoja de compartir. */ }
   };
   const expiry = created ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(created.expiresAt)) : "";
