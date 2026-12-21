@@ -54,6 +54,12 @@ function groupedRutBody(value: string): string | null {
     const rest = tail ? cardinal(tail, 999999) : 0;
     return rest === null ? null : String(millions * 1_000_000 + rest);
   }
+  // «quince seiscientos veinticinco seiscientos uno»: tres grupos dichos sin pausa marcada.
+  const runs = numberRuns(body);
+  if (runs.length === 3 && runs[0].start === 0 && runs[2].end === body.length && runs.every(run => run.spoken) && runs.slice(1).every((run, i) => /^\s+$/u.test(body.slice(runs[i].end, run.start)))) {
+    const digits = runs.map(run => String(run.value));
+    if (/^\d{1,2}$/.test(digits[0]) && digits[1].length === 3 && digits[2].length === 3) return digits.join("");
+  }
   const groups = body.split(/\s*[,;:.]\s*/u);
   if (groups.length === 3) {
     const vals = groups.map(g => cardinal(g, 999));
@@ -80,6 +86,8 @@ export function spokenRut(value: string): SpokenRut {
     .replace(/\b(?:digito(?:\s+verificador)?|verificador)\b(?:\s+(?:es|numero))?/gu, " guion ")
     .replace(/\b(?:raya|guion|menos)\b/gu, " guion ")
     .replace(/[‐-―−]/gu, "-")
+    // «15-625-601-3» o «1-5-6-2-5-6-0-1-3»: solo el último guion separa el verificador; los demás agrupan cifras.
+    .replace(/^(?:[\dk]+\s*-\s*){2,}[\dk]+$/u, match => match.replace(/\s*-\s*(?=[\s\S]*-)/gu, " "))
     .replace(/\bpuntos?\b/gu, ".")
     // ASR may render both the separator and its spoken label: «guion dígito verificador».
     .replace(/(?:-|\bguion\b)\s*[,;:]?\s*\bguion\b/gu, " guion ")

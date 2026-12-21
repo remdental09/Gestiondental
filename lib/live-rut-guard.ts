@@ -1,4 +1,4 @@
-import { fold } from "./dictation/spoken.ts";
+import { fold, isNumberWord, numberRuns } from "./dictation/spoken.ts";
 import { spokenRut, spokenVerifier, type SpokenRut } from "./live-patient-intake.ts";
 
 type Args = Record<string, unknown>;
@@ -8,9 +8,41 @@ type Result = { args: Args; question?: RutQuestion };
 
 const cue = /\b(?:r\.?\s*u\.?\s*[tn]\.?|root)\b/iu;
 const rutLabel = (label: unknown) => typeof label === "string" && cue.test(label);
-const affirmative = (text: string) => /^(?:si|correcto|correcta|exacto|exactamente|asi es|esta bien|confirmo|ok)(?:[, ]+(?:es correcto|correcto|confirmo|adelante|guardalo|guardala|guarda))?[.!\s]*$/u.test(fold(text).trim());
+// «sí, está bien», «ya», «dale», «correcto, sí», «así es»: respuestas cortas a «¿Es correcto?». Cualquier cifra,
+// «no», «pero» o «espera» deja de ser un sí (puede venir una corrección).
+const YES_START = /^(?:si+p?|ya|yes|correct[oa]|exact[oa]|exactamente|asi(?:\s+es)?|esta\s+bien|bien|ok(?:ay|ey)?|oka|vale|dale|perfecto|eso(?:\s+es)?|ese(?:\s+es)?|es\s+ese|afirmativo|confirm(?:o|ado)|claro|listo|de\s+acuerdo)\b/u;
+const NOT_YES = /\b(?:no|pero|espera|aguarda|cambia|corrige|mal|incorrect[oa]|equivocad[oa]|error|otro|otra|falta)\b/u;
+const affirmative = (text: string) => {
+  const value = fold(text).replace(/[¡!¿?.,;:]+/gu, " ").replace(/\s+/g, " ").trim();
+  return !!value && value.split(" ").length <= 8 && YES_START.test(value) && !NOT_YES.test(value) && !/\d/u.test(value) && !numberRuns(value).length;
+};
+const negative = (text: string) => /^(?:no|nop|incorrect[oa]|equivocad[oa]|esta\s+mal|mal)\b/u.test(fold(text).replace(/[¡!¿?.,;:]+/gu, " ").trim());
 export function looksLikeRut(value: unknown): boolean {
   return typeof value === "string" && !!value.trim() && (cue.test(value) || /^[\d. ,;\-–—k]+$/iu.test(value.trim()) || spokenRut(value).status !== "unclear");
+}
+
+// Palabras que pueden formar parte de un RUT dicho: cifras, números en palabras, separadores y el verificador.
+const RUT_WORD = /^(?:[\d.,\-]*\d[\d.,\-]*(?:-?[\dk])?|k|ka|guion|raya|menos|digito|verificador|punto|puntos|millon|millones|mil|y|-)$/u;
+const rutWord = (word: string) => RUT_WORD.test(word) || isNumberWord(word);
+const EDGE = /^(?:y|guion|raya|menos|digito|verificador|punto|puntos|-)$/u;
+
+/**
+ * Tramos seguidos de palabras «de RUT» dentro de la frase, en orden («Es el 15.625.601-3», «Ya, quince millones…
+ * guion tres», «Ingresa a Juan Pérez, 15, 625, 601-3»). Cada tramo se lee completo: nunca se recorta para que valide.
+ */
+function rutSpans(text: string): string[] {
+  const words = [...text.matchAll(/\S+/gu)].map(m => ({ start: m.index!, end: m.index! + m[0].length, word: m[0].replace(/^[¡¿"'«(]+|[.,;:!?"'»)]+$/gu, "") }));
+  const spans: string[] = [];
+  for (let i = 0; i < words.length;) {
+    if (!rutWord(words[i].word) || EDGE.test(words[i].word)) { i++; continue; }
+    let j = i;
+    while (j + 1 < words.length && rutWord(words[j + 1].word)) j++;
+    // «ka» o «verificador» al final sí cuentan; un «y» o «guion» suelto al final no se recorta del tramo (missing_dv lo pregunta).
+    while (j > i && words[j].word === "y") j--;
+    spans.push(text.slice(words[i].start, words[j].end));
+    i = j + 1;
+  }
+  return spans;
 }
 
 /** Extrae solo lo realmente transcrito y nunca busca trozos válidos dentro de una serie inválida. */
@@ -21,7 +53,14 @@ function sourceRut(text: string): SpokenRut {
   // Los otros campos empiezan por sus rótulos, no por el número que el modelo eligió.
   const part = raw.split(/\s*[,;]?\s+(?:y\s+)?(?:su\s+)?(?:telefono|celular|correo|email|fecha de nacimiento|nacimiento|direccion|profesion|ocupacion|motivo)\b/u, 1)[0]
     .replace(/\s*(?:,?\s+y\s+)?(?:guardalo|guardala|guardar|por favor)[.!\s]*$/u, "").trim();
-  return spokenRut(part);
+  const whole = spokenRut(part);
+  if (whole.status !== "unclear") return whole;
+  // La frase trae otras palabras («sí», «es el», el nombre del paciente…): se lee el primer tramo numérico que sea un RUT.
+  for (const span of rutSpans(part)) {
+    const result = spokenRut(span);
+    if (result.status !== "unclear") return result;
+  }
+  return whole;
 }
 const ask = (nextQuestion: string): RutQuestion => ({ needsRutClarification: true, nextQuestion, message: nextQuestion + " No inventes cifras ni continúes con ese documento hasta aclararlo." });
 
@@ -63,6 +102,8 @@ export class LiveRutGuard {
       return { args: { ...args, [key]: rut, ...(direct ? { documentType: "rut" } : {}) } };
     };
     if (prior?.awaiting && prior.rut && turn === prior.turn + 1 && affirmative(transcript)) return apply(prior.rut);
+    // Repetir el mismo RUT después de «¿Es correcto?» también lo confirma.
+    if (prior?.awaiting && prior.rut && turn === prior.turn + 1 && parsed.status === "ok" && parsed.rut === prior.rut) return apply(prior.rut);
     // Confirmación de contacto: solo reutiliza el valor verificado en el turno anterior y el mismo destinatario.
     if (prior?.rut && !prior.awaiting && affirmative(transcript) && typeof raw === "string" && spokenRut(raw).status === "ok" && (spokenRut(raw) as {rut?:string}).rut === prior.rut) return apply(prior.rut);
     const dv = prior?.body && turn === prior.turn + 1 ? spokenVerifier(transcript) : null;
@@ -86,7 +127,13 @@ export class LiveRutGuard {
       this.evidence = { scope, turn, body: result.heard };
       return { args, question: ask(`Entendí ${result.heard}. ¿Qué dígito va después del guion?`) };
     }
+    // Respuesta que no es sí, no es no y no trae otro RUT: se vuelve a preguntar por el mismo, sin perderlo.
+    if (prior?.awaiting && prior.rut && turn === prior.turn + 1 && result.status === "unclear" && !negative(transcript)) {
+      this.evidence = { scope, turn, rut: prior.rut, awaiting: true };
+      return { args, question: ask(`¿El RUT es ${prior.rut}? Responde sí, o dímelo de nuevo.`) };
+    }
     this.clear();
+    if (prior?.awaiting && negative(transcript) && result.status === "unclear") return { args, question: ask("Entendido. Dime el RUT de nuevo, con guion y dígito verificador.") };
     if (result.status === "ambiguous") return { args, question: ask(`¿El RUT completo es ${result.candidate} o ${result.heard} es el cuerpo? Indícame dónde va el guion.`) };
     if (result.status === "invalid" || result.status === "confirm") return { args, question: ask(`El RUT ${result.status === "invalid" ? result.heard : result.candidate} no valida. ¿Puedes repetirlo cifra por cifra, con el guion?`) };
     return { args, question: ask("No pude comprobar el RUT con lo que dijiste. Repítelo cifra por cifra, con guion y dígito verificador.") };
