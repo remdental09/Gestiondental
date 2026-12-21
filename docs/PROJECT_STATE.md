@@ -1141,3 +1141,5 @@ La creación de una sesión reserva conservadoramente cuatro minutos del cupo di
 ## Niza en escritorio, fase 4 de la auditoría: banco de 30 órdenes (20-dic-2026)
 - `DESKTOP_PHRASES` y `phraseBank` (lib/live-model-compare.ts): 30 órdenes habladas de escritorio. El flujo «Niza - cierre WebRTC real aislado» tiene la opción `bank = escritorio` en modo `compare` (1.1 vs 1.2: exactitud de transcripción y tiempo a la primera respuesta; no ejecuta herramientas). Timeout subido a 40 min.
 - docs/NIZA-PRUEBA-ESCRITORIO.md: las mismas 30 órdenes con la herramienta esperada y qué debe pasar, para probar a mano en el PC. Falta que Luis ponga OPENAI_LIVE_TEST_API_KEY en GitHub (Settings → Secrets) y las corra; sin voz real hasta entonces.
+
+- Niza (21-dic-2026): el ingreso, modificación y búsqueda por RUN/RUT cotejan la propuesta con el texto final de voz o chat. Se conserva el cuerpo al pedir el verificador; cuando el modelo discrepa de la transcripción o se ingresa por voz, se confirma la lectura exacta una sola vez. No se completan ceros ni se calcula el verificador. El servidor rechaza intentos de guardar o buscar un RUT ambiguo o inválido.

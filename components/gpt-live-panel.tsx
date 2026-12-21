@@ -79,6 +79,7 @@ import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { runListClinicalDocuments } from "@/lib/live-document-catalog";
 import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
+import { LiveRutGuard } from "@/lib/live-rut-guard";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
@@ -228,6 +229,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const responseFloorRef = useRef<ReasoningProfile>("medium");
   // Última frase del profesional: si pide escribir (agendar, anular, recetar…), tras buscar no se baja el razonamiento (lib/live-adaptive-reasoning.ts).
   const utteranceRef = useRef("");
+  const rutGuard = useRef(new LiveRutGuard());
   // Una revisión final de la transcripción del mismo turno no equivale a una orden nueva.
   const budgetTurnRef=useRef(0);
   /** Turno en que el profesional ordenó descartar borradores: un «sí» suelto en el turno siguiente sigue esa orden. */
@@ -1282,6 +1284,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     userVoiceAtRef.current = null;
     userSaidAtRef.current = null;
     utteranceRef.current = "";
+    rutGuard.current.clear();
     budgetTurnRef.current++;
     budgetTranscriptFinalRef.current=false;transcriptFreshRef.current=false;
     budgetSaveAttemptTurnRef.current=-1;
@@ -1496,6 +1499,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 releaseOutput();
                 return;
               }
+              // La misma transcripción final alimenta voz y chat, antes de confirmar o escribir un RUT.
+              if (["fill_new_patient_form","update_patient_contact","find_patient","select_engine","fill_field"].includes(item.name) || typeof callArgs.identityRut === "string") {
+                for (let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+              }
+              const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && budgetTranscriptFinalRef.current, screenRef.current?.patientId, !textTransportRef.current);
+              callArgs = rutCheck.args;
               const journalId = operationEpoch + ":" + item.call_id;
               resumeJournal.current.started(journalId, item.name, callArgs);
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
@@ -1508,10 +1518,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const requested = (callArgs as { engine?: unknown }).engine;
                 const engines = enginesRef.current;
                 // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
-                const search = isEngine(requested) ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, readArgs)) : null;
+                const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, readArgs)) : null;
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
-                const patientSearch = search ? await search : undefined;
+                const patientSearch = rutCheck.question ?? (search ? await search : undefined);
                 output = JSON.stringify(patientSearch ? { ...loaded, patientSearch } : loaded);
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
@@ -1550,7 +1560,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 ?{ok:false,saved:false,discarded:false,reason:"context_changed",message:"Cambió la lista de borradores. No se modificó nada; indica cuál quieres usar."}
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
-              const taskStop=retryReasoning||engineCall?undefined:blocked??listStop??(communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??listStop??(communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayAllowed) : undefined;
@@ -1812,8 +1822,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   // El diálogo protege sus botones. El envío usa el folio y el PDF verificados del diálogo.
                   output=JSON.stringify(await offerBudgetEmail(budgetControl.patientId,budgetControl.budgetId));
                 } else if (liveUiNames.has(item.name)) {
-                  let uiArgs: Record<string, unknown> = {};
-                  try { uiArgs = JSON.parse(item.arguments || "{}"); } catch { uiArgs = {}; }
+                  const uiArgs = callArgs;
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
                   if (item.name === "stop_ui_actions") {
                     uiPausedRef.current = true;
@@ -1871,8 +1880,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     output = JSON.stringify(pharmacologyVoiceReference(await consultVademecum(vademecumArgs)));
                   }
                 } else if (livePatientNames.has(item.name)) {
-                  let patientArgs: Record<string, unknown> = {};
-                  try { patientArgs = JSON.parse(item.arguments || "{}"); } catch { patientArgs = {}; }
+                  const patientArgs = callArgs;
                   const fill = newPatientRef.current;
                   const result = fill
                     ? await fill(item.name === "rename_patient" ? prepareLivePatientRename(patientArgs) : prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true)
@@ -2476,7 +2484,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 } else if (item.name === "append_clinical_evolution" && !draftRef.current && (liveDictationBridge.isReviewOpen() || !motorTriedRef.current.has(Number((JSON.parse(item.arguments || "{}") as {patientId?:unknown}).patientId)))) {
                   output = JSON.stringify({prepared:false,saved:false,message:"Usa structure_clinical_evolution con la ficha abierta y el relato textual. Si hay una revisión pendiente, termínala; no prepares otro borrador. El respaldo solo está disponible tras fallo real del motor y sin revisión abierta."});
                 } else {
-                  const parsedArgs = JSON.parse(item.arguments) as Record<string, unknown>;
+                  const parsedArgs = callArgs;
                   // Consultas de una ficha sin patientId: se usa la ficha abierta (antes respondía «Ficha inválida»).
                   const scoped = withScreenPatient(item.name, parsedArgs, screenRef.current);
                   const args = scoped.args;

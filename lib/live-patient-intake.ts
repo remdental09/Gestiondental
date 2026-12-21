@@ -18,13 +18,14 @@ export type SpokenRut =
   | { status: "invalid"; heard: string }
   | { status: "missing_dv"; heard: string }
   | { status: "confirm"; candidate: string }
+  | { status: "ambiguous"; heard: string; candidate: string }
   | { status: "unclear" };
 
 const formatRutParts = (body: string, dv: string) => `${body.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".")}-${dv}`;
 
-const RUT_DIGITS: Record<string, string> = { cero: "0", un: "1", uno: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9", k: "K", ka: "K" };
-function spokenVerifier(value: string): string | null {
-  const v = value.trim().replace(/^(?:la\s+)?letra\s+/u, "");
+const RUT_DIGITS: Record<string, string> = { cero: "0", un: "1", uno: "1", una: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9", k: "K", ka: "K", ca: "K" };
+export function spokenVerifier(value: string): string | null {
+  const v = fold(value).trim().replace(/[.!?,]+$/u, "").replace(/^(?:(?:el\s+)?(?:digito(?:\s+verificador)?|verificador)\s*(?:es\s+)?|(?:guion|raya|menos)\s*|-\s*)/u, "").replace(/^(?:la\s+)?letra\s+/u, "");
   return /^[0-9]$/.test(v) ? v : RUT_DIGITS[v] ?? null;
 }
 /** Parse explicitly grouped digits without changing any spoken digit. */
@@ -87,12 +88,19 @@ export function spokenRut(value: string): SpokenRut {
     .replace(/\s+/g, " ")
     .trim();
 
+  // Si se oyó el guion pero no el verificador, conserva todo el cuerpo.
+  const trailing = /^(.+?)\s*(?:-|\bguion\b)\s*$/u.exec(text);
+  if (trailing) {
+    const body = groupedRutBody(trailing[1]);
+    if (body && /^\d{6,8}$/u.test(body)) return { status: "missing_dv", heard: formatRutParts(body, "?").slice(0, -2) };
+  }
   // Split only on an explicit verifier separator. ASR may mix numeric and spoken forms.
   const explicit = /^(.+?)\s*(?:-|\bguion\b)\s*[,;:]?\s*(.+)$/u.exec(text);
   if (explicit) {
     const dv = spokenVerifier(explicit[2]);
     const body = groupedRutBody(explicit[1]);
     if (dv && body !== null) return rutResult(body, dv);
+    return { status: "unclear" };
   }
   // Three complete conventional groups without a verifier are incomplete.
   const groups = /^\d{1,2}(?:[. ,;]+\d{3}){2}$/u;
@@ -120,6 +128,9 @@ export function spokenRut(value: string): SpokenRut {
     // verificador (módulo 11) se acepta; si no, se pregunta dónde va el guion.
     if (clean.length >= 7 && clean.length <= 9) {
       const candidate = formatRutParts(clean.slice(0, -1), clean.slice(-1).toUpperCase());
+      if (!clean.endsWith("k") && clean.length <= 8) return isValidChileanRut(candidate)
+        ? { status: "ambiguous", heard: formatRutParts(clean, "?").slice(0, -2), candidate }
+        : { status: "missing_dv", heard: formatRutParts(clean, "?").slice(0, -2) };
       return isValidChileanRut(candidate) ? { status: "ok", rut: candidate } : { status: "confirm", candidate };
     }
     return { status: "unclear" };
@@ -145,14 +156,15 @@ export function spokenRut(value: string): SpokenRut {
     const digits = digitTokens.map(t => RUT_DIGITS[t] ?? t).join("");
     if (/^\d{8}[0-9]$|^\d{6,8}K$/u.test(digits)) return rutResult(digits.slice(0, -1), digits.slice(-1));
   }
-  // Palabras: se reutiliza el normalizador del dictado clínico.
-  const normalized = normalizeIdentityNumbers("rut " + text).text;
-  const spoken = /^rut (\d{1,3}(?:\.\d{3})*)-([0-9K])$/u.exec(normalized.trim());
-  if (spoken) return rutResult(spoken[1].replace(/\D/g, ""), spoken[2]);
-  if (!/guion/u.test(text) && /\d|\b(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|millon|millones|mil)\b/u.test(text)) {
-    const withoutDv = normalizeIdentityNumbers("rut " + text + " guion 0").text;
-    const body = /^rut (\d{1,3}(?:\.\d{3})*)-0$/u.exec(withoutDv.trim())?.[1];
-    if (body) return { status: "missing_dv", heard: body };
+  // Solo gramática completa: jamás rellenar ceros para acomodar grupos incompletos.
+  const body = groupedRutBody(text);
+  if (body !== null && /^\d{6,8}$/u.test(body)) {
+    const heard = formatRutParts(body, "?").slice(0, -2);
+    if (digitTokens.every(t => /^\d+$/u.test(t) || /^[0-9]$/u.test(RUT_DIGITS[t] ?? ""))) {
+      const candidate = formatRutParts(body.slice(0, -1), body.slice(-1));
+      if (body.length >= 7 && isValidChileanRut(candidate)) return { status: "ambiguous", heard, candidate };
+    }
+    return { status: "missing_dv", heard };
   }
   return { status: "unclear" };
 }
@@ -290,6 +302,7 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
       if (rut.status === "ok") { fields.rut = rut.rut; fields.docType = "rut"; }
       else if (rut.status === "invalid") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `El dígito verificador no calza con ${rut.heard}. Repite el RUT en voz alta como lo entendiste y pide que lo confirme o corrija; no lo cambies tú.` });
       else if (rut.status === "missing_dv") problems.push({ field: "RUN / RUT", heard: rut.heard, message: `Entendí ${rut.heard}. ¿Qué dígito va después del guion? En la próxima llamada envía rut con ese mismo cuerpo y el dígito que responda, no solo el dígito.` });
+      else if (rut.status === "ambiguous") problems.push({ field: "RUN / RUT", heard: rut.heard, candidate: rut.candidate, message: `¿El RUT completo es ${rut.candidate} o ${rut.heard} es el cuerpo y falta el verificador? Pide que indique dónde va el guion.` });
       else if (rut.status === "confirm") problems.push({ field: "RUN / RUT", heard: rawRut, candidate: rut.candidate, message: `No escuché el guion y, leído como ${rut.candidate}, el dígito verificador no calza. Pregunta cuál es el dígito verificador (lo que va después del guion) o pide repetir el RUT.` });
       else problems.push({ field: "RUN / RUT", heard: rawRut, message: "No entendí el RUT. Pide que lo repita cifra por cifra, con el dígito verificador al final." });
     }

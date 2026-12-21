@@ -68,7 +68,7 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
   if (selectedNameScore === 0) return { identityMismatch: true, patientName: storedName, message: "El nombre dictado no coincide con los componentes registrados en esta ficha; no se escribió." };
   const rut = spokenRutText(string(args.identityRut, 120)).slice(0, 20);
   const birthDate = string(args.identityBirthDate, 10);
-  if (rut && !validRut(rut)) return { identityMismatch: true, patientName: storedName, message: "El RUT adicional no valida; no se escribió." };
+  if (rut && (!/^[0-9kK.\-]+$/.test(rut) || !validRut(rut))) return { identityMismatch: true, patientName: storedName, message: "El RUT adicional no valida; no se escribió." };
   if (birthDate && !validDate(birthDate)) return { identityMismatch: true, patientName: storedName, message: "La fecha de nacimiento adicional no es válida; no se escribió." };
   const ownerPatients = await db.select({ id: patients.id, name: patients.name, rut: patients.rut, birthDate: patients.birthDate }).from(patients).where(and(eq(patients.ownerId, ownerId))).limit(10000);
   const compatibleNames = ownerPatients.filter(candidate => storedNameMatchScore(args.fullName, candidate.name) > 0);
@@ -388,17 +388,22 @@ const safeArgs = (value: unknown): JsonRecord | null => value && typeof value ==
 
 /** RUT dictado por voz → 12.345.678-5 cuando calza; cualquier otro texto queda igual. */
 function spokenRutText(value: string): string {
-  const rut = /\d|millon|mil\b/i.test(value) ? spokenRut(value) : null;
+  if (!value.trim()) return value;
+  const rut = spokenRut(value);
   return rut?.status === "ok" ? rut.rut : value;
 }
 const documentArg = (value: unknown, type: unknown) => {
   const raw = typeof value === "string" ? value.trim().slice(0, 120) : "";
-  return (type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw)).slice(0, 30);
+  return type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw);
 };
 
 async function findPatient(ownerId: string, queryInput: unknown) {
   // Un RUT dictado («8.111.466 raya 8», en palabras, «… guion ka») se busca ya convertido.
   const query = spokenRutText(string(queryInput, 120));
+  const rawQuery = string(queryInput, 120);
+  const parsedRut = spokenRut(rawQuery);
+  const explicitRut = /\b(?:r\.?\s*u\.?\s*[tn]\.?|root)\b/iu.test(rawQuery);
+  if ((explicitRut || parsedRut.status !== "unclear" || /^[0-9kK. ,;\-]+$/.test(rawQuery)) && parsedRut.status !== "ok") return { foundInApp: false, invalidQuery: "RUT", needsMoreSpecificQuery: true, message: "Indica el RUT completo, con guion y dígito verificador. No se realizó una búsqueda por nombre ni se corrigieron cifras." };
   if (query.length < 3) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica el RUT o al menos tres caracteres del nombre." };
   const db = getDb();
   const rutLike = /[0-9]/.test(query) && /^[0-9kK.\-\s]+$/.test(query);
@@ -618,7 +623,7 @@ async function createPatient(ownerId: string, args: JsonRecord) {
   const missingFields = hasMinimumPatientName(name) ? [] : ["nombre y un apellido"];
   if (missingFields.length) return { created: false, missingFields, nextQuestion: `Pregunta por ${missingFields[0].toLowerCase()}.` };
   if (birthDate && (!validDate(birthDate) || dateIsFuture(birthDate) || Number(birthDate.slice(0, 4)) < Number(dateInChile().slice(0, 4)) - 125)) return { created: false, invalidFields: ["Fecha de nacimiento"], message: "Revisa la fecha antes de guardar." };
-  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { created: false, invalidFields: ["RUT"], message: "El documento de identidad no es válido. Un RUT chileno debe tener dígito verificador; un pasaporte o documento extranjero, de 4 a 20 letras o números (usa documentType pasaporte o extranjero). El RUT o dígito verificador no es válido." };
+  if (rutRaw && (documentType === "rut" && spokenRut(rutRaw).status !== "ok" || !isValidDocument(rutRaw, documentType))) return { created: false, invalidFields: ["RUT"], message: "El documento de identidad no es válido. Un RUT chileno debe tener dígito verificador; un pasaporte o documento extranjero, de 4 a 20 letras o números (usa documentType pasaporte o extranjero). El RUT o dígito verificador no es válido." };
   if (!validPhone(phone)) return { created: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
   if (!validEmail(email)) return { created: false, invalidFields: ["Correo electrónico"], message: "Revisa el correo electrónico antes de guardar." };
   if (driveFolderId && !driveIdPattern.test(driveFolderId)) return { created: false, invalidFields: ["Carpeta de Drive"], message: "El ID de carpeta no tiene un formato válido." };
@@ -652,7 +657,7 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   const documentType = asDocumentType(args.documentType);
   const phone = hasPhone ? string(args.phone, 24) : undefined;
   const email = hasEmail ? emailFromInput(string(args.email, 254)) : undefined;
-  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
+  if (rutRaw && (documentType === "rut" && spokenRut(rutRaw).status !== "ok" || !isValidDocument(rutRaw, documentType))) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
   const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
   if (phone !== undefined && !validPhone(phone)) return { saved: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
   if (email !== undefined && !validEmail(email)) return { saved: false, invalidFields: ["Correo electrónico"], message: "Revisa el correo electrónico antes de guardar." };
@@ -720,7 +725,7 @@ async function evolvePatientByName(ownerId: string, args: JsonRecord) {
   const name = string(args.name, 180), rutInput = spokenRutText(string(args.rut, 120)).slice(0, 20), birthDate = string(args.birthDate, 10);
   if (typeof args.name !== "string" || args.name.trim().length > 180 || name.length < 3) return { saved: false, invalidFields: ["Nombre completo"] };
   if (normalizePatientName(name).split(/\s+/).filter(Boolean).length < 2) return { saved: false, needsIdentityCompletion: true, message: "Indica al menos dos componentes del nombre; si conoces nombre y apellidos completos, inclúyelos." };
-  if (rutInput && (!validRut(rutInput) || rutInput.length > 20)) return { saved: false, invalidFields: ["RUT"] };
+  if (rutInput && (!/^[0-9kK.\-]+$/.test(rutInput) || !validRut(rutInput) || rutInput.length > 20)) return { saved: false, invalidFields: ["RUT"] };
   if (birthDate && (!validDate(birthDate) || (typeof args.birthDate === "string" && args.birthDate.trim().length > 10))) return { saved: false, invalidFields: ["Fecha de nacimiento"] };
   const db = getDb();
   const candidates: { id: number; name: string; rut: string | null; birthDate: string }[] = [];
