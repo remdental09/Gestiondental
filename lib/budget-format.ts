@@ -28,6 +28,8 @@ export type BudgetFormat = {
   /** N° de registro de prestador (Superintendencia de Salud) u otro, si se quiere mostrar. */
   registry: string;
   showLogo: boolean;
+  /** QR de habilitación del profesional desde su certificado aprobado. */
+  showHabilitacionQr: boolean;
   /** Mostrar la numeración chilena junto a la FDI en «Dónde se trabaja». */
   showChile: boolean;
   /** Condiciones propias al pie (validez, formas de pago, garantías…), una por línea. */
@@ -50,7 +52,7 @@ export const PALETTES: Record<Exclude<PaletteKey, "propio">, { label: string; pr
 
 export const DEFAULT_FORMAT: BudgetFormat = {
   palette: "lila", primary: PALETTES.lila.primary, accent: PALETTES.lila.accent, namePosition: "ambos",
-  showRut: true, showSpecialty: true, showTitles: false, registry: "", showLogo: true, showChile: true, note: "", keepDefaultNotes: true,
+  showRut: true, showSpecialty: true, showTitles: false, registry: "", showLogo: true, showHabilitacionQr: true, showChile: true, note: "", keepDefaultNotes: true,
   clinic: { ...EMPTY_CLINIC_DATA }, clinicPlacement: "no",
 };
 
@@ -107,7 +109,7 @@ export function checkBudgetFormat(input: unknown): FormatCheck {
     format: {
       palette, primary, accent, namePosition,
       showRut: bool(b.showRut, true), showSpecialty: bool(b.showSpecialty, true), showTitles: bool(b.showTitles, false),
-      registry: text(b.registry, 60), showLogo: bool(b.showLogo, true), showChile: bool(b.showChile, true),
+      registry: text(b.registry, 60), showLogo: bool(b.showLogo, true), showHabilitacionQr: bool(b.showHabilitacionQr, true), showChile: bool(b.showChile, true),
       note, keepDefaultNotes: bool(b.keepDefaultNotes, true),
       clinic, clinicPlacement,
     },
