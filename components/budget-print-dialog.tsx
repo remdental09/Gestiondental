@@ -58,6 +58,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const [draft, setDraft] = useState<BudgetFormat | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [logo, setLogo] = useState({ has: false, embeddable: false });
+  const [hasHabilitacionQr, setHasHabilitacionQr] = useState<boolean | undefined>(undefined);
   const [profileClinic, setProfileClinic] = useState<BudgetClinicData | null>(null);
   // null hasta que el servidor dice si este profesional es el autor: hasta entonces no se ofrece el editor.
   const [editable, setEditable] = useState<boolean | null>(null);
@@ -99,8 +100,8 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
 
   useEffect(() => {
     let live = true;
-    fetch("/api/presupuesto/formato").then(r => r.ok ? r.json() as Promise<{ format: BudgetFormat; hasLogo: boolean; logoEmbeddable: boolean; profileClinic?: BudgetClinicData | null }> : Promise.reject(new Error("formato")))
-      .then(data => { if (!live) return; setSaved(data.format); setDraft(data.format); setLogo({ has: data.hasLogo, embeddable: data.logoEmbeddable }); setProfileClinic(data.profileClinic ?? null); })
+    fetch("/api/presupuesto/formato").then(r => r.ok ? r.json() as Promise<{ format: BudgetFormat; hasLogo: boolean; logoEmbeddable: boolean; hasHabilitacionQr?: boolean; profileClinic?: BudgetClinicData | null }> : Promise.reject(new Error("formato")))
+      .then(data => { if (!live) return; setSaved(data.format); setDraft(data.format); setLogo({ has: data.hasLogo, embeddable: data.logoEmbeddable }); setProfileClinic(data.profileClinic ?? null); setHasHabilitacionQr(data.hasHabilitacionQr); })
       .catch(() => { if (live) setLoadFailed(true); });
     return () => { live = false; };
   }, []);
@@ -347,7 +348,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
           {canEdit && draft ? <details className="rounded-xl border border-[#e9e0d8] bg-white p-3" open data-testid="budget-design-editor">
             <summary className="cursor-pointer text-sm font-semibold text-[#37353e]">Diseño del PDF (colores, firma, condiciones)</summary>
             <div className="mt-4">
-              <fieldset disabled={busy === "save"} className="min-w-0 border-0 p-0"><BudgetFormatEditor format={draft} onChange={changeDraft} logo={logo} profileClinic={profileClinic}/></fieldset>
+              <fieldset disabled={busy === "save"} className="min-w-0 border-0 p-0"><BudgetFormatEditor format={draft} onChange={changeDraft} logo={logo} profileClinic={profileClinic} hasHabilitacionQr={hasHabilitacionQr}/></fieldset>
               {formatError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{formatError}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" disabled={busy !== "" || !dirty || Boolean(formatError)} onClick={() => void saveFormat()} className="bg-[#594775] text-white hover:bg-[#4b3b62]"><Save className="mr-2 size-4"/>{busy === "save" ? "Guardando…" : "Guardar como mi diseño"}</Button>
