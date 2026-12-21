@@ -209,3 +209,20 @@ test("paleta blanca predeterminada: persistencia y PDF sin fondos oscuros, texto
   assert.match(editor, /Object\.keys\(PALETTES\)/);
   assert.match(editor, /format\.palette === "blanco" \? "#000000" : "#ffffff"/);
 });
+
+test("QR de la Superintendencia: preferencia personal y PDF respetan la selección", async () => {
+  const legacy = decodeBudgetFormat(JSON.stringify({ palette: "azul" }));
+  assert.equal(legacy.showHabilitacionQr, true, "conserva el comportamiento anterior");
+  const checked = checkBudgetFormat({ showHabilitacionQr: false });
+  assert.ok(checked.ok);
+  assert.equal(decodeBudgetFormat(JSON.stringify(checked.format)).showHabilitacionQr, false);
+  const issuedAt = new Date("2026-11-17T12:00:00Z");
+  const habilitacion = { url: "https://emisorcertificados.superdesalud.gob.cl/ValidacionCertificados/?id=12345", regSis: "12345" };
+  const verification = { url: "https://example.com/verificacion", code: "ABC" };
+  const plain = await buildBudgetPdf({ ...base, issuedAt, verification, format: checked.format });
+  const hidden = await buildBudgetPdf({ ...base, issuedAt, verification, habilitacion, format: checked.format });
+  const visible = await buildBudgetPdf({ ...base, issuedAt, verification, habilitacion, format: { ...checked.format, showHabilitacionQr: true } });
+  assert.deepEqual(Buffer.from(hidden), Buffer.from(plain), "ocultar habilitación conserva el QR del presupuesto");
+  assert.notDeepEqual(Buffer.from(visible), Buffer.from(hidden), "al activarlo se incorpora el QR de habilitación");
+  assert.ok((await PDFDocument.load(visible)).getPageCount() >= 1);
+});
