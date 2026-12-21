@@ -8,7 +8,7 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const orm = require('drizzle-orm');
 const { drizzle } = require('drizzle-orm/d1');
-const LIBS = ['attachment-name', 'drive-backup-tables', 'drive-backup-rotation', 'backup-markdown', 'implants', 'biomedical-products', 'budget-plans', 'anamnesis', 'patient-address', 'cron-budget', 'consent-signature', 'priority', 'calendar-two-way', 'calendar-import', 'agenda-box', 'professionals', 'appointment-booking', 'appointment-events', 'next-control', 'dashboard'];
+const LIBS = ['attachment-name', 'drive-backup-tables', 'drive-backup-rotation', 'backup-markdown', 'implants', 'biomedical-products', 'budget-plans', 'anamnesis', 'patient-address', 'cron-budget', 'consent-signature', 'priority', 'calendar-two-way', 'calendar-import', 'agenda-box', 'professionals', 'appointment-booking', 'appointment-events', 'next-control', 'dashboard', 'google-live-cache'];
 const modules = Object.fromEntries(await Promise.all(LIBS.map(async name => ['@/lib/' + name, await import(`../../lib/${name}.ts`)])));
 modules['@/db/schema'] = await import('../../db/schema.ts');
 const compile = name => ts.transpileModule(readFileSync(new URL(`../../app/${name}.ts`, import.meta.url), 'utf8'), {
@@ -41,6 +41,8 @@ export async function clinic(patients = 1) {
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
   const fetch = async (address, init = {}) => {
     const url = new URL(address), method = init.method || 'GET', last = url.pathname.split('/').pop();
+    // `google.delay(url, method)` simula cuánto tarda Google en responder (milisegundos).
+    if (google.delay) await new Promise(resolve => setTimeout(resolve, google.delay(url, method)));
     if (url.hostname === 'oauth2.googleapis.com') { google.tokenCalls++; return google.revoked ? reply({ error: 'invalid_grant' }, 400) : reply({ access_token: 'token' }); }
     if (url.hostname === 'docs.googleapis.com') {
       const file = google.files.get(url.pathname.split('/')[3].replace(':batchUpdate', ''));

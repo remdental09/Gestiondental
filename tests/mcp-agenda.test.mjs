@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { isAppointmentMinutes } from '../lib/agenda-box.ts';
+import * as liveCache from '../lib/google-live-cache.ts';
 
 const source = readFileSync(new URL('../app/mcp-agenda.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -26,6 +27,7 @@ const clockMinutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slic
 const clockText = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 const imports = {
   '@/app/drive-oauth': {readLiveGoogleAgenda: async () => googleLive},
+  '@/lib/google-live-cache': liveCache,
   '@/lib/calendar-two-way': {chileDayTime: iso => { const d=new Date(Date.parse(iso)-3*3600*1000); return { day:d.toISOString().slice(0,10), time:d.toISOString().slice(11,16) }; }},
   '@/app/agenda-box-db': {
     listSchedules: async () => schedules,

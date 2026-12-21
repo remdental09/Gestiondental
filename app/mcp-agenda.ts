@@ -8,12 +8,15 @@ import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { loadAgendaSignals, type AgendaSignals } from "@/app/agenda-signals";
 import { agendaRefOf } from "@/lib/agenda-ref";
 import { principalProfessionalName } from "@/app/professionals-db";
+import { mapLimit } from "@/lib/google-live-cache";
 
 // Lectura de la agenda completa para la voz y el conector: citas de la app Y eventos de Google Calendar, en un rango de
 // días. `list_app_appointments` solo ve un día y solo las citas nativas, por lo que negaba citas que sí están en la agenda.
 const MAX_DAYS = 366;
 const CHUNK_DAYS = 31;
 const MAX_SLOT_RESULTS = 30;
+// Tramos que se leen a la vez (SpeakDent + Google). Antes iban de a uno: 60 días = dos esperas completas a Google.
+const PARALLEL_CHUNKS = 4;
 // Mantener cada respuesta bajo el límite de transporte de /api/live/action (6000 caracteres): si una página pasa de
 // MAX_CHARS se acorta y nextOffset sigue desde la primera cita que no cupo.
 const MAX_ROWS = 10;
@@ -125,12 +128,12 @@ export async function searchAgendaAvailability(ownerId: string, input: Record<st
   const rows: BoxAppointment[] = [];
   const blocks: AgendaBlock[] = [];
   let googleChecked = true;
-  for (const chunk of dateChunks(from, to)) {
-    const [base, live, chunkBlocks] = await Promise.all([
-      loadBoxAppointments(ownerId, chunk.from, chunk.to),
-      readLiveGoogleAgenda(ownerId, chunk.from, chunk.to),
-      listBlocks(ownerId, chunk.from, chunk.to),
-    ]);
+  const loaded = await mapLimit(dateChunks(from, to), PARALLEL_CHUNKS, chunk => Promise.all([
+    loadBoxAppointments(ownerId, chunk.from, chunk.to),
+    readLiveGoogleAgenda(ownerId, chunk.from, chunk.to),
+    listBlocks(ownerId, chunk.from, chunk.to),
+  ]).then(([base, live, chunkBlocks]) => ({ chunk, base, live, chunkBlocks })));
+  for (const { chunk, base, live, chunkBlocks } of loaded) {
     if (live === null) googleChecked = false;
     rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
     blocks.push(...chunkBlocks);
@@ -214,8 +217,9 @@ export function agendaSignalsFor(row: BoxAppointment, signals: AgendaSignals) {
 export async function loadAgendaRange(ownerId: string, from: string, to: string, includeCancelled = false) {
   const rows: BoxAppointment[] = [];
   let googleChecked = !includeCancelled;
-  for (const chunk of dateChunks(from, to)) {
-    const [base, live] = await Promise.all([loadBoxAppointments(ownerId, chunk.from, chunk.to), includeCancelled ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, chunk.from, chunk.to)]);
+  const loaded = await mapLimit(dateChunks(from, to), PARALLEL_CHUNKS, chunk => Promise.all([loadBoxAppointments(ownerId, chunk.from, chunk.to), includeCancelled ? Promise.resolve(null) : readLiveGoogleAgenda(ownerId, chunk.from, chunk.to)])
+    .then(([base, live]) => ({ chunk, base, live })));
+  for (const { chunk, base, live } of loaded) {
     if (live === null) googleChecked = false;
     rows.push(...combineLiveAgenda(base, live, chunk.from, chunk.to));
   }
@@ -255,9 +259,9 @@ export async function listAgenda(ownerId: string, input: Record<string, unknown>
   const released = new Set(["cancelada", "reagendada"]);
   const byProfessional = professionalFilter(input);
   if ("error" in byProfessional) return byProfessional;
-  const loaded = await loadAgendaRange(ownerId, from, to, input.includeCancelled === true);
+  // Confirmaciones y estrellas se leen mientras se espera a Google, no después.
+  const [loaded, signals] = await Promise.all([loadAgendaRange(ownerId, from, to, input.includeCancelled === true), loadAgendaSignals(ownerId, todayInChile())]);
   const rows = await onlyProfessional(ownerId, loaded.rows, byProfessional.words), googleChecked = loaded.googleChecked;
-  const signals = await loadAgendaSignals(ownerId, todayInChile());
   const inRange = rows.filter(row => (input.includeCancelled === true || !released.has(row.status))
     && (patientId === null && !parts.length || patientId !== null && row.patientId === patientId || parts.length > 0 && parts.every(part => normalizePatientName(row.patientName + " " + row.reason).includes(part))))
     .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start))
