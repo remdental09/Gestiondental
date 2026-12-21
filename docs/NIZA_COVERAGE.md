@@ -139,7 +139,7 @@ La columna Ejecutor indica qué código real atiende la llamada; el script falla
 | `list_budget_protocols` | gestion | liveBudgetNames | Sí | Sí | confirmationId |  |
 | `list_budget_treatments` | clinico, gestion | /api/live/action | Sí | Sí | patientId∗, clinicalDate, responseOffset, responseVersion, confirmationId |  |
 | `list_buttons` | todos | liveUiNames | Sí | Sí | query, confirmationId |  |
-| `list_call_lists` | gestion | liveAdminNames | Sí | Sí | list, months, limit, confirmationId |  |
+| `list_call_lists` | gestion | liveAdminNames | Sí | Sí | list, months, limit, offset, confirmationId |  |
 | `list_clinical_documents` | todos | rama propia del panel | Sí | Sí | patientId∗, kind, offset, confirmationId |  |
 | `list_consent_templates` | todos | rama propia del panel | Sí | Sí | query, confirmationId |  |
 | `list_local_printers` | todos | localPrintNames | Sí | Sí | confirmationId |  |

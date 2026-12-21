@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Consulta de deuda por Niza · 21 de diciembre de 2026
+- La lista de morosos entrega la suma completa en CLP y la cantidad de pacientes antes de paginar; las páginas tienen nextOffset para seguir leyendo nombres y saldos. Conserva la definición de deuda por prestaciones realizadas, no el presupuesto pendiente de ejecutar.
+- Si falla la lectura de pacientes, presupuestos o pagos, o un presupuesto es ilegible, la consulta devuelve error en lugar de dar un total parcial. Prueba automatizada con 55 pacientes ficticios; pendiente verificar en chat y voz de producción.
+
 ## Folio de documentos por voz · 20 de diciembre de 2026
 - Niza menciona el folio como máximo una vez por documento y tarea. Si el profesional ya lo indicó, continúa sin repetirlo. Puede volver a decirlo si se solicita, cambia o permite distinguir documentos.
 - Los resultados conservan el identificador para las operaciones y la verificación. Los mensajes de guardado, envío y confirmación evitan reiterarlo. Pendiente comprobar el comportamiento con voz real.
