@@ -48,6 +48,16 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
         };
       });
     const panel = page.getByTestId("gpt-live-trial");
+    await panel.getByText("Señalar botones y campos", { exact: true }).click();
+    await panel
+      .getByRole("searchbox", { name: "Buscar control" })
+      .fill("agenda");
+    await panel
+      .getByRole("button", { name: /agenda/i })
+      .first()
+      .click();
+    assert.equal(await page.locator("[data-niza-pointed]").count(), 1);
+    assert.equal(new URL(page.url()).search, "");
     const toggle = panel.getByRole("button", {
       name: "Activar micrófono local",
     });

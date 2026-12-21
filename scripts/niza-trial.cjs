@@ -48,8 +48,24 @@ buildHome(require("esbuild"), true).then((build) => {
           '{"error":"Prueba local sin conexión a servicios"}',
           "application/json",
         );
+      if (path === "/controles" || path === "/controles.js") {
+        const script = path.endsWith(".js");
+        const file = ".niza-audit/" + (script ? "controles.js" : "index.html");
+        if (!fs.existsSync(file)) return send(404);
+        return send(
+          200,
+          fs.readFileSync(file),
+          script
+            ? "application/javascript; charset=utf-8"
+            : "text/html; charset=utf-8",
+        );
+      }
       if (path.startsWith("/api/"))
-        return send(200, JSON.stringify(fixture(path)), "application/json");
+        return send(
+          fixture(path) ? 200 : 404,
+          JSON.stringify(fixture(path) ?? { error: "Sin datos de ensayo" }),
+          "application/json",
+        );
       if (path === "/") return send(200, html, "text/html; charset=utf-8");
       if (path === "/app.js") return send(200, js, "application/javascript");
       if (path === "/app.css") return send(200, css, "text/css");

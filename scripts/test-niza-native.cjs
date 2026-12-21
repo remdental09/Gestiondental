@@ -81,6 +81,29 @@ const bundle = load("esbuild").buildSync({
       engine.stop();
       await probe("niza confirmo");
       if (hits !== 1) throw Error("Confirmación caducada");
+      document.body.innerHTML =
+        "<button>Ver</button>".repeat(30) +
+        '<label>Ciudad<input value="secreto"/></label><select aria-label="Comuna"><option>A</option></select><textarea aria-label="Nota"></textarea><input type="password">';
+      if (await probe("niza señala ver")) throw Error("Nombre repetido");
+      if (document.querySelectorAll("b").length !== 33)
+        throw Error("Campos y numeración");
+      if (
+        !(await probe("nisa señala el número treinta y uno")) ||
+        !document.querySelector("input[data-niza-pointed]") ||
+        hits !== 1
+      )
+        throw Error("Señalar campo");
+      if (
+        !(await probe("niza enfoca el campo ciudad")) ||
+        document.activeElement.value !== "secreto"
+      )
+        throw Error("Foco");
+      if (await probe("niza señala secreto"))
+        throw Error("Valor usado como nombre");
+      document.querySelector("button").textContent = "Otro";
+      if (await probe("niza pulsa el número uno"))
+        throw Error("Destino cambiado");
+      engine.stop();
       const one = probe("niza baja y luego amplía");
       await probe("detente");
       await one;

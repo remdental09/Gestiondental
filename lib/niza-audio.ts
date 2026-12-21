@@ -37,7 +37,15 @@ export function listenLocal(host: Host, fail: () => void) {
   let stream: MediaStream | undefined,
     model: Model | undefined,
     context: AudioContext | undefined;
-  const engine = nativeEngine(host);
+  let names: string[] = [];
+  const engine = nativeEngine({
+    ...host,
+    vocabulary(next) {
+      if (!next.length && !names.length) return;
+      names = next;
+      if (!signal.aborted) reset();
+    },
+  });
   const stats = Object.assign(engine.stats, {
     recognitionMs: 0,
     errors: 0,
@@ -146,7 +154,7 @@ export function listenLocal(host: Host, fail: () => void) {
       firstSample = chunk.end - chunk.samples.length / 16000;
       const rec = (decoder = new model!.KaldiRecognizer(
         16000,
-        grammar(host.patients?.()),
+        grammar(host.patients?.(), names),
       ));
       rec.setWords(true);
       rec.on("error", () => {

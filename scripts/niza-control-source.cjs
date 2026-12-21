@@ -1,0 +1,350 @@
+// Inventario por declaración, independiente de los datos que tenga la clínica.
+const ts = require("typescript"),
+  fs = require("node:fs"),
+  path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const list = () =>
+  execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
+    .split("\0")
+    .filter(
+      (f) =>
+        /^(app\/|components\/|lib\/|public\/|workers\/|worker\.ts$|desktop\/)/.test(
+          f,
+        ) &&
+        /\.(?:[cm]?[jt]sx?|html)$/.test(f) &&
+        !f.endsWith(".d.ts"),
+    );
+const plain = (s) => (s || "").replace(/\s+/g, " ").trim().slice(0, 110);
+const attr = (n, key) =>
+  n.attributes.properties.find((p) => p.name?.getText() === key);
+const value = (n, k) => {
+  const a = attr(n, k)?.initializer;
+  if (!a) return "";
+  if (ts.isStringLiteral(a)) return plain(a.text);
+  const v = a.expression;
+  return v && (ts.isStringLiteral(v) || ts.isNoSubstitutionTemplateLiteral(v))
+    ? plain(v.text)
+    : "";
+};
+function contents(n) {
+  if (!ts.isJsxOpeningElement(n)) return "";
+  return plain(
+    n.parent.children
+      .map((c) => {
+        if (ts.isJsxText(c)) return c.text;
+        if (
+          ts.isJsxExpression(c) &&
+          c.expression &&
+          ts.isStringLiteral(c.expression)
+        )
+          return c.expression.text;
+        if (
+          ts.isJsxElement(c) &&
+          /^(?:span|strong|em|b|small|i|u|p|div|label|legend)$/.test(
+            c.openingElement.tagName.getText(),
+          )
+        )
+          return contents(c.openingElement);
+        return "";
+      })
+      .join(" "),
+  );
+}
+function classify(tag, n) {
+  const role = value(n, "role");
+  if (
+    /^(input|textarea|select|Input|Textarea|Select|NativeSelect|Checkbox|Switch|Slider|RadioGroupItem|Combobox)$/.test(
+      tag,
+    ) ||
+    /(?:Input|Select|Switch|EditField|DecimalField|DocumentField)$/.test(tag) ||
+    attr(n, "contentEditable") ||
+    /^(textbox|searchbox|combobox|spinbutton|radio|slider|checkbox|switch)$/.test(
+      role,
+    )
+  )
+    return "Campo";
+  if (
+    /^(?:button|summary|Button|Link|a)$/.test(tag) ||
+    /(?:Button|Trigger|MenuItem|MenuCheckboxItem|MenuRadioItem|DialogAction|DialogCancel|DialogClose|SheetClose|Toggle|ToggleGroupItem)$/.test(
+      tag,
+    ) ||
+    /^(button|tab|link|menuitem|menuitemcheckbox|menuitemradio)$/.test(role)
+  )
+    return tag === "a" || tag === "Link" ? "Enlace" : "Botón";
+  if (tag === "option" || tag === "SelectItem" || role === "option")
+    return "Opción";
+  if (
+    [
+      "onClick",
+      "onDoubleClick",
+      "onPointerDown",
+      "onMouseDown",
+      "onKeyDown",
+      "onChange",
+      "onInput",
+      "onPress",
+      "onTouchStart",
+      "onSelect",
+      "onValueChange",
+      "onDrop",
+      "data-tooth-cell",
+    ].some((k) => attr(n, k))
+  )
+    return "Interacción";
+  if (
+    tag.includes("Primitive.") &&
+    /\.([A-Za-z]*(Trigger|Item|Button)|Action|Close|Cancel|Input|Thumb|Toggle|Checkbox|Switch)$/.test(
+      tag,
+    )
+  )
+    return "Primitiva";
+  return "";
+}
+function scan(
+  file,
+  source = fs.readFileSync(file, "utf8"),
+  instrument = false,
+) {
+  const rows = [],
+    inserts = [];
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const loc = (offset) => {
+    const p = tree.getLineAndCharacterOfPosition(offset);
+    return file + ":" + (p.line + 1) + ":" + (p.character + 1);
+  };
+  if (/\.[jt]sx$/.test(file)) {
+    const visit = (n) => {
+      if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
+        const tag = n.tagName.getText(),
+          type = classify(tag, n);
+        if (type) {
+          let node = n.parent,
+            label = "",
+            dynamic = false,
+            owner = "",
+            scope = "",
+            repeat = false;
+          while (node) {
+            if (ts.isJsxElement(node)) {
+              const p = node.openingElement,
+                t = p.tagName.getText();
+              if (!label && /^(?:label|L|Field|FormField|FieldLabel)$/.test(t))
+                label = value(p, "label") || contents(p);
+              if (
+                !scope &&
+                /^(?:form|section|fieldset|DialogContent|TabsContent|Dialog|SheetContent|nav|aside)$/.test(
+                  t,
+                )
+              )
+                scope =
+                  value(p, "aria-label") ||
+                  value(p, "value") ||
+                  value(p, "data-testid");
+            }
+            if (
+              ts.isCallExpression(node) &&
+              /\.((flat)?[mM]ap|forEach)$/.test(node.expression.getText())
+            )
+              repeat = true;
+            if (
+              !owner &&
+              (ts.isFunctionDeclaration(node) ||
+                ts.isVariableDeclaration(node)) &&
+              node.name
+            )
+              owner = plain(node.name.getText());
+            node = node.parent;
+          }
+          const attrs = [
+            "aria-label",
+            "label",
+            "title",
+            "placeholder",
+            "alt",
+            "name",
+          ];
+          const from = attrs.find((k) => value(n, k));
+          const text = contents(n);
+          const name =
+            value(n, "aria-label") ||
+            value(n, "label") ||
+            label ||
+            (type !== "Campo" ? text : "") ||
+            (from ? value(n, from) : "") ||
+            (/^(submit|button|reset)$/.test(value(n, "type"))
+              ? value(n, "value")
+              : "");
+          dynamic =
+            attrs.some((k) => attr(n, k) && !value(n, k)) ||
+            !!attr(n, "aria-labelledby") ||
+            n.attributes.properties.some(ts.isJsxSpreadAttribute) ||
+            (ts.isJsxOpeningElement(n) &&
+              n.parent.children.some(ts.isJsxExpression));
+          const id = loc(n.getStart()),
+            key = value(n, "data-testid") || value(n, "id") || value(n, "name");
+          const event = n.attributes.properties.find((p) =>
+            /^on(Click|Change|Input|Select|DoubleClick|PointerDown|ValueChange|KeyDown|Press|Drop)$/.test(
+              p.name?.getText() || "",
+            ),
+          );
+          const handler = event?.initializer?.expression;
+          const model = (
+            attr(n, "value") ||
+            attr(n, "checked") ||
+            attr(n, "defaultValue")
+          )?.initializer?.expression;
+          // Sólo identificadores del código. Nunca extraer literales, argumentos o valores de ejecución.
+          const binding =
+            model
+              ?.getText()
+              .match(
+                /^[a-zA-Z_$][\w$]*(?:(?:\??\.[\w$]+)|(?:\[[\w$]+\]))*/,
+              )?.[0] || "";
+          const calls = new Set();
+          function collectCalls(node) {
+            if (
+              ts.isCallExpression(node) &&
+              /^[\w$.]+$/.test(node.expression.getText())
+            )
+              calls.add(node.expression.getText());
+            ts.forEachChild(node, collectCalls);
+          }
+          if (handler) collectCalls(handler);
+          const action =
+            handler && ts.isIdentifier(handler)
+              ? handler.text
+              : event?.name.getText() || "";
+          rows.push({
+            id,
+            tag,
+            type,
+            name,
+            key,
+            scope,
+            owner,
+            action,
+            binding,
+            calls: [...calls],
+            repeat,
+            source: name
+              ? dynamic
+                ? "Mixto"
+                : "Literal"
+              : dynamic
+                ? "Dinámico"
+                : attr(n, "id")
+                  ? "Ver asociación"
+                  : "Revisar",
+            input: value(n, "type"),
+          });
+          if (
+            instrument &&
+            !file.startsWith("components/ui/") &&
+            (/^[a-z][\w-]*$/.test(tag) ||
+              /^(Button|Textarea|Input|TabsTrigger|DropdownMenuItem|SelectTrigger|Checkbox|Switch)$/.test(
+                tag,
+              ))
+          )
+            inserts.push([n.tagName.end, ' data-niza-source="' + id + '"']);
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(tree);
+  } else {
+    // Plantillas HTML de las rutas públicas, formularios de ingreso y autenticación.
+    for (const m of source.matchAll(
+      /<(button|input|select|textarea|option|summary|a)\b([^<>]*?)>/gi,
+    )) {
+      const tag = m[1].toLowerCase(),
+        a = m[2];
+      if (tag === "a" && !/\bhref\s*=/.test(a)) continue;
+      const read = (k) =>
+        plain(
+          a.match(
+            new RegExp(
+              "\\b" + k + '\\s*=\\s*["\\x27]([^"\\x27]*)["\\x27]',
+              "i",
+            ),
+          )?.[1],
+        );
+      const text = /button|option|summary|^a$/.test(tag)
+        ? plain(source.slice(m.index + m[0].length).split("<")[0])
+        : "";
+      const name =
+        read("aria-label") ||
+        read("title") ||
+        text ||
+        read("placeholder") ||
+        read("name");
+      rows.push({
+        id: loc(m.index),
+        tag,
+        type:
+          tag === "a"
+            ? "Enlace"
+            : tag === "option"
+              ? "Opción"
+              : /button|summary/.test(tag)
+                ? "Botón"
+                : "Campo",
+        name: name.includes("\${") ? "" : name,
+        key: read("id") || read("name"),
+        owner: "HTML",
+        scope: "",
+        action: "",
+        repeat: false,
+        source: "Plantilla HTML",
+        input: read("type"),
+      });
+    }
+  }
+  if (instrument)
+    for (const [pos, str] of inserts.reverse())
+      source = source.slice(0, pos) + str + source.slice(pos);
+  return { rows, source };
+}
+const plugin = {
+  name: "niza-declarations",
+  setup(build) {
+    build.onLoad({ filter: /\.tsx$/ }, (args) => {
+      const file = path
+        .relative(process.cwd(), args.path)
+        .split(path.sep)
+        .join("/");
+      if (!/^(app|components)\//.test(file)) return;
+      let contents = scan(file, undefined, true).source;
+      if (file === "app/page.tsx")
+        contents = contents.replace(
+          "const liveNewPatient=",
+          "Object.assign(window,{auditNavigate:liveNavigate,auditScreen:liveScreen});const liveNewPatient=",
+        );
+      return { contents, loader: "tsx" };
+    });
+  },
+};
+const inventory = () => {
+  const files = list(),
+    rows = files.flatMap((f) => scan(f).rows);
+  return { files: files.length, rows };
+};
+module.exports = { inventory, plugin };
+if (require.main === module) {
+  const { files, rows } = inventory();
+  console.log(files, rows.length);
+  for (const key of ["type", "source"])
+    console.log(
+      Object.fromEntries(
+        Object.entries(Object.groupBy(rows, (x) => x[key])).map(([k, v]) => [
+          k,
+          v.length,
+        ]),
+      ),
+    );
+  console.log(
+    rows
+      .filter((r) => r.source === "Revisar")
+      .slice(0, 22)
+      .map((r) => [r.id, r.tag, r.owner]),
+  );
+}

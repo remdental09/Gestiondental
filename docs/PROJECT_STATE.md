@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Niza Native · Inventario de controles · 21 de diciembre de 2026
+
+Resultado de escritorio con datos ficticios en 59 vistas. Se analizaron 955 archivos y 2.450 declaraciones (1.141 botones, 724 campos, 133 enlaces, 331 opciones, 96 interacciones y 25 primitivas). 435 declaraciones se enlazaron con el DOM y 2.015 quedan pendientes de asociación directa. Hubo 3.478 apariciones, incluidas repeticiones, y 1.871 señalamientos comprobados por número, 216 de ellos en campos. Los siete elementos fuera del motor eran contenedores de gestos, arrastre y fondos de diálogos. El ensayo no mide el reconocimiento con la voz del usuario.
+
+- El panel local permite buscar y señalar controles sin activar el micrófono. Por voz se puede pedir «muestra los números», «señala el número treinta y uno» o «enfoca el campo ciudad». El vocabulario de la vista se carga al numerarla. Se mantienen las restricciones de confirmación y pagos.
+- Con el CSS compilado, Chrome, Playwright y esbuild disponibles, ejecutar `node scripts/audit-niza-controls.cjs`. Se puede indicar el directorio de dependencias mediante NIZA_BROWSER_MODULES. Genera el inventario local `.niza-audit/controles.html` y los JSON de código y pantalla. El servidor de ensayo lo ofrece en /controles.
+- La auditoría distingue declaraciones estáticas, instancias repetidas, controles bajo diálogos y señalamientos probados con órdenes de texto. Usa datos ficticios y bloquea las escrituras. Queda pendiente comprobar los estados condicionados por datos y permisos que el recorrido no reproduce, además de la voz real.
+
 ## Finanzas y Auditoría · 21 de diciembre de 2026
 
 - Nuevo menú tras Caja. Reporte en CLP sobre datos existentes: producción por fecha de prestación terminada, recaudación por fecha del pago, gastos registrados en caja, cartera actual (por plan), anticipos, autoría del presupuesto, movimientos, arqueos, actividad y correcciones de pago. Titular/admin: clínica; dentista: planes con autoría personal registrada. No se muestran gastos de clínica al dentista colaborador.

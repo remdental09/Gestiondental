@@ -27,7 +27,7 @@ type UiMatch = { ref: string; label: string; context: string; kind: string; inVi
 
 // ——— Qué es interactivo ———
 const EXTRA = '[contenteditable="true"], [contenteditable=""], [role="combobox"], [role="textbox"], [role="slider"], [role="spinbutton"], [role="treeitem"], [role="gridcell"][tabindex], [data-tooth-cell]';
-const INTERACTIVE = SELECTOR + ", " + CONTROL + ", " + EXTRA;
+export const INTERACTIVE = SELECTOR + ", " + CONTROL + ", " + EXTRA;
 // Durante una lectura de pantalla cada elemento se consulta dos veces (él y como padre de sus hijos): se recuerda la respuesta.
 let pointerCache: WeakMap<Element, boolean> | null = null;
 const pointer = (el: Element) => {
@@ -39,36 +39,40 @@ const pointer = (el: Element) => {
   return result;
 };
 
+const LOCAL_TARGETS = '[data-niza-control], [data-tooth-mobile], canvas[aria-label], [aria-label].cursor-pointer, [data-testid="indicadores"].cursor-help';
 const NATIVE = 'button, a[href], select, textarea, input, summary, [role="tab"], [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="textbox"], [role="slider"], [contenteditable="true"]';
 
 const CONTAINER_ROLES = new Set(["tablist", "tabpanel", "menu", "menubar", "listbox", "dialog", "alertdialog", "group", "toolbar", "radiogroup", "grid", "region", "list", "tree", "navigation", "main", "form", "table", "rowgroup"]);
 
-function isInteractive(el: HTMLElement): boolean {
+export function isInteractive(el: HTMLElement): boolean {
   if (el.matches('label[for]')) return false; // su control ya aparece
   if (CONTAINER_ROLES.has(el.getAttribute("role") ?? "")) return false; // contenedores: se recorre lo de adentro
   // Un contenedor grande enfocable (panel con scroll) no es «un botón»: se recorre su contenido.
-  if (!el.matches(NATIVE) && el.querySelector(INTERACTIVE) && (el.innerText ?? el.textContent ?? "").length > 200) return false;
-  if (el.matches(INTERACTIVE)) return true;
+  if (!el.matches(NATIVE + ",[data-tooth-cell]," + LOCAL_TARGETS) && el.querySelector(INTERACTIVE) && (el.innerText ?? el.textContent ?? "").length > 200) return false;
+  if (el.matches(INTERACTIVE + "," + LOCAL_TARGETS)) return true;
   // Filas, tarjetas, días de la agenda e íconos con onClick de React: la manito del mouse los delata.
   return pointer(el) && !(el.parentElement && pointer(el.parentElement)) && !el.closest("button, a[href], [role=button]");
 }
 
 const clean = (text: string | null | undefined, max = 120) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
-function elementLabel(el: HTMLElement): string {
+export function elementLabel(el: HTMLElement): string {
+  if(el.matches("[data-tooth-cell],[data-tooth-mobile]"))return "Pieza "+(el.dataset.toothCell||el.dataset.toothMobile);
   if (el.matches(CONTROL)) return clean(controlLabel(el as Control), 80);
+  if (el.matches('input[type=password],input[type=file],input[type=hidden]')) return "";
   const aria = el.getAttribute("aria-label") || labelledBy(el);
   if (aria) return clean(aria, 90);
   const own = (el as HTMLInputElement).labels?.[0]?.textContent;
   if (own) return clean(own, 90);
-  if (el.tagName === "INPUT") return clean((el as HTMLInputElement).value, 90);
+  if (el.tagName === "INPUT") return clean(el.title || (el.matches('input[type=button],input[type=submit]') ? (el as HTMLInputElement).value : el.getAttribute("name")),90);
+  if (el.isContentEditable || el.matches('[role=textbox],[role=spinbutton]')) return clean(el.title || el.getAttribute("aria-placeholder") || el.getAttribute("data-placeholder"),90);
   const text = clean(el.innerText ?? el.textContent, 90);
   if (text) return text;
   const inner = el.querySelector("img[alt], svg title, [aria-label]");
   return clean(el.getAttribute("title") || inner?.getAttribute("alt") || inner?.getAttribute("aria-label") || inner?.textContent || el.getAttribute("data-tooth-cell") && "Pieza " + el.getAttribute("data-tooth-cell"), 90);
 }
 
-function kindOf(el: HTMLElement): string {
+export function kindOf(el: HTMLElement): string {
   const role = el.getAttribute("role");
   const tag = el.tagName;
   const type = (el as HTMLInputElement).type;
@@ -148,6 +152,18 @@ function scopes(): HTMLElement[] {
   // Menús y listas abiertas viven fuera (en un portal): también se ven.
   const popups = Array.from(document.querySelectorAll<HTMLElement>(POPUPS)).filter(el => visible(el) && !base.contains(el) && !own(el) && !el.parentElement?.closest(POPUPS));
   return [...popups, base];
+}
+
+/** Los mismos ámbitos y nombres para señalar, numerar y consultar la vista. Nunca se leen valores de campos. */
+export function screenControls() {
+  const found = new Set<HTMLElement>();
+  for (const root of scopes()) {
+    for (const el of root.querySelectorAll<HTMLElement>(INTERACTIVE + ",input," + LOCAL_TARGETS)) {
+      if (own(el) || el.matches('input[type=hidden],input[type=password],input[type=file]')) continue;
+      if (visible(el) && isInteractive(el) && el.checkVisibility({ opacityProperty: true })) found.add(el);
+    }
+  }
+  return Array.from(found);
 }
 
 const UI_SEARCH = INTERACTIVE + ', h1, h2, h3, h4, h5, h6, legend, [role="heading"], p, dt, th, [data-niza-anchor]';

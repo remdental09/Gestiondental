@@ -1,12 +1,19 @@
 import {
   runLiveUi,
   SELECTOR,
+  CONTROL,
+  pointAt,
   activeDialog,
   visible,
   own,
   needsSpokenYes,
 } from "./live-ui.ts";
-import { runLiveComputer } from "./live-computer.ts";
+import { numberRuns } from "./dictation/spoken.ts";
+import {
+  runLiveComputer,
+  screenControls,
+  elementLabel,
+} from "./live-computer.ts";
 import { navigationRevision } from "./live-context-route.ts";
 import { refFor } from "./live-refs.ts";
 import {
@@ -42,7 +49,7 @@ export const orders = [
   "vuelve atrás",
 ];
 const numbers =
-  "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte".split(
+  "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete veintiocho veintinueve treinta cuarenta cincuenta sesenta setenta ochenta noventa cien ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos mil".split(
     " ",
   );
 const labels: Record<string, string> = {
@@ -110,6 +117,10 @@ const more = [
     "mueve la imagen hacia la " + d,
   ]),
   ...["guardar", "continuar", "cancelar"].map((x) => "pulsa " + x),
+  "señala el campo",
+  "señala el botón",
+  "enfoca el campo",
+  "señala el número treinta y uno",
   ...numbers.flatMap((n) => [
     "pulsa el número " + n,
     "selecciona el número " + n,
@@ -146,9 +157,19 @@ const travel = [
   "ir a inicio",
   "abre la ficha del paciente",
 ];
-export const grammar = (people: Person[] = []) =>
+export const grammar = (people: Person[] = [], names: string[] = []) =>
   JSON.stringify([
     ...new Set([...orders, ...more].map((s) => "niza " + s)),
+    ...new Set(
+      names.map(
+        (name) =>
+          "niza señala " +
+          name
+            .toLowerCase()
+            .replace(/[^a-záéíóúüñ ]/g, " ")
+            .trim(),
+      ),
+    ),
     ...travel.flatMap((order) => ["niza " + order, order]),
     ...people.slice(0, 500).map(
       (person) =>
@@ -162,6 +183,7 @@ export const grammar = (people: Person[] = []) =>
     "[unk]",
   ]);
 export type Host = {
+  vocabulary?: (names: string[]) => void;
   patients?: () => Person[];
   screen: () => LiveScreen | undefined;
   blocked: () => boolean;
@@ -205,58 +227,69 @@ export function nativeEngine(host: Host) {
     const s = host.screen();
     return [s?.section, s?.tab, s?.patientId, navigationRevision()].join("|");
   };
-  const labelOf = (el: HTMLElement) =>
-    clean(
-      el.getAttribute("aria-label") ||
-        el.innerText ||
-        el.title ||
-        el.getAttribute("value") ||
-        "",
-    );
+  const labelOf = (el: HTMLElement) => clean(elementLabel(el));
   function eligible(el: HTMLElement) {
     if (
       !visible(el) ||
       own(el) ||
-      el.closest('[aria-disabled="true"],:disabled') ||
+      el.closest("[aria-disabled=true],:disabled") ||
       !el.checkVisibility({ opacityProperty: true })
     )
       return false;
-    const modal = activeDialog();
-    if (modal && !modal.contains(el)) return false;
     const r = el.getBoundingClientRect();
     return el.contains(
       document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
     );
   }
-  const controls = () =>
-    Array.from(document.querySelectorAll<HTMLElement>(SELECTOR)).filter(
-      eligible,
-    );
+  const controls = () => screenControls().filter(eligible);
   let numbered: HTMLElement[] = [],
-    poll = 0;
+    titles: string[] = [],
+    poll = 0,
+    layout = "";
   const overlay = document.createElement("div");
+  overlay.setAttribute("aria-hidden", "true");
   function hide() {
     clearInterval(poll);
     overlay.remove();
     numbered = [];
+    titles = [];
+    layout = "";
+    host.vocabulary?.([]);
   }
   function draw() {
-    numbered = controls().slice(0, 20);
+    numbered = controls();
+    titles = numbered.map(elementLabel);
     const zoom = Number(document.documentElement.style.zoom) || 1;
+    const points = numbered.map((el) => {
+      const r = el.getBoundingClientRect();
+      return [
+        Math.max(0, Math.round(r.left / zoom) - 6),
+        Math.max(0, Math.round(r.top / zoom) - 7),
+      ];
+    });
+    const next = JSON.stringify(points);
+    if (next === layout) return;
+    layout = next;
     overlay.replaceChildren(
-      ...numbered.map((el, i) => {
-        const r = el.getBoundingClientRect(),
-          tag = document.createElement("b");
+      ...points.map(([left, top], i) => {
+        const tag = document.createElement("b");
         tag.textContent = String(i + 1);
         tag.style.cssText =
-          "position:fixed;pointer-events:none;z-index:2147483646;background:#49346e;color:white;font: bold 13px sans-serif;padding:2px 4px;border-radius:5px;left:" +
-          Math.max(0, r.left / zoom - 6) +
+          "position:fixed;pointer-events:none;z-index:2147483646;background:#49346e;color:white;font:bold 13px sans-serif;padding:2px 4px;border-radius:5px;left:" +
+          left +
           "px;top:" +
-          Math.max(0, r.top / zoom - 7) +
+          top +
           "px";
         return tag;
       }),
     );
+  }
+  function showNumbers() {
+    clearInterval(poll);
+    document.body.appendChild(overlay);
+    draw();
+    host.vocabulary?.(screenControls().map(elementLabel).filter(Boolean));
+    poll = window.setInterval(draw, 350);
   }
   function release(cancel: boolean) {
     held?.dispatchEvent(
@@ -284,10 +317,7 @@ export function nativeEngine(host: Host) {
   const history: LiveNavigation[] = [];
   async function action(cmd: string, id: number): Promise<boolean> {
     if (cmd === "muestra los numeros") {
-      hide();
-      document.body.appendChild(overlay);
-      draw();
-      poll = window.setInterval(draw, 350);
+      showNumbers();
       return true;
     }
     if (cmd === "oculta los numeros") {
@@ -382,7 +412,65 @@ export function nativeEngine(host: Host) {
     }
     if (cmd === "cierra la ventana")
       return !!(await runLiveUi("close_window", {})).done;
-    const number = cmd.match(/^(?:pulsa|selecciona) el numero (\w+)$/)?.[1];
+    const number = cmd.match(
+      /^(?:pulsa|selecciona|senala|enfoca) (?:el )?numero (.+)$/,
+    )?.[1];
+    let target: HTMLElement | undefined;
+    if (number) {
+      const runs = numberRuns(number);
+      if (
+        runs.length !== 1 ||
+        runs[0].text !== number ||
+        !Number.isInteger(runs[0].value)
+      )
+        return false;
+      const index = runs[0].value - 1;
+      target = numbered[index];
+      if (
+        !target ||
+        controls()[index] !== target ||
+        elementLabel(target) !== titles[index]
+      ) {
+        problem = "Revisa los números de la vista actual";
+        return false;
+      }
+    }
+    const point = cmd.match(
+      /^(senala|enfoca) (?:(?:el |la )?(campo|boton) )?(.+)$/,
+    );
+    if (point) {
+      const field = CONTROL + ", [role=textbox],[contenteditable=true]";
+      const matches = target
+        ? [target]
+        : screenControls().filter(
+            (el) =>
+              (!point[2] || el.matches(field) === (point[2] === "campo")) &&
+              labelOf(el) === point[3],
+          );
+      if (matches.length > 1) {
+        showNumbers();
+        problem =
+          "Hay " +
+          matches.length +
+          " coincidencias. Di «Niza, señala el número…»";
+        return false;
+      }
+      const el = matches[0];
+      if (!el) return false;
+      if (point[1] === "enfoca") {
+        if (
+          !el.matches(field) ||
+          el.closest(
+            "[aria-disabled=true],:disabled,[readonly],[aria-readonly=true]",
+          )
+        )
+          return false;
+        el.focus({ preventScroll: true });
+        if (document.activeElement !== el) return false;
+      }
+      pointAt(el);
+      return true;
+    }
     const wanted = Object.hasOwn(labels, cmd)
       ? clean(labels[cmd])
       : cmd.match(/^pulsa (guardar|cancelar|continuar)$/)?.[1];
@@ -401,7 +489,7 @@ export function nativeEngine(host: Host) {
       const el = confirm
         ? pending?.el
         : number
-          ? numbered[numbers.map(clean).indexOf(number) - 1]
+          ? target
           : wanted
             ? matches.length === 1
               ? matches[0]
@@ -411,7 +499,15 @@ export function nativeEngine(host: Host) {
                   e.matches("[role=option],[role=radio],input[type=radio]"),
                 )[1]
               : hit?.closest<HTMLElement>(SELECTOR);
-      if (!el || !eligible(el) || el.closest("[role=alertdialog]"))
+      if (
+        !el ||
+        el.matches(
+          "canvas,[aria-label].cursor-pointer:not(button,input,select,textarea,a,[role=button])",
+        ) ||
+        !screenControls().includes(el) ||
+        !eligible(el) ||
+        el.closest("[role=alertdialog]")
+      )
         return false;
       if (cmd.includes("pestana") && !el.matches("[role=tab]")) return false;
       if (/casilla|esa opcion/.test(cmd)) {
@@ -698,9 +794,11 @@ export function nativeEngine(host: Host) {
         return true;
       }
       const phrase = s.slice(5);
-      const parts = resolveSection(phrase.replace(/^abre (?:la |el )?/, ""))
-        ? [phrase]
-        : phrase.split(/ y (?:luego )?/);
+      const parts =
+        /^(senala|enfoca|(?:pulsa|selecciona) (?:el )?numero) /.test(phrase) ||
+        resolveSection(phrase.replace(/^abre (?:la |el )?/, ""))
+          ? [phrase]
+          : phrase.split(/ y (?:luego )?/);
       if (s !== "niza confirmo") pending = undefined;
       let ok = false;
       if (

@@ -1,4 +1,54 @@
 exports.fixture = function (path) {
+  if (path === "/api/implantes") return { implants: [], labels: [] };
+  if (path === "/api/caja")
+    return {
+      today: "2026-12-21",
+      detail: null,
+      outside: [],
+      lastFund: null,
+      sessions: [],
+    };
+  if (path === "/api/dashboard")
+    return require("../lib/dashboard.ts").buildDashboard(
+      {
+        patients: [],
+        calendar: [],
+        appointments: [],
+        evolutions: [],
+        budgets: [],
+        payments: [],
+        profiles: new Map(),
+        confirmedEvents: new Set(),
+        declinedEvents: new Set(),
+        attendance: {},
+      },
+      {
+        year: 2026,
+        month: 12,
+        today: "2026-12-21",
+        validityDays: 30,
+        professional: "",
+        titularId: "demo",
+        titularName: "Prueba",
+        clinicName: "Ensayo",
+        methodLabel: (m) => m,
+      },
+    );
+  if (path === "/api/orthodontics")
+    return {
+      data: require("../lib/orthodontics.ts").emptyOrtho(),
+      finished: false,
+    };
+  if (path === "/api/endodontics")
+    return {
+      days: [],
+      data: {
+        version: 1,
+        cases: [
+          require("../lib/endodontics.ts").newCase("demo", 16, "2026-01-01"),
+        ],
+      },
+    };
   const data = {
     viewer: {
       registered: true,
@@ -66,17 +116,21 @@ exports.fixture = function (path) {
                     amountUsd: 0,
                   },
                 }
-              : {};
+              : null;
 };
-exports.buildHome = function (esbuild, trial = false) {
+exports.buildHome = function (esbuild, trial = false, audit = false) {
   return esbuild.build({
     stdin: {
       contents:
+        (audit
+          ? 'import {screenControls,kindOf,elementLabel,INTERACTIVE} from "./lib/live-computer";import {nativeEngine} from "./lib/niza-native";import {activeDialog,own,visible,contextLabel} from "./lib/live-ui";import {SPEAKDENT_PATIENT_TABS as tabs,SPEAKDENT_SECTIONS as sections} from "./lib/speakdent-map";Object.assign(window,{nativeEngine,activeDialog,screenControls,kindOf,elementLabel,INTERACTIVE,visible,own,contextLabel,tabs,sections});'
+          : "") +
         'import Home from "./app/page";import {createRoot} from "react-dom/client";createRoot(document.querySelector("#app")).render(<Home/>);',
       loader: "tsx",
       resolveDir: process.cwd(),
     },
     plugins: [
+      ...(audit ? [require("./niza-control-source.cjs").plugin] : []),
       {
         name: "wasm",
         setup(b) {

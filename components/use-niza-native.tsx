@@ -1,3 +1,4 @@
+import { NizaControlGuide } from "./niza-control-guide";
 import { useState, useEffect, useRef } from "react";
 import { listenLocal } from "../lib/niza-audio";
 import { trialOnly, type Host } from "../lib/niza-native";
@@ -137,6 +138,7 @@ export function useNizaNative(
           Reportar activación involuntaria
         </button>
       </details>
+      <NizaControlGuide />
     </div>
   );
   return { active, control, pause };
