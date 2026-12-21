@@ -68,6 +68,15 @@ function groupedRutBody(value: string): string | null {
       if (/^\d{1,2}$/.test(digits[0]) && digits[1].length === 3 && digits[2].length === 3) return digits.join("");
     }
   }
+  // Cifras sueltas mezcladas con pares, como se dicta un celular (PR 1120): «cinco, siete, tres, siete, cero, once»,
+  // «cincuenta y siete, treinta y siete, cero, once». Cada número dicho vale sus cifras, en orden; nada se rellena.
+  const pieces = numberRuns(body);
+  if (pieces.length >= 2 && pieces[0].start === 0 && pieces[pieces.length - 1].end === body.length
+    && pieces.every((run, i) => i === 0 || /^[\s.,;:]+$/u.test(body.slice(pieces[i - 1].end, run.start)))
+    && pieces.every(run => /^\d+$/.test(run.text) || run.spoken && Number.isInteger(run.value) && run.value >= 0 && run.value < 100)) {
+    const digits = pieces.map(run => /^\d+$/.test(run.text) ? run.text : String(run.value)).join("");
+    if (/^\d{6,8}$/.test(digits)) return digits;
+  }
   return null;
 }
 
