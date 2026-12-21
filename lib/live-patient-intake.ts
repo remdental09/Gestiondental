@@ -483,6 +483,14 @@ export function registeredMatches<T extends RegisteredPatient>(fields: LivePatie
   return { byRut: byRut.slice(0, 5), byName: byName.slice(0, 5) };
 }
 
+/** Aviso de homónimo. Si la única coincidencia es la ficha abierta, lo dice: suele ser un dato que faltaba. */
+export function registeredNameMessage(matches: RegisteredPatient[], openPatientId: number | null | undefined): string {
+  const names = matches.map(item => item.name + (item.rut ? " (RUT " + item.rut + ")" : "")).join("; ");
+  if (matches.length === 1 && openPatientId != null && matches[0].id === openPatientId)
+    return `Ya hay ficha con ese nombre: ${names}, y es la que está abierta en pantalla (patientId ${openPatientId}). Pregunta una vez si es para esa ficha: si lo es, agrega el dato con update_patient_contact y no crees otra; solo si dice que es otra persona, repite con differentPerson=true.`;
+  return `Ya hay ficha con ese nombre: ${names}. Pregunta si es esa persona y abre su ficha; solo si dice que es otra persona, repite con differentPerson=true.`;
+}
+
 /** Lo que conviene completar después; nunca bloquea el guardado. */
 export function livePatientPending(fields: { name: string; rut: string; birthDate: string; phone: string }): string[] {
   const parts = fields.name.trim().split(/\s+/).filter(Boolean);

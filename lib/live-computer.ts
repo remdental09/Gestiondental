@@ -2,7 +2,7 @@ import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
+  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
   needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
@@ -492,7 +492,7 @@ async function typeText(args: Record<string, unknown>, approved: boolean): Promi
     const control = el as Control;
     const email = isEmailField(el as unknown as { type?: string }, label);
     const converted = mode === "clear" ? "" : fieldValue(el as unknown as { type?: string }, label, raw);
-    if (converted === null) { before.watch.stop(); return { done: false, message: email ? `No entendí el correo «${raw}». ${EMAIL_SPELL_HINT}` : `«${raw}» no es ${(el as HTMLInputElement).type === "time" ? "una hora" : "una fecha"} válida para «${label}». Pregúntala de nuevo.` }; }
+    if (converted === null) { before.watch.stop(); return { done: false, message: fieldProblem(el as unknown as { type?: string }, label, raw) }; }
     const previous = String(control.value ?? "");
     control.focus?.({ preventScroll: true });
     // Un correo no se agrega al texto anterior: la caja queda con la dirección armada.

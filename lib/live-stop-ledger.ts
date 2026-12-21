@@ -39,6 +39,9 @@ const PENDING_PHASES = new Set(["awaiting_confirmation", "awaiting_input", "prop
 /** Solo miran la pantalla (no la mueven ni cambian nada): siguen permitidas tras «detente» para ver qué quedó. */
 const SCREEN_READS = new Set(["get_screen_state", "look_at_screen", "list_buttons"]);
 
+/** Pasos internos de Niza: no son acciones que se le informen al profesional («Falló: select_engine» cuando sí había cargado). */
+const INTERNAL = new Set(["stop_ui_actions", "select_engine"]);
+
 export class LiveStopLedger {
   private halted = false;
   private entries = new Map<string, Entry>();
@@ -88,7 +91,7 @@ export class LiveStopLedger {
   report(): StopReport {
     const out: StopReport = { completed: [], pending: [], failed: [], running: [], notRun: [] };
     for (const entry of this.entries.values()) {
-      if (entry.name === "stop_ui_actions") continue;
+      if (INTERNAL.has(entry.name)) continue;
       if (entry.state === "done") out.completed.push(entry.name);
       else if (entry.state === "pending") out.pending.push(entry.name);
       else if (entry.state === "failed") out.failed.push(entry.name);
@@ -109,4 +112,10 @@ export function stopOutcome(report: StopReport, scrollStopped: boolean): Record<
   if (report.failed.length) parts.push("Falló o quedó sin verificar: " + report.failed.join(", ") + ".");
   parts.push(STOP_PRESERVED, "No hagas nada más hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.");
   return { done: true, stopped: true, ...report, message: parts.join(" ") };
+}
+
+/** Lo mismo para la pantalla: sin nombres de funciones ni instrucciones para Niza (captura de Luis, 21-dic-2026). */
+export function stopNoticeForScreen(report: StopReport): string {
+  return "Me detuve." + (report.notRun.length ? " Lo que faltaba no se hizo." : "") +
+    (report.running.length ? " Algo ya estaba en curso: revisa si quedó hecho." : "") + " Lo preparado quedó tal cual.";
 }

@@ -103,7 +103,7 @@ for(const [width,voice] of [[1280,true]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['stop_ui_actions','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
@@ -188,6 +188,24 @@ for(const [width,voice] of [[1280,true]]){
  await p.mouse.click(5,300);
  await p.getByText('Niza se detuvo').first().waitFor({timeout:3000});
  release3();await p.waitForTimeout(300);
+ // 3b) Detenida, nada que escriba corre sin orden; una orden nueva que llega solo por trozos (sin transcripción final) la reanuda.
+ const callOnly=async(name,args={})=>{
+  const item={type:'function_call',name,arguments:JSON.stringify({patientId:1,...args}),call_id:'solo'+(++seq)};
+  await p.evaluate(item=>{window.receipt=null;mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},item);
+  await p.waitForFunction(()=>window.receipt);return p.evaluate(()=>window.receipt);
+ };
+ assert.equal((await callOnly('open_budget_draft',{newDraft:true})).stopped,true,'sin orden nueva sigue detenida');
+ await p.waitForTimeout(1700);
+ await p.evaluate(()=>{for(const delta of ['Ahora ','abre un ','presupuesto nuevo'])mock.emit({type:'session.input_transcript.delta',delta})});
+ const resumed=await callOnly('open_budget_draft',{newDraft:true});
+ assert.notEqual(resumed.stopped,true,'la orden por trozos reanuda: '+JSON.stringify(resumed));
+ assert.equal(await p.getByText('Niza se detuvo').count(),0,'el aviso se retira');
+ // La pantalla no lee nombres de funciones al detenerse.
+ const halted=await callOnly('stop_ui_actions');
+ assert.equal(halted.stopped,true,JSON.stringify(halted));
+ await p.getByText('Me detuve.').first().waitFor({timeout:3000});
+ assert.match(await p.getByTestId('gpt-live-navigation').innerText(),/^Me detuve\.[^_]*Lo preparado quedó tal cual\.$/);
+ await p.screenshot({path:'/tmp/niza-detenida-'+width+'.png'});
  // 4) Si el profesional cambia la pantalla a mano, Niza lo sabe en su siguiente resultado; si Niza navega, no hay aviso.
  await p.unroute('**/api/live/action');
  await p.waitForTimeout(3200);

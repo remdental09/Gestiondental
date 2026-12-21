@@ -193,7 +193,7 @@ import { NO_PRIORITY, PriorityDialog, PriorityEditField, PriorityField, Priority
 import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 import type { LiveNavigation } from "@/lib/live-navigation";
 import { liveProfilePatch } from "@/lib/live-patient-profile";
-import { autoSkippedNote, inferredGenderNote, livePatientPending, namesMatch, newPatientGuide, settleProfileMisses, registeredMatches, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
+import { autoSkippedNote, inferredGenderNote, livePatientPending, namesMatch, newPatientGuide, settleProfileMisses, registeredMatches, registeredNameMessage, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
 import { INSTALLED_APP_COOKIE_VALUE, isInstalledDisplay, NIZA_LAUNCHER_KEY } from "@/lib/install-app";
 import { addDismissed, INTAKE_ALERT_DISMISSED_KEY, INTAKE_ALERT_SOUND_KEY, intakesToAnnounce, newArrivals, playIntakeChime, readDismissed, type IntakeAlertItem } from "@/lib/intake-alert";
@@ -2034,7 +2034,7 @@ export default function Home(){
     const found=registeredMatches(intake.fields,patients);
     const describe=(item:Patient)=>({patientId:item.id,name:item.name,rut:item.rut||"",birthDate:item.birthDate||""});
     if(found.byRut.length)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:`Ya está ingresado con ese documento: ${found.byRut[0].name}. Abre su ficha con open_patient_record (patientId ${found.byRut[0].id}); no se crea otra.`};
-    if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:`Ya hay ficha con ese nombre: ${found.byName.map(item=>item.name+(item.rut?" (RUT "+item.rut+")":"")).join("; ")}. Pregunta si es esa persona y abre su ficha; solo si dice que es otra persona, repite con differentPerson=true.`};
+    if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:registeredNameMessage(found.byName,section==="Ficha clínica"?selectedIdRef.current:null)};
     if(modalRef.current!=="patient")openNewPatientForm("");
     if(intake.quick)newPatientQuickRef.current=true;
     if(intake.skip?.length)newPatientSkippedRef.current=[...new Set([...newPatientSkippedRef.current,...intake.skip])];

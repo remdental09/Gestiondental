@@ -51,9 +51,9 @@ export class SilenceTrace {
 const ago = (now: number, at: number | null | undefined) => at == null || !Number.isFinite(at) ? "nunca" : Math.max(0, Math.round((now - at) / 1000)) + "s";
 
 /** Resumen de ≤200 caracteres: cuánto hacía de cada cosa y los últimos eventos (con segundos antes del corte). */
-export function silenceSummary(input: { now: number; reason: string; userVoiceAt: number | null; nizaVoiceAt: number | null; lastWorkAt: number | null; pendingCalls: number; responseBusy: boolean; entries: readonly TraceEntry[] }): string {
+export function silenceSummary(input: { now: number; reason: string; userVoiceAt: number | null; nizaVoiceAt: number | null; lastWorkAt: number | null; pendingCalls: number; responseBusy: boolean; asked?: boolean; task?: boolean; entries: readonly TraceEntry[] }): string {
   const { now } = input;
-  const head = `${input.reason}; prof ${ago(now, input.userVoiceAt)}, Niza ${ago(now, input.nizaVoiceAt)}, trabajo ${ago(now, input.lastWorkAt)}, fn ${input.pendingCalls}, resp ${input.responseBusy ? 1 : 0}.`;
+  const head = `${input.reason}; prof ${ago(now, input.userVoiceAt)}, Niza ${ago(now, input.nizaVoiceAt)}, trabajo ${ago(now, input.lastWorkAt)}, fn ${input.pendingCalls}, resp ${input.responseBusy ? 1 : 0}${input.asked === undefined ? "" : `, preg ${input.asked ? 1 : 0}`}${input.task === undefined ? "" : `, tarea ${input.task ? 1 : 0}`}.`;
   const tail: string[] = [];
   let length = head.length;
   for (let i = input.entries.length - 1; i >= 0; i--) {
