@@ -8,7 +8,7 @@ type Data = Record<string, unknown>;
 const record = (v: unknown): Data | null => v && typeof v === "object" && !Array.isArray(v) ? v as Data : null;
 const positive = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 import { cleanImageMetadata, CLINICAL_IMAGE_KINDS } from "./clinical-image-metadata.ts";
-import { cleanClinicalDocumentContent, isClinicalDocumentKind } from "./clinical-documents.ts";
+import { cleanClinicalDocumentContent, isClinicalDocumentKind, CLINICAL_DOCUMENT_LABEL } from "./clinical-documents.ts";
 import { clinicalValueKey as stable, sameClinicalValue } from "./clinical-value.ts";
 export { sameClinicalValue } from "./clinical-value.ts";
 const editable = ["tooth", "brand", "system", "connection", "diameter", "length", "placedOn", "torque", "isq", "productId", "note", "treatmentPlan"];
@@ -193,12 +193,13 @@ export function planDocumentChange(args: Data, data: Data): Plan | ReturnType<ty
   const doc=data.documents.map(record).find(d=>d?.id===documentId&&d.patientId===patientId);
   if(!doc||!isClinicalDocumentKind(doc.kind)||typeof doc.content!=="string")return error("No encontré ese documento en la ficha.");
   const fingerprint=stable(doc), expectedContent=doc.content;
+  const title=(typeof doc.title==="string" ? doc.title.replace(/\s+/g," ").trim().slice(0,90) : "") || CLINICAL_DOCUMENT_LABEL[doc.kind];
   if(operation==="delete"||operation==="annul"){
     if(operation==="delete"&&doc.status!=="borrador"||operation==="annul"&&doc.status!=="emitido")
       return error("Solo se borran borradores y se anulan documentos emitidos.");
     return {path:operation==="delete"?"/api/documentos/borrar":"/api/documentos/anular",method:"POST",
       body:{id:documentId,patientId,expectedContent},fingerprint,
-      question:(operation==="delete"?"¿Borro el borrador ":"¿Anulo el documento ")+documentId+"?",
+      question:operation==="delete"?"¿Borro el borrador «"+title+"»?":"¿Anulo «"+title+"»?",
       verify:fresh=>Array.isArray(fresh.documents)&&(operation==="delete"?!fresh.documents.some(d=>record(d)?.id===documentId)
         :fresh.documents.some(d=>record(d)?.id===documentId&&record(d)?.status==="anulado"))};
   }
@@ -219,7 +220,7 @@ export function planDocumentChange(args: Data, data: Data): Plan | ReturnType<ty
     return error("Un campo excede el límite o contiene caracteres inválidos. Revísalo antes de guardar.");
   return {path:"/api/documentos",method:"POST",body:{patientId,kind:doc.kind,content,
     ...(operation==="update"?{draftId:documentId,expectedContent}:{replacesId:documentId,expectedContent})},fingerprint,
-    question:operation==="update"?"¿Guardo la corrección del borrador "+documentId+"?":"¿Creo un borrador de reemplazo del documento "+documentId+"?",
+    question:operation==="update"?"¿Guardo la corrección de «"+title+"»?":"¿Creo un borrador de reemplazo de «"+title+"»?",
     verify:(fresh,receipt)=>{const id=operation==="update"?documentId:record(receipt.document)?.id;
       return Array.isArray(fresh.documents)&&fresh.documents.some(d=>{const r=record(d);if(!r||r.id!==id||r.status!=="borrador")return false;
         try{return sameClinicalValue(JSON.parse(String(r.content)),content);}catch{return false;}});}};
@@ -252,7 +253,7 @@ export async function runRecordManagement(name:string, raw:Data, deps:Management
     if(!("path" in plan))return plan;
     const fingerprint=deps.home ? stable([deps.home.scope,deps.home.name,patientId,plan.fingerprint]) : plan.fingerprint;
     if(!confirmationId){
-      const question=askVoiceConfirmation(name,args,deps.home ? "Ficha de "+deps.home.name+" (ID "+patientId+"). "+plan.question : plan.question);
+      const question=askVoiceConfirmation(name,args,deps.home ? "Ficha de "+deps.home.name+(name==="manage_clinical_document"?". ":" (ID "+patientId+"). ")+plan.question : plan.question);
       getMap(deps.conversation).set(question.confirmationId,fingerprint);
       return {...question,review:plan.body??{operation:args.operation,implantId:args.implantId}};
     }

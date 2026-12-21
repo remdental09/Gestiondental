@@ -15,9 +15,10 @@ test("solo consentimiento sin firma usa enlace; firmado y otros documentos usan 
   assert.equal(consentDeliveryMode({...doc, signature:{status:"firmado"}}), "pdf");
   for (const kind of ["receta", "receta_magistral", "orden", "certificado"]) assert.equal(consentDeliveryMode({...doc,kind}),"pdf");
 });
-test("confirmación verbal ligada a envío para firma, folio y destinatario", async () => {
+test("confirmación verbal de firma ligada al documento y destinatario sin repetir folio", async () => {
   const first = await prepareLiveDocumentDelivery(args, doc, patient, preview);
-  assert.equal(first.ok, false); assert.match(first.result.question, /00052.*firma remota.*patient@example.invalid/);
+  assert.equal(first.ok, false); assert.match(first.result.question, /Consentimiento ficticio.*firma remota.*patient@example.invalid/);
+  assert.doesNotMatch(first.result.question, /00052/); assert.equal(first.result.documentId, 52);
   const approved = await prepareLiveDocumentDelivery({...args,confirmationId:first.result.confirmationId}, doc, patient, preview);
   assert.equal(approved.ok,true); assert.equal(approved.confirmedTo,to);
 });

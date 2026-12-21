@@ -365,7 +365,9 @@ async function finishVerified(db: DraftDb, o: DraftOwner, draft: BudgetDraft, sa
   await rememberContext(db, o, { patientId: draft.patientId, draftId: null, savedBudgetId: saved.id, viewedBudgetId: saved.id, operation: "save_budget_draft", result: "verified" });
   const totals = budgetTotals(saved.items);
   return { ok: true, saved: true, verified: true, replayed, draftId: draft.id, budgetId: saved.id, patientId: draft.patientId, totals,
-    message: (replayed ? "Ese guardado ya estaba hecho: " : "") + "Presupuesto número " + saved.id + " guardado y verificado en la ficha (total " + totals.total.toLocaleString("es-CL") + " pesos)." };
+    message: replayed
+      ? "Ese guardado ya estaba hecho y se verificó en la ficha (total " + totals.total.toLocaleString("es-CL") + " pesos)."
+      : "Presupuesto número " + saved.id + " guardado y verificado en la ficha (total " + totals.total.toLocaleString("es-CL") + " pesos)." };
 }
 
 /**
@@ -385,9 +387,9 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
         return { ...(await finishVerified(db, o, draft, saved, true)), alreadySaved: true };
       return { ok: true, saved: true, verified: false, modifiedAfterSave: true, alreadySaved: true,
         draftId: draft.id, patientId: draft.patientId, budgetId: saved.id,
-        message: "El presupuesto número " + saved.id + " ya se guardó, pero su contenido actual no coincide con ese borrador. No creé otro; revisa el folio antes de continuar." };
+        message: "El presupuesto ya se guardó, pero su contenido actual no coincide con ese borrador. Revisa la ficha antes de continuar." };
     }
-    return { ok: false, saved: true, verified: false, budgetId: draft.savedBudgetId, message: "El presupuesto número " + draft.savedBudgetId + " se guardó, pero ya no está en la ficha (¿papelera?). No se creó otro." };
+    return { ok: false, saved: true, verified: false, budgetId: draft.savedBudgetId, message: "El presupuesto se guardó, pero ya no está en la ficha (¿papelera?). No se creó otro." };
   }
   const expected = input.revision === undefined || input.revision === null || input.revision === "" ? null : revisionNumber(input.revision);
   if (input.revision !== undefined && input.revision !== null && input.revision !== "" && expected === null) return { ok: false, saved: false, message: "Revisión inválida." };
@@ -435,12 +437,12 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
       await setStatus(db, o, draft.id, "saved", { error: "El folio " + folio + " cambió después de guardarse.", budgetId: folio, operation: operationId });
       await rememberContext(db, o, { patientId: draft.patientId, draftId: null, savedBudgetId: folio, viewedBudgetId: folio, operation: "save_budget_draft", result: "modified" });
       return { ok: true, saved: true, verified: false, modifiedAfterSave: true, draftId: draft.id, budgetId: folio,
-        message: "El guardado anterior sí creó el presupuesto número " + folio + ", pero después cambió y ya no coincide con el borrador. No se creó otro: el borrador quedó enlazado a ese folio. Revisa el presupuesto " + folio + "." };
+        message: "El guardado anterior creó el presupuesto, pero después cambió y ya no coincide con el borrador. No se creó otro. Revisa la ficha." };
     }
     if (check.body.creationStatus === "archived") {
       // Queda «guardado» con ese folio: un nuevo «guárdalo» responde que está en la papelera y nunca crea otro.
       await setStatus(db, o, draft.id, "saved", { error: "Folio archivado", budgetId: check.body.budgetId ?? null, operation: operationId });
-      return { ok: false, saved: true, verified: false, budgetId: check.body.budgetId, message: "Ese guardado ya creó el folio " + check.body.budgetId + " y luego se archivó o eliminó. No se creó otro; revisa la papelera." };
+      return { ok: false, saved: true, verified: false, budgetId: check.body.budgetId, message: "Ese guardado ya creó el presupuesto y luego se archivó o eliminó. No se creó otro. Revisa la papelera." };
     }
     if (check.body.creationStatus === "cancelled") { await setStatus(db, o, draft.id, "error", { error: "Solicitud cancelada", clearOperation: true, operation: operationId }); return { ok: false, saved: false, message: "La solicitud anterior fue cancelada. Pide guardar otra vez." }; }
     // missing: el servidor nunca la recibió. Se envía con la MISMA clave: si llega dos veces, crea un solo folio.
@@ -478,7 +480,7 @@ export async function saveDraft(db: DraftDb, o: DraftOwner, start: BudgetDraft, 
   const saved = await deps.readBudget(id).catch(() => null);
   if (!matchesSaved(saved, draft, prepared.title, prepared.items)) {
     await setStatus(db, o, draft.id, "uncertain", { error: "No se pudo comprobar la versión guardada.", budgetId: id, operation: operationId });
-    return { ok: false, saved: false, verified: false, uncertain: true, budgetId: id, draftId: draft.id, message: "Se recibió el folio " + id + " pero no pude comprobar su contenido. No se creó otro; vuelve a pedir guardar para verificarlo." };
+    return { ok: false, saved: false, verified: false, uncertain: true, budgetId: id, draftId: draft.id, message: "El servidor devolvió un folio, pero no pude comprobar su contenido. No se creó otro. Vuelve a pedir guardar para verificarlo." };
   }
   return finishVerified(db, o, draft, saved!, response.body.replayed === true, operationId);
 }

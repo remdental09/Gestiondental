@@ -56,7 +56,17 @@ export const NIZA_RULE_KINDS: Record<NizaRuleKind, string> = {
   vista: "Qué se muestra en pantalla",
 };
 
+const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuestos y las recetas, di el folio una sola vez al confirmar el guardado verificado. Si el profesional ya dijo el folio, no lo repitas. En los pasos siguientes di solo la acción o el estado, sin leer el número ni los identificadores internos de las herramientas. Repite el folio únicamente si te lo piden, cambió o hace falta distinguir documentos.";
+
 export const NIZA_RULES: NizaRule[] = [
+  {
+    id: "documento-folio-una-vez", tipo: "comportamiento", motores: "base",
+    orden: ["folio", "documento", "receta", "certificado", "presupuest", "consentimiento", "orden de examenes"],
+    ejemplo: "Guarda el certificado y envíalo",
+    regla: DOCUMENT_FOLIO_SPEECH, capaVoz: DOCUMENT_FOLIO_SPEECH,
+    origen: { fecha: "2026-12-20", motivo: "Luis pidió que GPT Live diga el folio una sola vez por documento y deje de repetirlo en cada paso." },
+    prueba: "tests/niza-folio-una-vez.test.mjs", estado: "vigente",
+  },
   {
     id: "voz-inicio-sin-espera-duplicada", tipo: "clic-espera", motores: "base",
     orden: ["niza despierta", "activar niza", "hablar con niza"], ejemplo: "Niza, despierta por favor",
