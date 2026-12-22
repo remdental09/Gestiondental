@@ -56,7 +56,7 @@ export function hasUnsavedTyping(dialog: TypedDialog): boolean {
 
 /** Botón que cierra una ventana sin guardar: «Cerrar», la X, «Cancelar» o «Volver» (nunca «Cancelar cita» ni similares). */
 export const isCloseLabel = (label: string): boolean =>
-  /^(cerrar|cerrar ventana|cerrar dialogo|cerrar ficha de la pieza|cancelar|volver|x|×|✕)$/.test(label.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim());
+  /^(cerrar|cerrar (la |el |las )?(ventana( de la pieza| del implante| periodontal)?|dialogo|ficha de la pieza|pieza|alertas|ayuda|aviso|menu|panel|imagen|lector|lienzo de imagenes|pantalla completa|resumen de anamnesis|sugerencias)|cancelar|volver|x|×|✕)$/.test(label.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim());
 
 // Al volver a manos libres no queda ninguna ventana emergente (Luis, 16-dic-2026: «cuando se inicie el manos libres en
 // teléfonos, pase a SpeakDent y vuelva a manos libres, que no quede ninguna ventana emergente abierta»).

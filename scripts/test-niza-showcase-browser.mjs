@@ -76,7 +76,7 @@ for(const [width,voice] of [[1366,true]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['stop_ui_actions','make_budget','click','fill_form','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['stop_ui_actions','close_window','press_button','look_at_screen','choose_option','resolve_clinical_context','make_budget','click','fill_form','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
@@ -174,6 +174,33 @@ for(const [width,voice] of [[1366,true]]){
  assert.deepEqual(await p.evaluate(()=>[document.body.style.overflow,document.querySelectorAll('[role=dialog]').length]),['',0]);
  const large=await run('Haz doble clic en la 3.6','click',{label:'Seleccionar pieza FDI 3.6',double:true,expect:'odontograma editable'});
  assert.equal(large.verified,true,JSON.stringify(large).slice(0,600));await p.waitForTimeout(700);await shot('5-pieza-en-grande');
+ // 5c) Ventanas, paneles y desplegables como lugar de trabajo; la pieza elegida se conserva (22-dic-2026, segunda lista de Luis).
+ const screen=()=>run('¿Dónde estamos?','get_screen_state');
+ assert.match((await screen()).dialog,/FDI 3\.6/);assert.deepEqual((await screen()).tooth,{fdi:'3.6',chile:'30'});
+ let list=await run('Abre estado general','click',{label:'Estado general'});
+ assert.ok(list.options.includes('Corona'),JSON.stringify(list).slice(0,600));await p.waitForTimeout(200);await shot('6-desplegable-en-ventana');
+ assert.equal((await screen()).panel,'Estado general');
+ const all=await run('Cierra todo','close_window',{all:true});
+ assert.equal(all.closed,true,JSON.stringify(all));assert.equal((await screen()).dialog,undefined);
+ // Otra pieza, de un cuadrante que no se veía; y con la ventana de una pieza abierta, la siguiente.
+ assert.equal((await run('Elige la 2.5','click',{label:'pieza 2.5'})).done,true);assert.equal((await screen()).tooth.fdi,'2.5');
+ await run('Ábrela en grande','click',{label:'pieza 2.5',double:true});
+ assert.equal((await run('Ahora la 1.4','press_button',{label:'la pieza 1.4'})).done,true);assert.deepEqual([(await screen()).tooth.fdi,(await screen()).dialog],['1.4',undefined]);
+ const same=await run('Márcala','resolve_clinical_context',{intent:'misma_pieza'});assert.equal(same.fdi,'1.4',JSON.stringify(same));
+ const crown=await run('Ponle corona','choose_option',{label:'Estado general',option:'Corona'});
+ assert.equal(crown.done,true);assert.match(crown.message,/todavía NO está guardado/);assert.ok(crown.state.form.buttons.includes('Confirmar y guardar'),JSON.stringify(crown.state));
+ await run('Cierra','close_window');
+ // La referencia que dejó de existir se reencuentra en la misma pantalla, y en otra no.
+ const ref=(await run('Mira','look_at_screen',{query:'pieza FDI 1.4'})).view.find(line=>/^e\d+ botón/.test(line)).split(' ')[0];
+ await run('Evoluciones','click',{label:'Evoluciones'});
+ const lost=await run('Esa','click',{ref});assert.equal(lost.done,false);assert.ok(lost.view.length>5,'trae la pantalla de ahora');
+ await run('Odontograma','click',{label:'Odontograma'});assert.equal((await screen()).tooth.fdi,'1.4','la pieza se conserva al cambiar de pestaña');
+ assert.equal((await run('Esa','click',{ref})).done,true);
+ for(const label of ['Sin alertas','Acceso rápido: abrir módulos','Documentación']){
+  const opened=await run('Abre '+label,'click',{label});assert.equal(opened.done,true,label);
+  if(label!=='Documentación')assert.ok(opened.state.panel&&opened.view[1].startsWith('Encima está abierto'),JSON.stringify(opened).slice(0,500));
+  const shut=await run('Ciérrala','close_window');assert.equal(shut.closed,true,label+' '+JSON.stringify(shut));assert.equal((await screen()).panel,undefined);
+ }
  // 6) El puntero no recibe clics ni aparece en lo que Niza lee de la pantalla.
  assert.equal(await p.evaluate(()=>getComputedStyle(document.querySelector('.niza-showcase')).pointerEvents),'none');
  assert.deepEqual(errors,[]);

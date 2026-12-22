@@ -264,7 +264,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "clic-cierra-ventanas", tipo: "clic-espera", motores: "base",
     orden: ["cierra", "cierrala"], ejemplo: "Listo, cierra la ventana",
-    regla: "«Cierra», «ciérrala» o «listo, cierra» = close_window (la ventana de más arriba). Si trae datos sin guardar, lee su pregunta y espera el sí.",
+    regla: "«Cierra», «ciérrala» o «listo, cierra» = close_window (ventana, panel, menú o lista de más arriba); «cierra todo» = close_window con all=true. Si trae datos sin guardar, lee su pregunta y espera el sí.",
     ancla: { texto: "usa close_window (cierra la de más arriba)" },
     codigo: { archivo: "lib/live-cleanup.ts", contiene: "export function closeFinishedDialogs" },
     origen: { fecha: "2026-12-14", motivo: "Luis: «Niza no sabe cerrar ventanas emergentes después de guardar»." },
@@ -410,6 +410,14 @@ export const NIZA_RULES: NizaRule[] = [
     codigo: { archivo: "lib/live-computer.ts", contiene: "check = await verifyShown(expected(args));" },
     origen: { fecha: "2026-12-22", motivo: "Luis pidió capacidad efectiva de manipular la interfaz (leer, pulsar, doble clic, ventanas, desplazarse, verificar). En el computador Niza decía «Hice doble clic» sin que se abriera la pieza, y «Abrí…» aunque el navegador bloqueara la pestaña." },
     prueba: "tests/niza-control-efectivo.test.mjs", estado: "vigente",
+  },
+  {
+    id: "clic-ventana-es-la-pantalla-de-trabajo", tipo: "clic-espera", motores: "base",
+    orden: ["pieza", "despliega", "desplegable", "abre la lista", "en grande", "marcala", "abrela"], ejemplo: "Selecciona la pieza 2.5, ábrela en grande y despliega el estado general",
+    regla: "Lo que se abre encima (state.dialog o state.panel) es tu pantalla de trabajo: usa sus cajas y botones hasta cerrarlo. click en una lista la despliega; choose_option elige. Una pieza se pulsa por su nombre («pieza 2.5») aunque esté en otro cuadrante; state.tooth es la pieza elegida y vale para «márcala» o «ábrela». Si algo falla, corrige con la view o candidates que devuelve antes de preguntar.",
+    codigo: { archivo: "lib/live-panel.ts", contiene: "export function openPanel()" },
+    origen: { fecha: "2026-12-22", motivo: "Luis: reconocer la ventana emergente como nueva pantalla de trabajo, abrir desplegables, cerrar por lenguaje natural, recuperarse de fallos y mantener la pieza seleccionada." },
+    prueba: "tests/niza-ventanas-trabajo.test.mjs", estado: "vigente",
   },
   {
     id: "permiso-abre-la-ficha-que-necesita", tipo: "comportamiento", motores: "base",

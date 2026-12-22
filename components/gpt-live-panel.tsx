@@ -51,6 +51,8 @@ import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
+import { toothOnScreen } from "@/lib/live-tooth-target";
+import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -216,7 +218,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   };
   // Estructura del formulario abierto: Niza la recibe una vez, apenas se abre (lib/niza-form-map.ts).
   const formGateRef = useRef(new FormOutlineGate());
-  const screenState = (full = false) => liveScreenState(screenRef.current, readScreenDetails(), formGateRef.current.next(readFormOutline(), full));
+  // La pieza que se elige en el odontograma pasa a ser «la pieza» de la conversación («márcala», «ábrela en grande»).
+  const followTooth = () => clinicalContext.current.screenTooth(screenRef.current?.patientId, toothOnScreen(), toothPick());
+  const screenState = (full = false) => (followTooth(), liveScreenState(screenRef.current, readScreenDetails(), formGateRef.current.next(readFormOutline(), full)));
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);
   const [navigationMessage, setNavigationMessage] = useState("");
@@ -1887,6 +1891,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   if(active()&&!homeOperation)clinicalContext.current.specialtyFocus(callArgs.patientId,result);
                   output=JSON.stringify(active()&&result?result:{found:false,error:"No pude verificar la ficha activa. Se descartó la consulta."});
                 } else if(item.name==="resolve_clinical_context"){
+                  followTooth();
                   output=JSON.stringify(await clinicalContext.current.resolve(callArgs,{
                     current:()=>samePatient(),today:santiagoToday(),
                     read:async(name,args)=>{

@@ -29,7 +29,7 @@ export function liveScreenState(screen: LiveScreen | undefined, details: ScreenD
   if (screen?.tab) base.tab = screen.tab;
   if (screen?.patient) base.patient = screen.patient;
   if (screen?.patientId && Number.isSafeInteger(screen.patientId) && screen.patientId > 0) base.patientId = screen.patientId;
-  return { ...base, ...(details.dialog ? { dialog: details.dialog } : {}), pendingFields: details.pendingFields, alerts: details.alerts, ...(form ? { form } : {}) };
+  return { ...base, ...(details.dialog ? { dialog: details.dialog } : {}), ...(details.panel ? { panel: details.panel } : {}), ...(details.tooth ? { tooth: details.tooth } : {}), pendingFields: details.pendingFields, alerts: details.alerts, ...(form ? { form } : {}) };
 }
 
 /** Texto breve del estado (para el panel y para el registro de fallos, sin el nombre del paciente). */

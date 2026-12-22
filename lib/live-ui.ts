@@ -11,7 +11,10 @@ import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isO
 import { formById, pickByFieldName, type FormOutline } from "./niza-form-map.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
-import { elementForRef } from "./live-refs.ts";
+import { elementForRef, refFor } from "./live-refs.ts";
+import { isMenu, lastExpanded, noteExpanded, openPanel, panelTitle, panelTrigger } from "./live-panel.ts";
+import { opensAsList } from "./live-select-list.ts";
+import { screenTooth, toothButton, toothFromLabel, toothOnScreen, type ScreenTooth } from "./live-tooth-target.ts";
 import { settleScreen } from "./live-settle.ts";
 import { showAct } from "./live-showcase.ts";
 import { moveUiScroll, revealUiElement, type ScrollAmount, type ScrollDirection } from "./live-scroll-control.ts";
@@ -51,8 +54,8 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "close_window",
     strict: false,
-    description: "Cierra la ventana emergente que está encima (la de más arriba) con su propio botón «Cerrar» o la X. Úsala cuando el profesional diga «cierra», «cierra la ventana», «ciérrala» o «listo, cierra», y también tú, sin que te lo pida, cuando terminaste de guardar algo y la ventana quedó abierta solo mostrando el resultado. Si la ventana tiene algo escrito que aún no se guardó, primero pregunta «¿la cierro sin guardar?» y repite con confirmationId tras el sí. Cerrar no borra nada ya guardado.",
-    parameters: { type: "object", properties: { ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
+    description: "Cierra lo que está abierto encima (ventana emergente, panel, menú o lista desplegada; el de más arriba) con su propio botón «Cerrar» o la X. all=true cierra todo lo abierto («cierra todo», «déjame la pantalla limpia»). Úsala cuando el profesional diga «cierra», «cierra la ventana», «ciérrala» o «listo, cierra», y también tú, sin que te lo pida, cuando terminaste de guardar algo y la ventana quedó abierta solo mostrando el resultado. Si la ventana tiene algo escrito que aún no se guardó, primero pregunta «¿la cierro sin guardar?» y repite con confirmationId tras el sí. Cerrar no borra nada ya guardado.",
+    parameters: { type: "object", properties: { all: { type: "boolean", description: "true = cerrar todo lo que esté abierto, no solo lo de más arriba" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -154,8 +157,11 @@ const buttonLabel = (element: HTMLElement) => (element.getAttribute("aria-label"
 
 function visibleButtons(): { label: string; context: string; element: HTMLElement }[] {
   const found: { label: string; context: string; element: HTMLElement }[] = [];
-  const scope = activeDialog() ?? document;
-  for (const element of Array.from(scope.querySelectorAll<HTMLElement>(SELECTOR))) {
+  const dialog = activeDialog(), scope = dialog ?? document;
+  // Un menú abierto desde una ventana vive fuera de ella (portal): sus opciones también se pueden pulsar.
+  const panel = dialog && openPanel();
+  const outside = panel && !dialog.contains(panel) ? Array.from(panel.querySelectorAll<HTMLElement>(SELECTOR)) : [];
+  for (const element of [...outside, ...Array.from(scope.querySelectorAll<HTMLElement>(SELECTOR))]) {
     if (own(element) || !visible(element) || element.matches(":disabled") || element.closest('[aria-disabled="true"]') || !allowedLink(element)) continue;
     const label = buttonLabel(element);
     if (label) found.push({ label, context: contextLabel(element), element });
@@ -391,28 +397,67 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
 const isOpenDialog = (dialog: HTMLElement) => dialog.isConnected && visible(dialog) && dialog.getAttribute("data-state") !== "closed";
 
+/** live-computer.ts se apoya en este archivo: se carga al usarlo para no cruzar los dos al iniciar. */
+async function clickRef(el: HTMLElement, approved: boolean): Promise<UiResult> {
+  const { runLiveComputer } = await import("./live-computer.ts");
+  return runLiveComputer("click", { ref: refFor(el) }, approved);
+}
+
 let closeAskedFor: HTMLElement | null = null;
 /** «Cierra»: cierra la ventana de más arriba con su propio botón (o Escape), preguntando antes si se perdería algo escrito. */
-async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
-  const dialog = activeDialog();
-  if (!dialog) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
-  const title = dialogTitle(dialog);
-  const named = title ? "«" + title + "»" : "abierta";
-  // El «sí» vale solo para la ventana por la que se preguntó: si encima quedó otra, se vuelve a preguntar por esa (Codex, PR 937).
-  const confirmed = approved && closeAskedFor === dialog;
-  closeAskedFor = null;
-  if (hasUnsavedTyping(dialog) && !confirmed) {
-    closeAskedFor = dialog;
-    return askVoiceConfirmation("close_window", args, "La ventana " + named + " tiene datos sin guardar. ¿La cierro sin guardar?");
+/** Lo que está más arriba: un menú o panel abierto, si no la ventana. */
+const topLayer = () => openPanel() ?? activeDialog();
+
+export async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
+  const closed: string[] = [];
+  let layer = topLayer(), section = layer ? null : lastExpanded();
+  if (!layer && !section) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
+  // all = «cierra todo»: de la de más arriba a la de más abajo, hasta la primera que no se pueda cerrar sin preguntar.
+  while ((layer || section) && closed.length < 8) {
+    const { title, ...result }: UiResult & { title: string } = layer ? await closeLayer(layer, args, approved) : await foldSection(section!);
+    if (!result.closed) return closed.length && !result.needsVoiceConfirmation ? { ...result, message: "Cerré " + closed.join(", ") + ". " + result.message } : result;
+    if (args.all !== true) return result;
+    closed.push(title ? "«" + title + "»" : "una ventana");
+    // La ventana de abajo sigue oculta mientras termina la animación de la que se cerró.
+    if (!topLayer()) await new Promise(resolve => setTimeout(resolve, 300));
+    layer = topLayer();
+    section = layer ? null : lastExpanded();
   }
-  const closer = dialog.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
-    ?? Array.from(dialog.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
+  const left = layer || section;
+  return { closed: true, done: !left, message: "Cerré " + closed.join(", ") + (left ? "." : ". La pantalla quedó despejada.") };
+}
+
+/** Una sección desplegada dentro de la página (Documentación): se pliega con el mismo botón que la abrió. */
+async function foldSection(button: HTMLElement): Promise<UiResult & { title: string }> {
+  const title = buttonLabel(button);
+  button.click();
+  await settleScreen({ minMs: 60, quietMs: 100 });
+  const shut = !button.isConnected || button.getAttribute("aria-expanded") !== "true";
+  return { title, closed: shut, done: shut, message: shut ? "Cerré «" + title + "»." : "Intenté cerrar «" + title + "», pero sigue abierto." };
+}
+
+async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, approved: boolean): Promise<UiResult & { title: string }> {
+  const panel = layer === openPanel();
+  const title = panel ? panelTitle(layer) : dialogTitle(layer);
+  const named = (panel ? "" : "la ventana ") + (title ? "«" + title + "»" : "abierta");
+  // El «sí» vale solo para la ventana por la que se preguntó: si encima quedó otra, se vuelve a preguntar por esa (Codex, PR 937).
+  const confirmed = approved && closeAskedFor === layer;
+  closeAskedFor = null;
+  if (!(panel && isMenu(layer)) && hasUnsavedTyping(layer) && !confirmed) {
+    closeAskedFor = layer;
+    return { title, ...askVoiceConfirmation("close_window", args, (panel ? "" : "La ventana ") + (title ? "«" + title + "»" : "abierta") + " tiene datos sin guardar. ¿La cierro sin guardar?") };
+  }
+  const isOpen = () => isOpenDialog(layer) && layer.getAttribute("data-state") !== "closing";
+  const closer = layer.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
+    ?? Array.from(layer.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
+  const trigger = panel ? panelTrigger(layer) : null;
   if (closer) closer.click();
-  else dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-  for (let attempt = 0; attempt < 10 && isOpenDialog(dialog); attempt++) await new Promise(resolve => setTimeout(resolve, 150));
-  if (isOpenDialog(dialog)) return { closed: false, done: false, message: "Intenté cerrar la ventana " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
-  const next = activeDialog();
-  return { closed: true, done: true, message: "Cerré la ventana " + named + "." + (next ? " Debajo queda abierta «" + dialogTitle(next) + "»; ciérrala también si el profesional lo pidió." : "") };
+  else if (trigger && !isMenu(layer)) trigger.click();
+  else layer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  for (let attempt = 0; attempt < 10 && isOpen(); attempt++) await new Promise(resolve => setTimeout(resolve, 150));
+  if (isOpen()) return { title, closed: false, done: false, message: "Intenté cerrar " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
+  const next = topLayer();
+  return { title, closed: true, done: true, message: "Cerré " + named + "." + (next ? " Debajo queda abierta «" + (next === openPanel() ? panelTitle(next) : dialogTitle(next)) + "»; ciérrala también si el profesional lo pidió." : "") };
 }
 
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
@@ -473,8 +518,18 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     if (shown) pointAt(shown.element);
     return { pressed: false, message: PAYMENT_VOID_MESSAGE };
   }
-  const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
+  const panel = openPanel();
+  const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, rank: panel && !panel.contains(button.element) ? 1 : 0, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
+  // «Pieza 2.5»: el odontograma muestra un cuadrante a la vez; se cambia al que corresponde antes de buscarla.
+  const tooth = args.context ? null : toothFromLabel(wanted), cell = tooth ? await toothButton(tooth) : null;
+  if (cell) return clickRef(cell, approved);
   const { match, ambiguous } = findWantedButton(wanted, candidates);
+  if (!match && !ambiguous) {
+    // «Aprieta Estado general»: es una lista, no un botón; se despliega.
+    const lists = visibleControls().filter(control => opensAsList(control.element));
+    const list = pickButton(wanted, lists.map((control, index) => ({ label: control.label, index })));
+    if (list.match) return clickRef(lists[list.match.index].element, approved);
+  }
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál (o repite con context)." };
   if (!match) return { pressed: false, message: missingButtonMessage(wanted, dialog) };
   const target = buttons[match.index];
@@ -549,6 +604,7 @@ async function pressFound(target: { label: string; element: HTMLElement }, dialo
   // Lo que suele preguntar algo conserva su espera larga; lo demás sigue en cuanto la pantalla queda quieta (antes: 200 ms fijos).
   if (likelyAsks(target.label) && !warning) await new Promise(resolve => setTimeout(resolve, 1500));
   else await settleScreen({ minMs: 60, quietMs: 100 });
+  noteExpanded(target.element);
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
@@ -715,7 +771,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   };
 }
 
-export type ScreenDetails = { dialog?: string; pendingFields: string[]; alerts: string[] };
+export type ScreenDetails = { dialog?: string; panel?: string; tooth?: ScreenTooth; pendingFields: string[]; alerts: string[] };
 
 /**
  * Lo que la pantalla le está pidiendo al profesional: el diálogo abierto, los campos obligatorios vacíos o marcados
@@ -733,7 +789,8 @@ export function readScreenDetails(): ScreenDetails {
   }).map(control => control.label.slice(0, 60)))].slice(0, 12);
   const alerts = [...new Set(Array.from(scope.querySelectorAll<HTMLElement>('[role="alert"]')).filter(element => !own(element) && visible(element))
     .map(element => (element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean))].slice(0, 5);
-  return { ...(dialogTitle ? { dialog: dialogTitle } : {}), pendingFields, alerts };
+  const panel = openPanel(), tooth = toothOnScreen();
+  return { ...(dialogTitle ? { dialog: dialogTitle } : {}), ...(panel ? { panel: panelTitle(panel) } : {}), ...(tooth ? { tooth: screenTooth(tooth) } : {}), pendingFields, alerts };
 }
 
 /**
@@ -741,11 +798,13 @@ export function readScreenDetails(): ScreenDetails {
  * Va una vez en state.form para que Niza lo conozca entero apenas se abre. No incluye lo escrito en las cajas, solo si están llenas y qué casillas están marcadas.
  */
 export function readFormOutline(): FormOutline | null {
-  const dialog = typeof document === "undefined" ? undefined : activeDialog();
+  if (typeof document === "undefined") return null;
+  // Un panel abierto (Alertas del paciente) es lugar de trabajo igual que una ventana; un menú se lee al abrirlo.
+  const panel = openPanel(), within = panel && !isMenu(panel) ? panel : null;
+  const dialog = within ?? activeDialog();
   if (!dialog) return null;
-  const entries = formBoxes();
-  if (!entries.length) return null;
-  const title = dialogTitle(dialog);
+  const entries = formBoxes().filter(entry => !within || within.contains(entry.element));
+  const title = within ? panelTitle(within) : dialogTitle(dialog);
   const boxes = entries.map(({ box }) => {
     const notes = [box.kind === "texto" ? "" : box.kind, box.required ? "obligatoria" : "", box.value.trim() ? "llena" : "vacía"].filter(Boolean).join(", ");
     const options = box.kind === "lista" && box.options?.length ? ": " + box.options.slice(0, 8).join("; ") + (box.options.length > 8 ? "…" : "") : "";
@@ -754,13 +813,14 @@ export function readFormOutline(): FormOutline | null {
   const groups = new Map<string, string[]>();
   const buttons: string[] = [];
   for (const { label, context, element } of visibleButtons()) {
-    if (element.matches("label")) continue;
+    if (element.matches("label") || !dialog.contains(element)) continue;
     if (element.matches('input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"], [role="switch"]')) {
       const marked = (element as HTMLInputElement).checked || element.getAttribute("aria-checked") === "true";
       const group = context || title;
       groups.set(group, [...(groups.get(group) ?? []), label.slice(0, 60) + (marked ? " (marcada)" : "")]);
     } else if (!buttons.includes(label)) buttons.push(label.slice(0, 60));
   }
+  if (!boxes.length && !buttons.length) return null;
   return {
     title, boxes,
     choices: [...groups].slice(0, 6).map(([group, items]) => `${group.slice(0, 60)}: ${items.slice(0, 20).join("; ")}`),
