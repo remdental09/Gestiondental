@@ -77,7 +77,7 @@ test("press_button sobre «Anular pago» lo señala y no lo pulsa; «Cobrar» s�
 
 test("enlaces y descargas de SpeakDent se pueden abrir", () => {
   assert.equal(allowedLink({ download: true }), true);
-  assert.match(read("lib/live-ui.ts"), /window\.open\(el\.href, "_blank", "noopener"\)/);
+  assert.match(read("lib/live-ui.ts"), /openNewTab\(el\.href\)/);
 });
 
 test("con otra ficha abierta, Niza abre la del paciente identificado y sigue (también al guardar)", async () => {

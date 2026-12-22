@@ -4,9 +4,13 @@ Niza opera la sesión abierta de SpeakDent desde voz y chat. El navegador inspec
 
 - `look_at_screen` y `get_screen_state` consultan la vista activa.
 - `find_ui_element` localiza títulos, textos y controles dentro de la vista activa, incluso fuera del área visible. Devuelve referencias y contexto.
+- La búsqueda por nombre incluye lo que está fuera de la vista, lo plegado (`<details>`) y las zonas pulsables de un dibujo, como las caras de una pieza. Antes de actuar, la app despliega la sección y desplaza la pantalla. Si no hay coincidencia, devuelve los nombres parecidos.
 - `scroll_to_element` lleva una referencia o coincidencia única a la vista y comprueba su posición. Si hay varios destinos, devuelve opciones.
 - `scroll_screen` desplaza el contenedor activo en ambas direcciones y respeta los diálogos. El movimiento horizontal requiere que el contenedor ya permita desplazamiento horizontal.
 - `click`, `type_text`, `choose_option` y `press_key` operan controles autorizados. Los motores específicos conservan la prioridad para escrituras clínicas y presupuestos.
+- `click` con `double=true` hace doble clic. Los elementos que lo usan lo anuncian en la vista con `data-live-double`.
+- `expect` (en `click` y `look_at_screen`) espera hasta 4 segundos a que un texto aparezca, lo lleva a la vista y comprueba que no esté tapado. `verified=true` significa que se ve; `onScreen=false`, que otra capa lo cubre. La comprobación usa la estructura y la posición en el navegador, no una imagen.
+- Un clic sin efecto visible devuelve `verified=false`. Una pestaña bloqueada por el navegador devuelve `popupBlocked` (`lib/live-popup.ts`).
 - `stop_ui_actions` detiene el desplazamiento. Una orden completa como «detente» pausa el control de pantalla hasta la siguiente instrucción. El movimiento manual también interrumpe el desplazamiento. Las operaciones clínicas ya enviadas pueden continuar.
 
 En el computador, el modo con pantalla muestra lo que Niza va haciendo: un puntero propio y un marco sobre lo que pulsa o llena (`lib/live-showcase.ts`), la lista de pasos en su tarjeta (`lib/live-steps.ts`) y, con el recibo de cada escritura, el lugar donde quedó (`resultTarget` en `lib/live-screen-activity.ts`). La vista no se mueve si no se hizo nada, si hay un formulario con cambios sin guardar o si el profesional detuvo a Niza. El modo manos libres conserva sus reglas de visualización expresa. Las confirmaciones y restricciones de los motores clínicos siguen vigentes.

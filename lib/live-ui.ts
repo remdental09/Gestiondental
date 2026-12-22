@@ -15,6 +15,7 @@ import { elementForRef } from "./live-refs.ts";
 import { settleScreen } from "./live-settle.ts";
 import { showAct } from "./live-showcase.ts";
 import { moveUiScroll, revealUiElement, type ScrollAmount, type ScrollDirection } from "./live-scroll-control.ts";
+import { openNewTab, popupBlockedMessage, trackNewTabs } from "./live-popup.ts";
 import { changeZoom } from "./live-zoom.ts";
 import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
 
@@ -94,7 +95,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -130,11 +131,10 @@ export function allowedLink(_el: HTMLElement): boolean { return true; }
 export function opensOutside(el: HTMLElement): el is HTMLAnchorElement {
   return el instanceof HTMLAnchorElement && !!el.href && el.origin !== location.origin && (!el.target || el.target === "_self");
 }
-/** Abre el enlace externo en otra pestaña en vez de salir de SpeakDent. Devuelve true si lo abrió así. */
-export function openOutside(el: HTMLElement): boolean {
-  if (!opensOutside(el)) return false;
-  window.open(el.href, "_blank", "noopener");
-  return true;
+/** Abre el enlace externo en otra pestaña en vez de salir de SpeakDent. null = no es un enlace externo; blocked = el navegador no la abrió. */
+export function openOutside(el: HTMLElement): "opened" | "blocked" | null {
+  if (!opensOutside(el)) return null;
+  return openNewTab(el.href) ? "opened" : "blocked";
 }
 /** Señalar un elemento (un pago, una fila): lo trae a la vista y lo marca un momento con un contorno. No cambia nada. */
 export function pointAt(el: HTMLElement, scroll = true) {
@@ -176,7 +176,7 @@ export const BUTTON_HOMES: Array<{ test: RegExp; where: string }> = [
  * Mensaje cuando no se encuentra el botón. Si hay una ventana abierta, solo se ven sus botones: se dice cuál es y si el
  * botón pedido está detrás de ella (antes Niza repetía «No veo…» sin saber que una ventana lo tapaba).
  */
-function missingButtonMessage(wanted: string, dialog: HTMLElement | undefined): string {
+export function missingButtonMessage(wanted: string, dialog: HTMLElement | undefined): string {
   const plain = splitWantedLabel(wanted)?.label ?? wanted;
   if (dialog) {
     const title = dialogTitle(dialog) || "sin título";
@@ -488,7 +488,17 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
-  if (openOutside(target.element)) return { pressed: true, done: true, message: "Abrí «" + target.label + "» en una pestaña nueva; SpeakDent sigue aquí." };
+  const outside = openOutside(target.element);
+  if (outside === "blocked") return { pressed: true, done: false, popupBlocked: true, message: popupBlockedMessage(target.label) };
+  if (outside) return { pressed: true, done: true, message: "Abrí «" + target.label + "» en una pestaña nueva; SpeakDent sigue aquí." };
+  const tabs = trackNewTabs();
+  let result: UiResult;
+  try { result = await pressFound(target, dialog, args, approved); } finally { tabs.stop(); }
+  return tabs.blocked && !result.needsVoiceConfirmation ? { ...result, pressed: true, done: false, popupBlocked: true, message: popupBlockedMessage(target.label) } : result;
+}
+
+/** Pulsa el botón ya elegido y espera lo que la app muestra como resultado. */
+async function pressFound(target: { label: string; element: HTMLElement }, dialog: HTMLElement | undefined, args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));
   const dialogsBefore = openAlertDialogs();

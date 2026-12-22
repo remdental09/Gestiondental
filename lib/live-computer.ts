@@ -3,13 +3,14 @@ import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
   activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
-  needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
+  missingButtonMessage, needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
 import { pickByFieldName } from "./niza-form-map.ts";
 import { showAct } from "./live-showcase.ts";
 import { watchScreen, type ScreenWatch } from "./live-settle.ts";
+import { popupBlockedMessage, trackNewTabs } from "./live-popup.ts";
 import { revealUiElement, stopUiActions, uiElementInView } from "./live-scroll-control.ts";
 
 export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } from "./live-computer-tools.ts";
@@ -23,9 +24,11 @@ export type ComputerResult = {
   done?: boolean; pressed?: boolean; message: string; view?: string[]; more?: string; changed?: string[];
   options?: string[]; candidates?: string[]; needsVoiceConfirmation?: boolean; confirmationId?: string; question?: string;
   inView?: boolean; moved?: boolean; cancelled?: boolean; matches?: UiMatch[]; total?: number;
+  /** true: lo esperado se ve en pantalla. false: no se ve, o el clic no cambió nada. */
+  verified?: boolean; onScreen?: boolean; popupBlocked?: boolean;
 };
 
-type UiMatch = { ref: string; label: string; context: string; kind: string; inView: boolean };
+type UiMatch = { ref: string; label: string; context: string; kind: string; inView: boolean; folded?: boolean };
 
 // ——— Qué es interactivo ———
 const EXTRA = '[contenteditable="true"], [contenteditable=""], [role="combobox"], [role="textbox"], [role="slider"], [role="spinbutton"], [role="treeitem"], [role="gridcell"][tabindex], [data-tooth-cell]';
@@ -54,6 +57,26 @@ function isInteractive(el: HTMLElement): boolean {
   // Filas, tarjetas, días de la agenda e íconos con onClick de React: la manito del mouse los delata.
   return pointer(el) && !(el.parentElement && pointer(el.parentElement)) && !el.closest("button, a[href], [role=button]");
 }
+
+/** Contenido de un <details> cerrado: existe en la página pero no se ve hasta desplegarlo (la fila que lo abre sí se ve). */
+function foldedIn(el: Element): HTMLDetailsElement | null {
+  for (let box = el.parentElement?.closest<HTMLDetailsElement>("details:not([open])") ?? null; box; box = box.parentElement?.closest<HTMLDetailsElement>("details:not([open])") ?? null)
+    if (!box.querySelector(":scope > summary")?.contains(el)) return box;
+  return null;
+}
+/** Despliega lo necesario para que el elemento se vea, como lo haría una persona: tocando la fila que lo abre. */
+async function unfold(el: Element): Promise<void> {
+  for (let level = 0, box = foldedIn(el); box && level < 6; level++, box = foldedIn(el)) {
+    // El más externo primero: uno interno no se puede tocar mientras el de afuera esté cerrado.
+    for (let outer = foldedIn(box); outer; outer = foldedIn(box)) box = outer;
+    box.querySelector<HTMLElement>(":scope > summary")?.click();
+    if (!box.open) box.open = true;
+    await wait(0);
+  }
+}
+
+/** Zonas de un dibujo que se pueden pulsar (las caras de una pieza). Las de solo lectura no reciben el mouse. */
+const drawingZones = (svg: Element) => Array.from(svg.querySelectorAll<HTMLElement>('[role="button"], a[href]')).filter(zone => zone.getClientRects().length && getComputedStyle(zone).pointerEvents !== "none");
 
 const clean = (text: string | null | undefined, max = 120) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -94,7 +117,8 @@ function kindOf(el: HTMLElement): string {
   if (role === "option") return "opción";
   if (role === "slider") return "deslizador";
   if (tag === "A") return "enlace";
-  if (tag === "BUTTON" || role === "button" || tag === "SUMMARY") return "botón";
+  if (tag === "SUMMARY") return "desplegable";
+  if (tag === "BUTTON" || role === "button") return "botón";
   if (el.hasAttribute("data-tooth-cell")) return "pieza";
   if (tag === "TR" || role === "row") return "fila";
   return "elemento";
@@ -108,6 +132,7 @@ function stateOf(el: HTMLElement): string[] {
   if ((el as HTMLInputElement).checked || attr("aria-checked") === "true" || attr("data-state") === "checked") states.push("marcada");
   else if (["checkbox", "radio"].includes((el as HTMLInputElement).type) || ["checkbox", "switch", "radio", "menuitemcheckbox"].includes(attr("role") ?? "")) states.push("sin marcar");
   if (attr("aria-expanded") === "true") states.push("abierto");
+  if (el.tagName === "SUMMARY") states.push((el.parentElement as HTMLDetailsElement | null)?.open ? "abierto" : "plegado");
   if (attr("aria-pressed") === "true") states.push("activado");
   if (attr("aria-current") && attr("aria-current") !== "false") states.push("actual");
   if (attr("aria-invalid") === "true") states.push("con error");
@@ -135,6 +160,8 @@ function describe(el: HTMLElement): string {
   if (value !== null) line += value ? ` = «${value}»` : " (vacía)";
   if (el instanceof HTMLSelectElement) line += ` [opciones: ${Array.from(el.options).map(option => clean(option.textContent, 30)).filter(Boolean).slice(0, 12).join(", ")}${el.options.length > 12 ? "…" : ""}]`;
   if (states.length) line += ` (${states.join(", ")})`;
+  const double = el.getAttribute("data-live-double") || el.parentElement?.getAttribute("data-live-double");
+  if (double) line += ` [doble clic: ${double}]`;
   const context = contextLabel(el);
   if (context && normalizeLabel(context) !== normalizeLabel(label)) line += ` — en ${clean(context, 50)}`;
   return line;
@@ -163,7 +190,7 @@ function locateUi(args: Record<string, unknown>): { elements: HTMLElement[]; mat
   const found: Array<{ element: HTMLElement; label: string; context: string; kind: string; rank: number }> = [];
   const seen = new Set<HTMLElement>();
   for (const root of scopes()) for (const el of root.querySelectorAll<HTMLElement>(UI_SEARCH)) {
-    if (seen.has(el) || own(el) || !visible(el)) continue;
+    if (seen.has(el) || own(el) || !visible(el) || el.closest("svg") && getComputedStyle(el).pointerEvents === "none") continue;
     seen.add(el);
     const heading = el.matches('h1,h2,h3,h4,h5,h6,legend,[role="heading"],[data-niza-anchor]');
     const control = !heading && isInteractive(el);
@@ -183,7 +210,8 @@ function locateUi(args: Record<string, unknown>): { elements: HTMLElement[]; mat
   const best = found.length ? found.filter(row => row.rank === found[0].rank) : [];
   return { elements: best.map(row => row.element), matches: best.slice(0, 12).map(row => ({
     ref: refFor(row.element), label: row.label, context: row.context, kind: row.kind,
-    inView: uiElementInView(row.element, activeDialog() ?? null),
+    inView: !foldedIn(row.element) && uiElementInView(row.element, activeDialog() ?? null),
+    ...(foldedIn(row.element) ? { folded: true } : {}),
   })) };
 }
 
@@ -200,9 +228,12 @@ async function scrollToUi(args: Record<string, unknown>): Promise<ComputerResult
     el = found.elements[0] ?? null;
   }
   if (!el) return { done: false, inView: false, message: "No encontré ese destino en la vista activa. Indica su nombre o contexto." };
+  await unfold(el);
   // Un menú en un portal tiene su propio contenedor visible.
   const limit = boundary?.contains(el) ? boundary : scopes().find(root => root !== document.body && root.contains(el!)) ?? null;
-  return revealUiElement(el, limit);
+  const result = await revealUiElement(el, limit);
+  if (result.done) pointAt(el, false);
+  return result;
 }
 
 function inView(el: Element): -1 | 0 | 1 {
@@ -214,13 +245,15 @@ function inView(el: Element): -1 | 0 | 1 {
 
 type Snapshot = { lines: string[]; elements: HTMLElement[]; above: number; below: number; truncated: boolean };
 
-export function snapshot(options: { all?: boolean; query?: string; maxLines?: number; maxChars?: number } = {}): Snapshot {
+export function snapshot(options: { all?: boolean; query?: string; maxLines?: number; maxChars?: number; deep?: boolean } = {}): Snapshot {
   const lines: string[] = [];
   const elements: HTMLElement[] = [];
   const max = options.maxLines ?? 160;
   const maxChars = options.maxChars ?? 9000;
   let above = 0, below = 0, chars = 0, truncated = false;
   const filter = options.query ? normalizeLabel(options.query.slice(0, 120)) : "";
+  // Al buscar también cuenta lo plegado y las zonas de los dibujos; al mirar solo se avisa que están.
+  const deep = options.deep === true || !!filter;
   const push = (line: string, el?: HTMLElement) => {
     if (filter && !normalizeLabel(line).includes(filter)) return;
     if (lines.length >= max || chars > maxChars) { truncated = true; return; }
@@ -238,7 +271,9 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
     if (SKIP_TAGS.has(el.tagName) && !el.hasAttribute("data-tooth-cell")) {
       // Un dibujo con nombre (odontograma, gráfico) se menciona, sin su detalle.
       const name = el.getAttribute("aria-label");
-      if (name && where(el)) push("dibujo: " + clean(name, 80));
+      const zones = el.tagName.toLowerCase() === "svg" ? drawingZones(el) : [];
+      if (name && where(el)) push("dibujo: " + clean(name, 80) + (zones.length ? ` (${zones.length} zonas que se pueden pulsar: búscalas con query)` : ""));
+      if (deep) for (const zone of zones) if (where(zone)) push(describe(zone), zone);
       return;
     }
     if (own(el) || el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return;
@@ -253,6 +288,11 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       if (where(el)) push(describe(el) + (protectedControl(el, label) ? " [solo a mano: puedes señalarlo]" : ""), el);
       // Una fila o tarjeta clicable puede tener botones adentro: también se ven.
       if (!el.matches(NATIVE)) for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
+      return;
+    }
+    if (el instanceof HTMLDetailsElement && !el.open && !deep) {
+      const summary = el.querySelector<HTMLElement>(":scope > summary");
+      if (summary) walk(summary, textAllowed);
       return;
     }
     const tag = el.tagName;
@@ -294,14 +334,26 @@ function moreHint(shot: Snapshot): string | undefined {
   return parts.length ? parts.join("; ") : undefined;
 }
 
-function look(args: Record<string, unknown>): ComputerResult {
+async function look(args: Record<string, unknown>): Promise<ComputerResult> {
+  const check = expected(args) ? await verifyShown(expected(args)) : null;
   const shot = snapshot({ all: args.all === true, query: typeof args.query === "string" ? args.query : undefined });
   const view = [screenTitle(), ...shot.lines];
   received = { url: location.pathname + location.search, dialog: activeDialog() ? screenTitle() : "", lines: new Set(shot.lines) };
+  if (check) return { done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: check.note.trim() };
   return { done: true, view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
 }
 
 // ——— Encontrar el elemento pedido ———
+const KIND_WORDS = /^\s*(?:(?:el|la|los|las|en|al)\s+)*(?:bot[oó]n|pestaña|[ií]cono|casilla|men[uú]|campo|enlace|link|opci[oó]n|secci[oó]n)\s+(?:(?:de|del|que dice)\s+)?(?:(?:la|el)\s+)?/i;
+
+/** Nombres que comparten alguna palabra con lo pedido: ayudan a Niza a corregirse sin volver a mirar toda la pantalla. */
+export function similarLabels(wanted: string, labels: string[]): string[] {
+  const words = normalizeLabel(wanted).split(" ").filter(word => word.length > 3).map(word => word.slice(0, 5));
+  if (!words.length) return [];
+  const scored = [...new Set(labels.filter(Boolean))].map(label => ({ label, hits: words.filter(word => (" " + normalizeLabel(label)).includes(" " + word)).length })).filter(item => item.hits);
+  return scored.sort((a, b) => b.hits - a.hits).slice(0, 6).map(item => item.label);
+}
+
 type Found = { element?: HTMLElement; error?: ComputerResult };
 function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => boolean = () => true): Found {
   if (typeof args.ref === "string" && args.ref.trim()) {
@@ -319,32 +371,48 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   if (isPaymentVoidControl(wanted)) return { error: { done: false, message: PAYMENT_VOID_MESSAGE } };
   // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
-  const shot = snapshot({ all: true, maxLines: 600, maxChars: 60_000 });
+  const shot = snapshot({ all: true, deep: true, maxLines: 600, maxChars: 60_000 });
   const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el)).includes(normalizeLabel(args.context))));
-  const { match, ambiguous } = pickButton(wanted, candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index, rank: (uiElementInView(el) ? 0 : 1) + (el.closest("header, nav, aside, [role=banner], [role=navigation]") ? 2 : 0) })));
+  const options = candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index, rank: (uiElementInView(el) ? 0 : 1) + (foldedIn(el) ? 4 : 0) + (el.closest("header, nav, aside, [role=banner], [role=navigation]") ? 2 : 0) }));
+  let { match, ambiguous } = pickButton(wanted, options);
+  // «el botón Guardar», «la pestaña Pagos»: se dice qué es, pero en pantalla solo está el nombre.
+  if (!match && !ambiguous) ({ match, ambiguous } = pickButton(wanted.replace(KIND_WORDS, ""), options));
   if (ambiguous) return { error: { done: false, candidates: ambiguous, message: "Hay varios parecidos: " + ambiguous.join(", ") + ". Usa look_at_screen y elige por referencia, o pregunta cuál." } };
   if (!match) {
     const boxes = candidates.filter(el => el.matches(CONTROL) || isTextTarget(el)).map(el => ({ label: elementLabel(el), el }));
     const byName = pickByFieldName(wanted, boxes);
     if (byName.match) return { element: byName.match.el };
   }
-  if (!match) return { error: { done: false, message: `No veo «${wanted}» en esta pantalla. Usa look_at_screen (all=true) o desplázate.` } };
+  if (!match) {
+    const similar = similarLabels(wanted, options.map(option => option.label));
+    const dialog = activeDialog();
+    return { error: { done: false, ...(similar.length ? { candidates: similar } : {}), message: dialog ? missingButtonMessage(wanted.replace(KIND_WORDS, ""), dialog)
+      : `No veo «${wanted}» en esta pantalla (busqué también fuera de la vista y en lo plegado). ` + (similar.length ? "Lo más parecido: " + similar.join(", ") + ". Si es uno de esos, úsalo; si no, abre antes la sección que corresponda." : "Abre antes la sección o pestaña que corresponda.") } };
+  }
   return { element: candidates[match.index] };
 }
 
+/** Encuentra el elemento y, si estaba en una sección plegada, la despliega antes de usarlo. */
+async function reach(args: Record<string, unknown>, accept?: (el: HTMLElement) => boolean): Promise<Found> {
+  const found = findTarget(args, accept);
+  if (found.element) await unfold(found.element);
+  return found;
+}
+
 // ——— Lo que cambió tras actuar ———
-type Fingerprint = { url: string; dialog: string; text: number; refs: Set<string>; focus: string };
+type Fingerprint = { url: string; dialog: string; text: number; lines: Set<string>; refs: Set<string>; focus: string };
 type Before = Fingerprint & { watch: ScreenWatch };
 function fingerprintOf(shot: Snapshot): Fingerprint {
   const dialog = activeDialog();
   const focused = document.activeElement as HTMLElement | null;
-  return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
+  return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, lines: new Set(shot.lines), refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
 }
 /** Foto de la pantalla antes de actuar; desde aquí se vigila cuándo vuelve a quedar quieta (lib/live-settle.ts). */
 function fingerprint(): Before {
   const watch = watchScreen();
   return { ...fingerprintOf(snapshot({ maxLines: AFTER_LINES })), watch };
 }
+const NO_CHANGE = "no se ve ningún cambio";
 function changes(before: Fingerprint, after: Fingerprint): string[] {
   const out: string[] = [];
   if (before.url !== after.url) out.push("cambió de pantalla");
@@ -353,9 +421,14 @@ function changes(before: Fingerprint, after: Fingerprint): string[] {
   const removed = [...before.refs].filter(ref => !after.refs.has(ref)).length;
   if (added) out.push(`aparecieron ${added} elementos`);
   if (removed) out.push(`desaparecieron ${removed} elementos`);
-  if (!out.length && before.text !== after.text) out.push("cambió el contenido");
+  // Una casilla marcada o una pestaña elegida no agrega elementos: el cambio está en la línea que los describe.
+  if (!out.length) {
+    const fresh = [...after.lines].filter(line => !before.lines.has(line));
+    if (fresh.length) out.push("cambió " + fresh.slice(0, 3).map(line => clean(line, 90)).join(" · "));
+    else if (before.text !== after.text || before.lines.size !== after.lines.size) out.push("cambió el contenido");
+  }
   if (before.focus !== after.focus && after.focus) out.push("foco en " + after.focus);
-  return out.length ? out : ["no se ve ningún cambio"];
+  return out.length ? out : [NO_CHANGE];
 }
 /** Lo último que se le entregó a Niza en una vista (y en qué pantalla): base para mostrar solo lo que cambió. */
 let received: { url: string; dialog: string; lines: Set<string> } | null = null;
@@ -397,26 +470,77 @@ function mouse(type: string, target: Element, x: number, y: number, extra: Mouse
 }
 
 export async function humanClick(el: HTMLElement, options: { double?: boolean; hover?: boolean } = {}) {
-  el.scrollIntoView?.({ block: "center", inline: "nearest" });
+  el.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
   const rect = el.getBoundingClientRect();
   const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
   // Lo que está justo bajo el puntero (un ícono dentro del botón), siempre que sea parte del elemento.
-  const hit = document.elementFromPoint?.(x, y);
-  const target = hit && el.contains(hit) ? hit : el;
+  const under = () => { const hit = document.elementFromPoint?.(x, y); return hit && el.contains(hit) ? hit : el; };
+  let target = under();
   for (const type of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"]) mouse(type, target, x, y);
   if (options.hover) return;
   const times = options.double ? 2 : 1;
   for (let i = 0; i < times; i++) {
-    mouse("pointerdown", target, x, y);
-    mouse("mousedown", target, x, y);
+    if (i) {
+      // El primer clic pudo redibujar lo de adentro: el segundo va a lo que hay ahora bajo el puntero, y nunca a otro elemento.
+      await wait(40);
+      if (!el.isConnected) return;
+      target = under();
+    }
+    mouse("pointerdown", target, x, y, { detail: i + 1 });
+    mouse("mousedown", target, x, y, { detail: i + 1 });
     if (el.matches(CONTROL + ', [contenteditable="true"], [tabindex], button, a[href]')) el.focus?.({ preventScroll: true });
-    mouse("pointerup", target, x, y);
-    mouse("mouseup", target, x, y);
-    // click() hace además lo propio del navegador (seguir enlace, marcar casilla).
-    if (target === el) el.click(); else mouse("click", target, x, y, { detail: i + 1 });
+    mouse("pointerup", target, x, y, { detail: i + 1 });
+    mouse("mouseup", target, x, y, { detail: i + 1 });
+    // click() hace además lo propio del navegador (seguir enlace, marcar casilla). Un dibujo (SVG) no lo tiene.
+    if (target === el && !options.double && typeof el.click === "function") el.click(); else mouse("click", target, x, y, { detail: i + 1 });
   }
-  if (options.double) mouse("dblclick", target, x, y, { detail: 2 });
+  if (options.double && el.isConnected) mouse("dblclick", under(), x, y, { detail: 2 });
 }
+
+// ——— Comprobar que se ve ———
+const EXPECT_MS = 4000;
+
+/** El elemento más interno, dentro de una zona, cuyo texto contiene lo buscado. */
+function innermostWith(el: HTMLElement, query: string): HTMLElement | null {
+  // El panel de Niza repite lo que se pidió: su propio texto no prueba que la app lo muestre.
+  if (own(el) || !visible(el) || !normalizeLabel(el.innerText ?? "").includes(query)) return null;
+  for (const child of Array.from(el.children)) { const inner = innermostWith(child as HTMLElement, query); if (inner) return inner; }
+  if (!el.querySelector('[data-testid^="gpt-live"]')) return el;
+  return normalizeLabel(Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent ?? "").join(" ")).includes(query) ? el : null;
+}
+
+function findShown(text: string): HTMLElement | null {
+  const query = normalizeLabel(text.slice(0, 160));
+  if (!query) return null;
+  // Los avisos («Guardado») pueden vivir fuera de la ventana abierta.
+  const notices = Array.from(document.querySelectorAll<HTMLElement>('[role="status"], [role="alert"]')).filter(el => visible(el) && !own(el));
+  for (const root of [...scopes(), ...notices]) { const el = innermostWith(root, query); if (el) return el; }
+  // Nombres sin texto propio (un ícono) y valores escritos en una caja.
+  return snapshot({ all: true, maxLines: 600, maxChars: 60_000 }).elements.find(el => normalizeLabel(elementLabel(el) + " " + (valueOf(el) ?? "")).includes(query)) ?? null;
+}
+
+/** Qué hay encima del centro del elemento; null si nada lo tapa. */
+function coveredBy(el: Element): Element | null {
+  const rect = el.getBoundingClientRect();
+  const hit = document.elementFromPoint?.(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  return !hit || el.contains(hit) || hit.contains(el) ? null : hit;
+}
+
+/** Espera a que lo esperado aparezca, lo lleva a la vista y comprueba que nada lo tape. */
+async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?: boolean; note: string }> {
+  let el = findShown(text);
+  for (const until = Date.now() + EXPECT_MS; !el && Date.now() < until; el = findShown(text)) await wait(120);
+  if (!el) return { verified: false, note: ` No se ve «${clean(text, 80)}»: no afirmes que resultó; revisa view.` };
+  const dialog = activeDialog();
+  if (!uiElementInView(el, dialog?.contains(el) ? dialog : null)) await revealUiElement(el, dialog?.contains(el) ? dialog : null);
+  const cover = coveredBy(el);
+  if (cover) return own(cover)
+    ? { verified: true, onScreen: false, note: ` «${clean(text, 80)}» está en la app, pero lo tapa tu propia pantalla de micrófono: el profesional no lo está viendo.` }
+    : { verified: false, onScreen: false, note: ` «${clean(text, 80)}» existe, pero otra ventana lo tapa: el profesional no lo ve.` };
+  const inView = uiElementInView(el, dialog?.contains(el) ? dialog : null);
+  return { verified: inView, onScreen: inView, note: inView ? ` Comprobado: se ve «${clean(text, 80)}».` : ` «${clean(text, 80)}» existe, pero no quedó a la vista.` };
+}
+const expected = (args: Record<string, unknown>) => typeof args.expect === "string" ? args.expect.trim() : "";
 
 function blockedReason(el: HTMLElement, label: string): string | null {
   if (protectedControl(el, label)) { pointAt(el); return PAYMENT_VOID_MESSAGE; }
@@ -426,33 +550,55 @@ function blockedReason(el: HTMLElement, label: string): string | null {
 }
 
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
-  const found = findTarget(args, isInteractive);
+  const found = await reach(args, isInteractive);
   if (!found.element) return found.error!;
   const el = found.element;
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
   if (blocked) return { done: false, pressed: false, message: blocked };
   if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
-  if (!args.hover && openOutside(el)) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
+  const outside = args.hover ? null : openOutside(el);
+  if (outside === "blocked") return { done: false, pressed: true, popupBlocked: true, message: popupBlockedMessage(label) };
+  if (outside) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
   if (!args.hover) {
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
     if (!await showAct(el, "click")) return { done: false, pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
     const changed = !el.isConnected || !visible(el) ? "La pantalla cambió antes de pulsar. Revisa con look_at_screen." : blockedReason(el, elementLabel(el));
     if (changed) return { done: false, pressed: false, message: changed };
   }
+  // Primero se trae a la vista: así «qué cambió» compara la misma parte de la pantalla y no cuenta el desplazamiento.
+  el.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
+  const wasActive = /\((?:[^()]*, )?(?:seleccionada|actual|marcada)\b/.test(describe(el));
   const before = fingerprint();
   const dialogs = openAlertDialogs();
+  const tabs = trackNewTabs();
+  try {
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
   if (!args.hover) {
     const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
     if (warning && !warning.accepted) { before.watch.stop(); return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?")); }
   }
+  // La comprobación va antes de leer la pantalla: lo que tardó en llegar (o el desplazamiento) queda en la vista que recibe Niza.
+  let check: Awaited<ReturnType<typeof verifyShown>> | null = null;
+  if (expected(args)) {
+    await before.watch.quiet();
+    if (!tabs.blocked) check = await verifyShown(expected(args));
+  }
   const result = await afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
+  if (tabs.blocked) return { ...result, done: false, popupBlocked: true, message: popupBlockedMessage(label) };
   if (!args.hover && el instanceof HTMLButtonElement && el.type==="submit" && el.form?.isConnected) {
     const invalid = el.form.querySelector<HTMLElement>(":invalid, [aria-invalid=true]");
     if (invalid) return {...result,done:false,message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
   }
+  if (check) {
+    return { ...result, done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), message: result.message + check.note };
+  }
+  // El foco cambia con cualquier clic: por sí solo no prueba que haya pasado algo.
+  if (!args.hover && !tabs.opened && result.changed?.every(line => line === NO_CHANGE || line.startsWith("foco en ")) && !el.matches(CONTROL))
+    return wasActive ? { ...result, message: `«${label}» ya estaba activo; la pantalla sigue igual.` }
+      : { ...result, verified: false, message: result.message + " No se ve ningún cambio en pantalla: no afirmes que resultó ni repitas el mismo clic. Si era algo que se abre en grande prueba double=true; si falta un dato, revisa view." };
   return result;
+  } finally { tabs.stop(); }
 }
 
 // ——— Escribir ———
@@ -482,7 +628,7 @@ async function typeText(args: Record<string, unknown>, approved: boolean): Promi
   if (!args.ref && !args.label && !args.context) {
     const focused = document.activeElement as HTMLElement | null;
     found = focused && focused !== document.body && isTextTarget(focused) ? { element: focused } : { error: { done: false, message: "¿En qué caja escribo? Usa look_at_screen y pasa su referencia." } };
-  } else found = findTarget(args, isTextTarget);
+  } else found = await reach(args, isTextTarget);
   if (!found.element) return found.error!;
   let el = found.element;
   // Si apuntó a la etiqueta o al contenedor, la caja de adentro.
@@ -547,7 +693,9 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
     target.focus?.({ preventScroll: true });
   }
   if (own(target)) target = document.body;
-  if (name === "Enter" && openOutside(target)) return { done: true, message: "Abrí el enlace en una pestaña nueva; SpeakDent sigue aquí." };
+  const outside = name === "Enter" ? openOutside(target) : null;
+  if (outside === "blocked") return { done: false, popupBlocked: true, message: popupBlockedMessage(elementLabel(target)) };
+  if (outside) return { done: true, message: "Abrí el enlace en una pestaña nueva; SpeakDent sigue aquí." };
   const label = elementLabel(target);
   if ((name === "Enter" || name === " " || name === "Space") && protectedControl(target, label)) { pointAt(target); return { done: false, message: PAYMENT_VOID_MESSAGE }; }
   // Enter/Space activan el botón con foco o envían el formulario: lo delicado igual pide el «sí».
@@ -589,7 +737,7 @@ const isListTarget = (el: HTMLElement) => el instanceof HTMLSelectElement || el.
 async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
   const wantedOption = typeof args.option === "string" ? args.option.slice(0, 120) : "";
   if (!wantedOption) return { done: false, message: "¿Qué opción elijo?" };
-  const found = findTarget(args, el => isListTarget(el) || kindOf(el) === "lista");
+  const found = await reach(args, el => isListTarget(el) || kindOf(el) === "lista");
   if (!found.element) return found.error!;
   let el = found.element;
   if (!isListTarget(el)) el = el.querySelector<HTMLElement>('select, [role="combobox"], [role="radiogroup"]') ?? el;
