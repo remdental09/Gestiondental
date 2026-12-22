@@ -9,7 +9,7 @@ Niza opera la sesión abierta de SpeakDent desde voz y chat. El navegador inspec
 - `click`, `type_text`, `choose_option` y `press_key` operan controles autorizados. Los motores específicos conservan la prioridad para escrituras clínicas y presupuestos.
 - `stop_ui_actions` detiene el desplazamiento. Una orden completa como «detente» pausa el control de pantalla hasta la siguiente instrucción. El movimiento manual también interrumpe el desplazamiento. Las operaciones clínicas ya enviadas pueden continuar.
 
-El modo con pantalla conserva la vista durante acciones internas de escritura cuando no se solicita mostrarla. El modo manos libres conserva sus reglas de visualización expresa. Las confirmaciones y restricciones de los motores clínicos siguen vigentes.
+En el computador, el modo con pantalla muestra lo que Niza va haciendo: un puntero propio y un marco sobre lo que pulsa o llena (`lib/live-showcase.ts`), la lista de pasos en su tarjeta (`lib/live-steps.ts`) y, con el recibo de cada escritura, el lugar donde quedó (`resultTarget` en `lib/live-screen-activity.ts`). La vista no se mueve si no se hizo nada, si hay un formulario con cambios sin guardar o si el profesional detuvo a Niza. El modo manos libres conserva sus reglas de visualización expresa. Las confirmaciones y restricciones de los motores clínicos siguen vigentes.
 
 ## Pruebas
 

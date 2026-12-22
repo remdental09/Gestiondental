@@ -76,10 +76,10 @@ test("el panel: carga y búsqueda en paralelo, intención según la última fras
   assert.match(panel, /const search = isEngine\(requested\) && !rutCheck\.question \? patientSearchAlongside\(callArgs\.patient/);
   assert.ok(panel.indexOf("const search = isEngine") < panel.indexOf("await engines.select(requested)"), "la búsqueda parte antes de esperar al motor");
   assert.match(panel, /applyTranscriptTurn\(state=>onDone\(state,said\)\)/);
-  assert.match(panel, /if \(toolKind\(item\.name\) === "read"\) \{/);
-  assert.match(panel, /presentLater = \(\) => present\(true\)/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
+  assert.match(panel, /if \(toolKind\(item\.name\) === "read" \|\| showAfterWrite\) \{/);
+  assert.match(panel, /: \(\) => present\(true\);/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
   assert.match(panel, /if \(!deferred\) \{\s*activityToken = \+\+activitySequence\.current;/);
-  assert.match(panel, /presentLater = \(\) => present\(true\)/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
+  assert.match(panel, /: \(\) => present\(true\);/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");
   const sendAt = panel.indexOf('continuation.request();\n              }\n              releaseOutput();\n              // La vista de una lectura');
   assert.ok(sendAt > 0 && panel.indexOf("await presentLater()") > sendAt, "la vista de la lectura se abre tras mandar el resultado");
 });

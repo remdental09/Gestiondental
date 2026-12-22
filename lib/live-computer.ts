@@ -8,6 +8,7 @@ import {
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
 import { pickByFieldName } from "./niza-form-map.ts";
+import { showAct } from "./live-showcase.ts";
 import { watchScreen, type ScreenWatch } from "./live-settle.ts";
 import { revealUiElement, stopUiActions, uiElementInView } from "./live-scroll-control.ts";
 
@@ -433,6 +434,12 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   if (blocked) return { done: false, pressed: false, message: blocked };
   if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
   if (!args.hover && openOutside(el)) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
+  if (!args.hover) {
+    // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
+    await showAct(el, "click");
+    const changed = !el.isConnected || !visible(el) ? "La pantalla cambió antes de pulsar. Revisa con look_at_screen." : blockedReason(el, elementLabel(el));
+    if (changed) return { done: false, pressed: false, message: changed };
+  }
   const before = fingerprint();
   const dialogs = openAlertDialogs();
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
@@ -489,6 +496,7 @@ async function typeText(args: Record<string, unknown>, approved: boolean): Promi
   const mode = args.mode === "append" || args.mode === "clear" ? args.mode : "replace";
   const raw = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
   if (!raw && mode !== "clear") return { done: false, message: "¿Qué escribo?" };
+  void showAct(el, "write");
   const before = fingerprint();
   let emailHint = "";
   let expected: string | undefined;
@@ -595,6 +603,7 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     if (!picked.match) return { done: false, options: options.map(option => clean(option.textContent)).filter(Boolean).slice(0, 40), message: `«${wantedOption}» no está en «${label}». Estas son las opciones.` };
     const option = options[picked.match.index];
     if (option.matches(":disabled")) return {done:false,message:"La opción está desactivada."};
+    void showAct(el as unknown as HTMLElement, "write");
     const before = fingerprint();
     setNativeValue(el as unknown as Control, option.value);
     const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
@@ -608,6 +617,7 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     const radio = radios[picked.match.index];
     const reason = blockedReason(radio, elementLabel(radio));
     if (reason) return {done:false,message:reason};
+    void showAct(radio, "write");
     const before = fingerprint();
     await humanClick(radio);
     const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
@@ -638,6 +648,7 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
   const option = options[picked.match.index];
   const reason = blockedReason(option, elementLabel(option));
   if (reason) return {done:false,message:reason};
+  void showAct(option, "write");
   const before = fingerprint();
   await humanClick(option);
   const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);

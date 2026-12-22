@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza muestra en el computador lo que va haciendo · 22 de diciembre de 2026
+- Pedido de Luis: que el dentista siga en el PC lo que hace Niza. Reemplaza la regla del 20-dic que conservaba la vista al guardar (`vista-pc-conserva-en-guardado`, retirada) por `vista-pc-muestra-lo-que-hace`.
+- `lib/live-showcase.ts`: puntero «Niza» y recuadro en lo que pulsa o escribe (180 ms antes del clic; capa propia que no recibe clics). `lib/live-steps.ts`: últimos cinco pasos en la tarjeta. `resultTarget` (lib/live-screen-activity.ts): al guardar, abre el lugar donde quedó (ficha, Presupuestos, Agenda, Documentación) después de responder.
+- Solo computador, por voz y en modo con pantalla; el teléfono no cambia. No mueve la pantalla si hay un formulario sin guardar, un dictado en revisión, si el profesional tomó el control o si la función falló. Las consultas clínicas por ID siguen sin mover la pantalla.
+- Prueba manual: `scripts/test-niza-showcase-browser.mjs` (1366 px, datos ficticios). Pendiente voz real.
+
 ## Presupuestos de Niza en un paso · 21 de diciembre de 2026
 - Ruta principal: make_budget (voz y chat, en los tres motores). Recibe todas las prestaciones dichas en una llamada; el servidor (op «compose», lib/budget-one-step.ts) busca arancel, piezas, zonas y montos, escribe todo junto y, con save=true, guarda y relee. Lo que falta vuelve como una sola pregunta; lo entendido queda anotado. Repetir la llamada no duplica filas, borradores ni folios.
 - Sin una prestación segura del arancel se conserva el nombre dicho y se pregunta el valor: no se inventan códigos ni precios. Numeración: manda la preferencia, salvo que la pieza solo exista en la otra.

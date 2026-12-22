@@ -13,6 +13,7 @@ import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
 import { elementForRef } from "./live-refs.ts";
 import { settleScreen } from "./live-settle.ts";
+import { showAct } from "./live-showcase.ts";
 import { moveUiScroll, revealUiElement, type ScrollAmount, type ScrollDirection } from "./live-scroll-control.ts";
 import { changeZoom } from "./live-zoom.ts";
 import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
@@ -359,6 +360,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. " + (activeDialog() && controls.length ? "Las cajas de esta ventana son: " + controls.slice(0, 40).map(control => cleanLabel(control.label)).join(", ") + "." : "Usa list_buttons o abre antes la sección.") };
   const target = controls[match.index].element;
   target.scrollIntoView({ block: "center", behavior: "smooth" });
+  void showAct(target, "write");
   // Lista o caja: la app sabe cuál es. Niza no tiene que acertar entre select_option y fill_field.
   if (target instanceof HTMLSelectElement) {
     const said = name === "select_option" ? args.option : args.text;
@@ -478,11 +480,15 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   const target = buttons[match.index];
   // Sin ventanas emergentes: lo delicado se pregunta en voz alta y se pulsa solo con el «sí» hablado.
   if (needsSpokenYes(target.element, target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
+  // En el computador el puntero de Niza llega antes de pulsar (lib/live-showcase.ts); la comprobación de abajo va después de esa espera.
+  if (!opensOutside(target.element)) {
+    target.element.scrollIntoView({ block: "center", behavior: "smooth" });
+    await showAct(target.element, "click");
+  }
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
   if (openOutside(target.element)) return { pressed: true, done: true, message: "Abrí «" + target.label + "» en una pestaña nueva; SpeakDent sigue aquí." };
-  target.element.scrollIntoView({ block: "center", behavior: "smooth" });
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));
   const dialogsBefore = openAlertDialogs();
@@ -604,6 +610,7 @@ async function openMappedForm(id: unknown): Promise<UiResult | null> {
   // Con avisos, el botón suma su número («Anamnesis 2»): es el mismo botón.
   const press = (label: string) => {
     const found = visibleButtons().find(button => normalizeLabel(button.label).replace(/ ?\d+$/, "") === normalizeLabel(label));
+    if (found) void showAct(found.element, "write");
     found?.element.click();
     return !!found;
   };
@@ -648,6 +655,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   for (const item of plan.writes) {
     const entry = entries.find(candidate => candidate.box.label === item.label);
     if (!entry || !entry.element.isConnected) { problems.push(`La caja «${cleanLabel(item.label)}» ya no está en pantalla.`); continue; }
+    void showAct(entry.element, "write");
     const name = cleanLabel(item.label);
     const profileKey = profileKeyForLabel(name);
     const normalizedProfile = profileKey && item.text ? normalizeLiveProfileValue(profileKey, item.text) : null;
