@@ -5,12 +5,13 @@ import {
   trialOnly,
   type Host,
 } from "./niza-native.ts";
+import { silentListener } from "./niza-silent-client.ts";
 import { observeTargets } from "./niza-targets.ts";
 import { humanTakesOver } from "./live-human-stop.ts";
 type Result = {
   text: string;
   partial: string;
-  result?: { conf: number; end: number }[];
+  result?: { conf: number; start: number; end: number; word?: string }[];
 };
 type Decoder = {
   setWords: (yes: boolean) => void;
@@ -51,8 +52,14 @@ export function listenLocal(host: Host, fail: () => void) {
     names = next;
     if (!signal.aborted) reset();
   }
-  const engine = nativeEngine({ ...host, vocabulary });
+  const engine = nativeEngine({
+    ...host,
+    vocabulary: host.assisted ? undefined : vocabulary,
+  });
   const stats = Object.assign(engine.stats, {
+    aiOrders: 0,
+    visualOrders: 0,
+    aiMs: 0,
     recognitionMs: 0,
     errors: 0,
     overloads: 0,
@@ -60,7 +67,11 @@ export function listenLocal(host: Host, fail: () => void) {
     microphone: "",
     peak: 0,
   });
+  const silent = host.assisted
+    ? silentListener(host, stats, (command) => engine.hear(command, 1))
+    : null;
   function close() {
+    silent?.cancel();
     if (signal.aborted) return;
     controller.abort();
     engine.dispose();
@@ -77,6 +88,7 @@ export function listenLocal(host: Host, fail: () => void) {
   }
   let reset = () => {};
   function stop() {
+    silent?.cancel();
     engine.stop();
     reset();
   }
@@ -154,6 +166,7 @@ export function listenLocal(host: Host, fail: () => void) {
       return false;
     }
     reset = () => {
+      silent?.audio.clear();
       decoder?.remove();
       decoder = undefined;
       sent.length = pending.length = 0;
@@ -161,10 +174,10 @@ export function listenLocal(host: Host, fail: () => void) {
     };
     function createDecoder(chunk: Chunk) {
       firstSample = chunk.end - chunk.samples.length / 16000;
-      if (!names.length) names = pointVocabulary();
+      if (!silent && !names.length) names = pointVocabulary();
       const rec = (decoder = new model!.KaldiRecognizer(
         16000,
-        grammar(host.patients?.(), names),
+        silent ? grammar() : grammar(host.patients?.(), names),
       ));
       rec.setWords(true);
       rec.on("error", () => {
@@ -189,6 +202,11 @@ export function listenLocal(host: Host, fail: () => void) {
             (clock.currentTime - firstSample - (words.at(-1)?.end ?? 0)) * 1000,
           ),
         );
+        if (silent) {
+          if (/\bdetente\b/i.test(result.text)) stop();
+          else void silent.heard(result.text, words, firstSample);
+          return;
+        }
         void engine.hear(
           result.text,
           words.length ? Math.min(...words.map((w) => w.conf)) : 0,
@@ -210,15 +228,18 @@ export function listenLocal(host: Host, fail: () => void) {
         stats.peak = Math.max(peak, stats.peak * 0.92);
       }
       if (!decoder) createDecoder(data);
+      silent?.audio.add(data);
       pending.push(data);
       pump();
     };
-    const disconnect = observeTargets(() => {
-      if (!signal.aborted) vocabulary(pointVocabulary());
-    });
+    const disconnect = silent
+      ? () => {}
+      : observeTargets(() => {
+          if (!signal.aborted) vocabulary(pointVocabulary());
+        });
     signal.addEventListener("abort", disconnect);
     input.connect(processor).connect(context.destination);
-    host.notice("Escucha local");
+    host.notice(silent ? "Escucha silenciosa" : "Escucha local");
   }
   void start().catch(error);
   return { close, stop, stats };

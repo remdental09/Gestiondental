@@ -1,7 +1,7 @@
 import { NizaControlGuide } from "./niza-control-guide";
 import { useState, useEffect, useRef } from "react";
 import { listenLocal } from "../lib/niza-audio";
-import { trialOnly, type Host } from "../lib/niza-native";
+import { assistedTrial, trialOnly, type Host } from "../lib/niza-native";
 
 export function useNizaNative(
   desktop: boolean,
@@ -11,6 +11,7 @@ export function useNizaNative(
 ) {
   const [enabled, setEnabled] = useState(false);
   const [, refresh] = useState(0);
+  const [assisted, setAssisted] = useState(assistedTrial);
   const [wanted, setWanted] = useState(false);
   const [notice, setNotice] = useState("");
   const current = useRef(host);
@@ -18,6 +19,9 @@ export function useNizaNative(
   const session = useRef<ReturnType<typeof listenLocal> | null>(null);
   const totals = useRef({
     liveRequests: 0,
+    aiOrders: 0,
+    visualOrders: 0,
+    aiMs: 0,
     unintended: 0,
     executed: 0,
     rejected: 0,
@@ -49,6 +53,9 @@ export function useNizaNative(
         ...s.stats.recent,
         ...totals.current.recent,
       ].slice(0, 12);
+    totals.current.aiOrders += s.stats.aiOrders;
+    totals.current.visualOrders += s.stats.visualOrders;
+    totals.current.aiMs = s.stats.aiMs;
     totals.current.recognitionMs = s.stats.recognitionMs;
     totals.current.executionMs = s.stats.executionMs;
     totals.current.maxQueueMs = Math.max(
@@ -68,6 +75,7 @@ export function useNizaNative(
     if (!active) return;
     session.current = listenLocal(
       {
+        assisted,
         patients: () => current.current.patients?.() ?? [],
         notice: (message) => {
           setNotice(message);
@@ -88,7 +96,7 @@ export function useNizaNative(
       },
     );
     return pause;
-  }, [active]);
+  }, [active, assisted]);
   const meter = useRef<HTMLMeterElement>(null);
   useEffect(() => {
     if (!trialOnly || !active) return;
@@ -108,6 +116,25 @@ export function useNizaNative(
       data-testid="gpt-live-native"
       className="flex flex-wrap items-center gap-1 rounded-xl bg-white p-1 text-xs text-[#473a6d] shadow"
     >
+      {(!trialOnly || assistedTrial) && (
+        <div className="w-full">
+          <label>
+            <input
+              type="checkbox"
+              checked={assisted}
+              disabled={wanted || live}
+              onChange={(e) => setAssisted(e.target.checked)}
+            />{" "}
+            IA silenciosa
+          </label>
+          {assisted && (
+            <p>
+              Al decir «Niza», la orden se envía a OpenAI. Transcribe + Luna ·
+              Terra para posición. API de pago, sin voz de respuesta.
+            </p>
+          )}
+        </div>
+      )}
       <button
         type="button"
         disabled={!ready && !wanted}
@@ -122,12 +149,16 @@ export function useNizaNative(
         {live
           ? "GPT Live · minutos"
           : active
-            ? "Local · apagar"
+            ? assisted
+              ? "IA · apagar"
+              : "Local · apagar"
             : wanted
               ? "Local en pausa"
-              : trialOnly
-                ? "Activar micrófono local"
-                : "Local · micrófono apagado"}
+              : assisted
+                ? "Activar micrófono con IA"
+                : trialOnly
+                  ? "Activar micrófono local"
+                  : "Local · micrófono apagado"}
       </button>
       {active && (
         <button
@@ -153,16 +184,25 @@ export function useNizaNative(
       )}
       {trialOnly && active && stats?.heard && (
         <p className="w-full text-xs">
-          Oí «{stats.heard}» · confianza mínima {stats.confidence}%
+          {assisted ? "Acción" : "Oí"} «{stats.heard}»{" "}
+          {!assisted && <>· confianza mínima {stats.confidence}%</>}
         </p>
       )}
       <details>
         <summary>Uso</summary>
+        {(assisted || totals.current.aiOrders > 0) && (
+          <p>
+            Órdenes a la API {totals.current.aiOrders + (stats?.aiOrders ?? 0)}{" "}
+            · Terra {totals.current.visualOrders + (stats?.visualOrders ?? 0)} ·
+            última espera {stats?.aiMs ?? totals.current.aiMs} ms
+          </p>
+        )}
         <p>
-          Locales {totals.current.executed + (stats?.executed ?? 0)} ·
-          rechazadas {totals.current.rejected + (stats?.rejected ?? 0)} ·
-          errores {totals.current.errors + (stats?.errors ?? 0)} · solicitudes
-          Live {totals.current.liveRequests}
+          {assisted ? "Ejecutadas" : "Locales"}{" "}
+          {totals.current.executed + (stats?.executed ?? 0)} · rechazadas{" "}
+          {totals.current.rejected + (stats?.rejected ?? 0)} · errores{" "}
+          {totals.current.errors + (stats?.errors ?? 0)} · solicitudes Live{" "}
+          {totals.current.liveRequests}
         </p>
         {trialOnly && (
           <p>

@@ -1,5 +1,5 @@
 "use client";
-import {trialOnly} from "@/lib/niza-native";
+import {trialOnly,assistedTrial} from "@/lib/niza-native";
 import {useNizaNative} from "./use-niza-native";
 
 import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
@@ -3334,7 +3334,7 @@ export function GptLivePanel({ nativePatients, floating = false, onNavigate, onN
     </div>}
   </div>;
   if (trialOnly) return <aside style={{bottom:16,right:16,zIndex:2147483600,maxHeight:"80vh",overflow:"auto"}} data-testid="gpt-live-trial" className="fixed bottom-4 right-4 z-50 max-w-xs rounded-xl border bg-white p-3 text-sm text-[#473a6d] shadow-lg">
-    <strong>Niza local · GPT Live bloqueado</strong>
+    <strong>{assistedTrial?"Niza Native · GPT Live bloqueado":"Niza local · GPT Live bloqueado"}</strong>
     <p>Datos ficticios · sin guardado clínico</p>
     {native.control}
     <p className="mt-1 text-xs">Prueba «Nisa, anda a la agenda» o «Nisa, revisa la ficha de Ana Pérez». Fichas ficticias de Ana Pérez y Carlos Soto. Agendas de Marta Silva y Luis Rodríguez. Para parar, di «Detente» o pulsa Esc.</p>

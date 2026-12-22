@@ -1,5 +1,15 @@
 # Estado del proyecto
 
+## Niza Native · IA silenciosa · 21 de diciembre de 2026
+
+La detección de «Niza» y «Detente» permanece en el navegador. El modo asistido envía solo la orden activada (máximo 12 segundos en WAV mono) a GPT-Transcribe. GPT-6 Luna devuelve una acción estructurada sin respuesta de voz. Para señalar por posición, GPT-6.1 Terra recibe la frase y una lista de tipos de control y rectángulos normalizados. Se omiten capturas, nombres de la ficha y valores de los campos. El propio dictado puede contener información personal. Usar datos ficticios en el ensayo. Las llamadas se cobran aparte de GPT Live.
+
+El cliente valida la acción y descarta respuestas al detener o cambiar de ficha. Para pulsar un botón exige una orden explícita y «Niza, confirmo». El control de puntero y arrastre se limita a las superficies admitidas en SpeakDent. El servidor de la aplicación usa la clave del Worker, autenticación, permisos y límites de IA. No se ha desplegado este cambio.
+
+En Windows ejecutar `scripts/start-niza-silent.ps1` desde el proyecto con los recursos de ensayo instalados. Introducir una clave de API en la ventana privada e iniciar la sesión. Abrir `http://127.0.0.1:41826/` en Chrome y activar el micrófono con IA. La ventana comunica la clave al proceso hijo por entrada estándar. Cerrarla termina la sesión. El servidor de ensayo sin conexión sigue en 41825. Ambos bloquean Live y escrituras clínicas.
+
+Para la prueba en Chrome usar los WAV de `scripts/niza-audio-fixtures.ps1 -Piezas` y pasar su carpeta a `scripts/test-niza-silent.cjs`. Por defecto intercepta la conexión en 41825 y simula los modelos. Con `NIZA_TABS=1` prueba la diferencia entre señalar el botón e ingresar al odontograma. `NIZA_MOBILE_CAPTURE` admite una ruta PNG para comprobar el panel a 390 × 844 en el ensayo simulado. Solo con `NIZA_REAL=1` utiliza la sesión de 41826 y factura las llamadas reales. Los contratos de la API, el rechazo de órdenes y la cancelación se prueban en `tests/niza-silenciosa.test.mjs`.
+
 ## Niza Native · Navegación por voz en la ficha · 21 de diciembre de 2026
 
 El motor local admite «ingresa al odontograma», «entra al periodontograma» y las demás pestañas con una ficha abierta. Desde Inicio se puede pedir el odontograma de una ficha por nombre y apellido si hay una sola coincidencia. «Pestaña de pagos» distingue el destino dentro de la ficha de la sección general. El reconocedor recompone términos dentales ausentes del modelo español. Actualiza las etiquetas tras montar controles nuevos y permite una pausa breve entre «Niza» y «señala». Se mantiene el umbral de confianza de 0,80.

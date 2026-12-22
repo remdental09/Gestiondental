@@ -151,7 +151,12 @@ exports.fixture = function (path) {
 };
 exports.auditHelpers =
   'import {pointingLabelInput,screenControls,kindOf,elementLabel,INTERACTIVE} from "./lib/live-computer";import {targetList,targetName,isField,describeTarget,namedTargets} from "./lib/niza-targets";import {nativeEngine} from "./lib/niza-native";import {activeDialog,own,visible,contextLabel} from "./lib/live-ui";import {SPEAKDENT_PATIENT_TABS as tabs,SPEAKDENT_SECTIONS as sections} from "./lib/speakdent-map";Object.assign(window,{pointingLabelInput,targetList,targetName,isField,describeTarget,namedTargets,nativeEngine,activeDialog,screenControls,kindOf,elementLabel,INTERACTIVE,visible,own,contextLabel,tabs,sections});';
-exports.buildHome = function (esbuild, trial = false, audit = false) {
+exports.buildHome = function (
+  esbuild,
+  trial = false,
+  audit = false,
+  assisted = false,
+) {
   return esbuild.build({
     stdin: {
       contents:
@@ -183,6 +188,7 @@ exports.buildHome = function (esbuild, trial = false, audit = false) {
     jsx: "automatic",
     define: {
       __NIZA_TRIAL__: JSON.stringify(trial),
+      __NIZA_ASSISTED__: JSON.stringify(assisted),
       __NIZA_PROFESSIONALS__: JSON.stringify(
         exports.fixture("/api/agenda-box").professionals.map((p) => p.name),
       ),

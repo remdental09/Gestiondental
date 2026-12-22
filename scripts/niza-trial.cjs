@@ -1,9 +1,10 @@
-// Servidor de ensayo de escritorio sin backend, sesiones, claves ni acceso a D1.
+// Por defecto aislado. El ensayo asistido solo se inicia desde la ventana de sesión.
 const { buildHome, fixture } = require("./niza-trial-config.cjs");
 const fs = require("node:fs");
 const http = require("node:http");
+const assisted = process.argv.includes("--silent-session");
 const host = "127.0.0.1",
-  port = Number(process.env.NIZA_TRIAL_PORT || 41825);
+  port = assisted ? 41826 : Number(process.env.NIZA_TRIAL_PORT || 41825);
 const cssDir = "dist/client/_next/static/css/";
 const css = fs.readFileSync(
   cssDir + fs.readdirSync(cssDir).find((n) => n.endsWith(".css")),
@@ -52,10 +53,14 @@ for (const name of fs.readdirSync("dist/client/_next/static/media"))
     );
 const html =
   '<!doctype html><html lang="es"><meta charset="utf-8"><title>SpeakDent · Prueba local de Niza</title><link rel="stylesheet" href="/app.css"><body><div id="app"></div><script src="/app.js"></script></body></html>';
-buildHome(require("esbuild"), true).then((build) => {
+async function start(key) {
+  const build = await buildHome(require("esbuild"), true, false, assisted);
+  const api = assisted ? require("../lib/niza-silent-api.ts") : null;
+  let pending = false;
+  const times = [];
   const js = build.outputFiles[0].contents;
   http
-    .createServer((req, res) => {
+    .createServer(async (req, res) => {
       const send = (status, body = "", type = "text/plain") => {
         res.writeHead(status, { "Content-Type": type });
         res.end(body);
@@ -72,6 +77,45 @@ buildHome(require("esbuild"), true).then((build) => {
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("Cache-Control", "no-store");
       const path = req.url.split("?")[0];
+      if (api && key && req.method === "POST" && path === "/api/niza/native") {
+        const origin = "http://" + host + ":" + port;
+        if (
+          req.headers.origin !== origin ||
+          req.headers["sec-fetch-site"] !== "same-origin" ||
+          req.headers["x-niza-mode"] !== "silent"
+        )
+          return send(403);
+        while (times.length && times[0] < Date.now() - 60000) times.shift();
+        if (pending || times.length >= 30)
+          return send(
+            429,
+            '{"error":"Espera a que termine la orden anterior"}',
+            "application/json",
+          );
+        pending = true;
+        times.push(Date.now());
+        const controller = new AbortController();
+        res.once("close", () => controller.abort());
+        try {
+          const request = new Request(origin + path, {
+            method: "POST",
+            headers: req.headers,
+            body: req,
+            duplex: "half",
+            signal: controller.signal,
+          });
+          const result = await api.silentResponse(request, { key });
+          return send(
+            result.status,
+            await result.text(),
+            "application/json; charset=utf-8",
+          );
+        } catch {
+          return send(502);
+        } finally {
+          pending = false;
+        }
+      }
       if (req.method !== "GET" || /^\/api\/(live|niza|openai)(\/|$)/.test(path))
         return send(
           403,
@@ -120,4 +164,16 @@ buildHome(require("esbuild"), true).then((build) => {
         .pipe(res);
     })
     .listen(port, host, () => console.log("http://" + host + ":" + port));
-});
+}
+if (assisted) {
+  // Un conducto anónimo mantenido por la ventana de Windows. Nunca argumentos ni archivos.
+  process.stdin.on("end", () => process.exit(0));
+  const lines = require("node:readline").createInterface({
+    input: process.stdin,
+    terminal: false,
+  });
+  lines.once("line", (key) => {
+    if (!/^sk-[A-Za-z0-9_-]{20,512}$/.test(key)) process.exit(1);
+    start(key).catch(() => process.exit(1));
+  });
+} else void start("");

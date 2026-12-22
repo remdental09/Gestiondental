@@ -49,6 +49,9 @@ import {
 declare const __NIZA_TRIAL__: boolean;
 export const trialOnly =
   typeof __NIZA_TRIAL__ !== "undefined" && __NIZA_TRIAL__;
+declare const __NIZA_ASSISTED__: boolean;
+export const assistedTrial =
+  trialOnly && typeof __NIZA_ASSISTED__ !== "undefined" && __NIZA_ASSISTED__;
 export const orders = [
   "baja",
   "sube",
@@ -268,6 +271,7 @@ export const grammar = (people: Person[] = [], names: string[] = []) =>
     "[unk]",
   ]);
 export type Host = {
+  assisted?: boolean;
   vocabulary?: (names: string[]) => void;
   patients?: () => Person[];
   screen: () => LiveScreen | undefined;
@@ -686,9 +690,14 @@ export function nativeEngine(host: Host) {
       pointAt(el);
       return true;
     }
-    const wanted = Object.hasOwn(labels, cmd)
-      ? clean(labels[cmd])
-      : cmd.match(/^pulsa (guardar|cancelar|continuar)$/)?.[1];
+    const namedButton = host.assisted
+      ? cmd.match(/^pulsa el boton (.+)$/)?.[1]
+      : undefined;
+    const wanted =
+      namedButton ??
+      (Object.hasOwn(labels, cmd)
+        ? clean(labels[cmd])
+        : cmd.match(/^pulsa (guardar|cancelar|continuar)$/)?.[1]);
     const confirm = cmd === "confirmo";
     if (
       number ||
@@ -750,6 +759,7 @@ export function nativeEngine(host: Host) {
         return !!(await runLiveComputer("click", prior.args, true)).done;
       }
       if (
+        host.assisted ||
         needsSpokenYes(el, label) ||
         isSaveButton(label) ||
         el.matches(
@@ -1037,7 +1047,11 @@ export function nativeEngine(host: Host) {
           ? "Orden local"
           : "Sin activación";
       stats.recent = [
-        label + " · " + Math.round(confidence * 100) + "% · " + outcome,
+        label +
+          (host.assisted
+            ? " · "
+            : " · " + Math.round(confidence * 100) + "% · ") +
+          outcome,
         ...stats.recent,
       ].slice(0, 12);
     };
@@ -1108,7 +1122,7 @@ export function nativeEngine(host: Host) {
     host.notice("Ejecutando");
     try {
       if (s === "niza necesito hablar contigo" && confidence >= 0.93) {
-        if (trialOnly) {
+        if (trialOnly || host.assisted) {
           return reject("GPT Live bloqueado en esta prueba");
         }
         host.live();
@@ -1145,7 +1159,9 @@ export function nativeEngine(host: Host) {
         pending
           ? "Di «Niza confirmo» para " + pending.label.slice(0, 32)
           : ok
-            ? "Escucha local"
+            ? host.assisted
+              ? "Escucha silenciosa"
+              : "Escucha local"
             : problem || "Sin acción · revisa la vista",
       );
       return ok;
