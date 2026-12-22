@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatFdi } from "@/app/clinical-data";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { describePerioDictation, parsePerioDictation, type PerioDictationResult } from "@/lib/dictation/perio-dictation";
 
@@ -17,6 +18,7 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   useKeepAwake(phase === "starting" || phase === "recording");
+  const livePreview = useLivePreview();
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [help, setHelp] = useState(false);
@@ -28,8 +30,10 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
     setError("");
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); setPhase("review"); return; }
     setPhase("starting");
+    livePreview.reset();
     engine.current.start(phase === "review" ? text : "", {
       onStatus: status => { if (status === "recording") setPhase("recording"); if (status === "transcribing") setPhase("transcribing"); },
+      ...livePreview.handlers,
       onTranscript: heard => setText(heard),
       onError: message => { setError(message); setPhase("review"); },
       onEnd: () => setPhase("review"),
@@ -54,6 +58,7 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
       <p><strong>Un sitio suelto:</strong> «mesiovestibular siete», «distolingual seis». <strong>Otros:</strong> «movilidad dos», «furca uno».</p>
       <p>«Uno seis» o «1.6» es FDI; «pieza 3» sin más es numeración chilena, como en el resto de la aplicación. El audio se envía a OpenAI solo para transcribirlo.</p>
     </div>}
+    <LivePreviewText preview={livePreview} recording={phase === "recording"} transcribing={phase === "transcribing"} />
     {error && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-xs text-rose-900">{error}</p>}
     {phase === "review" && <div className="mt-2 space-y-2">
       <label className="block text-xs font-medium text-[#4b3f5e]">Lo dictado (puedes corregirlo o escribirlo)

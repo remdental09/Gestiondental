@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { POSTIT_DURATION_MS, POSTIT_MAX_VISIBLE, POSTIT_MAX_VISIBLE_MOBILE, postItColumns, postItDelay, postItPalette, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
 import { BellRing, Check, Info, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { parseSpokenReminder } from "@/lib/reminder-dictation";
 import { Input } from "@/components/ui/input";
@@ -279,15 +280,17 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
   const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
   const [listening, setListening] = useState(false), [transcribing, setTranscribing] = useState(false);
   const [dictated, setDictated] = useState("");
+  const livePreview = useLivePreview();
   useEffect(() => () => { engine.current?.abort(); }, []);
   const startDictation = () => {
     if (!draft) return;
-    setFailure(""); setDictated("");
+    setFailure(""); setDictated(""); livePreview.reset();
     engine.current ??= createAudioTranscription();
     if (!engine.current.isSupported()) { setFailure(engine.current.unsupportedMessage()); return; }
     setListening(true);
     engine.current.start("", {
       onStatus: status => { setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); },
+      ...livePreview.handlers,
       onTranscript: value => {
         const spoken = parseSpokenReminder(value, today);
         setDictated(value.trim());
@@ -346,6 +349,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
         <Button type="button" variant="outline" className={"min-h-11 w-full " + (listening ? "fx-mic-live border-[#a43542] text-[#a43542]" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d]")} disabled={transcribing || busy} onClick={listening ? stopDictation : startDictation} data-testid="reminder-dictate">
           {listening ? <MicOff className="mr-2 size-4" /> : <Mic className="mr-2 size-4" />}{listening ? "Detener" : transcribing ? "Transcribiendo…" : "Dictar el recordatorio"}
         </Button>
+        <LivePreviewText preview={livePreview} recording={listening} transcribing={transcribing} />
         {dictated && !listening && <p className="text-xs text-[#6e6b7b]" data-testid="reminder-dictated">Escuché: «{dictated}». Revisa el día, los días antes y la frecuencia abajo.</p>}
         {!dictated && <p className="text-xs text-[#6e6b7b]">Puedes decirlo todo junto: «recuérdame 3 días antes que revise los insumos de la cirugía de Ana el 18 de diciembre, cada día».</p>}
       </div>

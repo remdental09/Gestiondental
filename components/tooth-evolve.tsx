@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES } from "@/lib/tooth-status";
@@ -225,11 +226,14 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
     kind === "puente" ||
     (kind === "implante" && withCrown);
 
+  const livePreview = useLivePreview();
   const startDictation = () => {
     if (!engine.current?.isSupported()) { setVoiceError(engine.current?.unsupportedMessage() ?? "No está disponible el micrófono."); return; }
     setVoiceError("");
+    livePreview.reset();
     engine.current.start(note, {
       onStatus: status => setAudioStatus(status),
+      ...livePreview.handlers,
       onTranscript: text => setNote(text.slice(0, 300)),
       onEnd: () => setAudioStatus("idle"),
       onError: error => { setVoiceError(error); setAudioStatus("idle"); },
@@ -473,6 +477,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
           <label className="block text-xs font-medium text-[#5b5769]">Fecha en que se hizo
             <input type="date" data-testid="evolve-date" value={date} max={today} onChange={e => setDate(e.target.value)} className={fieldClass} />
           </label>
+          <LivePreviewText preview={livePreview} recording={audioStatus === "recording"} transcribing={audioStatus === "transcribing"} />
           <label className="block text-xs font-medium text-[#5b5769]">{kind === "nota" ? "Evolución" : "Nota (opcional)"}
             <textarea data-testid="evolve-note" value={note} maxLength={kind === "nota" ? 400 : 300} onChange={e => setNote(e.target.value)} rows={3} className="mt-1 block w-full rounded-lg border border-[#e5dad1] bg-white px-3 py-2 text-sm" />
           </label>

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { arancelFor } from "@/components/budget-plan";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE } from "@/lib/dictation/audio-transcription";
 import { parseQuickBudget, quickRowToItem, QUICK_BUDGET_EXAMPLE, type QuickRow } from "@/lib/quick-budget";
 import { prestacionByCode, prestacionLabel } from "@/lib/prestaciones-catalog";
@@ -26,6 +27,7 @@ export function QuickBudgetDialog({ open, onOpenChange, onCreate, originMismatch
 
 function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: MutableRefObject<boolean>; onClose: () => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void>; originMismatch: boolean }) {
   const engine = useRef(createAudioTranscription());
+  const livePreview = useLivePreview();
   const [text, setText] = useState("");
   const { numbering: preferredNumbering } = useDentalNumbering();
   const [chosenNumbering, setNumbering] = useState<ToothNumbering | null>(null);
@@ -66,8 +68,10 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
     setError("");
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); return; }
     setListening(true);
+    livePreview.reset();
     engine.current.start(text, {
       onStatus: status => { setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); },
+      ...livePreview.handlers,
       onTranscript: value => changeText(value),
       onError: message => { setError(message); setListening(false); setTranscribing(false); },
       onEnd: () => { setListening(false); setTranscribing(false); },
@@ -105,6 +109,7 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
       </div>
       {transcribing && <p role="status" className="rounded-lg bg-sky-50 p-3 font-medium text-sky-950">Transcribiendo el audio…</p>}
       {listening && <p role="status" className="font-medium text-[#594775]">Escuchando… di «36 exodoncia», «14 15 resina dos caras»; con puntos (3.6) siempre es FDI.</p>}
+      <LivePreviewText preview={livePreview} recording={listening} transcribing={transcribing} />
       <p className="rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950">{AUDIO_DICTATION_NOTICE}</p>
       <label className="block space-y-1.5 font-medium">Lo dictado (editable)
         <Textarea rows={4} lang="es-CL" spellCheck={false} className="field-sizing-fixed text-base sm:text-sm" value={text} onChange={event => changeText(event.target.value)} placeholder={QUICK_BUDGET_EXAMPLE} />

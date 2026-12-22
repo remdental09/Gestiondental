@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import type { InterviewResult, InterviewTurn } from "@/lib/anamnesis-interview";
 import { anamnesisSummary, CONDITIONS, emptyAnamnesis, hasAnamnesis, mergeAnamnesis, withFollowUp, type Anamnesis, type ConditionId, type YesNo } from "@/lib/anamnesis";
@@ -158,6 +159,7 @@ const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); re
 function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; proposal?: {anamnesis:Anamnesis;doubtful:(keyof Anamnesis)[];turns:InterviewTurn[];warning?:string} | null; legacy: Legacy; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
   const [form, setForm] = useState<Anamnesis>(() => proposal ? mergeAnamnesis(initial ?? emptyAnamnesis(),proposal.anamnesis) : initial ?? emptyAnamnesis());
   const [transcript, setTranscript] = useState("");
+  const livePreview = useLivePreview();
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
   useKeepAwake(status === "starting" || status === "recording");
   const [organizing, setOrganizing] = useState(false);
@@ -190,8 +192,10 @@ function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, on
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); return; }
     const interview = mode === "interview";
     latest.current = transcript;
+    livePreview.reset();
     setElapsed(0);
     engine.current.start(transcript, {
+      ...livePreview.handlers,
       onTranscript: text => { latest.current = text; setTranscript(text); }, onError: message => { setError(message); setStatus("error"); },
       // En modo entrevista, apenas llega la transcripción se ordena sola en el formulario (no se guarda).
       onEnd: () => { setStatus("idle"); if (interview && latest.current.trim().length >= 3) void organize(latest.current, "interview"); }, onStatus: setStatus,
@@ -280,6 +284,7 @@ function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, on
             {organizing ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Sparkles className="mr-2 size-4" />}{organizing ? (mode === "interview" ? "Analizando entrevista…" : "Ordenando…") : "Ordenar en el formulario"}
           </Button>
         </div>
+        <LivePreviewText preview={livePreview} recording={status === "recording"} transcribing={status === "transcribing"} />
         <Textarea value={transcript} onChange={e => setTranscript(e.target.value)} rows={3} placeholder={mode === "interview" ? "Aquí aparece la transcripción de la entrevista." : "Aquí aparece lo dictado; también puedes escribirlo."} aria-label="Texto dictado de la anamnesis" />
         {turns.length > 0 && <details className="rounded-lg border border-[#e9e0d8] bg-white p-2 text-sm" data-testid="anamnesis-turns">
           <summary className="cursor-pointer text-xs font-semibold text-[#646072]">Conversación separada por la IA ({turns.length} turnos)</summary>

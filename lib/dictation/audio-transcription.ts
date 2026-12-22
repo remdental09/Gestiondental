@@ -28,14 +28,17 @@ type Session = {
 const LIMIT = 10 * 1024 * 1024;
 export const MAX_DICTATION_MS = 4 * 60 * 1000;
 const MAX_MS = MAX_DICTATION_MS;
-export const AUDIO_DICTATION_NOTICE = "El micrófono graba tu dictado. En dispositivos compatibles, OpenAI o el reconocimiento del navegador muestra una vista previa mientras hablas. Al detener, el audio completo se envía a OpenAI para la transcripción clínica final. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentar; esta aplicación no lo guarda en la ficha ni en Drive.";
+export const AUDIO_DICTATION_NOTICE = "El micrófono graba tu dictado. Mientras hablas, el audio también va a OpenAI para mostrar el texto en vivo; si esa conexión falla en el computador, lo muestra el reconocimiento del navegador. Al detener, el audio completo se envía a OpenAI para la transcripción clínica final. Después la IA prepara la propuesta clínica. Máximo 4 minutos por grabación; si falta algo, pulsa «Añadir al dictado» y sigue. Revisa piezas, dosis y montos antes de aceptar. El audio permanece temporalmente en memoria para reintentar; esta aplicación no lo guarda en la ficha ni en Drive.";
 
-/** SpeechRecognition en escritorio o WebRTC sobre la misma pista en móvil. */
-const isMobile = () => IS_IOS || (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""));
+/** El reconocimiento del navegador es solo respaldo en el computador; en el teléfono disputa el micrófono. */
+const browserRecognition = () => {
+  if (typeof window === "undefined" || IS_IOS || (typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent ?? ""))) return undefined;
+  const browser = window as Window & { SpeechRecognition?: new () => PreviewRecognizer; webkitSpeechRecognition?: new () => PreviewRecognizer };
+  return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+};
+/** Vista en vivo: gpt-live-transcribe por WebRTC en todos los equipos, o el navegador como respaldo. */
 export const hasLivePreview = () => typeof window !== "undefined" && (
-  (!isMobile() && !!((window as Window & { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
-    (window as Window & { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition)) ||
-  (typeof RTCPeerConnection !== "undefined" && typeof AudioContext !== "undefined")
+  !!browserRecognition() || (typeof RTCPeerConnection !== "undefined" && typeof AudioContext !== "undefined")
 );
 
 /** MediaRecorder en Chrome/Safari; conserva cada grabación solo en memoria hasta terminar o descartar. */
@@ -56,22 +59,15 @@ export function createAudioTranscription(): TranscriptionEngine {
     preview.onend = null;
     try { preview.abort(); } catch { /* vista previa opcional */ }
   };
-  const startLivePreview = (session: Session, recorder: MediaRecorder) => {
-    if (session.purpose || typeof window === "undefined") return;
-    const realtime = () => {
-      if (!session.stream) return;
-      session.stopRealtime = startRealtimePreview(session.stream, (text) => {
-        if (valid(session) && !session.uploading) session.handlers.onTranscript(session.base, text);
-      }, (status, reason) => { if (valid(session)) session.handlers.onPreviewStatus?.(status, reason); });
-    };
-    if (isMobile()) { realtime(); return; }
-    const browser = window as Window & {
-      SpeechRecognition?: new () => PreviewRecognizer;
-      webkitSpeechRecognition?: new () => PreviewRecognizer;
-    };
-    const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-    if (!Recognition) { realtime(); return; }
-    let committedPreview = "";
+  const showPreview = (session: Session, text: string) => {
+    if (session.handlers.onPreview) session.handlers.onPreview(text);
+    else session.handlers.onTranscript(session.base, text);
+  };
+  /** Respaldo del computador: sigue desde lo ya escrito. Devuelve false si no hay cómo usarlo. */
+  const startBrowserPreview = (session: Session, recorder: MediaRecorder, written: string, reason?: string): boolean => {
+    const Recognition = browserRecognition();
+    if (!Recognition || session.uploading || recorder.state !== "recording") return false;
+    let committedPreview = written;
     let restarts = 0;
     let disabled = false;
     const launch = () => {
@@ -95,7 +91,7 @@ export function createAudioTranscription(): TranscriptionEngine {
           }
           if (finalPiece.trim()) committedPreview = [committedPreview, finalPiece.trim()].filter(Boolean).join(" ");
           const liveText = [committedPreview, interimPiece.trim()].filter(Boolean).join(" ");
-          if (liveText) session.handlers.onTranscript(session.base, liveText);
+          if (liveText) showPreview(session, liveText);
         };
         recognizer.onerror = (event) => {
           // Permission/service errors must not repeatedly reopen recognition.
@@ -103,21 +99,31 @@ export function createAudioTranscription(): TranscriptionEngine {
         };
         recognizer.onend = () => {
           if (!valid(session) || session.preview !== recognizer || session.uploading || recorder.state !== "recording") return;
-          if (disabled || restarts >= 3) {
-            if (!session.stopRealtime) session.stopRealtime = startRealtimePreview(session.stream!, (text) => {
-              if (valid(session) && !session.uploading) session.handlers.onTranscript(session.base, [committedPreview, text].filter(Boolean).join(" "));
-            }, (status, reason) => { if (valid(session)) session.handlers.onPreviewStatus?.(status, reason); });
-            return;
-          }
+          if (disabled || restarts >= 3) { session.handlers.onPreviewStatus?.("unavailable", reason); return; }
           const delay = 500 * 2 ** restarts++;
           session.previewTimer = setTimeout(launch, delay);
         };
         recognizer.start();
       } catch {
         session.preview = undefined;
+        session.handlers.onPreviewStatus?.("unavailable", reason);
       }
     };
     launch();
+    return true;
+  };
+  const startLivePreview = (session: Session, recorder: MediaRecorder) => {
+    if (session.purpose || typeof window === "undefined" || !session.stream) return;
+    let written = "";
+    session.stopRealtime = startRealtimePreview(session.stream, (text) => {
+      if (!valid(session) || session.uploading) return;
+      written = text;
+      showPreview(session, text);
+    }, (status, reason) => {
+      if (!valid(session)) return;
+      if (status === "unavailable" && startBrowserPreview(session, recorder, written, reason)) return;
+      session.handlers.onPreviewStatus?.(status, reason);
+    });
   };
   const cleanCapture = (session: Session) => {
     stopPreview(session);
