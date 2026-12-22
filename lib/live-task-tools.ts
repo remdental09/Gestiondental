@@ -12,7 +12,7 @@ export const liveTaskFunctions = [{
     type: "object",
     properties: {
       prestacion: { type: "string", description: "Prestación realizada, con sus palabras («resina compuesta mesio oclusal»)" },
-      pieza: { type: "string", description: "Solo si la dijo, tal cual («2.5», «14»). Sin ella se usa la elegida en pantalla" },
+      pieza: { type: "string", description: "Solo si la dijo, tal cual y con la numeración si la nombró («2.5», «14», «FDI 12»). Sin ella se usa la elegida en pantalla" },
       caras: { type: "string", description: "Caras dichas («mesial y oclusal», «MOD»)" },
       material: { type: "string" },
       detalle: { type: "string", description: "Otro dato dicho: tipo, etapa o rol («pilar», «perno de fibra», «instalación»)" },

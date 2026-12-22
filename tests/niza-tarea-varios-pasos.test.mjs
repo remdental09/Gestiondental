@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answeredBy, facesFrom, facesInOrder, isCommitLabel, needsOf, nextTaskStep, pickPreset, presetOf, saidOption, teethFrom, teethInOrder } from "../lib/niza-task-plan.ts";
+import { answeredBy, facesFrom, facesInOrder, isCommitLabel, needsOf, nextTaskStep, numberingInOrder, numberingOf, pickPreset, presetOf, saidOption, teethFrom, teethInOrder } from "../lib/niza-task-plan.ts";
 import { EVOLVE_PRESETS } from "../lib/tooth-evolve.ts";
 import { liveUiFunctions, liveUiNames } from "../lib/live-ui.ts";
 import { inEngine } from "../lib/niza-engines.ts";
@@ -72,6 +72,19 @@ test("caras y piezas dichas; lo dudoso no se adivina", () => {
   assert.deepEqual(teethFrom("2.5 y 2.6"), [25, 26]);
   assert.deepEqual(teethInOrder("resina en la 1.4"), [14]);
   assert.deepEqual(teethInOrder("tres resinas"), []);
+});
+
+test("la numeración nombrada manda: FDI no se lee como chilena y la Universal se pregunta", () => {
+  assert.deepEqual(teethFrom("12"), [24]);
+  for (const said of ["FDI 12", "12 FDI", "pieza 12 en FDI", "F.D.I. 12", "fdi 1.2"]) assert.deepEqual(teethFrom(said), [12], said);
+  assert.deepEqual(teethFrom("12", "fdi"), [12]);
+  assert.deepEqual(teethFrom("chilena 12"), [24]);
+  assert.deepEqual(teethFrom("chilena 36"), []);
+  for (const said of ["Universal 19", "19 universal", "la 19 americana", "19 EE. UU.", "FDI 12 chilena 5"]) { assert.equal(numberingOf(said), "unclear", said); assert.deepEqual(teethFrom(said), [], said); }
+  for (const said of ["resina en la pieza FDI 12", "resina en la FDI 12", "resina en la pieza 12 en numeración FDI", "resina en la 12 FDI"]) { assert.deepEqual(teethInOrder(said), [12], said); assert.equal(id(said), "resina", said); }
+  assert.deepEqual(teethInOrder("resina en la pieza 12"), [24]);
+  assert.equal(numberingInOrder("resina en la universal 19"), "unclear");
+  assert.equal(numberingInOrder("resina con adhesivo universal en la 1.4"), null);
 });
 
 test("materiales: «cerámica» no se toma por «metal cerámica»", () => {

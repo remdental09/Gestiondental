@@ -10,7 +10,7 @@ import { faceName } from "./tooth-story.ts";
 import { toothButton, toothOnScreen } from "./live-tooth-target.ts";
 import { askVoiceConfirmation } from "./live-voice-confirm.ts";
 import { COMPLETE_TASK } from "./live-task-tools.ts";
-import { answeredBy, facesFrom, facesInOrder, isCommitLabel, nextTaskStep, pickPreset, presetOf, teethFrom, teethInOrder, type Face, type TaskGoal, type TaskStep, type TaskView } from "./niza-task-plan.ts";
+import { answeredBy, facesFrom, facesInOrder, isCommitLabel, nextTaskStep, numberingInOrder, numberingOf, pickPreset, presetOf, teethFrom, teethInOrder, type Face, type TaskGoal, type TaskStep, type TaskView } from "./niza-task-plan.ts";
 
 /**
  * Agente de varios pasos (22-dic-2026): observa la pantalla, decide un solo paso (lib/niza-task-plan.ts), lo ejecuta con las
@@ -137,10 +137,13 @@ async function readRecord(context: TaskContext, day: string): Promise<{ notes: A
 }
 
 /** Guarda lo ya leído y autorizado, espera la respuesta de la app y relee la ficha. */
-async function confirmAndVerify(view: TaskView, steps: string[], context: TaskContext): Promise<TaskResult> {
+async function confirmAndVerify(view: TaskView, steps: string[], context: TaskContext, turn: number): Promise<TaskResult> {
   const day = view.form?.date ?? "";
   const drawn = /actualiza el odontograma/.test(view.review?.text ?? "");
   const before = await readRecord(context, day);
+  // La lectura previa tarda: si mientras tanto lo detuvieron o cambió la revisión, no se guarda.
+  if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
+  if (observe().review?.text !== view.review?.text) return { done: false, saved: false, steps, message: "La revisión cambió antes de guardar: no pulsé nada. Vuelve a llamar complete_task para leerla de nuevo." };
   const pressed = await act({ do: "confirm" });
   if (pressed.done === false) return { done: false, saved: false, steps, message: pressed.message };
   let now = observe();
@@ -153,7 +156,8 @@ async function confirmAndVerify(view: TaskView, steps: string[], context: TaskCo
   const note = after && after.notes.find(item => !before.notes.some(old => old.id === item.id));
   const chartChanged = !!after && after.chart !== before.chart;
   if (note) return { done: true, saved: true, verified: !drawn || chartChanged, steps: [...steps, "Guardé"], message: `Quedó en la evolución (releída)${drawn ? chartChanged ? " y en el odontograma (releído)" : "; no vi un cambio nuevo en el odontograma: puede que ya estuviera marcado, revísalo con get_dental_chart" : ""}.` };
-  return { done: true, saved: true, verified: false, steps: [...steps, "Guardé"], message: "La app cerró la ventana sin errores, pero no pude releer la evolución. Dilo así y compruébalo con list_patient_evolutions." };
+  // Que la ventana se cierre no prueba el guardado: sin releer la evolución no se afirma.
+  return { done: false, uncertain: true, verified: false, steps, message: "La ventana se cerró, pero no pude comprobar en la ficha que la evolución quedó. No digas que se guardó ni lo repitas: compruébalo con list_patient_evolutions." };
 }
 
 function goalFrom(args: Record<string, unknown>): { goal: TaskGoal } | { result: TaskResult } {
@@ -163,8 +167,10 @@ function goalFrom(args: Record<string, unknown>): { goal: TaskGoal } | { result:
   if (said && !picked.match) return picked.options?.length
     ? stop("¿Cuál: " + picked.options.map(item => item.label).join(" o ") + "?", { message: "Haz esa pregunta y repite complete_task con la prestación elegida y los demás datos ya dichos.", missing: ["prestacion"], options: picked.options.map(item => item.label) })
     : stop(`No encuentro «${said}» entre las prestaciones. ¿Con qué otro nombre la busco?`, { missing: ["prestacion"] });
-  const teeth = args.pieza ? teethFrom(args.pieza) : teethInOrder(said);
-  if (args.pieza && !teeth.length) return stop("No entendí la pieza. ¿Cuál es?", { missing: ["pieza"] });
+  const numbering = numberingOf(args.pieza) ?? numberingInOrder(said);
+  if (numbering === "unclear") return stop("¿Qué pieza es en numeración FDI, con punto, o en la chilena?", { missing: ["pieza"] });
+  const teeth = args.pieza ? teethFrom(args.pieza, numbering) : teethInOrder(said);
+  if ((args.pieza || numbering) && !teeth.length) return stop("No entendí la pieza. ¿Cuál es?", { missing: ["pieza"] });
   if (teeth.length > 1) return { result: { done: false, useInstead: "structure_clinical_evolution", message: "Son varias piezas: regístralas juntas con structure_clinical_evolution y el relato completo, para una sola evolución." } };
   const faces = args.caras ? facesFrom(args.caras) : facesInOrder(said);
   if (args.caras && !faces) return stop("No entendí las caras. ¿Cuáles son?", { missing: ["caras"] });
@@ -197,7 +203,7 @@ async function runTreatment(args: Record<string, unknown>, approved: boolean, co
       const question = unknown ? `«${unknown}» no calza con una sola opción de la lista: ${step.options!.join(", ")}. ¿Cuál es?` : step.question;
       return { done: false, inProgress: true, steps, missing: step.key.split(","), nextQuestion: question, ...(step.options ? { options: step.options } : {}), message: "Falta solo eso: haz esta pregunta y vuelve a llamar complete_task con la respuesta y lo ya dicho. Nada está guardado." };
     }
-    if (step.do === "confirm") return confirmAndVerify(view, steps, context);
+    if (step.do === "confirm") return confirmAndVerify(view, steps, context, turn);
     // El mismo paso dos veces seguidas: la pantalla no quedó como debía.
     const key = JSON.stringify(step);
     if (key === lastKey) return fail(`Lo intenté y la pantalla no cambió (${told(step, view.form?.tooth) || "revisión"}).`, told(step, view.form?.tooth) || step.do);

@@ -15,7 +15,7 @@ export type Face = "V" | "P" | "M" | "D" | "O";
 const ALL_FACES: Face[] = ["V", "P", "M", "D", "O"];
 
 // ——— Lo dicho ———
-const FILLER = new Set(["a", "al", "con", "de", "del", "el", "en", "la", "las", "le", "lo", "los", "me", "para", "por", "su", "un", "una", "unos", "unas", "y", "agrega", "agregale", "agregar", "anade", "anota", "anotale", "evoluciona", "haz", "hazle", "pon", "ponle", "registra", "registrale", "suma", "pieza", "diente", "cara", "caras", "superficie", "superficies"]);
+const FILLER = new Set(["a", "al", "con", "de", "del", "el", "en", "la", "las", "le", "lo", "los", "me", "para", "por", "su", "un", "una", "unos", "unas", "y", "agrega", "agregale", "agregar", "anade", "anota", "anotale", "evoluciona", "haz", "hazle", "pon", "ponle", "registra", "registrale", "suma", "pieza", "diente", "cara", "caras", "superficie", "superficies", "fdi", "numeracion", "chilena"]);
 const words = (text: string) => normalizeLabel(text).split(" ").filter(word => word && !FILLER.has(word) && !/^\d+$/.test(word));
 
 const FACE_WORDS: Array<[RegExp, Face]> = [
@@ -50,14 +50,31 @@ export function facesInOrder(text: string): Face[] | null {
   return found.length ? [...new Set(found)] : null;
 }
 
-/** Piezas nombradas. Número suelto = numeración chilena; con punto = FDI. */
-export function teethFrom(value: unknown): number[] {
+/** Numeración que se nombró. La Universal estadounidense no se usa en la app y dos nombradas a la vez no se adivinan: «unclear». */
+export type SaidNumbering = "fdi" | "chile" | "unclear" | null;
+const FDI = String.raw`f\.?\s?d\.?\s?i\b\.?`, CHILE = "chilen[ao]|nacional", UNIVERSAL = String.raw`universal|estadounidense|american[ao]|ee\.?\s?uu\b\.?`;
+const has = (pattern: string, text: string) => new RegExp(String.raw`\b(?:${pattern})`, "i").test(text);
+export function numberingOf(value: unknown): SaidNumbering {
+  const text = String(value ?? ""), fdi = has(FDI, text), chile = has(CHILE, text);
+  if (has(UNIVERSAL, text) || fdi && chile) return "unclear";
+  return fdi ? "fdi" : chile ? "chile" : null;
+}
+
+/** Piezas nombradas. Número suelto = numeración chilena; con punto o si se dijo FDI = FDI. Vacío si la numeración no está clara. */
+export function teethFrom(value: unknown, numbering: SaidNumbering = numberingOf(value)): number[] {
+  if (numbering === "unclear") return [];
   const text = String(value ?? "").toLowerCase().replace(/([1-8])\s*punto\s*([1-8])/g, "$1.$2").replace(/([1-8]),([1-8])(?!\d)/g, "$1.$2");
-  const found = [...text.matchAll(/\d+(?:\.\d+)?|\b[a-t]\b(?=\s*(?:$|,))/g)].map(match => spokenTooth(match[0]) ?? spokenTooth(match[0], "fdi"));
+  const read = (token: string) => numbering === "fdi" ? spokenTooth(token, "fdi") : spokenTooth(token) ?? (numbering === "chile" ? null : spokenTooth(token, "fdi"));
+  const found = [...text.matchAll(/\d+(?:\.\d+)?|\b[a-t]\b(?=\s*(?:$|,))/g)].map(match => read(match[0]));
   return [...new Set(found.filter((tooth): tooth is number => tooth !== null))];
 }
-/** Pieza dicha dentro de la orden: solo con punto o tras «pieza», para no tomar una cantidad. */
-export const teethInOrder = (text: string): number[] => teethFrom((text.match(/[1-8]\s*(?:\.|,|punto)\s*[1-8](?!\d)|(?:pieza|diente)\s+\d{1,2}/gi) ?? []).join(" ; "));
+const LABEL = `(?:${FDI}|${CHILE}|${UNIVERSAL})`, LINK = String.raw`(?:\s+(?:en|de|la|pieza|diente|numeraci[oó]n|sistema))*\s*`;
+const IN_ORDER = new RegExp(String.raw`[1-8]\s*(?:\.|,|punto)\s*[1-8](?!\d)(?:${LINK}\b${LABEL})?|\b${LABEL}${LINK}\d{1,2}(?!\d|[.,]\d)|(?:(?:pieza|diente)\s+)?\b\d{1,2}${LINK}\b${LABEL}|(?:pieza|diente)\s+\d{1,2}`, "gi");
+const inOrder = (text: string) => (text.match(IN_ORDER) ?? []).join(" ; ");
+/** Numeración dicha junto a la pieza dentro de la orden («adhesivo universal» no cuenta). */
+export const numberingInOrder = (text: string): SaidNumbering => numberingOf(inOrder(text));
+/** Pieza dicha dentro de la orden: solo con punto, tras «pieza» o con su numeración, para no tomar una cantidad. */
+export const teethInOrder = (text: string): number[] => teethFrom(inOrder(text));
 
 // ——— Qué prestación ———
 const presetById = new Map(EVOLVE_PRESETS.map(preset => [preset.id, preset]));

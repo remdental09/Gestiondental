@@ -34,7 +34,7 @@ for(const [width,voice] of [[1366,true]]){
  p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack.slice(0,670))});
  let exams=0,writes=0,emails=0,call,receipt,seq=0;
  const data={viewer:{registered:true,spaceRole:width===390?(voice?'dentista':'admin'):'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients:[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:"",birthDate:"",status:"",allergies:"",history:"",reason:"",rut:'',email:'test@example.test'})),trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:{1:[{id:20,recordedAt:'2026-01-01T12:00:00.000Z',teeth:{36:{mobility:'I'}}}],2:[]},toothStatuses:{},payments:[],budgets:[]};
- const taskSaves=[];
+ const taskSaves=[];let reading=null,readFails=false;
  await p.route('**/*',async route=>{
   const r=route.request(),path=new URL(r.url()).pathname;
   if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -50,7 +50,7 @@ for(const [width,voice] of [[1366,true]]){
    return send({saved:true,verified:true,patient:{id:1},examId:41,recordedAt:new Date().toISOString(),compact:true});
   }
   const chart=()=>data.toothStatuses[1]??={teeth:{},surfaces:{},history:[]};
-  if(path==='/api/live/action'&&body.name==='list_patient_evolutions')return send({evolutions:data.notes.filter(n=>n.clinicalDate===body.args.fromDate).map(({id,title,clinicalDate})=>({id,title,clinicalDate})),nextCursor:null});
+  if(path==='/api/live/action'&&body.name==='list_patient_evolutions'){await reading;if(readFails)return route.fulfill({status:500,json:{error:'simulado'}});return send({evolutions:data.notes.filter(n=>n.clinicalDate===body.args.fromDate).map(({id,title,clinicalDate})=>({id,title,clinicalDate})),nextCursor:null})}
   if(path==='/api/live/action'&&body.name==='get_dental_chart')return send(chart());
   if(path==='/api/clinical'&&body.action==='addNote'){const note={id:data.notes.length+50,patientId:body.patientId,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:'vigente',createdAt:new Date().toISOString()};data.notes.unshift(note);taskSaves.push('nota');return send({ok:true,note})}
   if(path==='/api/clinical'&&body.action==='setToothSurface'){const c=chart();c.surfaces[body.tooth]={...c.surfaces[body.tooth],[body.surface]:body.finding};taskSaves.push(body.tooth+body.surface);return send({ok:true,odontogram:c})}
@@ -226,6 +226,17 @@ for(const [width,voice] of [[1366,true]]){
  await shot('tarea-espera-autorizacion');
  task=await run('Sí','complete_task',{caras:'oclusal',confirmationId:task.confirmationId});
  assert.deepEqual([task.saved,task.verified,taskSaves.join()],[true,true,'nota,25O']);
+ // «Detente» mientras relee la ficha antes de guardar: no se guarda.
+ const second={prestacion:'una resina compuesta',pieza:'2.6',caras:'oclusal'};
+ task=await run('Una resina oclusal en la 2.6','complete_task',second);assert.equal(task.needsVoiceConfirmation,true,JSON.stringify(task));
+ let release;reading=new Promise(resolve=>{release=resolve});
+ await emit('Sí','complete_task',{...second,confirmationId:task.confirmationId});await p.waitForTimeout(400);
+ await emit('Detente','stop_ui_actions');await p.waitForTimeout(300);release();reading=null;
+ await p.waitForTimeout(1500);assert.equal(taskSaves.join(),'nota,25O');
+ // Si la ficha no se puede releer, no afirma que guardó.
+ task=await run('Sigue con la 2.6','complete_task',second);assert.equal(task.needsVoiceConfirmation,true,JSON.stringify(task));
+ readFails=true;task=await run('Sí','complete_task',{...second,confirmationId:task.confirmationId});readFails=false;
+ assert.deepEqual([task.done,task.saved,task.uncertain],[false,undefined,true],JSON.stringify(task));assert.equal(taskSaves.join(),'nota,25O,nota,26O');
  // La corona viene con zirconio puesto de fábrica: no se da por dicho.
  task=await run('Ponle una corona a la 1.4','complete_task',{prestacion:'una corona',pieza:'1.4'});
  assert.deepEqual(task.missing,['material']);
