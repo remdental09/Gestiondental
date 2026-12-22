@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isMedicalKind, MEDICAL_IMAGE_KIND, MEDICAL_KINDS_SQL, medicalNote, parseReport, REPORT_PROMPT, REPORT_SCHEMA } from "../lib/report-reading.ts";
-import { deviceBody, registerDevice } from "../lib/device-register.ts";
+import { canBecomeDevice, deviceBody, imageToDevice, registerDevice } from "../lib/device-register.ts";
 import { cleanProductFields, PRODUCT_IMAGE_KIND, productFigureLines } from "../lib/biomedical-products.ts";
 import { buildImageTree } from "../lib/image-tree.ts";
 import { NizaClinicOperations } from "../lib/live-clinic-operations.ts";
@@ -95,4 +95,32 @@ test("si el registro falla, Niza quita la foto suelta y el archivo sigue en la b
   assert.ok(result.error || result.uncertain, JSON.stringify(result));
   assert.ok(server.log.includes("DELETE /api/images/31"));
   assert.equal(server.items().length, 1);
+});
+
+test("al asignar cualquier archivo se dice dónde quedó y se abre con un toque", () => {
+  const inbox = read("components/received-imaging.tsx"), page = read("app/page.tsx");
+  assert.match(inbox, /Guardado en la ficha de/);
+  assert.match(inbox, /buildImageTree\(\[\{ \.\.\.result\.image/);
+  assert.equal(page.match(/onOpenImage=\{openAssignedImage\}/g)?.length, 2, "en las dos bandejas");
+});
+
+test("una foto guardada como examen pasa a Productos y la original se quita solo si quedó registrada", async () => {
+  assert.equal(canBecomeDevice({ kind: "Examen médico" }, true), true);
+  assert.equal(canBecomeDevice({ kind: "Examen médico" }, false), false, "un PDF no");
+  assert.equal(canBecomeDevice({ kind: "Radiografía" }, true), false);
+  const run = async registers => {
+    const removed = [], bodies = [];
+    const tools = {
+      fetcher: async (url, init) => { if (url === "/api/images/4") return new Response(new Blob(["x"], { type: "image/jpeg" })); if (url.endsWith("/leer")) return Response.json({ fields: reading }); bodies.push(JSON.parse(init.body)); return registers ? Response.json({ product: { id: 5 } }) : Response.json({ error: "Falló" }, { status: 503 }); },
+      upload: async (file, note) => { assert.equal(file.type, "image/jpeg"); assert.equal(note, "Examen médico · Control en 7 días"); return { id: 31 }; }, remove: async id => { removed.push(id); }, readCodes: async () => [],
+    };
+    const result = await imageToDevice({ id: 4, patientId: 7, url: "/api/images/4", name: "foto.jpg", note: "Examen médico · Control en 7 días", tooth: 36 }, tools).catch(reason => reason.message);
+    return { result, removed, bodies };
+  };
+  const done = await run(true);
+  assert.equal(done.result.product.id, 5);
+  assert.deepEqual([done.removed, done.bodies[0].imageId, done.bodies[0].tooth, done.bodies[0].placedOn], [[4], 31, "3.6", ""]);
+  assert.equal(done.bodies[0].note, "Control en 7 días", "las indicaciones no se pierden");
+  const failed = await run(false);
+  assert.deepEqual([failed.result, failed.removed], ["Falló", [31]], "la original queda intacta y la copia se quita");
 });

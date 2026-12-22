@@ -44,7 +44,7 @@ const pasteProblem = (data: DataTransfer | null, what: string, upload: string) =
 const cbctNote = (text: string) => text.trim() ? `${text.trim()} · Tomografía` : "Tomografía";
 const chip = (on: boolean) => `min-h-11 rounded-full border px-3 text-sm font-medium ${on ? "border-[#594775] bg-[#594775] text-white" : "border-[#e6dcd3] bg-white text-[#594775]"}`;
 
-export function PatientImages({ active, patientName, patientId, images, voiceFocus, onAdd, onRemove }: {
+export function PatientImages({ active, patientName, patientId, images, voiceFocus, onAdd, onRemove, onMakeDevice }: {
   active: boolean;
   patientId: number;
   patientName: string;
@@ -52,6 +52,8 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
   voiceFocus?: { patientId: number; imageId: number; nonce: number } | null;
   onAdd: (files: File[], kind: ClinicalImage["kind"], note: string, tooth?: number | null) => Promise<void>;
   onRemove: (id: number) => Promise<void>;
+  /** Pasa a «Productos» una foto que se guardó como examen. */
+  onMakeDevice?: (image: ClinicalImage) => Promise<void>;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previews = useRef(new Set<string>());
@@ -340,7 +342,7 @@ export function PatientImages({ active, patientName, patientId, images, voiceFoc
 
   return <div className="surface space-y-5" data-testid="patient-images" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void receive([...event.dataTransfer.files]); }}>
     <div className="flex flex-col items-stretch gap-3 rounded-xl border border-[#ead2d6] bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-4"><button type="button" className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#b4233b] px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#922033] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b4233b] focus-visible:ring-offset-2 disabled:opacity-50 sm:w-auto" aria-expanded={showLienzo} data-testid="ver-imagenes" onClick={() => setShowLienzo(value => !value)}><Images className="size-5" aria-hidden="true"/>{showLienzo ? "Ocultar imágenes" : "Ver imágenes"}</button><div className="flex flex-wrap items-center gap-2"><label className="text-sm font-medium">Pieza<select aria-label="Filtrar imágenes por pieza" value={String(toothFilter)} onChange={event => setToothFilter(event.target.value === "all" || event.target.value === "none" ? event.target.value : Number(event.target.value))} className="ml-2 h-10 rounded-lg border border-[#e9e0d8] bg-white px-2"><option value="all">Todas las piezas</option><option value="none">Sin pieza asignada</option>{imageTeeth.map(tooth => <option key={tooth} value={tooth}>FDI {formatFdi(tooth)}</option>)}</select></label><span className="text-xs text-[#646072]">{visibleImages.length} de {images.length}</span></div></div>
-    {showLienzo && <ImageLienzo key={`${toothFilter}-${voiceFocus?.nonce ?? "manual"}`} images={visibleImages} initialSelectedId={voiceFocus?.imageId} onRemove={onRemove} onClose={() => setShowLienzo(false)}/>}
+    {showLienzo && <ImageLienzo key={`${toothFilter}-${voiceFocus?.nonce ?? "manual"}`} images={visibleImages} initialSelectedId={voiceFocus?.imageId} onRemove={onRemove} onMakeDevice={onMakeDevice} onClose={() => setShowLienzo(false)}/>}
     <section className="rounded-xl border border-[#d8cec6] bg-[#fbf8f5] p-4" data-testid="patient-image-capturer-install">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-[#37353e]">Instala la capturadora de imágenes</h3><p className="mt-1 text-sm text-[#646072]">Captura cortes directamente desde Blue Sky Plan y guárdalos en esta ficha. Requiere Windows 10 u 11.</p></div><a href="/descargas/capturadora-speakdent-prueba.zip" download className={`${primary} shrink-0`}><Download className="size-4" aria-hidden="true"/>Descargar capturadora</a></div>
       <ol className="mt-3 grid gap-1 pl-5 text-sm text-[#504c5a] sm:grid-cols-2">

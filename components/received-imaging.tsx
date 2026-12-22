@@ -8,6 +8,7 @@ import { preselected, suggestPatients } from "@/lib/inbox-match";
 import { identifyImage } from "@/components/radiograph-review";
 import type { InboxItem } from "@/components/report-review";
 import { patientImageDescription } from "@/lib/patient-image-view";
+import { buildImageTree } from "@/lib/image-tree";
 import { cleanTooth } from "@/lib/biomedical-products";
 import { registerDevice } from "@/lib/device-register";
 import { isMedicalKind, medicalNote, MEDICAL_IMAGE_KIND, MEDICAL_LABEL, reportNote, SUMMARY_MAX, type MedicalKind } from "@/lib/report-reading";
@@ -47,12 +48,12 @@ const MODES = {
 const labelsOf = (mode: InboxMode, kind: Kind) => kind === "dispositivo"
   ? { center: "Marca o fabricante", signer: "Pieza FDI (si corresponde)", date: "Fecha de colocación", exam: "Dispositivo médico", summary: "Indicaciones", summaryMax: 600 }
   : { center: MODES[mode].center, signer: MODES[mode].signer, date: "Fecha", exam: MODES[mode].exam, summary: "Conclusión o indicaciones", summaryMax: SUMMARY_MAX };
-/** Dispositivo recién añadido a una ficha, para verlo y darle las indicaciones con un toque. */
-type AddedDevice = { id: number; patientId: number; patientName: string; title: string; tooth: string; unread: boolean };
+/** Archivo recién asignado: dónde quedó en la ficha, para verlo con un toque. Un dispositivo médico lleva además su registro. */
+type AddedFile = { imageId: number; patientId: number; patientName: string; title: string; where: string; device?: { id: number; unread: boolean } };
 const inMode = (mode: InboxMode, item: InboxItem) => isMedicalKind(item.docKind) === (mode === "medico");
 
 /** Bandeja de lo que llegó por correo a informes@speakdent.cl o se subió desde el equipo, para asignar cada archivo a su paciente. */
-export function ReceivedImagingSection({ mode = "imagen", initialImageId = null, focusNonce, patients, onSaved, onOpenPatient, onOpenProduct, onInboxChanged }: { mode?: InboxMode; initialImageId?: number | null; focusNonce?: number; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onOpenProduct?: (patientId: number, productId: number) => void; onInboxChanged: () => void }) {
+export function ReceivedImagingSection({ mode = "imagen", initialImageId = null, focusNonce, patients, onSaved, onOpenPatient, onOpenProduct, onOpenImage, onInboxChanged }: { mode?: InboxMode; initialImageId?: number | null; focusNonce?: number; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onOpenProduct?: (patientId: number, productId: number) => void; onOpenImage?: (patientId: number, imageId: number) => void; onInboxChanged: () => void }) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -61,7 +62,11 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "id", dir: -1 });
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const [added, setAdded] = useState<AddedDevice[]>([]);
+  const [added, setAdded] = useState<AddedFile[]>([]);
+  const addedRef = useRef<HTMLDivElement>(null);
+  const lastAdded = added[0]?.imageId;
+  // El aviso se lleva a la vista: en el celular quedaba fuera de la pantalla y no se sabía dónde fue a parar el archivo.
+  useEffect(() => { if (lastAdded) addedRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [lastAdded]);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const handledFocus = useRef("");
@@ -215,7 +220,12 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
       const saved = await fetch("/api/images", { method: "POST", body: data });
       const result = await saved.json() as { error?: string; image?: ClinicalImage };
       if (!saved.ok || !result.image) throw new Error(result.error || "No se pudo guardar en la ficha.");
-      if (device) {
+      const patientName = patients.find(patient => patient.id === patientId)?.name ?? "";
+      let placed: AddedFile;
+      if (!device) {
+        const [branch] = buildImageTree([{ ...result.image, contentType: item.contentType }]);
+        placed = { imageId: result.image.id, patientId, patientName, title: `${KIND_LABEL[current.kind]} «${item.name}»`, where: `«${["Imagenología", branch?.label, branch?.leaves[0]?.label].filter(Boolean).join(" › ")}»` };
+      } else {
         try {
           // El código se busca en la foto original; la etiqueta la lee la IA. Queda en «Productos», por revisar.
           const { readCodes } = await import("@/lib/code-reader");
@@ -225,7 +235,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
             patientId, imageId: result.image.id, tooth, placedOn: current.reportDate, note: current.summary,
             typed: { model: typed?.exam, brand: typed?.center }, hint: { model: item.exam, brand: item.center },
           }, codes);
-          setAdded(list => [{ id: product.id, patientId, patientName: patients.find(patient => patient.id === patientId)?.name ?? "", title: [product.model || current.exam || "Dispositivo médico", product.brand].filter(Boolean).join(" · "), tooth: product.tooth, unread }, ...list]);
+          placed = { imageId: result.image.id, patientId, patientName, title: ["Dispositivo médico", product.model || current.exam, product.brand, product.tooth && `pieza ${product.tooth}`].filter(Boolean).join(" · "), where: "«Productos», por revisar", device: { id: product.id, unread } };
         } catch (reason) {
           // Sin registro no queda una foto suelta en la ficha: el archivo sigue en la bandeja para reintentar.
           await fetch(`/api/images/${result.image.id}`, { method: "DELETE" }).catch(() => undefined);
@@ -235,6 +245,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
       await fetch(`/api/inbox/${item.id}`, { method: "DELETE" }).catch(() => undefined);
       setItems(list => list.filter(other => other.id !== item.id)); onInboxChanged();
       onSaved(result.image);
+      setAdded(list => [placed, ...list].slice(0, 5));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo asignar el archivo."); }
     finally { setBusyId(null); }
   };
@@ -257,10 +268,11 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
     <InboxUpload medical={medical} onUploaded={ids => void uploaded(ids)}/>
     <InboxSenders/>
     {notice && <p role="status" className="text-sm font-medium text-[#1d6b3a]">{notice}</p>}
-    {added.map(device => <div key={device.id} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#b9dccb] bg-[#eefaf3] p-3" data-testid="device-added">
-      <p className="min-w-0 flex-1 basis-60 break-words text-sm text-[#1f5a40]"><strong>Dispositivo médico añadido a la ficha de {device.patientName}.</strong> {device.title}{device.tooth ? ` · pieza ${device.tooth}` : ""}. Está en «Productos», por revisar.{device.unread ? " No se pudo leer la etiqueta: completa los datos mirando la foto." : ""}</p>
-      {onOpenProduct && <button type="button" className={`${button} min-h-11 bg-[#1f6e4d] text-white hover:bg-[#18583d]`} onClick={() => onOpenProduct(device.patientId, device.id)}>Ver y dar indicaciones</button>}
-    </div>)}
+    {added.length > 0 && <div ref={addedRef} className="space-y-2">{added.map(file => <div key={file.imageId} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#b9dccb] bg-[#eefaf3] p-3" data-testid="file-added">
+      <p className="min-w-0 flex-1 basis-60 break-words text-sm text-[#1f5a40]"><strong>Guardado en la ficha de {file.patientName}.</strong> {file.title}. Está en {file.where}.{file.device?.unread ? " No se pudo leer la etiqueta: completa los datos mirando la foto." : ""}</p>
+      {file.device ? onOpenProduct && <button type="button" className={`${button} min-h-11 bg-[#1f6e4d] text-white hover:bg-[#18583d]`} onClick={() => onOpenProduct(file.patientId, file.device!.id)}>Ver y dar indicaciones</button>
+        : onOpenImage && <button type="button" className={`${button} min-h-11 bg-[#1f6e4d] text-white hover:bg-[#18583d]`} onClick={() => onOpenImage(file.patientId, file.imageId)}>Ver en la ficha</button>}
+    </div>)}</div>}
     {medical && reading && <p role="status" className="text-sm text-[#594775]">Hay archivos recién llegados que la IA todavía está leyendo.</p>}
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {previewId !== null && items.find(item => item.id === previewId) && <div ref={previewRef} className="space-y-2 rounded-xl border-2 border-[#594775] bg-white p-3" data-testid="received-file-preview" data-voice-image-id={previewId}>
