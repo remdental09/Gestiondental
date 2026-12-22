@@ -460,6 +460,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-detener-humano.test.mjs", estado: "vigente",
   },
   {
+    id: "detener-siempre-a-la-vista", tipo: "clic-espera", motores: "base",
+    orden: ["donde esta detener", "boton detener", "no veo detener"], ejemplo: "¿Dónde está el botón Detener?",
+    regla: "Mientras actúas, el botón rojo «Detener» está arriba al centro, por encima de cualquier ventana. Tocarlo te detiene sin cerrar la ventana ni borrar lo preparado; no lo pulses tú.",
+    codigo: { archivo: "lib/live-stop-button.ts", contiene: "tocarlo no" },
+    origen: { fecha: "2026-12-22", motivo: "Luis («hazlo»): la ventana «Revisar antes de guardar» tapaba «Detener», que vivía dentro del panel de Niza." },
+    prueba: "scripts/test-niza-showcase-browser.mjs", estado: "vigente",
+  },
+  {
     id: "pantalla-vista-corta-tras-actuar", tipo: "clic-espera", motores: "base",
     orden: ["haz clic", "escribe en", "elige en", "pulsa la pestana"], ejemplo: "Haz clic en la pestaña Evoluciones y escribe en el buscador",
     regla: "Tras un clic, texto, tecla o elección en la misma pantalla, view trae solo las líneas nuevas o distintas: lo demás sigue igual y sus referencias valen. No vuelvas a mirar la pantalla entera; usa look_at_screen solo si necesitas ver lo que no cambió.",
