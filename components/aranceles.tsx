@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Percent, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { normalizePrice, type PriceMap } from "@/lib/aranceles";
-import { PRESTACIONES, PRESTACION_GROUPS, prestacionLabel } from "@/lib/prestaciones-catalog";
+import { PRESTACIONES, PRESTACION_GROUPS, prestacionByCode, prestacionLabel } from "@/lib/prestaciones-catalog";
 import { suggestedRange } from "@/lib/prestaciones-referencia";
 import { CreatePrestacionDialog } from "@/components/create-prestacion-dialog";
+import { AdjustTariffsDialog } from "@/components/adjust-tariffs-dialog";
+import { percentLabel, type TariffAdjustment } from "@/lib/tariff-adjust";
 import { PRESTACION_SPECIALTIES, SPECIALTY_CATALOG_GROUP, specialtyLabel, type CustomPrestacion } from "@/lib/custom-prestaciones";
 import { BILLING_UNITS, type BillingUnit } from "@/lib/budget-pricing";
 import { catalogTariffKey, customTariffKey, effectiveTariffUnit, type TariffPreference, type TariffPreferences } from "@/lib/arancel-smart";
@@ -49,6 +51,9 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   const [message, setMessage] = useState("");
   const [customs, setCustoms] = useState<CustomPrestacion[]>([]);
   const [creating, setCreating] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const [lastAdjustment, setLastAdjustment] = useState<TariffAdjustment | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [notice, setNotice] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -73,6 +78,18 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
+
+  // El reajuste se ofrece solo en la sección Aranceles, no al armar el presupuesto de un paciente.
+  const canAdjust = !patient;
+  useEffect(() => {
+    if (!canAdjust) return;
+    let cancelled = false;
+    fetch("/api/aranceles/reajuste").then(async response => {
+      const result = await response.json() as { last?: TariffAdjustment | null };
+      if (response.ok && !cancelled) setLastAdjustment(result.last ?? null);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [canAdjust]);
 
   const words = useMemo(() => fold(query).trim().split(/\s+/).filter(Boolean), [query]);
   const searching = words.length > 0;
@@ -180,6 +197,25 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo actualizar la prestación."); }
   };
 
+  const pricedCount = Object.keys(prices).length + customs.filter(item => item.price !== null).length;
+  const tariffLabel = (key: string) => {
+    if (key.startsWith("custom:")) return customs.find(item => customTariffKey(item.id) === key)?.name ?? "Prestación propia";
+    const code = key.slice(8);
+    return (names[code] ?? prestacionLabel(prestacionByCode(code)?.name ?? code)) + (hiddenSet.has(code) ? " (borrada de tu lista)" : "");
+  };
+  const undoAdjustment = async (last: TariffAdjustment) => {
+    if (!window.confirm(`¿Deshacer el reajuste de ${percentLabel(last.percent)}?\n\nLos precios vuelven a como estaban. Los que cambiaste a mano después se conservan.`)) return;
+    setMessage(""); setNotice(""); setUndoing(true);
+    try {
+      const response = await fetch("/api/aranceles/reajuste", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: last.id }) });
+      const result = await response.json() as { prices?: PriceMap; customs?: CustomPrestacion[]; last?: TariffAdjustment | null; restored?: number; error?: string };
+      if (!response.ok || !result.prices || !result.customs) throw new Error(result.error || "No se pudo deshacer el reajuste.");
+      setPrices(result.prices); setCustoms(result.customs); setLastAdjustment(result.last ?? null);
+      setNotice(`Reajuste deshecho: ${result.restored === 1 ? "1 precio volvió" : `${result.restored} precios volvieron`} a su valor anterior.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo deshacer el reajuste."); }
+    finally { setUndoing(false); }
+  };
+
   const updatePreference = async (key: string, patch: Partial<TariffPreference>) => {
     setMessage("");
     setSaving(previous => ({ ...previous, [key]: true }));
@@ -222,7 +258,11 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   return <div className="surface space-y-5" data-testid="aranceles">
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Aranceles de las prestaciones</h2>
-        <button type="button" onClick={() => { setNotice(""); setCreating(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#70568d]" data-testid="open-create-prestacion"><Plus className="size-4"/>Crear prestación</button></div>
+        <span className="flex flex-wrap gap-2">
+        {canAdjust && pricedCount > 0 && <button type="button" onClick={() => { setNotice(""); setAdjusting(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f7f1eb]" data-testid="open-adjust-tariffs"><Percent className="size-4"/>Reajustar todos los precios</button>}
+        <button type="button" onClick={() => { setNotice(""); setCreating(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#70568d]" data-testid="open-create-prestacion"><Plus className="size-4"/>Crear prestación</button></span></div>
+      {canAdjust && lastAdjustment && <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-[#646072]" data-testid="last-adjustment">Último reajuste: {percentLabel(lastAdjustment.percent)} el {new Date(lastAdjustment.createdAt).toLocaleDateString("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "long", year: "numeric" })}, {lastAdjustment.changed === 1 ? "1 precio" : `${lastAdjustment.changed} precios`}.
+        <button type="button" disabled={undoing} onClick={() => void undoAdjustment(lastAdjustment)} className="min-h-10 font-semibold text-[#594775] underline disabled:opacity-60" data-testid="undo-adjustment">{undoing ? "Deshaciendo…" : "Deshacer"}</button></p>}
       <p className="mt-1 text-sm text-[#646072]">Abre cada grupo y escribe el precio (CLP) solo de las prestaciones que tú realizas. Las demás quedan sin precio. Estos valores son tuyos: ningún otro profesional los ve, y se usan para completar el valor al armar un presupuesto.</p>
       <p className="mt-1 text-xs text-[#9089a5]">El rango en gris es solo una sugerencia orientativa: entre el 60% y el 110% del valor referencial 2026 de un arancel de aseguradoras de salud (la fuente de este catálogo), pensado para precios de consulta privada. No es un precio oficial ni de mercado verificado; decide tú.</p>
     </div>
@@ -312,6 +352,10 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
         <button type="button" onClick={() => { if (window.confirm("¿Vaciar la selección?")) patient.onCartChange([]); }} className="min-h-10 rounded-lg border border-[#dfd8d2] px-3 text-sm font-semibold text-[#534f61] hover:bg-[#f7f1eb]">Vaciar</button>
       </div>
     </div>}
+    {adjusting && <AdjustTariffsDialog prices={prices} customs={customs} labelOf={tariffLabel} onClose={() => setAdjusting(false)} onChanged={(state, applied) => {
+      setPrices(state.prices); setCustoms(state.customs); setLastAdjustment(state.last);
+      if (applied) { setAdjusting(false); setNotice(state.last ? `Listo: ${percentLabel(state.last.percent)} aplicado a ${state.last.changed === 1 ? "1 precio" : `${state.last.changed} precios`}.` : "Listo: precios reajustados."); }
+    }}/>}
     {creating && <CreatePrestacionDialog onClose={() => setCreating(false)} onCreated={(items, created) => { setCustoms(items); setCreating(false); setCustomOpen(true); setNotice(created === 1 ? "Se creó 1 prestación. La encuentras en «Mis prestaciones»." : `Se crearon ${created} prestaciones. Las encuentras en «Mis prestaciones».`); }}/>}
   </div>;
 }
