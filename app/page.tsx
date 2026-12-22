@@ -33,6 +33,7 @@ import { ATTENDANCE_LABEL, ATTENDANCE_STATUSES, type AttendanceStatus } from "@/
 import { patientForEvent, phoneForEvent } from "@/lib/today-agenda";
 import { IndicadoresSetting, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { ClimaEncabezado, ClimaSetting } from "@/components/clima-encabezado";
+import { CLIMA_RECARGAR_EVENT } from "@/lib/clima";
 import { PatientSearch } from "@/components/patient-search";
 import { ClinicalModuleMenu } from "@/components/clinical-module-menu";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
@@ -2299,7 +2300,7 @@ export default function Home(){
     <div className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col bg-gradient-to-b from-[#38304a] via-[#594775] to-[#755589] text-white lg:flex">{sidebarContent}</div>
     {mobileNav&&<div data-back="cerrar" className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={()=>setMobileNav(false)}><div className="flex h-full w-[260px] flex-col bg-[#594775] text-white" onClick={e=>e.stopPropagation()}>{sidebarContent}</div></div>}
     <div className="lg:pl-[248px]">
-      {clinicOpen&&!needsRegistration&&<Suspense fallback={null}><ClinicDialog onClose={()=>setClinicOpen(false)} onSaved={clinic=>{setClinicName(clinic.clinicName);setClinicLogo(clinic.logo)}}/></Suspense>}
+      {clinicOpen&&!needsRegistration&&<Suspense fallback={null}><ClinicDialog onClose={()=>setClinicOpen(false)} onSaved={clinic=>{setClinicName(clinic.clinicName);setClinicLogo(clinic.logo);window.dispatchEvent(new Event(CLIMA_RECARGAR_EVENT))}}/></Suspense>}
       {contactOpen&&<ContactDialog onClose={()=>setContactOpen(false)}/>}
       {profileOpen&&!needsRegistration&&<Suspense fallback={null}><ProfileDialog email={viewerEmail} onClose={()=>setProfileOpen(false)} onSaved={profile=>{setViewerName(clinicianDisplayName(profile));setClinicName(profile.clinicName||"")}}/></Suspense>}
       {needsRegistration&&<Suspense fallback={null}><ProfessionalRegistration email={viewerEmail} onSaved={profile=>{setViewerName(clinicianDisplayName(profile));setNeedsRegistration(false);}}/></Suspense>}
@@ -2315,7 +2316,7 @@ export default function Home(){
           {!needsRegistration&&viewerEmail&&<IndicadoresTicker/>}
           <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 sm:ml-0 sm:gap-3">
             {/* Clima: ícono y temperatura; el detalle (y la versión de la app en pantallas medianas) al tocarlo. */}
-            {!needsRegistration&&viewerEmail&&(()=>{const stamp=buildStamp(BUILD_TIME);return <ClimaEncabezado footnote={stamp?`App actualizada el ${stamp.day} a las ${stamp.time}.`:undefined}/>})()}
+            {!needsRegistration&&viewerEmail&&(()=>{const stamp=buildStamp(BUILD_TIME);return <ClimaEncabezado onEditCity={()=>setClinicOpen(true)} footnote={stamp?`App actualizada el ${stamp.day} a las ${stamp.time}.`:undefined}/>})()}
             {/* Hora de la versión, «Ficha privada» y textos largos solo en pantallas muy anchas: en notebook el buscador tiene prioridad (la versión queda en el detalle del clima). */}
             {(()=>{const stamp=buildStamp(BUILD_TIME);return stamp&&<span className="hidden text-right text-[11px] leading-tight text-[#6e6b7b] min-[1800px]:block" data-testid="app-updated" title="Última actualización de la aplicación (hora de Chile)"><span className="block font-semibold uppercase tracking-wide">Actualizada</span>{stamp.day} · {stamp.time}</span>})()}
             <span className="hidden rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 min-[1800px]:inline">Ficha privada</span>

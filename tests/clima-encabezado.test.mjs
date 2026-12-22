@@ -33,7 +33,7 @@ test("encabezado: el buscador tiene prioridad en notebook y el clima está a la 
   const search = read("components/patient-search.tsx");
   assert.match(search, /xl:min-w-\[17rem\]/, "el buscador nunca baja de 17rem desde 1280 px");
   const page = read("app/page.tsx");
-  assert.match(page, /<ClimaEncabezado footnote=/);
+  assert.match(page, /<ClimaEncabezado onEditCity=.*footnote=/);
   assert.match(page, /<IndicadoresSetting\/><ClimaSetting\/>/);
   assert.match(page, /min-\[1800px\]:inline">Ficha privada/);
   assert.match(page, /min-\[1800px\]:block" data-testid="app-updated"/);
