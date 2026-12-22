@@ -138,8 +138,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { section: "Imagenología recibida" },
   },
   {
-    id: "examenes-recibidos", title: "Subir o recibir por correo exámenes médicos y pases", notFor: ["recepcion", "asistente"], keywords: "examen medico laboratorio pase interconsulta certificado medico enfermera inr hemograma correo reenviar pdf",
-    steps: ["Desde tu equipo: en «Exámenes y pases» toca «Subir examen» o «Subir pase» y elige el PDF, JPG o PNG (si te llegó por WhatsApp, guárdalo primero en Fotos o Archivos). Por correo: reenvíalo a informes@speakdent.cl.", "Abre «Exámenes y pases»: la IA completa centro, profesional, fecha, examen o motivo y copia la conclusión o las indicaciones. Revisa contra el archivo, elige el paciente y toca «Asignar».", "Queda en la ficha, en «Imagenología», rama «Exámenes y pases». Si algo cayó en «Imagenología recibida», cámbiale el tipo a «Examen médico» o «Pase médico»."],
+    id: "examenes-recibidos", title: "Subir o recibir por correo exámenes, pases y dispositivos médicos", notFor: ["recepcion", "asistente"], keywords: "examen medico laboratorio pase interconsulta certificado medico enfermera inr hemograma correo reenviar pdf dispositivo etiqueta foto",
+    steps: ["Desde tu equipo: en «Exámenes y pases» toca «Subir examen», «Subir pase» o «Subir dispositivo médico» y elige el PDF, JPG o PNG (si te llegó por WhatsApp, guárdalo primero en Fotos o Archivos). Por correo: reenvíalo a informes@speakdent.cl.", "Abre «Exámenes y pases»: la IA completa centro, profesional, fecha, examen o motivo y copia la conclusión o las indicaciones. Revisa contra el archivo, elige el paciente y toca «Asignar».", "Queda en la ficha, en «Imagenología», rama «Exámenes, pases y dispositivos». Si algo cayó en «Imagenología recibida», cámbiale el tipo a «Examen médico», «Pase médico» o «Dispositivo médico».", "La foto de un dispositivo médico, al asignarla, se añade sola a «Productos» de la ficha con lo leído en la etiqueta. Toca «Ver y dar indicaciones», compárala con la foto y guarda."],
     go: { section: "Exámenes y pases" },
   },
   {

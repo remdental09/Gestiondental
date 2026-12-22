@@ -65,6 +65,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
     '@/lib/live-patient-intake': livePatientIntake,
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
+    '@/lib/report-reading': { isMedicalKind: () => false, MEDICAL_KINDS_SQL: "('examen')", MEDICAL_LABEL: {} },
   };
   const exported = {};
   runInNewContext(compiled, { exports: exported, require: name => { assert.ok(name in imports, name); return imports[name]; }, Request, Response, URL, TextEncoder, crypto, Intl, Date });

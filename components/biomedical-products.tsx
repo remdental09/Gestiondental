@@ -17,7 +17,7 @@ import { phaseLabel, stageOptions, type RecordedPhase } from "@/lib/implants";
 
 export type ProductView = {
   id: number; patientId: number; imageId: number | null; category: ProductCategory; brand: string; reference: string; lot: string; serial: string;
-  expiry: string; manufacturer: string; tooth: string; note: string; placedOn: string; aiRead: boolean; createdByName: string; createdAt: string; imageUrl: string; thumbUrl: string;
+  expiry: string; manufacturer: string; tooth: string; note: string; placedOn: string; aiRead: boolean; pendingReview?: boolean; createdByName: string; createdAt: string; imageUrl: string; thumbUrl: string;
   model: string; diameter: string; length: string; registration: string; manufactured: string; gtin: string; details: ProductDetail[]; code: string;
   kind: string; implantId: number | null; stage: string;
 };
@@ -45,10 +45,14 @@ type Draft = {
   moveTo: RecordedPhase | "";
   /** Dónde y en qué pieza dental estaba al abrirlo para corregirlo. */
   was?: { tooth: string; implantId: number | null; stage: string };
+  /** Registrado solo desde la bandeja: guardar el formulario cuenta como revisarlo. */
+  pending?: boolean;
 };
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const blank = (tooth = ""): Draft => ({ kind: "", moveTo: "", id: null, imageId: null, imageUrl: "", category: "implante", brand: "", reference: "", lot: "", serial: "", expiry: "", manufacturer: "", tooth, note: "", placedOn: today(), model: "", diameter: "", length: "", registration: "", manufactured: "", gtin: "", details: [], code: "", suggested: new Set(), fromCode: new Set(), aiRead: false, categoryBy: "", scan: null });
+/** Lo que vino leído de la etiqueta en un producto por revisar, para marcarlo en amarillo. */
+const readFields = (product: ProductView) => new Set([...(["brand", "model", "diameter", "length", "reference", "lot", "serial", "manufactured", "expiry", "manufacturer", "registration", "gtin"] as const).filter(key => product[key]), ...(product.details.length ? ["details"] : [])]);
 const dayLabel = (iso: string) => { const d = new Date(`${iso}T12:00:00-03:00`); return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" }).format(d); };
 
 const inputBase = "mt-1 block min-h-11 w-full rounded-lg border px-3 text-base";
@@ -68,12 +72,15 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 /** Lo que la ventana que la contiene necesita saber antes de cerrarse o pasar a otra ficha. */
 export type ProductTool = { saving: () => boolean; pending: () => boolean; discard: () => void };
 
-export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, embedded = false, compact = false, tool, slot, onSaved, onUploadImage, onRemoveImage, onImageGone, onChanged }: {
+export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, openRequest, onOpened, embedded = false, compact = false, tool, slot, onSaved, onUploadImage, onRemoveImage, onImageGone, onChanged }: {
   patient: { id: number; name: string };
   /** Pieza de la evolución desde la que se abrió (FDI con punto o compacta); queda como valor inicial editable. */
   startTooth?: string;
   /** Cambia cada vez que se abre desde el menú Documento → Producto. */
   startNonce?: number;
+  /** Producto que hay que abrir para revisarlo (llegó desde la bandeja). */
+  openRequest?: number | null;
+  onOpened?: () => void;
   /** Dentro de otra pestaña (Implantología): la lista va plegada y no se mezclan piezas. */
   embedded?: boolean;
   /** Dentro de la ventana de un implante: solo los botones, el registro en curso y la lista plegada. */
@@ -225,7 +232,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
     if (!draft || busy) return;
     setBusy("saving"); setError("");
     try {
-      const { id: _id, imageUrl: _url, suggested: _suggested, fromCode: _fromCode, categoryBy, scan, moveTo, was, ...data } = draft;
+      const { id: _id, imageUrl: _url, pending: _pending, suggested: _suggested, fromCode: _fromCode, categoryBy, scan, moveTo, was, ...data } = draft;
       const place = !slot ? {} : moveTo ? { implantId: slot.implant.id, stage: moveTo, tooth: slot.implant.tooth } : { implantId: null, stage: "" };
       // Lo que había al abrirlo: el servidor no pisa un cambio hecho en otro lado.
       const expected = !was ? {} : { toothWas: was.tooth, ...(slot ? { from: { implantId: was.implantId, stage: was.stage } } : {}) };
@@ -245,11 +252,11 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
         setProducts(previous => [saved.product, ...(previous ?? [])].sort((a, b) => b.placedOn.localeCompare(a.placedOn) || b.id - a.id));
         setDraft(null); setNotice(slot && !moveTo ? "Quedó en la ficha, fuera de las fases." : done); onChanged(); onSaved?.(saved.product, true, implantKnown);
       } else {
-        const saved = await call<{ product: ProductView }>("/api/productos", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, id: draft.id }) });
+        const saved = await call<{ product: ProductView }>("/api/productos", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, id: draft.id, reviewed: true }) });
         setProducts(previous => (previous ?? []).map(item => item.id === saved.product.id ? saved.product : item));
         setDraft(null); setNotice(slot && !moveTo ? "Quedó en la ficha, fuera de las fases." : done); onChanged();
         // En una fase, mover algo a otra cuenta como anotarlo allí; corregirlo en la misma, no.
-        onSaved?.(saved.product, !!slot && !!moveTo && moveTo !== slot.phase, implantKnown);
+        onSaved?.(saved.product, !!draft.pending || (!!slot && !!moveTo && moveTo !== slot.phase), implantKnown);
       }
     } catch (reason) { if (draft.id !== null) await load(); setError(reason instanceof Error ? reason.message : "No se pudo guardar el producto."); }
     finally { setBusy(""); }
@@ -263,7 +270,18 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
     setDraft(null); setError(""); setNotice("");
   };
 
-  const edit = (product: ProductView) => { setOtherKind(false); setMore(false); setDraft({ ...blank(), kind: slot ? pieceKind(product).replace(/^Otro$/, "") : product.kind, moveTo: slot?.phase ?? "", id: product.id, imageId: product.imageId, imageUrl: product.imageUrl, category: product.category, brand: product.brand, reference: product.reference, lot: product.lot, serial: product.serial, expiry: product.expiry, manufacturer: product.manufacturer, model: product.model, diameter: product.diameter, length: product.length, registration: product.registration, manufactured: product.manufactured, gtin: product.gtin, details: product.details, code: product.code, tooth: product.tooth, note: product.note, placedOn: product.placedOn, aiRead: product.aiRead, categoryBy: "user", was: { tooth: product.tooth, implantId: product.implantId, stage: product.stage } }); setNotice(""); setError(""); };
+  const edit = (product: ProductView) => { setOtherKind(false); setMore(false); setDraft({ ...blank(), kind: slot ? pieceKind(product).replace(/^Otro$/, "") : product.kind, moveTo: slot?.phase ?? "", id: product.id, imageId: product.imageId, imageUrl: product.imageUrl, category: product.category, brand: product.brand, reference: product.reference, lot: product.lot, serial: product.serial, expiry: product.expiry, manufacturer: product.manufacturer, model: product.model, diameter: product.diameter, length: product.length, registration: product.registration, manufactured: product.manufactured, gtin: product.gtin, details: product.details, code: product.code, tooth: product.tooth, note: product.note, placedOn: product.placedOn, aiRead: product.aiRead, categoryBy: "user", pending: product.pendingReview, suggested: product.pendingReview ? readFields(product) : new Set(), was: { tooth: product.tooth, implantId: product.implantId, stage: product.stage } }); setNotice(""); setError(""); };
+
+  const opened = useRef<number | null>(null);
+  useEffect(() => {
+    if (!openRequest || products === null || opened.current === openRequest) return;
+    opened.current = openRequest;
+    const product = products.find(item => item.id === openRequest);
+    if (product) { edit(product); requestAnimationFrame(() => formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })); }
+    else setNotice("Ese dispositivo ya no está en esta ficha.");
+    onOpened?.();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- se abre una sola vez, cuando la lista ya cargó.
+  }, [openRequest, products]);
 
   /** Pone en esta fase algo de la misma pieza dental que estaba fuera de las fases. */
   const putHere = async (product: ProductView) => {
@@ -372,7 +390,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
     <div className={compact ? "" : "surface"}>
       {slot && <h4 className="mb-2 font-semibold">Lo que usé en esta etapa</h4>}
       {!compact && <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h3 className="font-semibold">{embedded ? `Producto${(draft ? draft.tooth : startTooth) ? ` · pieza ${draft ? draft.tooth : startTooth}` : ""}` : "Productos biomédicos y trazabilidad"}</h3><p className="mt-1 max-w-2xl text-sm text-[#646072]">Escanea el código y fotografía la etiqueta de un implante, injerto, membrana o pilar: la app lee las medidas, el lote y los demás datos, tú confirmas, y queda en la ficha con la pieza y la fecha.</p></div>
+        <div><h3 className="font-semibold">{embedded ? `Producto${(draft ? draft.tooth : startTooth) ? ` · pieza ${draft ? draft.tooth : startTooth}` : ""}` : "Dispositivos médicos y trazabilidad"}</h3><p className="mt-1 max-w-2xl text-sm text-[#646072]">Escanea el código y fotografía la etiqueta de un implante, injerto, membrana o pilar: la app lee las medidas, el lote y los demás datos, tú confirmas, y queda en la ficha con la pieza y la fecha.</p></div>
         {pdf}
       </div>}
       <div className={compact ? "grid grid-cols-2 gap-2" : "mt-3 flex flex-wrap gap-2"}>
@@ -411,7 +429,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
           {detailFields}
           </>}
           {draft.code && <p className="break-all rounded-lg bg-[#f9f4ef] p-3 text-xs text-[#594775]" data-testid="product-code">Contenido del código: {draft.code}{/^https?:\/\/\S+$/.test(draft.code) && <> · <a href={draft.code} target="_blank" rel="noopener noreferrer" className="font-semibold underline">Abrir la página del fabricante</a></>}</p>}
-          <label className="block text-sm font-semibold">Nota (opcional)<textarea value={draft.note} onChange={event => set("note", event.target.value)} maxLength={600} rows={2} className={`${input} py-2`}/></label>
+          <label className="block text-sm font-semibold">Indicaciones o nota (opcional)<textarea value={draft.note} onChange={event => set("note", event.target.value)} maxLength={600} rows={2} className={`${input} py-2`}/></label>
           {!slot && missingTrace(draft) && <p className="flex items-start gap-2 text-sm text-[#7a5a12]"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true"/>Sin lote ni número de serie no se puede rastrear el producto. Puedes guardarlo igual y completarlo después.</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={primary} disabled={busy !== "" || !ready} onClick={() => void save()} data-testid="product-save">{busy === "saving" ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true"/> : null}{busy === "saving" ? "Guardando…" : !slot ? "Guardar producto" : draft.id !== null ? "Guardar cambios" : `Agregar a ${phaseLabel(slot.phase)}`}</button>
@@ -440,6 +458,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
         <ul className="mt-3 space-y-3">{products.map(product => <li key={product.id} className={`grid gap-3 rounded-xl border border-[#efe9e3] bg-white p-3 ${compact ? "" : "sm:grid-cols-[96px_minmax(0,1fr)_auto]"}`} data-testid="product-item">
           {product.thumbUrl ? <a href={product.imageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir la foto de la etiqueta"><img src={product.thumbUrl} alt={`Etiqueta: ${categoryLabel(product.category)} ${product.brand}`.trim()} className="h-24 w-24 rounded-lg border border-[#efe9e3] object-cover" loading="lazy"/></a> : <span className="flex h-24 w-24 items-center justify-center rounded-lg bg-[#f9f4ef] text-xs text-[#646072]">Sin foto</span>}
           <div className="min-w-0 text-sm">
+            {product.pendingReview && <span className="mb-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950" data-testid="product-pending">Por revisar: compara con la foto</span>}
             <p className="font-semibold">{product.kind || categoryLabel(product.category)}{product.brand ? ` · ${product.brand}` : ""}{product.tooth ? ` · pieza ${product.tooth}` : ""}{product.implantId && product.stage ? ` · ${phaseLabel(product.stage)}` : ""}</p>
             <p className="mt-0.5 text-[#646072]">{dayLabel(product.placedOn) || "sin fecha"}{product.createdByName ? ` · ${product.createdByName}` : ""}</p>
             {(product.model || measureText(product)) && <p className="mt-1 break-words font-medium">{[product.model, measureText(product)].filter(Boolean).join(" · ")}</p>}
@@ -452,7 +471,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, e
             {product.note && <p className="mt-1 text-[#646072]">{product.note}</p>}
           </div>
           <div className={`flex gap-2 ${compact ? "" : "sm:flex-col"}`}>
-            <button type="button" className={secondary} disabled={busy !== ""} onClick={() => edit(product)} aria-label="Editar producto"><Pencil className="size-4" aria-hidden="true"/>Editar</button>
+            <button type="button" className={secondary} disabled={busy !== ""} onClick={() => edit(product)} aria-label="Editar producto"><Pencil className="size-4" aria-hidden="true"/>{product.pendingReview ? "Revisar" : "Editar"}</button>
             <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-4 text-sm font-semibold text-rose-800 hover:bg-rose-50" onClick={() => void remove(product)} aria-label="Eliminar producto"><Trash2 className="size-4" aria-hidden="true"/>Quitar</button>
           </div>
         </li>)}</ul>}

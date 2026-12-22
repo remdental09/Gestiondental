@@ -5,6 +5,8 @@ import { checkProfile } from "./clinician-profile.ts";
 import { nizaAccessMap } from "./niza-access-map.ts";
 import { DOC_KINDS } from "./report-reading.ts";
 import { CLINICAL_IMAGE_KINDS } from "./clinical-image-metadata.ts";
+import { PRODUCT_IMAGE_KIND, cleanTooth } from "./biomedical-products.ts";
+import { registerDevice } from "./device-register.ts";
 
 type Data = Record<string, unknown>;
 type Method = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -213,6 +215,7 @@ export class NizaClinicOperations {
     if (op === "tariff_preference" && !text(f.tariffKey)) fail("Indica la prestación.");
     if (op === "inbox_classify" && !(DOC_KINDS as readonly unknown[]).includes(f.docKind)) fail("Tipo de documento inválido.");
     if (op === "inbox_assign" && (!id(f.patientId) || !(CLINICAL_IMAGE_KINDS as readonly unknown[]).includes(f.kind))) fail("Identifica al paciente y el tipo de archivo clínico.");
+    if (op === "inbox_assign" && f.kind === PRODUCT_IMAGE_KIND && f.tooth !== undefined && f.tooth !== null && !cleanTooth(String(f.tooth))) fail("Indica la pieza en FDI.");
     if (op === "inventory_item" && !inventoryItemInput(f)) fail("Revisa los datos del material.");
     if (op === "inventory_movement" && !inventoryMovementInput(f)) fail("Revisa el material, cantidad, tipo y ubicación.");
     if (op.startsWith("team_") && !text(f.email)) fail("Indica el correo del integrante.");
@@ -544,18 +547,32 @@ export class NizaClinicOperations {
       } else {
         const file = await this.fetcher(path, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(25000) });
         if (!file.ok) fail("No se pudo leer el archivo.");
+        const blob = await file.blob(), device = f.kind === PRODUCT_IMAGE_KIND;
+        if (device && !blob.type.startsWith("image/")) fail("Un dispositivo médico se registra con una foto de su etiqueta.");
         const form = new FormData();
-        form.set("file", await file.blob(), text(item.name) || "documento");
+        form.set("file", blob, text(item.name) || "documento");
         form.set("name", text(item.name)); form.set("patientId", String(f.patientId)); form.set("kind", text(f.kind)); form.set("note", text(f.note));
-        if (f.tooth !== undefined && f.tooth !== null) form.set("tooth", String(f.tooth));
+        if (f.tooth !== undefined && f.tooth !== null) form.set("tooth", device ? cleanTooth(String(f.tooth)).replace(".", "") : String(f.tooth));
         const saved = await this.fetcher("/api/images", { method: "POST", credentials: "same-origin", body: form, signal: AbortSignal.timeout(25000) });
         const receipt = obj(await saved.json().catch(() => null)), image = obj(receipt.image);
         if (!saved.ok || !id(image.id) || image.patientId !== f.patientId) fail(text(receipt.error) || "No se verificó la asociación.");
         const check = await this.fetcher("/api/images/" + id(image.id), { credentials: "same-origin", cache: "no-store" });
         if (!check.ok) fail("El archivo fue enviado a la ficha, pero falta verificarlo. Se conserva en la bandeja.");
+        let productId = 0;
+        if (device) {
+          // Igual que en pantalla: la foto entra sola a «Productos» de la ficha y queda por revisar.
+          try {
+            const { product } = await registerDevice(this.fetcher, { patientId: Number(f.patientId), imageId: Number(image.id), tooth: String(f.tooth ?? ""), placedOn: text(item.receivedOn), note: text(f.note), hint: { model: text(item.exam) } });
+            productId = product.id;
+          } catch (reason) {
+            await this.fetcher("/api/images/" + id(image.id), { method: "DELETE", credentials: "same-origin" }).catch(() => undefined);
+            throw reason;
+          }
+        }
         // Solo se retira de la bandeja después de comprobar que existe en la ficha.
         await post(path, {}, "DELETE");
         if (rows((await read("bandeja")).items).some(x => x.id === id(f.id))) fail("El archivo sigue en la bandeja.");
+        if (device) return { imageId: image.id, productId, message: "Dispositivo médico añadido a «Productos» de la ficha. Falta que el profesional lo compare con la foto." };
         return { imageId: image.id, message: "Archivo asociado y verificado en la ficha." };
       }
       return { message: "Bandeja verificada en SpeakDent." };
@@ -564,4 +581,4 @@ export class NizaClinicOperations {
   }
 }
 
-export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para contactos, profesionales, correo de agenda, controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Primero list para identificar registros. Para modificar usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. La eliminación completa de una ficha es irreversible y solo está disponible al titular o administrador. Úsala únicamente por orden expresa y confirma el nombre exacto. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";
+export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para contactos, profesionales, correo de agenda, controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Primero list para identificar registros. Para modificar usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. La eliminación completa de una ficha es irreversible y solo está disponible al titular o administrador. Úsala únicamente por orden expresa y confirma el nombre exacto. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Una foto de dispositivo médico (docKind dispositivo) se asigna con kind=Producto biomédico, la pieza si la dicen y las indicaciones en note: entra sola a «Productos» de la ficha, por revisar. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";

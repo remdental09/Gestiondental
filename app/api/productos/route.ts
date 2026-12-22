@@ -5,7 +5,7 @@ import { loadProfile } from "@/app/clinician-profile-db";
 import { displayName } from "@/lib/clinician-profile";
 import { getDb } from "@/db";
 import { biomedicalProducts, clinicalImages, implants, patients } from "@/db/schema";
-import { PRODUCT_EXTRA_FIELDS, PRODUCT_IMAGE_KIND, cleanProductFields, parseDetails, santiagoToday } from "@/lib/biomedical-products";
+import { AI_PENDING, PRODUCT_EXTRA_FIELDS, PRODUCT_IMAGE_KIND, cleanProductFields, parseDetails, santiagoToday } from "@/lib/biomedical-products";
 import { thumbKey } from "@/lib/image-keys";
 import { isPhase } from "@/lib/implants";
 
@@ -17,7 +17,7 @@ const ok = (body: unknown, status = 200) => Response.json(body, { status, header
 type Row = typeof biomedicalProducts.$inferSelect;
 const view = (row: Row) => ({
   id: row.id, patientId: row.patientId, imageId: row.imageId, category: row.category, brand: row.brand, reference: row.reference, lot: row.lot, serial: row.serial,
-  expiry: row.expiry, manufacturer: row.manufacturer, tooth: row.tooth, note: row.note, placedOn: row.placedOn, aiRead: row.aiRead === 1,
+  expiry: row.expiry, manufacturer: row.manufacturer, tooth: row.tooth, note: row.note, placedOn: row.placedOn, aiRead: row.aiRead > 0, pendingReview: row.aiRead === AI_PENDING,
   createdByName: row.createdByName, createdAt: row.createdAt,
   model: row.model, diameter: row.diameter, length: row.length, registration: row.registration, manufactured: row.manufactured, gtin: row.gtin, details: parseDetails(row.details), code: row.code, kind: row.kind, implantId: row.implantId, stage: row.stage,
   imageUrl: row.imageId ? `/api/images/${row.imageId}` : "", thumbUrl: row.imageId ? `/api/images/${row.imageId}?thumb=1` : "",
@@ -98,9 +98,11 @@ export async function POST(request: Request) {
     }
     // En una fase, una fecha dejada en blanco queda sin fecha: no se inventa la de hoy.
     if (place.implantId && body.placedOn === "") fields.placedOn = "";
+    // Lo mismo con un dispositivo médico asignado desde la bandeja.
+    if (body.pendingReview === true && body.placedOn === "") fields.placedOn = "";
     const profile = await loadProfile(personalIdOf(user)).catch(() => null);
     const [row] = await db.insert(biomedicalProducts).values({
-      ownerId, patientId, imageId: hasImage ? imageId : null, ...fields, ...place, aiRead: body.aiRead === true ? 1 : 0,
+      ownerId, patientId, imageId: hasImage ? imageId : null, ...fields, ...place, aiRead: body.pendingReview === true ? AI_PENDING : body.aiRead === true ? 1 : 0,
       createdBy: personalIdOf(user), createdByName: (profile ? displayName(profile) : user.displayName).trim().slice(0, 120), createdAt: new Date().toISOString(),
     }).returning();
     return ok({ product: view(row!) }, 201);
@@ -129,6 +131,8 @@ export async function PATCH(request: Request) {
     const from = body.from && typeof body.from === "object" ? body.from as Record<string, unknown> : null;
     if (from && ((from.implantId ?? null) !== current.implantId || (from.stage ?? "") !== current.stage)) return fail("Esta pieza cambió en otro lado. Cancela, revisa dónde quedó e intenta otra vez.", 409);
     const change: Partial<Row> = fields ? { ...fields } : {};
+    // Guardar el formulario con la foto a la vista es la revisión del profesional.
+    if (fields && body.reviewed === true && current.aiRead === AI_PENDING) change.aiRead = 1;
     // Una pieza dental que no se tocó en la pantalla no devuelve la que se corrigió en otro lado.
     if (fields && body.toothWas === fields.tooth) change.tooth = current.tooth;
     // Una pantalla abierta antes de esta versión no envía los datos nuevos: no se borran.

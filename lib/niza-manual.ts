@@ -148,6 +148,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
     screens: ["Exámenes y pases"],
     rules: [
       "Pendientes: list_received_medical; si hay varios, enuméralos y pregunta; ábrelo con open_received_file mode=medico.",
+      "Las fotos de dispositivos médicos (docKind dispositivo) llegan a la misma bandeja; al asignarlas quedan en «Productos» de la ficha, por revisar.",
       "Si ya está asociado a la ficha: list_patient_images y open_patient_record tab imagenes con imageId.",
     ],
     help: ["examenes-recibidos"],

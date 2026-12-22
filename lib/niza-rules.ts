@@ -668,6 +668,15 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { pr: 982, fecha: "2026-12-16", motivo: "Niza no sabía el nombre de quien habla ni del equipo." },
     prueba: "tests/niza-perfil-equipo.test.mjs", estado: "vigente",
   },
+  {
+    id: "dispositivo-medico-a-productos", tipo: "comportamiento", motores: "gestion",
+    orden: ["dispositiv", "etiqueta", "bandeja"], ejemplo: "Asigna la foto del dispositivo médico a Ana Prueba",
+    regla: "La foto de un dispositivo médico de la bandeja se asigna con inbox_assign y kind=Producto biomédico: entra sola a «Productos» de la ficha, por revisar. Las indicaciones las da el profesional; no las inventes ni las tomes de la etiqueta.",
+    ancla: { texto: "Una foto de dispositivo médico (docKind dispositivo) se asigna con kind=Producto biomédico" },
+    codigo: { archivo: "lib/live-clinic-operations.ts", contiene: "await registerDevice(this.fetcher" },
+    origen: { fecha: "2026-12-22", motivo: "Luis: faltaba el tipo «dispositivos médicos»; la foto de una etiqueta caía como examen médico y no llegaba a la trazabilidad de la ficha." },
+    prueba: "tests/dispositivos-medicos-recibidos.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");
