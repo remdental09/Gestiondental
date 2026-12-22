@@ -102,7 +102,7 @@ test('launcher attaches only remote audio and keeps the existing playback and st
   assert.match(panel,/data-testid="niza-voice-halo"/);
   assert.match(panel,/drawNizaHalo\(halo,/);
   assert.match(panel,/data-testid="niza-halo-stage"/);
-  assert.match(panel,/className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center"/);
+  assert.match(panel,/className=\{"relative isolate flex aspect-square w-full max-w-\[min\(15rem,34dvh\)\] min-w-0 items-center justify-center justify-self-center " \+ \(listening \? "" : "-my-6"\)\}/);
   assert.match(panel,/pointer-events-none absolute inset-0 size-full/);
   assert.doesNotMatch(panel,/halo\.style\.transform|halo\.style\.opacity/);
   assert.match(panel,/prefers-reduced-motion: reduce/);
