@@ -46,6 +46,17 @@ test('el transcriptor envía el glosario amplio y explica las formas habladas', 
   assert.match(form.get('prompt'), /desdentamiento, edéntulo/);
 });
 
+test('el dictado envía el glosario de verdad: pistas dentro del límite y lo que no cabe, en el contexto', async () => {
+  let form;
+  await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => { form = init.body; return Response.json({ text: 'Vidrio ionómero.' }); } });
+  const sent = form.getAll('keywords[]').map(fold);
+  for (const term of ['vidrio ionómero', 'composite', 'perno muñón', 'Biodentine', 'amoxicilina', 'periimplantitis', 'desdentamiento', 'Straumann', 'Neodent'])
+    assert.ok(sent.includes(fold(term)), term);
+  assert.ok([...form.keys()].length < 990, 'OpenAI rechaza formularios de ~1.000 partes');
+  const prompt = fold(form.get('prompt'));
+  for (const term of transcriptionKeywords('amplio')) assert.ok(sent.includes(fold(term)) || prompt.includes(fold(term)), term);
+});
+
 test('si el proveedor rechaza la lista amplia, reintenta una vez con las pistas base', async () => {
   const forms = [];
   const result = await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => {
@@ -54,7 +65,7 @@ test('si el proveedor rechaza la lista amplia, reintenta una vez con las pistas 
   } });
   assert.equal(forms.length, 2);
   assert.equal(result.vocabulary, 'base');
-  assert.deepEqual(forms[1].getAll('keywords[]'), boundedTranscriptionKeywords(transcriptionKeywords('base'), [], 32));
+  assert.deepEqual(forms[1].getAll('keywords[]'), boundedTranscriptionKeywords(transcriptionKeywords('base'), [], 64));
   assert.ok(forms[1].getAll('keywords[]').length < forms[0].getAll('keywords[]').length);
 });
 

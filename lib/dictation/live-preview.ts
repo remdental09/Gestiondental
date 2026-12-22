@@ -13,6 +13,21 @@ export function createPreviewTranscript() {
   };
 }
 
+export type PreviewTurn = { voiceSince: number; lastVoice: number };
+const VOICE_RMS = 0.012;
+/**
+ * Decide cuándo cerrar un turno. El texto aparece igual mientras se habla: cerrar solo lo fija, así que
+ * conviene esperar el fin de la frase. Un corte a mitad de palabra la deja mal escrita y sin contexto.
+ */
+export function nextPreviewTurn(turn: PreviewTurn, rms: number, now: number): { turn: PreviewTurn; commit: boolean } {
+  const next = rms > VOICE_RMS ? { voiceSince: turn.voiceSince || now, lastVoice: now } : turn;
+  if (!next.voiceSince || now - next.voiceSince < 500) return { turn: next, commit: false };
+  const spoken = now - next.voiceSince, silence = now - next.lastVoice;
+  // Frase muy larga: basta una pausa breve; solo a los 45 s se corta sin pausa.
+  const commit = silence >= 1200 || (spoken >= 20_000 && silence >= 350) || spoken >= 45_000;
+  return commit ? { turn: { voiceSince: 0, lastVoice: 0 }, commit } : { turn: next, commit };
+}
+
 /** Usa la misma pista que MediaRecorder. Si falla, la grabación sigue intacta. */
 export function startRealtimePreview(stream: MediaStream, onText: (text: string) => void,
   onStatus?: (status: "connecting" | "live" | "unavailable") => void): () => void {
@@ -45,8 +60,13 @@ export function startRealtimePreview(stream: MediaStream, onText: (text: string)
       channel.onmessage = ({ data }) => {
         if (closed || typeof data !== "string") return;
         try {
-          const event = JSON.parse(data) as Parameters<typeof transcript>[0];
-          if (event.type === "error" || event.type === "conversation.item.input_audio_transcription.failed") { onStatus?.("unavailable"); close(); return; }
+          const event = JSON.parse(data) as Parameters<typeof transcript>[0] & { error?: { code?: string } };
+          // Un turno fallido o un cierre sin audio no termina la vista: el resto del dictado sigue apareciendo.
+          if (event.type === "conversation.item.input_audio_transcription.failed") return;
+          if (event.type === "error") {
+            if (event.error?.code === "input_audio_buffer_commit_empty") return;
+            onStatus?.("unavailable"); close(); return;
+          }
           const text = transcript(event);
           if (text) onText(text);
         } catch { /* Evento ajeno a la transcripción. */ }
@@ -59,22 +79,15 @@ export function startRealtimePreview(stream: MediaStream, onText: (text: string)
       if (context.state === "suspended") await context.resume();
       if (closed) return;
       const samples = new Float32Array(analyser.fftSize);
-      let voiceSince = 0, lastVoice = 0;
+      let turn: PreviewTurn = { voiceSince: 0, lastVoice: 0 };
       timer = setInterval(() => {
         if (closed || channel.readyState !== "open") return;
         analyser.getFloatTimeDomainData(samples);
         let sum = 0;
         for (const v of samples) sum += v * v;
-        const now = Date.now();
-        if (Math.sqrt(sum / samples.length) > 0.012) {
-          if (!voiceSince) voiceSince = now;
-          lastVoice = now;
-        }
-        if (voiceSince && now - voiceSince >= 500 && (now - lastVoice >= 700 || now - voiceSince >= 7000)) {
-          channel.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
-          voiceSince = 0;
-          lastVoice = 0;
-        }
+        const step = nextPreviewTurn(turn, Math.sqrt(sum / samples.length), Date.now());
+        turn = step.turn;
+        if (step.commit) channel.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
       }, 100);
       const token = await fetch("/api/dictation/live-session", { method: "POST", signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) });
       if (!token.ok) throw new Error("preview unavailable");
