@@ -12,6 +12,8 @@
  */
 
 export const MIC_KEEP_WARM_MS = 120_000;
+/** Dictado guiado: el micrófono se vuelve a abrir solo entre pregunta y respuesta; basta una reserva corta. */
+export const MIC_GUIDED_WARM_MS = 30_000;
 const audioConstraints = (echoCancellation: boolean): MediaTrackConstraints => ({ echoCancellation, noiseSuppression: true, autoGainControl: true });
 /**
  * Un solo micrófono: el predeterminado del equipo (15-dic-2026, pedido de Luis). No se lista ni se elige otro, ni se
@@ -86,16 +88,20 @@ export async function acquireMicStream(): Promise<MediaStream> {
   return copy;
 }
 
-/** Suelta una copia; la captura compartida queda en reserva silenciada y se apaga sola después de `MIC_KEEP_WARM_MS`. */
-export function releaseMicStream(stream: MediaStream | null | undefined) {
+/**
+ * Suelta una copia; la captura compartida queda en reserva silenciada y se apaga sola después de `keepWarmMs`.
+ * Con 0 se apaga ya: el teléfono muestra el micrófono encendido mientras exista la reserva, aunque esté silenciada.
+ */
+export function releaseMicStream(stream: MediaStream | null | undefined, keepWarmMs = MIC_KEEP_WARM_MS) {
   if (!stream) return;
   stopTracks(stream);
   if (!copies.has(stream)) return;
   copies.delete(stream);
   leases = Math.max(0, leases - 1);
   if (leases > 0 || !master) return;
+  if (keepWarmMs <= 0) { releaseMicHold(); return; }
   clearWarmTimer();
-  warmTimer = setTimeout(() => { warmTimer = null; if (leases <= 0) releaseMicHold(); }, MIC_KEEP_WARM_MS);
+  warmTimer = setTimeout(() => { warmTimer = null; if (leases <= 0) releaseMicHold(); }, keepWarmMs);
 }
 
 /** Apaga la reserva ya mismo (las copias en uso siguen funcionando). Usar antes de SpeechRecognition. */

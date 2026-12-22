@@ -1,7 +1,7 @@
 import { IS_IOS, type DictationHandlers, type TranscriptionEngine } from "./transcription.ts";
 import { AUDIO_CONFIG_TIMEOUT_MS, AUDIO_UPLOAD_TIMEOUT_MS } from "./audio-policy.ts";
 import { startRealtimePreview } from "./live-preview.ts";
-import { acquireMicStream, releaseMicStream } from "../mic-stream.ts";
+import { acquireMicStream, MIC_GUIDED_WARM_MS, releaseMicStream } from "../mic-stream.ts";
 import { TOOTH_ANSWER_SILENCE_MS, updateVoiceSilence, VOICE_ACTIVITY_THRESHOLD } from "./voice-answer.ts";
 
 type PreviewResult = { isFinal: boolean; length: number; [index: number]: { transcript: string } };
@@ -18,7 +18,7 @@ type PreviewRecognizer = {
 };
 
 type Session = {
-  handlers: DictationHandlers; base: string; purpose?: "tooth_command"; cancelled: boolean; stream?: MediaStream;
+  handlers: DictationHandlers; base: string; purpose?: "tooth_command"; /** El flujo guiado reabre el micrófono solo. */ guided: boolean; cancelled: boolean; stream?: MediaStream;
   recorder?: MediaRecorder; chunks: Blob[]; bytes: number; audio?: Blob;
   controller: AbortController; timer?: ReturnType<typeof setTimeout>; silenceTimer?: ReturnType<typeof setTimeout>;
   audioContext?: AudioContext; preview?: PreviewRecognizer; startedAt: number; durationMs?: number; uploading?: boolean; captureFailed?: boolean;
@@ -126,7 +126,8 @@ export function createAudioTranscription(): TranscriptionEngine {
     const context = session.audioContext;
     session.audioContext = undefined;
     if (context && context.state !== "closed") void context.close().catch(() => {});
-    releaseMicStream(session.stream);
+    // Al terminar de dictar el micrófono se apaga de inmediato (Luis, 22-dic-2026).
+    releaseMicStream(session.stream, session.guided ? MIC_GUIDED_WARM_MS : 0);
   };
   const monitorSilence = (session: Session, stream: MediaStream, recorder: MediaRecorder, silenceMs: number) => {
     if (silenceMs <= 0) return;
@@ -217,7 +218,7 @@ export function createAudioTranscription(): TranscriptionEngine {
     unsupportedMessage: () => "Este navegador no permite grabar audio. Abre la aplicación en Safari o Chrome actualizado, o escribe el texto.",
     start(base, handlers, options = {}) {
       abort();
-      const session: Session = { handlers, base: base.trim(), purpose: options.purpose, cancelled: false, chunks: [], bytes: 0, controller: new AbortController(), startedAt: 0 };
+      const session: Session = { handlers, base: base.trim(), purpose: options.purpose, guided: !!options.purpose || Number(options.stopOnSilenceMs) > 0, cancelled: false, chunks: [], bytes: 0, controller: new AbortController(), startedAt: 0 };
       current = session;
       handlers.onStatus?.("starting");
       void (async () => {
@@ -230,7 +231,7 @@ export function createAudioTranscription(): TranscriptionEngine {
           }
           if (!valid(session)) return;
           const stream = await acquireMicStream();
-          if (!valid(session)) { releaseMicStream(stream); return; }
+          if (!valid(session)) { releaseMicStream(stream, 0); return; }
           session.stream = stream;
           const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((type) => MediaRecorder.isTypeSupported(type));
           const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 48_000 });
