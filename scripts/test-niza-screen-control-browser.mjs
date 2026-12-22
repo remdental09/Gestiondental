@@ -117,7 +117,8 @@ try {
       out.zones = zones.total;
       out.face = [(await run("click", { label: "Oclusal", context: "3.6" })).pressed, face];
       $("tarde").onclick = () => setTimeout(() => { $("estado").textContent = "Informe listo"; }, 2200);
-      out.late = (await run("click", { label: "Cargar informe", expect: "Informe listo" })).verified;
+      const late = await run("click", { label: "Cargar informe", expect: "Informe listo" });
+      out.late = [late.verified, late.view.some(line => line.includes("Informe listo"))];
       const cover = document.createElement("div"); cover.style.cssText = "position:fixed;inset:0;background:white"; document.body.append(cover);
       out.covered = (await run("look_at_screen", { expect: "Informe listo" })).verified;
       cover.remove();
@@ -135,7 +136,7 @@ try {
       return out;
     });
     assert.deepEqual(effective, { hint: true, double: [true, true], nothing: [true, false], toggled: true, foldedHidden: true, typed: [true, "Lucho", true],
-      zones: 1, face: [true, 1], late: true, covered: false, tabs: [false, true, false, true, true, 3, true], similar: ["Abrir pestaña"] });
+      zones: 1, face: [true, 1], late: [true, true], covered: false, tabs: [false, true, false, true, true, 3, true], similar: ["Abrir pestaña"] });
     await page.close();
 
     // Listas que nacen con un valor no son «campos editados»; las que alguien cambia, sí; los filtros, nunca.

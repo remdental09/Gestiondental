@@ -407,7 +407,7 @@ export const NIZA_RULES: NizaRule[] = [
     id: "clic-resultado-comprobado-en-pantalla", tipo: "clic-espera", motores: "base",
     orden: ["doble clic", "pulsa", "haz clic", "abre la ventana", "ventana emergente", "pestaña nueva", "en grande"], ejemplo: "Haz doble clic en la pieza 3.6",
     regla: "Al operar la pantalla, pasa en expect lo que debería aparecer (título de la ventana, dato o aviso) y afirma que resultó solo con verified=true. Con verified=false, popupBlocked u onScreen=false di lo que pasó de verdad y no repitas el mismo clic. Si la vista dice «doble clic», usa double=true.",
-    codigo: { archivo: "lib/live-computer.ts", contiene: "const check = await verifyShown(expected(args));" },
+    codigo: { archivo: "lib/live-computer.ts", contiene: "check = await verifyShown(expected(args));" },
     origen: { fecha: "2026-12-22", motivo: "Luis pidió capacidad efectiva de manipular la interfaz (leer, pulsar, doble clic, ventanas, desplazarse, verificar). En el computador Niza decía «Hice doble clic» sin que se abriera la pieza, y «Abrí…» aunque el navegador bloqueara la pestaña." },
     prueba: "tests/niza-control-efectivo.test.mjs", estado: "vigente",
   },

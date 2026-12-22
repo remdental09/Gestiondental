@@ -578,14 +578,19 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
     if (warning && !warning.accepted) { before.watch.stop(); return askVoiceConfirmation("click", args, /[?¿]/.test(warning.text) ? warning.text : warning.text.replace(/[.!]?$/, ". ¿Lo hago?")); }
   }
+  // La comprobación va antes de leer la pantalla: lo que tardó en llegar (o el desplazamiento) queda en la vista que recibe Niza.
+  let check: Awaited<ReturnType<typeof verifyShown>> | null = null;
+  if (expected(args)) {
+    await before.watch.quiet();
+    if (!tabs.blocked) check = await verifyShown(expected(args));
+  }
   const result = await afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
   if (tabs.blocked) return { ...result, done: false, popupBlocked: true, message: popupBlockedMessage(label) };
   if (!args.hover && el instanceof HTMLButtonElement && el.type==="submit" && el.form?.isConnected) {
     const invalid = el.form.querySelector<HTMLElement>(":invalid, [aria-invalid=true]");
     if (invalid) return {...result,done:false,message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
   }
-  if (expected(args)) {
-    const check = await verifyShown(expected(args));
+  if (check) {
     return { ...result, done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), message: result.message + check.note };
   }
   // El foco cambia con cualquier clic: por sí solo no prueba que haya pasado algo.
