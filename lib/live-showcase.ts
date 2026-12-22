@@ -23,6 +23,8 @@ const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion:
 
 /** «Detener», el control tomado a mano o el cierre anulan el clic que esperaba al puntero, aunque luego se reanude. */
 export function cancelPendingAct(): void { ++cancelled; }
+/** Cambia cuando se detiene a Niza: una tarea de varios pasos lo mira entre un paso y el siguiente. */
+export const actTurn = (): number => cancelled;
 
 export function setShowcase(on: boolean): void {
   enabled = on;

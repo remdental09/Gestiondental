@@ -58,7 +58,7 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
   }
   return previous ?? "pending";
 }
-const screenControls = new Set(["press_button", "click", "press_key", "type_text", "choose_option", "fill_field", "select_option", "fill_form", "scroll_screen", "zoom_screen", "list_buttons", "get_screen_state", "look_at_screen"]);
+const screenControls = new Set(["press_button", "complete_task", "click", "press_key", "type_text", "choose_option", "fill_field", "select_option", "fill_form", "scroll_screen", "zoom_screen", "list_buttons", "get_screen_state", "look_at_screen"]);
 const stateChanges = new Set(["set_appointment_status", "create_appointment", "move_app_appointment", "move_agenda_event", "cancel_app_appointment", "cancel_agenda_event"]);
 export function appointmentCommunicationBlocked(name: string, mode: AppointmentCommunication, explicitDisplay: boolean, text: string, isNavigation: boolean, hasConfirmationId = false): boolean {
   if (!mode) return name === APPOINTMENT_WHATSAPP || name === "send_appointment_email";

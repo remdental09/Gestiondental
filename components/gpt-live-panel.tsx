@@ -56,6 +56,8 @@ import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
+import { runLiveTask } from "@/lib/live-task-agent";
+import { COMPLETE_TASK } from "@/lib/live-task-tools";
 import { isStopUiOrder, stopUiActions, revealUiElement } from "@/lib/live-scroll-control";
 import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
@@ -1922,6 +1924,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   const result = await newPatientRef.current({ ...intake, rutTargetId: patientAtCall }, false);
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify({ ...result, done: result.saved === true && result.verified === true });
+                } else if (item.name === COMPLETE_TASK) {
+                  const result = await runLiveTask(callArgs, voiceApproved, { section: screenRef.current?.section, tab: screenRef.current?.tab, patientId: screenRef.current?.patientId, read: liveRead });
+                  setNavigationMessage(result.needsVoiceConfirmation && result.question ? result.question : result.nextQuestion ?? result.message);
+                  output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveUiNames.has(item.name)) {
                   const uiArgs = callArgs;
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);

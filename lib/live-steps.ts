@@ -15,7 +15,7 @@ export const SILENT_STEPS: ReadonlySet<string> = new Set(["get_screen_state", "l
 const LABELS: Record<string, string> = {
   select_engine: "Buscar paciente", rename_patient: "Corregir nombre del paciente", fill_new_patient_form: "Completar ingreso del paciente",
   update_patient_contact: "Actualizar contacto", coordinate_clinical_visit: "Coordinar la atención", consult_patient_sequence: "Revisar la ficha por pasos",
-  close_window: "Cerrar ventana", select_option: "Elegir opción", scroll_screen: "Mover la pantalla", scroll_to_element: "Ir al lugar pedido",
+  complete_task: "Completar la orden por pasos", close_window: "Cerrar ventana", select_option: "Elegir opción", scroll_screen: "Mover la pantalla", scroll_to_element: "Ir al lugar pedido",
   zoom_screen: "Cambiar tamaño de la pantalla", adjust_image: "Ajustar la imagen", press_key: "Pulsar tecla",
   manage_clinic_operations: "Gestionar la clínica", list_clinical_documents: "Consultar documentos", manage_clinical_document: "Gestionar documento",
   list_consent_templates: "Consultar plantillas", upload_patient_image: "Subir imagen", manage_patient_image: "Gestionar imagen",
@@ -41,6 +41,7 @@ export function stepDetail(name: string, args: Record<string, unknown>): string 
     case "open_patient_record": { const tab = resolvePatientTab(args.tab ?? "evoluciones"); return tab ? patientTabLabel(tab) : ""; }
     case "open_section": return text(args.section);
     case "press_key": return text(args.key);
+    case "complete_task": return text(args.prestacion) || text(args.caras) || text(args.material) || text(args.detalle);
     case "select_option": case "choose_option": return [text(args.label), text(args.option)].filter(Boolean).join(": ");
     case "find_patient": case "search_budget_tariffs": case "scroll_to_element": case "consult_vademecum": return text(args.query);
     case "click": case "press_button": case "type_text": case "fill_field": return text(args.label);

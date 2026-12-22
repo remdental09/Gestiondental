@@ -420,6 +420,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-ventanas-trabajo.test.mjs", estado: "vigente",
   },
   {
+    id: "clic-orden-de-varios-pasos", tipo: "clic-espera", motores: "base",
+    orden: ["agrega", "agregale", "ponle", "registra", "resina", "corona", "sellante", "prestacion", "luego", "despues"], ejemplo: "Agrega una resina compuesta",
+    regla: "Una orden de varios pasos en pantalla va en complete_task, una sola llamada. «Agrega una resina» con el odontograma o una pieza a la vista: prestacion y solo los datos dichos; haz únicamente nextQuestion, nunca supongas caras ni material, y guarda solo con el «sí» a question. Con un presupuesto abierto o en curso, «agrega» es make_budget; con una evolución dictada en revisión, amend_clinical_review.",
+    codigo: { archivo: "lib/live-task-agent.ts", contiene: "export async function runLiveTask" },
+    origen: { fecha: "2026-12-22", motivo: "Luis: un agente que observe, interprete, ejecute y vuelva a observar. Con la ventana cerrada «Resina compuesta» no se encontraba, y con ella abierta Niza preguntaba por la nota opcional en vez de las caras obligatorias." },
+    prueba: "tests/niza-tarea-varios-pasos.test.mjs", estado: "vigente",
+  },
+  {
     id: "permiso-abre-la-ficha-que-necesita", tipo: "comportamiento", motores: "base",
     orden: ["evolucion", "anamnesis", "imagen", "radiograf", "implante", "periodont", "endodon", "ortodon", "pago", "receta", "certificado"], ejemplo: "Guarda la evolución de Ana Prueba aunque tenga abierta otra ficha",
     regla: "Si la operación necesita la ficha de un paciente ya identificado y hay otra ficha abierta o ninguna, la app abre la ficha pedida y sigue (también para guardar o enviar); no pidas que la abra él. Solo se detiene si hay algo escrito sin guardar en otro formulario.",

@@ -11,6 +11,7 @@ import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isO
 import { formById, pickByFieldName, type FormOutline } from "./niza-form-map.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
 import { liveComputerFunctions, liveComputerNames } from "./live-computer-tools.ts";
+import { COMPLETE_TASK, liveTaskFunctions } from "./live-task-tools.ts";
 import { elementForRef, refFor } from "./live-refs.ts";
 import { isMenu, lastExpanded, noteExpanded, openPanel, panelTitle, panelTrigger } from "./live-panel.ts";
 import { opensAsList } from "./live-select-list.ts";
@@ -27,7 +28,7 @@ export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 // Botones de la pantalla para el asistente de voz. La aplicación es del profesional y autoriza al asistente a pulsar
 // sus controles (comprimir todo, filtros, pestañas, guardar, enviar, etc.). Solo los botones que eliminan, anulan,
 // descartan, cobran, firman o cierran sesión piden antes el «sí» hablado: nunca una ventana en pantalla (live-voice-confirm).
-export const liveUiNames = new Set(["close_window", "press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "fill_form", ...liveComputerNames]);
+export const liveUiNames = new Set(["close_window", "press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "fill_form", COMPLETE_TASK, ...liveComputerNames]);
 
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
@@ -95,6 +96,7 @@ export const liveUiFunctions = [
     parameters: { type: "object", properties: { label: { type: "string", description: "Nombre del campo tal como se ve" }, text: { type: "string", description: "Texto a escribir" } }, required: ["label", "text"], additionalProperties: false },
   },
   ...liveFormFunctions,
+  ...liveTaskFunctions,
   ...liveComputerFunctions,
 ];
 

@@ -1,0 +1,33 @@
+import { VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
+
+/** Una orden de varios pasos en una sola llamada (ver lib/live-task-agent.ts). */
+export const COMPLETE_TASK = "complete_task";
+export const liveTaskFunctions = [{
+  type: "function" as const, name: COMPLETE_TASK, strict: false,
+  description: "Cumple una orden de varios pasos en UNA llamada: mira la pantalla, hace un paso, vuelve a mirar y sigue, sin guardar nada hasta el «sí». " +
+    "1) Registrar una prestación realizada en la pieza o ventana activa («agrega una resina compuesta», «ponle una corona de zirconio a la 2.5»): pasa prestacion con sus palabras y solo los datos que dijo; la app encuentra la pieza elegida, abre la ventana, elige la prestación, llena lo dicho y devuelve nextQuestion solo con lo que falta. Con la respuesta vuelve a llamarla con ese dato (caras, material, detalle…) y lo ya dicho. Con todo listo devuelve needsVoiceConfirmation: lee question y, con su «sí», repite la misma llamada con confirmationId. No inventes caras ni materiales. " +
+    "2) Cualquier otra secuencia en pantalla: pasa pasos, en orden. Se detiene en el primer paso que no resulte (failedStep y view muestran por qué) y antes de guardar, enviar o eliminar pide el «sí». " +
+    "Un relato dictado de la atención va en structure_clinical_evolution y un presupuesto en make_budget.",
+  parameters: {
+    type: "object",
+    properties: {
+      prestacion: { type: "string", description: "Prestación realizada, con sus palabras («resina compuesta mesio oclusal»)" },
+      pieza: { type: "string", description: "Solo si la dijo, tal cual («2.5», «14»). Sin ella se usa la elegida en pantalla" },
+      caras: { type: "string", description: "Caras dichas («mesial y oclusal», «MOD»)" },
+      material: { type: "string" },
+      detalle: { type: "string", description: "Otro dato dicho: tipo, etapa o rol («pilar», «perno de fibra», «instalación»)" },
+      fecha: { type: "string", description: "Solo si dijo una fecha distinta de hoy" },
+      nota: { type: "string", description: "Texto que pidió anotar" },
+      pasos: {
+        type: "array", maxItems: 10, description: "Secuencia en pantalla, con los nombres visibles",
+        items: { type: "object", properties: {
+          accion: { type: "string", enum: ["pulsar", "doble_clic", "escribir", "elegir", "comprobar"] },
+          en: { type: "string", description: "Botón, caja, lista o pieza. En comprobar: texto que debe verse" },
+          valor: { type: "string", description: "Texto a escribir u opción a elegir" },
+        }, required: ["accion", "en"], additionalProperties: false },
+      },
+      ...VOICE_CONFIRM_PROPERTY,
+    },
+    additionalProperties: false,
+  },
+}];
