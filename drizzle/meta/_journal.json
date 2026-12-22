@@ -337,6 +337,13 @@
       "when": 1798048800000,
       "tag": "0080_finance_payment_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798135200000,
+      "tag": "0081_tariff_adjustments",
+      "breakpoints": true
     }
   ]
 }

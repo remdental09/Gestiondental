@@ -3,7 +3,7 @@ import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { loadPrices } from "@/app/aranceles-db";
 import { listCustom } from "@/app/custom-prestaciones-db";
 import { applyAdjustment, lastAdjustment, undoAdjustment, type AdjustDb } from "@/app/tariff-adjust-db";
-import { planAdjustment, pricedTariffs, validPercent, validRounding } from "@/lib/tariff-adjust";
+import { planAdjustment, pricedTariffs, sameTariffs, validPercent, validRounding } from "@/lib/tariff-adjust";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -31,20 +31,20 @@ export async function GET() {
   try { return Response.json({ last: await lastAdjustment(who.db, who.ownerId) }, { headers }); } catch { return fail("No se pudo leer el último reajuste.", 500); }
 }
 
-/** Reajusta todos los precios del profesional. `count` y `total` son los del arancel que vio al confirmar. */
+/** Reajusta todos los precios del profesional. `seen` es el arancel, precio por precio, que vio al confirmar. */
 export async function POST(request: Request) {
   const who = await owner(request);
   if (who instanceof Response) return who;
   try {
-    const body = await request.json() as { percent?: unknown; rounding?: unknown; count?: unknown; total?: unknown };
+    const body = await request.json() as { percent?: unknown; rounding?: unknown; seen?: unknown };
     if (!validPercent(body.percent) || !validRounding(body.rounding)) return fail("Indica un porcentaje entre −90 % y +100 %, distinto de cero.");
-    const { rows, count, total } = pricedTariffs(await loadPrices(who.ownerId), await listCustom(who.ownerId));
+    const { rows, seen } = pricedTariffs(await loadPrices(who.ownerId), await listCustom(who.ownerId));
     const changed = () => current(who.ownerId, who.db).then(state => Response.json({ error: "Tu arancel cambió mientras lo revisabas. Mira los precios actuales y vuelve a aplicar si corresponde.", ...state }, { status: 409, headers }));
-    if (body.count !== count || body.total !== total) return changed();
+    if (!sameTariffs(body.seen, seen)) return changed();
     const plan = planAdjustment(rows, body.percent, body.rounding);
     if (plan.tooHigh) return fail("Con ese porcentaje algún precio supera el máximo permitido.");
     if (!plan.changes.length) return fail("Con ese porcentaje y redondeo no cambia ningún precio.");
-    if (!await applyAdjustment(who.db, who.ownerId, { percent: body.percent, rounding: body.rounding, changes: plan.changes, count, total })) return changed();
+    if (!await applyAdjustment(who.db, who.ownerId, { percent: body.percent, rounding: body.rounding, changes: plan.changes, seen })) return changed();
     return Response.json(await current(who.ownerId, who.db), { headers });
   } catch { return fail("No se pudo confirmar el reajuste. Recarga Aranceles y revisa los precios antes de repetirlo.", 500); }
 }

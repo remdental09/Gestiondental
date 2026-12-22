@@ -32,13 +32,19 @@ export function adjustPrice(price: number, percent: number, rounding: Rounding):
 }
 
 type OwnPrice = { id: number; price: number | null };
-/** Precios vigentes (catálogo y prestaciones propias). `count` y `total` identifican el arancel que el profesional vio al confirmar. */
+/** Precios vigentes (catálogo y prestaciones propias). `seen` (clave → precio) es el arancel que el profesional vio al confirmar. */
 export function pricedTariffs(prices: PriceMap, customs: OwnPrice[]) {
   const rows: Array<[key: string, price: number]> = [
     ...Object.entries(prices).map(([code, price]): [string, number] => [catalogTariffKey(code), price]),
     ...customs.flatMap((item): Array<[string, number]> => item.price === null ? [] : [[customTariffKey(item.id), item.price]]),
   ];
-  return { rows, count: rows.length, total: rows.reduce((sum, [, price]) => sum + price, 0) };
+  return { rows, count: rows.length, seen: Object.fromEntries(rows) as PriceMap };
+}
+/** ¿Lo que vio el profesional es, precio por precio, el arancel vigente? */
+export function sameTariffs(seen: unknown, current: PriceMap): boolean {
+  if (!seen || typeof seen !== "object") return false;
+  const entries = Object.entries(seen);
+  return entries.length === Object.keys(current).length && entries.every(([key, price]) => current[key] === price);
 }
 
 export function planAdjustment(rows: Array<[key: string, price: number]>, percent: number, rounding: Rounding) {

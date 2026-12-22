@@ -27,7 +27,7 @@ export function AdjustTariffsDialog({ prices, customs, labelOf, onClose, onChang
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const { rows, count, total } = pricedTariffs(prices, customs);
+  const { rows, count, seen } = pricedTariffs(prices, customs);
   const parsed = parsePercent(text);
   const percent = parsed === null ? null : parsed * direction;
   const valid = validPercent(percent);
@@ -41,7 +41,7 @@ export function AdjustTariffsDialog({ prices, customs, labelOf, onClose, onChang
     if (!ready || saving) return;
     setError(""); setSaving(true);
     try {
-      const response = await fetch("/api/aranceles/reajuste", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ percent, rounding, count, total }) });
+      const response = await fetch("/api/aranceles/reajuste", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ percent, rounding, seen }) });
       const result = await response.json() as Partial<AdjustedTariffs> & { error?: string };
       if (result.prices && result.customs) onChanged({ prices: result.prices, customs: result.customs, last: result.last ?? null }, response.ok);
       if (!response.ok) throw new Error(result.error || "No se pudo aplicar el reajuste.");

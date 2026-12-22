@@ -1,17 +1,13 @@
+import type { PriceMap } from "../lib/aranceles.ts";
 import type { AdjustedPrice, TariffAdjustment } from "../lib/tariff-adjust.ts";
 
 type Statement = { bind(...values: unknown[]): Statement; run(): Promise<unknown>; first<T>(): Promise<T | null> };
 export type AdjustDb = { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown> };
 
-/** Cada reajuste guarda sus precios anteriores y nuevos (`items`), para poder deshacerlo completo. */
-const ready = (db: AdjustDb) => db.prepare(
-  "CREATE TABLE IF NOT EXISTS tariff_adjustments (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, percent INTEGER NOT NULL, rounding INTEGER NOT NULL, changed INTEGER NOT NULL, items TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT)"
-).run();
 const changesOf = (result: unknown, index: number) => (result as Array<{ meta?: { changes?: number } }>)[index]?.meta?.changes ?? 0;
 
 /** Último reajuste que todavía se puede deshacer. */
 export async function lastAdjustment(db: AdjustDb, ownerId: string): Promise<TariffAdjustment | null> {
-  await ready(db);
   return db.prepare("SELECT id, percent, rounding, changed, created_at AS createdAt FROM tariff_adjustments WHERE owner_id = ? AND undone_at IS NULL ORDER BY rowid DESC LIMIT 1").bind(ownerId).first<TariffAdjustment>();
 }
 
@@ -25,17 +21,16 @@ function movePrices(db: AdjustDb, ownerId: string, id: string, now: string, from
 }
 
 /**
- * Aplica el reajuste solo si el arancel sigue siendo el que se vio (misma cantidad y suma): un doble toque o un
+ * Aplica el reajuste solo si el arancel sigue siendo exactamente el que se vio (`seen`: clave → precio): un doble toque o un
  * reintento no reajusta dos veces. Devuelve false si cambió entre medio.
  */
-export async function applyAdjustment(db: AdjustDb, ownerId: string, input: { percent: number; rounding: number; changes: AdjustedPrice[]; count: number; total: number }): Promise<boolean> {
-  await ready(db);
+export async function applyAdjustment(db: AdjustDb, ownerId: string, input: { percent: number; rounding: number; changes: AdjustedPrice[]; seen: PriceMap }): Promise<boolean> {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  const priced = "SELECT price FROM prestacion_prices WHERE owner_id = ? UNION ALL SELECT price FROM custom_prestaciones WHERE owner_id = ? AND price IS NOT NULL";
+  const priced = "SELECT 'catalog:' || code AS tariff_key, price FROM prestacion_prices WHERE owner_id = ? UNION ALL SELECT 'custom:' || id, price FROM custom_prestaciones WHERE owner_id = ? AND price IS NOT NULL";
   const result = await db.batch([
-    db.prepare(`INSERT INTO tariff_adjustments (id, owner_id, percent, rounding, changed, items, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) = ? AND SUM(price) = ? FROM (${priced}))`)
-      .bind(id, ownerId, input.percent, input.rounding, input.changes.length, JSON.stringify(input.changes), now, input.count, input.total, ownerId, ownerId),
+    db.prepare(`INSERT INTO tariff_adjustments (id, owner_id, percent, rounding, changed, items, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM (${priced})) = ? AND NOT EXISTS (SELECT tariff_key, price FROM (${priced}) EXCEPT SELECT key, value FROM json_each(?))`)
+      .bind(id, ownerId, input.percent, input.rounding, input.changes.length, JSON.stringify(input.changes), now, ownerId, ownerId, Object.keys(input.seen).length, ownerId, ownerId, JSON.stringify(input.seen)),
     ...movePrices(db, ownerId, id, now, "price_before", "price_after"),
   ]);
   return changesOf(result, 0) === 1;
