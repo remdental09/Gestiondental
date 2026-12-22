@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
-import { boundedTranscriptionKeywords, COMPACT_TRANSCRIPTION_KEYWORDS, LIVE_TRANSCRIPTION_PROMPT } from "@/lib/dictation/openai-transcription";
+import { boundedTranscriptionKeywords, LIVE_TRANSCRIPTION_PROMPT } from "@/lib/dictation/openai-transcription";
 import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
+import { logProviderFailure, readProviderFailure } from "@/lib/dictation/openai-request-policy";
 import { transcriptionKeywords } from "@/lib/dictation/dental-lexicon";
 import { MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 
@@ -10,8 +11,10 @@ export const runtime = "edge";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-/** Pistas para la vista en vivo; si OpenAI rechaza la lista, se reintenta con la corta. */
+/** Con glosario y palabras del usuario; «básica» es la configuración corta de respaldo. */
 const LIVE_KEYWORDS = 300;
+const BASIC_KEYWORDS = 32;
+const BASIC_PROMPT = "Dictado clínico odontológico en español de Chile. Conserva piezas, superficies, cifras, unidades y negaciones.";
 
 /** Credencial efímera solo para la vista previa. La nota final usa el audio completo. */
 export async function POST(request: Request) {
@@ -28,7 +31,7 @@ export async function POST(request: Request) {
   // Palabras que este usuario enseñó a su dictado: las mismas que recibe la transcripción final.
   const personal = env.DB ? (await activeTerms(env.DB as unknown as GlossaryDb, personalIdOf(user)).catch(() => [])).map(term => term.written) : [];
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]);
-  const createSecret = (limit: number) => fetch("https://api.openai.com/v1/realtime/client_secrets", {
+  const createSecret = (basic: boolean) => fetch("https://api.openai.com/v1/realtime/client_secrets", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "OpenAI-Safety-Identifier": safetyId },
       body: JSON.stringify({
@@ -38,9 +41,10 @@ export async function POST(request: Request) {
           audio: { input: {
             transcription: {
               // «medium» da al modelo más contexto antes de escribir, por unas décimas de segundo.
-              model: "gpt-live-transcribe", languages: ["es"], delay: "medium",
-              prompt: LIVE_TRANSCRIPTION_PROMPT,
-              keywords: boundedTranscriptionKeywords(transcriptionKeywords("amplio"), personal, limit),
+              model: "gpt-live-transcribe", languages: ["es"], delay: basic ? "low" : "medium",
+              prompt: basic ? BASIC_PROMPT : LIVE_TRANSCRIPTION_PROMPT,
+              keywords: basic ? boundedTranscriptionKeywords(transcriptionKeywords("base"), [], BASIC_KEYWORDS)
+                : boundedTranscriptionKeywords(transcriptionKeywords("amplio"), personal, LIVE_KEYWORDS),
             },
             turn_detection: null,
           } },
@@ -49,8 +53,16 @@ export async function POST(request: Request) {
       signal,
     });
   try {
-    let response = await createSecret(LIVE_KEYWORDS);
-    if (response.status === 400) response = await createSecret(COMPACT_TRANSCRIPTION_KEYWORDS);
+    const basic = new URL(request.url).searchParams.get("basico") === "1";
+    let response = await createSecret(basic);
+    if (!response.ok) {
+      const retry = !basic && response.status === 400;
+      logProviderFailure("live-transcription", await readProviderFailure(response), retry);
+      if (retry) {
+        response = await createSecret(true);
+        if (!response.ok) logProviderFailure("live-transcription", await readProviderFailure(response), false);
+      }
+    }
     if (!response.ok) return json({ error: "La vista en vivo no está disponible. Se conserva la grabación." }, 503);
     const data = await response.json() as { value?: unknown };
     if (typeof data.value !== "string" || !data.value.startsWith("ek_")) return json({ error: "No se pudo iniciar la vista en vivo." }, 503);

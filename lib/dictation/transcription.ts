@@ -11,7 +11,8 @@ export type DictationHandlers = {
   onTranscript: (text: string, interim: string) => void;
   onError: (message: string) => void;
   onEnd: () => void;
-  onPreviewStatus?: (status: "connecting" | "live" | "unavailable") => void;
+  /** `reason`: código técnico corto cuando no hay vista en vivo; nunca contiene texto dictado. */
+  onPreviewStatus?: (status: "connecting" | "live" | "unavailable", reason?: string) => void;
   onStatus?: (status: "starting" | "recording" | "transcribing" | "error" | "idle") => void;
 };
 

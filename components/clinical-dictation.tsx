@@ -290,6 +290,7 @@ export function ClinicalDictation({
   const [elapsed, setElapsed] = useState(0);
   const [interim, setInterim] = useState("");
   const [previewStatus, setPreviewStatus] = useState<"connecting" | "live" | "unavailable">("connecting");
+  const [previewProblem, setPreviewProblem] = useState("");
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
@@ -470,8 +471,8 @@ export function ClinicalDictation({
     autoPending.current = true;
     heard.current = { text: transcript, interim: "" };
     engine.current.start(transcript, {
-      onPreviewStatus: setPreviewStatus,
-      onStatus: (status) => { if (status === "starting") setPreviewStatus("connecting"); setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); if (status !== "error") setAudioRetry(null); },
+      onPreviewStatus: (status, reason) => { setPreviewStatus(status); setPreviewProblem(status === "unavailable" ? reason ?? "" : ""); },
+      onStatus: (status) => { if (status === "starting") { setPreviewStatus("connecting"); setPreviewProblem(""); } setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); if (status !== "error") setAudioRetry(null); },
       onTranscript: (text, spokenInterim) => {
         heard.current = { text, interim: spokenInterim };
         setTranscript(text);
@@ -1522,6 +1523,7 @@ export function ClinicalDictation({
           </div>
           {structuring && <div role="alert" aria-live="assertive" className="flex items-start gap-3 rounded-lg border-2 border-red-600 bg-red-600 p-3 text-white shadow-md" data-testid="dictation-correcting"><span className="mt-0.5 size-5 shrink-0 animate-spin rounded-full border-2 border-white border-t-transparent motion-reduce:animate-none" aria-hidden="true" /><div><p className="font-bold uppercase tracking-wide">La IA está corrigiendo</p><p className="mt-0.5 text-sm">Está rectificando y ordenando clínicamente tu dictado. No guardes todavía: espera a que termine y revisa la nota.</p></div></div>}
           {transcribing && <p role="status" aria-live="polite" className="rounded-lg bg-sky-50 p-3 text-base font-medium text-sky-950">Transcribiendo el audio con OpenAI… Espera que aparezca el texto definitivo antes de corregirlo.</p>}
+          {previewProblem && !listening && <p role="status" data-testid="preview-problem" className="text-xs text-[#646072]">El texto en vivo no funcionó en este dictado (código: {previewProblem}). El texto final sale del audio completo.</p>}
           {audioRetry && <Button type="button" variant="outline" disabled={transcribing} onClick={() => { setSpeechError(""); (audioRetry === "answer" ? answerEngine.current : engine.current).retry?.(); }}>Reintentar la transcripción del audio</Button>}
           {speechError && <p role="alert" className="text-[#a43542]">{speechError}</p>}
           <div className="space-y-2">

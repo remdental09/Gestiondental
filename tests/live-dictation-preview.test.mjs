@@ -74,8 +74,91 @@ test('hablar de corrido no se corta a los siete segundos; se espera una pausa', 
     return commits;
   };
   assert.deepEqual(run(() => 0.1, 19_000), []);
-  // Pasados 20 s basta una pausa breve (aquí, a los 24 s).
-  assert.deepEqual(run(now => now >= 24_000 && now < 24_500 ? 0 : 0.1, 30_000), [24_300]);
-  assert.deepEqual(run(() => 0.1, 47_000), [46_000]);
+  // Pasados 12,5 s basta una pausa breve (aquí, a los 15 s); el tope es 25 s.
+  assert.deepEqual(run(now => now >= 16_000 && now < 16_500 ? 0 : 0.1, 30_000), [16_300]);
+  assert.deepEqual(run(() => 0.1, 27_000), [26_000]);
   assert.deepEqual(run(() => 0, 60_000), [], 'el silencio no cierra turnos');
+});
+
+/** Entorno simulado: cada intento crea su propio par WebRTC y su propia medición de audio. */
+function fakeBrowser(t, { context, token }) {
+  const saved = { peer: globalThis.RTCPeerConnection, context: globalThis.AudioContext, fetch: globalThis.fetch, now: Date.now };
+  const env = { now: 1000, peers: [], ticks: [], urls: [], sent: [] };
+  globalThis.RTCPeerConnection = class {
+    constructor() { env.peers.push(this); this.channel = { readyState: 'open', send: value => env.sent.push(JSON.parse(value).type) }; }
+    addTrack() {}
+    createDataChannel() { return this.channel; }
+    async createOffer() { return { sdp: 'offer' }; }
+    async setLocalDescription() {}
+    async setRemoteDescription() { this.answered = true; }
+    close() { this.closed = true; }
+  };
+  globalThis.AudioContext = class {
+    state = context.state;
+    createAnalyser() { return { fftSize: 1024, getFloatTimeDomainData: samples => samples.fill(context.level ?? 0) }; }
+    createMediaStreamSource() { return { connect() {} }; }
+    resume() { return context.resume(); }
+    async close() { this.state = 'closed'; }
+  };
+  Date.now = () => env.now;
+  globalThis.fetch = async url => { env.urls.push(url); return url.includes('live-session') ? token(url) : new Response('answer'); };
+  t.mock.method(globalThis, 'setInterval', fn => env.ticks.push(fn));
+  t.mock.method(globalThis, 'clearInterval', () => {});
+  t.after(() => { globalThis.RTCPeerConnection = saved.peer; globalThis.AudioContext = saved.context; globalThis.fetch = saved.fetch; Date.now = saved.now; });
+  env.settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+  return env;
+}
+const mic = { getAudioTracks: () => [{}] };
+const ok = () => Response.json({ value: 'ek_test' });
+
+test('iPhone: si el audio web queda suspendido, la vista conecta igual y cierra turnos por reloj', async t => {
+  const env = fakeBrowser(t, { context: { state: 'suspended', resume: () => new Promise(() => {}) }, token: ok });
+  const texts = [];
+  const close = startRealtimePreview(mic, text => texts.push(text));
+  await env.settle();
+  assert.equal(env.peers[0].answered, true, 'no espera a resume()');
+  env.peers[0].channel.onopen();
+  for (; env.now <= 8000; env.now += 100) env.ticks[0]();
+  assert.deepEqual(env.sent, ['input_audio_buffer.commit']);
+  env.peers[0].channel.onmessage({ data: JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'a', delta: 'Caries' }) });
+  assert.deepEqual(texts, ['Caries']);
+  close();
+});
+
+test('si la sesión con glosario falla, reintenta con la básica y conserva lo escrito; si también falla, da el motivo', async t => {
+  let calls = 0;
+  const env = fakeBrowser(t, { context: { state: 'running' }, token: () => ++calls === 1 ? ok() : new Response('', { status: 503 }) });
+  const statuses = [];
+  startRealtimePreview(mic, () => {}, (status, reason) => statuses.push([status, reason]));
+  await env.settle();
+  env.peers[0].channel.onopen();
+  env.peers[0].channel.onmessage({ data: JSON.stringify({ type: 'error', error: { code: 'invalid_value', message: 'no debe mostrarse' } }) });
+  await env.settle();
+  assert.deepEqual(env.urls.filter(url => url.includes('live-session')), ['/api/dictation/live-session', '/api/dictation/live-session?basico=1']);
+  assert.equal(env.peers[0].closed, true);
+  assert.deepEqual(statuses, [['connecting', undefined], ['live', undefined], ['connecting', undefined], ['unavailable', 'sesion_503']]);
+});
+
+test('conectada y con voz pero sin texto: cambia a la básica y sigue la frase', async t => {
+  const env = fakeBrowser(t, { context: { state: 'running', level: 0.1 }, token: ok });
+  const texts = [];
+  const close = startRealtimePreview(mic, text => texts.push(text));
+  await env.settle();
+  env.peers[0].channel.onopen();
+  for (; env.now <= 11_200; env.now += 100) env.ticks[0]();
+  await env.settle();
+  assert.equal(env.peers.length, 2);
+  env.peers[1].channel.onmessage({ data: JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'b', delta: 'Resina' }) });
+  assert.deepEqual(texts, ['Resina']);
+  close();
+});
+
+test('un dictado que termina sin texto informa en qué paso quedó', async t => {
+  const env = fakeBrowser(t, { context: { state: 'running' }, token: () => new Promise(() => {}) });
+  const statuses = [];
+  const close = startRealtimePreview(mic, () => {}, (status, reason) => statuses.push([status, reason]));
+  await env.settle();
+  env.now += 6000;
+  close(); close();
+  assert.deepEqual(statuses, [['connecting', undefined], ['unavailable', 'sin_texto_sesion']]);
 });
