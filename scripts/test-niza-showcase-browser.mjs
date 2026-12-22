@@ -231,7 +231,12 @@ for(const [width,voice] of [[1366,true]]){
  task=await run('Una resina oclusal en la 2.6','complete_task',second);assert.equal(task.needsVoiceConfirmation,true,JSON.stringify(task));
  let release;reading=new Promise(resolve=>{release=resolve});
  await emit('Sí','complete_task',{...second,confirmationId:task.confirmationId});await p.waitForTimeout(400);
- await emit('Detente','stop_ui_actions');await p.waitForTimeout(300);release();reading=null;
+ 
+ // Con la ventana de revisión abierta, «Detener» se ve, recibe el toque y no cierra la ventana.
+ await p.getByTestId('niza-stop').waitFor({timeout:3000});await shot('detener-sobre-la-ventana');
+ await p.getByTestId('niza-stop').click({timeout:3000});await p.waitForTimeout(300);
+ assert.equal(await p.getByTestId('niza-stop').count(),0);assert.equal(await p.getByTestId('clinical-review').count(),1,'la ventana sigue abierta');
+ release();reading=null;
  await p.waitForTimeout(1500);assert.equal(taskSaves.join(),'nota,25O');
  // Si la ficha no se puede releer, no afirma que guardó.
  task=await run('Sigue con la 2.6','complete_task',second);assert.equal(task.needsVoiceConfirmation,true,JSON.stringify(task));

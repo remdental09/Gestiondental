@@ -576,7 +576,8 @@ function findShown(text: string): HTMLElement | null {
 function coveredBy(el: Element): Element | null {
   const rect = el.getBoundingClientRect();
   const hit = document.elementFromPoint?.(rect.left + rect.width / 2, rect.top + rect.height / 2);
-  return !hit || el.contains(hit) || hit.contains(el) ? null : hit;
+  // El botón «Detener» flota un momento sobre la pantalla: no cuenta como algo que la tape.
+  return !hit || el.contains(hit) || hit.contains(el) || hit.closest('[data-testid="gpt-live-stop"]') ? null : hit;
 }
 
 /** Espera a que lo esperado aparezca, lo lleva a la vista y comprueba que nada lo tape. */
