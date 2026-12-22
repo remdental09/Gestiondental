@@ -26,6 +26,7 @@ import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppoin
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
 import { agendaBlockWriteGuard, blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
+import { isMedicalKind, MEDICAL_KINDS_SQL, MEDICAL_LABEL } from "@/lib/report-reading";
 import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
 export const runtime = "edge";
@@ -172,7 +173,7 @@ const tools = [
   {
     name: "list_received_medical",
     title: "Buscar exámenes y pases recibidos",
-    description: "Busca archivos pendientes en la sección «Exámenes y pases». Busca por paciente sugerido, RUT, nombre de archivo, examen o centro y devuelve el imageId exacto para abrirlo en pantalla con open_received_file. Los datos extraídos son sugerencias; el archivo no queda asignado hasta que el profesional lo haga.",
+    description: "Busca archivos pendientes en la sección «Exámenes y pases», incluidas las fotos de dispositivos médicos (docKind dispositivo). Busca por paciente sugerido, RUT, nombre de archivo, examen o centro y devuelve el imageId exacto para abrirlo en pantalla con open_received_file. Los datos extraídos son sugerencias; el archivo no queda asignado hasta que el profesional lo haga.",
     inputSchema: { type: "object", properties: { query: { type: "string", description: "Paciente, RUT, archivo, examen o centro; opcional" }, limit: { type: "integer", description: "Resultados por página (1–30; por defecto 20)" }, offset: { type: "integer", minimum: 0, description: "Continuación desde nextOffset" } }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -498,7 +499,7 @@ async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = 
   const { env } = await import("cloudflare:workers");
   if (!env.DB) return { found: false, error: "La bandeja no está disponible." };
   const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const category = medical ? "doc_kind IN ('examen', 'pase')" : "doc_kind NOT IN ('examen', 'pase')";
+  const category = medical ? `doc_kind IN ${MEDICAL_KINDS_SQL}` : `doc_kind NOT IN ${MEDICAL_KINDS_SQL}`;
   const rows = await env.DB.prepare(`SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND ${category} ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?`)
     .bind(ownerId, cutoff, limit, offset).all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
   const terms = query.split(/\s+/).filter(Boolean);
@@ -518,7 +519,7 @@ async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = 
     items: page.map(row => ({
       imageId: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject,
       receivedAt: row.received_at, receivedOn: chileReceivedAt(row.received_at), readStatus: row.read_status,
-      docKind: row.doc_kind, displayType: row.doc_kind === "examen" ? "Examen médico" : row.doc_kind === "pase" ? "Pase médico" : row.doc_kind === "tomografia" ? "Tomografía" : row.doc_kind === "radiografia" ? "Radiografía" : "Informe", patientName: row.patient_name || "", patientRut: row.patient_rut || "",
+      docKind: row.doc_kind, displayType: isMedicalKind(row.doc_kind) ? MEDICAL_LABEL[row.doc_kind] : row.doc_kind === "tomografia" ? "Tomografía" : row.doc_kind === "radiografia" ? "Radiografía" : "Informe", patientName: row.patient_name || "", patientRut: row.patient_rut || "",
       center: row.center || "", radiologist: row.radiologist || "", reportDate: row.report_date || "",
       examDate: row.exam_date || "", exam: row.exam || "", summary: row.summary || "",
       assignedToPatient: false, note: "Archivo pendiente de asociar a una ficha; los datos extraídos son sugerencias."
@@ -554,7 +555,7 @@ async function getReceivedImagingFile(ownerId: string, args: JsonRecord) {
   if (!Number.isSafeInteger(imageId) || imageId <= 0) return { found: false, error: "Archivo inválido." };
   const { env } = await import("cloudflare:workers");
   if (!env.DB || !env.BUCKET) return { found: false, error: "La bandeja no está disponible." };
-  const row = await env.DB.prepare("SELECT id, name, content_type, size, subject, object_key, received_at, read_status, doc_kind, patient_name, patient_rut FROM report_inbox WHERE id = ? AND owner_id = ? AND doc_kind NOT IN ('examen', 'pase')")
+  const row = await env.DB.prepare(`SELECT id, name, content_type, size, subject, object_key, received_at, read_status, doc_kind, patient_name, patient_rut FROM report_inbox WHERE id = ? AND owner_id = ? AND doc_kind NOT IN ${MEDICAL_KINDS_SQL}`)
     .bind(imageId, ownerId).first<{ id: number; name: string; content_type: string; size: number; subject: string; object_key: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; patient_rut: string }>();
   if (!row) return { found: false, error: "El archivo no está en la bandeja de imagenología de tu cuenta." };
   const object = await env.BUCKET.get(row.object_key);

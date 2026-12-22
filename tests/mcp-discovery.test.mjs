@@ -45,6 +45,7 @@ const imports = {
   '@/lib/rich-text': { cleanStoredNoteBody: body => body },
   '@/lib/live-patient-intake': livePatientIntake,
   '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
+  '@/lib/report-reading': { isMedicalKind: () => false, MEDICAL_KINDS_SQL: "('examen')", MEDICAL_LABEL: {} },
   '@/db/schema': { patients: patientColumns, evolutions: {} },
 };
 runInNewContext(compiled, {

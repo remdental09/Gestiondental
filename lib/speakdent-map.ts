@@ -39,7 +39,7 @@ export const SPEAKDENT_SECTIONS = [
   section("Finanzas y Auditoría", "informe financiero, cartera, ingresos y gastos, conciliación y registro de actividad", ["finanzas","auditoria general","auditoria financiera","rentabilidad","liquidaciones","conciliacion bancaria"], "finanzas"),
   section("Pagos", "abonos y pagos registrados; enlaces de cobro", ["abonos", "cobros"]),
   section("Imagenología recibida", "radiografías e informes recibidos por correo, pendientes de asignar", ["imagenes recibidas", "radiografias recibidas", "bandeja de imagenes"]),
-  section("Exámenes y pases", "exámenes médicos y pases recibidos, pendientes de asignar", ["examenes", "pases", "interconsultas", "examenes medicos"]),
+  section("Exámenes y pases", "exámenes médicos, pases y dispositivos médicos recibidos, pendientes de asignar", ["dispositivos medicos", "examenes", "pases", "interconsultas", "examenes medicos"]),
   section("Aranceles", "precios y prestaciones propias", ["precios", "prestaciones", "valores"]),
   section("Configuración", "clínica, equipo, perfil, conexiones y consumo de Niza", ["ajustes", "configuracion", "perfil"], "configuracion"),
   // En el menú se llama «Últimos documentos emitidos» (17-dic-2026, Luis): es lo que muestra sin paciente elegido. El id interno sigue igual.

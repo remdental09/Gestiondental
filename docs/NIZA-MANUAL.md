@@ -58,6 +58,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Necesito un presupuesto para Ana Perea Guzmán». Origen: 2026-12-20: Niza preguntó «¿Es esa la paciente?» y, tras la respuesta, «¿Confirmas que te refieres a…?» por la misma ficha. Prueba: `tests/niza-descartar-borradores.test.mjs`.
 - **equipo-perfil-sin-correos**: Para el perfil y el equipo usa list_team, sin leer correos en voz alta. Invitar, reenviar o revocar se confirma antes con el destinatario.
   - Motor: todos. Ejemplo: «¿Quién está en mi equipo?». Origen: PR 982, 2026-12-16: Niza no sabía el nombre de quien habla ni del equipo. Prueba: `tests/niza-perfil-equipo.test.mjs`.
+- **dispositivo-medico-a-productos**: La foto de un dispositivo médico de la bandeja se asigna con inbox_assign y kind=Producto biomédico: entra sola a «Productos» de la ficha, por revisar. Las indicaciones las da el profesional; no las inventes ni las tomes de la etiqueta.
+  - Motor: gestion. Ejemplo: «Asigna la foto del dispositivo médico a Ana Prueba». Origen: 2026-12-22: Luis: faltaba el tipo «dispositivos médicos»; la foto de una etiqueta caía como examen médico y no llegaba a la trazabilidad de la ficha. Prueba: `tests/dispositivos-medicos-recibidos.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
@@ -179,7 +181,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 Tema `mapa`
 
-- Menú (open_section): Inicio (citas del día, dictado rápido y avisos); Resumen (cifras rápidas de la sesión: pacientes, citas y evoluciones); Dashboard (gráficos de producción, confirmaciones y citas); Pacientes (buscar y abrir fichas, «Nuevo paciente» y «Preingreso»); Agenda (citas por día y box o por semana; agendar, mover y confirmar); Controles (controles y seguimientos programados de pacientes); Presupuestos (presupuestos de todos los pacientes (revisión humana)); Caja (apertura, cierre, arqueo y gastos del día); Finanzas y Auditoría (informe financiero, cartera, ingresos y gastos, conciliación y registro de actividad); Pagos (abonos y pagos registrados; enlaces de cobro); Imagenología recibida (radiografías e informes recibidos por correo, pendientes de asignar); Exámenes y pases (exámenes médicos y pases recibidos, pendientes de asignar); Aranceles (precios y prestaciones propias); Configuración (clínica, equipo, perfil, conexiones y consumo de Niza); Documentación (últimos documentos emitidos y crear recetas, órdenes, certificados y consentimientos); Inventario (insumos y stock de la clínica). Solo existen esas secciones.
+- Menú (open_section): Inicio (citas del día, dictado rápido y avisos); Resumen (cifras rápidas de la sesión: pacientes, citas y evoluciones); Dashboard (gráficos de producción, confirmaciones y citas); Pacientes (buscar y abrir fichas, «Nuevo paciente» y «Preingreso»); Agenda (citas por día y box o por semana; agendar, mover y confirmar); Controles (controles y seguimientos programados de pacientes); Presupuestos (presupuestos de todos los pacientes (revisión humana)); Caja (apertura, cierre, arqueo y gastos del día); Finanzas y Auditoría (informe financiero, cartera, ingresos y gastos, conciliación y registro de actividad); Pagos (abonos y pagos registrados; enlaces de cobro); Imagenología recibida (radiografías e informes recibidos por correo, pendientes de asignar); Exámenes y pases (exámenes médicos, pases y dispositivos médicos recibidos, pendientes de asignar); Aranceles (precios y prestaciones propias); Configuración (clínica, equipo, perfil, conexiones y consumo de Niza); Documentación (últimos documentos emitidos y crear recetas, órdenes, certificados y consentimientos); Inventario (insumos y stock de la clínica). Solo existen esas secciones.
 - Cada paciente tiene UNA ficha clínica con pestañas (open_patient_record y tab): Evoluciones = evoluciones, Historial = historial, Odontograma = odontograma, Periodontograma = periodontograma, Imagenología = imagenes, CAD/CAM = cadcam, Productos = productos, Endodoncia = endodoncia, Implantología = implantologia, Ortodoncia = ortodoncia, Presupuestos = presupuestos, Pagos = pagos, Aranceles = aranceles. Sin pestaña indicada, evoluciones.
 - Cada acción de pantalla devuelve state (sección, pestaña, ficha, diálogo, pendingFields y alerts): revísalo antes de decir que quedó hecho; si no sabes dónde está el profesional, usa get_screen_state.
 - Arriba de la ficha: «Dictar» (evolución por voz), «Editar datos» (RUT, teléfono, correo, dirección), «Anamnesis» y «Documentación».
@@ -262,8 +264,9 @@ Tema `imagenes` · pantallas: Imagenología, Imagenología recibida
 Tema `examenes-y-pases` · pantallas: Exámenes y pases
 
 - Pendientes: list_received_medical; si hay varios, enuméralos y pregunta; ábrelo con open_received_file mode=medico.
+- Las fotos de dispositivos médicos (docKind dispositivo) llegan a la misma bandeja; al asignarlas quedan en «Productos» de la ficha, por revisar.
 - Si ya está asociado a la ficha: list_patient_images y open_patient_record tab imagenes con imageId.
-- Botones y recorridos de pantalla: guía de «Ayuda» → Subir o recibir por correo exámenes médicos y pases.
+- Botones y recorridos de pantalla: guía de «Ayuda» → Subir o recibir por correo exámenes, pases y dispositivos médicos.
 
 ### Agenda y citas
 
@@ -386,7 +389,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | Finanzas y Auditoría | `/?seccion=finanzas` | informe financiero, cartera, ingresos y gastos, conciliación y registro de actividad | finanzas, auditoria general, auditoria financiera, rentabilidad, liquidaciones, conciliacion bancaria |
 | Pagos | `—` | abonos y pagos registrados; enlaces de cobro | abonos, cobros |
 | Imagenología recibida | `—` | radiografías e informes recibidos por correo, pendientes de asignar | imagenes recibidas, radiografias recibidas, bandeja de imagenes |
-| Exámenes y pases | `—` | exámenes médicos y pases recibidos, pendientes de asignar | examenes, pases, interconsultas, examenes medicos |
+| Exámenes y pases | `—` | exámenes médicos, pases y dispositivos médicos recibidos, pendientes de asignar | dispositivos medicos, examenes, pases, interconsultas, examenes medicos |
 | Aranceles | `—` | precios y prestaciones propias | precios, prestaciones, valores |
 | Configuración | `/?seccion=configuracion` | clínica, equipo, perfil, conexiones y consumo de Niza | ajustes, configuracion, perfil |
 | Documentación | `/?seccion=documentos` | últimos documentos emitidos y crear recetas, órdenes, certificados y consentimientos | documentos, recetas, certificados, consentimientos |

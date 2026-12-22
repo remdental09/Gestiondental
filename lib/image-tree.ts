@@ -35,6 +35,7 @@ export function cutLeaf(text: string): string {
 const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: string } => {
   if (image.kind === "Examen médico") return { branch: "medicos", leaf: "Exámenes médicos" };
   if (image.kind === "Pase médico") return { branch: "medicos", leaf: "Pases médicos" };
+  if (image.kind === "Producto biomédico") return { branch: "medicos", leaf: "Dispositivos médicos" };
   if (isReportNote(image.note)) return { branch: "documentos", leaf: "Informes" };
   if (isPdfImage(image)) return { branch: "documentos", leaf: "PDF" };
   if (isDocumentImage(image)) return { branch: "documentos", leaf: "Word y otros" };
@@ -46,7 +47,7 @@ const branchOf = (image: ClinicalImage): { branch: ImageBranch["id"]; leaf: stri
 const BRANCHES: ReadonlyArray<{ id: ImageBranch["id"]; label: string; leaves: readonly string[] }> = [
   { id: "radiografias", label: "Radiografías", leaves: [...RADIOGRAPH_TYPES.map(type => type.label), "Sin tipo"] },
   { id: "tomografia", label: "Tomografía", leaves: [...CUT_LEAVES, "Sin vista"] },
-  { id: "medicos", label: "Exámenes y pases", leaves: ["Exámenes médicos", "Pases médicos"] },
+  { id: "medicos", label: "Exámenes, pases y dispositivos", leaves: ["Exámenes médicos", "Pases médicos", "Dispositivos médicos"] },
   { id: "documentos", label: "Documentos", leaves: ["Informes", "PDF"] },
   { id: "otras", label: "Otras imágenes", leaves: [] },
 ];

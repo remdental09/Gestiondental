@@ -432,7 +432,7 @@ export const biomedicalProducts = sqliteTable("biomedical_products", {
   note: text("note").notNull().default(""),
   /** Fecha clínica de colocación (AAAA-MM-DD, America/Santiago). */
   placedOn: text("placed_on").notNull(),
-  /** 1 si los datos se propusieron con IA desde la foto (el profesional los confirmó o corrigió). */
+  /** 1 si los datos se propusieron con IA desde la foto (el profesional los confirmó o corrigió); 2 si se registró solo desde la bandeja y falta revisarlo. */
   aiRead: integer("ai_read").notNull().default(0),
   createdBy: text("created_by").notNull(),
   createdByName: text("created_by_name").notNull().default(""),
