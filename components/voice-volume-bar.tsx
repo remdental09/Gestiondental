@@ -48,7 +48,7 @@ export function VoiceVolumeBar({ percent, onChange }: { percent: number; onChang
       aria-valuenow={percent}
       aria-valuetext={percent + " %"}
       data-testid="niza-voice-volume"
-      className="relative z-20 h-44 w-10 shrink-0 touch-none select-none overflow-hidden rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]"
+      className="relative z-20 h-[min(11rem,25dvh)] w-10 shrink-0 touch-none select-none overflow-hidden rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]"
       onPointerDown={event => { if (pointer.current !== null) return; pointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); move(event.clientY, false); }}
       onPointerMove={event => { if (pointer.current === event.pointerId) move(event.clientY, false); }}
       onPointerUp={event => { if (pointer.current !== event.pointerId) return; pointer.current = null; move(event.clientY, true); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}

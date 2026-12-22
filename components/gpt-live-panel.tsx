@@ -3343,13 +3343,13 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const periodText = credit?.period === "saldo" ? "saldo personal" : credit?.period === "dia" ? "hoy" : credit?.period === "conversacion" ? "esta conversación" : "este mes";
   const creditBar = credit && creditView && <div className="space-y-1.5" data-testid="gpt-live-credit">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs">
-      <span className="font-semibold uppercase tracking-wide text-[#6b6a7c]">Minutos de Niza · {periodText}</span>
+      <span className="font-semibold uppercase text-[#6b6a7c]">Minutos de Niza · {periodText}</span>
       <span className="font-medium text-[#2b2540]">{formatLiveMinutes(creditView.usedSeconds)} de {creditView.limitMinutes} min</span>
     </div>
     <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#ece8f3]" role="progressbar" aria-label={"Minutos de Niza usados " + periodText} aria-valuemin={0} aria-valuemax={creditView.limitMinutes} aria-valuenow={Math.floor(creditView.usedSeconds / 60)} aria-valuetext={formatLiveMinutes(creditView.usedSeconds) + " de " + creditView.limitMinutes + " minutos"}>
       <div className={"h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none " + (creditView.level === "agotado" ? "bg-[#b42332]" : creditView.level === "atencion" ? "bg-amber-500" : "bg-[#3f8f6b]")} style={{ width: creditView.percent + "%" }} />
     </div>
-    <p className={"text-xs " + (creditView.level === "agotado" ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]")}>
+    <p className={"text-xs " + (creditView.level === "agotado" || credit?.blocked ? "font-semibold text-[#b42332]" : "text-[#6b6a7c]" + (launcher ? " [@media(max-height:700px)]:hidden" : ""))}>
       {credit?.blocked ? "Niza está temporalmente bloqueada. Contacta al administrador." : creditView.level === "agotado" && credit?.period === "saldo" ? "Sin minutos disponibles. Solicita una nueva asignación." : creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
@@ -3444,7 +3444,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const listening = voiceStatus === "connected" && !chatOpen;
     const busyState = voiceStatus === "starting" || voiceStatus === "closing";
     return (
-      <div className={expandedChat ? "fixed inset-x-0 top-0 z-50 flex h-dvh min-h-0 flex-col items-center gap-2 overflow-hidden bg-[#f8f2ed] px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-[max(8px,env(safe-area-inset-top))] print:hidden" : "fixed inset-0 z-50 flex flex-col items-center justify-center-safe gap-4 overflow-y-auto bg-[#f8f2ed] px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-[max(24px,env(safe-area-inset-top))] text-center print:hidden"} style={expandedChat && chatViewport ? {height:chatViewport.height,top:chatViewport.top} : undefined} role="region" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
+      <div className={expandedChat ? "fixed inset-x-0 top-0 z-50 flex h-dvh min-h-0 flex-col items-center gap-2 overflow-hidden bg-[#f8f2ed] px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-[max(8px,env(safe-area-inset-top))] print:hidden" : "fixed inset-x-0 top-0 z-50 flex h-dvh flex-col items-center gap-[clamp(4px,1dvh,12px)] overflow-hidden bg-[#f8f2ed] px-5 pb-[max(10px,env(safe-area-inset-bottom))] pt-[max(8px,env(safe-area-inset-top))] text-center print:hidden"} style={expandedChat && chatViewport ? {height:chatViewport.height,top:chatViewport.top} : undefined} role="region" aria-labelledby="niza-launcher-title" data-testid="niza-launcher">
+        {/* Todo cabe sin desplazarse en un celular (22-dic-2026, pedido de Luis): separaciones y micrófono se ajustan al alto. Si un aviso
+            largo o un teléfono acostado no caben, se desplaza solo esta zona y «Ir a SpeakDent» sigue fijo abajo. */}
+        <div className={expandedChat ? "contents" : "flex min-h-0 w-full flex-1 flex-col items-center justify-center-safe gap-[clamp(6px,1.4dvh,16px)] overflow-y-auto"} data-testid="niza-launcher-body">
         {expandedChat ? <header className="flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-1" data-testid="niza-chat-compact-header">
           <div className="min-w-0 flex-1">
             <h2 id="niza-launcher-title" className="text-lg font-semibold text-[#2b2540]">Niza</h2>
@@ -3463,17 +3466,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
           </label>
         </header> : <>
         {wakeControl()}
-        <div className="space-y-2">
-          <h2 id="niza-launcher-title" className="text-2xl font-semibold text-[#2b2540]">Hablar con Niza</h2>
-          <p className="mx-auto max-w-xs text-base text-[#5d5a6e]" role="status" aria-live="polite" data-testid="niza-launcher-status">{chatOpen ? "Chat escrito. La voz está desactivada." : listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : "Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?» o «¿confirmó la paciente de las diez?»."}</p>
+        <div className="space-y-1">
+          <h2 id="niza-launcher-title" className="text-2xl font-semibold leading-tight text-[#2b2540]">Hablar con Niza</h2>
+          <p className="mx-auto max-w-xs text-base leading-snug text-[#5d5a6e] [@media(max-height:760px)]:max-w-sm [@media(max-height:760px)]:text-sm" role="status" aria-live="polite" data-testid="niza-launcher-status">{chatOpen ? "Chat escrito. La voz está desactivada." : listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : <>Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?»<span className="[@media(max-height:600px)]:hidden"> o «¿confirmó la paciente de las diez?»</span>.</>}</p>
         </div>
         <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
-        <div className="relative isolate flex aspect-square w-full max-w-60 min-w-0 items-center justify-center justify-self-center" data-testid="niza-halo-stage">
+        <div className={"relative isolate flex aspect-square w-full max-w-[min(15rem,34dvh)] min-w-0 items-center justify-center justify-self-center " + (listening ? "" : "-my-6")} data-testid="niza-halo-stage">
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
         <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={chatOpen || busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
           <span className="text-lg font-semibold">{listening ? (chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
-          {listening && <span className="text-sm">Toca para terminar</span>}
+          {listening && <span className="text-sm [@media(max-height:620px)]:text-xs">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
@@ -3488,13 +3491,14 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
         {!chatOpen && startupDetails}
-        {!chatOpen && creditBar && <div className="w-full max-w-xs text-left">{creditBar}</div>}
-        <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-screen-note">{phoneWake && claps.armed ? "Los aplausos funcionan con la app abierta y la pantalla encendida." : phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
+        {!chatOpen && creditBar && <div className="w-full max-w-sm text-left">{creditBar}</div>}
+        <p className={"max-w-sm text-xs text-[#6b6a7c]" + (anyWakeArmed ? "" : " [@media(max-height:700px)]:hidden")} data-testid="niza-launcher-screen-note">{phoneWake && claps.armed ? "Los aplausos funcionan con la app abierta y la pantalla encendida." : phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
         {phoneWake && !sessionOpen && <PhoneLockedGuide />}
         <div className="flex w-full max-w-sm flex-col items-center gap-1" data-testid="niza-launcher-datos"><IndicadoresTicker portada /><ClimaChip /></div>
-        {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c]" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
-        {!sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla", false)} className="rounded-lg px-4 py-2 text-base font-medium text-[#473a6d] underline underline-offset-4 hover:bg-white/60" data-testid="niza-launcher-skip">Ir a SpeakDent</button>}
+        {(() => { const stamp = buildStamp(BUILD_TIME); return stamp && <p className="max-w-xs text-xs text-[#6b6a7c] [@media(max-height:600px)]:hidden" data-testid="niza-launcher-updated" title="Versión de la aplicación que está cargada en este teléfono (hora de Chile)">Actualizada el {stamp.day} a las {stamp.time}</p>; })()}
         </>}
+        </div>
+        {!expandedChat && !sessionOpen && <button type="button" onClick={() => chooseNizaMode("pantalla", false)} className="flex min-h-11 w-full max-w-sm shrink-0 items-center justify-center gap-2 rounded-xl border border-[#d3c6e8] bg-[#e6ddf4] px-4 py-2 text-base font-semibold text-[#473a6d] shadow-sm hover:bg-[#dbcfee] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d]" data-testid="niza-launcher-skip"><LayoutGrid className="size-4" aria-hidden="true"/> Ir a SpeakDent</button>}
       </div>
     );
   }
@@ -3625,9 +3629,10 @@ function PhoneLockedGuide() {
   const [kind] = useState(() => phoneKind(navigator.userAgent));
   const [url] = useState(() => nizaShortcutUrl(window.location.origin));
   return (
-    <details className="w-full max-w-xs rounded-lg bg-white/70 px-3 py-2 text-left text-xs text-[#473a6d]" data-testid="niza-locked-guide">
+    <details className="relative w-full max-w-sm shrink-0 rounded-lg bg-white/70 px-3 py-2 text-left text-xs text-[#473a6d]" data-testid="niza-locked-guide">
       <summary className="cursor-pointer font-medium">¿Teléfono bloqueado o en el bolsillo?</summary>
-      <div className="mt-2 space-y-2">
+      {/* Se abre hacia arriba, sobre la pantalla, para no empujar el contenido ni obligar a desplazarse. */}
+      <div className="absolute inset-x-0 bottom-full z-30 mb-1 space-y-2 rounded-lg border border-[#ded8e6] bg-white p-3 shadow-lg">
         {kind !== "android" && <div>
           <p className="font-semibold">iPhone · «Oye Siri, Niza»</p>
           <ol className="ml-4 list-decimal space-y-0.5">
