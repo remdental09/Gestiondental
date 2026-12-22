@@ -15,7 +15,9 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
     ],
   });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage(
+      process.env.NIZA_WIDE ? { viewport: { width: 1660, height: 940 } } : {},
+    );
     const unexpected = [];
     page.on("console", (m) => {
       if (m.type() === "error") console.log(m.text().slice(0, 150));
@@ -35,6 +37,39 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
         unexpected.push(r.url());
     });
     await page.goto(root);
+    const panel = page.getByTestId("gpt-live-trial");
+    await panel
+      .locator("summary")
+      .filter({ hasText: /^Señalar botones y campos$/ })
+      .click();
+    await panel
+      .getByRole("searchbox", { name: "Buscar control" })
+      .fill("agenda");
+    await panel
+      .getByRole("button", { name: /agenda/i })
+      .first()
+      .click();
+    assert.equal(await page.locator("[data-niza-pointed]").count(), 1);
+    assert.equal(new URL(page.url()).search, "");
+    if (process.env.NIZA_PIEZAS) {
+      await page.goto(root + "/?paciente=2");
+      await panel
+        .locator("summary")
+        .filter({ hasText: /^Señalar botones y campos$/ })
+        .click();
+      const row = panel.locator('[data-niza-guide-result="Estado general"]');
+      await page.getByRole("tab", { name: "Odontograma", exact: true }).click();
+      await row.waitFor({ timeout: 9000 });
+      await page.getByRole("tab", { name: "Evoluciones", exact: true }).click();
+      await row.waitFor({ state: "detached", timeout: 9000 });
+      await panel
+        .locator("summary")
+        .filter({ hasText: /^Señalar botones y campos$/ })
+        .click();
+      console.log(
+        "Guía actualizada al entrar y salir sin pulsar Actualizar lista",
+      );
+    }
     if (process.argv[2])
       await page.evaluate(() => {
         const ctx = new AudioContext();
@@ -52,17 +87,6 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
           src.start();
         };
       });
-    const panel = page.getByTestId("gpt-live-trial");
-    await panel.getByText("Señalar botones y campos", { exact: true }).click();
-    await panel
-      .getByRole("searchbox", { name: "Buscar control" })
-      .fill("agenda");
-    await panel
-      .getByRole("button", { name: /agenda/i })
-      .first()
-      .click();
-    assert.equal(await page.locator("[data-niza-pointed]").count(), 1);
-    assert.equal(new URL(page.url()).search, "");
     const toggle = panel.getByRole("button", {
       name: "Activar micrófono local",
     });
@@ -80,7 +104,87 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
             "base64",
           ),
         );
-      if (process.env.NIZA_DENTAL) {
+      if (process.env.NIZA_PIEZAS) {
+        // Ensayo de la orden recibida, con la vista por cuadrantes o con ambas arcadas.
+        const step = async (i, selector) => {
+          await play(i);
+          try {
+            await page.locator(selector).first().waitFor({ timeout: 13000 });
+          } catch (error) {
+            console.log(
+              "Prueba de pieza",
+              i,
+              (await panel.innerText()).split("Uso")[0],
+            );
+            throw error;
+          }
+          assert.equal(new URL(page.url()).searchParams.get("paciente"), "2");
+          await page.waitForTimeout(1050);
+        };
+        const tooth = (n) =>
+          `:is([data-tooth-cell="${n}"],[data-tooth-mobile="${n}"]) > button:visible`;
+        const selected = (n) => tooth(n) + '[aria-pressed="true"]';
+        const field = 'label:has-text("Estado general") > select:visible';
+        await step(0, selected(21));
+        assert.equal(
+          await page
+            .getByRole("tab", {
+              name: "Odontograma",
+              exact: true,
+              selected: true,
+            })
+            .count(),
+          1,
+        );
+        console.log("Desde la ficha, la pieza 2.1 queda seleccionada");
+        await step(1, tooth(36) + "[data-niza-pointed]");
+        assert.equal(await page.locator(selected(36)).count(), 0);
+        assert.equal(
+          await page
+            .locator('[data-testid="tooth-panel"][aria-label="Pieza FDI 2.1"]')
+            .count(),
+          1,
+        );
+        const value = await page.locator(field).first().inputValue();
+        await step(2, field + "[data-niza-pointed]");
+        assert.equal(await page.locator(field).first().inputValue(), value);
+        await step(3, "[data-niza-numbers] b");
+        await step(4, '[aria-label="Ir a Inicio"][data-niza-pointed]');
+        await step(5, "[role=tab][data-niza-pointed]");
+        if (process.env.NIZA_WIDE) {
+          // Etiquetas observadas con ambas arcadas en esta ficha de prueba (1660 × 940).
+          await step(11, field + "[data-niza-pointed]");
+          assert.equal(await page.locator(field).first().inputValue(), value);
+          await step(12, "[role=tab][data-niza-pointed]");
+          assert.equal(
+            (
+              await page
+                .locator("[role=tab][data-niza-pointed]")
+                .first()
+                .innerText()
+            ).trim(),
+            "Odontograma",
+          );
+          console.log(
+            "Campo Estado general y botón Odontograma señalados por sus números",
+          );
+        }
+        await step(6, selected(36));
+        await step(8, selected(21));
+        await page
+          .locator(tooth(21) + "[data-niza-pointed]")
+          .waitFor({ state: "detached", timeout: 5500 });
+        await step(9, tooth(21) + "[data-niza-pointed]");
+        await play(10);
+        await panel
+          .getByRole("status")
+          .filter({ hasText: /para numeración chilena/ })
+          .waitFor({ timeout: 12000 });
+        assert.equal(await page.locator(selected(21)).count(), 1);
+        console.log(
+          "Señalamiento, campo, números y selección chilena correctos. Pieza 33 rechazada.",
+        );
+      } else if (process.env.NIZA_DENTAL) {
         // WAV locales de niza-audio-fixtures.ps1 -Dental. Varias pestañas comparten URL.
         const checkTab = async (i, name) => {
           await play(i);
@@ -122,7 +226,8 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
         await checkTab(10, "Pagos");
       } else if (process.env.NIZA_GUIDE_VOICE) {
         await panel
-          .getByText("Señalar botones y campos", { exact: true })
+          .locator("summary")
+          .filter({ hasText: /^Señalar botones y campos$/ })
           .click();
         const rows = panel.locator("[data-niza-guide-result]");
         await rows.first().waitFor();
@@ -254,6 +359,13 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
       .getByRole("button", { name: "Local · apagar", exact: true })
       .click();
     await toggle.waitFor();
+    if (process.env.NIZA_PIEZAS) {
+      await panel.locator("summary").filter({ hasText: /^Uso$/ }).click();
+      const report = await panel.innerText();
+      assert.match(report, /pieza treinta y tres.*para numeración chilena/i);
+      assert.match(report, /solicitudes Live 0/);
+      console.log("Rechazo disponible en Uso tras apagar");
+    }
     assert.deepEqual(unexpected, []);
     if (process.env.NIZA_TARGETS || process.env.NIZA_DENTAL)
       assert.deepEqual([...missing], []);

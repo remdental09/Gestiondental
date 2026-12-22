@@ -415,6 +415,103 @@ const bundle = load("esbuild").buildSync({
       await expectPoint("Niza señala el botón hoy", "button");
       engine.dispose();
     });
+    await p.setContent(
+      '<div data-tooth-cell="21"><button aria-pressed="false">2.1</button></div><div data-tooth-cell="36"><button aria-pressed="true">3.6</button></div><input aria-label="Estado general">',
+    );
+    await p.evaluate(async () => {
+      let screen = { section: "Inicio" },
+        blocked = false,
+        allow = true;
+      const visits = [];
+      const engine = nativeEngine({
+        screen: () => screen,
+        blocked: () => blocked,
+        notice() {},
+        live() {
+          throw Error("Live");
+        },
+        navigate(n) {
+          visits.push(n);
+          if (!allow) return false;
+          screen = { section: "Ficha clínica", ...n };
+          document
+            .querySelectorAll("[data-tooth-cell]")
+            .forEach((cell) =>
+              cell
+                .querySelector("button")
+                .setAttribute(
+                  "aria-pressed",
+                  String(Number(cell.dataset.toothCell) === n.tooth),
+                ),
+            );
+          return true;
+        },
+      });
+      const hear = (s, conf = 1) => engine.hear(s, conf);
+      if (await hear("Niza anda a la pieza 2.1")) throw Error("Sin ficha");
+      screen = { section: "Ficha clínica", patientId: 2, tab: "evoluciones" };
+      if (await hear("anda a la pieza dos punto uno"))
+        throw Error("Sin activación");
+      blocked = true;
+      if (await hear("Niza ve a la pieza 3.6"))
+        throw Error("Edición pendiente");
+      blocked = false;
+      if (await hear("Niza ve a la pieza 2.1", 0.45))
+        throw Error("Confianza baja");
+      for (const s of [
+        "pieza dos uno",
+        "anda a la pieza dos punto nueve",
+        "pieza 33",
+        "pieza 5.7",
+        "pieza 2.1 y pulsa el número uno",
+      ]) {
+        if (await hear("Niza " + s)) throw Error("Pieza ambigua: " + s);
+      }
+      if (visits.length) throw Error("Navegación sin validar");
+      await hear("Nisa");
+      if (
+        !(await hear("anda a la pieza dos punto uno")) ||
+        visits[0]?.patientId !== 2 ||
+        visits[0]?.tooth !== 21 ||
+        visits[0]?.tab !== "odontograma"
+      )
+        throw Error("No abrió 2.1 en la ficha correcta");
+      if (
+        !(await hear("Niza señala la pieza 3.6")) ||
+        visits.length !== 1 ||
+        !document.querySelector(
+          '[data-tooth-cell="36"] [data-niza-pointed][aria-pressed="false"]',
+        )
+      )
+        throw Error("Señalar no debe seleccionar");
+      await hear("Niza muestra los números");
+      const fieldNumber =
+        targetList().indexOf(document.querySelector("input")) + 1;
+      if (
+        !(await hear("Niza señala el campo número " + fieldNumber)) ||
+        !document.querySelector("input[data-niza-pointed]")
+      )
+        throw Error("Campo por número");
+      if (
+        !(await hear("Niza señala el campo estado general")) ||
+        (await hear("Niza señala el botón número " + fieldNumber))
+      )
+        throw Error("Confundió botón y campo");
+      if (
+        !(await hear("Niza anda a la pieza treinta")) ||
+        visits.at(-1).tooth !== 36
+      )
+        throw Error("Numeración chilena");
+      if (
+        !(await hear("Niza anada a la pieza 2.1")) ||
+        visits.at(-1).tooth !== 21
+      )
+        throw Error("Orden escrita");
+      allow = false;
+      if (await hear("Niza anda al diente 3.6"))
+        throw Error("Navegación denegada");
+      engine.dispose();
+    });
     assert.deepEqual(requests, []);
   } finally {
     await browser.close();

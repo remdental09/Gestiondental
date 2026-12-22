@@ -22,6 +22,11 @@ export function useNizaNative(
     executed: 0,
     rejected: 0,
     withoutWake: 0,
+    recent: [] as string[],
+    maxQueueMs: 0,
+    overloads: 0,
+    recognitionMs: 0,
+    executionMs: 0,
     errors: 0,
   });
   useEffect(() => {
@@ -39,6 +44,18 @@ export function useNizaNative(
     if (!s) return;
     session.current = null;
     s.close();
+    if (trialOnly)
+      totals.current.recent = [
+        ...s.stats.recent,
+        ...totals.current.recent,
+      ].slice(0, 12);
+    totals.current.recognitionMs = s.stats.recognitionMs;
+    totals.current.executionMs = s.stats.executionMs;
+    totals.current.maxQueueMs = Math.max(
+      totals.current.maxQueueMs,
+      s.stats.maxQueueMs,
+    );
+    totals.current.overloads += s.stats.overloads;
     for (const key of [
       "executed",
       "rejected",
@@ -82,6 +99,10 @@ export function useNizaNative(
     return () => clearInterval(update);
   }, [active]);
   const stats = session.current?.stats;
+  const recent = [...(stats?.recent ?? []), ...totals.current.recent].slice(
+    0,
+    12,
+  );
   const control = enabled && (
     <div
       data-testid="gpt-live-native"
@@ -149,23 +170,29 @@ export function useNizaNative(
             {totals.current.withoutWake + (stats?.withoutWake ?? 0)}
           </p>
         )}
-        {trialOnly && !!stats?.recent.length && (
-          <div className="break-words">
-            <strong>Últimas órdenes de señalamiento</strong>
+        {trialOnly && !!recent.length && (
+          <div
+            className="break-words"
+            style={{ maxHeight: "22vh", overflowY: "auto" }}
+          >
+            <strong>Últimas órdenes y rechazos de esta página</strong>
             <ol>
-              {stats.recent.map((entry, i) => (
+              {recent.map((entry, i) => (
                 <li key={i}>{entry}</li>
               ))}
             </ol>
           </div>
         )}
         <p>
-          Fin de voz → resultado ≈ {stats?.recognitionMs ?? 0} ms · ejecución{" "}
-          {stats?.executionMs ?? 0} ms
+          Fin de voz → resultado ≈{" "}
+          {stats?.recognitionMs ?? totals.current.recognitionMs} ms · ejecución{" "}
+          {stats?.executionMs ?? totals.current.executionMs} ms
         </p>
         <p>
-          Demora máxima de audio {stats?.maxQueueMs ?? 0} ms · descartes por
-          sobrecarga {stats?.overloads ?? 0}
+          Demora máxima de audio{" "}
+          {Math.max(stats?.maxQueueMs ?? 0, totals.current.maxQueueMs)} ms ·
+          descartes por sobrecarga{" "}
+          {(stats?.overloads ?? 0) + totals.current.overloads}
         </p>
         <button
           type="button"

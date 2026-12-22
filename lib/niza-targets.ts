@@ -1,4 +1,5 @@
 import {
+  INTERACTIVE,
   elementLabel,
   kindOf,
   pointingLabelInput,
@@ -79,6 +80,53 @@ export function markNumber(el: HTMLElement, n?: number) {
   else badges.delete(el);
 }
 export const shownNumber = (el: HTMLElement) => badges.get(el);
+// La lista y el vocabulario siguen las vistas que terminan de montar tras la navegación.
+// Ignorar los resultados generados y los indicadores del panel para evitar realimentación.
+export function observeTargets(update: () => void) {
+  const selector =
+    INTERACTIVE +
+    ",input,summary,[data-tooth-mobile],option,[data-niza-control]";
+  let timer = 0;
+  const observer = new MutationObserver((changes) => {
+    const changed = changes.some((change) => {
+      const target = change.target;
+      if (
+        !(target instanceof Element) ||
+        target.closest("[data-niza-numbers],[data-niza-results]")
+      )
+        return false;
+      if (change.type === "attributes")
+        return !own(target) || target.matches("details");
+      if (!own(target) && target.matches(selector)) return true;
+      return [...change.addedNodes, ...change.removedNodes].some(
+        (node) =>
+          node instanceof Element &&
+          (node.matches(selector) || node.querySelector(selector)),
+      );
+    });
+    if (!changed) return;
+    clearTimeout(timer);
+    timer = window.setTimeout(update, 180);
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: [
+      "open",
+      "hidden",
+      "inert",
+      "disabled",
+      "aria-label",
+      "aria-hidden",
+      "aria-disabled",
+      "aria-selected",
+    ],
+  });
+  return () => {
+    observer.disconnect();
+    clearTimeout(timer);
+  };
+}
 export function targetList({
   includeDisabled = false,
   includeResults = true,

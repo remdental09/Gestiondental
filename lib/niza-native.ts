@@ -19,6 +19,8 @@ import {
   targetList,
   type Target,
 } from "./niza-targets.ts";
+import { spokenTooth } from "./niza-tooth.ts";
+import { formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
 import { numberRuns } from "./dictation/spoken.ts";
 import {
   runLiveComputer,
@@ -173,6 +175,29 @@ const entrances = [
   "llévame a",
   "revisa el",
 ];
+const toothOrders = [
+  "anda a la pieza",
+  "anda al diente",
+  "ve a la pieza",
+  "abre la pieza",
+  "ingresa a la pieza",
+  "señala la pieza",
+  "señala el diente",
+  "pieza número",
+  "señala el botón número",
+  "señala el campo número",
+  ...numbers
+    .slice(1, 9)
+    .flatMap((q, i) =>
+      numbers
+        .slice(1, 9)
+        .flatMap((p, j) =>
+          isFdiTooth((i + 1) * 10 + j + 1)
+            ? ["pieza " + q + " punto " + p]
+            : [],
+        ),
+    ),
+];
 const tabOrders = [
   ...entrances.map((verb) => verb + " o don to grama"),
   ...dentalWords.flatMap(([, pronunciation]) => [
@@ -215,7 +240,11 @@ const travel = [
 ];
 export const grammar = (people: Person[] = [], names: string[] = []) =>
   JSON.stringify([
-    ...new Set([...orders, ...more, ...tabOrders].map((s) => "niza " + s)),
+    ...new Set(
+      [...orders, ...more, ...tabOrders, ...toothOrders].map(
+        (s) => "niza " + s,
+      ),
+    ),
     ...new Set(
       names.map(
         (name) =>
@@ -258,6 +287,18 @@ export function pointVocabulary(
     .filter((t) => t.phrase)
     .map((t) => (t.item.field ? "el campo " : "el botón ") + t.phrase);
 }
+// Buscar solo la pieza visible, sin disparar los botones de las caras dentales.
+function toothControl(tooth: number, perio: boolean, selected: boolean) {
+  const selector = perio
+    ? `[data-perio-tooth="${tooth}"]`
+    : `:is([data-tooth-cell="${tooth}"],[data-tooth-mobile="${tooth}"]) > button[aria-pressed]`;
+  return Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
+    (el) =>
+      visible(el) && (!selected || el.getAttribute("aria-pressed") === "true"),
+  );
+}
+const toothHint =
+  "Di «pieza dos punto uno» para FDI o «pieza nueve» para numeración chilena";
 export function nativeEngine(host: Host) {
   let epoch = 0,
     busy = false,
@@ -579,6 +620,44 @@ export function nativeEngine(host: Host) {
             point[3],
             point[2],
           ).map((t) => t.el);
+      const pointTooth = cmd.match(
+        /^senala (?:(?:el )?boton )?(?:(?:la )?pieza|(?:el )?diente) (.+)$/,
+      );
+      if (!matches.length && pointTooth && !activeDialog()) {
+        const tooth = spokenTooth(pointTooth[1]);
+        if (tooth !== null) {
+          const perio =
+            resolvePatientTab(host.screen()?.tab) === "periodontograma";
+          let el = toothControl(tooth, perio, false);
+          if (!perio && !el && !host.blocked()) {
+            const arch = document.querySelector<HTMLElement>(
+              '[data-testid="odontogram-mobile"]',
+            );
+            if (
+              arch &&
+              visible(arch) &&
+              document.querySelector(`[data-tooth-cell="${tooth}"]`)
+            ) {
+              const view = screenKey();
+              arch.dispatchEvent(
+                new CustomEvent("niza:mostrar-cuadrante", { detail: tooth }),
+              );
+              for (let i = 0; i < 15 && !el; i++) {
+                await wait(30);
+                if (id !== epoch || screenKey() !== view || activeDialog())
+                  return false;
+                el = toothControl(tooth, false, false);
+              }
+            }
+          }
+          if (!el) {
+            problem = "Esa pieza no está visible en esta vista";
+            return false;
+          }
+          pointAt(el);
+          return true;
+        }
+      }
       if (matches.length > 1) {
         showNumbers();
         problem =
@@ -594,7 +673,9 @@ export function nativeEngine(host: Host) {
       }
       const el = matches[0];
       if (!el) {
-        problem = "No encontré ese nombre en esta vista · consulta la guía";
+        problem = pointTooth
+          ? toothHint
+          : "No encontré ese nombre en esta vista · consulta la guía";
         return false;
       }
       if (point[1] === "enfoca") {
@@ -731,6 +812,15 @@ export function nativeEngine(host: Host) {
     }
     const back = cmd === "vuelve atras";
     const request = cmd.match(/^abre (?:(?:las?|los|el) )?(.+)$/)?.[1];
+    const toothRequest = request?.match(/^(?:pieza|diente)(?: (.+))?$/);
+    const tooth = toothRequest ? spokenTooth(toothRequest[1] ?? "") : null;
+    const patientId = screen.patientId;
+    if (toothRequest && (tooth === null || !patientId)) {
+      problem = !patientId
+        ? "Abre una ficha antes de ir a una pieza"
+        : toothHint;
+      return false;
+    }
     const forceTab = request?.startsWith("pestana ");
     const requested = request?.replace(
       /^pestana (?:(?:de |del )?(?:la |el )?)?/,
@@ -789,20 +879,31 @@ export function nativeEngine(host: Host) {
         "Di el nombre y apellido del paciente después de «" + name + " de»";
       return false;
     }
-    const dest: LiveNavigation | undefined = back
-      ? history.at(-1)
-      : person
+    const dest: LiveNavigation | undefined =
+      tooth !== null && patientId
         ? {
             kind: "patient",
-            patientId: matches[0].id,
-            tab: patientTab || "evoluciones",
+            patientId,
+            tab:
+              resolvePatientTab(screen.tab) === "periodontograma"
+                ? "periodontograma"
+                : "odontograma",
+            tooth,
           }
-        : (date ??
-          (section
-            ? { kind: "section", section }
-            : tab && screen.patientId
-              ? { kind: "patient", patientId: screen.patientId, tab }
-              : undefined));
+        : back
+          ? history.at(-1)
+          : person
+            ? {
+                kind: "patient",
+                patientId: matches[0].id,
+                tab: patientTab || "evoluciones",
+              }
+            : (date ??
+              (section
+                ? { kind: "section", section }
+                : tab && screen.patientId
+                  ? { kind: "patient", patientId: screen.patientId, tab }
+                  : undefined));
     if (!dest) {
       problem = back
         ? "No hay una pantalla anterior en esta escucha"
@@ -813,7 +914,7 @@ export function nativeEngine(host: Host) {
       problem = "No se pudo abrir ese destino";
       return false;
     }
-    for (let i = 0; i < 30 && epoch === id; i++) {
+    for (let i = 0; i < (tooth === null ? 30 : 80) && epoch === id; i++) {
       await wait(30);
       const now = host.screen();
       if (
@@ -826,9 +927,18 @@ export function nativeEngine(host: Host) {
               resolvePatientTab(now?.tab) === dest.tab
       ) {
         if (epoch !== id) return false;
+        if (tooth !== null && dest.kind === "patient") {
+          const el = toothControl(tooth, dest.tab === "periodontograma", true);
+          if (!el) continue;
+          pointAt(el);
+        }
         host.vocabulary?.(pointVocabulary());
         if (back) history.pop();
-        else
+        else if (
+          tooth === null ||
+          dest.kind !== "patient" ||
+          dest.tab !== resolvePatientTab(screen.tab)
+        )
           history.push(
             screen.patientId && screen.tab
               ? {
@@ -878,6 +988,10 @@ export function nativeEngine(host: Host) {
         return true;
       }
     }
+    if (tooth !== null)
+      problem =
+        "No pude confirmar la selección de la pieza FDI " +
+        formatFdiTooth(tooth);
     return false;
   }
   const stats = {
@@ -905,21 +1019,27 @@ export function nativeEngine(host: Host) {
     const start = performance.now();
     const armed = start < wakeUntil;
     const addressed = armed || /^niza(?: |$)/.test(s);
-    const attempt =
-      /^(?:niza )?(?:senala|enfoca|muestra los numeros|oculta los numeros)(?: |$)/.test(
-        s,
-      );
-    // En el ensayo solo se conservan en memoria las últimas órdenes de señalamiento.
+    // En el ensayo mostrar solo órdenes dirigidas al motor. Para fragmentos
+    // de fondo o búsquedas de pacientes conservar únicamente el motivo.
     const trace = (outcome: string) => {
-      if (!trialOnly || !attempt) return;
+      if (!trialOnly) return;
+      const safe =
+        addressed &&
+        (/^(?:niza )?(?:senala|enfoca|muestra los numeros|oculta los numeros)(?: |$)/.test(
+          s,
+        ) ||
+          /\b(?:pieza|diente|odontograma|periodontograma)\b/.test(s)) &&
+        !/\b(?:paciente|ficha|de|del)\b/.test(s);
+      if (!safe && outcome === "Correcto") return;
+      const label = safe
+        ? text.slice(0, 75)
+        : addressed
+          ? "Orden local"
+          : "Sin activación";
       stats.recent = [
-        text.slice(0, 75) +
-          " · " +
-          Math.round(confidence * 100) +
-          "% · " +
-          outcome,
+        label + " · " + Math.round(confidence * 100) + "% · " + outcome,
         ...stats.recent,
-      ].slice(0, 5);
+      ].slice(0, 12);
     };
     const reject = (reason: string) => {
       stats.rejected++;
@@ -940,6 +1060,12 @@ export function nativeEngine(host: Host) {
       host.notice("Te escucho · di la orden");
       return false;
     }
+    // La pieza requiere una activación, incluso en el ensayo. Nunca usar un número
+    // dental como referencia de un botón ni adivinar la ficha.
+    const toothOrder = s.match(
+      /^(?:niza )?(?:(?:anda|anada|ve|ir|entra|entrar|ingresa|ingresar|pasa|llevame|abre|revisa|busca)(?: (?:a|al|en))? )?(?:la |el )?((?:pieza|diente)(?: .+)?)$/,
+    );
+    if (addressed && toothOrder) s = "niza abre " + toothOrder[1];
     // Limitar las formas abreviadas a destinos del mapa de la ficha.
     const bare = s.replace(/^niza /, "");
     const tabName = bare.replace(
@@ -983,17 +1109,16 @@ export function nativeEngine(host: Host) {
     try {
       if (s === "niza necesito hablar contigo" && confidence >= 0.93) {
         if (trialOnly) {
-          host.notice("GPT Live bloqueado en esta prueba");
-          stats.rejected++;
-          return false;
+          return reject("GPT Live bloqueado en esta prueba");
         }
         host.live();
         return true;
       }
       const phrase = s.slice(5);
       const parts =
-        /^(senala|enfoca|(?:pulsa|selecciona) (?:el )?numero) /.test(phrase) ||
-        resolveSection(phrase.replace(/^abre (?:la |el )?/, ""))
+        /^(senala|enfoca|(?:pulsa|selecciona) (?:el )?numero|abre (?:pieza|diente)) /.test(
+          phrase,
+        ) || resolveSection(phrase.replace(/^abre (?:la |el )?/, ""))
           ? [phrase]
           : phrase.split(/ y (?:luego )?/);
       if (s !== "niza confirmo") pending = undefined;
@@ -1013,7 +1138,7 @@ export function nativeEngine(host: Host) {
           if (!ok) break;
         }
       if (id !== epoch) return false;
-      trace(ok ? "Correcto" : problem || "Sin acción");
+      if (!pending) trace(ok ? "Correcto" : problem || "Sin acción");
       if (ok) stats.executed++;
       else if (!pending) stats.rejected++;
       host.notice(
@@ -1026,6 +1151,7 @@ export function nativeEngine(host: Host) {
       return ok;
     } catch {
       stats.rejected++;
+      trace("Error local");
       host.notice("Error local");
       return false;
     } finally {

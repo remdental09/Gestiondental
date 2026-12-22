@@ -5,6 +5,7 @@ import {
   trialOnly,
   type Host,
 } from "./niza-native.ts";
+import { observeTargets } from "./niza-targets.ts";
 import { humanTakesOver } from "./live-human-stop.ts";
 type Result = {
   text: string;
@@ -212,37 +213,10 @@ export function listenLocal(host: Host, fail: () => void) {
       pending.push(data);
       pump();
     };
-    // Agenda y las pestañas de ficha pueden terminar de montar los campos después de navegar.
-    // No reiniciar el reconocedor por cada animación, número o cambio en el panel.
-    const selector =
-      "button,input,select,textarea,[role=tab],[role=button],summary";
-    let debounce = 0;
-    const observer = new MutationObserver((changes) => {
-      const changed = changes.some(
-        (change) =>
-          !(
-            change.target instanceof Element &&
-            change.target.closest(
-              '[data-testid^="gpt-live"],[data-niza-numbers]',
-            )
-          ) &&
-          [...change.addedNodes, ...change.removedNodes].some(
-            (node) =>
-              node instanceof Element &&
-              (node.matches(selector) || node.querySelector(selector)),
-          ),
-      );
-      if (!changed) return;
-      clearTimeout(debounce);
-      debounce = window.setTimeout(() => {
-        if (!signal.aborted) vocabulary(pointVocabulary());
-      }, 180);
+    const disconnect = observeTargets(() => {
+      if (!signal.aborted) vocabulary(pointVocabulary());
     });
-    observer.observe(document.body, { childList: true, subtree: true });
-    signal.addEventListener("abort", () => {
-      observer.disconnect();
-      clearTimeout(debounce);
-    });
+    signal.addEventListener("abort", disconnect);
     input.connect(processor).connect(context.destination);
     host.notice("Escucha local");
   }

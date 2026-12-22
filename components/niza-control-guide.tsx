@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   describeTarget, namedTargets,
   normalizeTarget as normalize,
   targetList,
   shownNumber,
+  observeTargets,
   sameTarget,
 } from "../lib/niza-targets";
 import { pointAt } from "../lib/live-ui";
@@ -14,6 +15,11 @@ function list() {
   return all.map(t => ({ ...t, command: commands.get(t.el) }));
 }
 export function NizaControlGuide() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    return observeTargets(() => setItems(list()));
+  }, [open]);
   const [items, setItems] = useState<ReturnType<typeof list>>([]);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
@@ -40,6 +46,7 @@ export function NizaControlGuide() {
     <details
       style={{ width: "100%", minWidth: 0 }}
       onToggle={(e) => {
+        setOpen(e.currentTarget.open);
         if (e.currentTarget.open) refresh();
         else {
           setItems([]);
