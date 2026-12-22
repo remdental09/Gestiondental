@@ -34,6 +34,7 @@ for(const [width,voice] of [[1366,true]]){
  p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack.slice(0,670))});
  let exams=0,writes=0,emails=0,call,receipt,seq=0;
  const data={viewer:{registered:true,spaceRole:width===390?(voice?'dentista':'admin'):'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients:[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:"",birthDate:"",status:"",allergies:"",history:"",reason:"",rut:'',email:'test@example.test'})),trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:{1:[{id:20,recordedAt:'2026-01-01T12:00:00.000Z',teeth:{36:{mobility:'I'}}}],2:[]},toothStatuses:{},payments:[],budgets:[]};
+ const taskSaves=[];let reading=null,readFails=false;
  await p.route('**/*',async route=>{
   const r=route.request(),path=new URL(r.url()).pathname;
   if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -48,6 +49,11 @@ for(const [width,voice] of [[1366,true]]){
    exams++;
    return send({saved:true,verified:true,patient:{id:1},examId:41,recordedAt:new Date().toISOString(),compact:true});
   }
+  const chart=()=>data.toothStatuses[1]??={teeth:{},surfaces:{},history:[]};
+  if(path==='/api/live/action'&&body.name==='list_patient_evolutions'){await reading;if(readFails)return route.fulfill({status:500,json:{error:'simulado'}});return send({evolutions:data.notes.filter(n=>n.clinicalDate===body.args.fromDate).map(({id,title,clinicalDate})=>({id,title,clinicalDate})),nextCursor:null})}
+  if(path==='/api/live/action'&&body.name==='get_dental_chart')return send(chart());
+  if(path==='/api/clinical'&&body.action==='addNote'){const note={id:data.notes.length+50,patientId:body.patientId,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:'vigente',createdAt:new Date().toISOString()};data.notes.unshift(note);taskSaves.push('nota');return send({ok:true,note})}
+  if(path==='/api/clinical'&&body.action==='setToothSurface'){const c=chart();c.surfaces[body.tooth]={...c.surfaces[body.tooth],[body.surface]:body.finding};taskSaves.push(body.tooth+body.surface);return send({ok:true,odontogram:c})}
   if(path==='/api/clinical'){
    if(body.action==='updatePerioToothReading'){
     assert.equal(body.examId,20);assert.equal(body.patientId,1);
@@ -76,7 +82,7 @@ for(const [width,voice] of [[1366,true]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['stop_ui_actions','close_window','press_button','look_at_screen','choose_option','resolve_clinical_context','make_budget','click','fill_form','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['complete_task','stop_ui_actions','close_window','press_button','look_at_screen','choose_option','resolve_clinical_context','make_budget','click','fill_form','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
@@ -204,6 +210,42 @@ for(const [width,voice] of [[1366,true]]){
  // 6) El puntero no recibe clics ni aparece en lo que Niza lee de la pantalla.
  assert.equal(await p.evaluate(()=>getComputedStyle(document.querySelector('.niza-showcase')).pointerEvents),'none');
  assert.deepEqual(errors,[]);
+ // Una orden de varios pasos (22-dic-2026): observa, hace un paso, vuelve a observar, pregunta solo lo que falta y espera el «sí».
+ for(let i=0;i<4;i++){const open=await run('Ciérralo todo','close_window',{all:true});if(open.confirmationId)await run('Sí','close_window',{all:true,confirmationId:open.confirmationId});else break}
+ await run('Abre el odontograma de la ficha 1','open_patient_record',{patientId:1,tab:'odontograma'});
+ await run('La pieza 2.5','click',{label:'pieza 2.5'});
+ let task=await run('Agrega una resina compuesta','complete_task',{prestacion:'una resina compuesta'});
+ assert.deepEqual([task.nextQuestion,task.missing],['¿En qué caras?',['caras']]);assert.equal(taskSaves.length,0);
+ await shot('tarea-pregunta-caras');
+ task=await run('Mesial y oclusal','complete_task',{caras:'mesial y oclusal'});
+ assert.match(task.question,/2\.5: obturación en Mesial, Oclusal \(Resina compuesta\)/);assert.equal(taskSaves.length,0);
+ const old=task.confirmationId;
+ // Un «sí» con otros datos no guarda: vuelve a leer lo que cambió.
+ task=await run('No, solo oclusal','complete_task',{caras:'oclusal',confirmationId:old});
+ assert.match(task.question,/obturación en Oclusal \(Resina/);assert.equal(taskSaves.length,0);
+ await shot('tarea-espera-autorizacion');
+ task=await run('Sí','complete_task',{caras:'oclusal',confirmationId:task.confirmationId});
+ assert.deepEqual([task.saved,task.verified,taskSaves.join()],[true,true,'nota,25O']);
+ // «Detente» mientras relee la ficha antes de guardar: no se guarda.
+ const second={prestacion:'una resina compuesta',pieza:'2.6',caras:'oclusal'};
+ task=await run('Una resina oclusal en la 2.6','complete_task',second);assert.equal(task.needsVoiceConfirmation,true,JSON.stringify(task));
+ let release;reading=new Promise(resolve=>{release=resolve});
+ await emit('Sí','complete_task',{...second,confirmationId:task.confirmationId});await p.waitForTimeout(400);
+ await emit('Detente','stop_ui_actions');await p.waitForTimeout(300);release();reading=null;
+ await p.waitForTimeout(1500);assert.equal(taskSaves.join(),'nota,25O');
+ // Si la ficha no se puede releer, no afirma que guardó.
+ task=await run('Sigue con la 2.6','complete_task',second);assert.equal(task.needsVoiceConfirmation,true,JSON.stringify(task));
+ readFails=true;task=await run('Sí','complete_task',{...second,confirmationId:task.confirmationId});readFails=false;
+ assert.deepEqual([task.done,task.saved,task.uncertain],[false,undefined,true],JSON.stringify(task));assert.equal(taskSaves.join(),'nota,25O,nota,26O');
+ // La corona viene con zirconio puesto de fábrica: no se da por dicho.
+ task=await run('Ponle una corona a la 1.4','complete_task',{prestacion:'una corona',pieza:'1.4'});
+ assert.deepEqual(task.missing,['material']);
+ task=await run('De cerámica','complete_task',{prestacion:'una corona',pieza:'1.4',material:'cerámica'});
+ assert.match(task.nextQuestion,/no calza/);
+ const shut=await run('Ciérrala','close_window',{all:true});if(shut.confirmationId)await run('Sí','close_window',{all:true,confirmationId:shut.confirmationId});
+ // Secuencia en cualquier pantalla: se detiene antes de guardar y donde algo no resulta.
+ task=await run('Edita la comuna y guarda','complete_task',{pasos:[{accion:'pulsar',en:'Editar datos'},{accion:'escribir',en:'Comuna',valor:'Ñuñoa'},{accion:'pulsar',en:'Guardar'}]});
+ assert.equal(task.needsVoiceConfirmation,true);assert.deepEqual(task.pendingSteps,['pulsar «Guardar»']);
  console.log('OK mostrar',width);
  }catch(e){console.error(width,voice,receipt,(await p.locator('body').innerText()).slice(-450));throw e}
  await p.close();

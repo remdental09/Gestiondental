@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza completa órdenes de varios pasos · 22 de diciembre de 2026
+- Pedido de Luis: un agente que observe, interprete, ejecute y vuelva a observar («Agrega una resina compuesta»). Función `complete_task`: `lib/niza-task-plan.ts` decide un paso según lo que se ve (puro) y `lib/live-task-agent.ts` lo ejecuta y vuelve a mirar.
+- Lo que el formulario trae de fábrica (zirconio, overlay, cara oclusal del sellante) no cuenta como dicho y se pregunta. Las caras con caries ya registrada sí quedan propuestas y se leen antes de guardar.
+- Guardar exige el «sí» sobre el texto exacto de «Revisar antes de guardar»; después relee la evolución y el odontograma. Con Presupuestos abierto, «agrega» deriva a `make_budget`; varias piezas o un relato, a `structure_clinical_evolution`.
+- `pasos` sirve para cualquier pantalla: se detiene donde algo no resulta y antes de guardar, enviar o eliminar. Sin probar con voz real.
+
 ## Niza trabaja en ventanas, paneles y desplegables · 22 de diciembre de 2026
 - Pedido de Luis: reconocer lo que se abre como nueva pantalla de trabajo, desplegar listas, cerrar hablando, recuperarse de fallos y mantener la pieza elegida. Detalle en `docs/NIZA-CONTROL-PANTALLA.md`; regla `clic-ventana-es-la-pantalla-de-trabajo`.
 - Corregido en la app: el odontograma volvía a la 3.6 al cambiar de pestaña (`lib/tooth-selection.ts`, solo en memoria).

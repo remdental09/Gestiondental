@@ -83,6 +83,7 @@ function SurfacePicker({
               key={preset.id}
               type="button"
               data-testid={`evolve-preset-${preset.id}`}
+              aria-pressed={active}
               onClick={() => onChange([...preset.faces])}
               className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${active ? "border-[#594775] bg-[#594775] text-white" : "border-[#e5dad1] bg-[#fcf9f6] text-[#594775] hover:bg-[#f7f1eb]"}`}
             >
@@ -96,6 +97,7 @@ function SurfacePicker({
           <label key={face} className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 ${chosenFaces.includes(face) ? "border-[#594775] bg-[#f7f1eb]" : "border-[#e9e0d8]"}`}>
             <input
               type="checkbox"
+              data-evolve-face={face}
               checked={chosenFaces.includes(face)}
               onChange={e => onChange(e.target.checked ? [...chosenFaces, face] : chosenFaces.filter(item => item !== face))}
             />
@@ -249,7 +251,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
       <p id="evolve-help" role="tooltip" className="mt-2 hidden max-w-md rounded-lg border border-[#e5dad1] bg-[#fbf8f5] p-3 text-sm leading-5 text-[#4b3f5e] group-hover:block group-focus-within:block">Elige una prestación frecuente para esta pieza, revisa el hallazgo y la fecha, y confirma. La app registra la evolución y actualiza el odontograma según lo que confirmes.</p>
     </div>
     <Dialog open={open} onOpenChange={next => { if (!next) { engine.current?.abort(); setAudioStatus("idle"); } setOpen(next); }}>
-      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto bg-white" data-testid="evolve-dialog">
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto bg-white" data-testid="evolve-dialog" data-evolve-tooth={tooth} data-evolve-preset={selectedPreset?.id ?? ""}>
         <DialogHeader>
           <DialogTitle>Evolución rápida · FDI {formatFdi(tooth)}</DialogTitle>
           <DialogDescription>Elige una prestación y su alcance. Puedes agregar un detalle por voz o escrito antes de confirmar.</DialogDescription>
@@ -262,6 +264,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                 <button
                   key={item}
                   type="button"
+                  aria-pressed={specialty === item}
                   onClick={() => setSpecialty(item)}
                   className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${specialty === item ? "border-[#594775] bg-[#594775] text-white" : "border-[#e5dad1] bg-[#fcf9f6] text-[#594775] hover:bg-[#f7f1eb]"}`}
                 >
@@ -291,6 +294,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                     key={preset.id}
                     type="button"
                     data-testid={`evolve-quick-${preset.id}`}
+                    aria-pressed={selected}
                     onClick={() => applyPreset(preset)}
                     className={`rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition ${selected ? "border-[#594775] bg-[#f7f1eb] font-semibold text-[#4b3f5e]" : "border-[#ece5de] bg-white text-[#42565c] hover:border-[#bbb6c9]"}`}
                   >
@@ -491,7 +495,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
             <span className="mt-1 block">{selectedPreset?.label ?? KIND_LABEL[kind]} · {scopeValue === "tooth" ? `FDI ${formatFdi(tooth)}` : availableZones.find(option => zoneValue(dentition, option.key) === scopeValue)?.label ?? "Alcance por revisar"} · {date ? date.split("-").reverse().join("-") : "fecha pendiente"}</span>
             <span className="mt-1 block font-semibold">{scopeValue !== "tooth" || evolveDestination(tooth, build(), date) === "historial" ? "Solo evolución: no se dibuja una marca dental." : "Evolución + odontograma: se actualizará esta pieza."}</span>
           </div>
-          {message && <p role="alert" className="text-xs font-medium text-rose-700">{message}</p>}
+          {message && <p role="alert" data-testid="evolve-message" className="text-xs font-medium text-rose-700">{message}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => { engine.current?.abort(); setAudioStatus("idle"); setOpen(false); }} className="h-10 rounded-lg border border-[#e5dad1] px-4 text-sm font-medium text-[#594775]">Cancelar</button>
             <button type="button" data-testid="evolve-save" disabled={saving || audioStatus !== "idle"} onClick={() => void save()} className="h-10 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : "Revisar y guardar"}</button>
