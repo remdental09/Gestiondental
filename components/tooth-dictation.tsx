@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type OdontogramData } from "@/app/clinical-data";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { dentalSpeechText, speakTextNow } from "@/lib/dictation/speech";
 import { toothChileSpeechLabel, toothPrompt, toothSpeechPrompt } from "@/lib/dictation/tooth-prompts";
@@ -341,6 +342,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
     askStep("diagnosis", method);
   };
 
+  const livePreview = useLivePreview();
   const startVoiceAnswer = (answerStep: Step) => {
     if (!engine.current?.isSupported()) {
       setSpeechError(engine.current?.unsupportedMessage() ?? "El micrófono no está disponible en este navegador.");
@@ -353,6 +355,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
     setAnswerReady(false);
     setListeningFor("answer");
     setAudioStatus("starting");
+    livePreview.reset();
     engine.current.start("", {
       onStatus: (status) => {
         if (status === "recording" && !recordingStarted) {
@@ -362,6 +365,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
         if (status === "transcribing" && telemetryTranscribingAt.current === null) telemetryTranscribingAt.current = Date.now();
         setAudioStatus(status === "recording" || status === "starting" || status === "transcribing" ? status : "idle");
       },
+      ...livePreview.handlers,
       onTranscript: transcript => {
         recordDictationHealthEvent("transcription_succeeded", answerStep, { durationMs: telemetryTranscribingAt.current === null ? undefined : Date.now() - telemetryTranscribingAt.current });
         telemetryTranscribingAt.current = null;
@@ -934,6 +938,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
         </div>
         {speaking && <p role="status" className="mt-2 text-xs text-[#646072]">{speechPurpose === "readback" ? "La aplicación lee la respuesta. Confírmala o corrígela cuando termine." : "La aplicación formula la pregunta; al terminar activa el micrófono."}</p>}
         {audioStatus === "starting" && <p role="status" className="mt-2 text-xs text-[#646072]">Preparando el micrófono…</p>}
+        {listeningFor === "answer" && <LivePreviewText preview={livePreview} recording={audioStatus === "recording"} transcribing={audioStatus === "transcribing"} />}
         {audioStatus === "recording" && <p role="status" className="mt-2 text-xs text-[#646072]">{listeningFor === "answer" ? "Te escucho. Di «terminar», guarda silencio 3 segundos o pulsa «Terminar respuesta»." : "Te escucho. Di la orden; si no detecto el silencio, la procesaré en un máximo de 10 segundos. También puedes pulsar «Terminar orden»."}</p>}
         {audioStatus === "transcribing" && <p role="status" className="mt-2 text-xs text-[#646072]">Transcribiendo tu respuesta…</p>}
         {answerReady && <section className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3" aria-live="polite">

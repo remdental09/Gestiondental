@@ -5,12 +5,16 @@ import { boundedTranscriptionKeywords, LIVE_TRANSCRIPTION_PROMPT } from "@/lib/d
 import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
 import { logProviderFailure, readProviderFailure } from "@/lib/dictation/openai-request-policy";
 import { transcriptionKeywords } from "@/lib/dictation/dental-lexicon";
-import { MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
+/**
+ * La duración real ocurre fuera del Worker. Se descuenta un minuto por sesión: reservar los cuatro posibles
+ * agotaba el cupo diario (y con él la transcripción final) a los ~48 dictados de un minuto.
+ */
+const LIVE_RESERVED_SECONDS = 60;
 /** Con glosario y palabras del usuario; «básica» es la configuración corta de respaldo. */
 const LIVE_KEYWORDS = 300;
 const BASIC_KEYWORDS = 32;
@@ -66,9 +70,7 @@ export async function POST(request: Request) {
     if (!response.ok) return json({ error: "La vista en vivo no está disponible. Se conserva la grabación." }, 503);
     const data = await response.json() as { value?: unknown };
     if (typeof data.value !== "string" || !data.value.startsWith("ek_")) return json({ error: "No se pudo iniciar la vista en vivo." }, 503);
-    // La duración real ocurre fuera del Worker. Se reserva el máximo de una grabación
-    // para que cerrar la pestaña no permita eludir el cupo diario.
-    await trackAi(user.userId, { calls: 1, audioSeconds: MAX_DICTATION_MS / 1000 });
+    await trackAi(user.userId, { calls: 1, audioSeconds: LIVE_RESERVED_SECONDS });
     return json({ value: data.value });
   } catch {
     return json({ error: "No se pudo iniciar la vista en vivo." }, 503);

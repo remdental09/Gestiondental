@@ -162,3 +162,59 @@ test('un dictado que termina sin texto informa en qué paso quedó', async t => 
   close(); close();
   assert.deepEqual(statuses, [['connecting', undefined], ['unavailable', 'sin_texto_sesion']]);
 });
+
+/** Dictado completo con grabador simulado, en un computador con reconocimiento del navegador disponible. */
+async function desktopDictation(t, { token, handlers }) {
+  const env = fakeBrowser(t, { context: { state: 'running', level: 0.1 }, token });
+  const saved = { recorder: globalThis.MediaRecorder, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator'), window: Object.getOwnPropertyDescriptor(globalThis, 'window') };
+  const live = globalThis.fetch;
+  env.recognizers = [];
+  globalThis.window = { SpeechRecognition: class { constructor() { env.recognizers.push(this); } start() { this.started = true; } abort() {} } };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Windows Chrome', mediaDevices: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [{}] }) } } });
+  globalThis.MediaRecorder = class {
+    static isTypeSupported() { return true; }
+    constructor() { env.recorder = this; this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+    start() { this.state = 'recording'; }
+    stop() { this.state = 'inactive'; this.ondataavailable({ data: new Blob([new Uint8Array(500)]) }); this.onstop(); }
+  };
+  globalThis.fetch = async (url, init) => url === '/api/audio-transcription' ? Response.json(init?.method ? { text: 'Texto definitivo.' } : { available: true }) : live(url);
+  t.after(() => { globalThis.MediaRecorder = saved.recorder; Object.defineProperty(globalThis, 'navigator', saved.navigator); if (saved.window) Object.defineProperty(globalThis, 'window', saved.window); else delete globalThis.window; });
+  const { createAudioTranscription } = await import('../lib/dictation/audio-transcription.ts');
+  env.engine = createAudioTranscription();
+  env.engine.start('', { onError: message => assert.fail(message), onEnd() {}, ...handlers });
+  await env.settle(); await env.settle();
+  return env;
+}
+const delta = text => ({ data: JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'a', delta: text }) });
+
+test('computador: usa gpt-live-transcribe sin abrir el reconocimiento del navegador; el provisional va aparte', async t => {
+  const finals = [], previews = [];
+  const env = await desktopDictation(t, { token: ok, handlers: { onTranscript: text => finals.push(text), onPreview: text => previews.push(text) } });
+  env.peers[0].channel.onopen();
+  env.peers[0].channel.onmessage(delta('Resina'));
+  assert.equal(env.recognizers.length, 0);
+  assert.deepEqual(previews, ['Resina']);
+  assert.deepEqual(finals, [], 'el provisional no llega como definitivo');
+  env.now += 5000;
+  env.engine.stop();
+  await env.settle();
+  assert.deepEqual(finals, ['Texto definitivo.']);
+  env.engine.abort();
+});
+
+test('computador: si la vista de OpenAI falla, sigue el navegador desde lo ya escrito', async t => {
+  let calls = 0;
+  const previews = [], statuses = [];
+  const env = await desktopDictation(t, { token: () => ++calls === 1 ? ok() : new Response('', { status: 503 }), handlers: { onTranscript() {}, onPreview: text => previews.push(text), onPreviewStatus: status => statuses.push(status) } });
+  env.peers[0].channel.onopen();
+  env.peers[0].channel.onmessage(delta('Resina'));
+  env.peers[0].channel.onclose();
+  await env.settle();
+  assert.equal(env.recognizers.length, 1);
+  assert.equal(env.recognizers[0].started, true);
+  env.recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, length: 1, 0: { transcript: 'oclusal' } }] });
+  assert.deepEqual(previews, ['Resina', 'Resina oclusal']);
+  assert.equal(statuses.at(-1), 'live');
+  assert.ok(!statuses.includes('unavailable'));
+  env.engine.abort();
+});

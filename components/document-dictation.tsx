@@ -6,6 +6,7 @@
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Mic, Sparkles, Square, Undo2 } from "lucide-react";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { canRewriteDocument, filledKeys, mergeRewrite, writtenDocumentText, type DictatableDocumentKind } from "@/lib/document-dictation";
 
@@ -17,6 +18,7 @@ const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); re
 
 export function DictateDocumentButton({ kind, label, onFill }: { kind: DictatableDocumentKind; label: string; onFill: (content: Record<string, string>) => void }) {
   const engine = useRef(createAudioTranscription());
+  const livePreview = useLivePreview();
   const latest = useRef("");
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
   useKeepAwake(status === "starting" || status === "recording");
@@ -50,8 +52,9 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
     setError(""); setMessage("");
     if (status === "recording") { engine.current.stop(); return; }
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); return; }
-    latest.current = ""; setElapsed(0);
+    latest.current = ""; setElapsed(0); livePreview.reset();
     engine.current.start("", {
+      ...livePreview.handlers,
       onTranscript: text => { latest.current = text; },
       onError: text => { setError(text); setStatus("error"); },
       onEnd: () => { setStatus("idle"); if (latest.current.trim().length >= 3) void organize(latest.current); },
@@ -71,6 +74,7 @@ export function DictateDocumentButton({ kind, label, onFill }: { kind: Dictatabl
     <p className="mt-2 text-xs leading-5 text-[#646072]">{kind === "receta"
       ? "Dicta cada medicamento y solo las dosis, frecuencias, duración, vía e instrucciones que indiques. La IA los ordena en las cajas; revisa cada dato antes de guardar."
       : "Dicta con tus palabras para qué es el certificado y lo que quieras dejar consignado. La IA ordena los campos y tú los revisas; este dictado solo llena el certificado."}</p>
+    <LivePreviewText preview={livePreview} recording={status === "recording"} transcribing={status === "transcribing"} />
     {message && <p role="status" className="mt-2 text-xs font-medium text-[#1d6b4a]" data-testid="document-dictation-message">{message}</p>}
     {error && <p role="alert" className="mt-2 text-xs font-medium text-[#a43542]">{error}</p>}
   </div>;
