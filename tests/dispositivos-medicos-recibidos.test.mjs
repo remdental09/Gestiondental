@@ -46,6 +46,7 @@ test("un producto sin revisar lo dice en el documento y la pantalla lo marca has
   assert.doesNotMatch(productFigureLines(base).join(" "), /pendientes/);
   assert.match(read("app/api/productos/route.ts"), /body\.reviewed === true && current\.aiRead === AI_PENDING\) change\.aiRead = 1/);
   assert.match(read("components/biomedical-products.tsx"), /reviewed: true/);
+  assert.match(read("app/drive-backup.ts"), /pendingReview: p\.aiRead === AI_PENDING/, "el respaldo distingue lo que falta revisar");
   assert.match(read("app/page.tsx"), /onOpenProduct=\{\(patientId,productId\)/);
 });
 
@@ -84,6 +85,7 @@ test("Niza asigna el dispositivo y lo registra en Productos", async () => {
   assert.equal(result.productId, 5, JSON.stringify(result));
   assert.ok(server.log.includes("tooth 36"));
   assert.match(server.log.find(line => line.startsWith("{")), /"tooth":"3.6".*"note":"Control en 7 días"/);
+  assert.match(server.log.find(line => line.startsWith("{")), /"placedOn":""/, "la fecha de recepción no es la de colocación");
   assert.equal(server.items().length, 0);
 });
 

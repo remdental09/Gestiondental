@@ -560,9 +560,9 @@ export class NizaClinicOperations {
         if (!check.ok) fail("El archivo fue enviado a la ficha, pero falta verificarlo. Se conserva en la bandeja.");
         let productId = 0;
         if (device) {
-          // Igual que en pantalla: la foto entra sola a «Productos» de la ficha y queda por revisar.
+          // Igual que en pantalla: la foto entra sola a «Productos» de la ficha y queda por revisar, sin fecha de colocación inventada.
           try {
-            const { product } = await registerDevice(this.fetcher, { patientId: Number(f.patientId), imageId: Number(image.id), tooth: String(f.tooth ?? ""), placedOn: text(item.receivedOn), note: text(f.note), hint: { model: text(item.exam) } });
+            const { product } = await registerDevice(this.fetcher, { patientId: Number(f.patientId), imageId: Number(image.id), tooth: String(f.tooth ?? ""), placedOn: "", note: text(f.note), hint: { model: text(item.exam) } });
             productId = product.id;
           } catch (reason) {
             await this.fetcher("/api/images/" + id(image.id), { method: "DELETE", credentials: "same-origin" }).catch(() => undefined);

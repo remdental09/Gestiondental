@@ -123,8 +123,8 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
     return {
     kind, tooth: edits[item.id]?.tooth ?? "",
     center: edits[item.id]?.center ?? item.center, radiologist: edits[item.id]?.radiologist ?? item.radiologist,
-    // La fecha leída en una etiqueta es de fabricación o vencimiento: se propone la de recepción como fecha de colocación.
-    reportDate: edits[item.id]?.reportDate ?? (device ? item.receivedOn : item.reportDate || item.examDate), exam: edits[item.id]?.exam ?? item.exam,
+    // La fecha leída en una etiqueta es de fabricación o vencimiento, y la de recepción no dice cuándo se colocó: queda vacía.
+    reportDate: edits[item.id]?.reportDate ?? (device ? "" : item.reportDate || item.examDate), exam: edits[item.id]?.exam ?? item.exam,
     // Las indicaciones de un dispositivo las da el profesional: nunca se rellenan con lo leído.
     summary: edits[item.id]?.summary ?? (device ? "" : item.summary ?? ""),
     };
