@@ -2,6 +2,7 @@ import type { LiveNavigation } from "./live-navigation.ts";
 import { patientTabLabel } from "./speakdent-map.ts";
 import type { LiveScreen } from "./live-screen.ts";
 import type { PointResult } from "./live-focus.ts";
+import { operationPhase } from "./live-orchestrator.ts";
 
 type Args = Record<string, unknown>;
 type Activity = { label: string; target?: LiveNavigation };
@@ -62,8 +63,8 @@ const activityLabels: Record<string, string> = {
   search_budget_tariffs: "Buscar aranceles",
   prepare_budget_email: "Preparar envío de presupuesto", send_budget_email: "Enviar presupuesto",
   fill_form: "Completar formulario", fill_field: "Completar campo",
-  click: "Interactuar con la pantalla", type_text: "Escribir en el formulario",
-  choose_option: "Seleccionar opción", press_button: "Pulsar botón",
+  click: "Pulsar", type_text: "Escribir",
+  choose_option: "Seleccionar opción", press_button: "Pulsar",
   open_patient_record: "Abrir ficha clínica", open_section: "Abrir sección",
   open_agenda_date: "Mostrar fecha en agenda", shift_agenda: "Desplazar agenda",
   open_received_file: "Mostrar archivo recibido",
@@ -124,6 +125,47 @@ export function screenActivity(name: string, args: Args, current?: LiveScreen, b
   return { label, target: { kind: "patient", patientId: id, tab, ...(exactEvolution ? { evolutionIds: [evolutionId] } : {}) } };
 }
 
+const budgetWrites = new Set(["make_budget", "open_budget_draft", "edit_budget_draft", "apply_budget_protocol", "save_budget_draft", "discard_budget_draft"]);
+const agendaWrites = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "move_agenda_event", "cancel_agenda_event", "set_appointment_status", "create_agenda_block", "remove_agenda_block"]);
+const recordWrites: Record<string, string> = { manage_implant_record: "implantologia", manage_periodontal_reading: "periodontograma", manage_patient_image: "imagenes", upload_patient_image: "imagenes" };
+const validId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+/**
+ * Dónde se ve lo que Niza acaba de hacer (22-dic-2026, Luis: en el computador el dentista va viendo lo que hace). Se decide con
+ * el recibo: si no se hizo nada, la pantalla no se mueve. Mientras falta el «sí», solo se muestra la ficha que se va a cambiar.
+ */
+export function resultTarget(name: string, args: Args, output: string, current?: LiveScreen): LiveNavigation | undefined {
+  let value: Args;
+  try { const parsed = JSON.parse(output); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return; value = parsed as Args; } catch { return; }
+  const phase = operationPhase(value);
+  if (phase === "failed" || value.blocked === true) return;
+  // Una consulta clínica por ID responde sin mover la pantalla (PR 1080): aquí solo se muestra lo que se hizo.
+  if (/^(consult|list|get|read)_/.test(name)) return;
+  const waiting = phase === "awaiting_confirmation" || phase === "awaiting_input";
+  if (budgetWrites.has(name)) {
+    const id = value.patientId ?? args.patientId;
+    return validId(id) ? { kind: "patient", patientId: id, tab: "presupuestos" } : undefined;
+  }
+  if (agendaWrites.has(name)) {
+    if (waiting || ![value.saved, value.verified, value.created, value.changed, value.cancelled, value.removed].includes(true)) return;
+    const appointment = value.appointment && typeof value.appointment === "object" ? value.appointment as Args : {};
+    const day = [appointment.day, value.day, args.newDay, args.occurrenceDay, args.day].find(validDay);
+    return day ? { kind: "agenda", day, view: "day" } : { kind: "section", section: "Agenda" };
+  }
+  if (name === "fill_clinical_document") {
+    // La Documentación se abre dentro de la ficha (el panel la despliega al llegar). Solo con el documento ya guardado o emitido: mientras se dicta, el avance va en la tarjeta de Niza.
+    if (value.direct !== true || value.saved !== true && value.emitted !== true || !validId(value.patientId)) return;
+    return { kind: "patient", patientId: value.patientId, tab: "evoluciones" };
+  }
+  if (Object.hasOwn(recordWrites, name)) {
+    // Antes del «sí» no se mueve: la revisión queda atada a la pantalla desde donde se pidió.
+    return value.saved === true && validId(args.patientId) ? { kind: "patient", patientId: args.patientId, tab: recordWrites[name] } : undefined;
+  }
+  return screenActivity(name, args, current)?.target;
+}
+
+const pesos = (value: unknown) => typeof value === "number" && value > 0 ? "$" + Math.round(value).toLocaleString("es-CL") : "sin precio";
+
 /** Solo campos de catálogo conocidos, sin volcar respuestas internas ni datos de fichas. */
 export function screenReferenceLines(name: string, output: string): string[] | undefined {
   if (name === "preview_agenda_block" || name === "create_agenda_block" || name === "remove_agenda_block") {
@@ -136,6 +178,22 @@ export function screenReferenceLines(name: string, output: string): string[] | u
       if (value.verified === true) return [name === "create_agenda_block" ? "Bloqueo verificado en SpeakDent" : "Desbloqueo verificado en SpeakDent", "Google Calendar sin modificar"];
     } catch { /* Sin recibo estructurado. */ }
     return undefined;
+  }
+  if (budgetWrites.has(name)) {
+    try {
+      const value = JSON.parse(output) as Args;
+      if (!Array.isArray(value.rows) || !value.rows.length) return undefined;
+      const rows = value.rows as Array<{ treatment?: unknown; where?: unknown; amount?: unknown }>;
+      const total = (value.totals as { total?: unknown } | undefined)?.total;
+      return [...rows.slice(0, 8).map(row => [String(row.treatment ?? "").slice(0, 80), typeof row.where === "string" ? row.where : "", pesos(row.amount)].filter(Boolean).join(" · ")),
+        ...(rows.length > 8 ? ["y " + (rows.length - 8) + " más"] : []), ...(typeof total === "number" && total > 0 ? ["Total " + pesos(total)] : [])];
+    } catch { return undefined; }
+  }
+  if (name === "fill_clinical_document") {
+    try {
+      const value = JSON.parse(output) as Args;
+      return value.direct === true && typeof value.summary === "string" && value.summary.trim() ? [value.summary.trim().slice(0, 600)] : undefined;
+    } catch { return undefined; }
   }
   if (name === "create_appointment") {
     try {
@@ -168,6 +226,10 @@ type Bridge = {
   navigate: (target: LiveNavigation) => { shown: boolean; message: string } | undefined;
   settle: () => Promise<unknown>;
   focus: (target: LiveNavigation) => Promise<PointResult | null>;
+  /** Lo hecho pertenece a esa ficha exacta: se muestra aunque hubiera otra abierta. Una consulta nunca la cambia. */
+  switchPatient?: boolean;
+  /** La pestaña ya está abierta y a la vista: no se desplaza (el profesional puede estar mirando una pieza). */
+  visible?: () => boolean;
 };
 
 /** Presenta la vista antes de la operación. Conserva formularios activos y evita cambiar de paciente implícitamente. */
@@ -176,7 +238,7 @@ export async function presentScreenActivity(activity: Activity, bridge: Bridge):
   if (!target || !bridge.active()) return;
   const current = bridge.screen();
   if (!current) return "No pude identificar la pantalla actual.";
-  if (target.kind === "patient" && current.patientId !== undefined && current.patientId !== target.patientId) return "Hay otra ficha abierta. Confirma el paciente antes de cambiarla.";
+  if (!bridge.switchPatient && target.kind === "patient" && current.patientId !== undefined && current.patientId !== target.patientId) return "Hay otra ficha abierta. Confirma el paciente antes de cambiarla.";
   const same = target.kind === "patient"
     ? current.patientId === target.patientId && current.tab === patientTabLabel(target.tab) && !target.evolutionIds?.length
     : target.kind === "section" && current.section === target.section && !target.search;
@@ -191,6 +253,7 @@ export async function presentScreenActivity(activity: Activity, bridge: Bridge):
     if (target.kind === "section" && next?.section !== target.section) return "La sección solicitada aún no está a la vista.";
     if (target.kind === "agenda" && next?.section !== "Agenda") return "La agenda aún no está a la vista.";
   }
+  if (same && bridge.visible?.()) return;
   if (bridge.active()) {
     const point = await bridge.focus(target).catch(() => undefined);
     if (point && !point.inView) return point.message;

@@ -54,7 +54,7 @@ import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
-import { isStopUiOrder, stopUiActions } from "@/lib/live-scroll-control";
+import { isStopUiOrder, stopUiActions, revealUiElement } from "@/lib/live-scroll-control";
 import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
@@ -109,7 +109,9 @@ import { instructionsForMode, LIVE_VIEW_INSTRUCTION, liveViewNames, liveViewResu
 import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 // En clics y navegación no se espera un tiempo fijo: se sigue en cuanto la pantalla deja de cambiar.
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
-import { bookingUtterance, presentScreenActivity, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
+import { bookingUtterance, presentScreenActivity, resultTarget, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
+import { addStep, endStep, stepFor, stepState, type LiveStep } from "@/lib/live-steps";
+import { cancelPendingAct, setShowcase } from "@/lib/live-showcase";
 import { mobileThinking, mobileToolProgress, mobileToolResult, mobileResponseFinished, type MobileProgress } from "@/lib/live-mobile-progress";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
@@ -223,6 +225,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const [appointmentWhatsApp, setAppointmentWhatsApp] = useState<{url:string;patientName:string;day:string;time:string}|null>(null);
   const [visibleActivity, setVisibleActivity] = useState<{ label: string; phase: "working" | "finished"; notice?: string; lines?: string[] } | null>(null);
   const [mobileProgress, setMobileProgress] = useState<MobileProgress | null>(null);
+  // Pasos de Niza en el computador: qué hace y cómo terminó cada uno (lib/live-steps.ts). Solo en pantalla, no se guardan.
+  const [steps, setSteps] = useState<LiveStep[]>([]);
+  const stepSequence = useRef(0);
+  // Cuando la app mueve la vista para mostrar lo hecho: una llamada que llegó en ese instante no es «cambió la ficha».
+  const shownMoveRef = useRef<{ from?: number; to?: number; startedAt: number; endedAt: number } | null>(null);
   const activitySequence = useRef(0);
   const activityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (activityTimer.current) clearTimeout(activityTimer.current); }, []);
@@ -278,6 +285,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     uiPausedRef.current = true;
     orderAfterStopRef.current.stop();
     stopLedgerRef.current.stop();
+    cancelPendingAct();
     const result = stopUiActions();
     if (result.stopped) scrollStoppedRef.current = true;
     return result;
@@ -741,6 +749,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
+    cancelPendingAct();
     stopUiActions();
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
@@ -903,6 +912,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
+    cancelPendingAct();
     stopUiActions();
     stopCreditTimer();
     const channel = channelRef.current;
@@ -1295,6 +1305,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     sessionIdRef.current = "";
     greetingRef.current = "";
     activityRef.current = false;
+    setSteps([]); shownMoveRef.current = null;
     pendingCallsRef.current = 0;
     responseBusyRef.current = false;
     activeResponseIdsRef.current.clear();
@@ -1477,7 +1488,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               flushContinuation();
             };
             const decidedWith = responseFloorRef.current;
-            const patientAtCall = screenRef.current?.patientId;
+            let patientAtCall = screenRef.current?.patientId;
             const originSection=screenRef.current?.section;
             const originScope=handoffScope.current;
             const turnAtCall = utteranceRef.current;
@@ -1492,6 +1503,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
             const enqueuedAt=performance.now();
             let activityToken = 0;
             let referenceShown = false;
+            let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
               // En voz la llamada puede adelantarse a la transcripción completa.
               if(listedAtCall.length||requestedItem?.name==="get_budget_operation_status")for(let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
@@ -1582,6 +1594,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // antes, decir la prestación siguiente mientras se anotaba la anterior la rechazaba con «Cambió la ficha».
               const budgetByIdentity = item.name==="make_budget" || budgetDraftTools.has(item.name) && !["save_budget_draft","show_budget_draft","discard_budget_draft"].includes(item.name) &&
                 (typeof callArgs.draftId==="string" || typeof callArgs.patientId==="number");
+              // La vista la movió la propia Niza al mostrar el paso anterior, mientras llegaba esta llamada con su paciente exacto.
+              const shownMove = shownMoveRef.current;
+              if (shownMove && enqueuedAt >= shownMove.startedAt && enqueuedAt <= shownMove.endedAt && patientAtCall === shownMove.from &&
+                screenRef.current?.patientId === shownMove.to && typeof callArgs.patientId === "number") patientAtCall = shownMove.to;
               const contextChanged = !budgetByIdentity && (patientAtCall !== screenRef.current?.patientId ||
                 (item.name==="save_budget_draft" ? !turnIsCurrent() :
                   !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
@@ -1626,27 +1642,35 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Lecturas en modo con pantalla: la vista se abre después de mandarle el resultado a Niza, mientras ella ya
               // prepara la respuesta (antes la lectura esperaba ~0,3–1,5 s a que la pantalla se moviera). Escrituras: antes, como siempre.
               let presentLater: (() => Promise<void>) | null = null;
-              // En modo con pantalla se muestra el objetivo y se abre la vista antes de ejecutar la acción.
+              const step = nizaModeRef.current === "pantalla" && !mobileSession && !taskStop && !retryReasoning && panelMounted.current
+                ? stepFor(item.name, callArgs, screenActivity(item.name, callArgs, screenRef.current)?.label) : null;
+              if (step) { stepId = ++stepSequence.current; setSteps(previous => addStep(previous, { id: stepId, ...step, state: "working" })); }
+              // En modo con pantalla se muestra el objetivo y se abre la vista (consultas) o el resultado (cambios).
               if (displayAllowed && nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
-                const preserveScreenForInternalAction = !displayRequested && ["write", "clinical"].includes(toolKind(item.name));
-                  const activity = uiPausedRef.current || preserveScreenForInternalAction || blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
-                  ? null : directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current));
+                // Lo que escribe se muestra apenas hay recibo, sin demorar la respuesta (22-dic-2026, Luis: ver en el PC lo que va haciendo).
+                const showAfterWrite = ["write", "clinical"].includes(toolKind(item.name)) || budgetDraftTools.has(item.name) && toolKind(item.name) !== "read";
+                const activity = uiPausedRef.current || blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
+                  ? null : directDoc !== undefined ? { label: "Completar documento clínico" } : screenActivity(item.name, callArgs, screenRef.current, bookingUtterance(utteranceRef.current)) ?? (showAfterWrite && step ? { label: step.label } : null);
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
-                  const present = async (deferred = false) => {
+                  const present = async (deferred = false, afterWrite = false) => {
                   if (!deferred) {
                     activityToken = ++activitySequence.current;
                     if (activityTimer.current) clearTimeout(activityTimer.current);
                     setVisibleActivity({ label: activity.label, phase: "working" });
                   }
+                  const from = screenRef.current?.patientId, startedAt = performance.now();
                   const notice = await presentScreenActivity(activity, {
+                    switchPatient: afterWrite,
+                    visible: () => afterWrite && activePanelVisible(),
                     screen: () => screenRef.current,
-                    active: () => !uiPausedRef.current && sameTurnAtCall() && editAtCall === navigationRevision() && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
+                    active: () => !uiPausedRef.current && (afterWrite || sameTurnAtCall()) && editAtCall === navigationRevision() && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && nizaModeRef.current === "pantalla" && !mobileSession,
                     blocked: () => !!draftRef.current || saving.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || navigationBlocked(document),
                     navigate: target => navigateRef.current?.(target),
                     settle,
                     focus: bringPointIntoView,
                   }).catch(() => "No pude comprobar que la vista quedara a la vista.");
+                  shownMoveRef.current = { from, to: screenRef.current?.patientId, startedAt, endedAt: performance.now() };
                   if (notice && activityToken === activitySequence.current && panelMounted.current) {
                     setVisibleActivity(previous => previous ? { ...previous, notice } : null);
                   }
@@ -1656,11 +1680,22 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                     : activity.target?.kind === "agenda" ? "Agenda" : undefined;
                   if (destination && screenRef.current?.section === destination) presentedSection = destination;
                   };
-                  if (toolKind(item.name) === "read") {
+                  if (toolKind(item.name) === "read" || showAfterWrite) {
                     activityToken = ++activitySequence.current;
                     if (activityTimer.current) clearTimeout(activityTimer.current);
                     setVisibleActivity({ label: activity.label, phase: "working" });
-                    presentLater = () => present(true);
+                    presentLater = showAfterWrite ? async () => {
+                      const shownAt = resultTarget(item.name, callArgs, output, screenRef.current);
+                      if (!shownAt) return;
+                      activity.target = shownAt;
+                      await present(true, true);
+                      // El documento recién guardado se ve en la Documentación de esa ficha, con su folio.
+                      if (item.name === "fill_clinical_document" && shownAt.kind === "patient" && screenRef.current?.patientId === shownAt.patientId && !uiPausedRef.current && !navigationBlocked(document) && openDocumentsRef.current?.().opened) {
+                        for (let waited = 0; waited < 2000 && !document.querySelector('[data-testid="documentation-panel"]'); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                        const documents = document.querySelector('[data-testid="documentation-panel"]');
+                        if (documents) await revealUiElement(documents);
+                      }
+                    } : () => present(true);
                   } else await present();
                 }
               }
@@ -2600,6 +2635,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
                   const data=reply.body;
                   if ((item.name === "create_agenda_block" || item.name === "remove_agenda_block") && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && (data as Record<string, unknown>).verified === true) window.dispatchEvent(new Event(AGENDA_CHANGED));
+                  // La ficha y la agenda abiertas se releen para que el cambio se vea sin recargar.
+                  if (approved && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && !("error" in data)) {
+                    window.dispatchEvent(new Event("gd-clinical-updated"));
+                    if (AGENDA_WRITE_TOOLS.has(item.name) && !item.name.endsWith("_agenda_block")) window.dispatchEvent(new Event(AGENDA_CHANGED));
+                  }
                   output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});
                   // Una escritura se relee cuando hay un recibo; nunca se envía de nuevo para recuperarla.
                   if(reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
@@ -2694,6 +2734,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 if (!applied && retryReasoning) { reasoning.disable(); output = reasoningUnavailableOutput(); }
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
+              if (stepId) setSteps(previous => endStep(previous, stepId, stepState(output)));
               // Anular, mover o emitir piden un «sí» hablado: hasta que conteste, Niza sigue en plena operación.
               if (activityToken && activityToken === activitySequence.current && nizaModeRef.current === "pantalla") {
                 const lines = screenReferenceLines(item.name, output);
@@ -2718,6 +2759,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               if (channel.readyState === "open") { try { channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}})); continuation.request(); } catch { /* canal cerrado */ } }
               if (mobileSession) setMobileProgress(previous => mobileResponseFinished(previous, true));
             } }).finally(() => {
+              if (stepId && panelMounted.current) setSteps(previous => endStep(previous, stepId, "failed"));
               if (activityToken && activityToken === activitySequence.current && panelMounted.current) {
                 setVisibleActivity(previous => previous ? { ...previous, phase: "finished" } : null);
                 activityTimer.current = setTimeout(() => {
@@ -3162,6 +3204,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     try { window.localStorage.removeItem(NIZA_BUTTON_VOLUME_KEY); } catch { /* sin almacenamiento */ }
   }, []);
   useEffect(() => { nizaModeRef.current = nizaMode; publishNizaMode(nizaMode); }, [nizaMode]);
+  // El puntero y los marcos de Niza solo existen en el computador, con pantalla y conversando.
+  useEffect(() => {
+    setShowcase(sessionOpen && nizaMode === "pantalla" && !isMobilePhoneBrowser());
+    return () => setShowcase(false);
+  }, [sessionOpen, nizaMode]);
   // remember=false («Ir a SpeakDent»): solo esta visita; la próxima vez el teléfono vuelve a partir en manos libres.
   const chooseNizaMode = (next: NizaMode, remember = true) => {
     setNizaMode(next);
@@ -3547,14 +3594,21 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       {uiStopNotice && !chatOpen && <p role="status" className="text-xs text-[#473a6d]" data-testid="niza-stop-notice">{uiStopNotice}</p>}
       {chatPanel}
       {mobileActivity}
-      {nizaMode === "pantalla" && visibleActivity && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
-        <p className="text-xs font-semibold">{visibleActivity.phase === "working" ? "Niza está trabajando" : "Actividad reciente"}</p>
-        <p>{visibleActivity.label}</p>
+      {nizaMode === "pantalla" && (visibleActivity || sessionOpen && steps.length > 0) && <div role="status" aria-live="polite" data-testid="niza-screen-activity" className="rounded-lg border border-[#d9d5e4] bg-[#f7f6fa] px-3 py-2 text-sm text-[#473a6d]">
+        <p className="text-xs font-semibold">{visibleActivity?.phase === "working" || steps.at(-1)?.state === "working" ? "Niza está trabajando" : "Lo que hizo Niza"}</p>
+        {sessionOpen && steps.length > 0
+          ? <ol className="mt-1 space-y-1" data-testid="niza-steps">{steps.map(step => <li key={step.id} data-state={step.state} className={"flex items-start gap-2 " + (step.state === "working" ? "font-semibold" : "")}>
+              <span aria-hidden="true" className={"mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white " + (step.state === "working" ? "bg-[#594775] motion-safe:animate-pulse" : step.state === "done" ? "bg-[#146b63]" : step.state === "ask" ? "bg-[#9a5b00]" : "bg-[#b42332]")}>{step.state === "working" ? "…" : step.state === "done" ? "✓" : step.state === "ask" ? "?" : "!"}</span>
+              <span className="min-w-0 break-words">{step.label}{step.detail && <span className="text-[#6b6a7c]"> · {step.detail}</span>}{step.state === "ask" && <span className="text-[#9a5b00]"> · espera tu respuesta</span>}{step.state === "failed" && <span className="text-[#8f2230]"> · no se completó</span>}</span>
+            </li>)}</ol>
+          : visibleActivity && <p>{visibleActivity.label}</p>}
+        {visibleActivity && <>
         {visibleActivity.notice && <p className="mt-1 text-xs text-[#8f2230]">{visibleActivity.notice}</p>}
         {visibleActivity.lines && <div className="mt-2 space-y-1">
           {visibleActivity.lines.length ? <ul className="list-disc pl-4">{visibleActivity.lines.map((line, index) => <li key={index}>{line}</li>)}</ul> : <p>Sin coincidencias.</p>}
           <button type="button" className="text-xs underline" onClick={() => setVisibleActivity(null)}>Cerrar resultados</button>
         </div>}
+        </>}
       </div>}
       {handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}

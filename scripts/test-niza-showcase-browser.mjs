@@ -1,0 +1,177 @@
+// Desde la raíz, con esbuild y playwright-core instalados. Todo el tráfico se intercepta.
+import {createHash,randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+const require=createRequire(import.meta.url);
+const {chromium}=require('playwright-core');
+const {build}=require('esbuild');
+// Motor real de borradores de presupuesto sobre D1 local (Miniflare): el navegador conversa con él como en producción.
+const {runDraftOperation}=await import('../lib/budget-draft-service.ts');
+const {normalizeBudgetItems,withBudgetItemIds}=await import('../lib/budget-plans.ts');
+const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
+const draftMf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("x")}}',compatibilityDate:'2026-05-01',d1Databases:{DB:'niza-browser-'+randomUUID()}});
+const draftDb=await draftMf.getD1Database('DB');
+await draftDb.batch(readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'').split('--> statement-breakpoint').map(x=>x.trim()).filter(Boolean).map(x=>draftDb.prepare(x)));
+const {outputFiles:[app]}=await build({stdin:{contents:`
+  import Home from './app/page';
+  import {createRoot} from 'react-dom/client';
+  import {runLiveComputer} from './lib/live-computer';
+  import {refFor} from './lib/live-refs';
+  Object.assign(window,{runLiveComputer,refFor});
+  createRoot(document.querySelector('#app')).render(<Home/>);`,loader:'tsx',resolveDir:process.cwd()},
+  plugins:[{name:'wasm',setup(b){b.onResolve({filter:/wasm\?url$/},()=>({external:false,path:'test',namespace:'wasm'}));b.onLoad({filter:/.*/,namespace:'wasm'},()=>({contents:'export default ""'}))}}],
+  write:false,bundle:true,jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"',__BUILD_TIME__:'"2026-12-19T12:00:00Z"'}});
+const css='dist/client/_next/static/css/';
+const style=readFileSync(css+readdirSync(css).find(n=>n.endsWith('.css')),'utf8');
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium',args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+try{
+for(const [width,voice] of [[1366,true]]){
+ if(process.env.NIZA_CASE && process.env.NIZA_CASE!==width+'-'+voice)continue;
+ const p=await browser.newPage({viewport:{width,height:768},deviceScaleFactor:process.env.SHOTS?2:1,isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
+ p.setDefaultTimeout(12000);
+ const errors=[];
+ p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack.slice(0,670))});
+ let exams=0,writes=0,emails=0,call,receipt,seq=0;
+ const data={viewer:{registered:true,spaceRole:width===390?(voice?'dentista':'admin'):'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients:[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:"",birthDate:"",status:"",allergies:"",history:"",reason:"",rut:'',email:'test@example.test'})),trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:{1:[{id:20,recordedAt:'2026-01-01T12:00:00.000Z',teeth:{36:{mobility:'I'}}}],2:[]},toothStatuses:{},payments:[],budgets:[]};
+ await p.route('**/*',async route=>{
+  const r=route.request(),path=new URL(r.url()).pathname;
+  if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
+  const body=r.postData()?.startsWith('{')?r.postDataJSON():{};
+  const send=json=>route.fulfill({json});
+  if(path==='/api/dental-numbering')return send({numbering:'chile'});
+  if(path==='/api/anamnesis')return send({anamnesis:null});
+  if(path==='/api/auditoria')return send({findings:[]});
+  if(path==='/api/live/action'&&body.name==='save_periodontal_exam'){
+   assert.equal(body.approved,true);
+   assert.equal(body.args.patientId,1);
+   exams++;
+   return send({saved:true,verified:true,patient:{id:1},examId:41,recordedAt:new Date().toISOString(),compact:true});
+  }
+  if(path==='/api/clinical'){
+   if(body.action==='updatePerioToothReading'){
+    assert.equal(body.examId,20);assert.equal(body.patientId,1);
+    data.periodontalExams[1][0].teeth[36]=body.reading;
+    return send({ok:true});
+   }
+   if(body.action==='addBudget'){writes++;const budget={...body,id:19,status:'pendiente'};data.budgets=[budget];return send({budget})}
+   return send(data)
+  }
+  if(path==='/api/presupuesto/borradores'){
+   const {op,...rest}=body;
+   return send(await runDraftOperation(op,rest,{db:draftDb,owner:{space:'espacio-'+width+'-'+voice,user:'dentista'},
+    patient:async id=>data.patients.find(x=>x.id===id)??null,budgetSource:async()=>null,hasPayments:async()=>false,
+    readBudget:async id=>{const b=data.budgets.find(x=>x.id===id);return b?{id:b.id,patientId:b.patientId,title:b.title,items:b.items,parentBudgetId:null}:null},
+    persist:async input=>{
+     if(input.action!=='addBudget')return {status:400,body:{error:'no simulado'}};
+     const prior=data.budgets.find(b=>b.creationRequestId===input.creationRequestId);
+     if(prior)return {status:200,body:{budget:{id:prior.id,patientId:prior.patientId},replayed:true}};
+     writes++;const budget={...input,items:withBudgetItemIds(normalizeBudgetItems(input.items,true)),id:19,status:'pendiente'};data.budgets=[budget];
+     return {status:201,body:{budget:{id:19,patientId:input.patientId}}};
+    }}));
+  }
+  if(path==='/api/niza/chat/history')return send({conversation:{id:'mock',updated_at:'2026-01-01',title:'Simulación'},rows:[],next:null});
+  if(path==='/api/niza/chat'){
+   if(call){const c=call;call=null;return send({output:[c]})}
+   receipt=JSON.parse(body.input.at(-1).output);
+   return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
+  }
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['stop_ui_actions','make_budget','click','fill_form','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
+  if(path==='/api/presupuesto/enviar'){
+   if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
+   return send({preview:{to:'test@example.test',from:'sender@example.test'}});
+  }
+  if(path==='/api/live/usage')return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
+  if(path==='/api/mejora')return send({clinicians:[],overall:[],dictados:0,casos:0});
+  if(process.env.NIZA_MODULES) return route.fulfill({status:404,json:{error:'Sin datos simulados'}});
+  return send({});
+ });
+ await p.goto('http://localhost/');
+ await p.addStyleTag({content:style});
+ await p.evaluate(()=>{
+  window.RTCPeerConnection=class extends EventTarget{
+   iceGatheringState='complete';addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}} close(){}
+   createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
+   createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
+     const e=JSON.parse(s);
+     if(e.type==='session.update')setTimeout(()=>c.emit({type:'session.updated',client_event_id:e.event_id}),50);
+     if(e.item?.type==='function_call_output')window.receipt=JSON.parse(e.item.output);
+    };return c}
+   setRemoteDescription(){mock.dispatchEvent(new Event('open'));mock.emit({type:'session.started'});window.live=true}
+  };
+ });
+ await p.addScriptTag({content:app.text});
+ try{
+ await p.getByText('Escribir a Niza',{exact:true}).first().waitFor();
+ if(voice){await p.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').click();await p.waitForFunction(()=>window.live)}
+ else await p.getByText('Escribir a Niza',{exact:true}).first().click();
+ async function run(text,name,args={}){
+  const item={type:'function_call',name,arguments:JSON.stringify({patientId:1,...args}),call_id:'test'+(++seq)};
+  if(voice){
+   await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}, {item,text});
+   await p.waitForFunction(()=>window.receipt);receipt=await p.evaluate(()=>window.receipt);
+  }else{
+   call=item;await p.locator('[data-testid="niza-chat"] textarea').fill(text);await p.getByTestId('niza-chat-send').click();
+   await p.getByText('Recibo '+seq).waitFor();
+  }
+  await p.waitForTimeout(100);
+  return receipt;
+ }
+ async function emit(text,name,args={}){
+  const item={type:'function_call',name,arguments:JSON.stringify({patientId:1,...args}),call_id:'hs'+(++seq)};
+  await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
+ }
+ // Lo que Niza va haciendo queda a la vista en el computador (22-dic-2026, pedido de Luis).
+ const shot=name=>process.env.SHOTS?p.screenshot({path:process.env.SHOTS+'/'+name+'.png'}):undefined;
+ const where=()=>p.evaluate(()=>({tab:document.querySelector('[role=tab][data-state=active]')?.textContent?.trim()??'',steps:[...document.querySelectorAll('[data-testid=niza-steps] li')].map(li=>li.dataset.state+' '+li.innerText.replace(/\s+/g,' '))}));
+ await run('Abre la sección Pacientes','open_section',{section:'Pacientes'});
+ const idle=await p.evaluate(()=>document.querySelectorAll('.niza-pointer').length);
+ assert.equal(idle,0,'sin pulsar nada no hay puntero');
+ // 1) Presupuesto por voz desde otra pantalla: se abre la ficha en Presupuestos y se ve el borrador con sus filas.
+ const t0=Date.now();
+ const made=await run('Hazle un presupuesto a la ficha de prueba 1 con corona de zirconio en la 3.6 por 250 mil y una limpieza','make_budget',{target:'nuevo',items:[{treatment:'Corona de zirconio',tooth:'3.6',price:'250 mil'},{treatment:'Limpieza dental',price:'40 mil'}]});
+ console.log('make_budget',Date.now()-t0,'ms',JSON.stringify(made).slice(0,500));
+ assert.equal(made.ok,true,JSON.stringify(made));
+ await p.getByTestId('budget-open-drafts').waitFor({timeout:6000});
+ await p.waitForTimeout(700);
+ let seen=await where();console.log(seen);
+ assert.equal(seen.tab,'Presupuestos');assert.ok(seen.steps.some(x=>/Armar presupuesto/.test(x)),JSON.stringify(seen));
+ await shot('1-presupuesto');
+ // 2) Guardarlo: el plan guardado aparece en la misma pestaña.
+ const saved=await run('Guárdalo','save_budget_draft',{});
+ assert.equal(saved.verified,true,JSON.stringify(saved));
+ await p.waitForTimeout(900);await shot('2-guardado');
+ // 3) Un clic: el puntero de Niza llega al botón y lo enmarca antes de pulsar.
+ // Primero, el profesional toma el control mientras el puntero viaja: no se pulsa.
+ await emit('Abre editar datos','click',{label:'Editar datos'});
+ await p.locator('.niza-ring').first().waitFor({timeout:3000});await p.mouse.click(5,5);
+ await p.waitForFunction(()=>window.receipt);await p.waitForTimeout(400);
+ assert.equal((await p.evaluate(()=>window.receipt)).pressed,false);
+ assert.equal(await p.getByText('Editar datos del paciente',{exact:true}).count(),0,'detenida, no abre la ventana');
+ await p.waitForTimeout(2000);
+ const clicking=emit('Abre editar datos','click',{label:'Editar datos'});
+ await p.locator('.niza-ring').first().waitFor({timeout:3000});await shot('3-puntero');
+ await clicking;await p.waitForFunction(()=>window.receipt);
+ await p.waitForTimeout(400);
+ assert.equal(await p.locator('.niza-ring:not([hidden])').count(),0,'el recuadro del botón no flota sobre la ventana que abrió');
+ // 4) Llenar un formulario: las cajas escritas quedan enmarcadas.
+ const filled=await run('El celular es 9 8765 4321 y la comuna es Ñuñoa','fill_form',{form:'editar_datos',fields:[{label:'celular',text:'9 8765 4321'},{label:'comuna',text:'Ñuñoa'}]});
+ console.log('fill_form',JSON.stringify(filled).slice(0,400));
+ assert.ok(filled.written?.length>=2,JSON.stringify(filled));
+ assert.ok(await p.locator('.niza-ring:not([hidden])').count()>=2,'las cajas quedan enmarcadas');
+ await shot('4-formulario');
+ // 5) Con el formulario abierto y sin guardar, preparar otra cosa no mueve la pantalla.
+ const other=await run('Hazle un presupuesto a la ficha 2 con una limpieza','make_budget',{patientId:2,target:'nuevo',items:[{treatment:'Limpieza dental',price:'40 mil'}]});
+ assert.equal(other.ok,true,JSON.stringify(other));
+ await p.waitForTimeout(500);
+ assert.equal((await run('¿Dónde estamos?','get_screen_state')).patientId,1,'el formulario abierto se conserva');
+ seen=await where();console.log(seen);
+ // 6) El puntero no recibe clics ni aparece en lo que Niza lee de la pantalla.
+ assert.equal(await p.evaluate(()=>getComputedStyle(document.querySelector('.niza-showcase')).pointerEvents),'none');
+ assert.deepEqual(errors,[]);
+ console.log('OK mostrar',width);
+ }catch(e){console.error(width,voice,receipt,(await p.locator('body').innerText()).slice(-450));throw e}
+ await p.close();
+}
+}finally{await browser.close();await draftMf.dispose()}

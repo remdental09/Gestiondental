@@ -97,9 +97,9 @@ test("el panel presenta solo con petición expresa en el turno vigente y modo co
   assert.match(panel, /data-testid="niza-screen-activity"/);
   assert.match(panel, /displayGate\(\{ mobile: mobileSession, latest: utteranceRef\.current, atCall: turnAtCall, sameTurn: sameTurnAtCall\(\) \}\)/);
   assert.match(panel, /allowPresentation:displayAllowed/);
-  // Las consultas pueden mostrarse en computador; las operaciones internas conservan la vista.
-  assert.match(source("lib/live-view.ts"), /Para completar o guardar mediante un motor interno conserva la vista actual/);
-  assert.match(panel, /preserveScreenForInternalAction \|\| blockedBudgetNavigation/);
+  // Las consultas pueden mostrarse en computador; lo que escribe se muestra con el recibo (22-dic-2026).
+  assert.match(source("lib/live-view.ts"), /La app muestra sola en el computador cada paso/);
+  assert.match(panel, /uiPausedRef\.current \|\| blockedBudgetNavigation/);
   assert.doesNotMatch(source("lib/live-view.ts"), /Abre solo la vista que el profesional pide ver explícitamente/);
   assert.match(source("lib/live-view.ts"), /No llames show_app por tu cuenta si no lo pidió/);
   assert.match(source("app/page.tsx"), /target\.section==="Pacientes" && target\.search!==undefined\)setSearch\(target\.search\)/);

@@ -425,3 +425,13 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .niza-point { border-radius: 12px; animation: niza-point 2s ease-out 1; }
 @keyframes niza-point { 0% { box-shadow: 0 0 0 4px rgba(89, 71, 117, .55); } 100% { box-shadow: 0 0 0 4px rgba(89, 71, 117, 0); } }
 @media (prefers-reduced-motion: reduce) { .niza-point { animation: none; outline: 2px solid #594775; outline-offset: 2px; } }
+
+/* Lo que Niza va haciendo en el computador: puntero propio y marco de lo que pulsa o llena (lib/live-showcase.ts). */
+.niza-showcase { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; }
+.niza-pointer { position: absolute; left: 0; top: 0; transition: transform .17s ease-out; }
+.niza-pointer::before { content: ""; position: absolute; width: 22px; height: 26px; background: #594775; clip-path: polygon(0 0, 0 78%, 24% 60%, 42% 100%, 60% 92%, 43% 54%, 74% 54%); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
+.niza-pointer::after { content: "Niza"; position: absolute; left: 18px; top: 20px; padding: 1px 8px; border-radius: 999px; background: #594775; color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; }
+.niza-pointer[hidden] { display: none; }
+.niza-ring { position: absolute; left: 0; top: 0; border: 3px solid #594775; border-radius: 10px; box-shadow: 0 0 0 4px rgba(89, 71, 117, .22); }
+@media (prefers-reduced-motion: reduce) { .niza-pointer { transition: none; } }
+@media print { .niza-showcase { display: none; } }
