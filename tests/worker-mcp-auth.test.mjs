@@ -21,6 +21,7 @@ import * as passkeyPages from '../lib/passkey-pages.ts';
 import * as passkeyStore from '../lib/passkey-store.ts';
 import * as consentCsp from '../lib/oauth-consent-csp.ts';
 import * as installApp from '../lib/install-app.ts';
+import * as intakeInvite from '../lib/intake-invite.ts';
 import * as invitePageModule from '../lib/invite-page.ts';
 import * as clinicianProfile from '../lib/clinician-profile.ts';
 
@@ -57,6 +58,7 @@ function worker(options = {}) {
     './lib/install-app': installApp,
     './app/clinic-team-db': clinicTeamDb,
     './lib/clinic-team': clinicTeam,
+    './lib/intake-invite': intakeInvite,
     './lib/invite-page': invitePageModule,
     './lib/clinician-profile': clinicianProfile,
     './app/clinic-profile-db': { loadClinic: async () => ({ clinicName: 'Clínica Norte' }) },
@@ -87,6 +89,14 @@ test('MCP solo recibe el propietario ligado a la concesión OAuth', async () => 
   const response = await instance.mcp(request('/mcp'), env, { props: { ownerId } });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { owner: ownerId, clinic: null });
+  assert.equal(instance.count(), 1);
+});
+
+test('el enlace corto de preingreso es público y llega a la app sin identidad falsificada', async () => {
+  const instance = worker();
+  const response = await instance.fetch(request('/ingreso/clinica-demo-k7m3pq9x'), env, {});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { owner: null, clinic: null });
   assert.equal(instance.count(), 1);
 });
 

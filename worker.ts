@@ -4,6 +4,7 @@ import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
 import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
 import { INSTALLED_APP_COOKIE, isInstallAsset } from "./lib/install-app";
+import { intakeFormUrl } from "./lib/intake-invite";
 import { contactRoute } from "./lib/contact-web";
 import { consentPageCsp } from "./lib/oauth-consent-csp";
 import type { ContactDb } from "./lib/contact";
@@ -900,6 +901,13 @@ const mcpHandler = {
   },
 };
 
+/** Rutas públicas de la app: se quita toda cabecera de identidad que venga de afuera. */
+function publicAppFetch(request: Request, env: OAuthEnv, context: ExecutionContext) {
+  const headers = new Headers(request.headers);
+  for (const name of [ACCESS_EMAIL_HEADER, ACCESS_OWNER_ID_HEADER, ACCESS_NAME_HEADER, PERSONAL_ID_HEADER, SPACE_ROLE_HEADER, USER_ID_HEADER, USER_EMAIL_HEADER, USER_FULL_NAME_HEADER, USER_FULL_NAME_ENCODING_HEADER]) headers.delete(name);
+  return app.fetch(new Request(request, { headers }), env, context);
+}
+
 function createOAuthProvider(resource: string, issuer: string, multiUser: boolean) {
   return new OAuthProvider<OAuthEnv>({
     apiRoute: "/mcp",
@@ -909,6 +917,9 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
         const path = new URL(request.url).pathname;
         const canonical = canonicalGoogleRedirect(request);
         if (canonical) return canonical;
+        // Enlace corto de preingreso: público y sin identidad, igual que la ruta del formulario.
+        const intakeUrl = request.method === "GET" || request.method === "HEAD" ? intakeFormUrl(request.url) : null;
+        if (intakeUrl) return publicAppFetch(new Request(intakeUrl, request), env, context);
         if ((path === "/acerca" || path === "/privacidad" || path === "/terminos") && (request.method === "GET" || request.method === "HEAD")) {
           return new Response(request.method === "HEAD" ? null : path === "/acerca" ? aboutPage() : path === "/terminos" ? termsPage() : privacyPage(), {
             headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" },
@@ -916,9 +927,7 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
         }
         if (path === "/contacto") return contactRoute(request, (env as unknown as { DB?: ContactDb }).DB, Date.now(), env as unknown as ContactMailEnv);
         if ((path === "/api/confirmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/verificar" && (request.method === "GET" || request.method === "HEAD")) || (path === "/api/firmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/ingreso-paciente" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST"))) {
-          const headers = new Headers(request.headers);
-          for (const name of [ACCESS_EMAIL_HEADER, ACCESS_OWNER_ID_HEADER, ACCESS_NAME_HEADER, PERSONAL_ID_HEADER, SPACE_ROLE_HEADER, USER_ID_HEADER, USER_EMAIL_HEADER, USER_FULL_NAME_HEADER, USER_FULL_NAME_ENCODING_HEADER]) headers.delete(name);
-          return app.fetch(new Request(request, { headers }), env, context);
+          return publicAppFetch(request, env, context);
         }
         if (path.startsWith("/portada/") && (request.method === "GET" || request.method === "HEAD")) return (env as unknown as { ASSETS: Fetcher }).ASSETS.fetch(request);
         // Instalación en el teléfono: el navegador pide el manifiesto sin cookies y la portada ya lo enlaza, así que van sin sesión (no tienen datos).

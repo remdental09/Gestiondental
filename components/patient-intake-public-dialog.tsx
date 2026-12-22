@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { intakeInviteMessage, intakeInviteText } from "@/lib/intake-invite";
 
-type PublicLink = { url: string; sender?: string; createdAt: string };
+type PublicLink = { url: string; invite?: string; createdAt: string };
 
 const qrFor = (url: string) => {
   if (!url) return "";
@@ -57,7 +57,7 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
 
   const share = async () => {
     if (!link || !navigator.share) return;
-    try { await navigator.share({ title: "Formulario de preingreso SpeakDent", text: `${intakeInviteText(link.sender)}.`, url: link.url }); }
+    try { await navigator.share({ title: "Formulario de datos de ingreso", text: `${link.invite || intakeInviteText()}.`, url: link.url }); }
     catch { /* La hoja de compartir puede cerrarse sin enviar. */ }
   };
 
@@ -79,7 +79,7 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
       return;
     }
     const safeUrl = escapeHtml(link.url);
-    printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR de preingreso SpeakDent</title><style>html,body{margin:0;min-height:100%;font-family:Arial,Helvetica,sans-serif;color:#37353e}main{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22mm}h1{font-size:28px;margin:0 0 12px;color:#594775}p{font-size:17px;line-height:1.5;max-width:560px;margin:0 0 18px}.qr{width:75mm;height:75mm;margin:8px auto 18px}.qr svg{width:100%;height:100%}.link{font-size:12px;overflow-wrap:anywhere;color:#6e6b7b}@media print{main{min-height:100vh;padding:18mm}.qr{width:78mm;height:78mm}}</style></head><body><main><h1>Completa tus datos antes de tu atención</h1><p>Escanea este código QR para ingresar tus datos básicos de preingreso en SpeakDent${link.sender ? `, ${escapeHtml(link.sender)}` : ""}.</p><div class="qr">${qr}</div><p class="link">${safeUrl}</p></main><script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)});</script></body></html>`);
+    printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QR de preingreso</title><style>html,body{margin:0;min-height:100%;font-family:Arial,Helvetica,sans-serif;color:#37353e}main{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22mm}h1{font-size:28px;margin:0 0 12px;color:#594775}p{font-size:17px;line-height:1.5;max-width:560px;margin:0 0 18px}.qr{width:75mm;height:75mm;margin:8px auto 18px}.qr svg{width:100%;height:100%}.link{font-size:12px;overflow-wrap:anywhere;color:#6e6b7b}@media print{main{min-height:100vh;padding:18mm}.qr{width:78mm;height:78mm}}</style></head><body><main><h1>${escapeHtml(link.invite || intakeInviteText())}</h1><p>Escanea este código QR para abrir el formulario.</p><div class="qr">${qr}</div><p class="link">${safeUrl}</p></main><script>window.addEventListener('load',function(){setTimeout(function(){window.print()},300)});</script></body></html>`);
     printWindow.document.close();
   };
 
@@ -96,7 +96,7 @@ export function PatientIntakePublicDialog({ open, onOpenChange }: { open: boolea
           <p className="text-sm leading-5 text-[#646072]">También puedes copiar el enlace y enviarlo por WhatsApp. El paciente escribe su correo en el formulario; no hace falta que lo conozcas para compartir este QR.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void copy()}><Copy className="mr-2 size-4"/>{copied ? "Enlace copiado" : "Copiar enlace"}</Button>
-            <a href={`https://wa.me/?text=${encodeURIComponent(intakeInviteMessage(link.url, link.sender))}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center justify-center rounded-md bg-[#25d366] px-3 text-sm font-medium text-white hover:bg-[#1fb85a]" data-testid="patient-intake-whatsapp-share"><MessageCircle className="mr-2 size-4"/>Compartir por WhatsApp</a>
+            <a href={`https://wa.me/?text=${encodeURIComponent(intakeInviteMessage(link.url, link.invite))}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center justify-center rounded-md bg-[#25d366] px-3 text-sm font-medium text-white hover:bg-[#1fb85a]" data-testid="patient-intake-whatsapp-share"><MessageCircle className="mr-2 size-4"/>Compartir por WhatsApp</a>
             {typeof navigator !== "undefined" && "share" in navigator && <Button type="button" variant="outline" size="sm" onClick={() => void share()}><Share2 className="mr-2 size-4"/>Compartir</Button>}
             <Button type="button" variant="outline" size="sm" onClick={download}><Download className="mr-2 size-4"/>Descargar QR</Button>
             <Button type="button" variant="outline" size="sm" onClick={print}>Imprimir QR</Button>

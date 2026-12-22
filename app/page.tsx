@@ -930,9 +930,9 @@ export default function Home(){
     const shareWindow=window.open("about:blank","_blank");
     try{
       const response=await fetch("/api/ingreso-paciente/publico",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-      const data=await response.json() as {url?:string;sender?:string;error?:string};
+      const data=await response.json() as {url?:string;invite?:string;error?:string};
       if(!response.ok||!data.url)throw new Error(data.error||"No se pudo preparar el enlace de preingreso.");
-      const message=intakeInviteMessage(data.url,data.sender);
+      const message=intakeInviteMessage(data.url,data.invite);
       const shareUrl=`https://wa.me/?text=${encodeURIComponent(message)}`;
       if(shareWindow){shareWindow.opener=null;shareWindow.location.replace(shareUrl);}
       else window.location.assign(shareUrl);
