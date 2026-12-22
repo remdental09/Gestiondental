@@ -794,3 +794,15 @@ export const financePaymentAudit = sqliteTable("finance_payment_audit", {
   afterDay: text("after_day"),
   at: text("at").notNull(),
 }, table => [index("finance_payment_audit_owner_at").on(table.ownerId, table.at, table.id)]);
+
+/** Reajustes del arancel por porcentaje; `items` guarda [clave, precio anterior, precio nuevo] para deshacer. */
+export const tariffAdjustments = sqliteTable("tariff_adjustments", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  percent: integer("percent").notNull(),
+  rounding: integer("rounding").notNull(),
+  changed: integer("changed").notNull(),
+  items: text("items").notNull(),
+  createdAt: text("created_at").notNull(),
+  undoneAt: text("undone_at"),
+}, table => [index("tariff_adjustments_owner").on(table.ownerId)]);

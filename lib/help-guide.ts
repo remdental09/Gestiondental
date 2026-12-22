@@ -84,8 +84,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: tab("presupuestos", "Presupuestos"),
   },
   {
-    id: "aranceles", title: "Poner tus precios y crear prestaciones propias", keywords: "arancel aranceles precios valores prestacion crear propia codigo", clinical: true,
-    steps: ["Abre «Aranceles», busca la prestación y escribe tu precio.", "Con «Crear prestación» agregas una propia; queda en «Mis prestaciones».", "La misma lista está en la pestaña «Aranceles» de la ficha para agregar prestaciones al presupuesto del paciente."],
+    id: "aranceles", title: "Poner tus precios y crear prestaciones propias", keywords: "arancel aranceles precios valores prestacion crear propia codigo reajustar reajuste ipc porcentaje subir", clinical: true,
+    steps: ["Abre «Aranceles», busca la prestación y escribe tu precio.", "Con «Crear prestación» agregas una propia; queda en «Mis prestaciones».", "Con «Reajustar todos los precios» subes o bajas todo el arancel en un porcentaje (por ejemplo, el IPC); ves cómo queda antes de aplicar y se puede deshacer.", "La misma lista está en la pestaña «Aranceles» de la ficha para agregar prestaciones al presupuesto del paciente."],
     go: { section: "Aranceles" },
   },
   {
