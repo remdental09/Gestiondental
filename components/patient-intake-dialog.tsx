@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { intakeInviteText } from "@/lib/intake-invite";
 
-type CreatedLink = { url: string; sender?: string; expiresAt: string; emailStatus: "not_requested" | "sent" | "failed" };
+type CreatedLink = { url: string; invite?: string; expiresAt: string; emailStatus: "not_requested" | "sent" | "failed" };
 
 const qrFor = (url: string) => {
   if (!url) return "";
@@ -52,7 +52,7 @@ export function PatientIntakeDialog({ open, onOpenChange }: { open: boolean; onO
   };
   const share = async () => {
     if (!created || !navigator.share) return;
-    try { await navigator.share({ title: "Formulario de datos de ingreso", text: `${intakeInviteText(created.sender)}.`, url: created.url }); }
+    try { await navigator.share({ title: "Formulario de datos de ingreso", text: `${created.invite || intakeInviteText()}.`, url: created.url }); }
     catch { /* El paciente o profesional puede cancelar la hoja de compartir. */ }
   };
   const expiry = created ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(created.expiresAt)) : "";

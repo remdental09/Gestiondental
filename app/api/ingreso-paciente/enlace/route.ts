@@ -1,8 +1,8 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { env } from "cloudflare:workers";
-import { loadProfile } from "@/app/clinician-profile-db";
+import { loadIntakeSender } from "@/app/intake-sender";
 import { buildRawMessage, isValidEmail } from "@/lib/appointment-mail";
-import { intakeSender } from "@/lib/intake-invite";
+import { intakeInviteText, intakePersonalUrl, senderLabel } from "@/lib/intake-invite";
 import { newVerifyToken } from "@/lib/document-verification";
 import { eq } from "drizzle-orm";
 import { patientIntakeLinks } from "@/db/schema";
@@ -12,7 +12,6 @@ export const runtime = "edge";
 export const dynamic = "force-dynamic";
 
 const noStore = { "Cache-Control": "private, no-store" };
-const PUBLIC_INTAKE_URL = "https://speakdent.cl/api/ingreso-paciente";
 const INTAKE_EMAIL_FROM = "ingreso@speakdent.cl";
 const fail = (message: string, status = 400) => Response.json({ error: message }, { status, headers: noStore });
 const tokenHash = async (token: string) => {
@@ -48,19 +47,19 @@ export async function POST(request: Request) {
   }
 
   let emailStatus: "not_requested" | "sent" | "failed" = "not_requested";
-  const url = `${PUBLIC_INTAKE_URL}?t=${token}`;
+  const url = intakePersonalUrl(token);
   // El mismo nombre en el correo, el mensaje para compartir y la vista previa: el del espacio dueño del enlace.
-  const sender = intakeSender(await loadProfile(user.userId).catch(() => null));
+  const sender = await loadIntakeSender(user.userId);
+  const invite = intakeInviteText(sender);
   if (recipient) {
     try {
       const binding = (env as unknown as Cloudflare.Env).EMAIL;
       if (!binding) throw new Error("Cloudflare Email Service no está disponible.");
-      const clinic = sender ? sender[0].toUpperCase() + sender.slice(1) : "La clínica";
       const subject = "Completa tus datos para tu atención dental";
-      const text = `Hola. ${clinic} te invita a completar tus datos básicos antes de tu atención. El enlace es personal, se puede usar una vez y vence en 7 días:\n\n${url}\n\nEl formulario solo solicita datos de identificación y contacto; no contiene preguntas clínicas.`;
-      const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#37353e"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #efe9e3;border-radius:12px"><h1 style="font-size:20px">Completa tus datos de ingreso</h1><p>${esc(clinic)} te invita a completar tus datos básicos antes de tu atención dental.</p><p><a href="${esc(url)}" style="display:inline-block;background:#594775;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Completar formulario</a></p><p style="font-size:13px;color:#6e6b7b">El enlace es personal, se puede usar una vez y vence en 7 días. El formulario solo solicita datos de identificación y contacto; no contiene preguntas clínicas.</p></div></body></html>`;
+      const text = `Hola. ${invite}. El enlace es personal, se puede usar una vez y vence en 7 días:\n\n${url}\n\nEl formulario solo solicita datos de identificación y contacto; no contiene preguntas clínicas.`;
+      const html = `<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#37353e"><div style="max-width:520px;margin:24px auto;padding:24px;border:1px solid #efe9e3;border-radius:12px"><h1 style="font-size:20px">Completa tus datos de ingreso</h1><p>${esc(invite)}.</p><p><a href="${esc(url)}" style="display:inline-block;background:#594775;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Completar formulario</a></p><p style="font-size:13px;color:#6e6b7b">El enlace es personal, se puede usar una vez y vence en 7 días. El formulario solo solicita datos de identificación y contacto; no contiene preguntas clínicas.</p></div></body></html>`;
       await binding.send({
-        from: { email: INTAKE_EMAIL_FROM, name: "SpeakDent" },
+        from: { email: INTAKE_EMAIL_FROM, name: senderLabel(sender) || "SpeakDent" },
         to: recipient,
         subject,
         text,
@@ -73,5 +72,5 @@ export async function POST(request: Request) {
   }
   // Se anota cómo salió el correo para el «Listado de envíos»; si no se puede anotar, el enlace igual se entrega.
   if (recipient) await getDb().update(patientIntakeLinks).set({ emailStatus }).where(eq(patientIntakeLinks.tokenHash, hash)).catch(() => undefined);
-  return Response.json({ url, expiresAt, emailStatus, sender }, { status: 201, headers: noStore });
+  return Response.json({ url, expiresAt, emailStatus, invite }, { status: 201, headers: noStore });
 }

@@ -84,9 +84,11 @@ export const patientIntakePublicLinks = sqliteTable("patient_intake_public_links
   ownerId: text("owner_id").primaryKey(),
   /** Código público del QR; no es una credencial para leer fichas o preingresos. */
   publicToken: text("public_token").notNull(),
+  /** Código corto del enlace que se comparte; el largo sigue valiendo para los QR ya impresos. */
+  shortCode: text("short_code"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-}, table => [uniqueIndex("patient_intake_public_links_token_idx").on(table.publicToken)]);
+}, table => [uniqueIndex("patient_intake_public_links_token_idx").on(table.publicToken), uniqueIndex("patient_intake_public_links_short_idx").on(table.shortCode)]);
 
 export const evolutions = sqliteTable("evolutions", {
   id: integer("id").primaryKey({ autoIncrement: true }),

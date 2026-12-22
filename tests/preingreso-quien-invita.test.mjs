@@ -5,35 +5,56 @@ import path from 'node:path';
 import nodeModule from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { intakeInviteMessage, intakePreviewTags, intakeSender } from '../lib/intake-invite.ts';
+import { INTAKE_CODE, intakeFormUrl, intakeInviteMessage, intakeInviteText, intakePreviewTags, intakePublicUrl, intakeSender, newIntakeCode, senderLabel } from '../lib/intake-invite.ts';
 
 const src = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const ana = { firstName: 'Ana', lastName: 'Soto', title: 'Dra.' };
 
-test('nombra a la clínica y, si no tiene nombre, al profesional', () => {
-  assert.equal(intakeSender({ ...ana, clinicName: 'Sonrisa Demo' }), 'clínica Sonrisa Demo');
-  for (const name of ['Clínica Demo', 'CLINICA DEMO', 'Centro Dental Demo', 'Dra. Ana Soto']) assert.equal(intakeSender({ ...ana, clinicName: name }), name, 'no repite «clínica»');
-  assert.equal(intakeSender({ ...ana, clinicName: 'Drago Dental' }), 'clínica Drago Dental', '«Dr» solo como palabra completa');
-  assert.equal(intakeSender({ ...ana, clinicName: '  ' }), 'Dra. Ana Soto');
-  assert.equal(intakeSender({ ...ana, title: 'Dr.' }), 'Dr. Ana Soto');
-  assert.equal(intakeSender(null), '');
+const clinic = (clinicName, several) => intakeSender({ ...ana, clinicName }, several);
+
+test('nombra al doctor y a la clínica si existe, nunca a SpeakDent', () => {
+  assert.equal(intakeInviteText(clinic('Clínica Sonrisa Demo')), 'Completa tus datos antes de tu atención dental con la Dra. Ana Soto en Clínica Sonrisa Demo');
+  assert.equal(intakeInviteText(clinic('Sonrisa Demo')), 'Completa tus datos antes de tu atención dental con la Dra. Ana Soto en Clínica Sonrisa Demo');
+  assert.equal(intakeInviteText(clinic('')), 'Completa tus datos antes de tu atención dental con la Dra. Ana Soto');
+  assert.equal(intakeInviteText(intakeSender({ ...ana, title: 'Dr.' })), 'Completa tus datos antes de tu atención dental con el Dr. Ana Soto');
+  assert.equal(intakeInviteText(intakeSender({ ...ana, title: undefined })), 'Completa tus datos antes de tu atención dental con Dr(a). Ana Soto');
+  assert.equal(intakeInviteText(clinic('Clínica Demo', true)), 'Completa tus datos antes de tu atención dental en Clínica Demo', 'con más dentistas no promete al titular');
+  assert.equal(intakeInviteText(clinic('', true)), 'Completa tus datos antes de tu atención dental con la Dra. Ana Soto');
+  assert.deepEqual(clinic('Dra. Ana Soto'), { doctor: 'Dra. Ana Soto', clinic: '' }, 'no repite el nombre');
+  assert.equal(clinic('Drago Dental').clinic, 'Clínica Drago Dental', '«Dr» solo como palabra completa');
+  assert.equal(clinic('Centro Dental Demo').clinic, 'Centro Dental Demo');
+  assert.equal(intakeInviteText(intakeSender(null)), 'Completa tus datos antes de tu atención dental');
+  assert.equal(senderLabel(clinic('Clínica Demo')), 'Dra. Ana Soto · Clínica Demo');
 });
 
-test('el mensaje conserva el enlace y funciona sin perfil', () => {
-  assert.equal(intakeInviteMessage('https://x.cl/?c=1', 'clínica Demo'), 'Completa tus datos antes de tu atención dental en SpeakDent, clínica Demo: https://x.cl/?c=1');
-  assert.equal(intakeInviteMessage('https://x.cl/?c=1', ''), 'Completa tus datos antes de tu atención dental en SpeakDent: https://x.cl/?c=1');
+test('el mensaje pone el enlace en su propia línea y funciona sin nombre', () => {
+  assert.equal(intakeInviteMessage('https://x.cl/a', 'Hola'), 'Hola:\nhttps://x.cl/a');
+  assert.equal(intakeInviteMessage('https://x.cl/a'), 'Completa tus datos antes de tu atención dental:\nhttps://x.cl/a');
 });
 
 test('la vista previa escapa el nombre de la clínica', () => {
-  const tags = intakePreviewTags('clínica "><script>x</script>');
+  const tags = intakePreviewTags(clinic('"><script>x</script>'));
   assert.doesNotMatch(tags, /<script/);
   assert.match(tags, /&quot;&gt;&lt;script&gt;/);
 });
 
+test('enlace corto: legible, con código al azar, y lleva al formulario', () => {
+  const codes = new Set(Array.from({ length: 200 }, newIntakeCode));
+  assert.equal(codes.size, 200);
+  for (const code of codes) assert.match(code, INTAKE_CODE);
+  assert.equal(intakePublicUrl('k7m3pq9x', clinic('Clínica Ñuñoa & Cía.')), 'https://speakdent.cl/ingreso/clinica-nunoa-cia-k7m3pq9x');
+  assert.equal(intakePublicUrl('k7m3pq9x', intakeSender({ ...ana, title: 'Dr(a).' })), 'https://speakdent.cl/ingreso/dr-ana-soto-k7m3pq9x');
+  assert.equal(intakePublicUrl('k7m3pq9x'), 'https://speakdent.cl/ingreso/k7m3pq9x');
+  const form = (path) => intakeFormUrl('https://speakdent.cl' + path);
+  for (const path of ['/ingreso/clinica-demo-k7m3pq9x', '/ingreso/k7m3pq9x', '/ingreso/Clinica-Demo-K7M3PQ9X/']) assert.equal(form(path), 'https://speakdent.cl/api/ingreso-paciente?c=k7m3pq9x', path);
+  assert.equal(form('/ingreso?t=abc'), 'https://speakdent.cl/api/ingreso-paciente?t=abc');
+  for (const path of ['/ingresos', '/api/ingreso-paciente?c=1', '/']) assert.equal(form(path), null, path);
+});
+
 test('todos los botones de compartir usan el mismo texto', () => {
-  assert.match(src('app/page.tsx'), /intakeInviteMessage\(data\.url,data\.sender\)/);
-  assert.match(src('components/patient-intake-public-dialog.tsx'), /intakeInviteMessage\(link\.url, link\.sender\)/);
-  assert.match(src('components/patient-intake-dialog.tsx'), /intakeInviteText\(created\.sender\)/);
+  assert.match(src('app/page.tsx'), /intakeInviteMessage\(data\.url,data\.invite\)/);
+  assert.match(src('components/patient-intake-public-dialog.tsx'), /intakeInviteMessage\(link\.url, link\.invite\)/);
+  assert.match(src('components/patient-intake-dialog.tsx'), /created\.invite \|\| intakeInviteText\(\)/);
 });
 
 const canRun = typeof nodeModule.registerHooks === 'function' && await import('node:sqlite').then(() => true, () => false);
@@ -88,28 +109,57 @@ test('con base real: el enlace compartido y su vista previa muestran la cuenta q
     return response.json();
   };
   const preview = async (url) => {
-    const response = await form.GET(new Request(url));
+    const response = await form.GET(new Request(intakeFormUrl(url) ?? url));
     const html = await response.text();
     return { status: response.status, title: html.match(/property="og:title" content="([^"]*)"/)?.[1], description: html.match(/property="og:description" content="([^"]*)"/)?.[1] };
   };
 
+  const text = 'Completa tus datos antes de tu atención dental';
   const a = await post(shared, { userId: 'A', personalId: 'A' });
-  assert.equal(a.sender, 'clínica Sonrisa Demo');
-  assert.deepEqual(await preview(a.url), { status: 200, title: 'Datos de ingreso del paciente · clínica Sonrisa Demo', description: 'Completa tus datos antes de tu atención dental en SpeakDent, clínica Sonrisa Demo.' });
+  assert.match(a.url, /^https:\/\/speakdent\.cl\/ingreso\/clinica-sonrisa-demo-[a-z2-9]{8}$/);
+  assert.equal((await post(shared, { userId: 'A', personalId: 'A' })).url, a.url, 'el enlace es permanente');
+  assert.equal(a.invite, `${text} con la Dra. Ana Soto en Clínica Sonrisa Demo`);
+  assert.deepEqual(await preview(a.url), { status: 200, title: 'Dra. Ana Soto · Clínica Sonrisa Demo', description: a.invite + '.' });
 
   const b = await post(shared, { userId: 'B', personalId: 'B' });
-  assert.equal((await preview(b.url)).description, 'Completa tus datos antes de tu atención dental en SpeakDent, Dra. Ana Soto.');
+  assert.equal((await preview(b.url)).description, `${text} con la Dra. Ana Soto.`);
+
+  // Enlace largo entregado antes (QR impreso): sigue abriendo, y recibe un código corto fijo al volver a compartirlo.
+  const old = 'x'.repeat(32);
+  sqlite.prepare('INSERT INTO patient_intake_public_links (owner_id, public_token, created_at, updated_at) VALUES (?, ?, ?, ?)').run('C', old, '2026-12-01', '2026-12-01');
+  const c = await post(shared, { userId: 'C', personalId: 'C' });
+  const c2 = await post(shared, { userId: 'C', personalId: 'C' });
+  assert.equal(c.url, c2.url);
+  assert.deepEqual(await preview('https://speakdent.cl/api/ingreso-paciente?c=' + old), await preview(c.url));
+
+  // El paciente envía desde el enlace corto: el preingreso llega al espacio correcto.
+  const { HEALTH_QUESTIONS } = await import('../lib/health-declaration.ts');
+  const code = a.url.slice(-8);
+  const html = await (await form.GET(new Request(intakeFormUrl(a.url)))).text();
+  assert.match(html, new RegExp(`<form id="intake" data-t="" data-c="${code}">`));
+  assert.match(html, /fetch\('\/api\/ingreso-paciente'/);
+  await post(form, null, { t: '', c: code, names: 'Paciente', firstSurname: 'De', secondSurname: 'Prueba Demo', birthDate: '1990-01-01', email: 'p@example.com', emailConfirm: 'p@example.com', phone: '+56 911223344',
+    health: { answers: Object.fromEntries(HEALTH_QUESTIONS.map(q => [q.id, { a: 'no', d: '' }])), pregnancy: 'no', signer: 'Paciente De Prueba', accepted: true } });
+  assert.equal(sqlite.prepare("SELECT owner_id FROM patient_intake_links WHERE submitted_email = 'p@example.com'").get().owner_id, 'A');
+
+  // Clínica con más dentistas: se nombra solo la clínica.
+  sqlite.exec("CREATE TABLE clinic_members (clinic_id TEXT, status TEXT, role TEXT); INSERT INTO clinic_members VALUES ('A', 'activa', 'recepcion')");
+  assert.match((await preview(a.url)).title, /^Dra\. Ana Soto/, 'recepción no cuenta');
+  sqlite.exec("INSERT INTO clinic_members VALUES ('A', 'activa', 'dentista')");
+  assert.equal((await preview(a.url)).title, 'Clínica Sonrisa Demo');
 
   const invited = await post(personal, { userId: 'A', personalId: 'C' }, { email: 'paciente@example.com' });
   assert.equal(invited.emailStatus, 'sent');
-  assert.match(mails[0].text, /^Hola\. Clínica Sonrisa Demo te invita/);
-  assert.match((await preview(invited.url)).title, /clínica Sonrisa Demo$/);
+  assert.match(invited.url, /^https:\/\/speakdent\.cl\/ingreso\?t=/);
+  assert.equal(mails[0].from.name, 'Clínica Sonrisa Demo');
+  assert.match(mails[0].text, /^Hola\. Completa tus datos antes de tu atención dental en Clínica Sonrisa Demo\. /);
+  assert.equal((await preview(invited.url)).title, 'Clínica Sonrisa Demo');
 
-  // Sin perfil, o si el perfil no se puede leer, el formulario abre igual con el texto de siempre.
+  // Sin perfil, o si no se puede leer, el formulario abre igual con un texto sin nombres.
   const none = await post(shared, { userId: 'Z', personalId: 'Z' });
-  assert.deepEqual(await preview(none.url), { status: 200, title: 'Datos de ingreso del paciente', description: 'Completa tus datos antes de tu atención dental en SpeakDent.' });
+  assert.deepEqual(await preview(none.url), { status: 200, title: 'Datos de ingreso del paciente', description: text + '.' });
   sqlite.exec('DROP TABLE clinician_profiles');
   assert.equal((await preview(a.url)).status, 200);
-  const invalid = await preview('https://speakdent.cl/api/ingreso-paciente?c=no-existe');
-  assert.deepEqual(invalid, { status: 404, title: undefined, description: undefined }, 'un enlace inválido no revela a nadie');
+  for (const bad of ['https://speakdent.cl/ingreso/clinica-sonrisa-demo-zzzzzzzz', 'https://speakdent.cl/ingreso', 'https://speakdent.cl/api/ingreso-paciente?c=no-existe'])
+    assert.deepEqual(await preview(bad), { status: 404, title: undefined, description: undefined }, 'un enlace inválido no revela a nadie');
 });

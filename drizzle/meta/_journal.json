@@ -344,6 +344,13 @@
       "when": 1798135200000,
       "tag": "0081_tariff_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798221600000,
+      "tag": "0082_intake_short_link",
+      "breakpoints": true
     }
   ]
 }
