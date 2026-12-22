@@ -47,6 +47,7 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
   const [transcript, setTranscript] = useState("");
   const [interim, setInterim] = useState("");
   const [previewStatus, setPreviewStatus] = useState<"connecting" | "live" | "unavailable">("connecting");
+  const [previewProblem, setPreviewProblem] = useState("");
   const [speechError, setSpeechError] = useState("");
   const [identifying, setIdentifying] = useState(false);
   const [decision, setDecision] = useState<PatientDecision | null>(null);
@@ -108,8 +109,8 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
     autoPending.current = true;
     heard.current = { text: transcript, interim: "" };
     engine.current.start(transcript, {
-      onPreviewStatus: setPreviewStatus,
-      onStatus: (status) => { if (status === "starting") setPreviewStatus("connecting"); setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); if (status !== "error") setAudioRetry(null); },
+      onPreviewStatus: (status, reason) => { setPreviewStatus(status); setPreviewProblem(status === "unavailable" ? reason ?? "" : ""); },
+      onStatus: (status) => { if (status === "starting") { setPreviewStatus("connecting"); setPreviewProblem(""); } setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); if (status !== "error") setAudioRetry(null); },
       onTranscript: (text, spoken) => { heard.current = { text, interim: spoken }; setTranscript(text); setInterim(spoken); },
       onError: (message) => { setSpeechError(message); setAudioRetry(engine.current.hasPendingAudio?.() ? "main" : null); setListening(false); setInterim(""); },
       onEnd: () => { setListening(false); setInterim(""); afterDictation(); },
@@ -239,6 +240,7 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
             {!listening && !transcribing && transcript.trim().length >= 3 && !identifying && <Button type="button" size="lg" variant="outline" className="min-h-12" onClick={() => void identify(finalText())} data-testid="global-dictation-identify">{decision ? "Volver a buscar la ficha" : "Buscar la ficha"}</Button>}
             {!listening && !transcribing && transcript.trim().length >= 3 && <Button type="button" size="lg" variant="outline" className="min-h-12" disabled={transcribing || correction.correcting} onClick={() => void correction.correct(finalText())} data-testid="global-dictation-correct"><Sparkles className="mr-2 size-5" aria-hidden="true" />{correction.correcting ? "Redactando…" : "Corregir y redactar"}</Button>}
           </div>
+          {previewProblem && !listening && <p role="status" data-testid="preview-problem" className="text-xs text-[#646072]">El texto en vivo no funcionó en este dictado (código: {previewProblem}). El texto final sale del audio completo.</p>}
           {listening && <p role="status" className="font-medium text-[#594775]">{previewStatus === "live" ? "Dictado en vivo" : previewStatus === "unavailable" ? "Vista en vivo no disponible. El texto aparecerá al detener." : "Conectando vista previa…"} Al detener se busca la ficha y la IA corrige el texto.</p>}
           <p className="rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950" role="note">{AUDIO_DICTATION_NOTICE}</p>
           {transcribing && <p role="status" aria-live="polite" className="rounded-lg bg-sky-50 p-3 font-medium text-sky-950">Transcribiendo el audio con OpenAI… Espera que aparezca el texto antes de corregirlo.</p>}

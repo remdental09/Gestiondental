@@ -62,7 +62,7 @@ export function createAudioTranscription(): TranscriptionEngine {
       if (!session.stream) return;
       session.stopRealtime = startRealtimePreview(session.stream, (text) => {
         if (valid(session) && !session.uploading) session.handlers.onTranscript(session.base, text);
-      }, status => { if (valid(session)) session.handlers.onPreviewStatus?.(status); });
+      }, (status, reason) => { if (valid(session)) session.handlers.onPreviewStatus?.(status, reason); });
     };
     if (isMobile()) { realtime(); return; }
     const browser = window as Window & {
@@ -106,7 +106,7 @@ export function createAudioTranscription(): TranscriptionEngine {
           if (disabled || restarts >= 3) {
             if (!session.stopRealtime) session.stopRealtime = startRealtimePreview(session.stream!, (text) => {
               if (valid(session) && !session.uploading) session.handlers.onTranscript(session.base, [committedPreview, text].filter(Boolean).join(" "));
-            }, status => { if (valid(session)) session.handlers.onPreviewStatus?.(status); });
+            }, (status, reason) => { if (valid(session)) session.handlers.onPreviewStatus?.(status, reason); });
             return;
           }
           const delay = 500 * 2 ** restarts++;
