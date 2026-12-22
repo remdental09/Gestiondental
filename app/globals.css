@@ -427,6 +427,10 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 @media (prefers-reduced-motion: reduce) { .niza-point { animation: none; outline: 2px solid #594775; outline-offset: 2px; } }
 
 /* Lo que Niza va haciendo en el computador: puntero propio y marco de lo que pulsa o llena (lib/live-showcase.ts). */
+.niza-stop-layer { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; z-index: 2147483001; transform: translateX(-50%); }
+.niza-stop-layer button { pointer-events: auto; min-height: 44px; padding: 0 22px; border: 2px solid #fff; border-radius: 999px; background: #b42332; color: #fff; font-size: 15px; font-weight: 600; box-shadow: 0 6px 20px rgba(42, 37, 64, .4); cursor: pointer; }
+.niza-stop-layer button:focus-visible { outline: 3px solid #594775; outline-offset: 2px; }
+@media print { .niza-stop-layer { display: none; } }
 .niza-showcase { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; }
 .niza-pointer { position: absolute; left: 0; top: 0; transition: transform .17s ease-out; }
 .niza-pointer::before { content: ""; position: absolute; width: 22px; height: 26px; background: #594775; clip-path: polygon(0 0, 0 78%, 24% 60%, 42% 100%, 60% 92%, 43% 54%, 74% 54%); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }

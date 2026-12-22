@@ -61,6 +61,7 @@ import { COMPLETE_TASK } from "@/lib/live-task-tools";
 import { isStopUiOrder, stopUiActions, revealUiElement } from "@/lib/live-scroll-control";
 import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
+import { showStopButton } from "@/lib/live-stop-button";
 import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
 import { ORDER_SETTLE_MS, OrderAfterStop } from "@/lib/live-order-resume";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
@@ -3177,7 +3178,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     return () => { for (const type of types) window.removeEventListener(type, onHuman, true); window.clearInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionOpen, chatOpen]);
-  const stopControl = uiWorking && <button type="button" data-testid="niza-stop" onClick={() => humanStop(BUTTON_STOP_NOTICE)} className="min-h-9 self-start rounded-full border border-[#b42332] bg-white px-4 text-sm font-semibold text-[#b42332] shadow-sm">Detener</button>;
+  // «Detener» va en su propia capa, por encima de cualquier ventana y de la pantalla del micrófono.
+  useEffect(() => uiWorking ? showStopButton(() => humanStopRef.current(BUTTON_STOP_NOTICE)) : undefined, [uiWorking]);
   useEffect(()=>{if(!chatOpen&&!sessionOpen){attachedImageRef.current=null;setAttachedImage(null);}},[chatOpen,sessionOpen]);
 
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
@@ -3611,7 +3613,6 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         {idleNotice && !sessionOpen && !floating && <p role="status" className="text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
       {creditNotice && sessionOpen && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="gpt-live-credit-notice">{creditNotice}</p>}
       {navigationMessage && <p className="text-sm text-[#473a6d]" data-testid="gpt-live-navigation">{navigationMessage}</p>}
-      {stopControl}
       {uiStopNotice && !chatOpen && <p role="status" className="text-xs text-[#473a6d]" data-testid="niza-stop-notice">{uiStopNotice}</p>}
       {chatPanel}
       {mobileActivity}
