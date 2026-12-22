@@ -1,6 +1,6 @@
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 import { loadClinic } from "@/app/clinic-profile-db";
-import { CLIMA_TTL_MS, DEFAULT_CITY, describeCode, findPlace, readPlace, type ClimaCiudad, type Lugar } from "@/lib/clima";
+import { CLIMA_TTL_MS, copiaVigente, DEFAULT_CITY, describeCode, findPlace, readPlace, type ClimaCiudad, type Lugar } from "@/lib/clima";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -36,7 +36,8 @@ export async function GET() {
   } catch (error) {
     // Queda en los registros del Worker por qué falló la fuente (sin datos del espacio).
     console.warn("clima: fuente con error", error instanceof Error ? error.message : "desconocido");
-    if (hit) return answer(hit.clima);
+    // Una lectura de más de 3 horas ya no es la de ahora: mejor que la pida el navegador.
+    if (hit && copiaVigente(hit.clima.consultado)) return answer(hit.clima);
     return problem("No se pudo leer el clima.", 503, ciudad);
   }
 }

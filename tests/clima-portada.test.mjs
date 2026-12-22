@@ -56,4 +56,5 @@ test("clima: una copia de ayer no se muestra como la temperatura de ahora", () =
   assert.equal(copiaVigente("2026-12-22T14:00:00Z", now), true);
   assert.equal(copiaVigente("2026-12-21T15:00:00Z", now), false);
   assert.equal(copiaVigente(undefined, now), false);
+  assert.match(read("app/api/clima/route.ts"), /if \(hit && copiaVigente\(hit\.clima\.consultado\)\)/, "tampoco la copia del servidor");
 });
