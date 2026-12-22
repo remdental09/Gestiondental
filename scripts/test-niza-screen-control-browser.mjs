@@ -44,6 +44,53 @@ try {
     assert.deepEqual(result, { initially: false, visible: true, scrollY: true, ambiguous: 2, field: true, option: true, value: "Prueba", material: "Zirconio" });
     await page.close();
 
+    // Desplegable dentro de una ventana que se cierra con cualquier toque en su fondo: se abre de verdad, el profesional puede
+    // tocar una opción y ni elegir ni Escape cierran la ventana de atrás.
+    page = await fixture(width, `<div class="spacer"></div><div role="dialog" aria-modal="true" aria-label="Pieza" class="modal" onclick="this.remove()" onkeydown="event.key==='Escape'&&this.remove()">
+      <label>Estado<select id="s"><option>Sana</option><option disabled>Reservada</option><optgroup label="Lesiones"><option>Caries</option></optgroup></select></label></div>`);
+    const opened = await page.evaluate(() => window.runLiveComputer("click", { label: "Estado" }));
+    assert.deepEqual([opened.done, opened.options], [true, ["Sana", "Reservada", "Caries"]]);
+    assert.equal((await page.evaluate(() => window.runLiveComputer("click", { label: "Reservada" }))).done, false);
+    await page.getByRole("option", { name: "Caries" }).last().click();
+    assert.deepEqual(await page.evaluate(() => [document.querySelector("#s").value, document.querySelectorAll("[data-niza-list]").length, document.querySelectorAll("[role=dialog]").length]), ["Caries", 0, 1]);
+    const pressed = await page.evaluate(() => window.runLiveUi("press_button", { label: "Estado" }));
+    assert.equal(await page.locator("[data-niza-list]").count(), 1, JSON.stringify(pressed));
+    assert.equal((await page.evaluate(() => window.runLiveUi("close_window", {}))).closed, true);
+    assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("[data-niza-list]").length, document.querySelectorAll("[role=dialog]").length]), [0, 1]);
+    await page.close();
+
+    // Panel de la propia página: primero se busca en él, y con algo escrito pregunta antes de cerrarlo.
+    page = await fixture(width, `<button type="button">Agregar</button><div role="dialog" aria-label="Alertas" style="position:absolute;top:60px;left:0;background:white">
+      <button type="button" aria-label="Cerrar alertas" onclick="this.parentElement.remove()">X</button><label>Nueva alerta<input></label><button type="button" onclick="window.added=1">Agregar</button></div>`);
+    const panel = await page.evaluate(async () => {
+      const press = await window.runLiveUi("press_button", { label: "Agregar" });
+      await window.runLiveUi("fill_field", { label: "Nueva alerta", text: "Prueba" });
+      const ask = await window.runLiveUi("close_window", {});
+      const still = document.querySelectorAll("[role=dialog]").length;
+      const closed = await window.runLiveUi("close_window", {}, true);
+      return [press.pressed, window.added, ask.needsVoiceConfirmation, still, closed.closed, document.querySelectorAll("[role=dialog]").length];
+    });
+    assert.deepEqual(panel, [true, 1, true, 1, true, 0]);
+    await page.close();
+
+    // Pantalla redibujada: se reencuentra el mismo control; si hay dos iguales, si es delicado o si cambió la ficha, no.
+    page = await fixture(width, `<div id="z"></div>`);
+    const again = await page.evaluate(async () => {
+      const zone = document.querySelector("#z"), hits = window.hits = [];
+      const draw = html => { zone.innerHTML = html; };
+      const ref = async (query) => (await window.runLiveComputer("look_at_screen", { query })).view.find(line => /^e\d+ /.test(line)).split(" ")[0];
+      const button = label => `<button type="button" onclick="window.hits.push('${label}')">${label}</button>`;
+      const out = [];
+      document.title = "Ficha uno";
+      draw(button("Editar")); let r = await ref("Editar"); draw(button("Editar")); out.push((await window.runLiveComputer("click", { ref: r })).pressed === true);
+      r = await ref("Editar"); draw(button("Editar") + button("Editar")); out.push((await window.runLiveComputer("click", { ref: r })).done);
+      draw(button("Eliminar nota")); r = await ref("Eliminar"); draw(button("Eliminar nota")); out.push((await window.runLiveComputer("click", { ref: r }, true)).done);
+      draw(button("Editar")); r = await ref("Editar"); document.title = "Ficha dos"; draw(button("Editar")); const other = await window.runLiveComputer("click", { ref: r }); out.push(other.done, other.view.length > 1);
+      return [...out, hits.length];
+    });
+    assert.deepEqual(again, [true, false, false, false, true, 1]);
+    await page.close();
+
     // Tras actuar en la misma pantalla, la vista trae solo lo que cambió (no repite el menú entero en cada clic).
     page = await fixture(width, `<nav>${Array.from({ length: 30 }, (_, i) => `<button type="button">Menú ${i + 1}</button>`).join("")}</nav>
       <main><button type="button" id="t" aria-pressed="false" onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') === 'true' ? 'false' : 'true')">Activar aviso</button></main>`);

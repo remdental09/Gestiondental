@@ -39,9 +39,10 @@ export class ClinicalContext{
   private patient?:number;
   private tooth?:{fdi:number;faces:string[];source:string;until:number};
   private budget?:{id:number;until:number};
+  private onScreen?:number;
   private revision=0;
   checkpoint(){const initial=this.revision;return ()=>initial===this.revision}
-  reset(){this.patient=undefined;this.tooth=undefined;this.budget=undefined;this.revision++}
+  reset(){this.patient=undefined;this.onScreen=undefined;this.tooth=undefined;this.budget=undefined;this.revision++}
   focus(patient:unknown){
     if(this.patient!==patient){this.reset();if(valid(patient))this.patient=patient}
   }
@@ -53,6 +54,12 @@ export class ClinicalContext{
     if(teeth.size!==1||!valid(fdi)||!isFdiTooth(fdi))return;
     const faces=[...new Set(items.map(i=>i.surface).filter((v):v is string=>typeof v==="string"&&/^[VPMDO]$/.test(v)))];
     this.tooth={fdi,faces,source,until:now+600000};
+  }
+  /** Pieza elegida en el odontograma abierto (con el mouse o por Niza). Solo cuenta cuando cambia: no pisa una pieza dictada después. */
+  screenTooth(patient:unknown,fdi:number|null,now=Date.now()){
+    if(!valid(patient)||patient!==this.patient||!fdi||fdi===this.onScreen)return;
+    this.onScreen=fdi;
+    this.remember(patient,[{toothFDI:fdi}],"pieza seleccionada en el odontograma",now);
   }
   specialtyFocus(patient:unknown,result:Data|undefined,now=Date.now()){
     // Una consulta general o ambigua nunca convierte la primera fila en la pieza activa.

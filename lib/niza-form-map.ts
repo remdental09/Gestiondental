@@ -137,6 +137,6 @@ export class FormOutlineGate {
     this.seen.add(key);
     if (known && !full) return { title, known: true, empty };
     const id = formByTitle(title)?.id;
-    return { title, ...(id ? { id } : {}), boxes, ...(choices?.length ? { choices } : {}), buttons, how: "Estas son todas las cajas y botones, también los que están más abajo: llena con fill_form y pulsa con press_button, sin mirar ni desplazar la pantalla." };
+    return { title, ...(id ? { id } : {}), boxes, ...(choices?.length ? { choices } : {}), buttons, how: boxes.length ? "Estas son todas las cajas y botones, también los que están más abajo: llena con fill_form y pulsa con press_button, sin mirar ni desplazar la pantalla." : "Esta ventana no tiene cajas, solo estos botones: pulsa con press_button y ciérrala con close_window." };
   }
 }

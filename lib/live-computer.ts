@@ -6,7 +6,10 @@ import {
   missingButtonMessage, needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
-import { elementForRef, refFor } from "./live-refs.ts";
+import { elementForRef, noteRef, refFor, refNote } from "./live-refs.ts";
+import { isMenu, noteExpanded, openPanel, panelTitle } from "./live-panel.ts";
+import { closeSelectList, openSelectList, opensAsList } from "./live-select-list.ts";
+import { toothButton, toothFromLabel } from "./live-tooth-target.ts";
 import { pickByFieldName } from "./niza-form-map.ts";
 import { showAct } from "./live-showcase.ts";
 import { watchScreen, type ScreenWatch } from "./live-settle.ts";
@@ -163,8 +166,15 @@ function describe(el: HTMLElement): string {
   const double = el.getAttribute("data-live-double") || el.parentElement?.getAttribute("data-live-double");
   if (double) line += ` [doble clic: ${double}]`;
   const context = contextLabel(el);
+  noteRef(ref, { label, context, kind, place: placeNow() });
   if (context && normalizeLabel(context) !== normalizeLabel(label)) line += ` — en ${clean(context, 50)}`;
   return line;
+}
+
+/** Pantalla en que se entregó una referencia: la ruta, la ficha (va en el título de la página) y la ventana abierta. */
+function placeNow(): string {
+  const dialog = activeDialog();
+  return [location.pathname, location.search, document.title, dialog ? screenTitle() : ""].join("|");
 }
 
 // ——— Lo que se ve ———
@@ -176,6 +186,9 @@ function scopes(): HTMLElement[] {
   const base = dialog ?? document.body;
   // Menús y listas abiertas viven fuera (en un portal): también se ven.
   const popups = Array.from(document.querySelectorAll<HTMLElement>(POPUPS)).filter(el => visible(el) && !base.contains(el) && !own(el) && !el.parentElement?.closest(POPUPS));
+  // Un panel de la propia página (Alertas, Acceso rápido) va primero: es donde se está trabajando.
+  const panel = openPanel();
+  if (panel && !popups.some(el => el.contains(panel) || panel.contains(el))) popups.unshift(panel);
   return [...popups, base];
 }
 
@@ -217,12 +230,13 @@ function locateUi(args: Record<string, unknown>): { elements: HTMLElement[]; mat
 
 async function scrollToUi(args: Record<string, unknown>): Promise<ComputerResult> {
   const boundary = activeDialog() ?? null;
-  let el: HTMLElement | null = null;
+  const tooth = args.ref || args.context ? null : toothFromLabel(args.query);
+  let el: HTMLElement | null = tooth ? await toothButton(tooth) : null;
   if (typeof args.ref === "string" && args.ref.trim()) {
     el = elementForRef(args.ref);
     if (!el || !visible(el) || own(el) || !scopes().some(root => root.contains(el!)))
       return { done: false, inView: false, message: "La referencia ya no pertenece a la vista activa. Consulta find_ui_element otra vez." };
-  } else {
+  } else if (!el) {
     const found = locateUi(args);
     if (found.elements.length > 1) return { done: false, matches: found.matches, total: found.elements.length, message: "Hay varios destinos. Elige una referencia de matches." };
     el = found.elements[0] ?? null;
@@ -245,7 +259,7 @@ function inView(el: Element): -1 | 0 | 1 {
 
 type Snapshot = { lines: string[]; elements: HTMLElement[]; above: number; below: number; truncated: boolean };
 
-export function snapshot(options: { all?: boolean; query?: string; maxLines?: number; maxChars?: number; deep?: boolean } = {}): Snapshot {
+export function snapshot(options: { all?: boolean; query?: string; maxLines?: number; maxChars?: number; deep?: boolean; only?: HTMLElement } = {}): Snapshot {
   const lines: string[] = [];
   const elements: HTMLElement[] = [];
   const max = options.maxLines ?? 160;
@@ -267,6 +281,8 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
     if (pos < 0) above++; else if (pos > 0) below++;
     return pos === 0;
   };
+  const roots = options.only ? [options.only] : scopes();
+  let root: HTMLElement | undefined;
   const walk = (el: HTMLElement, textAllowed: boolean) => {
     if (SKIP_TAGS.has(el.tagName) && !el.hasAttribute("data-tooth-cell")) {
       // Un dibujo con nombre (odontograma, gráfico) se menciona, sin su detalle.
@@ -276,6 +292,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       if (deep) for (const zone of zones) if (where(zone)) push(describe(zone), zone);
       return;
     }
+    if (el !== root && roots.includes(el)) return; // ya se leyó, o se leerá, por su cuenta
     if (own(el) || el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return;
     if (!el.getClientRects().length) {
       let style: CSSStyleDeclaration | null = null;
@@ -316,14 +333,26 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
     for (const child of Array.from(el.children)) walk(child as HTMLElement, textAllowed);
   };
   pointerCache = new WeakMap();
-  try { for (const scope of scopes()) walk(scope, true); } finally { pointerCache = null; }
+  try { for (root of roots) walk(root, true); } finally { pointerCache = null; }
   return { lines, elements, above, below, truncated };
 }
 
+const dialogName = (dialog: HTMLElement) => clean(dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent, 80);
 function screenTitle(): string {
   const dialog = activeDialog();
-  if (dialog) return "Ventana abierta: «" + clean(dialog.getAttribute("aria-label") || labelledBy(dialog) || dialog.querySelector("h1, h2, h3, [data-slot='dialog-title']")?.textContent, 80) + "»";
+  if (dialog) return "Ventana abierta: «" + dialogName(dialog) + "»";
   return "Página: " + clean(document.title, 60);
+}
+
+/** Encabezado de la vista: la pantalla y, si hay algo abierto encima, qué es y cómo se cierra. */
+function viewHead(): string[] {
+  const panel = openPanel();
+  return [screenTitle(), ...(panel ? [`Encima está abierto ${isMenu(panel) ? "el menú" : "el panel"} «${panelTitle(panel)}» (se cierra con close_window)`] : [])];
+}
+/** Nombre de lo que está encima (panel o ventana), para saber si se abrió o se cerró algo. */
+function layerTitle(): string {
+  const panel = openPanel();
+  return [activeDialog() ? screenTitle() : "", panel ? "«" + panelTitle(panel) + "»" : ""].filter(Boolean).join(" › ");
 }
 
 function moreHint(shot: Snapshot): string | undefined {
@@ -337,8 +366,8 @@ function moreHint(shot: Snapshot): string | undefined {
 async function look(args: Record<string, unknown>): Promise<ComputerResult> {
   const check = expected(args) ? await verifyShown(expected(args)) : null;
   const shot = snapshot({ all: args.all === true, query: typeof args.query === "string" ? args.query : undefined });
-  const view = [screenTitle(), ...shot.lines];
-  received = { url: location.pathname + location.search, dialog: activeDialog() ? screenTitle() : "", lines: new Set(shot.lines) };
+  const view = [...viewHead(), ...shot.lines];
+  received = { url: location.pathname + location.search, dialog: layerTitle(), lines: new Set(shot.lines) };
   if (check) return { done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: check.note.trim() };
   return { done: true, view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
 }
@@ -355,10 +384,27 @@ export function similarLabels(wanted: string, labels: string[]): string[] {
 }
 
 type Found = { element?: HTMLElement; error?: ComputerResult };
+/** La referencia ya no existe porque la pantalla se redibujó: el mismo control (nombre, tipo, grupo y ficha), si queda uno solo. */
+function relocate(ref: string, accept: (el: HTMLElement) => boolean): HTMLElement | null {
+  const note = refNote(ref);
+  if (!note?.label || note.place !== placeNow()) return null;
+  const same = snapshot({ all: true, deep: true, maxLines: 600, maxChars: 60_000 }).elements
+    .filter(el => accept(el) && elementLabel(el) === note.label && kindOf(el) === note.kind && contextLabel(el) === note.context);
+  // Lo delicado nunca se reubica: su «sí» hablado vale para el elemento por el que se preguntó.
+  return same.length === 1 && !needsSpokenYes(same[0], note.label) ? same[0] : null;
+}
+
 function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => boolean = () => true): Found {
   if (typeof args.ref === "string" && args.ref.trim()) {
     const element = elementForRef(args.ref);
-    if (!element || !visible(element)) return { error: { done: false, message: `«${args.ref}» ya no está en pantalla (la pantalla cambió). Usa look_at_screen otra vez.` } };
+    if (!element || !visible(element)) {
+      const again = relocate(args.ref, accept);
+      if (again) return { element: again };
+      // Con la pantalla de ahora en la misma respuesta, Niza corrige sin otra vuelta.
+      const shot = snapshot({ maxLines: VIEW_LINES });
+      received = { url: location.pathname + location.search, dialog: layerTitle(), lines: new Set(shot.lines) };
+      return { error: { done: false, view: [...viewHead(), ...shot.lines], message: `«${args.ref}» ya no está en pantalla (la pantalla cambió). En view está la pantalla de ahora: elige ahí y repite.` } };
+    }
     if (!accept(element) || !scopes().some(root => root.contains(element)) || own(element) ||
         (typeof args.context === "string" && !normalizeLabel(contextLabel(element)).includes(normalizeLabel(args.context))) ||
         (typeof args.label === "string" && args.label.trim() && normalizeLabel(args.label) !== normalizeLabel(elementLabel(element)))) {
@@ -373,7 +419,8 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
   const shot = snapshot({ all: true, deep: true, maxLines: 600, maxChars: 60_000 });
   const candidates = shot.elements.filter(el => accept(el) && (typeof args.context !== "string" || normalizeLabel(contextLabel(el)).includes(normalizeLabel(args.context))));
-  const options = candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index, rank: (uiElementInView(el) ? 0 : 1) + (foldedIn(el) ? 4 : 0) + (el.closest("header, nav, aside, [role=banner], [role=navigation]") ? 2 : 0) }));
+  const panel = openPanel();
+  const options = candidates.map((el, index) => ({ label: elementLabel(el), context: clean(contextLabel(el), 50), index, rank: (panel && !panel.contains(el) ? 8 : 0) + (uiElementInView(el) ? 0 : 1) + (foldedIn(el) ? 4 : 0) + (el.closest("header, nav, aside, [role=banner], [role=navigation]") ? 2 : 0) }));
   let { match, ambiguous } = pickButton(wanted, options);
   // «el botón Guardar», «la pestaña Pagos»: se dice qué es, pero en pantalla solo está el nombre.
   if (!match && !ambiguous) ({ match, ambiguous } = pickButton(wanted.replace(KIND_WORDS, ""), options));
@@ -403,9 +450,8 @@ async function reach(args: Record<string, unknown>, accept?: (el: HTMLElement) =
 type Fingerprint = { url: string; dialog: string; text: number; lines: Set<string>; refs: Set<string>; focus: string };
 type Before = Fingerprint & { watch: ScreenWatch };
 function fingerprintOf(shot: Snapshot): Fingerprint {
-  const dialog = activeDialog();
   const focused = document.activeElement as HTMLElement | null;
-  return { url: location.pathname + location.search, dialog: dialog ? screenTitle() : "", text: (document.body.innerText ?? "").length, lines: new Set(shot.lines), refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
+  return { url: location.pathname + location.search, dialog: layerTitle(), text: (document.body.innerText ?? "").length, lines: new Set(shot.lines), refs: new Set(shot.elements.map(refFor)), focus: focused && focused !== document.body ? refFor(focused) : "" };
 }
 /** Foto de la pantalla antes de actuar; desde aquí se vigila cuándo vuelve a quedar quieta (lib/live-settle.ts). */
 function fingerprint(): Before {
@@ -451,6 +497,13 @@ async function afterAction(before: Before, message: string, extra: Partial<Compu
   // valiendo para lo demás). Cada clic devolvía la pantalla entera, con el menú lateral repetido (auditoría de escritorio, 20-dic-2026).
   // La base es lo último entregado a Niza, no la pantalla de antes de actuar: lo que cargó solo entre dos lecturas, o lo que
   // una vista recortada dejó fuera, no se da por conocido.
+  // Se abrió un menú o un panel sobre la misma página: basta con lo que trae; la página de atrás no cambió.
+  const panel = after.dialog !== before.dialog && after.url === before.url ? openPanel() : undefined;
+  if (panel) {
+    const inside = snapshot({ all: true, only: panel, maxLines: VIEW_LINES });
+    received = { url: after.url, dialog: after.dialog, lines: new Set([...(received?.url === after.url ? received.lines : []), ...inside.lines]) };
+    return { done: true, ...extra, message, changed: changes(before, after), view: [...viewHead(), ...inside.lines, "(solo lo que se abrió; lo de atrás sigue igual)"], ...(inside.truncated ? { more: moreHint(inside) } : {}) };
+  }
   const known = received && received.url === after.url && received.dialog === after.dialog ? received.lines : null;
   const fresh = known ? shot.lines.filter(line => !known.has(line)) : shot.lines;
   const delta = !!known && known.size > 0 && shot.lines.length > DELTA_MIN_LINES && fresh.length <= Math.min(DELTA_MAX_FRESH, Math.floor(shot.lines.length / 2));
@@ -458,7 +511,7 @@ async function afterAction(before: Before, message: string, extra: Partial<Compu
   const view = { ...shot, lines: shown, truncated: shot.truncated || (!delta && shot.lines.length > VIEW_LINES) };
   received = { url: after.url, dialog: after.dialog, lines: new Set(delta ? [...known!, ...shown] : shown) };
   const note = delta ? [fresh.length ? `(solo lo que cambió; otras ${shot.lines.length - fresh.length} líneas siguen igual y sus referencias valen. look_at_screen muestra todo)` : `(nada nuevo a la vista; ${shot.lines.length} líneas siguen igual y sus referencias valen. look_at_screen muestra todo)`] : [];
-  return { done: true, ...extra, message, changed: changes(before, after), view: [screenTitle(), ...view.lines, ...note], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
+  return { done: true, ...extra, message, changed: changes(before, after), view: [...viewHead(), ...view.lines, ...note], ...(moreHint(view) ? { more: moreHint(view) } : {}) };
 }
 
 // ——— Mouse como persona ———
@@ -550,7 +603,9 @@ function blockedReason(el: HTMLElement, label: string): string | null {
 }
 
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
-  const found = await reach(args, isInteractive);
+  // «La pieza 2.5»: si está en otro cuadrante o dentición, primero se muestra.
+  const tooth = args.ref || args.context ? null : toothFromLabel(args.label), cell = tooth ? await toothButton(tooth) : null;
+  const found = cell ? { element: cell } : await reach(args, isInteractive);
   if (!found.element) return found.error!;
   const el = found.element;
   const label = elementLabel(el);
@@ -568,11 +623,17 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   }
   // Primero se trae a la vista: así «qué cambió» compara la misma parte de la pantalla y no cuenta el desplazamiento.
   el.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
-  const wasActive = /\((?:[^()]*, )?(?:seleccionada|actual|marcada)\b/.test(describe(el));
+  const wasActive = /\((?:[^()]*, )?(?:seleccionada|actual|marcada|activado)\b/.test(describe(el));
   const before = fingerprint();
   const dialogs = openAlertDialogs();
   const tabs = trackNewTabs();
   try {
+  if (!args.hover && opensAsList(el)) {
+    const list = el as unknown as HTMLSelectElement;
+    openSelectList(list, label);
+    const options = Array.from(list.options).map(option => clean(option.textContent)).filter(Boolean).slice(0, 40);
+    return await afterAction(before, `Desplegué «${label}»: ${options.length} opciones a la vista.`, { pressed: true, options });
+  }
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
   if (!args.hover) {
     const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
@@ -585,6 +646,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     if (!tabs.blocked) check = await verifyShown(expected(args));
   }
   const result = await afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
+  if (!args.hover) noteExpanded(el);
   if (tabs.blocked) return { ...result, done: false, popupBlocked: true, message: popupBlockedMessage(label) };
   if (!args.hover && el instanceof HTMLButtonElement && el.type==="submit" && el.form?.isConnected) {
     const invalid = el.form.querySelector<HTMLElement>(":invalid, [aria-invalid=true]");
@@ -754,7 +816,12 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     void showAct(el as unknown as HTMLElement, "write");
     const before = fingerprint();
     setNativeValue(el as unknown as Control, option.value);
-    const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
+    closeSelectList();
+    const where = clean(contextLabel(el as unknown as HTMLElement), 60);
+    const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}»${where && where !== label ? ` (${where})` : ""}.`);
+    // La app pide revisar antes de guardar: no falló, falta la respuesta del profesional.
+    const review = activeDialog();
+    if (review && result.changed?.some(line => line.startsWith("se abrió: "))) return { ...result, message: `Elegí «${picked.match.label}» en «${label}» y la app abrió «${dialogName(review)}»: todavía NO está guardado. Lee lo que dice y pregunta si lo confirma; según su respuesta pulsa el botón que corresponde.` };
     const problem = inputProblem(el as unknown as Control, option.value);
     return problem || el.selectedIndex !== picked.match.index ? {...result,done:false,message:problem || "La selección no se conservó."} : result;
   }

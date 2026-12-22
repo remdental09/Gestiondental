@@ -15,6 +15,16 @@ export function refFor(element: Element): string {
   return ref;
 }
 
+/** Qué era y dónde estaba cada referencia entregada: si la pantalla se redibujó, permite volver a encontrar el mismo control. */
+export type RefNote = { label: string; context: string; kind: string; place: string };
+const notes = new Map<string, RefNote>();
+export function noteRef(ref: string, note: RefNote) {
+  notes.delete(ref);
+  notes.set(ref, note);
+  if (notes.size > 2000) notes.delete(notes.keys().next().value!);
+}
+export const refNote = (ref: string): RefNote | undefined => notes.get(ref.trim().toLowerCase());
+
 export function elementForRef(ref: string): HTMLElement | null {
   const element = byRef.get(ref.trim().toLowerCase())?.deref();
   return element && element.isConnected ? element as HTMLElement : null;

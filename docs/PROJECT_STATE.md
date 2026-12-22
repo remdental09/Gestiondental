@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Niza trabaja en ventanas, paneles y desplegables · 22 de diciembre de 2026
+- Pedido de Luis: reconocer lo que se abre como nueva pantalla de trabajo, desplegar listas, cerrar hablando, recuperarse de fallos y mantener la pieza elegida. Detalle en `docs/NIZA-CONTROL-PANTALLA.md`; regla `clic-ventana-es-la-pantalla-de-trabajo`.
+- Corregido en la app: el odontograma volvía a la 3.6 al cambiar de pestaña (`lib/tooth-selection.ts`, solo en memoria).
+- Pruebas: `tests/niza-ventanas-trabajo.test.mjs`, `scripts/test-niza-screen-control-browser.mjs` (CI) y `scripts/test-niza-showcase-browser.mjs` (manual). Pendiente voz real.
+
 ## Niza muestra en el computador lo que va haciendo · 22 de diciembre de 2026
 - Pedido de Luis: que el dentista siga en el PC lo que hace Niza. Reemplaza la regla del 20-dic que conservaba la vista al guardar (`vista-pc-conserva-en-guardado`, retirada) por `vista-pc-muestra-lo-que-hace`.
 - `lib/live-showcase.ts`: puntero «Niza» y recuadro en lo que pulsa o escribe (180 ms antes del clic; capa propia que no recibe clics). `lib/live-steps.ts`: últimos cinco pasos en la tarjeta. `resultTarget` (lib/live-screen-activity.ts): al guardar, abre el lugar donde quedó (ficha, Presupuestos, Agenda, Documentación) después de responder.
