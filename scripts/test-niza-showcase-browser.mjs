@@ -143,6 +143,13 @@ for(const [width,voice] of [[1366,true]]){
  assert.equal(saved.verified,true,JSON.stringify(saved));
  await p.waitForTimeout(900);await shot('2-guardado');
  // 3) Un clic: el puntero de Niza llega al botón y lo enmarca antes de pulsar.
+ // Primero, el profesional toma el control mientras el puntero viaja: no se pulsa.
+ await emit('Abre editar datos','click',{label:'Editar datos'});
+ await p.locator('.niza-ring').first().waitFor({timeout:3000});await p.mouse.click(5,5);
+ await p.waitForFunction(()=>window.receipt);await p.waitForTimeout(400);
+ assert.equal((await p.evaluate(()=>window.receipt)).pressed,false);
+ assert.equal(await p.getByText('Editar datos del paciente',{exact:true}).count(),0,'detenida, no abre la ventana');
+ await p.waitForTimeout(2000);
  const clicking=emit('Abre editar datos','click',{label:'Editar datos'});
  await p.locator('.niza-ring').first().waitFor({timeout:3000});await shot('3-puntero');
  await clicking;await p.waitForFunction(()=>window.receipt);

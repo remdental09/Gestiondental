@@ -483,7 +483,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   // En el computador el puntero de Niza llega antes de pulsar (lib/live-showcase.ts); la comprobación de abajo va después de esa espera.
   if (!opensOutside(target.element)) {
     target.element.scrollIntoView({ block: "center", behavior: "smooth" });
-    await showAct(target.element, "click");
+    if (!await showAct(target.element, "click")) return { pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
   }
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };

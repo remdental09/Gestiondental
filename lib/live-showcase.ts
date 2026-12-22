@@ -17,11 +17,16 @@ let rings: Array<{ el: HTMLElement; box: HTMLDivElement; until: number }> = [];
 let target: HTMLElement | null = null;
 let restAt = 0;
 let frame = 0;
+let cancelled = 0;
 
 const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
+/** «Detener», el control tomado a mano o el cierre anulan el clic que esperaba al puntero, aunque luego se reanude. */
+export function cancelPendingAct(): void { ++cancelled; }
+
 export function setShowcase(on: boolean): void {
   enabled = on;
+  if (!on) cancelPendingAct();
   if (on || typeof document === "undefined") return;
   if (frame) cancelAnimationFrame(frame);
   frame = 0; rings = []; target = null;
@@ -73,9 +78,10 @@ function paint() {
   if (rings.length || target) frame = requestAnimationFrame(paint);
 }
 
-/** Muestra dónde actúa Niza. En un clic espera a que el puntero llegue; al escribir no espera (varias cajas a la vez). */
-export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<void> {
-  if (!enabled || typeof document === "undefined" || !el.isConnected) return;
+/** Muestra dónde actúa Niza; false = se detuvo mientras el puntero viajaba y no se debe pulsar. En un clic espera a que el puntero llegue; al escribir no espera (varias cajas a la vez). */
+export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<boolean> {
+  if (!enabled || typeof document === "undefined" || !el.isConnected) return true;
+  const turn = cancelled;
   if (kind === "click") {
     // Lo que va a pulsar tiene que verse: si quedó fuera de la pantalla, primero se trae a la vista.
     const r = el.getBoundingClientRect();
@@ -103,4 +109,5 @@ export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<void
   if (frame) cancelAnimationFrame(frame);
   paint();
   if (kind === "click" && !reduced()) await new Promise(resolve => setTimeout(resolve, SHOWCASE_TRAVEL_MS));
+  return turn === cancelled;
 }

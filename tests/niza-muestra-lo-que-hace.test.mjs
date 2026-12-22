@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { presentScreenActivity, resultTarget, screenActivity, screenReferenceLines } from "../lib/live-screen-activity.ts";
 import { SILENT_STEPS, addStep, endStep, stepFor, stepState } from "../lib/live-steps.ts";
-import { setShowcase, showAct } from "../lib/live-showcase.ts";
+import { cancelPendingAct, setShowcase, showAct } from "../lib/live-showcase.ts";
 
 const json = value => JSON.stringify(value);
 const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
@@ -95,4 +95,27 @@ test("solo en el computador con pantalla: el puntero nace apagado y el panel lo 
 test("una consulta clínica por ID no mueve la pantalla; lo guardado sí se muestra", () => {
   const consulted = JSON.stringify({ patientId: 2, exam: null });
   assert.equal(resultTarget("consult_specialty_record", { patientId: 2, specialty: "periodoncia" }, consulted, { section: "Pacientes" }), undefined);
+});
+
+test("detener mientras el puntero viaja anula el clic, aunque se reanude enseguida", async () => {
+  const saved = Object.fromEntries(["document", "window", "requestAnimationFrame", "cancelAnimationFrame"].map(key => [key, globalThis[key]]));
+  const node = () => ({ style: {}, hidden: false, isConnected: true, setAttribute() {}, appendChild() {}, remove() {}, contains: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) });
+  Object.assign(globalThis, {
+    document: { createElement: node, body: node(), elementFromPoint: () => null },
+    window: { innerWidth: 1366, innerHeight: 768, matchMedia: () => ({ matches: false }) },
+    requestAnimationFrame: () => 1, cancelAnimationFrame: () => undefined,
+  });
+  try {
+    setShowcase(true);
+    assert.equal(await showAct(node(), "click"), true);
+    const stopped = showAct(node(), "click");
+    cancelPendingAct();
+    assert.equal(await stopped, false);
+    const closed = showAct(node(), "click");
+    setShowcase(false); setShowcase(true);
+    assert.equal(await closed, false);
+    setShowcase(false);
+  } finally { Object.assign(globalThis, saved); }
+  assert.match(panel, /const pauseUiControl = \(\) => \{[\s\S]{0,200}cancelPendingAct\(\);/);
+  assert.equal(panel.match(/cancelPendingAct\(\);\n\s*stopUiActions\(\);/g)?.length, 2, "cerrar la sesión también lo anula");
 });

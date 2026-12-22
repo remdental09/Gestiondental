@@ -436,7 +436,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   if (!args.hover && openOutside(el)) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
   if (!args.hover) {
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
-    await showAct(el, "click");
+    if (!await showAct(el, "click")) return { done: false, pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
     const changed = !el.isConnected || !visible(el) ? "La pantalla cambió antes de pulsar. Revisa con look_at_screen." : blockedReason(el, elementLabel(el));
     if (changed) return { done: false, pressed: false, message: changed };
   }

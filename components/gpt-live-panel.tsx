@@ -111,7 +111,7 @@ import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { bookingUtterance, presentScreenActivity, resultTarget, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
 import { addStep, endStep, stepFor, stepState, type LiveStep } from "@/lib/live-steps";
-import { setShowcase } from "@/lib/live-showcase";
+import { cancelPendingAct, setShowcase } from "@/lib/live-showcase";
 import { mobileThinking, mobileToolProgress, mobileToolResult, mobileResponseFinished, type MobileProgress } from "@/lib/live-mobile-progress";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
@@ -285,6 +285,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     uiPausedRef.current = true;
     orderAfterStopRef.current.stop();
     stopLedgerRef.current.stop();
+    cancelPendingAct();
     const result = stopUiActions();
     if (result.stopped) scrollStoppedRef.current = true;
     return result;
@@ -748,6 +749,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
+    cancelPendingAct();
     stopUiActions();
     if (creditTimerRef.current !== null) window.clearInterval(creditTimerRef.current);
     creditTimerRef.current = null;
@@ -910,6 +912,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     clinicalContext.current.reset();
     orchestratorRef.current.endSession();
     setMobileProgress(null);
+    cancelPendingAct();
     stopUiActions();
     stopCreditTimer();
     const channel = channelRef.current;
