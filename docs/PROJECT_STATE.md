@@ -978,6 +978,7 @@ Actualizar este archivo cuando cambie el funcionamiento o un pendiente duradero.
 - Lee además el RUT (para sugerir la ficha; si contradice al nombre no se preselecciona) y, solo en exámenes y pases, copia la conclusión o indicaciones, que el cirujano dentista revisa. Migración `0054_report_inbox_medical.sql`.
 - Al asignar queda en `clinical_images` como «Examen médico» o «Pase médico», rama «Exámenes y pases» de la pestaña Imagenología.
 - Dispositivos médicos (22-dic-2026, pedido del usuario): tercer tipo `dispositivo` en la misma bandeja (foto de envase, etiqueta o tarjeta). Al asignar se guarda la foto como «Producto biomédico» y se crea solo el registro en «Productos» (`lib/device-register.ts`, compartido con Niza), con pieza, fecha e indicaciones opcionales. Queda «por revisar» (`biomedical_products.ai_read = 2`) hasta que el profesional guarda el formulario con la foto a la vista; el PDF de trazabilidad lo dice. Solo fotos. Si el registro falla, no queda una foto suelta y el archivo sigue en la bandeja.
+- Al asignar cualquier archivo de las dos bandejas, un aviso dice en qué ficha y dónde quedó, y «Ver en la ficha» lo abre (22-dic-2026: «asigné a la paciente, pero no sé dónde fue a parar la imagen»). En Imagenología, una foto guardada como examen o pase tiene «Es un dispositivo médico: pasar a Productos» (`imageToDevice`).
 - Límite: se necesita un adjunto PDF, JPG o PNG; un pase escrito solo en el cuerpo del correo se rechaza, igual que antes. El pase recibido no genera alertas ni cambia la anamnesis.
 
 

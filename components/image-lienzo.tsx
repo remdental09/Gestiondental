@@ -9,6 +9,7 @@ import type { ClinicalImage } from "@/app/clinical-data";
 import { formatFdi } from "@/app/clinical-data";
 import { thumbUrl } from "@/lib/image-compress";
 import { isReportNote } from "@/lib/report-reading";
+import { canBecomeDevice } from "@/lib/device-register";
 import { buildImageTree, flattenImageTree, isDocumentImage, isPdfImage } from "@/lib/image-tree";
 import { IMAGE_VIEW_EVENT, IMAGE_ZOOM_STEPS, nextImageZoom } from "@/lib/live-image-view";
 
@@ -46,12 +47,13 @@ function FullImageView({ image, onClose, onStep }: { image: ClinicalImage; onClo
   </dialog>, document.body);
 }
 
-export function ImageLienzo({ images, initialSelectedId, onRemove, onClose }: { images: ClinicalImage[]; initialSelectedId?: number; onRemove: (id: number) => Promise<void>; onClose: () => void }) {
+export function ImageLienzo({ images, initialSelectedId, onRemove, onMakeDevice, onClose }: { images: ClinicalImage[]; initialSelectedId?: number; onRemove: (id: number) => Promise<void>; onMakeDevice?: (image: ClinicalImage) => Promise<void>; onClose: () => void }) {
   const tree = useMemo(() => buildImageTree(images), [images]);
   const flat = useMemo(() => flattenImageTree(tree), [tree]);
   const [selectedId, setSelectedId] = useState<number | null>(() => images.some(image => image.id === initialSelectedId) ? initialSelectedId! : null);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState("");
+  const [moving, setMoving] = useState(false);
   const [loadError, setLoadError] = useState(false);
   // Zoom de la imagen abierta (por voz o con los botones): se guarda con su imagen y vuelve a 100 % al cambiar de imagen.
   const [zoomState, setZoomState] = useState<{ id: number | null; percent: number }>({ id: null, percent: 100 });
@@ -105,7 +107,7 @@ export function ImageLienzo({ images, initialSelectedId, onRemove, onClose }: { 
         {isDocumentImage(selected) ? <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-white"><FileText className="size-12" aria-hidden="true"/><p>Este archivo no se ve aquí: se abre con tu programa de documentos.</p><a href={selected.url} className="rounded-lg bg-white px-4 py-2 font-semibold text-[#594775]">Descargar {selected.name}</a></div> : isPdfImage(selected) ? (typeof navigator === "undefined" || embeddedPdfWorks(navigator) ? <iframe src={selected.url} title={selected.name} className="min-h-[60vh] flex-1 rounded-lg bg-white"/> : <PdfPages key={selected.url} url={selected.url} title={selected.name} openLink className="h-[60vh] shrink-0 rounded-lg bg-white"/>) : <div ref={frameRef} data-testid="image-frame" data-zoom={zoom} className="lz-frame flex min-h-[50vh] flex-1 rounded-lg bg-black/30" style={zoom === 100 ? undefined : { maxHeight: "80dvh" }}><img src={selected.url} alt={selected.note || selected.name} onError={() => setLoadError(true)} className={zoom === 100 ? "h-full min-h-[50vh] w-full object-contain" : "m-auto h-auto max-w-none shrink-0"} style={zoom === 100 ? undefined : { width: `${zoom}%` }}/></div>}
         {loadError && <p role="alert" className="mt-2 text-sm text-[#ffb3bb]">No se pudo cargar la imagen. Intenta abrirla de nuevo o revisa la conexión.</p>}
         {selected.note && <p className="mt-2 text-sm text-white">{selected.note}</p>}
-        <div className="mt-2 flex items-center gap-3"><button type="button" onClick={() => { setError(""); void onRemove(selected.id).then(() => setSelectedId(null)).catch(reason => setError(reason instanceof Error ? reason.message : "No se pudo quitar el archivo.")); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-[#ffb3bb] hover:bg-white/10"><Trash2 className="size-4" aria-hidden="true"/>Quitar archivo</button>{error && <span role="alert" className="text-sm text-[#ffb3bb]">{error}</span>}</div>
+        <div className="mt-2 flex flex-wrap items-center gap-3">{onMakeDevice && canBecomeDevice(selected, !isPdfImage(selected) && !isDocumentImage(selected)) && <button type="button" disabled={moving} data-testid="image-to-device" onClick={() => { setError(""); setMoving(true); void onMakeDevice(selected).catch(reason => setError(reason instanceof Error ? reason.message : "No se pudo pasar a Productos.")).finally(() => setMoving(false)); }} className="inline-flex min-h-11 items-center rounded-lg bg-white px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-60">{moving ? "Leyendo la etiqueta…" : "Es un dispositivo médico: pasar a Productos"}</button>}<button type="button" disabled={moving} onClick={() => { setError(""); void onRemove(selected.id).then(() => setSelectedId(null)).catch(reason => setError(reason instanceof Error ? reason.message : "No se pudo quitar el archivo.")); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-[#ffb3bb] hover:bg-white/10"><Trash2 className="size-4" aria-hidden="true"/>Quitar archivo</button>{error && <span role="alert" className="text-sm text-[#ffb3bb]">{error}</span>}</div>
       </div> : <p className="lz-hint">Elige una imagen del árbol para abrirla aquí.</p>}
     </div>
     {selected && expandedId === selected.id && typeof document !== "undefined" && <FullImageView image={selected} onClose={() => setExpandedId(null)} onStep={step}/>}
