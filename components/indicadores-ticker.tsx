@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cargarClima } from "@/lib/clima";
 import { chileTime, CLIENT_REFRESH_MS, formatBtc, formatDolar, formatUf, INDICADORES_EVENT, INDICADORES_KEY, indicadoresVisible, isItemStale, mergeIndicadores, readAt, type Indicador, type Indicadores } from "@/lib/indicadores";
 
 const LAST_KEY = "indicadores.ultimo";
@@ -96,11 +97,8 @@ export function ClimaChip() {
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      try {
-        const response = await fetch("/api/clima", { cache: "no-store" });
-        const body = await response.json().catch(() => null) as { city?: string; text?: string } | null;
-        if (alive && response.ok && body?.city && body.text) setClima({ city: body.city, text: body.text });
-      } catch { /* sin conexión: queda lo último */ }
+      const result = await cargarClima();
+      if (alive && "clima" in result) setClima({ city: result.clima.city, text: result.clima.text });
     };
     void load();
     const timer = window.setInterval(load, 10 * 60_000);
