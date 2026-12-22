@@ -139,7 +139,7 @@
 ## Nomenclatura dental personal
 - Configuración permite elegir Chile o FDI por profesional. La preferencia se guarda en D1 por identidad personal y ordena las etiquetas del odontograma y periodontograma, además del selector de piezas y presupuesto rápido. Las claves clínicas permanecen en FDI. Los números sin etiqueta del dictado conservan su interpretación chilena.
 
-- El dictado limita las pistas de vocabulario enviadas a OpenAI y reintenta una vez sin contexto opcional ante un rechazo HTTP 400 sin parámetro. Conserva el audio original para reintentos manuales. La verificación con voz real queda pendiente.
+- El dictado envía hasta 900 pistas de vocabulario (glosario primero, variantes de marcas al final) y nombra el resto en el contexto; OpenAI rechaza formularios de ~1.000 partes (HTTP 400 sin parámetro), causa probable del fallo del 18-dic con ~1.160 pistas. Del 18 al 22-dic se enviaron solo 64 y faltaban «vidrio ionómero», «composite» y otras. Ante un 400 baja a 64 pistas y luego a ninguna. Conserva el audio original para reintentos manuales. La verificación con voz real queda pendiente.
 
 - La escucha de dos aplausos filtra transitorios con voz cercana y espera una breve confirmación de silencio antes de despertar. La detección es local y conserva la reactivación tras cada conversación.
 
@@ -1138,7 +1138,7 @@ El chat escrito conserva conversaciones privadas por profesional y espacio en D1
 
 ## Dictado de evolución en vivo
 
-La vista previa móvil usa WebRTC con una credencial efímera de OpenAI y comparte la pista con MediaRecorder. Confirma turnos al detectar pausas o al llegar a siete segundos de voz. El audio completo se transcribe al detener para reemplazar el borrador provisional. Si falla la conexión en vivo, la grabación continúa y la interfaz indica que el texto llegará al detener. En escritorio se conserva el reconocimiento del navegador y se intenta WebRTC si no está disponible o deja de responder.
+La vista previa móvil usa WebRTC con una credencial efímera de OpenAI y comparte la pista con MediaRecorder. Cierra turnos en pausas de 1,2 s; pasados 20 s basta una pausa breve y solo a los 45 s corta sin pausa (antes cortaba a los 7 s, a mitad de palabra). Usa las mismas instrucciones de la transcripción final, 300 pistas, las palabras del usuario y `delay: medium`. Un turno fallido no apaga la vista. El audio completo se transcribe al detener para reemplazar el borrador provisional. Si falla la conexión en vivo, la grabación continúa y la interfaz indica que el texto llegará al detener. En escritorio se conserva el reconocimiento del navegador y se intenta WebRTC si no está disponible o deja de responder.
 
 La creación de una sesión reserva conservadoramente cuatro minutos del cupo diario de audio y la transcripción final registra su duración por separado. La disponibilidad del modelo en la cuenta y la latencia con voz real requieren prueba en el sitio publicado.
 

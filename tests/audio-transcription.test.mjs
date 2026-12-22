@@ -8,7 +8,7 @@ const audio = () => new Blob([new Uint8Array(500)], { type: 'audio/webm;codecs=o
 
 test('el contexto prioriza términos personales y limita las pistas de la solicitud', () => {
   const keywords = boundedTranscriptionKeywords(transcriptionKeywords('amplio'), ['Término personal', 'término personal', '<inseguro>', 'x'.repeat(81)]);
-  assert.ok(keywords.length <= 64);
+  assert.ok(keywords.length <= 900);
   assert.equal(keywords[0], 'Término personal');
   assert.equal(keywords.filter(k => k.toLowerCase() === 'término personal').length, 1);
   assert.ok(keywords.includes('destartraje subgingival'));
@@ -16,21 +16,22 @@ test('el contexto prioriza términos personales y limita las pistas de la solici
   assert.ok(keywords.every(k => k.length <= 80 && !/[<>\r\n]/.test(k)));
 });
 
-test('un HTTP 400 sin parámetro reintenta el mismo audio sin contexto opcional', async () => {
+test('un HTTP 400 sin parámetro baja a la lista corta y luego transcribe sin contexto opcional', async () => {
   const requests = [];
   const result = await transcribeDentalAudio(audio(), 'secret', { fetcher: async (_url, init) => {
     requests.push(init);
-    return requests.length === 1
+    return requests.length <= 2
       ? Response.json({ error: { type: 'invalid_request_error', code: null, param: null } }, { status: 400 })
       : Response.json({ text: 'Control de prueba.' });
   } });
   assert.equal(result.text, 'Control de prueba.');
-  assert.equal(requests.length, 2);
-  assert.equal(requests[0].signal, requests[1].signal);
-  assert.ok(requests[0].body.getAll('keywords[]').length <= 64);
-  assert.deepEqual([...requests[1].body.keys()].sort(), ['file', 'model', 'response_format']);
-  assert.equal(requests[1].body.get('model'), 'gpt-transcribe');
-  assert.equal(requests[1].body.get('file').size, requests[0].body.get('file').size);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[0].signal, requests[2].signal);
+  assert.ok([...requests[0].body.keys()].length < 990, 'OpenAI rechaza formularios de ~1.000 partes');
+  assert.equal(requests[1].body.getAll('keywords[]').length, 64);
+  assert.deepEqual([...requests[2].body.keys()].sort(), ['file', 'model', 'response_format']);
+  assert.equal(requests[2].body.get('model'), 'gpt-transcribe');
+  assert.equal(requests[2].body.get('file').size, requests[0].body.get('file').size);
   assert.equal(result.vocabulary, undefined);
 });
 
