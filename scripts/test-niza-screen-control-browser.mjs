@@ -73,6 +73,18 @@ try {
     assert.deepEqual(panel, [true, 1, true, 1, true, 0]);
     await page.close();
 
+    // «Cierra todo» también pliega la sección que quedó desplegada debajo de la ventana (Codex, PR 1145).
+    page = await fixture(width, `<button type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded', String(this.getAttribute('aria-expanded') !== 'true'))">Documentación</button>
+      <button type="button" onclick="document.querySelector('.modal').hidden=false">Receta</button><div role="dialog" aria-modal="true" aria-label="Receta" class="modal" hidden><button type="button" onclick="this.parentElement.hidden=true">Cerrar</button></div>`);
+    const tidy = await page.evaluate(async () => {
+      await window.runLiveComputer("click", { label: "Documentación" });
+      await window.runLiveComputer("click", { label: "Receta" });
+      const all = await window.runLiveUi("close_window", { all: true });
+      return [all.closed, all.message, document.querySelector("[aria-expanded]").getAttribute("aria-expanded")];
+    });
+    assert.deepEqual(tidy, [true, "Cerré «Receta», «Documentación». La pantalla quedó despejada.", "false"]);
+    await page.close();
+
     // Pantalla redibujada: se reencuentra el mismo control; si hay dos iguales, si es delicado o si cambió la ficha, no.
     page = await fixture(width, `<div id="z"></div>`);
     const again = await page.evaluate(async () => {

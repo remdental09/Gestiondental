@@ -52,6 +52,7 @@ import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
+import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
@@ -218,7 +219,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Estructura del formulario abierto: Niza la recibe una vez, apenas se abre (lib/niza-form-map.ts).
   const formGateRef = useRef(new FormOutlineGate());
   // La pieza que se elige en el odontograma pasa a ser «la pieza» de la conversación («márcala», «ábrela en grande»).
-  const followTooth = () => clinicalContext.current.screenTooth(screenRef.current?.patientId, toothOnScreen());
+  const followTooth = () => clinicalContext.current.screenTooth(screenRef.current?.patientId, toothOnScreen(), toothPick());
   const screenState = (full = false) => (followTooth(), liveScreenState(screenRef.current, readScreenDetails(), formGateRef.current.next(readFormOutline(), full)));
   const newPatientRef = useRef(onNewPatient);
   useEffect(() => { newPatientRef.current = onNewPatient; }, [onNewPatient]);

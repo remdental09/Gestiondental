@@ -410,26 +410,30 @@ const topLayer = () => openPanel() ?? activeDialog();
 
 export async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
   const closed: string[] = [];
-  let layer = topLayer();
-  const folder = layer ? null : lastExpanded();
-  if (folder) {
-    const label = buttonLabel(folder);
-    folder.click();
-    await settleScreen({ minMs: 60, quietMs: 100 });
-    const shut = !folder.isConnected || folder.getAttribute("aria-expanded") !== "true";
-    return { closed: shut, done: shut, message: shut ? "Cerré «" + label + "»." : "Intenté cerrar «" + label + "», pero sigue abierto." };
-  }
-  if (!layer) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
+  let layer = topLayer(), section = layer ? null : lastExpanded();
+  if (!layer && !section) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
   // all = «cierra todo»: de la de más arriba a la de más abajo, hasta la primera que no se pueda cerrar sin preguntar.
-  for (; layer && closed.length < 8; layer = topLayer()) {
-    const { title, ...result } = await closeLayer(layer, args, approved);
+  while ((layer || section) && closed.length < 8) {
+    const { title, ...result }: UiResult & { title: string } = layer ? await closeLayer(layer, args, approved) : await foldSection(section!);
     if (!result.closed) return closed.length && !result.needsVoiceConfirmation ? { ...result, message: "Cerré " + closed.join(", ") + ". " + result.message } : result;
     if (args.all !== true) return result;
     closed.push(title ? "«" + title + "»" : "una ventana");
     // La ventana de abajo sigue oculta mientras termina la animación de la que se cerró.
     if (!topLayer()) await new Promise(resolve => setTimeout(resolve, 300));
+    layer = topLayer();
+    section = layer ? null : lastExpanded();
   }
-  return { closed: true, done: !layer, message: "Cerré " + closed.join(", ") + (layer ? "." : ". La pantalla quedó despejada.") };
+  const left = layer || section;
+  return { closed: true, done: !left, message: "Cerré " + closed.join(", ") + (left ? "." : ". La pantalla quedó despejada.") };
+}
+
+/** Una sección desplegada dentro de la página (Documentación): se pliega con el mismo botón que la abrió. */
+async function foldSection(button: HTMLElement): Promise<UiResult & { title: string }> {
+  const title = buttonLabel(button);
+  button.click();
+  await settleScreen({ minMs: 60, quietMs: 100 });
+  const shut = !button.isConnected || button.getAttribute("aria-expanded") !== "true";
+  return { title, closed: shut, done: shut, message: shut ? "Cerré «" + title + "»." : "Intenté cerrar «" + title + "», pero sigue abierto." };
 }
 
 async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, approved: boolean): Promise<UiResult & { title: string }> {
