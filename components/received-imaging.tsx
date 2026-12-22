@@ -66,7 +66,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
   const addedRef = useRef<HTMLDivElement>(null);
   const lastAdded = added[0]?.imageId;
   // El aviso se lleva a la vista: en el celular quedaba fuera de la pantalla y no se sabía dónde fue a parar el archivo.
-  useEffect(() => { if (lastAdded) addedRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, [lastAdded]);
+  useEffect(() => { if (lastAdded) addedRef.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [lastAdded]);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const handledFocus = useRef("");

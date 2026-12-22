@@ -1397,7 +1397,7 @@ export default function Home(){
   const [productOpen,setProductOpen]=useState<{patientId:number;productId:number}|null>(null);
   const makeDevice=async(image:ClinicalImage)=>{
     const [{imageToDevice},{readCodes}]=await Promise.all([import("@/lib/device-register"),import("@/lib/code-reader")]);
-    const done=await imageToDevice(image,{fetcher:(url,init)=>fetch(url,init),upload:file=>uploadOrthoImage(file,"Producto biomédico","Dispositivo médico"),remove:removeImage,readCodes});
+    const done=await imageToDevice(image,{fetcher:(url,init)=>fetch(url,init),upload:(file,note)=>uploadOrthoImage(file,"Producto biomédico",note),remove:removeImage,readCodes});
     if(done.duplicated)showRailNotice("El dispositivo quedó en «Productos», pero no se pudo quitar la foto original de Imagenología.","warn");
     setProductOpen({patientId:image.patientId,productId:done.product.id});openPatient(image.patientId,"productos");
   };

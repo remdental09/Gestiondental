@@ -52,24 +52,26 @@ export async function registerDevice(fetcher: Fetcher, input: DeviceInput, codes
   return { product: result.product, unread: !reading?.legible };
 }
 
-type SavedImage = { id: number; patientId: number; url: string; name: string; tooth?: number | null };
+type SavedImage = { id: number; patientId: number; url: string; name: string; note: string; tooth?: number | null };
 /** Una foto se puede pasar a dispositivo médico si es un examen o pase guardado como imagen (no PDF ni Word). */
 export const canBecomeDevice = (image: { kind: string }, isPhoto: boolean) => isPhoto && (image.kind === "Examen médico" || image.kind === "Pase médico");
 
 /**
  * Corrige una foto que se guardó como examen: se guarda como producto, se registra y solo entonces se quita la original.
+ * La nota original pasa completa a la foto nueva y a la vista en el registro: puede traer indicaciones que no salen en la etiqueta.
  * Si algo falla antes, la original no se toca y no queda una copia.
  */
 export async function imageToDevice(image: SavedImage, tools: {
-  fetcher: Fetcher; upload: (file: File) => Promise<{ id: number }>; remove: (id: number) => Promise<void>; readCodes: (file: File) => Promise<Array<string | CodeRead>>;
+  fetcher: Fetcher; upload: (file: File, note: string) => Promise<{ id: number }>; remove: (id: number) => Promise<void>; readCodes: (file: File) => Promise<Array<string | CodeRead>>;
 }): Promise<{ product: RegisteredDevice; unread: boolean; duplicated: boolean }> {
   const response = await tools.fetcher(image.url, { cache: "no-store" });
   if (!response.ok) throw new Error("No se pudo abrir la foto.");
   const blob = await response.blob(), file = new File([blob], image.name, { type: blob.type });
   const codes = await tools.readCodes(file).catch(() => []);
-  const copy = await tools.upload(file);
+  const note = image.note.trim().replace(/^(Examen|Pase) médico(\s*·\s*)?/, "");
+  const copy = await tools.upload(file, image.note.trim() || "Dispositivo médico");
   let result: { product: RegisteredDevice; unread: boolean };
-  try { result = await registerDevice(tools.fetcher, { patientId: image.patientId, imageId: copy.id, tooth: image.tooth ? String(image.tooth) : "", placedOn: "", note: "" }, codes); }
+  try { result = await registerDevice(tools.fetcher, { patientId: image.patientId, imageId: copy.id, tooth: image.tooth ? String(image.tooth) : "", placedOn: "", note }, codes); }
   catch (reason) { await tools.remove(copy.id).catch(() => undefined); throw reason; }
   return { ...result, duplicated: await tools.remove(image.id).then(() => false, () => true) };
 }
