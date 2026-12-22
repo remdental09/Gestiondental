@@ -204,6 +204,9 @@ const bundle = load("esbuild").buildSync({
       });
       for (const phrase of [
         "nisa revisa",
+        "niza ingresa al odontograma",
+        "niza abre el odontograma de Ana Pérez",
+        "niza abre el periodontograma de Ana",
         "nisa revisa la ficha de Ana Pérez",
         "niza revisa el paciente Carlos Soto",
         "niza revisa la ficha de Ana",
@@ -218,6 +221,41 @@ const bundle = load("esbuild").buildSync({
         chosen.patientId !== 1
       )
         throw Error("Nombre con pausa");
+      for (const [command, tab] of [
+        ["niza ingresa al o don to grama", "odontograma"],
+        ["niza abre el peri o don to grama", "periodontograma"],
+        ["niza entra a endodoncia", "endodoncia"],
+        ["niza anda a ortodoncia", "ortodoncia"],
+        ["niza abre im planta logia", "implantologia"],
+        ["niza imagen o logia", "imagenes"],
+        ["niza entra al historial", "historial"],
+        ["niza ingresa al cad cam", "cadcam"],
+        ["niza abre productos", "productos"],
+        ["niza abre la pestaña de pagos", "pagos"],
+        ["niza entra a la pestaña de presupuestos", "presupuestos"],
+        ["niza abre la pestaña de aranceles", "aranceles"],
+        ["niza ingresa a evoluciones", "evoluciones"],
+      ]) {
+        if (
+          !(await byName.hear(command, 1)) ||
+          chosen.patientId !== 1 ||
+          chosen.tab !== tab
+        )
+          throw Error("No llegó a la pestaña de la misma ficha: " + command);
+      }
+      await byName.hear("Niza", 1);
+      if (
+        !(await byName.hear("entra al odontograma", 1)) ||
+        chosen.tab !== "odontograma"
+      )
+        throw Error("Pausa antes de entrar al odontograma");
+      chosen = undefined;
+      if (
+        !(await byName.hear("niza abre el o don to grama de Ana Pérez", 1)) ||
+        chosen.patientId !== 1 ||
+        chosen.tab !== "odontograma"
+      )
+        throw Error("No reconoció ficha y pestaña juntas");
       byName.dispose();
       return { checks, times };
     });
@@ -333,6 +371,48 @@ const bundle = load("esbuild").buildSync({
       row.dataset.nizaGuideResult = "Pacientes";
       if (clicks || (await engine.hear("niza señala el número 3", 1)))
         throw Error("Se reutilizó un número después de filtrar");
+      engine.dispose();
+    });
+    await p.setContent(
+      '<button>Hoy</button><input type="date" aria-label="Fecha">',
+    );
+    await p.evaluate(async () => {
+      const engine = nativeEngine({
+        screen: () => ({ section: "Agenda" }),
+        blocked: () => false,
+        navigate: () => false,
+        notice() {},
+        live() {
+          throw Error("Live");
+        },
+      });
+      const heard = (s, c = 1) => engine.hear(s, c);
+      const expectPoint = async (phrase, selector) => {
+        const el = document.querySelector(selector);
+        el.removeAttribute("data-niza-pointed");
+        if (!(await heard(phrase)) || !el.hasAttribute("data-niza-pointed"))
+          throw Error("No se señaló tras la pausa: " + phrase);
+      };
+      if (await heard("señala el campo fecha")) throw Error("Sin activación");
+      await heard("Nisa");
+      await expectPoint("señala el campo fecha", "input");
+      await heard("Niza");
+      if (!(await heard("muestra los números")))
+        throw Error("Faltan números tras la pausa");
+      await heard("Niza");
+      await expectPoint("señala el número uno", "button");
+      if (await heard("señala el campo fecha"))
+        throw Error("Reutilizó la activación");
+      await heard("Niza");
+      if (await heard("pulsa el número uno"))
+        throw Error("Clic tras activación aislada");
+      await heard("Niza");
+      engine.stop();
+      if (await heard("señala el botón hoy"))
+        throw Error("Activación después de detener");
+      if (await heard("Niza señala el botón hoy", 0.4))
+        throw Error("Confianza baja");
+      await expectPoint("Niza señala el botón hoy", "button");
       engine.dispose();
     });
     assert.deepEqual(requests, []);

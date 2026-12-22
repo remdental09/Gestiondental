@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza Native · Navegación por voz en la ficha · 21 de diciembre de 2026
+
+El motor local admite «ingresa al odontograma», «entra al periodontograma» y las demás pestañas con una ficha abierta. Desde Inicio se puede pedir el odontograma de una ficha por nombre y apellido si hay una sola coincidencia. «Pestaña de pagos» distingue el destino dentro de la ficha de la sección general. El reconocedor recompone términos dentales ausentes del modelo español. Actualiza las etiquetas tras montar controles nuevos y permite una pausa breve entre «Niza» y «señala». Se mantiene el umbral de confianza de 0,80.
+
+En el ensayo, «Uso» separa los fragmentos sin activación y muestra los cinco últimos señalamientos en memoria. El servidor local sirve las ilustraciones de dientes y encías y lecturas ficticias. Sigue bloqueando GPT Live y las escrituras. Se comprobaron las 13 pestañas, el campo Fecha antes de numerar y el cambio de pestaña con voz sintética de Windows. Para repetir el recorrido de voz, usar los WAV de `scripts/niza-audio-fixtures.ps1 -Dental` con `NIZA_DENTAL=1` y `scripts/test-niza-trial.cjs`. Falta confirmar la precisión con la voz del usuario.
+
 ## Niza Native · Reconocimiento de controles en pantalla · 21 de diciembre de 2026
 
 Se probaron 37.853 pares de órdenes por texto en 498 vistas y estados de SpeakDent en Chrome, con datos ficticios y servicios simulados. En cada prueba el nombre y el número señalaron el mismo elemento. Se cuentan las instancias repetidas en cada vista. Dos recorridos, de pieza y de ortodoncia, agotaron el tiempo de espera inicial. Se ampliaron las esperas de montaje y se comprobaron sus ocho vistas en ejecuciones separadas sin contabilizarlas dos veces. La prueba mide el destino de la transcripción. La precisión acústica con la voz del usuario queda por validar.

@@ -80,7 +80,47 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
             "base64",
           ),
         );
-      if (process.env.NIZA_GUIDE_VOICE) {
+      if (process.env.NIZA_DENTAL) {
+        // WAV locales de niza-audio-fixtures.ps1 -Dental. Varias pestañas comparten URL.
+        const checkTab = async (i, name) => {
+          await play(i);
+          await page
+            .getByRole("tab", { name, exact: true, selected: true })
+            .waitFor({ timeout: 12000 });
+          assert.equal(new URL(page.url()).searchParams.get("paciente"), "1");
+          console.log("Pestaña seleccionada", name);
+          await page.waitForTimeout(1100);
+        };
+        for (const [i, name] of [
+          "Odontograma",
+          "Periodontograma",
+          "Endodoncia",
+          "Ortodoncia",
+          "Implantología",
+          "Imagenología",
+          "Odontograma",
+        ].entries())
+          await checkTab(i, name);
+        await play(7);
+        await page
+          .locator("[data-niza-numbers] b")
+          .first()
+          .waitFor({ timeout: 12000 });
+        await page.waitForTimeout(1400);
+        await play(8);
+        await page
+          .getByRole("tab", { name: "Odontograma", exact: true })
+          .and(page.locator("[data-niza-pointed]"))
+          .waitFor({ timeout: 12000 });
+        await page.waitForTimeout(1100);
+        await play(9);
+        await page
+          .locator('[aria-label="Ir a Inicio"][data-niza-pointed]')
+          .first()
+          .waitFor({ timeout: 12000 });
+        await page.waitForTimeout(1100);
+        await checkTab(10, "Pagos");
+      } else if (process.env.NIZA_GUIDE_VOICE) {
         await panel
           .getByText("Señalar botones y campos", { exact: true })
           .click();
@@ -127,6 +167,15 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
         await date.waitFor();
         const before = await date.inputValue();
         await page.waitForTimeout(900);
+        // Los nombres de Agenda deben estar disponibles incluso antes de pedir números.
+        await play(7);
+        await page
+          .locator("input[type=date][data-niza-pointed]")
+          .first()
+          .waitFor({ timeout: 12000 });
+        assert.equal(await badges.count(), 0);
+        console.log("Fecha por nombre sin numeración previa");
+        await page.waitForTimeout(1050);
         await play(0); // Niza, muestra los números
         await badges.locator("b").first().waitFor({ timeout: 12000 });
         await page.waitForTimeout(1500);
@@ -206,7 +255,8 @@ const root = "http://127.0.0.1:" + (process.env.NIZA_TRIAL_PORT || 41825);
       .click();
     await toggle.waitFor();
     assert.deepEqual(unexpected, []);
-    if (process.env.NIZA_TARGETS) assert.deepEqual([...missing], []);
+    if (process.env.NIZA_TARGETS || process.env.NIZA_DENTAL)
+      assert.deepEqual([...missing], []);
     for (const route of [
       "/api/live/session",
       "/api/niza/chat",

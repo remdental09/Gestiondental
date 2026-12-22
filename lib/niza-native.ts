@@ -132,6 +132,7 @@ const more = [
   "señala el botón",
   "enfoca el campo",
   "señala el número treinta y uno",
+  ...numbers.map((n) => "señala el número " + n),
   ...numbers.flatMap((n) => [
     "pulsa el número " + n,
     "selecciona el número " + n,
@@ -142,6 +143,50 @@ const more = [
 ];
 type Person = { name: string; id: number };
 declare const __NIZA_PROFESSIONALS__: string[];
+// El léxico de Vosk es-0.42 no contiene estos compuestos. Usar secuencias de
+// palabras que sí tienen pronunciación, solo en las órdenes del motor local.
+const dentalWords = [
+  ["periodontograma", "peri o don to grama"],
+  ["periodontograma", "pe río don to grama"],
+  ["odontograma", "o don to grama"],
+  ["implantología", "im planta logia"],
+  ["imagenología", "imagen o logia"],
+] as const;
+function joinDentalTerms(text: string) {
+  for (const [name, pronunciation] of dentalWords)
+    text = text.replace(new RegExp("\\b" + pronunciation + "\\b", "gi"), name);
+  return text;
+}
+const entrances = [
+  "ingresa al",
+  "ingresa a",
+  "ingresar a",
+  "ir a",
+  "entra a",
+  "anda al",
+  "abre el",
+  "abre la",
+  "abre la pestaña de",
+  "entra al",
+  "entra en el",
+  "pasa a",
+  "llévame a",
+  "revisa el",
+];
+const tabOrders = [
+  ...entrances.map((verb) => verb + " o don to grama"),
+  ...dentalWords.flatMap(([, pronunciation]) => [
+    "abre el " + pronunciation,
+    "ingresa al " + pronunciation,
+    "señala el botón " + pronunciation,
+  ]),
+  "abre el o don to grama de",
+  "ingresa al historial",
+  "ingresa a imágenes",
+  "abre la pestaña de pagos",
+  "señala el campo fecha",
+  "señala el botón hoy",
+];
 const travel = [
   ...(trialOnly
     ? __NIZA_PROFESSIONALS__.map(
@@ -170,7 +215,7 @@ const travel = [
 ];
 export const grammar = (people: Person[] = [], names: string[] = []) =>
   JSON.stringify([
-    ...new Set([...orders, ...more].map((s) => "niza " + s)),
+    ...new Set([...orders, ...more, ...tabOrders].map((s) => "niza " + s)),
     ...new Set(
       names.map(
         (name) =>
@@ -205,6 +250,14 @@ export type Host = {
 const clean = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Se construye solo con etiquetas de la vista, sin leer lo escrito en los campos.
+export function pointVocabulary(
+  items: Target[] = targetList().map(describeTarget),
+) {
+  return namedTargets(items)
+    .filter((t) => t.phrase)
+    .map((t) => (t.item.field ? "el campo " : "el botón ") + t.phrase);
+}
 export function nativeEngine(host: Host) {
   let epoch = 0,
     busy = false,
@@ -354,13 +407,7 @@ export function nativeEngine(host: Host) {
     layout = "";
     document.body.appendChild(overlay);
     draw();
-    host.vocabulary?.(
-      namedTargets(Array.from(numbered.values()))
-        // La gramática solo añade «señala». Las restricciones de acción siguen en el destino.
-        .filter((t) => t.phrase)
-        .map((t) => (t.item.field ? "el campo " : "el botón ") + t.phrase)
-        .filter(Boolean),
-    );
+    host.vocabulary?.(pointVocabulary(Array.from(numbered.values())));
     poll = window.setInterval(draw, 350);
   }
   function release(cancel: boolean) {
@@ -514,7 +561,9 @@ export function nativeEngine(host: Host) {
         (numberedType && item.field !== (numberedType === "campo")) ||
         (item.reserved && !cmd.startsWith("senala "))
       ) {
-        problem = "Revisa los números de la vista actual";
+        problem = numbered.size
+          ? "Revisa los números de la vista actual"
+          : "Primero di «Niza, muestra los números»";
         return false;
       }
       target = item.el;
@@ -544,7 +593,10 @@ export function nativeEngine(host: Host) {
         return false;
       }
       const el = matches[0];
-      if (!el) return false;
+      if (!el) {
+        problem = "No encontré ese nombre en esta vista · consulta la guía";
+        return false;
+      }
       if (point[1] === "enfoca") {
         if (!canFocus(el)) return false;
         el.focus({ preventScroll: true });
@@ -678,14 +730,26 @@ export function nativeEngine(host: Host) {
       return false;
     }
     const back = cmd === "vuelve atras";
-    const requested = cmd.match(/^abre (?:(?:las?|los|el) )?(.+)$/)?.[1];
+    const request = cmd.match(/^abre (?:(?:las?|los|el) )?(.+)$/)?.[1];
+    const forceTab = request?.startsWith("pestana ");
+    const requested = request?.replace(
+      /^pestana (?:(?:de |del )?(?:la |el )?)?/,
+      "",
+    );
+    const namedTab =
+      !resolvePatientTab(requested) &&
+      requested?.match(/^(.+?) (?:de|del) (?:(?:la |el )?paciente )?(.+)$/);
+    const patientTab = namedTab && resolvePatientTab(namedTab[1]);
     if (cmd === "abre") {
       problem = "Di qué ficha o sección quieres revisar";
       return false;
     }
-    const person = requested?.match(
-      /^(?:ficha (?:de |del )?(?:(?:la |el )?paciente )?|paciente )(.+)$/,
-    )?.[1];
+    const person =
+      patientTab && namedTab
+        ? namedTab[2]
+        : requested?.match(
+            /^(?:ficha (?:de |del )?(?:(?:la |el )?paciente )?|paciente )(.+)$/,
+          )?.[1];
     const agenda = requested?.match(/^agenda (?:de |del |para )(.+)$/)?.[1];
     const date =
       agenda &&
@@ -714,12 +778,25 @@ export function nativeEngine(host: Host) {
       requested && Object.hasOwn(variants, requested)
         ? variants[requested]
         : requested;
-    const section = agenda ? "Agenda" : resolveSection(name),
-      tab = resolvePatientTab(name);
+    const tab = patientTab || resolvePatientTab(name);
+    const section = forceTab ? null : agenda ? "Agenda" : resolveSection(name);
+    if (forceTab && !tab) {
+      problem = "No reconozco esa pestaña de la ficha";
+      return false;
+    }
+    if (tab && !section && !person && !screen.patientId) {
+      problem =
+        "Di el nombre y apellido del paciente después de «" + name + " de»";
+      return false;
+    }
     const dest: LiveNavigation | undefined = back
       ? history.at(-1)
       : person
-        ? { kind: "patient", patientId: matches[0].id, tab: "evoluciones" }
+        ? {
+            kind: "patient",
+            patientId: matches[0].id,
+            tab: patientTab || "evoluciones",
+          }
         : (date ??
           (section
             ? { kind: "section", section }
@@ -749,6 +826,7 @@ export function nativeEngine(host: Host) {
               resolvePatientTab(now?.tab) === dest.tab
       ) {
         if (epoch !== id) return false;
+        host.vocabulary?.(pointVocabulary());
         if (back) history.pop();
         else
           history.push(
@@ -806,11 +884,14 @@ export function nativeEngine(host: Host) {
     executed: 0,
     rejected: 0,
     executionMs: 0,
+    withoutWake: 0,
+    recent: [] as string[],
     heard: "",
     confidence: 0,
   };
   async function hear(text: string, confidence: number, partial = false) {
     if (closed) return false;
+    text = joinDentalTerms(text);
     let s = clean(text).replace(/^nisa\b/, "niza");
     if (trialOnly && !partial) {
       stats.heard = text.slice(0, 95);
@@ -822,12 +903,33 @@ export function nativeEngine(host: Host) {
     }
     if (partial) return false;
     const start = performance.now();
+    const armed = start < wakeUntil;
+    const addressed = armed || /^niza(?: |$)/.test(s);
+    const attempt =
+      /^(?:niza )?(?:senala|enfoca|muestra los numeros|oculta los numeros)(?: |$)/.test(
+        s,
+      );
+    // En el ensayo solo se conservan en memoria las últimas órdenes de señalamiento.
+    const trace = (outcome: string) => {
+      if (!trialOnly || !attempt) return;
+      stats.recent = [
+        text.slice(0, 75) +
+          " · " +
+          Math.round(confidence * 100) +
+          "% · " +
+          outcome,
+        ...stats.recent,
+      ].slice(0, 5);
+    };
     const reject = (reason: string) => {
       stats.rejected++;
-      if (trialOnly) host.notice(reason);
+      if (trialOnly) {
+        if (!addressed) stats.withoutWake++;
+        trace(reason);
+        host.notice(reason);
+      }
       return false;
     };
-    const armed = start < wakeUntil;
     wakeUntil = 0;
     if (busy) return reject("La orden anterior sigue en curso");
     if (s.includes("[unk]")) return reject("No distinguí todas las palabras");
@@ -838,6 +940,21 @@ export function nativeEngine(host: Host) {
       host.notice("Te escucho · di la orden");
       return false;
     }
+    // Limitar las formas abreviadas a destinos del mapa de la ficha.
+    const bare = s.replace(/^niza /, "");
+    const tabName = bare.replace(
+      /^(?:(?:anda|ve|ir|entra|entrar|ingresa|ingresar|pasa|llevame|abre|revisa) )?(?:(?:a|al|en) )?(?:las? |el |los )?(?:pestana (?:de )?)?/,
+      "",
+    );
+    if ((armed || s.startsWith("niza ")) && resolvePatientTab(tabName))
+      s =
+        "niza abre " + (bare.includes("pestana ") ? "pestana " : "") + tabName;
+    // Una sola continuación tras «Niza». Nunca habilita pulsar, confirmar ni hacer cambios.
+    if (
+      armed &&
+      (/^senala .+/.test(s) || /^(muestra|oculta) los numeros$/.test(s))
+    )
+      s = "niza " + s;
     if (!s.startsWith("niza ")) {
       if (
         (trialOnly || armed) &&
@@ -851,7 +968,7 @@ export function nativeEngine(host: Host) {
     }
     s = s
       .replace(
-        /^niza (?:anda|ve|ir|revisa|busca|abre)(?: (?:a|al))?(?= |$)/,
+        /^niza (?:anda|ve|ir|revisa|busca|abre|ingresa|ingresar|entra|entrar|pasa|llevame)(?: (?:a|al|en))?(?= |$)/,
         "niza abre",
       )
       .replace(/^niza abre (?:el )?presupuesto$/, "niza abre presupuestos");
@@ -896,6 +1013,7 @@ export function nativeEngine(host: Host) {
           if (!ok) break;
         }
       if (id !== epoch) return false;
+      trace(ok ? "Correcto" : problem || "Sin acción");
       if (ok) stats.executed++;
       else if (!pending) stats.rejected++;
       host.notice(

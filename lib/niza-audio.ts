@@ -1,4 +1,10 @@
-import { grammar, nativeEngine, type Host } from "./niza-native.ts";
+import {
+  grammar,
+  nativeEngine,
+  pointVocabulary,
+  trialOnly,
+  type Host,
+} from "./niza-native.ts";
 import { humanTakesOver } from "./live-human-stop.ts";
 type Result = {
   text: string;
@@ -38,19 +44,20 @@ export function listenLocal(host: Host, fail: () => void) {
     model: Model | undefined,
     context: AudioContext | undefined;
   let names: string[] = [];
-  const engine = nativeEngine({
-    ...host,
-    vocabulary(next) {
-      if (!next.length && !names.length) return;
-      names = next;
-      if (!signal.aborted) reset();
-    },
-  });
+  function vocabulary(next: string[]) {
+    if (next.length === names.length && next.every((v, i) => v === names[i]))
+      return;
+    names = next;
+    if (!signal.aborted) reset();
+  }
+  const engine = nativeEngine({ ...host, vocabulary });
   const stats = Object.assign(engine.stats, {
     recognitionMs: 0,
     errors: 0,
     overloads: 0,
     maxQueueMs: 0,
+    microphone: "",
+    peak: 0,
   });
   function close() {
     if (signal.aborted) return;
@@ -116,6 +123,7 @@ export function listenLocal(host: Host, fail: () => void) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
+    if (trialOnly) stats.microphone = stream.getAudioTracks()[0].label;
     stream.getAudioTracks()[0].addEventListener("ended", error, { signal });
     const input = context.createMediaStreamSource(stream);
     const processor = new AudioWorkletNode(context, "niza-pcm");
@@ -152,6 +160,7 @@ export function listenLocal(host: Host, fail: () => void) {
     };
     function createDecoder(chunk: Chunk) {
       firstSample = chunk.end - chunk.samples.length / 16000;
+      if (!names.length) names = pointVocabulary();
       const rec = (decoder = new model!.KaldiRecognizer(
         16000,
         grammar(host.patients?.(), names),
@@ -193,10 +202,47 @@ export function listenLocal(host: Host, fail: () => void) {
         !checkLag(sent[0] ?? data.end)
       )
         return;
+      if (trialOnly) {
+        let peak = 0;
+        for (const sample of data.samples)
+          peak = Math.max(peak, Math.abs(sample));
+        stats.peak = Math.max(peak, stats.peak * 0.92);
+      }
       if (!decoder) createDecoder(data);
       pending.push(data);
       pump();
     };
+    // Agenda y las pestañas de ficha pueden terminar de montar los campos después de navegar.
+    // No reiniciar el reconocedor por cada animación, número o cambio en el panel.
+    const selector =
+      "button,input,select,textarea,[role=tab],[role=button],summary";
+    let debounce = 0;
+    const observer = new MutationObserver((changes) => {
+      const changed = changes.some(
+        (change) =>
+          !(
+            change.target instanceof Element &&
+            change.target.closest(
+              '[data-testid^="gpt-live"],[data-niza-numbers]',
+            )
+          ) &&
+          [...change.addedNodes, ...change.removedNodes].some(
+            (node) =>
+              node instanceof Element &&
+              (node.matches(selector) || node.querySelector(selector)),
+          ),
+      );
+      if (!changed) return;
+      clearTimeout(debounce);
+      debounce = window.setTimeout(() => {
+        if (!signal.aborted) vocabulary(pointVocabulary());
+      }, 180);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    signal.addEventListener("abort", () => {
+      observer.disconnect();
+      clearTimeout(debounce);
+    });
     input.connect(processor).connect(context.destination);
     host.notice("Escucha local");
   }

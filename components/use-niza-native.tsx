@@ -21,6 +21,7 @@ export function useNizaNative(
     unintended: 0,
     executed: 0,
     rejected: 0,
+    withoutWake: 0,
     errors: 0,
   });
   useEffect(() => {
@@ -38,7 +39,12 @@ export function useNizaNative(
     if (!s) return;
     session.current = null;
     s.close();
-    for (const key of ["executed", "rejected", "errors"] as const)
+    for (const key of [
+      "executed",
+      "rejected",
+      "withoutWake",
+      "errors",
+    ] as const)
       totals.current[key] += s.stats[key];
   }
   useEffect(() => {
@@ -65,6 +71,15 @@ export function useNizaNative(
       },
     );
     return pause;
+  }, [active]);
+  const meter = useRef<HTMLMeterElement>(null);
+  useEffect(() => {
+    if (!trialOnly || !active) return;
+    const update = window.setInterval(() => {
+      if (meter.current)
+        meter.current.value = Math.sqrt(session.current?.stats.peak ?? 0);
+    }, 150);
+    return () => clearInterval(update);
   }, [active]);
   const stats = session.current?.stats;
   const control = enabled && (
@@ -103,6 +118,18 @@ export function useNizaNative(
         </button>
       )}
       <span role="status">{ready && notice}</span>
+      {trialOnly && active && stats?.microphone && (
+        <div className="w-full min-w-0 break-words">
+          {stats.microphone}
+          <meter
+            ref={meter}
+            className="w-full"
+            aria-label="Nivel de micrófono"
+            min="0"
+            max="1"
+          />
+        </div>
+      )}
       {trialOnly && active && stats?.heard && (
         <p className="w-full text-xs">
           Oí «{stats.heard}» · confianza mínima {stats.confidence}%
@@ -116,6 +143,22 @@ export function useNizaNative(
           errores {totals.current.errors + (stats?.errors ?? 0)} · solicitudes
           Live {totals.current.liveRequests}
         </p>
+        {trialOnly && (
+          <p>
+            Rechazos sin «Niza» inicial ni activación previa ·{" "}
+            {totals.current.withoutWake + (stats?.withoutWake ?? 0)}
+          </p>
+        )}
+        {trialOnly && !!stats?.recent.length && (
+          <div className="break-words">
+            <strong>Últimas órdenes de señalamiento</strong>
+            <ol>
+              {stats.recent.map((entry, i) => (
+                <li key={i}>{entry}</li>
+              ))}
+            </ol>
+          </div>
+        )}
         <p>
           Fin de voz → resultado ≈ {stats?.recognitionMs ?? 0} ms · ejecución{" "}
           {stats?.executionMs ?? 0} ms
