@@ -5,6 +5,7 @@ import {
   trialOnly,
   type Host,
 } from "./niza-native.ts";
+import { voiceFlow } from "./niza-flow.ts";
 import { silentListener } from "./niza-silent-client.ts";
 import { observeTargets } from "./niza-targets.ts";
 import { humanTakesOver } from "./live-human-stop.ts";
@@ -45,18 +46,43 @@ export function listenLocal(host: Host, fail: () => void) {
   let stream: MediaStream | undefined,
     model: Model | undefined,
     context: AudioContext | undefined;
-  let names: string[] = [];
-  function vocabulary(next: string[]) {
+  let names: string[] = [],
+    speaking = false,
+    refreshTimer = 0,
+    pendingNames: string[] | undefined;
+  function refreshVocabulary() {
+    clearTimeout(refreshTimer);
+    if (signal.aborted) return;
+    if (speaking) {
+      refreshTimer = window.setTimeout(refreshVocabulary, 180);
+      return;
+    }
+    const next = pendingNames?.length ? pendingNames : pointVocabulary();
+    pendingNames = undefined;
     if (next.length === names.length && next.every((v, i) => v === names[i]))
       return;
     names = next;
     if (!signal.aborted) reset();
   }
+  function vocabulary(next: string[]) {
+    // Agrupar el aviso del motor y las mutaciones de la pantalla. No cortar
+    // una orden a medias por cambios de etiquetas o del cuadrante visible.
+    pendingNames = next;
+    clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(refreshVocabulary, 90);
+  }
+  signal.addEventListener("abort", () => clearTimeout(refreshTimer));
   const engine = nativeEngine({
     ...host,
-    vocabulary: host.assisted ? undefined : vocabulary,
+    vocabulary,
   });
   const stats = Object.assign(engine.stats, {
+    localOrders: 0,
+    followUps: 0,
+    until: 0,
+    route: "",
+    totalMs: 0,
+    stopMs: 0,
     aiOrders: 0,
     visualOrders: 0,
     aiMs: 0,
@@ -70,8 +96,14 @@ export function listenLocal(host: Host, fail: () => void) {
   const silent = host.assisted
     ? silentListener(host, stats, (command) => engine.hear(command, 1))
     : null;
+  const flow = voiceFlow(
+    host,
+    stats,
+    (s, c) => engine.hear(s, c),
+    silent ?? undefined,
+  );
   function close() {
-    silent?.cancel();
+    flow.cancel();
     if (signal.aborted) return;
     controller.abort();
     engine.dispose();
@@ -88,10 +120,13 @@ export function listenLocal(host: Host, fail: () => void) {
   }
   let reset = () => {};
   function stop() {
-    silent?.cancel();
+    const start = performance.now();
+    flow.cancel();
     engine.stop();
     reset();
+    stats.stopMs = Math.ceil(performance.now() - start);
   }
+  window.addEventListener("blur", stop, { signal });
   for (const event of ["pointerdown", "keydown", "wheel"]) {
     window.addEventListener(
       event,
@@ -145,6 +180,12 @@ export function listenLocal(host: Host, fail: () => void) {
     // Vosk 0.0.8 entrega un parcial o final por bloque. No llenar la cola del worker.
     const pending: Chunk[] = [],
       sent: number[] = [];
+    // Preparar el vocabulario antes de aceptar audio. No anunciar la escucha
+    // hasta recibir la primera confirmación de trabajo del reconocedor.
+    if (!names.length) names = pointVocabulary();
+    let ready = false;
+    const startup = setTimeout(error, 30000);
+    signal.addEventListener("abort", () => clearTimeout(startup));
     let decoder: Decoder | undefined,
       firstSample = 0,
       cutoff = clock.currentTime;
@@ -166,6 +207,7 @@ export function listenLocal(host: Host, fail: () => void) {
       return false;
     }
     reset = () => {
+      speaking = false;
       silent?.audio.clear();
       decoder?.remove();
       decoder = undefined;
@@ -174,10 +216,9 @@ export function listenLocal(host: Host, fail: () => void) {
     };
     function createDecoder(chunk: Chunk) {
       firstSample = chunk.end - chunk.samples.length / 16000;
-      if (!silent && !names.length) names = pointVocabulary();
       const rec = (decoder = new model!.KaldiRecognizer(
         16000,
-        silent ? grammar() : grammar(host.patients?.(), names),
+        grammar(host.patients?.(), names),
       ));
       rec.setWords(true);
       rec.on("error", () => {
@@ -187,14 +228,24 @@ export function listenLocal(host: Host, fail: () => void) {
         if (signal.aborted || decoder !== rec) return false;
         const end = sent.shift();
         if (end === undefined || !checkLag(end)) return false;
+        if (!ready) {
+          ready = true;
+          clearTimeout(startup);
+          host.notice(silent ? "Escucha silenciosa" : "Escucha local");
+        }
         pump();
         return true;
       };
       rec.on("partialresult", ({ result }) => {
-        if (accept() && /\bdetente\b/.test(result.partial)) stop();
+        if (!accept()) return;
+        speaking = !!result.partial;
+        if (/\bdetente\b/.test(result.partial)) stop();
+        else flow.partial(result.partial);
       });
       rec.on("result", ({ result }) => {
-        if (!accept() || !result.text) return;
+        if (!accept()) return;
+        speaking = false;
+        if (!result.text) return;
         const words = result.result ?? [];
         stats.recognitionMs = Math.max(
           0,
@@ -202,15 +253,12 @@ export function listenLocal(host: Host, fail: () => void) {
             (clock.currentTime - firstSample - (words.at(-1)?.end ?? 0)) * 1000,
           ),
         );
-        if (silent) {
-          if (/\bdetente\b/i.test(result.text)) stop();
-          else void silent.heard(result.text, words, firstSample);
-          return;
-        }
-        void engine.hear(
-          result.text,
-          words.length ? Math.min(...words.map((w) => w.conf)) : 0,
-        );
+        if (/\bdetente\b/i.test(result.text)) stop();
+        else
+          void flow.heard(result.text, words, firstSample).catch(() => {
+            stop();
+            host.notice("No se pudo completar la orden");
+          });
       });
     }
     processor.onprocessorerror = error;
@@ -232,14 +280,11 @@ export function listenLocal(host: Host, fail: () => void) {
       pending.push(data);
       pump();
     };
-    const disconnect = silent
-      ? () => {}
-      : observeTargets(() => {
-          if (!signal.aborted) vocabulary(pointVocabulary());
-        });
+    const disconnect = observeTargets(() => {
+      if (!signal.aborted) vocabulary([]);
+    });
     signal.addEventListener("abort", disconnect);
     input.connect(processor).connect(context.destination);
-    host.notice(silent ? "Escucha silenciosa" : "Escucha local");
   }
   void start().catch(error);
   return { close, stop, stats };

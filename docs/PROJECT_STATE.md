@@ -1,6 +1,16 @@
 # Estado del proyecto
 
-## Niza Native · IA silenciosa · 21 de diciembre de 2026
+## Niza Native · Continuidad en escritorio · 21 de diciembre de 2026
+
+El [guion de prueba de escritorio](NIZA-DEMO-ESCRITORIO.md) utiliza datos ficticios. El reconocimiento y la parada permanecen en el PC. La escucha se anuncia tras la primera respuesta del reconocedor. Un resultado parcial prepara el nombre de la vista en el panel. El motor espera la versión final de la orden antes de actuar, salvo «Detente». En ambos modos las órdenes conocidas se ejecutan localmente una sola vez. Una orden desconocida con «Niza» explícita puede usar la IA solo en el modo asistido. Las continuaciones, las confirmaciones y las órdenes locales fallidas jamás se reenvían. El audio de una orden delegada puede contener datos personales. Ensayar únicamente con nombres inventados.
+
+Un éxito compatible permite continuar durante ocho segundos con acciones locales limitadas. «Ahora la de la derecha» sigue la disposición de la arcada visible y «no, vuelve a la anterior» usa la selección anterior comprobada. Una intervención manual, «Detente» o la pérdida de foco anulan la continuidad. Las secuencias admiten hasta cuatro pasos de navegación y señalamiento. Se valida el plan previo y el resultado de cada paso. No se incorporan clics, escrituras ni confirmaciones dentro de una secuencia.
+
+La sesión asistida nueva admite hasta 40 intentos de modelo y 120 segundos de audio por proceso, además del límite por minuto. La ventana de Windows muestra los contadores. Estos límites no equivalen a una tarifa monetaria. La clave se recibe únicamente por la entrada privada de la aplicación. Los procesos ya iniciados conservan el código anterior. Para probar el nuevo cliente se puede compilar el código del PR en la prueba de navegador sobre la API de una sesión previa. Para actualizar también el servidor hay que reiniciar la sesión privada. No se ha desplegado.
+
+Las seis órdenes básicas de scripts/test-niza-silent.cjs con los WAV de -Piezas deben completar sus acciones sin llamadas a la API aun con IA marcada. Con las grabaciones sintéticas de -Fluida usar NIZA_FLOW=seguida para la continuidad, ficha para el recorrido desde Inicio y natural para la derivación opcional a IA. Por defecto se interceptan todas las llamadas. Solo NIZA_FLOW=natural con NIZA_REAL=1 permite una petición al servidor de sesión de pago. Las pruebas de voz humana siguen pendientes.
+
+## Niza Native · IA silenciosa · Versión inicial del 21 de diciembre de 2026
 
 La detección de «Niza» y «Detente» permanece en el navegador. El modo asistido envía solo la orden activada (máximo 12 segundos en WAV mono) a GPT-Transcribe. GPT-6 Luna devuelve una acción estructurada sin respuesta de voz. Para señalar por posición, GPT-6.1 Terra recibe la frase y una lista de tipos de control y rectángulos normalizados. Se omiten capturas, nombres de la ficha y valores de los campos. El propio dictado puede contener información personal. Usar datos ficticios en el ensayo. Las llamadas se cobran aparte de GPT Live.
 

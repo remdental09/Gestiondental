@@ -1,6 +1,6 @@
 import { type Host } from "./niza-native.ts";
 import {
-  silentCommand,
+  silentSequence,
   validPlan,
   SILENT_PATH,
   MAX_SAMPLES,
@@ -226,7 +226,8 @@ export function silentListener(
       check();
       stats.aiOrders++;
       host.notice("Transcribiendo e interpretando…");
-      const { transcript, plan } = await send(clip);
+      const reply = await send(clip);
+      const { transcript, plan } = reply;
       check();
       stats.aiMs = Math.round(performance.now() - start);
       stats.heard = transcript.slice(0, 95);
@@ -252,12 +253,12 @@ export function silentListener(
         stats.executed++;
         stats.aiMs = Math.round(performance.now() - start);
         host.notice("Escucha silenciosa");
-        return;
+        return true;
       }
-      const command = silentCommand(plan, transcript);
-      if (!command) return refuse("Orden ambigua · indica un único destino");
+      const command = silentSequence(reply);
+      if (!command) return refuse("Orden ambigua · revisa el destino");
       check();
-      await execute("Niza " + command);
+      return await execute("Niza " + command);
     } catch (error) {
       if (request.signal.aborted) return;
       refuse(

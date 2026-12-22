@@ -12,25 +12,62 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { silentResponse } = require("../lib/niza-silent-api.ts");
 const real = process.env.NIZA_REAL === "1";
-const root = "http://127.0.0.1:" + (real ? 41826 : 41825);
+const direct = process.env.NIZA_DIRECT === "1";
+const local = direct && !real;
+const root =
+  "http://127.0.0.1:" +
+  (real
+    ? process.env.NIZA_PARALLEL === "1"
+      ? 41828
+      : 41826
+    : local
+      ? 41827
+      : 41825);
 const tabs = process.env.NIZA_TABS === "1";
-const plans = tabs
+const flow = process.env.NIZA_FLOW;
+const natural = flow === "natural";
+const plans = natural
   ? [
-      ["Niza, señala el botón odontograma.", "point_button", "Odontograma"],
-      ["Niza, ingresa al odontograma.", "tab", "odontograma"],
-    ]
-  : [
-      ["Niza, anda a la pieza dos punto uno.", "tooth", "2.1"],
       [
-        "Niza, señala el campo estado general.",
-        "point_field",
-        "Estado general",
+        "Niza, me podrías mostrar por favor el odontograma.",
+        "tab",
+        "odontograma",
       ],
-      ["Niza, muestra los números.", "show_numbers", ""],
-      ["Niza, señala el número uno.", "point_number", "1"],
-    ];
+    ]
+  : flow === "ficha"
+    ? [["", "patient+tab+tooth", ""]]
+    : flow === "seguida"
+      ? [
+          "point_button",
+          "tab+tooth",
+          "next",
+          "previous",
+          "point_field",
+          "show_numbers",
+          "point_number",
+          "stop",
+        ].map((action) => ["", action, ""])
+      : tabs
+        ? [
+            [
+              "Niza, señala el botón odontograma.",
+              "point_button",
+              "Odontograma",
+            ],
+            ["Niza, ingresa al odontograma.", "tab", "odontograma"],
+          ]
+        : [
+            ["Niza, anda a la pieza dos punto uno.", "tooth", "2.1"],
+            [
+              "Niza, señala el campo estado general.",
+              "point_field",
+              "Estado general",
+            ],
+            ["Niza, muestra los números.", "show_numbers", ""],
+            ["Niza, señala el número uno.", "point_number", "1"],
+          ];
 (async () => {
-  const js = real
+  const js = direct
     ? null
     : (
         await require("./niza-trial-config.cjs").buildHome(
@@ -41,7 +78,7 @@ const plans = tabs
         )
       ).outputFiles[0].contents;
   const b = await chromium.launch({
-    channel: "chrome",
+    channel: process.env.NIZA_CHANNEL || "chrome",
     args: [
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
@@ -69,6 +106,7 @@ const plans = tabs
         });
       if (url.pathname === "/api/niza/native") {
         calls.push(step);
+        if (!natural || calls.length > 1) return route.abort();
         if (real) return route.continue();
         const req = new Request(url, {
           method: "POST",
@@ -115,7 +153,11 @@ const plans = tabs
       }
       return route.continue();
     });
-    await p.goto(root + "/?paciente=2");
+    const pageStart = Date.now();
+    await p.goto(root + (flow === "ficha" ? "/" : "/?paciente=2"), {
+      timeout: 90000,
+    });
+    console.log("Carga inicial página (ms)", Date.now() - pageStart);
     await p.evaluate(() => {
       const ctx = new AudioContext();
       const dest = ctx.createMediaStreamDestination();
@@ -129,7 +171,11 @@ const plans = tabs
           Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)).buffer,
         );
         src.connect(dest);
-        window.endOfClip = ctx.currentTime + src.buffer.duration;
+        // SAPI añade silencio final. Mide desde la última muestra audible, no desde el fin del archivo.
+        const samples = src.buffer.getChannelData(0);
+        let end = samples.length;
+        while (end > 0 && Math.abs(samples[end - 1]) < 0.008) end--;
+        window.endOfClip = ctx.currentTime + end / src.buffer.sampleRate;
         window.clipContext = ctx;
         src.start();
       };
@@ -138,7 +184,9 @@ const plans = tabs
     if (process.env.NIZA_MOBILE_CAPTURE && !real) {
       await p.setViewportSize({ width: 390, height: 844 });
       await panel
-        .getByRole("button", { name: "Activar micrófono con IA" })
+        .getByRole("button", {
+          name: local ? "Activar micrófono local" : "Activar micrófono con IA",
+        })
         .waitFor({ timeout: 12000 });
       await p.evaluate(() => document.fonts.ready);
       const rect = await panel.boundingBox();
@@ -153,25 +201,54 @@ const plans = tabs
       await p.setViewportSize({ width: 1660, height: 940 });
     }
     await panel
-      .getByRole("button", { name: "Activar micrófono con IA" })
+      .getByRole("button", {
+        name: local ? "Activar micrófono local" : "Activar micrófono con IA",
+      })
       .click({ timeout: 12000 });
     await panel
-      .getByText("Escucha silenciosa", { exact: true })
+      .getByText(local ? "Escucha local" : "Escucha silenciosa", {
+        exact: true,
+      })
       .waitFor({ timeout: 35000 });
     await p.waitForTimeout(450);
     assert.deepEqual(calls, []);
-    const args = tabs ? [5, 7] : [0, 2, 3, 4];
-    const selectors = tabs
-      ? [
-          '[role=tab][data-niza-pointed]:text-is("Odontograma")',
-          '[role=tab][aria-selected=true]:text-is("Odontograma")',
-        ]
-      : [
-          '[data-tooth-cell="21"] > button[aria-pressed=true]:visible',
-          'label:has-text("Estado general") select[data-niza-pointed]',
-          "[data-niza-numbers] b",
-          '[aria-label="Ir a Inicio"][data-niza-pointed]',
-        ];
+    const args = natural
+      ? [8]
+      : flow === "ficha"
+        ? [9]
+        : flow === "seguida"
+          ? [0, 1, 2, 3, 4, 5, 6, 7]
+          : tabs
+            ? [5, 7]
+            : [0, 2, 3, 4];
+    const tooth = (n) =>
+      '[data-tooth-cell="' + n + '"] > button[aria-pressed=true]:visible';
+    const selectors = natural
+      ? ['[role=tab][aria-selected=true]:text-is("Odontograma")']
+      : flow === "ficha"
+        ? [tooth(21)]
+        : flow === "seguida"
+          ? [
+              '[role=tab][data-niza-pointed]:text-is("Odontograma")',
+              tooth(21),
+              tooth(22),
+              tooth(21),
+              'label:has-text("Estado general") select[data-niza-pointed]',
+              "[data-niza-numbers] b",
+              '[aria-label="Ir a Inicio"][data-niza-pointed]',
+              '[role=status]:text-is("Detenido")',
+            ]
+          : tabs
+            ? [
+                '[role=tab][data-niza-pointed]:text-is("Odontograma")',
+                '[role=tab][aria-selected=true]:text-is("Odontograma")',
+              ]
+            : [
+                '[data-tooth-cell="21"] > button[aria-pressed=true]:visible',
+                'label:has-text("Estado general") select[data-niza-pointed]',
+                "[data-niza-numbers] b",
+                '[aria-label="Ir a Inicio"][data-niza-pointed]',
+              ];
     for (step = 0; step < args.length; step++) {
       assert.equal(await p.locator(selectors[step]).count(), 0);
       await p.evaluate(
@@ -182,7 +259,10 @@ const plans = tabs
         ),
       );
       try {
-        await p.locator(selectors[step]).first().waitFor({ timeout: 21000 });
+        await p
+          .locator(selectors[step])
+          .first()
+          .waitFor({ timeout: real ? 21000 : 9000 });
       } catch (err) {
         console.log(
           "Estado del ensayo",
@@ -196,28 +276,56 @@ const plans = tabs
         "Verificado",
         plans[step][1],
         calls.length,
-        "fin de audio a verificación (ms aprox.)",
+        "última muestra audible a verificación (ms aprox.)",
         await p.evaluate(() =>
           Math.round(
             (window.clipContext.currentTime - window.endOfClip) * 1000,
           ),
         ),
       );
-      await p.waitForTimeout(900);
+      if (flow === "seguida" && step === 0)
+        assert.equal(
+          await p
+            .getByRole("tab", { name: "Evoluciones", selected: true })
+            .count(),
+          1,
+        );
+      if (flow === "ficha")
+        assert.equal(new URL(p.url()).searchParams.get("paciente"), "2");
+      await p.waitForTimeout(750);
+      console.log(
+        "Tiempos del panel",
+        (await panel.textContent()).match(
+          plans[step][1] === "stop"
+            ? /Parada desde la detección local \d+ ms/g
+            : /fin de voz a resultado ≈ \d+ ms|Reconocimiento local ≈ \d+ ms · ejecución \d+ ms/g,
+        ),
+      );
     }
     await panel
-      .getByRole("button", { name: "IA · apagar", exact: true })
+      .getByRole("button", {
+        name: local ? "Local · apagar" : "IA · apagar",
+        exact: true,
+      })
       .click();
     await panel.locator("summary").filter({ hasText: /^Uso$/ }).click();
     assert.match(await panel.innerText(), /solicitudes Live 0/);
-    assert.deepEqual(
-      calls,
-      plans.map((_, i) => i),
+    assert.deepEqual(calls, natural ? [0] : []);
+    if (flow === "seguida") {
+      assert.match(await panel.innerText(), /continuaciones 6/);
+      assert.match(await panel.innerText(), /rechazadas 0 · errores 0/);
+    }
+    console.log(
+      (await panel.innerText())
+        .split("Uso")
+        .at(-1)
+        .split("Últimas")[0]
+        .slice(0, 260),
     );
     assert.deepEqual(unexpected, []);
     console.log(
       "OK",
-      real ? "API real" : "API simulada",
+      natural ? (real ? "API real" : "API simulada") : "solo PC",
       "sin llamadas a GPT Live",
     );
   } finally {

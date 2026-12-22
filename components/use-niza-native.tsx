@@ -19,6 +19,11 @@ export function useNizaNative(
   const session = useRef<ReturnType<typeof listenLocal> | null>(null);
   const totals = useRef({
     liveRequests: 0,
+    localOrders: 0,
+    followUps: 0,
+    totalMs: 0,
+    stopMs: 0,
+    route: "",
     aiOrders: 0,
     visualOrders: 0,
     aiMs: 0,
@@ -53,6 +58,11 @@ export function useNizaNative(
         ...s.stats.recent,
         ...totals.current.recent,
       ].slice(0, 12);
+    totals.current.localOrders += s.stats.localOrders;
+    totals.current.followUps += s.stats.followUps;
+    totals.current.totalMs = s.stats.totalMs;
+    totals.current.stopMs = s.stats.stopMs;
+    totals.current.route = s.stats.route;
     totals.current.aiOrders += s.stats.aiOrders;
     totals.current.visualOrders += s.stats.visualOrders;
     totals.current.aiMs = s.stats.aiMs;
@@ -106,6 +116,24 @@ export function useNizaNative(
     }, 150);
     return () => clearInterval(update);
   }, [active]);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setSeconds(0);
+      return;
+    }
+    const tick = () =>
+      setSeconds(
+        Math.max(
+          0,
+          Math.ceil(
+            ((session.current?.stats.until ?? 0) - performance.now()) / 1000,
+          ),
+        ),
+      );
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [active]);
   const stats = session.current?.stats;
   const recent = [...(stats?.recent ?? []), ...totals.current.recent].slice(
     0,
@@ -129,8 +157,8 @@ export function useNizaNative(
           </label>
           {assisted && (
             <p>
-              Al decir «Niza», la orden se envía a OpenAI. Transcribe + Luna ·
-              Terra para posición. API de pago, sin voz de respuesta.
+              Primero en este PC. Si no se entiende una orden con «Niza», se
+              envía su audio a OpenAI. API de pago, sin respuesta de voz.
             </p>
           )}
         </div>
@@ -170,6 +198,11 @@ export function useNizaNative(
         </button>
       )}
       <span role="status">{ready && notice}</span>
+      {active && seconds > 0 && (
+        <p className="w-full text-xs font-semibold">
+          Puedes seguir sin decir «Niza» · {seconds} s
+        </p>
+      )}
       {trialOnly && active && stats?.microphone && (
         <div className="w-full min-w-0 break-words">
           {stats.microphone}
@@ -184,12 +217,24 @@ export function useNizaNative(
       )}
       {trialOnly && active && stats?.heard && (
         <p className="w-full text-xs">
-          {assisted ? "Acción" : "Oí"} «{stats.heard}»{" "}
+          {"Oí"} «{stats.heard}»{" "}
           {!assisted && <>· confianza mínima {stats.confidence}%</>}
         </p>
       )}
       <details>
         <summary>Uso</summary>
+        <p>
+          Parada desde la detección local{" "}
+          {stats?.stopMs ?? totals.current.stopMs} ms
+        </p>
+        <p>
+          Órdenes al PC {totals.current.localOrders + (stats?.localOrders ?? 0)}{" "}
+          · continuaciones {totals.current.followUps + (stats?.followUps ?? 0)}
+        </p>
+        <p>
+          Última ruta {stats?.route || totals.current.route || "—"} · fin de voz
+          a resultado ≈ {stats?.totalMs ?? totals.current.totalMs} ms
+        </p>
         {(assisted || totals.current.aiOrders > 0) && (
           <p>
             Órdenes a la API {totals.current.aiOrders + (stats?.aiOrders ?? 0)}{" "}
@@ -224,7 +269,7 @@ export function useNizaNative(
           </div>
         )}
         <p>
-          Fin de voz → resultado ≈{" "}
+          Reconocimiento local ≈{" "}
           {stats?.recognitionMs ?? totals.current.recognitionMs} ms · ejecución{" "}
           {stats?.executionMs ?? totals.current.executionMs} ms
         </p>

@@ -1,9 +1,12 @@
 import {
   MAX_SAMPLES,
+  SEQUENCE_ACTIONS,
   SILENT_ACTIONS,
+  silentSequence,
   validPlan,
   type Box,
 } from "./niza-silent.ts";
+import { MAX_NATIVE_STEPS, splitNativeSteps } from "./niza-steps.ts";
 import { resolvePatientTab, resolveSection } from "./speakdent-map.ts";
 
 import {
@@ -198,18 +201,41 @@ export async function silentResponse(
     }
     if (!(await allowed("text"))) return failure(429, "Límite de IA alcanzado");
     const model = visual ? VISUAL_MODEL : ACTION_MODEL;
-    const schema = {
+    const count = visual ? 1 : splitNativeSteps(transcript).length;
+    if (count > MAX_NATIVE_STEPS)
+      return failure(422, "Usa hasta cuatro pasos por orden");
+    const item = {
       type: "object",
       additionalProperties: false,
       required: ["action", "value"],
       properties: {
         action: {
           type: "string",
-          enum: visual ? ["visual", "none"] : SILENT_ACTIONS,
+          enum: visual
+            ? ["visual", "none"]
+            : count > 1
+              ? [...SEQUENCE_ACTIONS, "none"]
+              : SILENT_ACTIONS,
         },
         value: { type: "string" },
       },
     };
+    const schema =
+      count === 1
+        ? item
+        : {
+            type: "object",
+            additionalProperties: false,
+            required: ["steps"],
+            properties: {
+              steps: {
+                type: "array",
+                minItems: count,
+                maxItems: count,
+                items: item,
+              },
+            },
+          };
     await options.track?.({ calls: 1 });
     const response = await call(
       "responses",
@@ -217,7 +243,7 @@ export async function silentResponse(
         model,
         store: false,
         reasoning: { effort: "none" },
-        max_output_tokens: 128,
+        max_output_tokens: count === 1 ? 128 : 256,
         instructions: visual ? positionInstructions : silentInstructions,
         input: JSON.stringify(
           visual ? { transcript, boxes } : { transcript, view },
@@ -247,9 +273,24 @@ export async function silentResponse(
       content[0].type !== "output_text"
     )
       return failure(422, "Sin acción segura");
-    const plan = JSON.parse(content[0].text ?? "null");
+    const result = JSON.parse(content[0].text ?? "null");
+    if (count > 1) {
+      const steps: unknown = result?.steps;
+      if (
+        !Array.isArray(steps) ||
+        steps.length !== count ||
+        !steps.every(validPlan)
+      )
+        return failure(422, "Secuencia incompleta");
+      const reply = { transcript, plan: steps[0], steps, model };
+      if (!silentSequence(reply))
+        return failure(422, "Secuencia ambigua o no permitida");
+      return silentJson(reply);
+    }
+    const plan = result;
     if (
       !validPlan(plan) ||
+      "steps" in plan ||
       (visual &&
         !(
           plan.action === "none" ||

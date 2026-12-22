@@ -1,4 +1,6 @@
 ﻿# Sesión interactiva. La clave solo viaja por la entrada estándar del proceso hijo.
+param([switch]$Paralela)
+$port=if($Paralela){41828}else{41826}
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -7,8 +9,8 @@ $root = Split-Path $PSScriptRoot -Parent
 $nodePath = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $session = @{ child=$null; ready=$null }
 $form = [System.Windows.Forms.Form]::new()
-$form.Text = "SpeakDent · Sesión de Niza Native"
-$form.ClientSize = [System.Drawing.Size]::new(496,285)
+$form.Text = "SpeakDent · Niza Native · Continuidad $port"
+$form.ClientSize = [System.Drawing.Size]::new(496,385)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
@@ -29,13 +31,14 @@ $box.MaxLength=515
 $box.SetBounds(20,114,452,33)
 $form.Controls.Add($box)
 $state=Add-NizaLabel "Pega la clave aquí, nunca en el chat." 151 56
+$usage=Add-NizaLabel "Hasta 40 llamadas y 120 s de audio por sesión. Cada orden con IA puede usar hasta tres llamadas. Se cuentan también los intentos fallidos." 211 96
 $go=[System.Windows.Forms.Button]::new()
 $go.Text="Iniciar sesión"
-$go.SetBounds(20,219,200,42)
+$go.SetBounds(20,319,200,42)
 $form.Controls.Add($go)
 $exitButton=[System.Windows.Forms.Button]::new()
 $exitButton.Text="Cerrar"
-$exitButton.SetBounds(272,219,200,42)
+$exitButton.SetBounds(272,319,200,42)
 $form.Controls.Add($exitButton)
 $form.AcceptButton=$go
 $form.CancelButton=$exitButton
@@ -67,6 +70,9 @@ $go.Add_Click({
     $info.WorkingDirectory=$root
     $info.Arguments="scripts/niza-trial.cjs --silent-session"
     $info.UseShellExecute=$false
+    if($Paralela){
+      $info.Arguments+=" --parallel-trial"
+    }
     $info.CreateNoWindow=$true
     $info.RedirectStandardInput=$true
     $info.RedirectStandardOutput=$true
@@ -80,7 +86,7 @@ $go.Add_Click({
   } catch {
     $box.Clear()
     Stop-NizaChild
-    $state.Text="No se pudo iniciar el ensayo local. Revisa Node y el puerto 41826."
+    $state.Text="No se pudo iniciar el ensayo local. Revisa Node y el puerto $port."
     $go.Enabled=$true
     $box.Enabled=$true
   }
@@ -89,16 +95,30 @@ $timer.Add_Tick({
   if($session.child.HasExited){
     $timer.Stop()
     Stop-NizaChild
-    $state.Text="Sesión finalizada. Si no se abrió, revisa el puerto 41826."
+    $state.Text="Sesión finalizada. Si no se abrió, revisa el puerto $port."
     $go.Enabled=$true
     $box.Enabled=$true
   }elseif($session.ready -and $session.ready.IsCompleted){
-    $address=$session.ready.Result
+    $line=$session.ready.Result
     $session.ready=$null
-    if($address -eq "http://127.0.0.1:41826"){
-      $state.Text="Sesión local abierta en http://127.0.0.1:41826/. Deja esta ventana abierta. La API se comprobará al enviar una orden."
+    if($null -eq $line){return}
+    $session.ready=$session.child.StandardOutput.ReadLineAsync()
+    if($line -eq "http://127.0.0.1:$port"){
+      $state.Text="Sesión local abierta en http://127.0.0.1:$port/. Deja esta ventana abierta. La API se comprobará al enviar una orden."
       $exitButton.Text="Finalizar sesión"
       $go.Text="Sesión iniciada"
+    }elseif($line.StartsWith("{")){
+      try{
+        $u=ConvertFrom-Json -InputObject $line
+        $usage.Text=@(
+          ("Llamadas {0}/{1} · Transcribe {2} · audio {3:N1}/{4} s" -f $u.calls,$u.maxCalls,$u.audioCalls,$u.audioSeconds,$u.maxAudioSeconds)
+          ("Luna {0} · {1} tokens de entrada · {2} de salida" -f $u.luna.calls,$u.luna.inputTokens,$u.luna.outputTokens)
+          ("Terra {0} · {1} tokens de entrada · {2} de salida" -f $u.terra.calls,$u.terra.inputTokens,$u.terra.outputTokens)
+          ("Intentos sin datos de tokens {0}" -f ($u.luna.missing+$u.terra.missing))
+        ) -join [Environment]::NewLine
+      }catch{
+        $usage.Text="No se pudo leer el consumo. Los límites siguen activos."
+      }
     }
   }
 })

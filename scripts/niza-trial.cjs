@@ -4,7 +4,11 @@ const fs = require("node:fs");
 const http = require("node:http");
 const assisted = process.argv.includes("--silent-session");
 const host = "127.0.0.1",
-  port = assisted ? 41826 : Number(process.env.NIZA_TRIAL_PORT || 41825);
+  port = assisted
+    ? process.argv.includes("--parallel-trial")
+      ? 41828
+      : 41826
+    : Number(process.env.NIZA_TRIAL_PORT || 41825);
 const cssDir = "dist/client/_next/static/css/";
 const css = fs.readFileSync(
   cssDir + fs.readdirSync(cssDir).find((n) => n.endsWith(".css")),
@@ -54,11 +58,19 @@ for (const name of fs.readdirSync("dist/client/_next/static/media"))
 const html =
   '<!doctype html><html lang="es"><meta charset="utf-8"><title>SpeakDent · Prueba local de Niza</title><link rel="stylesheet" href="/app.css"><body><div id="app"></div><script src="/app.js"></script></body></html>';
 async function start(key) {
-  const build = await buildHome(require("esbuild"), true, false, assisted);
-  const api = assisted ? require("../lib/niza-silent-api.ts") : null;
-  let pending = false;
-  const times = [];
-  const js = build.outputFiles[0].contents;
+  const compile = async () =>
+    (await buildHome(require("esbuild"), true, false, assisted)).outputFiles[0]
+      .contents;
+  let js = await compile(),
+    rebuilding;
+  const reload = process.env.NIZA_TRIAL_RELOAD === "1";
+  const budget = assisted
+    ? require("./niza-trial-budget.cjs").createTrialBudget()
+    : null;
+  // El conducto de la ventana recibe únicamente cifras de esta sesión.
+  const report = () => {
+    if (budget) console.log(JSON.stringify(budget.usage()));
+  };
   http
     .createServer(async (req, res) => {
       const send = (status, body = "", type = "text/plain") => {
@@ -77,7 +89,12 @@ async function start(key) {
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("Cache-Control", "no-store");
       const path = req.url.split("?")[0];
-      if (api && key && req.method === "POST" && path === "/api/niza/native") {
+      if (
+        budget &&
+        key &&
+        req.method === "POST" &&
+        path === "/api/niza/native"
+      ) {
         const origin = "http://" + host + ":" + port;
         if (
           req.headers.origin !== origin ||
@@ -85,15 +102,7 @@ async function start(key) {
           req.headers["x-niza-mode"] !== "silent"
         )
           return send(403);
-        while (times.length && times[0] < Date.now() - 60000) times.shift();
-        if (pending || times.length >= 30)
-          return send(
-            429,
-            '{"error":"Espera a que termine la orden anterior"}',
-            "application/json",
-          );
-        pending = true;
-        times.push(Date.now());
+        const previous = budget.usage().calls;
         const controller = new AbortController();
         res.once("close", () => controller.abort());
         try {
@@ -104,7 +113,7 @@ async function start(key) {
             duplex: "half",
             signal: controller.signal,
           });
-          const result = await api.silentResponse(request, { key });
+          const result = await budget.respond(request, { key });
           return send(
             result.status,
             await result.text(),
@@ -113,7 +122,7 @@ async function start(key) {
         } catch {
           return send(502);
         } finally {
-          pending = false;
+          if (budget.usage().calls !== previous) report();
         }
       }
       if (req.method !== "GET" || /^\/api\/(live|niza|openai)(\/|$)/.test(path))
@@ -143,7 +152,20 @@ async function start(key) {
         );
       }
       if (path === "/") return send(200, html, "text/html; charset=utf-8");
-      if (path === "/app.js") return send(200, js, "application/javascript");
+      if (path === "/app.js") {
+        // Solo desarrollo, sin reiniciar el proceso ni su presupuesto.
+        if (reload) {
+          rebuilding ??= compile().finally(() => {
+            rebuilding = undefined;
+          });
+          try {
+            js = await rebuilding;
+          } catch {
+            return send(500, "No se pudo compilar el ensayo");
+          }
+        }
+        return send(200, js, "application/javascript");
+      }
       if (path === "/app.css") return send(200, css, "text/css");
       if (path === "/favicon.ico") return send(204);
       if (!files.has(path)) return send(404);
@@ -163,7 +185,10 @@ async function start(key) {
         .on("error", () => res.destroy())
         .pipe(res);
     })
-    .listen(port, host, () => console.log("http://" + host + ":" + port));
+    .listen(port, host, () => {
+      console.log("http://" + host + ":" + port);
+      report();
+    });
 }
 if (assisted) {
   // Un conducto anónimo mantenido por la ventana de Windows. Nunca argumentos ni archivos.

@@ -20,6 +20,18 @@ import {
   type Target,
 } from "./niza-targets.ts";
 import { spokenTooth } from "./niza-tooth.ts";
+import {
+  nativeSequence,
+  sameView,
+  sequenceViews,
+  splitNativeSteps,
+} from "./niza-steps.ts";
+import {
+  relativeToothOrder,
+  relativeToothPhrases,
+  toothContext,
+  type ToothCell,
+} from "./niza-tooth-context.ts";
 import { formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
 import { numberRuns } from "./dictation/spoken.ts";
 import {
@@ -157,7 +169,7 @@ const dentalWords = [
   ["implantología", "im planta logia"],
   ["imagenología", "imagen o logia"],
 ] as const;
-function joinDentalTerms(text: string) {
+export function joinDentalTerms(text: string) {
   for (const [name, pronunciation] of dentalWords)
     text = text.replace(new RegExp("\\b" + pronunciation + "\\b", "gi"), name);
   return text;
@@ -179,6 +191,7 @@ const entrances = [
   "revisa el",
 ];
 const toothOrders = [
+  ...relativeToothPhrases,
   "anda a la pieza",
   "anda al diente",
   "ve a la pieza",
@@ -259,6 +272,7 @@ export const grammar = (people: Person[] = [], names: string[] = []) =>
       ),
     ),
     ...travel.flatMap((order) => ["niza " + order, order]),
+    ...relativeToothPhrases,
     ...people.slice(0, 500).map(
       (person) =>
         "revisa la ficha de " +
@@ -303,7 +317,30 @@ function toothControl(tooth: number, perio: boolean, selected: boolean) {
 }
 const toothHint =
   "Di «pieza dos punto uno» para FDI o «pieza nueve» para numeración chilena";
+function visibleTeeth(perio: boolean): ToothCell[] {
+  const selector = perio
+    ? "button[data-perio-tooth][aria-pressed]"
+    : ":is([data-tooth-cell],[data-tooth-mobile]) > button[aria-pressed]";
+  return Array.from(document.querySelectorAll<HTMLElement>(selector))
+    .filter(
+      (el) => visible(el) && !el.closest("[aria-disabled=true],:disabled"),
+    )
+    .map((el) => {
+      const cell = el.parentElement?.dataset;
+      const tooth = Number(
+        perio ? el.dataset.perioTooth : (cell?.toothCell ?? cell?.toothMobile),
+      );
+      const rect = el.getBoundingClientRect();
+      return {
+        tooth,
+        el,
+        selected: el.getAttribute("aria-pressed") === "true",
+        x: rect.left + rect.width / 2,
+      };
+    });
+}
 export function nativeEngine(host: Host) {
+  const teeth = toothContext();
   let epoch = 0,
     busy = false,
     closed = false,
@@ -470,6 +507,7 @@ export function nativeEngine(host: Host) {
     problem = "";
   function stop() {
     wakeUntil = 0;
+    teeth.clear();
     pending = undefined;
     release(true);
     hide();
@@ -479,7 +517,47 @@ export function nativeEngine(host: Host) {
     host.notice("Detenido");
   }
   const history: LiveNavigation[] = [];
-  async function action(cmd: string, id: number): Promise<boolean> {
+  async function action(
+    cmd: string,
+    id: number,
+    finalStep = true,
+  ): Promise<boolean> {
+    const relative = relativeToothOrder(cmd);
+    if (relative) {
+      const screen = host.screen();
+      const tab = resolvePatientTab(screen?.tab);
+      if (
+        !screen?.patientId ||
+        (tab !== "odontograma" && tab !== "periodontograma") ||
+        host.blocked() ||
+        activeDialog() ||
+        document.hidden
+      ) {
+        teeth.clear();
+        problem = "Revisa la ficha y selecciona una pieza por número";
+        return false;
+      }
+      const cell = teeth.target(
+        relative,
+        screenKey(),
+        visibleTeeth(tab === "periodontograma"),
+      );
+      if (!cell) {
+        problem = "No hay una pieza inequívoca · " + toothHint;
+        return false;
+      }
+      if (relative.point) {
+        pointAt(cell.el);
+        return true;
+      }
+      // Reutilizar la navegación comprobada sin pulsar una cara ni editar.
+      cmd = "abre la pieza " + formatFdiTooth(cell.tooth);
+    } else if (
+      /^(?:senala|enfoca|pulsa|haz|selecciona|arrastra|confirmo)\b/.test(cmd)
+    ) {
+      // Una referencia posterior como «esa» ya podría aludir al nuevo control.
+      teeth.clear();
+    }
     if (cmd === "muestra los numeros") {
       showNumbers();
       return true;
@@ -920,6 +998,14 @@ export function nativeEngine(host: Host) {
         : "Destino no reconocido o falta abrir una ficha";
       return false;
     }
+    const prior =
+      tooth !== null && dest.kind === "patient"
+        ? teeth.current(
+            screenKey(),
+            visibleTeeth(dest.tab === "periodontograma"),
+          )
+        : undefined;
+    teeth.clear();
     if (!host.navigate(dest)) {
       problem = "No se pudo abrir ese destino";
       return false;
@@ -940,9 +1026,22 @@ export function nativeEngine(host: Host) {
         if (tooth !== null && dest.kind === "patient") {
           const el = toothControl(tooth, dest.tab === "periodontograma", true);
           if (!el) continue;
+          if (host.blocked() || activeDialog() || document.hidden) return false;
+          teeth.remember(screenKey(), tooth, el, prior);
           pointAt(el);
         }
-        host.vocabulary?.(pointVocabulary());
+        // La orden entera ya fue reconocida. No reconstruir Vosk entre pasos
+        // ni al desplazarse por piezas de la misma vista. El observador se
+        // ocupa de los controles que aparezcan después del montaje.
+        if (
+          finalStep &&
+          !(
+            tooth !== null &&
+            dest.kind === "patient" &&
+            dest.tab === resolvePatientTab(screen.tab)
+          )
+        )
+          host.vocabulary?.(pointVocabulary());
         if (back) history.pop();
         else if (
           tooth === null ||
@@ -1016,7 +1115,9 @@ export function nativeEngine(host: Host) {
   async function hear(text: string, confidence: number, partial = false) {
     if (closed) return false;
     text = joinDentalTerms(text);
-    let s = clean(text).replace(/^nisa\b/, "niza");
+    let s = clean(text)
+      .replace(/^ni[sz]a\b,?\s*/, "niza ")
+      .trim();
     if (trialOnly && !partial) {
       stats.heard = text.slice(0, 95);
       stats.confidence = Math.round(confidence * 100);
@@ -1129,28 +1230,54 @@ export function nativeEngine(host: Host) {
         return true;
       }
       const phrase = s.slice(5);
-      const parts =
-        /^(senala|enfoca|(?:pulsa|selecciona) (?:el )?numero|abre (?:pieza|diente)) /.test(
-          phrase,
-        ) || resolveSection(phrase.replace(/^abre (?:la |el )?/, ""))
-          ? [phrase]
-          : phrase.split(/ y (?:luego )?/);
+      const parts = splitNativeSteps(phrase);
       if (s !== "niza confirmo") pending = undefined;
       let ok = false;
-      if (
-        (parts.length <= 4 && !parts.includes("confirmo")) ||
-        parts.length === 1
-      )
-        for (const part of parts) {
-          if (id !== epoch) break;
-          if (
-            parts.length > 1 &&
-            /^(sigue|baja lentamente|baja mas rapido)/.test(part)
-          )
-            return false;
-          ok = await action(part, id);
-          if (!ok) break;
+      if (parts.length === 1) {
+        ok = await action(parts[0], id);
+      } else {
+        const steps = nativeSequence(parts);
+        const initial = host.screen();
+        const expected =
+          steps &&
+          initial &&
+          sequenceViews(steps, initial, host.patients?.() ?? []);
+        if (!initial || !expected) {
+          problem = steps
+            ? "Verifica la ficha y el nombre del paciente antes de continuar"
+            : "Usa hasta cuatro pasos de navegación o señalamiento";
+        } else {
+          const revision = navigationRevision();
+          const unchanged = (view: LiveScreen) =>
+            id === epoch &&
+            !document.hidden &&
+            !activeDialog() &&
+            navigationRevision() === revision &&
+            sameView(view, host.screen());
+          for (const [i, part] of parts.entries()) {
+            if (!unchanged(i ? expected[i - 1] : initial) || host.blocked()) {
+              ok = false;
+              problem = "La vista cambió o hay una edición pendiente";
+            } else {
+              ok =
+                (await action(part, id, i === parts.length - 1)) &&
+                !pending &&
+                unchanged(expected[i]);
+            }
+            if (id !== epoch) return false;
+            if (!ok) {
+              problem =
+                "Pasos verificados " +
+                i +
+                "/" +
+                parts.length +
+                " · " +
+                (problem || "No pude confirmar la vista esperada");
+              break;
+            }
+          }
         }
+      }
       if (id !== epoch) return false;
       if (!pending) trace(ok ? "Correcto" : problem || "Sin acción");
       if (ok) stats.executed++;

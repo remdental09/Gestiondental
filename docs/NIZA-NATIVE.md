@@ -1,5 +1,9 @@
 # Niza Native en Windows 11 · piloto desactivado por defecto
 
+## Control de voz con continuidad
+
+Usa la [demostración de escritorio](NIZA-DEMO-ESCRITORIO.md) para la versión actual con órdenes locales en ambos modos, continuidad y secuencias. La comprobación de voz humana de más abajo conserva «Niza» al comienzo de cada frase para medir la activación por separado. Prueba además el guion de continuidad sin repetir el nombre. Para probar la IA opcional con límites, abre scripts/start-niza-silent.ps1 en Windows, introduce la clave en la ventana privada y mantén abierto el proceso mientras usas http://127.0.0.1:41826/. Los modelos externos se cobran por uso. Usa solo datos ficticios. No actives Live en el piloto.
+
 ## Ensayo local sin minutos de Live
 
 En este PC abre http://127.0.0.1:41825/ en Chrome o Edge. Comprueba que aparezca «Niza local · GPT Live bloqueado». Pulsa «Activar micrófono local» y autoriza el acceso sólo para esta instancia. Cuando aparezca «Escucha local», di «Niza, abre la agenda» y «Niza, vuelve atrás». Detente o Esc paran la acción. Para apagar el micrófono pulsa «Local · apagar». No introduzcas información de pacientes.
