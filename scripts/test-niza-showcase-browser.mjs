@@ -167,6 +167,13 @@ for(const [width,voice] of [[1366,true]]){
  await p.waitForTimeout(500);
  assert.equal((await run('¿Dónde estamos?','get_screen_state')).patientId,1,'el formulario abierto se conserva');
  seen=await where();console.log(seen);
+ // 5b) Odontograma en un computador de menos de 1536 px: elegir una pieza no bloquea la página y el doble clic la abre en grande.
+ await p.keyboard.press('Escape');await p.keyboard.press('Escape');await p.waitForTimeout(400);
+ await run('Muéstrame el odontograma de la ficha 1','open_patient_record',{tab:'odontograma'});await p.waitForTimeout(600);
+ await run('Elige la pieza 3.4','click',{label:'Seleccionar pieza FDI 3.4'});
+ assert.deepEqual(await p.evaluate(()=>[document.body.style.overflow,document.querySelectorAll('[role=dialog]').length]),['',0]);
+ const large=await run('Haz doble clic en la 3.6','click',{label:'Seleccionar pieza FDI 3.6',double:true,expect:'odontograma editable'});
+ assert.equal(large.verified,true,JSON.stringify(large).slice(0,600));await p.waitForTimeout(700);await shot('5-pieza-en-grande');
  // 6) El puntero no recibe clics ni aparece en lo que Niza lee de la pantalla.
  assert.equal(await p.evaluate(()=>getComputedStyle(document.querySelector('.niza-showcase')).pointerEvents),'none');
  assert.deepEqual(errors,[]);

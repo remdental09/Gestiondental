@@ -10,7 +10,8 @@ const bundle = await build({
     import { runLiveComputer } from './lib/live-computer';
     import { runLiveUi } from './lib/live-ui';
     import { stopUiActions } from './lib/live-scroll-control';
-    Object.assign(window, { runLiveComputer, runLiveUi, stopUiActions });
+    import { navigationBlocked, watchLiveEdits } from './lib/live-context-route';
+    Object.assign(window, { runLiveComputer, runLiveUi, stopUiActions, navigationBlocked, watchLiveEdits });
   `, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, write: false, platform: "browser", format: "iife",
 });
@@ -87,6 +88,69 @@ try {
       return movement;
     });
     assert.equal(stopped.cancelled, true);
+    await page.close();
+
+    // Control efectivo (22-dic-2026): plegado, dibujos, doble clic, sin efecto, resultado comprobado y pestañas nuevas.
+    page = await fixture(width, `<div class="spacer"></div><div id="cell" data-live-double="la abre en grande"><button type="button" aria-label="Pieza 3.6"><b>30</b></button></div>
+      <button type="button" id="nada">Sin efecto</button><button type="button" id="marca" aria-pressed="false" onclick="this.setAttribute('aria-pressed','true')">Aviso</button>
+      <details id="fuera"><summary>Más datos</summary><details><summary>Contacto</summary><label>Apodo<input id="apodo"></label></details></details>
+      <svg role="group" aria-label="Esquema oclusal FDI 3.6" width="40" height="40"><path id="cara" role="button" aria-label="Oclusal: Sin examinar" d="M0 0H40V40H0Z"/></svg>
+      <svg role="group" aria-label="Esquema oclusal FDI 3.7" width="40" height="40" style="pointer-events:none"><path role="button" aria-label="Oclusal: Sin examinar" d="M0 0H40V40H0Z"/></svg>
+      <button type="button" id="abre">Abrir pestaña</button><a id="enlace" href="https://example.test/guia" target="_blank" rel="noopener">Guía</a><p id="estado"></p>
+      <button type="button" id="tarde">Cargar informe</button>`);
+    const effective = await page.evaluate(async () => {
+      const run = window.runLiveComputer, $ = id => document.getElementById(id), out = {};
+      // El primer clic redibuja lo de adentro del botón, como hace React.
+      $("cell").addEventListener("click", () => { $("cell").querySelector("button").innerHTML = "<b>30</b>"; });
+      $("cell").addEventListener("dblclick", () => { $("estado").textContent = "Vista en grande"; });
+      out.hint = (await run("look_at_screen", { all: true })).view.some(line => line.includes("[doble clic: la abre en grande]"));
+      const double = await run("click", { label: "Pieza 3.6", double: true, expect: "Vista en grande" });
+      out.double = [double.done, double.verified];
+      const nothing = await run("click", { label: "el botón Sin efecto" });
+      out.nothing = [nothing.pressed, nothing.verified];
+      out.toggled = (await run("click", { label: "Aviso" })).changed[0].includes("activado");
+      const view = (await run("look_at_screen", { all: true })).view;
+      out.foldedHidden = !view.some(line => line.includes("Apodo")) && view.some(line => line.includes("desplegable «Más datos» (plegado)"));
+      out.typed = [(await run("type_text", { label: "Apodo", text: "Lucho" })).done, $("apodo").value, $("fuera").open];
+      let face = 0; $("cara").addEventListener("click", () => { face++; $("estado").textContent = "Cara elegida"; });
+      const zones = await run("find_ui_element", { query: "Oclusal" });
+      out.zones = zones.total;
+      out.face = [(await run("click", { label: "Oclusal", context: "3.6" })).pressed, face];
+      $("tarde").onclick = () => setTimeout(() => { $("estado").textContent = "Informe listo"; }, 2200);
+      out.late = (await run("click", { label: "Cargar informe", expect: "Informe listo" })).verified;
+      const cover = document.createElement("div"); cover.style.cssText = "position:fixed;inset:0;background:white"; document.body.append(cover);
+      out.covered = (await run("look_at_screen", { expect: "Informe listo" })).verified;
+      cover.remove();
+      const real = window.open; let allow = false; const urls = [];
+      const fake = url => { urls.push(url); return allow ? { opener: window } : null; };
+      window.open = fake;
+      $("abre").onclick = () => window.open("https://example.test/pdf", "_blank", "noopener");
+      const blocked = await run("click", { label: "Abrir pestaña" });
+      const blockedLink = await window.runLiveUi("press_button", { label: "Guía" });
+      allow = true;
+      const opened = await run("click", { label: "Guía" });
+      out.tabs = [blocked.done, blocked.popupBlocked, blockedLink.done, blockedLink.popupBlocked, opened.done, urls.length, window.open === fake];
+      window.open = real;
+      out.similar = (await run("click", { label: "abrir pestañita" })).candidates;
+      return out;
+    });
+    assert.deepEqual(effective, { hint: true, double: [true, true], nothing: [true, false], toggled: true, foldedHidden: true, typed: [true, "Lucho", true],
+      zones: 1, face: [true, 1], late: true, covered: false, tabs: [false, true, false, true, true, 3, true], similar: ["Abrir pestaña"] });
+    await page.close();
+
+    // Listas que nacen con un valor no son «campos editados»; las que alguien cambia, sí; los filtros, nunca.
+    page = await fixture(width, `<form><select id="m"><option>Enero</option><option>Diciembre</option></select></form><form data-live-filter><select id="f"><option>2025</option><option>2026</option></select></form>`);
+    const edits = await page.evaluate(() => {
+      window.watchLiveEdits(document);
+      const m = document.getElementById("m"), f = document.getElementById("f"), change = el => el.dispatchEvent(new Event("change", { bubbles: true }));
+      m.selectedIndex = 1; f.selectedIndex = 1;
+      const born = window.navigationBlocked(document);
+      change(f); const filter = window.navigationBlocked(document);
+      m.dispatchEvent(new Event("focusin", { bubbles: true })); m.selectedIndex = 0; change(m); const edited = window.navigationBlocked(document);
+      m.selectedIndex = 1; change(m);
+      return [born, filter, edited, window.navigationBlocked(document)];
+    });
+    assert.deepEqual(edits, [false, false, true, false]);
     await page.close();
     console.log("OK pantalla", width);
   }

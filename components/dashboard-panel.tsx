@@ -132,7 +132,7 @@ export function DashboardPanel() {
         <h1 className="flex items-center gap-2 text-xl font-semibold text-[#342e44]"><BarChart3 className="size-5 text-[#594775]"/>Dashboard</h1>
         <p className="mt-1 text-sm text-[#646072]">Estadísticas de efectividad, ingresos e información relevante sobre acciones realizadas según sucursal y grupo etario, con apoyo gráfico.</p>
       </div>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); setQuery({ month, year, professional }); }}>
+      <form data-live-filter className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); setQuery({ month, year, professional }); }}>
         {d && d.professionals.length > 1 && <select aria-label="Profesional" className={select} value={professional} onChange={e => setProfessional(e.target.value)}><option value="">Todos los profesionales</option>{d.professionals.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <select aria-label="Mes" className={select} value={month} onChange={e => setMonth(Number(e.target.value))} data-testid="dashboard-month">{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
         <select aria-label="Año" className={select} value={year} onChange={e => setYear(Number(e.target.value))}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>

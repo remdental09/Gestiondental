@@ -14,6 +14,8 @@ const REF = { type: "string", description: "Referencia del elemento tal como la 
 const LABEL = { type: "string", description: "Si no tienes la referencia: el texto del elemento tal como se ve" } as const;
 const CONTEXT = { type: "string", description: "Sección o grupo que distingue elementos repetidos" } as const;
 
+const EXPECT = { type: "string", description: "Texto que debe verse si resultó (título de la ventana, dato o aviso). La app espera hasta 4 s, lo lleva a la vista y responde verified=true solo si de verdad se ve" } as const;
+
 export const LIVE_COMPUTER_KEYS = ["Enter", "Escape", "Tab", "Shift+Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Backspace", "Space"] as const;
 
 export const liveComputerFunctions = [
@@ -27,7 +29,7 @@ export const liveComputerFunctions = [
   },
   {
     type: "function" as const, name: "scroll_to_element", strict: false,
-    description: "Desplaza los contenedores de la vista activa hasta mostrar un título, texto o control. Usa ref de find_ui_element o look_at_screen, o query y context. Si hay varias coincidencias, elige una referencia. Devuelve inView tras comprobar la posición. No cambia datos.",
+    description: "Desplaza los contenedores de la vista activa hasta mostrar un título, texto o control. Usa ref de find_ui_element o look_at_screen, o query y context. Si hay varias coincidencias, elige una referencia. Si estaba en una sección plegada, la despliega. Devuelve inView tras comprobar la posición. No cambia datos.",
     parameters: { type: "object", properties: { ref: REF, query: { type: "string" }, context: CONTEXT }, additionalProperties: false },
   },
   {
@@ -37,13 +39,13 @@ export const liveComputerFunctions = [
   },
   {
     type: "function" as const, name: "look_at_screen", strict: false,
-    description: "Mira la pantalla de SpeakDent como la ve el profesional: títulos, textos, tablas y cada elemento con que se puede interactuar (botones, pestañas, enlaces, casillas, listas, cajas de texto, filas y tarjetas que se pueden tocar, piezas del odontograma), cada uno con una referencia (e1, e2…) y su estado (seleccionada, marcada, vacía, desactivada…). Por defecto muestra lo visible sin desplazarse y avisa si hay más arriba o abajo; all=true trae la pantalla completa y query filtra. Úsala antes de operar una pantalla que no conoces y cada vez que no sepas qué hay; después de click, type_text, press_key o choose_option no hace falta, porque ya traen la pantalla nueva (view). No cambia nada.",
-    parameters: { type: "object", properties: { query: { type: "string", description: "Palabras para filtrar lo que buscas" }, all: { type: "boolean", description: "true para incluir lo que está fuera de la vista" } }, additionalProperties: false },
+    description: "Mira la pantalla de SpeakDent como la ve el profesional: títulos, textos, tablas y cada elemento con que se puede interactuar (botones, pestañas, enlaces, casillas, listas, cajas de texto, filas y tarjetas que se pueden tocar, piezas del odontograma), cada uno con una referencia (e1, e2…) y su estado (seleccionada, marcada, vacía, desactivada…). Por defecto muestra lo visible sin desplazarse y avisa si hay más arriba o abajo; all=true trae la pantalla completa y query filtra (también muestra lo plegado y las zonas pulsables de un dibujo, como las caras de una pieza). expect comprueba que un texto se vea de verdad. Úsala antes de operar una pantalla que no conoces y cada vez que no sepas qué hay; después de click, type_text, press_key o choose_option no hace falta, porque ya traen la pantalla nueva (view). No cambia nada.",
+    parameters: { type: "object", properties: { query: { type: "string", description: "Palabras para filtrar lo que buscas" }, all: { type: "boolean", description: "true para incluir lo que está fuera de la vista" }, expect: EXPECT }, additionalProperties: false },
   },
   {
     type: "function" as const, name: "click", strict: false,
-    description: "Hace clic como una persona en cualquier elemento visible: botones, pestañas, menús, opciones de menú, filas, tarjetas, íconos, casillas, piezas del odontograma, días u horas de la agenda. Usa la referencia de look_at_screen (o el texto visible). double=true para doble clic, hover=true solo para pasar el puntero (menús que se abren al pasar). Devuelve lo que cambió y la pantalla nueva (view); en la misma pantalla solo trae las líneas nuevas o distintas y el resto sigue valiendo con sus referencias. Lo delicado (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) devuelve needsVoiceConfirmation: pregunta en voz alta y con su «sí» repite la llamada igual con confirmationId.",
-    parameters: { type: "object", properties: { ref: REF, label: LABEL, context: CONTEXT, double: { type: "boolean" }, hover: { type: "boolean" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
+    description: "Hace clic como una persona en cualquier elemento visible: botones, pestañas, menús, opciones de menú, filas, tarjetas, íconos, casillas, piezas del odontograma, días u horas de la agenda. Usa la referencia de look_at_screen (o el texto visible). double=true para doble clic (los elementos que lo usan lo dicen en la vista), hover=true solo para pasar el puntero (menús que se abren al pasar). Con expect comprueba el resultado en pantalla (verified). Si nada cambió devuelve verified=false: no digas que resultó. Devuelve lo que cambió y la pantalla nueva (view); en la misma pantalla solo trae las líneas nuevas o distintas y el resto sigue valiendo con sus referencias. Lo delicado (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) devuelve needsVoiceConfirmation: pregunta en voz alta y con su «sí» repite la llamada igual con confirmationId.",
+    parameters: { type: "object", properties: { ref: REF, label: LABEL, context: CONTEXT, double: { type: "boolean" }, hover: { type: "boolean" }, expect: EXPECT, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
   },
   {
     type: "function" as const, name: "type_text", strict: false,
@@ -63,4 +65,4 @@ export const liveComputerFunctions = [
 ];
 
 /** Regla corta para las instrucciones de la sesión: cómo operar como persona. */
-export const LIVE_COMPUTER_INSTRUCTION = "Puedes usar SpeakDent como una persona, en cualquier pantalla: look_at_screen te muestra lo que se ve con referencias (e1, e2…); click hace clic en lo que sea (botones, pestañas, menús, filas, tarjetas, íconos, piezas, días de la agenda), type_text escribe, press_key pulsa teclas (Enter, Escape, Tab, flechas) y choose_option elige en cualquier lista. Prefiere las funciones específicas cuando existan (fichas, agenda, odontograma, documentos, fill_form); si no cubren lo pedido o fallan, opera la pantalla tú: mira, actúa, revisa view/changed y sigue hasta terminar. Cada acción ya devuelve la pantalla nueva en view: usa esas referencias para el paso siguiente y vuelve a mirar con look_at_screen solo si lo que buscas no aparece ahí. Si algo no aparece, desplázate (scroll_screen) o mira con all=true antes de decir que no se puede. Nunca le pidas al profesional que toque la pantalla.";
+export const LIVE_COMPUTER_INSTRUCTION = "Puedes usar SpeakDent como una persona, en cualquier pantalla: look_at_screen te muestra lo que se ve con referencias (e1, e2…); click hace clic en lo que sea (botones, pestañas, menús, filas, tarjetas, íconos, piezas, días de la agenda), type_text escribe, press_key pulsa teclas (Enter, Escape, Tab, flechas) y choose_option elige en cualquier lista. Prefiere las funciones específicas cuando existan (fichas, agenda, odontograma, documentos, fill_form); si no cubren lo pedido o fallan, opera la pantalla tú: mira, actúa, revisa view/changed y sigue hasta terminar. Cuando sepas qué debería aparecer, pásalo en expect y afirma que resultó solo con verified=true. Cada acción ya devuelve la pantalla nueva en view: usa esas referencias para el paso siguiente y vuelve a mirar con look_at_screen solo si lo que buscas no aparece ahí. Si algo no aparece, desplázate (scroll_screen) o mira con all=true antes de decir que no se puede. Nunca le pidas al profesional que toque la pantalla.";

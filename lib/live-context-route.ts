@@ -64,9 +64,15 @@ export async function routeLiveContext(name:string,args:Args,bridge:Bridge):Prom
 let revision=0;
 export const navigationRevision=()=>revision;
 const edits=new WeakMap<Element,string>();
+// Listas que alguien cambió (a mano o Niza). React no marca la opción inicial en la página: sin esto, una lista que nace en
+// «Diciembre» parecía editada y Niza preguntaba «¿salir de todos modos?» en el Dashboard sin que nadie tocara nada (22-dic-2026).
+const picked=new WeakMap<HTMLSelectElement,{from?:string;changed:boolean}>();
 const inNizaChat=(node:Element)=>!!node.closest('[data-testid="niza-chat"]');
 const editable='main textarea,main input:not([type="search"]):not([type="hidden"]),main [contenteditable="true"],main form select';
 export function watchLiveEdits(root:Document){
+  // El valor de una lista se anota al tomarla: el aviso de cambio llega cuando ya cambió.
+  const before=(event:Event)=>{const field=event.target;if(field instanceof HTMLSelectElement&&!picked.has(field))picked.set(field,{from:field.value,changed:false});};
+  const chosen=(event:Event)=>{const field=event.target;if(field instanceof HTMLSelectElement&&field.matches(editable))picked.set(field,{from:picked.get(field)?.from,changed:true});};
   const remember=(event:Event)=>{
     const field=event.target;
     if(!(field instanceof Element)||!field.matches(editable)||inNizaChat(field))return;
@@ -79,7 +85,9 @@ export function watchLiveEdits(root:Document){
   };
   root.addEventListener("beforeinput",remember,true);
   root.addEventListener("input",remember,true);
-  return ()=>{root.removeEventListener("beforeinput",remember,true);root.removeEventListener("input",remember,true);};
+  for(const type of ["pointerdown","focusin"])root.addEventListener(type,before,true);
+  root.addEventListener("change",chosen,true);
+  return ()=>{for(const type of ["pointerdown","focusin"])root.removeEventListener(type,before,true);root.removeEventListener("change",chosen,true);root.removeEventListener("beforeinput",remember,true);root.removeEventListener("input",remember,true);};
 }
 
 export function blockingDialog(root:Document):boolean {
@@ -95,14 +103,14 @@ export function blockingDialog(root:Document):boolean {
 export function navigationBlocked(root:Document):boolean {
   if(blockingDialog(root))return true;
   return Array.from(root.querySelectorAll(editable)).some(node=>{
-    if(inNizaChat(node)||!node.getClientRects().length)return false;
+    // Los filtros (data-live-filter) no guardan nada: cambiar de pantalla no pierde trabajo.
+    if(inNizaChat(node)||!node.getClientRects().length||node.closest("[data-live-filter]"))return false;
     const original=edits.get(node);
     if(node instanceof HTMLSelectElement){
       const field=node;
       if(field.disabled)return false;
-      const options=Array.from(field.options);
-      if(!field.multiple&&!options.some(o=>o.defaultSelected))return field.selectedIndex>0;
-      return options.some(o=>o.selected!==o.defaultSelected);
+      const seen=picked.get(field);
+      return !!seen?.changed&&(field.multiple||seen.from!==field.value);
     }
     if(!(node instanceof HTMLInputElement||node instanceof HTMLTextAreaElement))return original!==undefined&&original!==node.textContent;
     const field=node;

@@ -408,6 +408,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // El chat escrito se guarda por profesional. Comparte los permisos clínicos.
   const [chatOpen, setChatOpen] = useState(false);
   const mobileDisplayRequestRef = useRef(false);
+  /** Pregunta de salida pendiente («Hay campos editados…»): su «sí» conserva el permiso de vista con que se preguntó. */
+  const exitQuestionRef = useRef<string | undefined>(undefined);
   const chatOpenRef = useRef(false);
   const [chatText, setChatText] = useState("");
   const [attachedImage,setAttachedImage]=useState<File|null>(null);
@@ -1586,9 +1588,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
               if (!budgetTranscriptFinalRef.current && (budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
                 for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && waited < (budgetDisplayCall ? 6000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
-              const { explicit: displayRequested, allowed: displayAllowed } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
+              const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
+              // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
+              const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
               // La transcripción final puede llegar después de la llamada: lo que decide show_app y la navegación abajo se alinea con la orden ya leída.
-              if (mobileSession && displayRequested) mobileDisplayRequestRef.current = true;
+              if (mobileSession && displayAllowed) mobileDisplayRequestRef.current = true;
               const visibleAction = liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
               // Un presupuesto con paciente o borrador explícito no depende de la pantalla ni de que el profesional siga dictando:
               // antes, decir la prestación siguiente mientras se anotaba la anterior la rechazaba con «Cambió la ficha».
@@ -2330,7 +2334,9 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   trace.add("context",target&&navigate?"ok":"blocked");
                   // Destino fuera del mapa: se rechaza con la lista válida para que Niza se corrija sola.
                   if(target && navigate && !exitApproved && !protectedWork() && navigationBlocked(document)){
-                    output=JSON.stringify(askVoiceConfirmation(item.name,scopeNavigation(),"Hay campos editados y no puedo comprobar si se guardaron. Si cambias de pantalla podrías perder los cambios. ¿Quieres salir de todos modos?"));
+                    const question=askVoiceConfirmation(item.name,scopeNavigation(),"Hay campos editados y no puedo comprobar si se guardaron. Si cambias de pantalla podrías perder los cambios. ¿Quieres salir de todos modos?");
+                    exitQuestionRef.current=question.confirmationId;
+                    output=JSON.stringify(question);
                     return;
                   }
                   const result: NavigationResult & { validDestinations?: string[] } = !target

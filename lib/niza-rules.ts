@@ -404,6 +404,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-sin-inhibiciones.test.mjs", estado: "vigente",
   },
   {
+    id: "clic-resultado-comprobado-en-pantalla", tipo: "clic-espera", motores: "base",
+    orden: ["doble clic", "pulsa", "haz clic", "abre la ventana", "ventana emergente", "pestaña nueva", "en grande"], ejemplo: "Haz doble clic en la pieza 3.6",
+    regla: "Al operar la pantalla, pasa en expect lo que debería aparecer (título de la ventana, dato o aviso) y afirma que resultó solo con verified=true. Con verified=false, popupBlocked u onScreen=false di lo que pasó de verdad y no repitas el mismo clic. Si la vista dice «doble clic», usa double=true.",
+    codigo: { archivo: "lib/live-computer.ts", contiene: "const check = await verifyShown(expected(args));" },
+    origen: { fecha: "2026-12-22", motivo: "Luis pidió capacidad efectiva de manipular la interfaz (leer, pulsar, doble clic, ventanas, desplazarse, verificar). En el computador Niza decía «Hice doble clic» sin que se abriera la pieza, y «Abrí…» aunque el navegador bloqueara la pestaña." },
+    prueba: "tests/niza-control-efectivo.test.mjs", estado: "vigente",
+  },
+  {
     id: "permiso-abre-la-ficha-que-necesita", tipo: "comportamiento", motores: "base",
     orden: ["evolucion", "anamnesis", "imagen", "radiograf", "implante", "periodont", "endodon", "ortodon", "pago", "receta", "certificado"], ejemplo: "Guarda la evolución de Ana Prueba aunque tenga abierta otra ficha",
     regla: "Si la operación necesita la ficha de un paciente ya identificado y hay otra ficha abierta o ninguna, la app abre la ficha pedida y sigue (también para guardar o enviar); no pidas que la abra él. Solo se detiene si hay algo escrito sin guardar en otro formulario.",
