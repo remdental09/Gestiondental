@@ -9,7 +9,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
 /** evolutionId: sumar a esa atención ya guardada («Sumar a esta sesión»), con el mismo motor de dictado. */
-export type LiveDictationRequest = { patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
+export type LiveDictationRequest = { androidHandsFree?: boolean; patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown> };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
@@ -58,7 +58,15 @@ export class LiveDictationBridge {
   isSaving(patientId?: number): boolean {
     return patientId !== undefined && this.handler?.patientId === patientId && this.handler.receipt?.()?.stage === "saving";
   }
-  async prepare(request: LiveDictationRequest): Promise<LiveDictationResult> {
+  async prepare(request: LiveDictationRequest, pause = () => new Promise<void>(resolve=>setTimeout(resolve,80))): Promise<LiveDictationResult> {
+    // La ruta de la ficha puede estar montada antes del componente del dictado.
+    // Conservar el mismo relato en memoria y llamar al motor una sola vez.
+    if (request.androidHandsFree) {
+      for (let attempt=0; attempt<75 && this.handler?.patientId !== request.patientId; attempt++) {
+        if (!request.isCurrent() || this.busy || this.handler?.isOpen()) break;
+        await pause();
+      }
+    }
     const handler = this.handler;
     if (!request.isCurrent()) return blocked("La sesión o ficha cambió; no se inició el dictado.");
     if (!handler || handler.patientId !== request.patientId) return blocked("El revisor de esa ficha aún no está disponible. Abre la ficha correcta y vuelve a pedirlo. No se procesó ni guardó nada.");

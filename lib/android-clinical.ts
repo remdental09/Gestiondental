@@ -1,0 +1,95 @@
+import { normalizePatientName, storedNameMatchScore } from "../app/patient-identity.ts";
+import { formatFdiTooth } from "./tooth-numbering.ts";
+import { spokenTooth } from "./live-chart.ts";
+import { clearAndroidClinicalOffers } from "./live-voice-confirm.ts";
+
+type Args = Record<string, unknown>;
+type Patient = { id: number; name: string; scope: number; identityRut?: string; identityBirthDate?: string };
+type Decision = { args: Args; problem?: { blocked: true; message: string }; directId?: number };
+const reads = new Set(["get_patient_record","get_evolution","list_patient_evolutions","get_dental_chart","read_patient_anamnesis"]);
+const review = new Set(["structure_clinical_evolution","get_clinical_review_plan","amend_clinical_review","save_clinical_review",
+  "get_clinical_review_status","get_current_evolution_draft","revise_current_draft","save_reviewed_evolution","append_clinical_evolution","revise_existing_evolution","remove_existing_evolution"]);
+const chart = new Set(["mark_teeth","set_tooth_status","set_tooth_surface"]);
+export function androidHandsFree(ua: string, floating: boolean, chat: boolean) {
+  return floating && !chat && /Android/i.test(ua);
+}
+
+/** La navegación y el marcado comparten el mismo analizador. Los endpoints de bajo nivel ya reciben FDI compacto. */
+export function androidTooth(value: unknown, numbering?: unknown) {
+  if (numbering != null && numbering !== "fdi" && numbering !== "chile") return null;
+  const token = String(value ?? "").trim().replace(/^pieza\s+/i,"");
+  if (numbering === "chile" && /[.,]|punto/i.test(token)) return null;
+  return spokenTooth(token,numbering);
+}
+
+/** Una instancia por canal de voz. Ningún dato de identidad se persiste. */
+export class AndroidClinicalScope {
+  private selected?: Patient;
+  private searched = false;
+  constructor() { this.reset(); this.searched = false; }
+  reset() {
+    this.selected = undefined;
+    this.searched = true;
+    clearAndroidClinicalOffers();
+  }
+  handles(name: string) {
+    return name === "open_patient_record" || reads.has(name) || review.has(name) || chart.has(name);
+  }
+  found(data: unknown, scope: number) {
+    this.reset();
+    if (!data || typeof data !== "object") return;
+    const result = data as Args;
+    if (!result.androidIdentified || result.needsClarification || result.matchCount !== 1 ||
+        !Array.isArray(result.matches) || result.matches.length !== 1) return;
+    const row = result.matches[0] as Args;
+    if (typeof row?.id !== "number" || !Number.isSafeInteger(row.id) || row.id <= 0 ||
+        typeof row.name !== "string" || !row.name.trim()) return;
+    this.selected = {id: row.id, name: row.name, scope,
+      ...(result.androidIdentified === "rut" && typeof row.rut === "string" ? {identityRut:row.rut} : {}),
+      ...(result.androidIdentified === "birth" && typeof row.birthDate === "string" ? {identityBirthDate:row.birthDate} : {})};
+    return row.id;
+  }
+  // Solo se renueva el alcance después de verificar la navegación a la ficha solicitada.
+  arrived(id: number, scope: number, name?: string) {
+    if (this.selected?.id === id && (!name || normalizePatientName(this.selected.name) === normalizePatientName(name))) {
+      this.selected.scope = scope;
+    } else if (!this.searched && name && normalizePatientName(name).split(" ").length >= 3) {
+      this.selected = {id,name,scope};
+    } else this.reset();
+  }
+  resolve(name: string, args: Args, scope: number, visibleId?: number): Decision {
+    const block = (message: string): Decision => ({args,problem:{blocked:true,message}});
+    const identify = "Identifica una sola ficha con find_patient. Si hay dudas pide RUT o fecha de nacimiento. Conserva el relato.";
+    if (!this.handles(name)) return {args};
+    if (this.selected && this.selected.scope !== scope) {
+      this.reset();
+      return block(identify);
+    }
+    const patient = this.selected;
+    const open = name === "open_patient_record";
+    if (!patient && (!open || this.searched)) return block(identify);
+    const missing = args.patientId == null || args.patientId === "";
+    if (patient && !missing && patient.id !== args.patientId)
+      return block("El identificador no corresponde al paciente consultado. Para cambiar de paciente usa find_patient.");
+    if (open && args.tooth !== undefined) {
+      const tooth = androidTooth(args.tooth,args.numbering);
+      if (!tooth) return block("Aclara la pieza y si la numeración es chilena o FDI.");
+      args = {...args,tooth:formatFdiTooth(tooth),numbering:"fdi"};
+    }
+    if (!patient) return {args};
+    if (missing && !reads.has(name) && !open && visibleId !== undefined && visibleId !== patient.id)
+      return block("Hay otra ficha en edición. Usa el patientId explícito de la búsqueda verificada y conserva el formulario.");
+    const resolved: Args = {...args,patientId:patient.id};
+    if ((args.identityRut && patient.identityRut && String(args.identityRut).replace(/[^0-9k]/gi,"").toUpperCase() !== patient.identityRut) ||
+        (args.identityBirthDate && patient.identityBirthDate && args.identityBirthDate !== patient.identityBirthDate))
+      return block(identify);
+    if (reads.has(name) || open) return {args:resolved,directId:patient.id};
+    if (args.fullName && !storedNameMatchScore(args.fullName,patient.name)) return block(identify);
+    if (chart.has(name) || name === "structure_clinical_evolution" || name === "append_clinical_evolution") {
+      resolved.fullName = patient.name;
+      if (patient.identityRut) resolved.identityRut = patient.identityRut;
+      if (patient.identityBirthDate) resolved.identityBirthDate = patient.identityBirthDate;
+    }
+    return {args:resolved};
+  }
+}

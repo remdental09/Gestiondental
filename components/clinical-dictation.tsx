@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } from "@/app/clinical-data";
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
+import { reviewRecovery, reviewDetailMatches } from "@/lib/android-review-chart";
 import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { announceEvolutionMic } from "@/lib/live-evolution-mic";
@@ -294,6 +295,7 @@ export function ClinicalDictation({
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
+  const androidReview = useRef(false);
   const voiceReceiptRef = useRef<ReviewReceipt | null>(null);
   const voiceRevisionRef = useRef(new ReviewRevision());
   const saveInFlightRef = useRef(false);
@@ -709,7 +711,7 @@ export function ClinicalDictation({
 
   const [changesAsk, setChangesAsk] = useState<{ cards: ChangeCard[]; resolve: (decision: ChangesDecision) => void } | null>(null);
   const askChanges = (cards: ChangeCard[]) => new Promise<ChangesDecision>((resolve) => setChangesAsk({ cards, resolve: (decision) => { setChangesAsk(null); resolve(decision); } }));
-  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>) => {
+  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>, androidCurrent?:()=>boolean) => {
     if (!outcome || outcome.aiError || literalFallback || saving || saveInFlightRef.current || result?.ok || noteOnlyAttempt.current || savedSinceOpen.current || structuring) return;
     if (patientBlocked) {
       updateVoiceReceipt("awaiting_review","Confirma la identidad del paciente antes de guardar.");
@@ -962,12 +964,30 @@ export function ClinicalDictation({
         onApplied(readBack);
       }
       // Cada cambio del odontograma se intenta por separado: uno rechazado no deja sin guardar lo demás del dictado.
-      for (const [index, action] of planChartWrites(patientId, before, after, acceptedTeeth).entries()) {
+      const chartPlan = planChartWrites(patientId, before, after, acceptedTeeth);
+      for (const [index, action] of chartPlan.entries()) {
+        if (androidCurrent && !androidCurrent()) {
+          chartFailures.push("La sesión cambió. Verifica las piezas pendientes sin repetir la evolución.");
+          break;
+        }
         const linkedAction = savedNote?.id
           ? { ...action, sourceEvolutionId: savedNote.id, sourceActionId: (savedNote.id + ":" + (action.sourceActionId || "chart-" + index)).slice(0, 180) }
           : action;
         try { await persist(linkedAction); }
-        catch (chartError) { chartFailures.push(`Odontograma FDI ${formatFdi(action.tooth)}: ${chartError instanceof Error ? chartError.message : "no se pudo guardar"}`); }
+        catch (chartError) {
+          if (androidCurrent?.() && savedNote?.id && (chartError instanceof TypeError || (chartError instanceof Error && /failed to fetch|network|conexión|red interrumpida/i.test(chartError.message)))) {
+            try {
+              const snapshot = await reload();
+              const noteId = exactReviewNote(savedNote,expectedReviewDate,patientId,snapshot.notes);
+              if (noteId === savedNote.id && androidCurrent()) {
+                const recovery = reviewRecovery(linkedAction,after,snapshot.toothStatuses[patientId] ?? {teeth:{},surfaces:{}});
+                if (recovery === "received") continue;
+                if (recovery === "retry") { await persist(linkedAction); continue; }
+              }
+            } catch { /* La relectura final conserva el resultado parcial. */ }
+          }
+          chartFailures.push(`Odontograma FDI ${formatFdi(action.tooth)}: ${chartError instanceof Error ? chartError.message : "no se pudo guardar"}`);
+        }
       }
       // Lo que la evolución da por terminado y sigue pendiente en el presupuesto se marca realizado (salvo lo que el profesional destildó).
       for (const advance of detail && !voiceOriginRef.current ? advances : []) {
@@ -1083,6 +1103,12 @@ export function ClinicalDictation({
       if (acceptedControl) check = controlId
         ? { ...check, messages: [...check.messages, `Próximo control programado y agendado para el ${acceptedControl.dueOn.split("-").reverse().join("-")} a las 09:00 (${acceptedControl.reason}).`] }
         : { ok: false, messages: [...check.messages, "No se pudo confirmar el próximo control."] };
+      if (androidCurrent) {
+        for (const step of chartPlan) {
+          if (!reviewDetailMatches(step,finalRead.toothStatuses[patientId] ?? {teeth:{},surfaces:{}}))
+            chartFailures.push("Falta comprobar el detalle de FDI " + formatFdi(step.tooth) + (step.action==="setToothSurface" ? " cara " + step.surface : "") + ".");
+        }
+      }
       if (chartFailures.length) check = { ok: false, messages: [...check.messages, ...chartFailures] };
       if (lineMessages.length) check = { ...check, ok: check.ok && !lineBudgetFailed, messages: [...check.messages, ...lineMessages] };
       if (reviewWarnings.length) check = { ...check, messages: [...check.messages, `${saveEvolution ? "La evolución" : "La ficha"} quedó guardada; algunos campos opcionales siguen pendientes de revisión.`] };
@@ -1107,6 +1133,8 @@ export function ClinicalDictation({
         const confirmedClass = !perioClassification || !!examId && (finalRead.periodontalExams[patientId] ?? []).some(exam=>exam.id===examId && exam.classification?.system===perioClassification.system && exam.classification?.stage===perioClassification.stage && exam.classification?.grade===perioClassification.grade && exam.classification?.extent===perioClassification.extent);
         const pendingCount = pendingReviewItems.length + (confirmedClass ? 0 : 1) + acceptedPriorEndo.length;
         voiceReceiptRef.current = completeReviewReceipt(voiceReceiptRef.current.reviewId,exactId,check.ok && confirmedClass && acceptedPriorEndo.length===0,pendingCount);
+        if (androidCurrent && chartFailures.length && voiceReceiptRef.current.stage==="partial")
+          voiceReceiptRef.current.message += " No repitas la nota. " + chartFailures.join(" ");
         if(voiceReceiptRef.current.verified){
           const checked:NonNullable<ReviewReceipt["checkedSteps"]>=[];
           if(acceptedTeeth.length)checked.push("odontograma");
@@ -1175,6 +1203,7 @@ export function ClinicalDictation({
     if (request.evolutionId !== undefined && !sessionNote) return {prepared:false,shown:false,saved:false,message:"No encontré esa evolución vigente en esta ficha. Busca el ID con list_patient_evolutions; no se procesó el relato."};
     voiceReviewOpenRef.current = true;
     voiceOriginRef.current = true;
+    androidReview.current = request.androidHandsFree === true;
     voiceRevisionRef.current.clear();
     const reviewId = crypto.randomUUID();
     voiceReceiptRef.current = {reviewId,stage:"processing",saved:false,verified:false,message:"El motor está preparando la revisión."};
@@ -1325,6 +1354,7 @@ export function ClinicalDictation({
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
     if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);
+    else if (androidReview.current) await confirm(false,approvedIds,undefined,request.isCurrent);
     else await confirm(false,approvedIds);
     const receipt=voiceReceiptRef.current;
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
@@ -1484,7 +1514,7 @@ export function ClinicalDictation({
       ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6 max-sm:mr-0 max-sm:size-5" /><span className="max-sm:hidden">Dictar nueva evolución</span></Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
-      <DialogContent data-live-saved={result?.ok ? "true" : undefined} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={(event) => { if (SCROLL_KEYS.has(event.key) && !isEditingElement(event.target as HTMLInputElement)) markUserScroll(); }} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
+      <DialogContent data-live-saved={result?.ok ? "true" : undefined} data-android-review={androidReview.current && voiceOriginRef.current && !result?.ok ? "active" : undefined} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={(event) => { if (SCROLL_KEYS.has(event.key) && !isEditingElement(event.target as HTMLInputElement)) markUserScroll(); }} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
           <DialogDescription>Nada se guarda hasta que aceptes cada cambio. El ingreso manual sigue disponible.</DialogDescription>

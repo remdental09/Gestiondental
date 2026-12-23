@@ -88,6 +88,14 @@ export async function POST(request: Request) {
     const appointment = item.appointment && typeof item.appointment === "object" ? item.appointment as Record<string, unknown> : null;
     await recordEvent(user, auditKind, appointment?.id ?? args.appointmentId ?? args.agendaRef ?? "", { source: "niza" });
   }
+  // Lectura privada de comprobación. No enviar al modelo historia ni exámenes periodontales.
+  if (data.name === "get_dental_chart" && body.androidChartCheck === true && value && typeof value === "object") {
+    const {found,patient,odontogram,odontogramUpdatedAt} = value as Record<string,unknown>;
+    if (found === true) {
+      const {history: _history,...chart} = (odontogram ?? {}) as Record<string,unknown>;
+      return Response.json({found,patient,odontogram:chart,odontogramUpdatedAt},{headers:{"Cache-Control":"no-store"}});
+    }
+  }
   const serialized = JSON.stringify(value);
   // Un cambio guardado puede traer el odontograma completo: se responde solo lo esencial (saved, error…) para no partir
   // la respuesta en fragmentos y perder saved=true; repetir con offset volvería a escribir.

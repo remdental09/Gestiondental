@@ -23,6 +23,13 @@ export const VOICE_CONFIRM_PROPERTY = {
 type Pending = { key: string; question: string; expires: number };
 const pending = new Map<string, Pending>();
 
+/** Cambiar la ficha de voz descarta solo las preguntas clínicas de esta pestaña. */
+export function clearAndroidClinicalOffers() {
+  for (const [id, offer] of pending) {
+    if (/^(?:mark_teeth|set_tooth_status|set_tooth_surface|save_clinical_review|append_clinical_evolution|revise_existing_evolution|remove_existing_evolution):/.test(offer.key)) pending.delete(id);
+  }
+}
+
 /** Lo que identifica la acción: la función y sus datos, sin el propio confirmationId ni la respuesta dictada a lo que pidió escribir la app (orden de claves estable). */
 export function voiceActionKey(name: string, args: Record<string, unknown>): string {
   const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
