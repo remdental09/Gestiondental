@@ -7,6 +7,8 @@ import { orderGuide } from "@/lib/niza-order-guide";
 import { liveIntelligence, fallbackIntelligence } from "@/lib/live-intelligence";
 import { preferenceInstruction } from "@/lib/niza-preferences";
 import { readNizaPreferences } from "@/app/niza-preferences-db";
+import { readDentalNumbering } from "@/app/dental-numbering-db";
+import { numberingInstruction } from "@/lib/dental-numbering-preference";
 import { claimChatStep, finishChatStep, recentContextTurns, validChatId } from "@/app/niza-chat-history-db";
 import { ensureChatHistory } from "@/app/niza-chat-history-schema";
 import { chatContext } from "@/lib/niza-chat-context";
@@ -83,10 +85,10 @@ export async function POST(request: Request) {
       ...continuity, current, ...incoming.slice(1),
     ];
     const vademecum = (env as unknown as { NIZA_VADEMECUM?: string }).NIZA_VADEMECUM?.trim() === "1";
-    const [catalog, preferences] = await Promise.all([clinicalFunctions(user.userId, { vademecum }), readNizaPreferences(user.userId, owner).catch(() => [])]);
+    const [catalog, preferences, numbering] = await Promise.all([clinicalFunctions(user.userId, { vademecum }), readNizaPreferences(user.userId, owner).catch(() => []), readDentalNumbering(owner).catch(() => null)]);
     const tools = catalog.filter(tool => !["voice_volume", "show_microphone"].includes(tool.name));
     const date = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", dateStyle: "full" }).format(new Date());
-    const instructions = textRules + nizaInstructions("todos", { vademecum, engines: false, mode }, date) + "\n" + orderGuide(claim.turn.user_text) + "\n" + preferenceInstruction(preferences) + "\n" + textRules;
+    const instructions = textRules + nizaInstructions("todos", { vademecum, engines: false, mode }, date) + "\n" + orderGuide(claim.turn.user_text) + "\n" + preferenceInstruction(preferences) + "\n" + numberingInstruction(numbering) + "\n" + textRules;
     const send = async (intelligence: ReturnType<typeof liveIntelligence>) => {
       await trackAi(owner, { calls: 1 });
       return fetch("https://api.openai.com/v1/responses", {

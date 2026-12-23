@@ -17,7 +17,7 @@ export const specialtyTool={
   description:"Consulta registros existentes de una especialidad. No escribe, no diagnostica y no programa citas. La pieza es opcional salvo operatoria y rehabilitación. No conviertas la numeración.",
   parameters:{type:"object",additionalProperties:false,required:["patientId","specialty"],properties:{
     patientId:{type:"integer",minimum:1},specialty:{type:"string",enum:Object.keys(tabs)},
-    tooth:{type:"string",description:"Pieza literal. Sin punto, numeración chilena salvo FDI explícito."},
+    tooth:{type:"string",description:"Pieza literal; un número suelto sigue la nomenclatura configurada."},
     numbering:{type:"string",enum:["chile","fdi"]},offset:{type:"integer",minimum:0}
   }}
 };

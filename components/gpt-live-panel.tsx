@@ -60,6 +60,8 @@ import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
+import { refreshDentalNumbering, useDentalNumbering } from "@/components/dental-numbering-settings";
+import { dictationWithNumbering, getNizaNumbering, numberingInstruction, numberingMatters, setNizaNumbering, withNumberingInstruction } from "@/lib/dental-numbering-preference";
 import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
@@ -249,6 +251,12 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   };
   // Estructura del formulario abierto: Niza la recibe una vez, apenas se abre (lib/niza-form-map.ts).
   const formGateRef = useRef(new FormOutlineGate());
+  // Niza lee y nombra las piezas con la nomenclatura de Configuración, también si cambia con ella abierta.
+  const { numbering: dentalNumbering } = useDentalNumbering();
+  useEffect(() => {
+    setNizaNumbering(dentalNumbering);
+    if (dentalNumbering) enginesRef.current?.mapInstructions(text => withNumberingInstruction(text, dentalNumbering));
+  }, [dentalNumbering]);
   // La pieza que se elige en el odontograma pasa a ser «la pieza» de la conversación («márcala», «ábrela en grande»).
   const followTooth = () => clinicalContext.current.screenTooth(screenRef.current?.patientId, toothOnScreen(), toothPick());
   const screenState = (full = false) => (followTooth(), liveScreenState(screenRef.current, readScreenDetails(), formGateRef.current.next(readFormOutline(), full)));
@@ -1476,6 +1484,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       const prepared = directTap && trustedTap ? localOffer.current?.take() : null;
       if (!prepared) localOffer.current?.cancel();
       let micReady: Promise<{ ok: true } | { ok: false; cause: unknown }> | null = null;
+      // Pudo cambiarse en otro equipo o pestaña: se relee al abrir la voz o el chat.
+      refreshDentalNumbering();
       if (startsInChat && !archive.selectedId()) throw new Error("Abre una conversación antes de escribir.");
       if (startsInChat) {
         channel = new NizaTextChannel(mobileSession ? "manos" : nizaModeRef.current);
@@ -2129,7 +2139,9 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                       output=JSON.stringify({...result,...confirmation,nextAction:"apply"});
                     }else{
                       if(result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
-                      output=JSON.stringify(result);
+                      // Si cambió la nomenclatura, toda la app y Niza la usan desde ya.
+                      if(result.numbering==="chile"||result.numbering==="fdi"){setNizaNumbering(result.numbering);refreshDentalNumbering();output=JSON.stringify({...result,message:String(result.message??"")+numberingInstruction(result.numbering)});}
+                      else output=JSON.stringify(result);
                     }
                   }
                 } else if(item.name==="manage_specialty_record"||item.name==="manage_patient_finance"){
@@ -2771,7 +2783,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 } else if (item.name === "structure_clinical_evolution") {
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown;evolutionId?:unknown};
                   const patientId = Number(args.patientId);
-                  const transcript = typeof args.transcript === "string" ? args.transcript.trim() : "";
+                  // Un número suelto se lee con la nomenclatura de Configuración: el motor de dictado, sin punto, supone la chilena.
+                  const transcript = typeof args.transcript === "string" ? dictationWithNumbering(args.transcript.trim()) : "";
                   const pending = pendingVisit?.scope === originScope && pendingVisit.patientId === patientId ? pendingVisit : undefined;
                   // Sumar a una evolución guardada conserva la fecha de esa atención: no se consulta la agenda.
                   const useVisit = (args.evolutionId === undefined || args.evolutionId === null) &&
@@ -2787,6 +2800,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     output = JSON.stringify({prepared:false,message:"Ya hay un borrador visible. Lee get_current_evolution_draft antes de reemplazarlo."});
                   } else if (!Number.isSafeInteger(patientId) || patientId <= 0 || typeof args.fullName !== "string" || !args.fullName.trim() || !transcript || transcript.length > 30000) {
                     output = JSON.stringify({prepared:false,message:"Identifica la ficha y dicta el relato antes de estructurarlo."});
+                  } else if (getNizaNumbering() === null && numberingMatters(transcript)) {
+                    output = JSON.stringify({prepared:false,saved:false,nextQuestion:"¿Las piezas son en FDI o en numeración chilena?",message:"No pude leer la nomenclatura configurada. Haz esa pregunta y repite con el sistema junto a cada pieza («pieza FDI 14» o «pieza chilena 14»); conserva el relato."});
                   } else {
                     const evolutionId = args.evolutionId === undefined || args.evolutionId === null ? undefined : Number(args.evolutionId);
                     if (visit && (!sameTurnAtCall() || handoffScope.current !== originScope || !orchestratorRef.current.isCurrent(operationEpoch))) {
@@ -2895,7 +2910,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                   output = JSON.stringify(Number.isSafeInteger(patientId)&&patientId>0&&screenRef.current?.patientId===patientId&&typeof callArgs.reviewId==="string"&&callArgs.reviewId.length<=80
                     ? callArgs.clinicalDate!==undefined&&!validClinicalDictationDate(callArgs.clinicalDate,santiagoToday())
                       ? {updated:false,message:"La fecha es inválida o futura; no se cambió nada."}
-                      : liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?callArgs.transcript:"",...(typeof callArgs.clinicalDate==="string"?{clinicalDate:callArgs.clinicalDate}:{})})
+                      : liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?dictationWithNumbering(callArgs.transcript):"",...(typeof callArgs.clinicalDate==="string"?{clinicalDate:callArgs.clinicalDate}:{})})
                     : {updated:false,message:"Abre la ficha de esa revisión y usa su reviewId exacto; no se cambió nada."});
                 } else if (item.name === "get_clinical_review_status") {
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;reviewId?:unknown};

@@ -123,7 +123,7 @@ export const NIZA_TOPICS: NizaTopic[] = [
     keywords: "odontograma pieza piezas diente dientes cara superficie caries corona implante ausente sana sanas marcar marca llenar fdi chilena numero periodontograma",
     screens: ["Odontograma", "Periodontograma"],
     rules: [
-      "Un número suelto es numeración chilena («pieza 14»); FDI se dice con punto («dos punto seis» = 2.6). Si no queda claro, pregunta.",
+      "Un número suelto («pieza 14») sigue la nomenclatura que el profesional eligió en Configuración; con punto es FDI («dos punto seis» = 2.6). Nombra las piezas en esa misma nomenclatura.",
       "Para mostrar una pieza: open_patient_record con tab odontograma y tooth (no cambia datos).",
       "Al entrar pregunta «¿Qué piezas quieres marcar y qué les hago?»; nunca recorras pieza por pieza. Varias piezas van juntas en mark_teeth, con un solo «sí».",
       "Una prestación realizada en la pieza a la vista («agrega una resina»): complete_task.",
@@ -327,7 +327,7 @@ export const NIZA_EXAMPLES: NizaExample[] = [
   { phrase: "¿Ana Prueba confirmó su cita?", topic: "agenda", patient: "existente", action: "find_patient y list_agenda con patientId y «Prueba»; leer confirmation y confirmedAt de su cita.", call: { name: "find_patient", args: { query: "Ana Prueba" } }, before: "Respondía que no estaba confirmada aunque había confirmado por correo." },
   { phrase: "¿Qué prioritarias tengo?", topic: "agenda", action: "list_agenda con priorityOnly=true en los próximos días; decir cuáles faltan por preparar (ready=false) y su nota.", call: { name: "list_agenda", args: { priorityOnly: true } } },
   { phrase: "¿Cuándo viene Juan Pérez?", topic: "agenda", patient: "existente", action: "find_patient y list_agenda con patientId y «Pérez», rango pertinente y todas las páginas.", call: { name: "find_patient", args: { query: "Juan Pérez" } }, before: "Negaba citas que estaban en Google Calendar o en otro día." },
-  { phrase: "Abre el odontograma de Ana Prueba en la 14", topic: "odontograma", patient: "existente", action: "find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6).", call: { name: "open_patient_record", args: { patientId: 1, tab: "odontograma", tooth: "14" } } },
+  { phrase: "Abre el odontograma de Ana Prueba en la 14", topic: "odontograma", patient: "existente", action: "find_patient y open_patient_record tab odontograma tooth «14» tal cual: FDI 1.4 o chilena 14 (FDI 2.6) según la nomenclatura configurada.", call: { name: "open_patient_record", args: { patientId: 1, tab: "odontograma", tooth: "14" } } },
   { phrase: "Muéstrame la dos punto seis", topic: "odontograma", action: "FDI 2.6: open_patient_record tab odontograma tooth «2.6».", call: { name: "open_patient_record", args: { patientId: 1, tab: "odontograma", tooth: "2.6" } } },
   { phrase: "Entra al odontograma de Ana Prueba", topic: "odontograma", patient: "existente", action: "open_patient_record tab odontograma y preguntar «¿Qué piezas quieres marcar y qué les hago?».", call: { name: "open_patient_record", args: { patientId: 1, tab: "odontograma" } }, before: "Recorría diente por diente." },
   { phrase: "Pieza 1, 2, 4, 5, 7 y 8 sanas", topic: "odontograma", action: "mark_teeth: un cambio con teeth y status «Sin hallazgos»; con su sí, «Marcadas.».", call: { name: "mark_teeth", args: { fullName: "Ana Prueba", changes: [{ teeth: ["1", "2", "4", "5", "7", "8"], status: "sanas" }] } } },

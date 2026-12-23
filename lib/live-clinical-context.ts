@@ -115,7 +115,7 @@ export class ClinicalContext{
         for(const match of body.matchAll(/\b(?:pieza|diente)\s+(?:n[°º]\s*)?(FDI\s+)?([1-8][.,][1-8]|[1-9][0-9]?|[A-T])\b(?![.,]\d|\s*(?:mm|mg|ncm|ml|%|días)\b)/gi)){
           const rest=body.slice(match.index+match[0].length);
           if(/^\s*(?:,|y|e|\/)\s*\d/i.test(rest))return ask("La numeración de ayer puede incluir varias piezas. ¿Cuál necesitas?");
-          const fdi=spokenTooth(match[2],match[1]||/^\s*\(?FDI\b/i.test(rest)?"fdi":undefined);
+          const fdi=spokenTooth(match[2],match[1]||/^\s*\(?FDI\b/i.test(rest)?"fdi":"chile"); // así quedan en las notas guardadas: sin punto ni etiqueta, chilena
           if(fdi)mentions.add(fdi);
         }
         if(mentions.size>1)return {...ask("Se mencionan varias piezas en la evolución de ayer. ¿Cuál necesitas?"),candidates:[...mentions].map(label)};

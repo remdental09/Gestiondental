@@ -2,6 +2,8 @@ import { registerPersonalStart, reservePersonalStart } from "@/app/live-personal
 import { beginAllocation, attachAllocation, cancelAllocation, settleAllocation, type AllocationDb } from "@/app/niza-allocation-db";
 import { readNizaPreferences } from "@/app/niza-preferences-db";
 import { preferenceInstruction } from "@/lib/niza-preferences";
+import { readDentalNumbering } from "@/app/dental-numbering-db";
+import { numberingInstruction } from "@/lib/dental-numbering-preference";
 import { env, waitUntil } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
@@ -138,6 +140,7 @@ export async function POST(request: Request) {
     readVoiceSettings(voiceDb, env as never),
     safetyIdentifier(voiceOwner),
     historyRead,
+    readDentalNumbering(personalIdOf(user)).catch(() => null),
   ]).then(value => ({ value }), error => ({ error }));
 
   const guardDb=db as unknown as GuardDb;
@@ -172,14 +175,14 @@ export async function POST(request: Request) {
     }
     const prepared = await preparation;
     if ("error" in prepared) throw prepared.error;
-    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history] = prepared.value;
+    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history, numbering] = prepared.value;
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
     const clinicName = personalIdOf(user) !== user.userId
       ? clinicDisplayName(titularProfile?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
       : ownProfile?.clinicName?.trim() || "";
     const speaker = speakerFrom(ownProfile, user.fullName, spaceRoleOf(user), clinicName);
     const quiet = input.quietVoice === true && input.mode === "pantalla" && input.resumeCall !== true;
-    const speakerLine = speakerInstruction(speaker) + (quiet ? QUIET_VOICE_INSTRUCTION : "");
+    const speakerLine = speakerInstruction(speaker) + (quiet ? QUIET_VOICE_INSTRUCTION : "") + numberingInstruction(numbering);
     const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
       baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences) + "\n" + speakerLine;
     const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };

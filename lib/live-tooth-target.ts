@@ -18,8 +18,8 @@ export function toothFromLabel(label: unknown): number | null {
   if (!said) return null;
   const [, noun, fdi, token] = said;
   if (!noun && !fdi && !/[.,]|punto/.test(token)) return null;
-  // Igual que en el resto de Niza: número suelto = numeración chilena; el que no existe en Chile (36) solo puede ser FDI.
-  return spokenTooth(token, fdi ? "fdi" : undefined) ?? spokenTooth(token, "fdi");
+  // Igual que en el resto de Niza: un número suelto sigue la nomenclatura de Configuración.
+  return spokenTooth(token, fdi ? "fdi" : undefined);
 }
 
 const chart = () => Array.from(document.querySelectorAll<HTMLElement>("[data-live-tooth-chart]")).find(visible);

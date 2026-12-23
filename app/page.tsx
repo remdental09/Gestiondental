@@ -87,6 +87,7 @@ import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation, be
 import { validIsoDate, budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
 import { cartola, splitAcross, type Allocation } from "@/lib/payment-allocation";
 import { useDentalNumbering } from "@/components/dental-numbering-settings";
+import { nizaToothLabel } from "@/lib/dental-numbering-preference";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
 import { DRAFT_TOOL_OPS, draftItems, draftRequest, type DraftResponse } from "@/lib/budget-draft-client";
@@ -885,7 +886,7 @@ export default function Home(){
     if(target.tooth!==undefined){
       setVoiceToothFocus({patientId:found.id,tab:target.tab,tooth:target.tooth,nonce:Date.now()});
       openPatient(found.id,target.tab);
-      return {shown:true,message:`Mostrando el odontograma de ${found.name}, con FDI ${Math.floor(target.tooth/10)}.${target.tooth%10} seleccionado.`};
+      return {shown:true,message:`Mostrando el odontograma de ${found.name}, con la pieza ${nizaToothLabel(target.tooth)} seleccionada.`};
     }
     setVoiceToothFocus(null);
     openPatient(found.id,target.tab);
@@ -1802,7 +1803,7 @@ export default function Home(){
         if(item.doneOn)return fail("La prestación ya está realizada. No se repitió el cambio.");
         if(!approved){
           visitTreatmentReview.current={key,version,scope,expires:Date.now()+120000};
-          return {saved:false,question:"¿Marco como realizada "+item.label+" ("+(item.teeth?.length?"pieza FDI "+item.teeth.map(formatFdi).join(", "):item.zone||"sin pieza registrada")+", fila "+(index+1)+") del presupuesto «"+budget.title.slice(0,90)+"» con fecha "+doneOn+"?"};
+          return {saved:false,question:"¿Marco como realizada "+item.label+" ("+(item.teeth?.length?"pieza "+item.teeth.map(tooth=>nizaToothLabel(tooth)).join(", "):item.zone||"sin pieza registrada")+", fila "+(index+1)+") del presupuesto «"+budget.title.slice(0,90)+"» con fecha "+doneOn+"?"};
         }
         const review=visitTreatmentReview.current;visitTreatmentReview.current=null;
         if(!review||review.key!==key||review.scope!==scope||review.expires<Date.now()||review.version!==version)return fail("Cambió la prestación o venció la revisión. Solicita una nueva confirmación.");

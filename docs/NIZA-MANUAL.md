@@ -74,6 +74,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «No sigas, espera un segundo». Origen: 2026-12-22: El ruido y las frases ajenas reactivaban acciones detenidas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 - **retomar-verificacion-pendiente**: Al retomar, identifica la ficha y relee el resultado incierto antes de hacer cambios. Nunca repitas automáticamente una escritura.
   - Motor: todos. Ejemplo: «Retoma la tarea pendiente». Origen: 2026-12-22: Se perdía el paso pendiente al terminar la sesión de voz. Prueba: `tests/niza-verificacion-integral.test.mjs`.
+- **nomenclatura-dental-configurada**: Un número de pieza sin etiqueta se lee y se nombra con la nomenclatura dental que el profesional eligió en Configuración (FDI o chilena), en voz y en chat. Pásalo a las funciones tal como lo dijo.
+  - Motor: todos. Ejemplo: «Abre la pieza 14». Origen: 2026-12-23: Luis: Niza debe regirse en voz y chat por la nomenclatura elegida en Configuración; leía siempre el número suelto como chileno. Prueba: `tests/niza-nomenclatura-configurada.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
@@ -301,7 +303,7 @@ Tema `evolucion-por-voz` · pantallas: Evoluciones
 
 Tema `odontograma` · pantallas: Odontograma, Periodontograma
 
-- Un número suelto es numeración chilena («pieza 14»); FDI se dice con punto («dos punto seis» = 2.6). Si no queda claro, pregunta.
+- Un número suelto («pieza 14») sigue la nomenclatura que el profesional eligió en Configuración; con punto es FDI («dos punto seis» = 2.6). Nombra las piezas en esa misma nomenclatura.
 - Para mostrar una pieza: open_patient_record con tab odontograma y tooth (no cambia datos).
 - Al entrar pregunta «¿Qué piezas quieres marcar y qué les hago?»; nunca recorras pieza por pieza. Varias piezas van juntas en mark_teeth, con un solo «sí».
 - Una prestación realizada en la pieza a la vista («agrega una resina»): complete_task.
@@ -527,7 +529,7 @@ Generado desde `lib/speakdent-map.ts`. Niza solo puede ir a estos destinos. «�
 | «¿Ana Prueba confirmó su cita?» | agenda | find_patient y list_agenda con patientId y «Prueba»; leer confirmation y confirmedAt de su cita. | Respondía que no estaba confirmada aunque había confirmado por correo. |
 | «¿Qué prioritarias tengo?» | agenda | list_agenda con priorityOnly=true en los próximos días; decir cuáles faltan por preparar (ready=false) y su nota. |  |
 | «¿Cuándo viene Juan Pérez?» | agenda | find_patient y list_agenda con patientId y «Pérez», rango pertinente y todas las páginas. | Negaba citas que estaban en Google Calendar o en otro día. |
-| «Abre el odontograma de Ana Prueba en la 14» | odontograma | find_patient y open_patient_record tab odontograma tooth «14» (numeración chilena = FDI 2.6). |  |
+| «Abre el odontograma de Ana Prueba en la 14» | odontograma | find_patient y open_patient_record tab odontograma tooth «14» tal cual: FDI 1.4 o chilena 14 (FDI 2.6) según la nomenclatura configurada. |  |
 | «Muéstrame la dos punto seis» | odontograma | FDI 2.6: open_patient_record tab odontograma tooth «2.6». |  |
 | «Entra al odontograma de Ana Prueba» | odontograma | open_patient_record tab odontograma y preguntar «¿Qué piezas quieres marcar y qué les hago?». | Recorría diente por diente. |
 | «Pieza 1, 2, 4, 5, 7 y 8 sanas» | odontograma | mark_teeth: un cambio con teeth y status «Sin hallazgos»; con su sí, «Marcadas.». |  |

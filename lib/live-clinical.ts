@@ -45,11 +45,14 @@ export async function clinicalRpc(ownerId: string, method: string, params: unkno
   return payload.result;
 }
 
+/** El catálogo MCP supone numeración chilena; en Niza manda la nomenclatura de Configuración (lib/dental-numbering-preference.ts). */
+const MCP_NUMBERING = /En esta aplicación, una referencia dictada como 'pieza 12'[^.]*?FDI 2\.4; no la interpretes como FDI 1\.2\./;
 type LiveFunction = { type: "function"; name: string; strict: boolean; description: string; parameters: Record<string, unknown> };
 
 export async function clinicalFunctions(ownerId: string, options: { vademecum?: boolean } = {}): Promise<LiveFunction[]> {
   const catalog = await clinicalRpc(ownerId, "tools/list", {});
   return catalog.tools.filter((tool: {name:string}) => liveNames.has(tool.name))
+    .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}) => ({...tool,description:tool.description.replace(MCP_NUMBERING,"Un número de pieza sin etiqueta sigue la nomenclatura dental configurada por el profesional.")}))
     .map((tool: {name:string;description:string;inputSchema:{properties:Record<string,unknown>}}): LiveFunction => ({
       type: "function", name: tool.name, strict: false,
       description: tool.name === "append_clinical_evolution" ? "Respaldo: prepara un borrador escrito con lo dictado solo si el motor de dictado (structure_clinical_evolution) falló y no queda ninguna revisión abierta en la ficha. Identifica primero al paciente. No guarda." : tool.name === "save_periodontal_exam" ? tool.description + " Por voz: solo para examen independiente solicitado expresamente. Abre la ficha correcta, repasa todos los datos, no infieras sangrado ni supuración, no dupliques un examen incluido en una revisión clínica y espera confirmationId. No lo dividas en varios exámenes ni reintentes si la escritura es incierta." : tool.name === "get_appointment_availability" ? tool.description + " En Niza devuelve boxes habilitados. Si solo necesitas conocerlos usa boxesOnly=true sin fecha: lectura rápida sin sincronizar Google ni consultar citas. No consultes disponibilidad aparte al reservar una hora concreta: create_appointment ya la comprueba." : tool.description,

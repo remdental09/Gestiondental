@@ -1,5 +1,6 @@
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "./tooth-status.ts";
-import { chileToFdiTooth, fdiToChile, formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
+import { chileToFdiTooth, formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
+import { nizaToothLabel, untaggedTooth } from "./dental-numbering-preference.ts";
 
 // Odontograma por voz, por piezas (pedido de Luis, 10-dic-2026): casi nunca se llena el odontograma completo, solo lo
 // que se va a trabajar. Niza no recorre los 32 dientes uno por uno: pregunta abierto «¿qué piezas y qué les marco?»,
@@ -13,7 +14,7 @@ export const TOOTH_MARKS_MAX_QUESTION = 390;
 
 export const CHART_OPEN_QUESTION = "¿Qué piezas quieres marcar y qué les hago?";
 
-export const LIVE_CHART_INSTRUCTION = "Odontograma por piezas: cuando pida entrar, llenar, editar o trabajar el odontograma de un paciente, ábrelo con open_patient_record tab odontograma y pregunta abierto «" + CHART_OPEN_QUESTION + "». Nunca recorras las piezas una por una ni preguntes por las 32: el profesional marca solo lo que va a trabajar. Si en la misma frase ya dijo piezas y qué marcar, no preguntes: ve directo. Acepta varias piezas en una respuesta («la 14 caries oclusal en dentina, la 36 corona y la 46 ausente») y pásalas juntas a mark_teeth en changes, con la pieza tal como la dijo (número chileno o FDI con punto); si varias piezas llevan lo mismo («pieza 1, 2, 4, 5, 7 y 8 sanas»), un solo cambio con teeth y status «Sin hallazgos». mark_teeth arma el resumen y devuelve needsVoiceConfirmation: léelo una vez completo y, con su «sí», repite la llamada con confirmationId; se guarda todo junto, sin preguntar pieza por pieza. Si devuelve questions, pregunta solo eso (por ejemplo la profundidad de una caries o qué marcar en una pieza que nombró sin decir qué) y vuelve a llamar con lo que falte. Al terminar responde corto («Marcadas.») y pregunta «¿Algo más?»; si dice que no, listo. Si una pieza falla (failed), di cuál y por qué con su message. Si devuelve tooLong, divide en tandas. Lo que mark_teeth no cubre (material de corona, causa de la ausencia, quitar un estado) va pieza a pieza con set_tooth_status (crownMaterial, missingReason, remove=true). Si es el dictado de una evolución con piezas, sigue el flujo de la evolución (revisor de la ficha), no mark_teeth.";
+export const LIVE_CHART_INSTRUCTION = "Odontograma por piezas: cuando pida entrar, llenar, editar o trabajar el odontograma de un paciente, ábrelo con open_patient_record tab odontograma y pregunta abierto «" + CHART_OPEN_QUESTION + "». Nunca recorras las piezas una por una ni preguntes por las 32: el profesional marca solo lo que va a trabajar. Si en la misma frase ya dijo piezas y qué marcar, no preguntes: ve directo. Acepta varias piezas en una respuesta («la 14 caries oclusal en dentina, la 36 corona y la 46 ausente») y pásalas juntas a mark_teeth en changes, con la pieza tal como la dijo (sin convertirla); si varias piezas llevan lo mismo («pieza 1, 2, 4, 5, 7 y 8 sanas»), un solo cambio con teeth y status «Sin hallazgos». mark_teeth arma el resumen y devuelve needsVoiceConfirmation: léelo una vez completo y, con su «sí», repite la llamada con confirmationId; se guarda todo junto, sin preguntar pieza por pieza. Si devuelve questions, pregunta solo eso (por ejemplo la profundidad de una caries o qué marcar en una pieza que nombró sin decir qué) y vuelve a llamar con lo que falte. Al terminar responde corto («Marcadas.») y pregunta «¿Algo más?»; si dice que no, listo. Si una pieza falla (failed), di cuál y por qué con su message. Si devuelve tooLong, divide en tandas. Lo que mark_teeth no cubre (material de corona, causa de la ausencia, quitar un estado) va pieza a pieza con set_tooth_status (crownMaterial, missingReason, remove=true). Si es el dictado de una evolución con piezas, sigue el flujo de la evolución (revisor de la ficha), no mark_teeth.";
 
 const SURFACE_WORDS: [RegExp, string][] = [
   [/^(v|b|vestibular(es)?|bucal(es)?|labial(es)?)$/, "V"],
@@ -33,14 +34,15 @@ const MATERIALS = ["Resina compuesta", "Vidrio ionómero", "Amalgama", "Cavit", 
 
 const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-/** Pieza dicha: número suelto = numeración chilena (14), FDI con punto o coma (2.6), o FDI si numbering=fdi. */
+/** Pieza dicha: con punto o coma es FDI (2.6); si nombró el sistema (numbering), ese; un número suelto sigue la nomenclatura de Configuración. */
 export function spokenTooth(value: unknown, numbering?: unknown): number | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const token = String(value).trim().replace(/^pieza\s+/i, "");
   const dotted = token.match(/^([1-8])\s*(?:[.,]|punto)\s*([1-8])$/i);
   if (dotted) { const tooth = Number(dotted[1]) * 10 + Number(dotted[2]); return isFdiTooth(tooth) ? tooth : null; }
   if (numbering === "fdi") { const tooth = Number(token); return /^\d{2}$/.test(token) && isFdiTooth(tooth) ? tooth : null; }
-  return chileToFdiTooth(token);
+  if (numbering === "chile") return chileToFdiTooth(token);
+  return untaggedTooth(token);
 }
 
 const STATUS_ALIASES: [RegExp, string][] = [
@@ -77,7 +79,7 @@ export function spokenSurfaces(value: unknown): string[] | null {
 export type ToothAction = { name: "set_tooth_status" | "set_tooth_surface"; args: Record<string, unknown> };
 export type ToothMarkPlan = { actions: ToothAction[]; lines: string[]; questions: string[] };
 
-const toothLabel = (tooth: number) => { const chile = fdiToChile(tooth); return chile ? `${formatFdiTooth(tooth)} (${chile})` : formatFdiTooth(tooth); };
+const toothLabel = (tooth: number) => nizaToothLabel(tooth);
 
 /** Convierte lo dictado en cambios del odontograma. Lo que falta o no se entiende vuelve como pregunta, sin adivinar. */
 export function planToothMarks(input: Record<string, unknown>): ToothMarkPlan {
@@ -96,7 +98,7 @@ export function planToothMarks(input: Record<string, unknown>): ToothMarkPlan {
   const entries: { label: string; detail: string }[] = [];
   for (const change of expanded) {
     const tooth = spokenTooth(change.tooth, change.numbering);
-    if (!tooth) { questions.push(`No entendí la pieza «${String(change.tooth ?? "")}»: ¿cuál es? Un número suelto es numeración chilena; FDI se dice con punto.`); continue; }
+    if (!tooth) { questions.push(`No entendí la pieza «${String(change.tooth ?? "")}»: ¿cuál es, y en FDI o en numeración chilena?`); continue; }
     const label = toothLabel(tooth);
     const base = { patientId, fullName, ...identity, toothFDI: tooth };
     const status = spokenStatus(change.status);
@@ -140,16 +142,16 @@ export function describeToothMarks(plan: ToothMarkPlan, fullName?: string): stri
 
 export const liveChartFunctions = [{
   type: "function" as const, name: "mark_teeth", strict: false,
-  description: "Marca en el odontograma varias piezas de una vez, solo las que el profesional nombró (no recorre las 32). Cada cambio: tooth tal como lo dijo (número chileno «14» o FDI con punto «2.6») y status (estado general) o surfaces + condition (caras). Devuelve el resumen para confirmar todo con un solo «sí» hablado (needsVoiceConfirmation); si falta algo, devuelve questions para preguntar solo eso. Guarda con las reglas de siempre y relee el odontograma.",
+  description: "Marca en el odontograma varias piezas de una vez, solo las que el profesional nombró (no recorre las 32). Cada cambio: tooth tal como lo dijo, sin convertir («14», «2.6»; un número suelto sigue la nomenclatura configurada) y status (estado general) o surfaces + condition (caras). Devuelve el resumen para confirmar todo con un solo «sí» hablado (needsVoiceConfirmation); si falta algo, devuelve questions para preguntar solo eso. Guarda con las reglas de siempre y relee el odontograma.",
   parameters: { type: "object", properties: {
     patientId: { type: "integer", minimum: 1, description: "ID de la ficha (si se omite, la ficha abierta)" },
     fullName: { type: "string", description: "Nombre tal como figura en la ficha" },
     identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si el servidor la pide" },
     identityRut: { type: "string", description: "RUT para distinguir homónimos, si el servidor lo pide" },
     changes: { type: "array", maxItems: 32, description: "Una entrada por pieza nombrada, en el orden dictado", items: { type: "object", properties: {
-      tooth: { type: "string", description: "Pieza tal como la dijo: número chileno (14) o FDI con punto (2.6)" },
+      tooth: { type: "string", description: "Pieza tal como la dijo, sin convertir (14, 2.6)" },
       teeth: { type: "array", items: { type: "string" }, maxItems: 32, description: "Varias piezas con el mismo cambio («pieza 1, 2, 4, 5, 7 y 8 sanas» → [\"1\",\"2\",\"4\",\"5\",\"7\",\"8\"]); en vez de tooth" },
-      numbering: { type: "string", enum: ["chile", "fdi"], description: "Solo si dijo explícitamente FDI sin punto" },
+      numbering: { type: "string", enum: ["chile", "fdi"], description: "Solo si nombró el sistema («FDI 14», «chilena 14»)" },
       status: { type: "string", description: "Estado general: " + ALL_TOOTH_STATUSES.join(", ") + ". «Sanas» = Sin hallazgos." },
       surfaces: { type: "array", items: { type: "string" }, description: "Caras dichas: vestibular, palatina/lingual, mesial, distal, oclusal/incisal, o letras (MOD)" },
       condition: { type: "string", enum: [...CONDITIONS], description: "Hallazgo en esas caras" },
@@ -168,7 +170,7 @@ export function summarizeToothMarks(actions: ToothAction[], results: unknown[]) 
     const result = results[index] && typeof results[index] === "object" ? results[index] as Record<string, unknown> : {};
     if (result.saved === true) { applied += 1; return; }
     const message = [result.error, result.message, Array.isArray(result.invalidFields) ? "Revisar: " + result.invalidFields.join(", ") : ""].find(text => typeof text === "string" && text) as string | undefined;
-    failed.push({ tooth: formatFdiTooth(Number(action.args.toothFDI)), ...(action.args.surface ? { surface: SURFACE_NAMES[String(action.args.surface)] } : {}), message: message || "No se pudo comprobar el guardado." });
+    failed.push({ tooth: toothLabel(Number(action.args.toothFDI)), ...(action.args.surface ? { surface: SURFACE_NAMES[String(action.args.surface)] } : {}), message: message || "No se pudo comprobar el guardado." });
   });
   return {
     saved: failed.length === 0 && applied > 0, applied, failed,

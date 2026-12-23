@@ -1,7 +1,8 @@
+import { nizaToothLabel } from "./dental-numbering-preference.ts";
 import { cleanImplantFields, cleanStageNote, isPhase, phaseLabel, stageMarks, stageOptions, IMPLANT_VIEWS, IMPLANT_CONNECTIONS, type Implant } from "./implants.ts";
 import { spokenTooth } from "./live-chart.ts";
 import { validPeriodontalSnapshot } from "./periodontal-snapshot.ts";
-import { formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
+import { isFdiTooth } from "./tooth-numbering.ts";
 import { askVoiceConfirmation, takeVoiceConfirmation, withoutVoiceConfirmation } from "./live-voice-confirm.ts";
 
 type Data = Record<string, unknown>;
@@ -152,8 +153,8 @@ export function planPeriodontalChange(args: Data, data: Data): Plan | ReturnType
   if(operation==="remove")return {path:"/api/clinical",method:"POST",
     body:{action:"deletePerioToothReading",patientId,examId,tooth:toothFDI,expectedReading:old,expectedRecordedAt:exam.recordedAt},
     fingerprint,question:Object.keys(teeth!).length===1
-      ? "¿Quito la medición de la pieza "+formatFdiTooth(toothFDI)+" y elimino todo este examen, incluidos su EPB y clasificación si existen?"
-      : "¿Quito la medición de la pieza "+formatFdiTooth(toothFDI)+" de este examen?",
+      ? "¿Quito la medición de la pieza "+nizaToothLabel(toothFDI)+" y elimino todo este examen, incluidos su EPB y clasificación si existen?"
+      : "¿Quito la medición de la pieza "+nizaToothLabel(toothFDI)+" de este examen?",
     verify:fresh=>{const rows=record(fresh.periodontalExams)?.[String(patientId)];if(!Array.isArray(rows))return false;const e=rows.find(x=>x.id===examId);return !e||!record(e.teeth)?.[String(toothFDI)];}};
   const patch=record(args.reading);
   if(operation!=="update"||!patch||!Object.keys(patch).length||Object.keys(patch).some(k=>!["sites","gingivalIndex","mobility","furcation"].includes(k)))
@@ -163,7 +164,7 @@ export function planPeriodontalChange(args: Data, data: Data): Plan | ReturnType
     ...(record(patch.gingivalIndex)?{gingivalIndex:{...(record(old.gingivalIndex)??{}),...record(patch.gingivalIndex)}}:{})};
   if(!validPeriodontalSnapshot({[toothFDI]:reading},undefined,undefined))return error("Revisa los valores de la medición periodontal.");
   return {path:"/api/clinical",method:"POST",body:{action:"updatePerioToothReading",patientId,examId,tooth:toothFDI,reading,expectedReading:old,expectedRecordedAt:exam.recordedAt},
-    fingerprint,question:"¿Corrijo la medición de la pieza "+formatFdiTooth(toothFDI)+" en este examen?",
+    fingerprint,question:"¿Corrijo la medición de la pieza "+nizaToothLabel(toothFDI)+" en este examen?",
     verify:fresh=>{const rows=record(fresh.periodontalExams)?.[String(patientId)];if(!Array.isArray(rows))return false;const e=rows.find(x=>x.id===examId);return sameClinicalValue(record(e?.teeth)?.[String(toothFDI)],reading);}};
 }
 
