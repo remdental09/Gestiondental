@@ -87,7 +87,7 @@ import { beginBudgetCreation, readPendingBudgetCreation, clearBudgetCreation, be
 import { validIsoDate, budgetVersionData, sameBudgetContents, budgetItemsProblem, budgetTotals, normalizeBudgetItems, plannedByTooth, withoutBlankBudgetRows } from "@/lib/budget-plans";
 import { cartola, splitAcross, type Allocation } from "@/lib/payment-allocation";
 import { useDentalNumbering } from "@/components/dental-numbering-settings";
-import { nizaToothLabel } from "@/lib/dental-numbering-preference";
+import { dictationWithNumbering, nizaToothLabel, numberingMatters } from "@/lib/dental-numbering-preference";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
 import { DRAFT_TOOL_OPS, draftItems, draftRequest, type DraftResponse } from "@/lib/budget-draft-client";
@@ -2201,7 +2201,9 @@ export default function Home(){
       }
       if(modal==="note"){
         if(!noteBody.trim())throw new Error("Escribe o dicta el registro clínico antes de guardar.");
-        const body=noteBody.trim(),crown=cementedCrownFromEvolution(body),implants=installedImplantTeeth(body);
+        // Mismo criterio que «Corregir con IA» en esta ventana: un número sin punto sigue la nomenclatura de Configuración.
+        if(!voiceNumbering&&numberingMatters(noteBody))throw new Error("No se pudo leer tu nomenclatura de Configuración. Escribe la pieza con punto (1.4) o nombra el sistema («pieza chilena 14»), y guarda.");
+        const body=dictationWithNumbering(noteBody.trim(),voiceNumbering),crown=cementedCrownFromEvolution(body),implants=installedImplantTeeth(body);
         const details=[...(implants.length?[`Posible actualización automática del odontograma: implante en FDI ${implants.map(formatFdi).join(", ")}.`]:[]),...(crown?[`Posible actualización automática: corona${crown.onImplant?" sobre implante":""} en FDI ${formatFdi(crown.tooth)}${crown.material?`, material ${crown.material}`:""}${crown.shade?`, color ${crown.shade}`:""}.`]:[])];
         // Ventana «Esto va a cambiar en el odontograma»: lo que la evolución escrita registraría, para aceptarlo con un toque.
         let accepted:import("@/lib/dictation/proposal").OdontogramChange[]=[],sheetShown=false;
@@ -2222,7 +2224,7 @@ export default function Home(){
         }catch{if(sheetShown)return}
         if(!sheetShown&&!await reviewChange({patientId:selectedId,heading:noteTitle.trim()||"Evolución clínica",details,body}))return;
         requestIdRef.current ||= crypto.randomUUID();
-        const data=await persist({action:"addNote",patientId:selectedId,title:noteTitle.trim(),body:noteBody.trim(),requestId:requestIdRef.current});
+        const data=await persist({action:"addNote",patientId:selectedId,title:noteTitle.trim(),body,requestId:requestIdRef.current});
         setNotes(previous=>[data.note,...previous.filter(n=>n.id!==data.note.id)]);
         let savedOdontogram=data.chart?.odontogram;
         let appliedMessage="";

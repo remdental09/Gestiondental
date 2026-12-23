@@ -6,7 +6,7 @@
  * Lógica pura y probada (tests/perio-voz.test.mjs). La usa `perio-guide.ts`.
  */
 import { untaggedTooth } from "../dental-numbering-preference.ts";
-import type { ToothNumbering } from "../tooth-numbering.ts";
+import { chileToFdiTooth, type ToothNumbering } from "../tooth-numbering.ts";
 import { type PerioDictationSite } from "./perio-dictation.ts";
 
 export const PERIO_MAX_DEPTH = 12;
@@ -98,7 +98,10 @@ const validFdi = (n: number) => Number.isInteger(n) && Math.floor(n / 10) >= 1 &
 export function spokenToothCommand(text: string, numbering: ToothNumbering | null = "chile"): number | null {
   const m = fold(text).match(/\b(?:pieza|diente|molar|premolar)\s+(.+)$/);
   if (!m) return null;
-  const rest = m[1].trim();
+  // «pieza chilena 14», «pieza FDI 14»: el sistema nombrado manda sobre la preferencia.
+  const label = m[1].match(/^(?:numero\s+)?(chilen[ao]|nacional|fdi|iso)\s+/) ?? m[1].match(/\s(chilen[ao]|nacional|fdi|iso)$/);
+  const named = label ? (/^(?:fdi|iso)$/.test(label[1]) ? "fdi" : "chile") : null;
+  const rest = (label ? m[1].replace(label[0], "") : m[1]).trim();
   const dotted = rest.match(/^(\d)\s*[.,]\s*(\d)\b/) ?? rest.match(/^(\d)\s+punto\s+(\d)\b/);
   if (dotted) { const n = Number(dotted[1]) * 10 + Number(dotted[2]); return validFdi(n) ? n : null; }
   const words = rest.split(/\s+/);
@@ -109,7 +112,7 @@ export function spokenToothCommand(text: string, numbering: ToothNumbering | nul
   const plain = rest.match(/^(\d{1,2})\b/);
   const n = plain ? Number(plain[1]) : EXACT[words[0]] ?? NaN;
   if (!Number.isInteger(n)) return null;
-  const tooth = untaggedTooth(n, numbering);
+  const tooth = named === "fdi" ? n : named === "chile" ? chileToFdiTooth(String(n)) : untaggedTooth(n, numbering);
   return tooth && validFdi(tooth) ? tooth : null;
 }
 
