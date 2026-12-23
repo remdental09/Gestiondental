@@ -65,3 +65,73 @@ test("la espera por aplausos usa micrófono local y conserva la activación por 
   assert.match(panel, /claps\.enable\(\)/);
   assert.match(panel, /void wake\.enable\(\)/);
 });
+
+import { NizaClapWake } from "../lib/niza-clap-wake.ts";
+import { acquireMicStream, releaseMicStream } from "../lib/mic-stream.ts";
+
+function listening(accept = true) {
+  const captures = [], tracks = [];
+  let frame, sound, voice;
+  function create() {
+    const track = { enabled: true, readyState: "live", muted: false,
+      stop() { this.readyState = "ended"; },
+      async applyConstraints(options) { this.options = options; } };
+    tracks.push(track);
+    return { active:true, getTracks:()=>[track], getAudioTracks:()=>[track], clone:create };
+  }
+  const listener = new NizaClapWake({
+    createContext:()=>({state:"running",sampleRate:48000,resume:async()=>{},close:async()=>{},
+      createMediaStreamSource:()=>({connect(){},disconnect(){}}),
+      createAnalyser:()=>({getFloatTimeDomainData(data){data.set(sound);}})}),
+    getStream:async()=>{const stream=create();captures.push(stream);return stream;},
+    releaseMic(){},requestFrame(cb){frame=cb;return 1;},cancelFrame(){}
+  },()=>{},()=>{if(accept)voice=listener.takeForVoice();});
+  listener.setAvailable(true);
+  listener.enable();
+  return {listener,tracks,captures,activate(){
+    for(const t of [0,100,200,300,340,390,450,465,490,520,550,750,800,970]){
+      sound=[450,465,750].includes(t)?clap():quiet;
+      frame(t);
+    }
+    return voice;
+  }};
+}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test("doble aplauso, conversación, cierre y botón comparten una captura",async()=>{
+  const {listener,tracks,captures,activate}=listening();
+  await tick();
+  const voice=await acquireMicStream(activate());
+  assert.equal(voice,captures[0]);
+  assert.equal(tracks[0].options.noiseSuppression,true);
+  listener.setAvailable(false);
+  listener.returnAfterVoice(voice);
+  releaseMicStream(voice,0);
+  assert.equal(tracks[1].enabled,false);
+  listener.setAvailable(true);
+  await tick();
+  assert.equal(tracks[1].options.noiseSuppression,false);
+  const manual=listener.takeForVoice();
+  listener.pause();
+  assert.equal(manual.getAudioTracks()[0],tracks[1]);
+  assert.equal(captures.length,1);
+  listener.returnAfterVoice(manual);
+  releaseMicStream(manual,0);
+  listener.stop();
+  assert.ok(tracks.every(t=>t.readyState==="ended"));
+});
+test("se descarta una activación ignorada, una pista muda y el retorno oculto",async()=>{
+  const ignored=listening(false), muted=listening(), hidden=listening();
+  await tick();
+  ignored.activate();
+  muted.tracks[0].muted=true;
+  assert.equal(muted.listener.takeForVoice(),null);
+  muted.listener.pause();
+  const voice=hidden.activate();
+  hidden.listener.returnAfterVoice(voice);
+  releaseMicStream(voice,0);
+  hidden.listener.clearReturn();
+  for(const item of [ignored,muted,hidden]) {
+    assert.ok(item.tracks.every(t=>t.readyState==="ended"));
+    item.listener.stop();
+  }
+});

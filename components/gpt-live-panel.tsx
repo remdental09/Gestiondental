@@ -979,6 +979,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       return;
     }
     setVoiceStatus("closing");
+    if (!document.hidden && streamRef.current) claps.returnAfterVoice(streamRef.current);
     if (personalCreditRef.current) {
       // Let the server obtain the provider's final event before closing WebRTC locally.
       personalCloseRequestedRef.current=true;
@@ -1336,9 +1337,15 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     const browserGesture = trigger === "button" && !resumesMobileCall && navigator.userActivation?.isActive === true;
     const directTap = trigger === "button" && !resumesMobileCall && !startsInChat &&
       document.visibilityState === "visible" && (trustedTap || browserGesture);
-    const access = directTap && startupTrace ? liveMicAccess(startupTrace) : null;
+    const visibleVoice = !startsInChat && !resumesMobileCall && document.visibilityState === "visible";
+    const borrowed = visibleVoice ? claps.takeForVoice() : null;
+    const recognizedWake = visibleVoice && trigger === "wake" && wake.armed;
+    const access = !borrowed && (directTap || recognizedWake) && startupTrace ? liveMicAccess(startupTrace) : null;
     accessRef.current = access;
-    if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
+    if (borrowed) {
+      streamRef.current = borrowed;
+      startupTrace?.access("Micrófono reutilizado · aplausos");
+    } else if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
     const desktopVoice = !startsInChat && floating && !isPhoneUserAgent(navigator.userAgent) && nizaModeRef.current === "pantalla";
     let quiet = desktopVoice && quietRequested.current;
     quietRequested.current = false;
@@ -1463,7 +1470,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         dcid = transport.dcid;
         // Elegir la ruta de llamada antes de abrir la captura o desbloquear la salida de audio.
         setCallAudioSession(true);
-        micReady = acquireMicStream().then(async stream => {
+        micReady = acquireMicStream(borrowed).then(async stream => {
           if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== voicePeer) {
             releaseMicStream(stream, 0);
             return;

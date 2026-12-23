@@ -126,7 +126,7 @@ test("captura, permiso y sesión usan hitos separados y la preparación táctil 
   const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
   const start=panel.slice(panel.indexOf("const startSession = async"),panel.indexOf("const activeSeconds = usage?"));
   assert.ok(start.indexOf("liveMicAccess(startupTrace)")<start.indexOf("unlockSpeech()"));
-  assert.ok(start.indexOf("setCallAudioSession(true)")<start.indexOf("acquireMicStream()"));
+  assert.ok(start.indexOf("setCallAudioSession(true)")<start.indexOf("acquireMicStream(borrowed)"));
   assert.ok(start.indexOf("access.capture()")<start.indexOf("await sender.replaceTrack(track)"));
   assert.match(start,/if \(access && !access.allowed\(\)\)/);
   assert.match(start,/message.type === "session.started"[\s\S]*?\.mark\("ready"\)/);
