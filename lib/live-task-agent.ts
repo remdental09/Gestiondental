@@ -287,7 +287,6 @@ async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved:
 /** approved=true solo con el «sí» vigente para esta misma llamada (confirmationId). */
 export async function runLiveTask(args: Record<string, unknown>, approved = false, context: TaskContext = {}): Promise<TaskResult> {
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
-  if (args.confirmationId && !approved) return { done: false, message: "La confirmación no está vigente. Revisa lo pendiente sin repetir acciones." };
   if (context.current?.() === false) return { done: false, stopped: true, message: "La ficha o la sesión cambió. No inicié la orden." };
   const rows = parseTaskRows(args.pasos);
   if (typeof rows === "string") return { done: false, message: rows };
@@ -295,5 +294,8 @@ export async function runLiveTask(args: Record<string, unknown>, approved = fals
     sequence = null;
     return runTreatment(args, approved, context);
   }
+  // Una rectificación clínica puede traer la confirmación anterior: se vuelve a revisar sin aprobarla.
+  // Una lista explícita con un identificador usado o vencido nunca se reinicia desde el primer clic.
+  if (args.confirmationId && !approved) return { done: false, message: "La confirmación no está vigente. Revisa lo pendiente sin repetir acciones." };
   return runRows(rows, args, approved, context);
 }

@@ -89,3 +89,13 @@ test("el planificador detecta ciclos de dos o más pantallas sin bloquear un cam
   assert.ok(progress.advance({tooth:37,material:""},select));
   assert.equal(progress.advance({tooth:36,material:""},select),false);
 });
+
+test("una corrección clínica invalida el sí anterior y vuelve a revisión sin ejecutar la lista de clics",async()=>{
+  const { nextTaskStep }=await import("../lib/niza-task-plan.ts");
+  const { askVoiceConfirmation,takeVoiceConfirmation }=await import("../lib/live-voice-confirm.ts");
+  const review={text:"Pieza FDI 2.5, mesial y oclusal"};
+  const question=askVoiceConfirmation("complete_task",{caras:"mesial y oclusal"},review.text);
+  const approved=takeVoiceConfirmation("complete_task",{caras:"oclusal",confirmationId:question.confirmationId});
+  assert.equal(approved,false);
+  assert.equal(nextTaskStep({review}, {}, new Set(), review.text,approved).do,"back");
+});
