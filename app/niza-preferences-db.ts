@@ -1,3 +1,4 @@
+import { readWithSchemaRepair } from "../lib/d1-setup.ts";
 import { env } from "cloudflare:workers";
 import { ensureFollowup } from "@/app/followup-db";
 import { parsePreference, updatePreferences, type Preference } from "@/lib/niza-preferences";
@@ -10,8 +11,10 @@ async function keyFor(person:string) {
 }
 function db() { return (env as unknown as {DB:DB}).DB; }
 export async function readNizaPreferences(space:string,person:string):Promise<Preference[]> {
-  await ensureFollowup();
-  const row=await db().prepare("SELECT value FROM owner_prefs WHERE owner_id=? AND key=?").bind(space,await keyFor(person)).first<{value:string}>();
+  const row = await readWithSchemaRepair(
+    async () => db().prepare("SELECT value FROM owner_prefs WHERE owner_id=? AND key=?").bind(space,await keyFor(person)).first<{value:string}>(),
+    () => ensureFollowup(),
+  );
   if(!row) return [];
   const parsed:unknown=JSON.parse(row.value);
   if(!Array.isArray(parsed)) return [];

@@ -77,13 +77,13 @@
 - Niza menciona el folio como máximo una vez por documento y tarea. Si el profesional ya lo indicó, continúa sin repetirlo. Puede volver a decirlo si se solicita, cambia o permite distinguir documentos.
 - Los resultados conservan el identificador para las operaciones y la verificación. Los mensajes de guardado, envío y confirmación evitan reiterarlo. Pendiente comprobar el comportamiento con voz real.
 
-## Inicio de voz de Niza · 20 de diciembre de 2026
+## Inicio de voz de Niza · 23 de diciembre de 2026
 - El micrófono y WebRTC se preparan en paralelo. El canal de eventos se preacuerda cuando el navegador lo permite.
 - La sesión recibe un saludo breve al iniciarse. El contexto anterior se comparte en fragmentos después de que el profesional confirma retomar.
 - Los errores de comandos se asocian con su identificador de cliente. El panel permite consultar los tiempos acumulados del último inicio y libera una conexión que no abre.
-- Tras un reporte de unos 8 segundos en iPhone, las lecturas independientes del servidor comienzan durante la reserva de voz y el registro diagnóstico se completa en segundo plano. OpenAI aceptó dos intentos cercanos a la captura en 0,4 y 1,2 segundos. Falta medir cuánto tarda cada etapa en el teléfono después de este ajuste.
-- Pruebas automatizadas sin datos clínicos en tests/live-startup.test.mjs. Pendiente verificar voz real y tiempos con dispositivos y cuenta de producción.
-- La medición posterior en iPhone mostró micrófono listo a 1,17 s, respuesta del servidor a 6,49 s y sesión lista a 8,12 s. Un registro cercano de OpenAI mostró 1,11 s. Se agrupan inicializaciones y la reserva en D1, se evita repetir cambios de columnas existentes y se informa el tiempo interno de validación, preparación, solicitud a OpenAI y registro. Queda pendiente medir el cambio en iPhone tras publicar.
+- Referencia en iPhone tras el PR #1158, 6,71 s hasta «Sesión lista». La meta de 3 s se mide desde la activación hasta `session.started`. Queda pendiente medir con voz real después del despliegue.
+- Al tocar el botón en primer plano y con permiso ya concedido, la solicitud puede partir al terminar ICE mientras se abre el micrófono. Los demás inicios esperan la captura. El panel espera la pista antes de aplicar SDP y cierra la sesión si falla. Si el permiso ya existía y falla el hardware después de enviar la solicitud, el proveedor puede registrar consumo.
+- La distribución personal usa un lote D1 para reservar y otro para registrar. Si existe una reserva anterior, se mantiene la conciliación por cuenta. Se leen preferencias y perfiles sin preparar de nuevo el esquema salvo que falte. Pruebas en `tests/niza-inicio-rapido.test.mjs`, `tests/niza-reserva-pegada.test.mjs` y `tests/live-startup.test.mjs`.
 
 ## Uso de IA en beta · 20 de diciembre de 2026
 - Los tokens se registran para seguimiento y no bloquean operaciones de ninguna cuenta. Se mantienen los controles independientes de llamadas y audio.
@@ -1175,7 +1175,7 @@ La cancelación de una cita nativa desde el MCP o la agenda por box conserva el 
 
 ## Distribución personal de minutos de Niza
 
-Se añadió un fondo manual de minutos y asignaciones por cuenta en el panel de desarrollador. El modo anterior sigue activo hasta que un desarrollador habilita la distribución. El fondo se concilia con el saldo de OpenAI fuera de la aplicación. Los minutos son equivalentes conservadores de voz activa y no representan transferencias de crédito de OpenAI. El cierre confirmado por el proveedor descuenta el tiempo de sesión. Una sesión cerrada sin confirmación de OpenAI conserva la reserva solo hasta que la misma cuenta abre otra: entonces se cobra lo observado (mínimo 15 s, motivo `superseded_estimate`) y se libera (22-dic-2026, `releaseStaleAllocation` en `app/live-guard.ts`; antes cada inicio fallaba hasta una hora con «No se pudo conectar con GPT-Live»). Si la otra sesión sigue viva, se avisa que Niza está abierta en otro equipo. Sin una apertura nueva rige el tope de 60 minutos. Los excesos bloquean nuevas sesiones hasta revisión del administrador.
+Se añadió un fondo manual de minutos y asignaciones por cuenta en el panel de desarrollador. El modo anterior sigue activo hasta que un desarrollador habilita la distribución. El fondo se concilia con el saldo de OpenAI fuera de la aplicación. Los minutos son equivalentes conservadores de voz activa y no representan transferencias de crédito de OpenAI. El cierre confirmado por el proveedor descuenta el tiempo de sesión. Desde el PR #1158, si el proveedor no confirma el cierre, el servidor libera la reserva al tramitar el cierre y estima el tiempo observado, con un mínimo de 15 s y un máximo igual a la reserva. El barrido sigue verificando la sesión. Si no llega el mensaje de cierre, la sesión sin señales se concilia en el barrido o al iniciar de nuevo. Una sesión activa en otro equipo mantiene la reserva. Los excesos bloquean nuevas sesiones hasta revisión del administrador.
 
 ## Historial escrito de Niza
 

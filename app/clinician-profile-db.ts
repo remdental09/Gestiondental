@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { asProfessionalTitle, type ClinicianProfile, type ProfessionalTitle } from "@/lib/clinician-profile";
-import { runD1Setup } from "../lib/d1-setup.ts";
+import { readWithSchemaRepair, runD1Setup } from "../lib/d1-setup.ts";
 
 type Db = { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown>; first<T>(): Promise<T | null> }; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }> } };
 export const profileDb = () => (env as unknown as { DB?: Db }).DB;
@@ -40,9 +40,11 @@ export function ensureProfileTable(database: Db): Promise<void> {
 export async function loadProfile(ownerId: string): Promise<ClinicianProfile | null> {
   const database = profileDb();
   if (!database) return null;
-  await ensureProfileTable(database);
-  const row = await database.prepare("SELECT first_name, last_name, rut, specialty, extra_titles, clinic_name, country, title FROM clinician_profiles WHERE owner_id = ?")
-    .bind(ownerId).first<{ first_name: string; last_name: string; rut: string; specialty: string; extra_titles: string | null; clinic_name: string | null; country: string | null; title: string | null }>();
+  const row = await readWithSchemaRepair(
+    async () => database.prepare("SELECT first_name, last_name, rut, specialty, extra_titles, clinic_name, country, title FROM clinician_profiles WHERE owner_id = ?")
+    .bind(ownerId).first<{ first_name: string; last_name: string; rut: string; specialty: string; extra_titles: string | null; clinic_name: string | null; country: string | null; title: string | null }>(),
+    () => ensureProfileTable(database),
+  );
   return row ? { firstName: row.first_name, lastName: row.last_name, rut: row.rut, specialty: row.specialty, extraTitles: row.extra_titles ?? "", clinicName: row.clinic_name ?? "", country: row.country || "Chile", title: asProfessionalTitle(row.title) } : null;
 }
 

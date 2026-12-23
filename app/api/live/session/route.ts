@@ -1,3 +1,4 @@
+import { registerPersonalStart, reservePersonalStart } from "@/app/live-personal-start";
 import { beginAllocation, attachAllocation, cancelAllocation, settleAllocation, type AllocationDb } from "@/app/niza-allocation-db";
 import { readNizaPreferences } from "@/app/niza-preferences-db";
 import { preferenceInstruction } from "@/lib/niza-preferences";
@@ -147,17 +148,24 @@ export async function POST(request: Request) {
   let upstreamUncertain=false;
   let allocation: { seconds: number; startedMs: number } | null = null;
   const allocationDb = db as unknown as AllocationDb;
+  let personalStart: Awaited<ReturnType<typeof reservePersonalStart>>;
   try {
-    if(!await reserveLive(guardDb,voiceOwner,guardToken))return json({error:"No se pudo reservar esta conexión de voz. Vuelve a intentarlo."},409);
+    personalStart = await reservePersonalStart(guardDb, voiceOwner, guardToken);
+    if(!personalStart && !await reserveLive(guardDb,voiceOwner,guardToken))return json({error:"No se pudo reservar esta conexión de voz. Vuelve a intentarlo."},409);
   }catch{return json({error:"No se pudo reservar la sesión de voz."},503);}
   try {
-    // Antes de leer el crédito: una reserva abandonada también descontaría tiempo que ya nadie está usando.
-    if (await releaseStaleAllocation(guardDb, voiceOwner) === "busy") return json({ error: "Niza ya está abierta con tu cuenta en otra pestaña o equipo. Ciérrala allí o espera un minuto y vuelve a intentar." }, 409);
-    // Revisar una sola vez el crédito antes de reservar minutos y crear una sesión facturable.
-    try { credit = await readLiveCredit(voiceOwner); }
-    catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
-    if (credit.remainingSeconds <= 0) return json({ error: liveCreditExhaustedMessage(credit.limitMinutes, credit.period), credit }, 429);
-    allocation=await beginAllocation(allocationDb,voiceOwner,guardToken);
+    if (personalStart) {
+      credit = personalStart.credit;
+      allocation = personalStart.allocation;
+    } else {
+      // Antes de leer el crédito: una reserva abandonada también descontaría tiempo que ya nadie está usando.
+      if (await releaseStaleAllocation(guardDb, voiceOwner) === "busy") return json({ error: "Niza ya está abierta con tu cuenta en otra pestaña o equipo. Ciérrala allí o espera un minuto y vuelve a intentar." }, 409);
+      // Revisar una sola vez el crédito antes de reservar minutos y crear una sesión facturable.
+      try { credit = await readLiveCredit(voiceOwner); }
+      catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
+      if (credit.remainingSeconds <= 0) return json({ error: liveCreditExhaustedMessage(credit.limitMinutes, credit.period), credit }, 429);
+      allocation=await beginAllocation(allocationDb,voiceOwner,guardToken);
+    }
     if(allocation) {
       const elapsed = Math.max(0, Math.ceil((Date.now() - allocation.startedMs) / 1000));
       credit = { ...credit, ...liveCreditStatusSeconds(credit.totalSeconds ?? credit.limitMinutes * 60, credit.usedSeconds + elapsed) };
@@ -286,9 +294,14 @@ export async function POST(request: Request) {
     const sessionId = typeof result.session?.id === "string" ? result.session.id : "";
     upstreamId=sessionId;
     if(sessionId){
-      if(allocation)await attachAllocation(allocationDb,voiceOwner,guardToken,sessionId);
       const remaining = allocation ? Math.floor((allocation.startedMs + (allocation.seconds - 10) * 1000 - Date.now()) / 1000) : credit.remainingSeconds;
-      attached=await attachLive(guardDb,voiceOwner,guardToken,sessionId,Math.max(1,remaining),Date.now(),result.session?.expires_at);
+      if (personalStart) {
+        attached = await registerPersonalStart(guardDb, voiceOwner, guardToken, sessionId, remaining,
+          result.session?.expires_at, voiceModel, now);
+      } else {
+        if(allocation)await attachAllocation(allocationDb,voiceOwner,guardToken,sessionId);
+        attached=await attachLive(guardDb,voiceOwner,guardToken,sessionId,Math.max(1,remaining),Date.now(),result.session?.expires_at);
+      }
       if(!attached)return json({error:"La reserva de voz venció. Vuelve a activar Niza."},503);
       if(remaining<=0)return json({error:"El saldo de Niza no alcanza para abrir la sesión."},429);
       if(allocation)credit={...credit,remainingSeconds:Math.min(credit.remainingSeconds,remaining)};
@@ -296,7 +309,7 @@ export async function POST(request: Request) {
     const answer = result.transport?.sdp;
     if (!sessionId || typeof answer !== "string" || !answer.startsWith("v=")) return json({ error: "OpenAI no devolvió una respuesta WebRTC válida." }, 502);
 
-    try {
+    if (!personalStart) try {
       await db.prepare("INSERT INTO live_session_usage (session_id, owner_id, model, day, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, 'starting')")
         .bind(sessionId, voiceOwner, voiceModel, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now), now.toISOString(), now.toISOString())
         .run();
@@ -336,6 +349,8 @@ export async function POST(request: Request) {
     if(!delivered){
       if(attached)await closeGuard(guardDb,voiceOwner,upstreamId,env.OPENAI_API_KEY.trim(),"start_failed").catch(()=>undefined);
       else if(upstreamId){
+        // Si se revirtió el lote, ligar el identificador para liquidar sólo esta reserva.
+        if(personalStart)await attachAllocation(allocationDb,voiceOwner,guardToken,upstreamId).catch(()=>undefined);
         const terminal=await closeLiveSideband(upstreamId,env.OPENAI_API_KEY.trim());
         if(allocation&&terminal)await settleAllocation(allocationDb,voiceOwner,upstreamId,terminal.usage.seconds).catch(()=>undefined);
       }

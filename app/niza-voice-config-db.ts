@@ -1,7 +1,7 @@
 // Configuración y estado de los modelos de voz de Niza en D1 (migración 0078; también se crean solas si faltan).
 // Sin datos de pacientes: solo modelo, resultado técnico, código de error y latencia.
 import { isLiveVoiceModel, liveModelConfigFromEnv, LIVE_VOICE_MODELS, normalizeLiveModelConfig, type LiveModelConfig, type LiveVoiceModelId } from "../lib/live-models.ts";
-import { runD1Setup } from "../lib/d1-setup.ts";
+import { readWithSchemaRepair, runD1Setup } from "../lib/d1-setup.ts";
 
 type Statement = {
   bind(...values: unknown[]): Statement;
@@ -33,9 +33,11 @@ type EnvLike = Parameters<typeof liveModelConfigFromEnv>[0];
 export async function readVoiceSettings(db: VoiceConfigDb, env: EnvLike = {}): Promise<VoiceSettings> {
   const base = liveModelConfigFromEnv(env);
   try {
-    await ensureVoiceTables(db);
-    const row = await db.prepare("SELECT config, primary_blocked_until, blocked_reason, updated_at, updated_by FROM niza_voice_settings WHERE id = 1")
-      .bind().first<{ config: string; primary_blocked_until: number; blocked_reason: string | null; updated_at: string; updated_by: string | null }>();
+    const row = await readWithSchemaRepair(
+      async () => db.prepare("SELECT config, primary_blocked_until, blocked_reason, updated_at, updated_by FROM niza_voice_settings WHERE id = 1")
+      .bind().first<{ config: string; primary_blocked_until: number; blocked_reason: string | null; updated_at: string; updated_by: string | null }>(),
+      () => ensureVoiceTables(db),
+    );
     if (!row) return { config: base, blockedUntil: 0, blockedReason: null, updatedAt: null, updatedBy: null, source: "env" };
     let parsed: unknown = null;
     try { parsed = JSON.parse(row.config); } catch { /* configuración dañada: valores seguros */ }

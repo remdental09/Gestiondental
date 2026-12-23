@@ -19,7 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { LayoutGrid, Mic, Volume2 } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
-import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
+import { micPermissionState, acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
@@ -32,7 +32,7 @@ import { recoverAction } from "@/lib/niza-recovery";
 import { AGENDA_CHANGED } from "@/components/next-controls";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
-import { createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
+import { waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
 import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
@@ -1292,8 +1292,10 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la frase de activación" : "el botón"}.</p>
       <dl className="mt-1 space-y-0.5">
         {([
-          ["microphone", "Micrófono listo"], ["ice", "Red preparada"], ["server", "Respuesta del servidor"],
-          ["remote", "Respuesta WebRTC aplicada"], ["ready", "Sesión lista"], ["response", "Primera transcripción de voz"],
+          ["microphone", "Micrófono listo"], ["ice", "Red preparada"],
+          ["request", "Solicitud enviada"], ["server", "Respuesta del servidor"],
+          ["remote", "Respuesta WebRTC aplicada"], ["connected", "WebRTC conectado"],
+          ["channel", "Canal abierto"], ["ready", "Sesión lista"], ["response", "Primera transcripción de voz"],
           ["failed", "Inicio fallido"],
         ] as const).map(([stage, label]) => startupTiming.marks[stage] !== undefined &&
           <div key={stage} className="flex justify-between gap-3"><dt>{label}</dt><dd>{(startupTiming.marks[stage]! / 1000).toLocaleString("es-CL", { maximumFractionDigits: 2 })} s</dd></div>)}
@@ -1416,6 +1418,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       let peer: RTCPeerConnection | null = null;
       let channel: NizaChannel;
       let dcid: number | undefined;
+      let permission = Promise.resolve<string>("unknown");
       let micReady: Promise<{ ok: true } | { ok: false; cause: unknown }> | null = null;
       if (startsInChat && !archive.selectedId()) throw new Error("Abre una conversación antes de escribir.");
       if (startsInChat) {
@@ -1434,9 +1437,12 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         micSenderRef.current = sender;
         channel = transport.channel;
         dcid = transport.dcid;
+        // Consultar antes de abrir la captura. Nunca adelantar la sesión por despertar o reconexión.
+        if (trigger === "button" && !resumesMobileCall && navigator.userActivation?.isActive === true
+            && document.visibilityState === "visible") permission = micPermissionState();
         micReady = acquireMicStream().then(async stream => {
           if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== voicePeer) {
-            releaseMicStream(stream);
+            releaseMicStream(stream, 0);
             return;
           }
           streamRef.current = stream;
@@ -3018,13 +3024,14 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
           }
         }
       });
-      channel.addEventListener("open", () => {if(channelRef.current!==channel || voiceStatusRef.current==="closing")return;if(liveStartedRef.current)sendQueuedChat();else if(voiceStatusRef.current!=="connected")setVoiceStatus("starting");});
+      channel.addEventListener("open", () => {if(channelRef.current!==channel || voiceStatusRef.current==="closing")return;startupTrace?.mark("channel");if(liveStartedRef.current)sendQueuedChat();else if(voiceStatusRef.current!=="connected")setVoiceStatus("starting");});
       channel.addEventListener("close",()=>{if(channelRef.current!==channel || voiceStatusRef.current==="closing" || !chatOpenRef.current)return;releaseMedia();voiceStatusRef.current="unconfirmed";setVoiceStatus("unconfirmed");setError("Se cerró el canal de Niza. Tu texto no enviado se conserva; revisa las acciones ya enviadas antes de repetir.");});
       if (channel instanceof NizaTextChannel) { channel.start(); return; }
       if (!peer) throw new Error("No se pudo preparar el canal de voz.");
       const voicePeer = peer;
       voicePeer.addEventListener("connectionstatechange", () => {
         if(peerRef.current!==voicePeer)return;
+        if (voicePeer.connectionState === "connected") startupTrace?.mark("connected");
         if (isMobilePhoneBrowser() && document.visibilityState === "hidden" && ["disconnected","failed"].includes(voicePeer.connectionState)) markCallAudioInterrupted();
         // Conexión caída en el teléfono (p. ej. durante una llamada): si no vuelve sola, la conversación se corta y se reconecta al volver.
         if (isMobilePhoneBrowser() && voicePeer.connectionState === "disconnected") scheduleCallDropRef.current();
@@ -3060,9 +3067,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         }
         startupTrace?.mark("ice");
       })();
-      const microphone = await micReady;
-      if (microphone && !microphone.ok) throw microphone.cause;
-      await Promise.all([iceReady, previousClose]);
+      if (!micReady) throw new Error("No se pudo iniciar el micrófono.");
+      await waitForLiveRequest(micReady, permission, Promise.all([iceReady, previousClose]));
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
       const localSdp = peer.localDescription?.sdp;
       if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
@@ -3072,6 +3078,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
+      if (document.hidden) throw new Error("Vuelve a SpeakDent para iniciar la voz.");
+      startupTrace?.mark("request");
       let response = await openSession();
       // 409 en reserva de sesión: no se abrió una voz nueva. Solo reintentar ese conflicto explícito,
       // no errores ambiguos de red ni crédito agotado; el guard de servidor sigue siendo obligatorio.
@@ -3083,17 +3091,21 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         if (!orchestratorRef.current.isCurrent(operationEpoch) || document.visibilityState !== "visible") break;
         response = await openSession();
       }
-      startupTimingRef.current?.mark("server");
+      startupTrace?.mark("server");
       const data = await response.json() as { sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
-        if(data.sessionId)void fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:data.sessionId})}).catch(()=>undefined);
+        if(data.sessionId)void requestLiveClose(data.sessionId, undefined).catch(()=>undefined);
         return;
       }
       if (data.credit) { personalCreditRef.current=data.credit.period==="saldo"; setCredit(data.credit); }
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
-      if (data.credit) startCreditTimer(data.credit);
+      // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.
       sessionIdRef.current = data.sessionId;
+      if (data.credit) startCreditTimer(data.credit);
+      await waitForLiveTrack(micReady);
+      if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || sessionIdRef.current !== data.sessionId) return;
+      if (document.hidden) throw new Error("Vuelve a SpeakDent para iniciar la voz.");
       const adaptive = data.reasoning;
       // Atado al canal de esta sesión: un aviso tardío de una sesión anterior nunca llega a la siguiente.
       const boundChannel = channelRef.current;
@@ -3110,7 +3122,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       }
       if (resumesMobileCall) callResumePendingRef.current = false;
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
-      startupTimingRef.current?.mark("remote");
+      startupTrace?.mark("remote");
       if (!liveStartedRef.current && orchestratorRef.current.isCurrent(operationEpoch)) {
         // El plazo empieza después de aplicar el SDP. Una conexión incompleta se cierra y libera su reserva.
         startupTimerRef.current = window.setTimeout(() => {
