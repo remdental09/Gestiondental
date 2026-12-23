@@ -145,6 +145,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Elimina los otros 3 borradores». Origen: 2026-12-20: Luis en el chat: «Elimina los otros 3» + «Sí» y Niza respondió «No se descartó ninguno… la herramienta no permitió completar el descarte». Prueba: `tests/niza-descartar-borradores.test.mjs`.
 - **evolucion-recibo-exacto**: Verifica la evolución por su operación y cada marca por pieza y cara. Si solo consta la nota, informa qué falta y evita duplicarla.
   - Motor: todos. Ejemplo: «Comprueba la evolución rápida». Origen: 2026-12-22: Una nota o marca simultánea ajena podía dar por verificada otra intervención. Prueba: `tests/niza-verificacion-integral.test.mjs`.
+- **evolucion-una-sola-confirmacion**: La evolución se confirma una sola vez. Tras el «sí» o «guárdala», save_clinical_review de inmediato. Si vuelve alreadySaved=true o saved=true, di que quedó guardada y no preguntes más.
+  - Motor: clinico. Ejemplo: «Sí, guarda la evolución». Origen: PR 1171, 2026-12-23: Luis: «demasiada pregunta de confirmación y guardado, con que lo haga una vez es suficiente». El «sí» caducaba a los 2 minutos o al renovarse la revisión. Prueba: `tests/niza-una-confirmacion.test.mjs`.
 - **evolucion-reintento-parcial**: Si ya se guardó la evolución, conserva el formulario. Con nueva confirmación, verifica la nota y completa solo los pasos pendientes del odontograma.
   - Motor: todos. Ejemplo: «Completa el odontograma pendiente». Origen: 2026-12-22: Recalcular la nota tras el primer paso impedía completar el odontograma. Prueba: `tests/evolucion-reintento-parcial.test.mjs`.
 

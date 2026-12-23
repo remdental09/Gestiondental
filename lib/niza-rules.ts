@@ -815,6 +815,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-una-sola-confirmacion", tipo: "confirmacion", motores: "clinico",
+    orden: ["guardala", "guarda la evolucion", "si guarda"], ejemplo: "Sí, guarda la evolución",
+    regla: "La evolución se confirma una sola vez. Tras el «sí» o «guárdala», save_clinical_review de inmediato. Si vuelve alreadySaved=true o saved=true, di que quedó guardada y no preguntes más.",
+    codigo: { archivo: "lib/live-evolution-consent.ts", contiene: "class EvolutionSaveConsent" },
+    origen: { pr: 1171, fecha: "2026-12-23", motivo: "Luis: «demasiada pregunta de confirmación y guardado, con que lo haga una vez es suficiente». El «sí» caducaba a los 2 minutos o al renovarse la revisión." },
+    prueba: "tests/niza-una-confirmacion.test.mjs", estado: "vigente",
+  },
+  {
     id: "evolucion-reintento-parcial", tipo: "confirmacion", motores: "base",
     orden: ["completa el odontograma pendiente", "reintenta la evolucion"], ejemplo: "Completa el odontograma pendiente",
     regla: "Si ya se guardó la evolución, conserva el formulario. Con nueva confirmación, verifica la nota y completa solo los pasos pendientes del odontograma.",

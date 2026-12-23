@@ -26,7 +26,8 @@ test("usa el guardado existente, no un clic, y relee antes de escribir",()=>{
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  const review=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
  assert.match(panel,/await liveDictationBridge.saveReview/);
- assert.match(panel,/plan.revision!==callArgs.revision/);
+ // Desde el 23-dic-2026 lo exige EvolutionSaveConsent: misma propuesta ofrecida, aunque cambie su número (tests/niza-una-confirmacion).
+ assert.match(panel,/!saveConsent\.allows\(\{plan,revision:callArgs\.revision/);
  assert.match(review,/fresh=await reload\(\)/);
  assert.match(review,/chartReviewState\(fresh.toothStatuses\[patientId\]\)!==before/);
  assert.match(review,/await confirm\(false,approvedIds,undefined,androidReview\.current\?request\.isCurrent:undefined,request\.onMarks\)/);

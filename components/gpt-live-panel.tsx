@@ -6,6 +6,8 @@ import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-o
 import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
 import { asksLastVisit, spokenVisitDate, visitForDictation, type VisitResult } from "@/lib/niza-last-visit";
+import { alreadySavedReview, EvolutionSaveConsent } from "@/lib/live-evolution-consent";
+import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
@@ -1549,7 +1551,11 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       const mobileRecord = new MobileRecordScope();
       const android = androidHandsFree(navigator.userAgent, floating, startsInChat) ? new AndroidClinicalScope() : undefined;
-      const evolutionSaveQuestion = (plan: Parameters<typeof formatSaveQuestion>[0]) => formatSaveQuestion({...plan,atDate:spokenVisitDate((plan as {clinicalDate?:string}).clinicalDate,santiagoToday())},!!android);
+      const saveConsent = new EvolutionSaveConsent();
+      const evolutionSaveQuestion = (plan: VoiceReviewPlan) => {
+        saveConsent.offer(plan,budgetTurnRef.current);
+        return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday())},!!android);
+      };
       let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
@@ -2851,11 +2857,15 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     const plan=liveDictationBridge.inspect(patientId,reviewId);
                     // Lista para guardar: la pregunta de guardado ya va en el plan, así el «sí» guarda de una vez. Sin avisos para leer:
                     // quedan en la ventana de la ficha (Luis, 15-dic-2026: «que no las hable, solo que transcriba bien y deje guardar»).
-                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
-                    else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."}));
-                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
+                    const done=plan.ready?null:alreadySavedReview(liveDictationBridge.readReview(patientId,reviewId));
+                    if (done) output=JSON.stringify(done);
+                    else if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
+                    else if (!plan.ready||!plan.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista; vuelve a leerla antes de confirmar."}));
+                    // Un solo «sí»: vale aunque venciera el confirmationId o cambiara el número de revisión, si la propuesta es idéntica a la ofrecida.
+                    else if (!saveConsent.allows({plan,revision:callArgs.revision,approved:voiceApproved,text:turnAtCall,turn:budgetTurnAtCall+(speechPendingAtCall?1:0),allowText:!android})) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
-                      const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,
+                      const revision=plan.revision;
+                      const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision,
                         onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
                       // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
