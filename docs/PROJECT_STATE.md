@@ -78,6 +78,7 @@
 - Los resultados conservan el identificador para las operaciones y la verificación. Los mensajes de guardado, envío y confirmación evitan reiterarlo. Pendiente comprobar el comportamiento con voz real.
 
 ## Inicio de voz de Niza · 23 de diciembre de 2026
+- La sesión móvil conserva el identificador verificado para lecturas de la ficha interna aunque haya otra edición debajo. Sin destinatario inequívoco, se detiene la propuesta de odontograma o evolución. Una nueva búsqueda invalida la selección previa.
 - En manos libres móvil «abre la ficha» establece contexto clínico interno. La lectura se realiza por patientId. Mostrar la ficha requiere una petición visual expresa. El escritorio conserva su navegación. Pruebas en tests/niza-mobile-explicit-display.test.mjs.
 - Última atención para dictado (23-dic-2026). Con lastVisit=true, list_patient_evolutions consulta la agenda local por espacio y ficha, distingue asistencia de reserva y comprueba evoluciones vigentes. El revisor vuelve a comprobar la fecha antes de preparar. La fecha de registro y la confirmación de guardado siguen independientes. Pruebas en tests/niza-last-visit.test.mjs.
 - El micrófono y WebRTC se preparan en paralelo. El canal de eventos se preacuerda cuando el navegador lo permite.

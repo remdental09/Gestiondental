@@ -75,7 +75,7 @@ import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
 import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, ordersAppointmentDirectly, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
-import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
+import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { liveFailureMessage, recordLiveFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
 import { continuesEvolution, engineForOrder, orderGuide } from "@/lib/niza-order-guide";
@@ -1524,6 +1524,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         responseBusyRef.current = activeResponseIdsRef.current.size > 0 || continuation.waiting;
       };
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
+      const mobileRecord = new MobileRecordScope();
       let pendingVisit: { patientId: number; scope: number; date?: string; candidate?: string; turn: number } | undefined;
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
@@ -1678,6 +1679,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               callArgs = rutCheck.args;
               const phoneCheck = rutCheck.question ? { args: callArgs } : phoneGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, screenRef.current?.patientId, previousUtterances());
               callArgs = phoneCheck.args;
+              if (mobileSession && (item.name === "open_patient_record" || item.name === "find_patient")) mobileRecord.reset();
+              const recordScope = mobileRecord.resolve(item.name,callArgs,handoffScope.current,screenRef.current?.patientId);
+              callArgs = recordScope.args;
               const journalId = operationEpoch + ":" + item.call_id;
               resumeJournal.current.started(journalId, item.name, callArgs);
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
@@ -1742,7 +1746,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               const stoppedByHuman = !retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name);
               if (stoppedByHuman) stopLedgerRef.current.skipped(item.call_id); else stopLedgerRef.current.started(item.call_id);
-              const blocked = unavailable ?? (stoppedByHuman
+              const blocked = unavailable ?? recordScope.problem ?? (stoppedByHuman
                 ? { blocked: true, stopped: true, executed: false, message: STOPPED_CALL_MESSAGE }
                 : uiPaused
                 ? { blocked: true, message: "El profesional pausó el control de pantalla. Espera una nueva orden." }
@@ -1896,11 +1900,14 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 const samePatient=patientGuard(callArgs.patientId,patientAtCall,()=>screenRef.current?.patientId,
                   ()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open");
                 // Lecturas identificadas desde Inicio, sin abrir una ficha ni autorizar OCR.
-                const directRead = !displayRequested && patientAtCall === undefined &&
+                const internalHistory = mobileSession && item.name==="read_patient_anamnesis" &&
+                  recordScope.directId !== undefined && recordScope.directId !== patientAtCall;
+                const directRead = !displayRequested && (patientAtCall === undefined || internalHistory) &&
                   (item.name==="read_patient_anamnesis" || (item.name==="read_clinical_file" && callArgs.source==="patient" && callArgs.ocr!==true));
                 const readPatientId = callArgs.patientId;
                 const validDirectRead = () => directRead && typeof readPatientId === "number" &&
-                  screenRef.current?.patientId === undefined && documentPatientRef.current?.(readPatientId)?.ok === true;
+                  (internalHistory ? screenRef.current?.patientId === patientAtCall && handoffScope.current === originScope :
+                    screenRef.current?.patientId === undefined) && documentPatientRef.current?.(readPatientId)?.ok === true;
                 if (directRead && !validDirectRead()) throw new Error("Identifica una ficha autorizada para consultar sus antecedentes.");
                 const requiresPatient=["manage_specialty_record","manage_patient_finance","consult_specialty_record","resolve_clinical_context","consult_patient_sequence","structure_patient_anamnesis","structure_document_dictation","fill_clinical_document","structure_clinical_evolution","read_patient_anamnesis","upload_cadcam_file"].includes(item.name) || (item.name==="read_clinical_file"&&callArgs.source==="patient");
                 // Con otra ficha abierta al llamar, la ruta de contexto (abajo) abre la pedida: solo se corta si era la misma y cambió.
@@ -2475,6 +2482,11 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                     output = JSON.stringify({ok:false,internalAccess:false,message:"Identifica una única ficha con find_patient antes de continuar."});
                   } else {
                     const id = target.patientId;
+                    const accessed = (verified: number | undefined, valid: boolean) => {
+                      const result = internalRecordResult(id,verified,valid);
+                      if (result.internalAccess) mobileRecord.accept(id,handoffScope.current);
+                      return result;
+                    };
                     // Solo montar contexto detrás del micrófono. No abrir visores, desplazar la pantalla ni descartar trabajo.
                     if (launcherRef.current && !hasPendingWork() && navigateRef.current && screenRef.current?.patientId !== id) {
                       const opened = navigateRef.current({kind:"patient",patientId:id,tab:"evoluciones"});
@@ -2483,14 +2495,14 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                         return;
                       }
                       for (let i=0; i<15 && current() && screenRef.current?.patientId !== id; i++) await new Promise(resolve => window.setTimeout(resolve,100));
-                      output = JSON.stringify(internalRecordResult(id,screenRef.current?.patientId,current()));
+                      output = JSON.stringify(accessed(screenRef.current?.patientId,current()));
                     } else if (screenRef.current?.patientId === id) {
-                      output = JSON.stringify(internalRecordResult(id,screenRef.current.patientId,current()));
+                      output = JSON.stringify(accessed(screenRef.current.patientId,current()));
                     } else {
                       // Vista visible o edición pendiente: consultar solo la ficha solicitada, sin sustituir la abierta.
                       const record = documentPatientRef.current?.(id);
                       output = JSON.stringify(record && !record.ok ? {ok:false,internalAccess:false,message:record.message}
-                        : internalRecordResult(id,record?.ok ? record.patient.id : undefined,current() && patientAtCall===screenRef.current?.patientId));
+                        : accessed(record?.ok ? record.patient.id : undefined,current() && patientAtCall===screenRef.current?.patientId));
                     }
                   }
                 } else if (liveNavigationNames.has(item.name) && mobileSession && !mobileDisplayRequestRef.current && (item.name !== "open_patient_record" || !launcherRef.current)) {
@@ -2525,6 +2537,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   trace.add("navigation",result.shown?"ok":"failed");
                   setNavigationMessage(result.message);
                   if(result.shown&&target?.kind==="patient"&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel){
+                    if (mobileSession) mobileRecord.accept(target.patientId,handoffScope.current);
                     clinicalContext.current.remember(target.patientId,target.tooth?[{toothFDI:target.tooth}]:[],"pieza solicitada al navegar");
                   }
                   // Abrir la pestaña no basta: la vista tiene que quedar en el punto pedido (lib/live-focus.ts).
