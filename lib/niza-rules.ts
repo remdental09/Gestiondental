@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"ficha-apertura-verificada",tipo:"clic-espera",motores:"base",
+    orden:["abre la ficha"],ejemplo:"Abre la ficha del paciente que acabo de buscar",
+    regla:"En PC, si falta el identificador de apertura, solo se recupera de una búsqueda única del mismo turno y contexto. El diagnóstico distingue los motivos de rechazo sin incluir datos del paciente.",
+    codigo:{archivo:"lib/live-navigation.ts",contiene:"uniqueRecordId"},
+    origen:{fecha:"2026-12-23",motivo:"Aperturas repetidas bloqueadas con una señal genérica en manos libres."},
+    prueba:"tests/niza-record-opening.test.mjs",estado:"vigente",
+  },
+  {
     id: "voz-cierre-saldo", tipo: "motor", motores: "base",
     orden: ["cuelga", "termina la llamada"], ejemplo: "Niza, cuelga",
     regla: "Al colgar, distingue el saldo disponible del cierre confirmado. Si falta la confirmación, evita anunciar un consumo definitivo.",

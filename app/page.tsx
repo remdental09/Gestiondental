@@ -871,13 +871,13 @@ export default function Home(){
       return {shown:true,message:`Mostrando la agenda ${target.kind==="agenda"&&target.view==="week"||target.kind==="agenda_shift"&&agendaView==="semana"?"semanal":"diaria"} del ${next}.`};
     }
     const found=patients.find(item=>item.id===target.patientId);
-    if(!found)return {shown:false,message:"Esa ficha no está entre los pacientes cargados en pantalla."};
-    if(!tabAllowed(spaceRole,target.tab))return {shown:false,message:"No tienes acceso a esa pestaña de la ficha."};
+    if(!found)return {shown:false,recordReason:"record_absent" as const,message:"Esa ficha no está entre los pacientes cargados en pantalla."};
+    if(!tabAllowed(spaceRole,target.tab))return {shown:false,recordReason:"record_access" as const,message:"No tienes acceso a esa pestaña de la ficha."};
     if(target.tab==="imagenes"&&target.imageId!==undefined){
       setVoiceToothFocus(null);
       const ownImages=clinicalImages.filter(image=>image.patientId===found.id&&!image.kind.endsWith("ortodoncia")&&image.kind!=="RX endodoncia");
       const image=imageForVoice(ownImages,target.imageId);
-      if(!image)return {shown:false,message:"Esa imagen no está en la ficha cargada. Vuelve a consultar list_patient_images."};
+      if(!image)return {shown:false,recordReason:"record_no_image" as const,message:"Esa imagen no está en la ficha cargada. Vuelve a consultar list_patient_images."};
       setVoiceImageFocus({patientId:found.id,imageId:image.id,nonce:Date.now()});
       openPatient(found.id,"imagenes");
       return {shown:true,imageId:image.id,message:`Abriendo ${image.kind} «${image.name}» de ${found.name} en el visor.`};
@@ -893,7 +893,7 @@ export default function Home(){
     if(target.expandAll||target.evolutionIds?.length){
       const own=new Set(notes.filter(note=>note.patientId===found.id).map(note=>note.id));
       const ids=(target.evolutionIds??[]).filter(id=>own.has(id));
-      if(!target.expandAll&&!ids.length)return {shown:false,message:`Abrí la ficha de ${found.name}, pero esas evoluciones no están en ella.`};
+      if(!target.expandAll&&!ids.length)return {shown:false,recordReason:"record_no_notes" as const,message:`Abrí la ficha de ${found.name}, pero esas evoluciones no están en ella.`};
       setEvolutionFocus({ids,all:target.expandAll,nonce:Date.now()});
       return {shown:true,message:target.expandAll?`Mostrando todas las evoluciones de ${found.name}, desplegadas.`:`Mostrando ${ids.length===1?"la evolución pedida":`${ids.length} evoluciones`} de ${found.name}.`};
     }

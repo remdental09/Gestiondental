@@ -79,6 +79,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **ficha-apertura-verificada**: En PC, si falta el identificador de apertura, solo se recupera de una búsqueda única del mismo turno y contexto. El diagnóstico distingue los motivos de rechazo sin incluir datos del paciente.
+  - Motor: todos. Ejemplo: «Abre la ficha del paciente que acabo de buscar». Origen: 2026-12-23: Aperturas repetidas bloqueadas con una señal genérica en manos libres. Prueba: `tests/niza-record-opening.test.mjs`.
 - **formularios-mapa-conocido**: Formularios: ya los conoces. Para «Editar datos», anamnesis o material nuevo llama fill_form con form (editar_datos, anamnesis, nuevo_material) y lo dictado: la app abre la ventana y escribe en la misma llamada. Al abrirse cualquier formulario, state.form trae todas sus cajas, casillas y botones: úsalo en vez de look_at_screen, list_buttons o scroll_screen. Pasa los nombres como los dijo («celular», «dirección», «sexo»): la app sabe qué caja es.
   - Motor: todos. Ejemplo: «Completa los datos de la ficha: dirección Los Leones 100, comuna Providencia». Origen: 2026-12-21: Luis: a Niza le cuesta llenar datos porque no conoce los formularios; darle la estructura antes. Prueba: `tests/niza-mapa-formularios.test.mjs`.
 - **voz-inicio-sin-espera-duplicada**: Al activar por botón o por «Niza, despierta», saluda una sola vez y escucha. Si hay una tarea anterior, espera confirmación para retomarla y verifica las operaciones inciertas.
