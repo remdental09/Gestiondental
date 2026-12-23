@@ -2062,7 +2062,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                 } else if(clinicOperationsNames.has(item.name)){
                   const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                  if(!["list","capabilities"].includes(String(callArgs.action))&&navigationBlocked(document)){
+                  if(!["list","capabilities"].includes(String(callArgs.action))&&!clinicOperations.current.leavesScreenAlone(callArgs)&&navigationBlocked(document)){
                     output=JSON.stringify({error:"Termina el formulario abierto antes de modificar otro registro."});
                   }else{
                     const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved);

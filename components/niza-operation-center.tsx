@@ -56,7 +56,7 @@ export function NizaOperationCenter(){
     setFilter(f=>({...f,[key]:value,...(key==="period"?{day:""}:{})}));
   };
   const select=(label:string,key:keyof ReportFilter,options:Record<string,string>,all="Todos")=>
-    <label>{label}<select value={filter[key]} onChange={e=>change(key,e.target.value)}>
+    <label>{label}<select aria-label={label} value={filter[key]} onChange={e=>change(key,e.target.value)}>
       {all&&<option value="">{all}</option>}
       {Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}
     </select></label>;
