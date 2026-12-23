@@ -874,12 +874,16 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         clinicalDate: evolutions.clinicalDate, title: evolutions.title, body: evolutions.body, status: evolutions.status })
         .from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId),
           eq(evolutions.requestId, requestId))).limit(2);
+      if (input.resume === true && rows.length === 1 && rows[0].status === "anulada")
+        return Response.json({ error: ANNULLED_REQUEST, code: "evolution_annulled" }, { status: 409 });
       if (rows.length !== 1 || rows[0].status !== "vigente") return error("La evolución no se pudo identificar como vigente.", 409);
       const [chart] = await db.select({ data: toothStatuses.data }).from(toothStatuses)
         .where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
-      const events = (chart ? normalizeOdontogram(JSON.parse(chart.data)).history ?? [] : [])
+      const odontogram = normalizeOdontogram(chart ? JSON.parse(chart.data) : {});
+      const events = (odontogram.history ?? [])
         .filter(event => event.sourceEvolutionId === rows[0].id && event.sourceActionId?.startsWith("evolve:"));
-      return Response.json({ note: rows[0], events }, { headers: { "Cache-Control": "private, no-store" } });
+      // Al recuperar una respuesta perdida, también hay que refrescar la pieza en pantalla.
+      return Response.json({ note: rows[0], events, ...(input.resume === true ? { odontogram } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
     }
     if (action === "addNote") {
       const title = string(input.title, 180) || "Evolución clínica", body = string(input.body, 30000);

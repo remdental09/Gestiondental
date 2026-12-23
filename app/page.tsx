@@ -1,5 +1,5 @@
 "use client";
-import { reportQuickSave } from "@/lib/quick-evolution-proof";
+import { QuickEvolutionRequests } from "@/lib/quick-evolution-retry";
 import { intakeInviteMessage } from "@/lib/intake-invite";
 import {FlowMeter,measure,ranked,remember,resetSequence} from "@/lib/visit-usage";
 import { SPEAKDENT_TITLE, speakDentTabTitle } from "@/lib/browser-title";
@@ -15,7 +15,7 @@ import { CelularWarning } from "@/components/celular-warning";
 import { FichasMenu, PreingresoMenu } from "@/components/patient-toolbar";
 import type { HelpGo } from "@/lib/help-guide";
 import { chartLosses, implantMarkDate } from "@/lib/implants";
-import { canEvolveZone, evolveBlocker, evolveDestination, evolveNote, evolveSteps, evolveSummary, evolveZoneNote, type EvolveInput, type EvolveTarget } from "@/lib/tooth-evolve";
+import { canEvolveZone, evolveBlocker, evolveDestination, evolveSummary, type EvolveInput, type EvolveTarget } from "@/lib/tooth-evolve";
 import { zoneSummary } from "@/lib/treatment-zones";
 import { appointmentsAsEvents, chileLocalToIso, uniqueAgendaEvents, mergeAgendaEvents, attendanceForAgenda, marksForAgenda } from "@/lib/appointment-events";
 import { TodayPanel } from "@/components/today-panel";
@@ -1220,7 +1220,7 @@ export default function Home(){
     return losses.length?[`Deja de figurar en el estado actual (queda en el historial): ${losses.join("; ")}.`]:[];
   };
   // Un reintento del mismo gesto reutiliza su solicitud: no duplica la evolución ni los hitos ya guardados.
-  const evolveRequests=useRef(new Map<string,string>());
+  const evolveRequests=useRef(new QuickEvolutionRequests());
   const evolveTooth=async(tooth:number,input:EvolveInput,date:string,note:string,target:EvolveTarget)=>{
     const patientId=selectedId;
     if(target.kind==="tooth"&&target.tooth!==tooth)throw new Error("La pieza seleccionada cambió. Revisa la evolución antes de guardar.");
@@ -1229,27 +1229,20 @@ export default function Home(){
     if(!location)throw new Error("Elige un alcance válido.");
     const status=toothStatuses[patientId]?.teeth[tooth],blocked=target.kind==="tooth"?evolveBlocker(status,input):null;
     if(blocked)throw new Error(blocked);
+    const form={scope:budgetCreationScope,patientId,tooth,target,input,date,note,status};
+    const resuming=evolveRequests.current.hasNote(form);
     const drawing=target.kind==="tooth"&&evolveDestination(tooth,input,date,status)==="odontograma";
     const operation=crypto.randomUUID();
-    if(!await reviewChange({patientId,operation,heading:"Evolución rápida",details:[`${location}: ${evolveSummary(tooth,input,date)}.`,...(drawing?replacedByEvolve(patientId,tooth,input):[]),drawing?"Queda en la evolución y actualiza el odontograma de la pieza.":"Queda en la evolución, sin dibujar una marca dental."]}))throw new Error("Cambio cancelado; no se guardó.");
-    const content=target.kind==="zone"?evolveZoneNote(target.zone,input,note):evolveNote(tooth,input,note,status);
-    const steps=target.kind==="zone"?[]:evolveSteps(tooth,input,date,note,status);
-    const key=JSON.stringify([budgetCreationScope,patientId,target,input,date,note]);
-    const requestId=evolveRequests.current.get(key)??crypto.randomUUID();
-    evolveRequests.current.set(key,requestId);
-    // Primero la evolución de la ficha; cada cambio de la pieza queda ligado a ella (anularla lo deshace).
-    const saved=await persist({action:"addNote",patientId,...content,clinicalDate:date,requestId,chartHandled:true,expectedBudgetScope:budgetCreationScope}).catch((reason:unknown)=>{if(reason instanceof Error&&reason.message.includes("fue anulada"))evolveRequests.current.delete(key);throw reason});
-    reportQuickSave(operation,{patientId,requestId,noteId:saved.note.id,scope:budgetCreationScope,date,...content,steps});
-    setNotes(previous=>[saved.note,...previous.filter(item=>item.id!==saved.note.id)]);
-    try{
-      for(const [index,step] of steps.entries()){
-        const data=await persist({...step,patientId,expectedBudgetScope:budgetCreationScope,sourceEvolutionId:saved.note.id,sourceActionId:`evolve:${index}`});
-        setToothStatuses(previous=>({...previous,[patientId]:data.odontogram}));
-      }
-    }catch(reason){
-      throw new Error(`La evolución quedó en la ficha, pero el odontograma no se actualizó: ${reason instanceof Error?reason.message:"error al guardar"} Pulsa Guardar otra vez para completarlo.`);
-    }
-    evolveRequests.current.delete(key);
+    const details=[`${location}: ${evolveSummary(tooth,input,date)}.`,...(drawing?replacedByEvolve(patientId,tooth,input):[]),
+      resuming?"La evolución ya está guardada. Se comprobarán los pasos y se completará solo lo pendiente del odontograma.":
+      drawing?"Queda en la evolución y actualiza el odontograma de la pieza.":"Queda en la evolución, sin dibujar una marca dental."];
+    if(!await reviewChange({patientId,operation,heading:"Evolución rápida",details}))throw new Error(resuming?"Reintento cancelado. Se conserva la evolución.":"Cambio cancelado; no se guardó.");
+    await evolveRequests.current.save(form,operation,{
+      persist,
+      current:()=>selectedIdRef.current===patientId&&budgetScopeRef.current===budgetCreationScope,
+      onNote:saved=>setNotes(previous=>[saved,...previous.filter(item=>item.id!==saved.id)]),
+      onChart:chart=>setToothStatuses(previous=>({...previous,[patientId]:chart})),
+    });
   };
   // Implante registrado en Implantología o Productos que el odontograma aún no muestra.
   const saveImplantInChart=async(patientId:number,tooth:number,date:string)=>{

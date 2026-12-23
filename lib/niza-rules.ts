@@ -726,6 +726,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-reintento-parcial", tipo: "confirmacion", motores: "base",
+    orden: ["completa el odontograma pendiente", "reintenta la evolucion"], ejemplo: "Completa el odontograma pendiente",
+    regla: "Si ya se guardó la evolución, conserva el formulario. Con nueva confirmación, verifica la nota y completa solo los pasos pendientes del odontograma.",
+    codigo: { archivo: "lib/quick-evolution-retry.ts", contiene: "class QuickEvolutionRequests" },
+    origen: { fecha: "2026-12-22", motivo: "Recalcular la nota tras el primer paso impedía completar el odontograma." },
+    prueba: "tests/evolucion-reintento-parcial.test.mjs", estado: "vigente",
+  },
+  {
     id: "pausa-orden-expresa", tipo: "comportamiento", motores: "base",
     orden: ["no sigas"], ejemplo: "No sigas, espera un segundo",
     regla: "Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.",

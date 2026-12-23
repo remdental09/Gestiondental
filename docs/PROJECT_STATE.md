@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Evolución rápida con odontograma pendiente · 22 de diciembre de 2026
+
+- Al volver a confirmar el mismo formulario en la pestaña, se conservan la solicitud, el texto y los pasos originales en memoria. Si la nota ya tiene identificador, se releen la evolución vigente y sus hitos antes de completar solo los pendientes. Una respuesta perdida no cambia los índices ni el material.
+- El reintento se limita al mismo espacio, paciente, destino, prestación, fecha y observación. No sobrevive a una recarga. Pruebas en `tests/evolucion-reintento-parcial.test.mjs`.
+
 ## Niza y la verificación de tareas · 22 de diciembre de 2026
 
 - En evolución rápida, la revisión identifica la operación y la ficha. Tras la confirmación se comprueba la nota vigente por solicitud, paciente, fecha y contenido, y cada hito del odontograma por su vínculo, pieza y atributos. Un guardado parcial requiere revisión. Solo se reintenta la lectura.
