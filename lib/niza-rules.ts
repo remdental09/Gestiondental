@@ -725,6 +725,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-correo-de-turno", tipo: "comportamiento", motores: "base",
+    orden: ["agenda", "turno", "tecnic"], ejemplo: "Reenvía la agenda al correo del técnico de turno",
+    regla: "Para el personal técnico de turno usa el correo guardado de Enviar ahora. Conserva nombres y correos explícitos. Si cambia el destino, pide una nueva confirmación.",
+    codigo: { archivo: "lib/agenda-recipient.ts", contiene: "asksForDutyEmail" },
+    origen: { fecha: "2026-12-23", motivo: "La búsqueda por nombre impedía reenviar al técnico configurado." },
+    prueba: "tests/niza-agenda-turno.test.mjs", estado: "vigente",
+  },
+  {
     id: "agenda-correo-al-equipo", tipo: "permiso", motores: "base",
     orden: ["asistente", "recepcion", "tecnic", "agenda", "correo"], ejemplo: "Envíale el correo a mi asistente con la agenda",
     regla: "Si el dentista pide enviar un correo con la agenda o el cambio de hoy a su asistente, recepción o alguien del equipo, está autorizado: manage_clinic_operations prepare con operation=digest_send y recipient como lo dijo; SpeakDent busca el correo. Una sola pregunta y, con el «sí», apply. No digas que no está permitido sin intentarlo; si falla, di el motivo exacto. Di «enviado» solo con sent=true.",

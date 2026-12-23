@@ -60,7 +60,7 @@ export function NizaOperationCenter(){
     setFlow("");
     setFilter(f=>({...f,[key]:value,...(key==="period"?{day:""}:{}),...(key==="area"?{action:"",step:""}:{})}));
   };
-  const shortcut=(area:"documents"|"intake",status="")=>{
+  const shortcut=(area:"documents"|"intake"|"agenda",status="")=>{
     setFlow("");
     setFilter(f=>({...initial,area,status,mode:"voice",platform:f.platform,period:f.period,day:f.day}));
   };
@@ -79,6 +79,7 @@ export function NizaOperationCenter(){
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
     <div className="nd-line nd-shortcuts">
       <button type="button" onClick={()=>shortcut("intake")}>Ingreso por voz</button>
+      <button type="button" onClick={()=>shortcut("agenda")}>Correo de agenda</button>
       <button type="button" onClick={()=>shortcut("documents")}>Documentos por voz</button>
       <button type="button" onClick={()=>shortcut("documents","issues")}>Documentos por revisar</button>
     </div>
@@ -124,8 +125,8 @@ export function NizaOperationCenter(){
             </section>;
           })}
         </div>
-        {(!filter.area||filter.area==="intake"||filter.area==="documents")&&<div className="nd-compare">
-          {filter.area!=="documents"&&<section>
+        {(!filter.area||filter.area==="intake"||filter.area==="documents"||filter.area==="agenda")&&<div className="nd-compare">
+          {filter.area!=="documents"&&filter.area!=="agenda"&&<section>
             <h4>Ingreso de pacientes</h4>
             <div className="nd-line"><span>Fichas creadas según la aplicación</span><b>{total.created}</b></div>
             <div className="nd-line"><span>Cierres con identidad releída</span><b>{total.intakeVerified}</b></div>
@@ -134,8 +135,8 @@ export function NizaOperationCenter(){
             <p className="nd-meta">El ingreso puede continuar después de crear la ficha. Al cerrar se cotejan el identificador y el nombre.</p>
           </section>}
           {filter.area!=="intake"&&<section>
-            <h4>Documentación y correo</h4>
-            <div className="nd-line"><span>Relecturas de documentos emitidos</span><b>{total.issued}</b></div>
+            <h4>{filter.area==="agenda"?"Correo de agenda":"Documentación y correo"}</h4>
+            {filter.area!=="agenda"&&<div className="nd-line"><span>Relecturas de documentos emitidos</span><b>{total.issued}</b></div>}
             <div className="nd-line"><span>Envíos aceptados</span><b>{total.accepted}</b></div>
             <div className="nd-line"><span>Solicitudes de envío fallidas</span><b>{total.sendFailed}</b></div>
             <div className="nd-line"><span>Envíos sin confirmar</span><b>{total.sendUnknown}</b></div>

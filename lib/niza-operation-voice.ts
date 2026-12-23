@@ -4,6 +4,7 @@ import type { Tool, Result, Signal } from "./niza-operations.ts";
 // Las herramientas de documentos comparten nombre. Identificar la acción en memoria,
 // antes de encolar. Nunca enviar argumentos, folios, direcciones ni texto de errores.
 export const voiceTools={
+  digest_send:["agenda","Enviar agenda por correo"],
   fill_new_patient_form:["intake","Ingresar paciente"], intake_rut:["intake","Completar RUT del ingreso"],
   structure_document_dictation:["documents","Organizar dictado documental"],
   list_consent_templates:["documents","Buscar plantillas"],list_clinical_documents:["documents","Consultar documentos"],
@@ -22,6 +23,9 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  agenda_config:"Lectura del correo de turno",agenda_changed:"Cambió la configuración del envío",
+  agenda_permission:"Permiso para enviar la agenda",agenda_rejected:"Solicitud de agenda rechazada",
+  agenda_previous:"Envío previo sin verificar",
   intake_name:"Nombre y apellidos",intake_id:"RUT o RUN",intake_document:"Otro documento de identidad",
   intake_birth:"Fecha de nacimiento",intake_phone:"Teléfono",intake_email:"Correo del ingreso",intake_other:"Otro campo del ingreso",
   duplicate_id:"Documento ya registrado",duplicate_name:"Coincidencia de nombre",intake_resume:"Retomar ingreso",
@@ -43,6 +47,7 @@ export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;
 type Data=Record<string,unknown>;
 export const voiceSignals={...checkpoints,receipt:"Comprobante del envío",duplicate:"Coincidencia en la admisión"};
 export function actionName(name:string,args:Data){
+  if(name==="manage_clinic_operations"&&args.agendaMail===true)return "digest_send";
   if(name!=="fill_clinical_document")return name;
   return args.list===true?"list_clinical_documents":args.email===true?"document_email":args.downloadPdf===true?"document_pdf":
     args.print===true?"document_print":args.emit===true?"document_issue":args.save===true?"document_save":name;
@@ -84,6 +89,7 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
     else if(v.verificationUnavailable===true)step("intake_check","uncertain");
     return;
   }
+  if(tool==="digest_send"&&v.sent===true&&v.verified===true)step("mail_ack","ok");
   if(v.needsVoiceConfirmation===true||v.needsConfirmation===true)step("authorization","waiting");
   if(v.incompleteDraft===true)step("incomplete","ok");
   if(v.emitted===true&&v.verified===true)step("issued_check","ok");
@@ -125,7 +131,7 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
   }
   if(v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.pending===true||v.nextQuestion||v.question)return "waiting";
   if(v.blocked===true||has("context","blocked")||v.needsScreen===true||has("revision","blocked")||has("select_doc","blocked"))return "blocked";
-  if(tool==="document_email"||tool==="send_budget_email"){
+  if(tool==="document_email"||tool==="send_budget_email"||tool==="digest_send"){
     if(has("mail_previous","ok"))return "mail_previous";
     if(has("mail_ack","ok")){
       if(v.verificationUnavailable===true||v.done===false||v.emailed===false)return "partial";

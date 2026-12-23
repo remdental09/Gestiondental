@@ -8,6 +8,16 @@ export type RecipientMember = { name: string; email: string; role: string; statu
 export type RecipientMatch = { ok: true; email: string; label: string } | { ok: false; error: string; reason: "falta" | "varias" | "nadie"; asksAssistant: boolean };
 
 const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim();
+// Solo expresiones de turno completas. Si queda un nombre, se busca a esa persona.
+export function asksForDutyEmail(said: string): boolean {
+  if (/[@+]/.test(said)) return false;
+  const words = plain(said);
+  if (/^(?:(?:a|al|el|la|mi) )*(?:correo|email|direccion)(?: electronico)? (?:de|del) turno$/.test(words)) return true;
+  if (!/\b(tecnic[oa]s?|tons|tens)\b/.test(words) &&
+      !(/\basistentes?\b/.test(words) && /\b(turno|registrad[oa]|configurad[oa]|guardad[oa])\b/.test(words))) return false;
+  return !words.replace(FILLER, " ").replace(/\b(correo|email|electronico|direccion|tecnic[oa]s?|tons|tens|asistentes?|registrad[oa]|configurad[oa]|guardad[oa]|que|esta)\b/g, "").trim();
+}
+
 const ROLE_WORDS: Array<[role: string, label: string, words: RegExp]> = [
   ["asistente", "asistente", /\b(asistentes?|asistencia|tecnic[oa]s?|tons|tens|auxiliar(es)?|ayudantes?)\b/g],
   ["recepcion", "recepción", /\b(recepcion|recepcionistas?|secretari[oa]s?)\b/g],
