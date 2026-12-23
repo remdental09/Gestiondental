@@ -5,7 +5,7 @@
 import { isValidEmail } from "./appointment-mail.ts";
 
 export type RecipientMember = { name: string; email: string; role: string; status: string };
-export type RecipientMatch = { ok: true; email: string; label: string } | { ok: false; error: string; reason: "falta" | "varias" | "nadie"; roleOnly: boolean };
+export type RecipientMatch = { ok: true; email: string; label: string } | { ok: false; error: string; reason: "falta" | "varias" | "nadie"; asksAssistant: boolean };
 
 const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim();
 const ROLE_WORDS: Array<[role: string, label: string, words: RegExp]> = [
@@ -25,11 +25,21 @@ export function teamRecipient(said: string, members: RecipientMember[]): Recipie
   const roles: string[] = [];
   for (const [role, , words] of ROLE_WORDS) { const without = rest.replace(words, " "); if (without !== rest) roles.push(role); rest = without; }
   const names = rest.replace(FILLER, " ").split(" ").filter(Boolean);
-  if (!roles.length && !names.length) return { ok: false, reason: "falta", roleOnly: false, error: "¿A quién del equipo le envío la agenda?" };
+  if (!roles.length && !names.length) return { ok: false, reason: "falta", asksAssistant: false, error: "¿A quién del equipo le envío la agenda?" };
   const found = active.filter(member => (!roles.length || roles.includes(member.role)) && names.every(name => plain(member.name).split(" ").includes(name)));
   if (found.length === 1) return { ok: true, email: found[0].email.trim(), label: labelOf(found[0]) };
-  if (found.length > 1) return { ok: false, reason: "varias", roleOnly: !names.length, error: `Hay ${found.length} personas que coinciden: ${found.map(labelOf).join("; ")}. ¿A cuál le envío la agenda?` };
-  return { ok: false, reason: "nadie", roleOnly: !names.length, error: `No hay nadie activo en el equipo que corresponda a «${said.trim().slice(0, 60)}». Pide el nombre o el correo; si fue invitado hace poco, quizás aún no acepta la invitación.` };
+  if (found.length > 1) return { ok: false, reason: "varias", asksAssistant: !names.length && roles.length === 1 && roles[0] === "asistente", error: `Hay ${found.length} personas que coinciden: ${found.map(labelOf).join("; ")}. ¿A cuál le envío la agenda?` };
+  return { ok: false, reason: "nadie", asksAssistant: !names.length && roles.length === 1 && roles[0] === "asistente", error: `No hay nadie activo en el equipo que corresponda a «${said.trim().slice(0, 60)}». Pide el nombre o el correo; si fue invitado hace poco, quizás aún no acepta la invitación.` };
+}
+
+/**
+ * El correo ya guardado como «técnico de turno» vale por «mi asistente» solo si no consta que sea otra persona: que no esté en
+ * el equipo, o que sea una asistente invitada que aún no acepta. Nunca recepción, un dentista ni alguien con acceso revocado.
+ */
+export function configuredIsAssistant(configured: string, members: RecipientMember[]): boolean {
+  if (!isValidEmail(configured)) return false;
+  const member = members.find(item => item.email.trim().toLowerCase() === configured.trim().toLowerCase());
+  return !member || (member.role === "asistente" && member.status === "invitada");
 }
 
 /**

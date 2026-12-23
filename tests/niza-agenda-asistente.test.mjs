@@ -69,6 +69,18 @@ test("sin destinatario dicho usa a quien ya la recibe o a la única asistente", 
   assert.match((await new NizaClinicOperations(fake(state)).run(prepare({}), () => true)).question, /turno arroba example/);
 });
 
+test("el correo guardado reemplaza a «mi asistente» solo si no consta que sea otra persona", async () => {
+  const ask = async (recipient, members, toEmail = "turno@example.com") => new NizaClinicOperations(async (url) => url === "/api/equipo"
+    ? Response.json({ team: { members } }) : Response.json({ digest: { mailConnected: true, toEmail } })).run(prepare({ recipient }), () => true);
+  const person = (role, status) => [{ name: "Turno Prueba", email: "turno@example.com", role, status }];
+  assert.match((await ask("mi asistente", [])).question, /turno arroba example/);
+  assert.match((await ask("mi asistente", person("asistente", "invitada"))).question, /turno arroba example/);
+  assert.ok((await ask("mi asistente", person("asistente", "revocada"))).error, "revocada");
+  assert.ok((await ask("mi asistente", person("recepcion", "activa"))).error, "es recepción");
+  assert.ok((await ask("la recepcionista", [])).error, "no sustituye a recepción por la asistente");
+  assert.ok((await ask("Camila", [])).error, "no sustituye un nombre");
+});
+
 test("un rechazo del servidor dice el motivo y permite volver a intentar; un resultado dudoso no se repite a ciegas", async () => {
   const state = { posts: [], reply: () => Response.json({ error: "Motivo exacto." }, { status: 403 }) };
   const niza = new NizaClinicOperations(fake(state));

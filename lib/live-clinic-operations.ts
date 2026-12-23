@@ -7,7 +7,7 @@ import { DOC_KINDS } from "./report-reading.ts";
 import { CLINICAL_IMAGE_KINDS } from "./clinical-image-metadata.ts";
 import { PRODUCT_IMAGE_KIND, cleanTooth } from "./biomedical-products.ts";
 import { registerDevice } from "./device-register.ts";
-import { teamRecipient, type RecipientMember } from "./agenda-recipient.ts";
+import { configuredIsAssistant, teamRecipient, type RecipientMember } from "./agenda-recipient.ts";
 import { isValidEmail } from "./appointment-mail.ts";
 import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 
@@ -256,7 +256,7 @@ export class NizaClinicOperations {
     const found = teamRecipient(text(fields.recipient) || "asistente", members);
     if (found.ok) return found;
     // La asistente aún no acepta la invitación, pero su correo ya está guardado como quien recibe la agenda.
-    if (configured && found.reason === "nadie" && found.roleOnly) return { email: configured, label: readEmailAloud(configured) };
+    if (found.reason === "nadie" && found.asksAssistant && configuredIsAssistant(configured, members)) return { email: configured, label: readEmailAloud(configured) };
     return fail(found.error);
   }
   async run(args: Data, current: () => boolean, approved = false): Promise<Data> {
