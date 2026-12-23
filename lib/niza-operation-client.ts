@@ -1,0 +1,190 @@
+import { classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
+import type { TracePoint } from "./live-diagnostic-trace.ts";
+
+declare const __BUILD_TIME__:string;
+const endpoint="/api/live/operations";
+const key="speakdent.operations.v1";
+const maxPending=48;
+
+// Una entrada por UUID. Un acuse tardío del inicio nunca elimina el desenlace.
+export class ReportQueue {
+  private pending:Operation[]=[];
+  private flushing=false;
+  private retry?:ReturnType<typeof setTimeout>;
+  private delay=1500;
+  private store?:Pick<Storage,"getItem"|"setItem">;
+  private send:(batch:Operation[])=>Promise<boolean>;
+  constructor(send:(batch:Operation[])=>Promise<boolean>,store?:Pick<Storage,"getItem"|"setItem">){
+    this.send=send;
+    this.store=store;
+    try {
+      const saved=JSON.parse(store?.getItem(key)||"[]");
+      if(Array.isArray(saved))this.pending=saved.filter(v=>validOperation(v)).slice(-maxPending);
+    }catch{/* Una cola ilegible se descarta. */}
+    this.persist();
+  }
+  private persist(){
+    try{this.store?.setItem(key,JSON.stringify(this.pending));}catch{/* El teléfono puede denegar almacenamiento. */}
+  }
+  push(event:Operation){
+    if(!validOperation(event))return;
+    this.pending=[...this.pending.filter(v=>v.id!==event.id),event].slice(-maxPending);
+    this.persist();
+    void this.flush();
+  }
+  async flush(){
+    if(this.flushing)return;
+    this.flushing=true;
+    clearTimeout(this.retry);
+    this.pending=this.pending.filter(v=>validOperation(v));
+    this.persist();
+    try{
+      while(this.pending.length){
+        const batch=this.pending.slice(0,6);
+        if(!await this.send(batch))break;
+        this.pending=this.pending.filter(v=>!batch.includes(v));
+        this.persist();
+        this.delay=1500;
+      }
+    }catch{/* La entrega se reintenta sin ejecutar herramientas clínicas. */}
+    finally{
+      this.flushing=false;
+      if(this.pending.length){
+        this.retry=setTimeout(()=>void this.flush(),this.delay);
+        this.delay=Math.min(this.delay*2,60000);
+      }
+    }
+  }
+  stop(){clearTimeout(this.retry);}
+}
+
+let queue:ReportQueue|undefined;
+function reports(){
+  if(!queue){
+    let local:Storage|undefined;
+    try{local=window.localStorage;}catch{/* modo privado */}
+    queue=new ReportQueue(async batch=>{
+      if(navigator.onLine===false)return false;
+      const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",keepalive:true,
+        headers:{"Content-Type":"application/json"},body:JSON.stringify(batch),signal:AbortSignal.timeout(12000)});
+      return response.ok && (await response.json()).recorded===true;
+    },local);
+  }
+  return queue;
+}
+export function connectReports(){
+  const flush=()=>{try{void reports().flush();}catch{/* No interferir con la ficha. */}};
+  flush();
+  window.addEventListener("online",flush);
+  window.addEventListener("pageshow",flush);
+  return ()=>{window.removeEventListener("online",flush);window.removeEventListener("pageshow",flush);};
+}
+
+type Packet=Pick<Operation,"id"|"flow"|"at"|"tool"|"mode"|"build"|"browser"|"platform">;
+const bounded=(n:number)=>Math.max(0,Math.min(10000,Math.floor(n)||0));
+export class Measure {
+  private packet:Packet;
+  private started:number;
+  private active=true;
+  private sentStart=false;
+  private snapshot:()=>TracePoint[];
+  private emit:(event:Operation)=>void;
+  private forget:()=>void;
+  private timer:ReturnType<typeof setTimeout>;
+  private requested=0;
+  private confirmed=0;
+  private checked:number|null=null;
+  private evidence:TracePoint[]=[];
+  private detached=false;
+  private providerError=false;
+  errorDuringCall(){this.providerError=true;}
+  changeFlow(flow:string){this.packet.flow=flow;}
+  constructor(packet:Packet,start:number,snapshot:()=>TracePoint[],emit:(event:Operation)=>void,forget:()=>void){
+    this.packet=packet;this.started=start;this.snapshot=snapshot;this.emit=emit;this.forget=forget;
+    // Las operaciones largas dejan constancia aun si el sistema termina el navegador.
+    this.timer=setTimeout(()=>this.publish("running","none"),3000);
+  }
+  marks(requested:number,confirmed:number,checked:number|null=null){
+    this.requested=bounded(requested);
+    this.confirmed=Math.min(this.requested,bounded(confirmed));
+    this.checked=checked===null?null:Math.min(this.confirmed,bounded(checked));
+  }
+  step(stage:TracePoint["stage"],code:TracePoint["code"],ms=0){
+    this.evidence.push({stage,code,ms:Math.max(0,Math.min(300000,Math.round(ms)))});
+  }
+  handoff(){this.detached=true;this.forget();}
+  private points(){
+    const points=[...this.snapshot(),...this.evidence];
+    return points.length>32?[...points.slice(0,16),...points.slice(-16)]:points;
+  }
+  private publish(result:Operation["result"],signal:Signal){
+    if(!this.active)return;
+    if(result==="running")this.sentStart=true;
+    if(result!=="running"){this.active=false;clearTimeout(this.timer);this.forget();}
+    try{
+      const {requested,confirmed,checked}=this;
+      this.emit({...this.packet,result,signal,ms:Math.min(3600000,Math.max(0,Math.round(performance.now()-this.started))),
+        points:this.points(),requested,confirmed,checked});
+    }catch{/* Un fallo de telemetría no cambia la respuesta de Niza. */}
+  }
+  discard(){
+    if(this.sentStart)this.publish("cancelled","none");
+    clearTimeout(this.timer);
+    this.active=false;
+    this.forget();
+  }
+  finish(output:unknown){
+    if(!this.active)return;
+    try{
+      const data=typeof output==="string"?JSON.parse(output):output;
+      const v=data&&typeof data==="object"?data:{};
+      const points=this.points();
+      let result=classify(this.packet.tool,v,points);
+      if(this.checked!==null&&this.checked<this.confirmed&&result==="verified")result="mismatch";
+      const signal=cause(result,points,typeof navigator==="undefined"||navigator.onLine!==false);
+      this.publish(result,this.providerError&&signal==="unknown"?"model":signal);
+    }catch{this.publish("unknown","unknown");}
+  }
+  interrupt(why:Signal){this.publish("interrupted",why);}
+  abandon(){if(!this.detached)this.interrupt("unknown");}
+}
+
+export class ClinicalMonitor {
+  private flow="";
+  private expires=0;
+  private scope:unknown;
+  private open=new Set<Measure>();
+  private emit:(event:Operation)=>void;
+  constructor(emit:(event:Operation)=>void=event=>reports().push(event)){this.emit=emit;}
+  begin(name:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown){
+    if(!isTool(name))return;
+    try{
+      const at=Date.now();
+      if(name==="find_patient"||at>=this.expires||scope!=null&&this.scope!=null&&this.scope!==scope){
+        this.flow=crypto.randomUUID();
+        this.expires=at+600000;
+        this.scope=undefined;
+      }
+      // La referencia vive solo en memoria para separar recorridos. Jamás se serializa.
+      if(scope!=null&&name!=="find_patient")this.scope=scope;
+      const packet={id:crypto.randomUUID(),flow:this.flow,at,mode,tool:name,
+        build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
+        ...device(navigator.userAgent,navigator.maxTouchPoints)};
+      const measure=new Measure(packet,start,snapshot,this.emit,()=>this.open.delete(measure));
+      this.open.add(measure);
+      return measure;
+    }catch{return;}
+  }
+  scopeFor(m:Measure,id:number){
+    if(!this.open.has(m))return;
+    if(this.scope!=null&&this.scope!==id){
+      try{this.flow=crypto.randomUUID();m.changeFlow(this.flow);}catch{return;}
+    }
+    this.scope=id;
+  }
+  modelError(){for(const m of this.open)m.errorDuringCall();}
+  stop(why:Signal){
+    for(const m of this.open)m.interrupt(why);
+    this.scope=undefined;this.expires=0;this.flow="";
+  }
+}

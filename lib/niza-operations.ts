@@ -1,0 +1,120 @@
+import { stageLabels, traceCodeLabels, type TracePoint } from "./live-diagnostic-trace.ts";
+
+// Diccionario cerrado compartido por el navegador, el receptor y el panel.
+export const areas = { search:"Búsqueda", evolution:"Evolución", chart:"Odontograma" };
+export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
+export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
+export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };
+export const tools = {
+  find_patient:["search","Buscar paciente"], open_patient_record:["search","Abrir ficha"],
+  get_patient_record:["search","Consultar ficha"], get_evolution:["evolution","Leer evolución"],
+  list_patient_evolutions:["evolution","Listar evoluciones"], structure_clinical_evolution:["evolution","Procesar dictado"],
+  get_clinical_review_plan:["evolution","Revisar propuesta"], amend_clinical_review:["evolution","Corregir propuesta"],
+  get_clinical_review_status:["evolution","Consultar comprobante"], save_clinical_review:["evolution","Guardar evolución"],
+  revise_existing_evolution:["evolution","Corregir evolución"], append_clinical_evolution:["evolution","Preparar borrador"],
+  save_reviewed_evolution:["evolution","Guardar borrador"], get_current_evolution_draft:["evolution","Revisar borrador"],
+  revise_current_draft:["evolution","Modificar borrador"], remove_existing_evolution:["evolution","Retirar evolución"],
+  get_dental_chart:["chart","Consultar odontograma"], mark_teeth:["chart","Marcar piezas"],
+  set_tooth_status:["chart","Cambiar estado"], set_tooth_surface:["chart","Marcar superficie"],
+} as const;
+export const results = {
+  running:"En curso", interrupted:"Interrumpida", empty:"Sin coincidencias", ambiguous:"Varias coincidencias",
+  identified:"Coincidencia única", selected:"Ficha seleccionada", waiting:"Espera una respuesta",
+  blocked:"Acción bloqueada", cancelled:"Cancelada", ready:"Propuesta lista", read:"Consulta realizada",
+  verified:"Guardado verificado", partial:"Resultado parcial", mismatch:"Discrepancia al releer",
+  failed:"Falló", unknown:"Sin comprobar", unverified:"Guardado sin verificar",
+};
+export const signals = {
+  none:"Sin incidencia técnica", unknown:"Origen indeterminado", validation:"Validación de entrada",
+  context:"Ficha o contexto", motor:"Motor de dictado", server:"Respuesta del servidor",
+  timeout:"Tiempo de espera", offline:"Sin conexión", exception:"Red o excepción local",
+  audio:"Interrupción de audio", connection:"Conexión de voz perdida", expired:"Sesión vencida",
+  exit:"Salida de la página", closed:"Fin de sesión durante la operación", readback:"Relectura",
+  model:"Error comunicado por GPT Live", queue:"Espera de ejecución",
+};
+export type Area = keyof typeof areas;
+export type Tool = keyof typeof tools;
+export type Result = keyof typeof results;
+export type Signal = keyof typeof signals;
+export type Operation = {
+  id:string; flow:string; at:number; build:number; platform:keyof typeof platforms;
+  browser:keyof typeof browsers; mode:keyof typeof modes; tool:Tool; result:Result; signal:Signal;
+  ms:number; points:TracePoint[]; requested:number; confirmed:number; checked:number|null;
+};
+export const writeTools = new Set<Tool>(["save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
+  "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
+export const issues:Result[] = ["failed","partial","mismatch","interrupted","blocked","unknown","unverified"];
+export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);
+export function device(ua:string,touches:number):Pick<Operation,"platform"|"browser"> {
+  const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) || /Macintosh|MacIntel/i.test(ua) && touches>1 ? "ios" : "pc";
+  const browser = /Edg(A|iOS)?\//i.test(ua) ? "edge" : /SamsungBrowser/i.test(ua) ? "samsung" :
+    /Firefox|FxiOS/i.test(ua) ? "firefox" : /; wv\)|WebView/i.test(ua) ? "webview" :
+    /Chrome|CriOS/i.test(ua) ? "chrome" : /Safari/i.test(ua) ? "safari" : "other";
+  return {platform,browser};
+}
+
+export const dayMs=86_400_000;
+export const maxDelay=dayMs;
+export const retention=30*dayMs;
+const keys = ["id","flow","at","build","platform","browser","mode","tool","result","signal","ms","points","requested","confirmed","checked"];
+const uuid = (v:unknown) => typeof v==="string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+const allowed = (o:object,v:unknown) => typeof v==="string" && Object.hasOwn(o,v);
+const bounded = (v:unknown,max:number) => typeof v==="number" && Number.isSafeInteger(v) && v>=0 && v<=max;
+export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is Operation {
+  if(!raw || typeof raw!=="object" || Array.isArray(raw))return false;
+  const x=raw as Operation;
+  if(Object.keys(x).length!==keys.length || !keys.every(k=>Object.hasOwn(x,k)) ||
+    !uuid(x.id)||!uuid(x.flow)||!bounded(x.at,now+300000)||x.at<now-age||
+    !bounded(x.build,now+300000)||(x.build!==0 && x.build< Date.UTC(2026,0,1))||
+    !allowed(platforms,x.platform)||!allowed(browsers,x.browser)||!allowed(modes,x.mode)||
+    !allowed(tools,x.tool)||!allowed(results,x.result)||!allowed(signals,x.signal)||
+    !bounded(x.ms,3600000)||!bounded(x.requested,10000)||!bounded(x.confirmed,x.requested)||
+    !(x.checked===null||bounded(x.checked,x.confirmed)))return false;
+  return Array.isArray(x.points)&&x.points.length<=32&&x.points.every(p=>p&&typeof p==="object"&&
+    Object.keys(p).length===3&&allowed(stageLabels,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
+}
+type Row=Record<string,unknown>;
+export function classify(tool:Tool,v:Row,points:TracePoint[]):Result {
+  const write=writeTools.has(tool);
+  if(write && v.saved===true && (v.verificationFailed===true || v.verified===true && Array.isArray(v.failed) && v.failed.length>0))return "mismatch";
+  if(v.partial===true || (Number(v.applied)>0 && v.saved===false))return "partial";
+  if(v.verificationUnavailable===true || v.uncertain===true || v.stage==="uncertain")return write?"unverified":"unknown";
+  if(v.verified===true&&v.saved===false&&write || v.verificationFailed===true&&v.saved===true ||
+      points.some(p=>p.stage==="post_read"&&p.code==="failed"))return "mismatch";
+  if(v.saved===true&&write)return v.verified===true?"verified":"unverified";
+  if(v.cancelled===true)return "cancelled";
+  if(v.motorFailed===true||v.verificationFailed===true||typeof v.error==="string"||v.stage==="failed")return "failed";
+  if(tool==="find_patient"){
+    if(Number(v.matchCount)>1)return "ambiguous";
+    if(v.matchCount===0 || v.foundInApp===false)return "empty";
+    if(v.needsClarification===true)return "waiting";
+    if(v.matchCount===1&&v.foundInApp===true)return "identified";
+  }
+  if(v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.needsClarification===true||
+     typeof v.nextQuestion==="string"||Array.isArray(v.questions)&&v.questions.length>0||v.inProgress===true)return "waiting";
+  if(v.blocked===true||v.tooLong===true||points.some(p=>p.code==="blocked"))return "blocked";
+  if(v.prepared===true||v.ready===true)return "ready";
+  if(tool==="open_patient_record"&&(v.internalAccess===true||v.shown===true))return "selected";
+  if(tool==="revise_existing_evolution"&&v.updated===true&&points.some(p=>p.stage==="post_read"&&p.code==="ok"))return "verified";
+  if(tool==="remove_existing_evolution"&&v.evolutionVerified===true)return "unverified";
+  if(v.updated===true||v.deleted===true)return write?(v.verified===true?"verified":"unverified"):"ready";
+  if(v.saved===false&&write||v.ok===false||v.internalAccess===false||v.updated===false||v.shown===false||
+     v.prepared===false||v.retrieved===false||v.found===false||v.done===false)return "failed";
+  if(v.found===true||v.retrieved===true||v.shown===true||v.ok===true||v.done===true)return "read";
+  return points.some(p=>p.code==="failed"||p.code.startsWith("http_")||p.code==="timeout"||p.code==="network_or_exception")?"failed":"unknown";
+}
+export function cause(result:Result,points:TracePoint[],online=true):Signal {
+  if(!issues.includes(result))return "none";
+  if(result==="mismatch")return "readback";
+  const point=points.find(p=>p.code==="timeout"||p.code==="network_or_exception"||p.code.startsWith("http_")) ??
+    points.find(p=>p.stage!=="result"&&["failed","blocked","uncertain"].includes(p.code));
+  if(!point)return "unknown";
+  if(point.code==="network_or_exception")return online?"exception":"offline";
+  if(point.code==="timeout")return "timeout";
+  if(point.code.startsWith("http_"))return "server";
+  if(point.stage==="input")return "validation";
+  if(point.stage==="context"||point.stage==="navigation")return "context";
+  if(point.stage==="motor")return "motor";
+  if(point.stage==="post_read"||point.stage==="pre_read")return "readback";
+  return "unknown";
+}

@@ -24,7 +24,7 @@ export type VoiceReviewPlan = {
   /** «Sumar a esta sesión»: fecha/hora de la atención guardada a la que se suma lo dictado. */
   addsToSession?: string;
 };
-export type VoiceSaveRequest = {patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean};
+export type VoiceSaveRequest = {onMarks?:(count:number,checked:number|null)=>void;patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean};
 export function chartReviewState(chart: {teeth?:unknown;surfaces?:unknown;crowns?:unknown;extras?:unknown;missingReason?:unknown} | undefined): string {
   return stableReviewValue([chart?.teeth ?? {},chart?.surfaces ?? {},chart?.crowns ?? {},chart?.extras ?? {},chart?.missingReason ?? {}]);
 }

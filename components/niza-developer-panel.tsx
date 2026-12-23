@@ -1,5 +1,6 @@
 "use client";
 
+import { NizaOperationCenter } from "@/components/niza-operation-center";
 import { useEffect, useState } from "react";
 import { SpeakDentUsageDashboard } from "@/components/speakdent-usage-dashboard";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
@@ -32,6 +33,7 @@ export function NizaDeveloperPanel() {
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold text-[#2b2540]">Niza · administración técnica</h2><p className="text-sm text-[#6b6a7c]">Uso global, créditos y diagnóstico. Exclusivo del equipo de desarrollo.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="rounded-lg border border-[#dbd2ca] bg-white px-3 py-2 text-sm">{loading?"Actualizando…":"Actualizar"}</button></div>
     {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
     {summary?.canEditCredit&&<>
+      <NizaOperationCenter/>
       <div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-organization-cost">
         <h3 className="font-semibold">Gasto oficial de la organización</h3>
         <p className="mt-1 text-2xl font-semibold">{summary.officialOrganizationCost?formatLiveUsd(summary.officialOrganizationCost.amountUsd,summary.officialOrganizationCost.currency.toUpperCase()):"No disponible"}</p>
