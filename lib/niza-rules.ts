@@ -725,6 +725,15 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-correo-al-equipo", tipo: "permiso", motores: "base",
+    orden: ["asistente", "recepcion", "tecnic", "agenda", "correo"], ejemplo: "Envíale el correo a mi asistente con la agenda",
+    regla: "Si el dentista pide enviar un correo con la agenda o el cambio de hoy a su asistente, recepción o alguien del equipo, está autorizado: manage_clinic_operations prepare con operation=digest_send y recipient como lo dijo; SpeakDent busca el correo. Una sola pregunta y, con el «sí», apply. No digas que no está permitido sin intentarlo; si falla, di el motivo exacto. Di «enviado» solo con sent=true.",
+    capaVoz: "El dentista puede pedirte que envíes la agenda por correo a su asistente o a su equipo: hazlo, no digas que no está autorizado.",
+    codigo: { archivo: "lib/live-clinic-operations.ts", contiene: "leavesScreenAlone" },
+    origen: { fecha: "2026-12-23", motivo: "Tras agendar un paciente a las 17:30, SpeakDent no dejó que Niza enviara el correo a la asistente registrada en el equipo." },
+    prueba: "tests/niza-agenda-asistente.test.mjs", estado: "vigente",
+  },
+  {
     id: "equipo-perfil-sin-correos", tipo: "comportamiento", motores: "base",
     orden: ["equipo", "quien soy", "como me llamo", "asistente", "colega", "perfil"], ejemplo: "¿Quién está en mi equipo?",
     regla: "Para el perfil y el equipo usa list_team, sin leer correos en voz alta. Invitar, reenviar o revocar se confirma antes con el destinatario.",
