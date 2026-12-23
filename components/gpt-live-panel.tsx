@@ -5,7 +5,9 @@ import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-o
 
 import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
-import { asksLastVisit, visitForDictation, type VisitResult } from "@/lib/niza-last-visit";
+import { asksLastVisit, spokenVisitDate, visitForDictation, type VisitResult } from "@/lib/niza-last-visit";
+import { alreadySavedReview, EvolutionSaveConsent } from "@/lib/live-evolution-consent";
+import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
@@ -27,7 +29,7 @@ import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
-import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
+import { liveDictationBridge, validClinicalDictationDate, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
@@ -76,7 +78,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, ordersAppointmentDirectly, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { AndroidClinicalScope, androidHandsFree } from "@/lib/android-clinical";
 import { androidMarks, applyAndroidChart, chartProblem } from "@/lib/android-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -1549,8 +1551,12 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       const mobileRecord = new MobileRecordScope();
       const android = androidHandsFree(navigator.userAgent, floating, startsInChat) ? new AndroidClinicalScope() : undefined;
-      const evolutionSaveQuestion = (plan: Parameters<typeof formatSaveQuestion>[0]) => formatSaveQuestion(plan,!!android);
-      let pendingVisit: { patientId: number; scope: number; date?: string; candidate?: string; turn: number } | undefined;
+      const saveConsent = new EvolutionSaveConsent();
+      const evolutionSaveQuestion = (plan: VoiceReviewPlan) => {
+        saveConsent.offer(plan,budgetTurnRef.current);
+        return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday())},!!android);
+      };
+      let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
         let message: Record<string, unknown>;
@@ -2089,9 +2095,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                        body:JSON.stringify({action:callArgs.action,entry:{kind:callArgs.kind,phrase:callArgs.phrase,replacement:callArgs.replacement}})});
                   output=JSON.stringify(response.ok?await response.json():{error:"No se pudieron consultar o guardar las preferencias."});
                 } else if(item.name==="coordinate_clinical_visit"){
-                  output=JSON.stringify(callArgs.action==="skip"&&!voiceApproved
-                    ?askVoiceConfirmation(item.name,callArgs,"¿Omito el paso actual sin realizarlo ni deshacer nada?")
-                    :clinicalVisit.control(callArgs,screenRef.current?.patientId));
+                  // Omitir no hace ni deshace nada: basta la orden.
+                  output=JSON.stringify(clinicalVisit.control(callArgs,screenRef.current?.patientId));
                 } else if(item.name==="complete_budget_treatment"){
                   const result=await budgetActionRef.current?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
@@ -2745,20 +2750,22 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                   pendingVisit = undefined;
                   const result = await liveRead(item.name, callArgs).catch(() => null) as VisitResult | null;
                   if (result?.patientId && result.patientId === screenRef.current?.patientId && sameTurnAtCall() && handoffScope.current === originScope) {
-                    pendingVisit = {patientId:result.patientId,scope:originScope,date:result.clinicalDate,candidate:result.candidateDate,turn:budgetTurnAtCall};
+                    pendingVisit = {patientId:result.patientId,scope:originScope,date:result.clinicalDate};
                   }
-                  output = JSON.stringify(result ?? {error:"No pude consultar la agenda. No supongas la fecha de hoy."});
+                  output = JSON.stringify(result ?? {error:"No pude consultar la agenda. No preguntes por la cita: sigue con el dictado y pasa lastVisit=true a structure_clinical_evolution."});
                 } else if (item.name === "structure_clinical_evolution") {
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown;evolutionId?:unknown};
                   const patientId = Number(args.patientId);
                   const transcript = typeof args.transcript === "string" ? args.transcript.trim() : "";
                   const pending = pendingVisit?.scope === originScope && pendingVisit.patientId === patientId ? pendingVisit : undefined;
-                  const useVisit = callArgs.lastVisit === true || asksLastVisit(turnAtCall) ||
-                    (!!pending && (args.clinicalDate === undefined || args.clinicalDate === pending.date || args.clinicalDate === pending.candidate));
+                  // Sumar a una evolución guardada conserva la fecha de esa atención: no se consulta la agenda.
+                  const useVisit = (args.evolutionId === undefined || args.evolutionId === null) &&
+                    (callArgs.lastVisit === true || asksLastVisit(turnAtCall) || (!!pending && args.clinicalDate === undefined));
                   const visit = useVisit && Number.isSafeInteger(patientId) && patientId > 0 && !draftRef.current
-                    ? visitForDictation(await liveRead("list_patient_evolutions",{patientId,lastVisit:true}).catch(()=>null) as VisitResult | null,
-                        patientId, args.clinicalDate ?? pending?.date, args.evolutionId,
-                        !!pending?.candidate && pending.turn !== budgetTurnAtCall && args.clinicalDate === pending.candidate && callArgs.lastVisit !== true)
+                    ? visitForDictation(args.clinicalDate !== undefined ? null
+                        : pending?.date ? {patientId,clinicalDate:pending.date}
+                        : await liveRead("list_patient_evolutions",{patientId,lastVisit:true}).catch(()=>null) as VisitResult | null,
+                        patientId, args.clinicalDate)
                     : null;
                   if (visit?.clinicalDate) args.clinicalDate = visit.clinicalDate;
                   if (draftRef.current) {
@@ -2769,8 +2776,6 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     const evolutionId = args.evolutionId === undefined || args.evolutionId === null ? undefined : Number(args.evolutionId);
                     if (visit && (!sameTurnAtCall() || handoffScope.current !== originScope || !orchestratorRef.current.isCurrent(operationEpoch))) {
                       output = JSON.stringify({prepared:false,saved:false,message:"Cambió la ficha o la orden durante la consulta. Verifica el contexto."});
-                    } else if (visit && !visit.clinicalDate) {
-                      output = JSON.stringify({prepared:false,saved:false,nextQuestion:visit.nextQuestion,message:"Aclara la atención antes de continuar. Conserva el relato completo."});
                     } else if (evolutionId !== undefined && (!Number.isSafeInteger(evolutionId) || evolutionId <= 0)) {
                       output = JSON.stringify({prepared:false,saved:false,message:"evolutionId inválido. Busca el ID exacto con list_patient_evolutions; no se procesó el relato."});
                     } else if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
@@ -2811,7 +2816,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                           if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:"uncertain"});
                         }).finally(()=>{if(handoffSequence.current===id)handoffInProgress.current=false;});
                       }else{
-                        const result=await completion;
+                        const result:LiveDictationResult={...await completion,...(visit?.dateNote?{dateNote:visit.dateNote}:{})};
                         if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                         // La propuesta y la pregunta de guardar van ya en esta respuesta: Niza no gasta otra vuelta en get_clinical_review_plan.
                         const reviewId=typeof result.reviewId==="string"?result.reviewId:"";
@@ -2851,11 +2856,15 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     const plan=liveDictationBridge.inspect(patientId,reviewId);
                     // Lista para guardar: la pregunta de guardado ya va en el plan, así el «sí» guarda de una vez. Sin avisos para leer:
                     // quedan en la ventana de la ficha (Luis, 15-dic-2026: «que no las hable, solo que transcriba bien y deje guardar»).
-                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
-                    else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."}));
-                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
+                    const done=plan.ready?null:alreadySavedReview(liveDictationBridge.readReview(patientId,reviewId));
+                    if (done) output=JSON.stringify(done);
+                    else if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
+                    else if (!plan.ready||!plan.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista; vuelve a leerla antes de confirmar."}));
+                    // Un solo «sí»: vale aunque venciera el confirmationId o cambiara el número de revisión, si la propuesta es idéntica a la ofrecida.
+                    else if (!saveConsent.allows({plan,revision:callArgs.revision,approved:voiceApproved,text:turnAtCall,turn:budgetTurnAtCall+(speechPendingAtCall?1:0),allowText:!android})) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
-                      const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,
+                      const revision=plan.revision;
+                      const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision,
                         onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
                       // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
@@ -2869,7 +2878,9 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 } else if (item.name === "amend_clinical_review") {
                   const patientId=Number(callArgs.patientId);
                   output = JSON.stringify(Number.isSafeInteger(patientId)&&patientId>0&&screenRef.current?.patientId===patientId&&typeof callArgs.reviewId==="string"&&callArgs.reviewId.length<=80
-                    ? liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?callArgs.transcript:""})
+                    ? callArgs.clinicalDate!==undefined&&!validClinicalDictationDate(callArgs.clinicalDate,santiagoToday())
+                      ? {updated:false,message:"La fecha es inválida o futura; no se cambió nada."}
+                      : liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?callArgs.transcript:"",...(typeof callArgs.clinicalDate==="string"?{clinicalDate:callArgs.clinicalDate}:{})})
                     : {updated:false,message:"Abre la ficha de esa revisión y usa su reviewId exacto; no se cambió nada."});
                 } else if (item.name === "get_clinical_review_status") {
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;reviewId?:unknown};
@@ -2976,7 +2987,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
-                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && ordersAppointmentDirectly(item.name, args)) || DIRECT_WRITES.has(item.name));
+                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && orderIsEnough(item.name, args)) || DIRECT_WRITES.has(item.name));
                 // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (item.name === "create_appointment" && appointmentMissingFields(args).length) {

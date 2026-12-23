@@ -61,7 +61,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
         patientId: { type: "integer", minimum: 1 },
         fullName: { type: "string", description: "Nombre tal como aparece en la ficha identificada" },
         transcript: { type: "string", description: "Relato clínico literal dictado por el profesional" },
-        lastVisit: { type: "boolean", description: "Para la última cita, control o atención usa true. El revisor verifica la fecha con la agenda. Si el profesional precisó otra fecha usa solo clinicalDate." },
+        lastVisit: { type: "boolean", description: "Para la última cita, control o atención usa true. La app toma la fecha de la agenda sola; no la preguntes. Si el profesional precisó otra fecha usa solo clinicalDate." },
         clinicalDate: { type: "string", description: "Fecha de atención YYYY-MM-DD; omitir si es hoy" },
         evolutionId: { type: "integer", minimum: 1, description: "Solo para SUMAR a una atención ya guardada («agrega a la evolución de hoy», «suma a esa sesión», «se me olvidó anotar…»): ID exacto de esa evolución (list_patient_evolutions o get_evolution). Abre «Sumar a esta sesión»: el motor recibe lo ya guardado, no lo repite y lo nuevo se suma a ese mismo registro. Omitir para una atención nueva." },
       }, required: ["patientId", "fullName", "transcript"], additionalProperties: false },
@@ -113,10 +113,12 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
 function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
-  const asks = (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment" && !DIRECT_WRITES.has(fn.name)) || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
+  // Con la orden completa se hacen de inmediato (orderIsEnough); solo preguntan si falta algo o hay un cruce.
+  const direct = ["move_app_appointment", "move_agenda_event", "update_patient_contact"].includes(fn.name);
+  const asks = !direct && (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment" && !DIRECT_WRITES.has(fn.name)) || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
   return {
     ...fn,
-    description: fn.name === "create_appointment" ? fn.description + " Para voz y chat pide paciente, día, hora, duración y motivo. Pasa box y profesional si se dijeron. Si falta box, el servidor usa el predeterminado del profesional o devuelve needsBoxSelection; si falta identificar al profesional devuelve needsProfessionalSelection. Lee nextQuestion y conserva los demás datos. Verifica la cita en SpeakDent y comunica Google pendiente si corresponde." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
+    description: fn.name === "create_appointment" ? fn.description + " Para voz y chat pide paciente, día, hora, duración y motivo. Pasa box y profesional si se dijeron. Si falta box, el servidor usa el predeterminado del profesional o devuelve needsBoxSelection; si falta identificar al profesional devuelve needsProfessionalSelection. Lee nextQuestion y conserva los demás datos. Verifica la cita en SpeakDent y comunica Google pendiente si corresponde." : direct ? fn.description + " La orden expresa ya lo autoriza: llama de inmediato, sin preguntar antes, y di en una frase cómo quedó. Solo si devuelve needsVoiceConfirmation o needsOverlapConfirmation, lee esa pregunta y espera el «sí»." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
     parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY } },
   };
 }

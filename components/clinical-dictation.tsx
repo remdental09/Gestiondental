@@ -1346,6 +1346,10 @@ export function ClinicalDictation({
     const receipt=voiceReceiptRef.current;
     if (request.patientId!==patientId || !voiceOriginRef.current || !open || !receipt || receipt.reviewId!==request.reviewId) return {updated:false,message:"No está abierta esa revisión exacta en la ficha; no se cambió nada ni se abrió otra."};
     if (saving || saveInFlightRef.current || structuring || structureBusyRef.current || listening || transcribing || !!answering || savedSinceOpen.current || noteOnlyAttempt.current || receipt.stage==="saving") return {updated:false,reviewId:receipt.reviewId,message:"La revisión está ocupada o ya se guardó; espera y vuelve a leer get_clinical_review_plan."};
+    const newDate=request.clinicalDate!==undefined&&request.clinicalDate!==(attentionDate||chileTodayIso())?request.clinicalDate:undefined;
+    if (newDate&&amend) return {updated:false,reviewId:receipt.reviewId,message:"Se está sumando a una atención ya guardada: conserva su fecha."};
+    if (newDate) setAttentionDate(newDate);
+    if (newDate&&request.transcript===transcript.trim()) return {updated:true,reviewId:receipt.reviewId,saved:false,clinicalDate:newDate,message:"Fecha corregida en la misma revisión. Lee get_clinical_review_plan del mismo reviewId y ofrece guardar. No se guardó nada."};
     if (request.transcript===transcript.trim()) return {updated:false,reviewId:receipt.reviewId,message:"El relato corregido es igual al actual; no hay nada que volver a ordenar."};
     voiceAmendNowRef.current=true;
     setTranscript(request.transcript);

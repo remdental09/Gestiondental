@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { continuesEvolution, engineForOrder, orderGuide } from "../lib/niza-order-guide.ts";
-import { lastVisit, visitForDictation } from "../lib/niza-last-visit.ts";
+import { evolutionSaveQuestion, amendClinicalReviewFunction } from "../lib/live-evolution-guide.ts";
+import { nizaInstructions } from "../lib/niza-instructions.ts";
+import { lastVisit, spokenVisitDate, visitForDictation } from "../lib/niza-last-visit.ts";
 
 const now = "2026-12-23T14:30:00Z";
 const visit = { patientId: 4, appId: 5, calendarId: null, instant: null, cancelled: 0, status:"atendida", day:"2026-12-10", time:"10:00" };
@@ -27,27 +29,45 @@ test("descarta horas futuras, otros pacientes, cancelaciones, inasistencias y re
     {...later,cancelled:1},{...later,patientId:3},{...later,appId:9},{...later,calendarId:12},
     {...later,time:"11:31"},{...later,day:"2026-12-24"}],[-9,12]).clinicalDate,visit.day);
 });
-test("no sustituye una fecha incierta por hoy ni por otra cita anterior",()=>{
-  for(const rows of [[],[visit,{...visit,time:"12:00"}],...[ "confirmada","agendada","ingresada","en_espera"].map(status=>[visit,{...visit,day:"2026-12-11",status}])]){
-    assert.ok(find(rows).nextQuestion);
-    assert.equal(find(rows).clinicalDate,undefined);
+test("fecha con la última cita aunque nadie haya marcado la asistencia, sin preguntar",()=>{
+  for(const status of ["confirmada","agendada","ingresada","en_espera",null,"atendida"]){
+    const found=find([visit,{...visit,day:"2026-12-21",time:"18:30",status}]);
+    assert.deepEqual(found,{clinicalDate:"2026-12-21",time:"18:30"});
   }
+  assert.equal(find([visit,{...visit,time:"12:00"}]).clinicalDate,visit.day,"dos citas el mismo día: es el mismo día");
+  assert.deepEqual(find([]),{});
   assert.equal(find([{...visit,instant:"2026-12-16T01:30:00Z"}]).clinicalDate,"2026-12-15");
 });
-test("el dictado conserva fecha y ficha, no crea un duplicado ni suma a un ID ajeno",()=>{
-  const result={...find([visit]),patientId:4,evolutionIds:[]};
-  assert.equal(visitForDictation(result,4).clinicalDate,visit.day);
-  assert.ok(visitForDictation(result,5).nextQuestion);
-  assert.ok(visitForDictation(result,4,"2026-12-09").nextQuestion);
-  const existing={...result,evolutionIds:[12]};
-  assert.ok(visitForDictation(existing,4).nextQuestion);
-  assert.ok(visitForDictation(existing,4,visit.day,13).nextQuestion);
-  assert.equal(visitForDictation(existing,4,visit.day,12).clinicalDate,visit.day);
-  assert.ok(visitForDictation(null,4).nextQuestion);
-  const candidate={patientId:4,candidateDate:visit.day,evolutionIds:[]};
-  assert.ok(visitForDictation(candidate,4,visit.day).nextQuestion);
-  assert.equal(visitForDictation(candidate,4,visit.day,null,true).clinicalDate,visit.day);
-  assert.ok(visitForDictation({...candidate,evolutionIds:[12]},4,visit.day,null,true).nextQuestion);
+test("el dictado nunca se frena por la cita: ni fecha, ni asistencia, ni otra evolución ese día",()=>{
+  const result={patientId:4,clinicalDate:"2026-12-21",evolutionIds:[]};
+  assert.deepEqual(visitForDictation(result,4),{clinicalDate:"2026-12-21"});
+  assert.deepEqual(visitForDictation({...result,evolutionIds:[12]},4),{clinicalDate:"2026-12-21"});
+  assert.deepEqual(visitForDictation(result,4,"2026-12-20"),{clinicalDate:"2026-12-20"},"manda la fecha que dijo el profesional");
+  for(const none of [null,{patientId:4,evolutionIds:[]},{...result,patientId:5}]){
+    const used=visitForDictation(none,4);
+    assert.equal(used.clinicalDate,undefined,"nunca la cita de otra ficha");
+    assert.match(used.dateNote,/fecha de hoy/);
+    assert.doesNotMatch(used.dateNote,/\?/);
+  }
+});
+test("la fecha se dice una sola vez, dentro de la pregunta de guardar y solo si no es hoy",()=>{
+  const today="2026-12-23";
+  assert.equal(spokenVisitDate("2026-12-21",today),"21 de diciembre");
+  assert.equal(spokenVisitDate("2025-12-21",today),"21 de diciembre de 2025");
+  assert.equal(spokenVisitDate(today,today),undefined);
+  assert.equal(spokenVisitDate(undefined,today),undefined);
+  assert.equal(evolutionSaveQuestion({patientName:"Ana Prueba",atDate:"21 de diciembre"}),"¿Guardo la evolución de Ana Prueba del 21 de diciembre?");
+  assert.match(evolutionSaveQuestion({noteOnly:true,atDate:"21 de diciembre"},true),/del 21 de diciembre solo como texto/);
+});
+test("reglas y panel: sin preguntas sobre la cita antes de evolucionar, y la fecha se puede corregir",()=>{
+  assert.match(nizaInstructions("clinico",{},"hoy"),/No preguntes por la fecha, la hora ni la asistencia de la cita/);
+  assert.doesNotMatch(nizaInstructions("clinico",{},"hoy"),/candidateDate|asistencia acreditada/);
+  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+  assert.doesNotMatch(panel,/Aclara la atención antes de continuar/);
+  assert.match(panel,/atDate:spokenVisitDate\(/);
+  assert.ok(amendClinicalReviewFunction.parameters.properties.clinicalDate);
+  const review=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
+  assert.match(review,/if \(newDate\) setAttentionDate\(newDate\)/);
 });
 test("SQL real aísla espacio y ficha, no duplica el espejo de Google y recupera una cita importada",()=>{
   const db=new DatabaseSync(":memory:");

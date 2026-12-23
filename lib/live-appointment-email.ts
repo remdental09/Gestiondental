@@ -1,10 +1,10 @@
 import {parseAgendaRef} from "./agenda-ref.ts";
-import {askVoiceConfirmation} from "./live-voice-confirm.ts";
+import {askVoiceConfirmation,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
 import {readEmailAloud} from "./spoken-email.ts";
 export const APPOINTMENT_EMAIL="send_appointment_email";
 export const appointmentEmailFunction={
  type:"function" as const,name:APPOINTMENT_EMAIL,strict:false,
- description:"Envía por correo la confirmación de una cita solo por orden expresa. Conserva agendaRef, patientId, day y time exactos de list_agenda o de la cita recién creada. Consulta el destinatario en la ficha. La primera llamada pregunta antes de enviar; tras el sí repite con confirmationId. No cambia la asistencia. No abras ventanas ni uses clics.",
+ description:"Envía por correo la confirmación de una cita solo por orden expresa. Conserva agendaRef, patientId, day y time exactos de list_agenda o de la cita recién creada. Consulta el destinatario en la ficha. La orden expresa basta: envía de inmediato al correo de la ficha. Solo si ya se había enviado pregunta antes de reenviar; tras el sí repite con confirmationId. No cambia la asistencia. No abras ventanas ni uses clics.",
  parameters:{type:"object",properties:{agendaRef:{type:"string"},patientId:{type:"integer",minimum:1},day:{type:"string"},time:{type:"string"}},required:["agendaRef","patientId","day","time"],additionalProperties:false}
 };
 type Preview={eventId:number;patientId:number;startAt:string;patientName:string;email:string;day:string;time:string;from:string;previousSentAt:string|null};
@@ -32,8 +32,9 @@ export async function sendAppointmentEmail(args:Record<string,unknown>,approved:
   if([part("year"),part("month"),part("day")].join("-")!==args.day||time!==args.time)return {sent:false,message:"La fecha u hora de la cita cambió. Consulta la agenda."};
   if(!active())return {sent:false,message:"Cambió la sesión. No se envió nada."};
   const review=session.reviews.get(key);
-  if(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p)){
-   session.reviews.set(key,{preview:p,expires:Date.now()+120000});
+  // Primer envío: la orden expresa del turno ya lo autoriza (appointmentCommunicationBlocked la exige). Reenviar sí pregunta.
+  if((p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
+   session.reviews.set(key,{preview:p,expires:Date.now()+VOICE_CONFIRM_TTL_MS});
    return askVoiceConfirmation(APPOINTMENT_EMAIL,args,`¿${p.previousSentAt?"Reenvío":"Envío"} la cita de ${p.patientName} a ${readEmailAloud(p.email)} para el ${p.day} a las ${p.time}?`);
   }
   session.reviews.delete(key);
@@ -42,7 +43,7 @@ export async function sendAppointmentEmail(args:Record<string,unknown>,approved:
   try{
    const res=await request("/api/appointment-mail",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({eventId,expected:{patientId:p.patientId,startAt:p.startAt,email:p.email,from:p.from,previousSentAt:p.previousSentAt},...(p.previousSentAt?{resend:true,previousSentAt:p.previousSentAt}:{})})});
    const result=await res.json() as {delivery?:string;error?:string};
-   if(res.ok&&result.delivery==="gmail_accepted")return {sent:true,verified:true,message:"Gmail aceptó el correo de cita y SpeakDent registró el envío."};
+   if(res.ok&&result.delivery==="gmail_accepted")return {sent:true,verified:true,to:p.email,message:"Gmail aceptó el correo de cita y SpeakDent registró el envío. Di a qué correo fue."};
    return {sent:false,uncertain:true,message:result.error||"No se pudo verificar el envío. Revisa el registro antes de repetir."};
   }catch{return {sent:false,uncertain:true,message:"Resultado incierto. Revisa el registro antes de repetir el envío."};}
  }catch{return {sent:false,message:"No se pudo verificar la cita. No se envió el correo."};}

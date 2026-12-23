@@ -339,6 +339,15 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-sin-ventanas.test.mjs", estado: "vigente",
   },
   {
+    id: "resolutiva-sin-burocracia", tipo: "confirmacion", motores: "base",
+    orden: ["mueve", "cambia", "actualiza", "envia", "guarda", "manda"], ejemplo: "Mueve la cita de Ana Prueba al martes a las 10",
+    regla: "Resuelve primero y cuenta después. La orden del profesional ya es la autorización: no preguntes «¿lo hago?», «¿confirmas?» ni «¿quieres que…?» por tu cuenta; pregunta solo si la función devuelve una pregunta o falta un dato imprescindible, y junta lo que falte en una sola pregunta. Busca tú lo que SpeakDent ya sabe (ficha, agenda, correo, arancel). Si hay una única opción razonable, úsala y dila. No expliques procesos internos ni repitas datos: responde el resultado en una frase. Nunca adivines pieza, dosis, monto ni paciente.",
+    capaVoz: "Sé resolutiva: con la orden actúa y di el resultado en una frase. No preguntes «¿lo hago?» ni «¿confirmas?» por tu cuenta; solo transmite la pregunta que devuelva SpeakDent o pide, en una sola pregunta, el dato imprescindible que falte.",
+    codigo: { archivo: "lib/live-voice-confirm.ts", contiene: "export function orderIsEnough" },
+    origen: { pr: 1171, fecha: "2026-12-23", motivo: "Luis: «necesito que en todo aspecto Niza sea más resolutiva en voz y chat, no tan burocrática»." },
+    prueba: "tests/niza-resolutiva.test.mjs", estado: "vigente",
+  },
+  {
     id: "confirmar-acciones-destructivas", tipo: "confirmacion", motores: "base",
     orden: ["elimin", "anul", "borra", "descart", "cobr", "abono", "firm", "cierra sesion", "cancela"], ejemplo: "Elimina ese control",
     regla: "Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo (un borrador de presupuesto vacío no tiene nada que perder y se descarta con la orden). Esta confirmación no se salta nunca.",
@@ -561,9 +570,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "evolucion-ultima-cita", tipo: "motor", motores: "base",
     orden: ["ultima cita","ultima atencion","ultimo control","ultima consulta","ultima visita","su ultima cita","de la ultima cita","ultima sesion"], ejemplo: "Haz la evolución de su última cita",
-    regla: "Para evolucionar la última cita, atención o control usa el motor clínico. Identifica y abre la ficha. Consulta list_patient_evolutions con patientId y lastVisit=true sin pedir que abra agenda. Conserva el relato y usa la fecha de la cita, nunca la de la última evolución.",
+    regla: "Para evolucionar la última cita, atención o control usa el motor clínico. Identifica y abre la ficha. Consulta list_patient_evolutions con patientId y lastVisit=true sin pedir que abra agenda. Conserva el relato y usa la fecha de la cita, nunca la de la última evolución. No preguntes por la fecha, la hora ni la asistencia de la cita: solo evoluciona.",
     codigo: { archivo: "lib/niza-last-visit.ts", contiene: "export function visitForDictation" },
-    origen: { fecha: "2026-12-23", motivo: "La evolución pendiente solo se ubicaba al pedir explícitamente consultar la agenda." },
+    origen: { fecha: "2026-12-23", motivo: "La evolución pendiente solo se ubicaba al pedir explícitamente consultar la agenda. El mismo día Luis pidió quitar las preguntas sobre la cita: «el dentista solo quiere evolucionar»." },
     prueba: "tests/niza-last-visit.test.mjs", estado: "vigente",
   },
   {
@@ -813,6 +822,14 @@ export const NIZA_RULES: NizaRule[] = [
     codigo: { archivo: "lib/quick-evolution-proof.ts", contiene: "checkQuickEvolution" },
     origen: { fecha: "2026-12-22", motivo: "Una nota o marca simultánea ajena podía dar por verificada otra intervención." },
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
+  },
+  {
+    id: "evolucion-una-sola-confirmacion", tipo: "confirmacion", motores: "clinico",
+    orden: ["guardala", "guarda la evolucion", "si guarda"], ejemplo: "Sí, guarda la evolución",
+    regla: "La evolución se confirma una sola vez. Tras el «sí» o «guárdala», save_clinical_review de inmediato. Si vuelve alreadySaved=true o saved=true, di que quedó guardada y no preguntes más.",
+    codigo: { archivo: "lib/live-evolution-consent.ts", contiene: "class EvolutionSaveConsent" },
+    origen: { pr: 1171, fecha: "2026-12-23", motivo: "Luis: «demasiada pregunta de confirmación y guardado, con que lo haga una vez es suficiente». El «sí» caducaba a los 2 minutos o al renovarse la revisión." },
+    prueba: "tests/niza-una-confirmacion.test.mjs", estado: "vigente",
   },
   {
     id: "evolucion-reintento-parcial", tipo: "confirmacion", motores: "base",

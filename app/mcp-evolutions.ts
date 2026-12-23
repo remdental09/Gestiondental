@@ -46,15 +46,12 @@ export async function listPatientEvolutions(ownerId: string, input: Record<strin
       return {error:"Usa lastVisit solo con patientId."};
     const { lastPatientVisit } = await import("@/app/agenda-box-db");
     const visit = await lastPatientVisit(ownerId, patientId);
-    const date = visit.clinicalDate ?? visit.candidateDate;
+    const date = visit.clinicalDate;
     const existing = date ? await db.select({ id: evolutions.id }).from(evolutions).where(and(
       eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId),
       eq(evolutions.clinicalDate, date), ne(evolutions.status, "anulada")
     )).orderBy(desc(evolutions.id)) : [];
-    const nextQuestion = visit.nextQuestion ?? (existing.length > 1
-      ? "Hay varias evoluciones del " + date + ". ¿Cuál quieres complementar?"
-      : existing.length ? "Ya hay una evolución del " + date + ". ¿Quieres complementarla?" : undefined);
-    return { patientId, ...visit, evolutionIds: existing.map(note => note.id), nextQuestion };
+    return { patientId, ...visit, evolutionIds: existing.map(note => note.id) };
   }
   const rows = await db.select({ id: evolutions.id, clinicalDate: evolutions.clinicalDate, title: evolutions.title, body: evolutions.body })
     .from(evolutions)

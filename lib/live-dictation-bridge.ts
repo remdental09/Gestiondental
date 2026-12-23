@@ -13,7 +13,7 @@ export type LiveDictationRequest = { androidHandsFree?: boolean; patientId: numb
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown> };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
-export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string };
+export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string; clinicalDate?: string };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
 export class LiveDictationBridge {
   private handler: LiveDictationHandler | null = null;
