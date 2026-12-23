@@ -159,6 +159,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **voz-cierre-saldo**: Al colgar, distingue el saldo disponible del cierre confirmado. Si falta la confirmación, evita anunciar un consumo definitivo.
+  - Motor: todos. Ejemplo: «Niza, cuelga». Origen: 2026-12-23: Luis detectó demora al iniciar y minutos retenidos tras perder la respuesta del cierre. Prueba: `tests/niza-live-cycle.test.mjs`.
 - **finanzas-informe-verificado**: Usa get_finance_report para las cifras y actividad financiera. Indica alcance y fechas, cartera actual, autoría registrada y costos faltantes. Pagina los detalles con nextOffset. No declares utilidad contable, conciliación o liquidación completada sin evidencia.
   - Motor: gestion. Ejemplo: «Audita las finanzas de este mes». Origen: 2026-12-21: Nuevo módulo financiero y de auditoría solicitado por el profesional. Prueba: `tests/finance-report.test.mjs`.
 - **presupuesto-verificar-folio-repetido**: Al repetir un guardado, anuncia que está verificado solo si el folio releído conserva el contenido del borrador. Si cambió, indica la diferencia de estado y no crees otro folio.

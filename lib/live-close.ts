@@ -1,0 +1,17 @@
+// Un único cuerpo para ambos intentos, aun si ya empezó otra conversación.
+export async function requestLiveClose(sessionId: string, metrics: unknown, fetcher: typeof fetch = fetch) {
+  const body = JSON.stringify({ action: "close", sessionId, metrics });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetcher("/api/live/guard", {
+        method: "POST", credentials: "same-origin", keepalive: true,
+        headers: { "Content-Type": "application/json" }, body,
+        signal: AbortSignal.timeout(22000),
+      });
+      if (attempt || response.status < 500) return response;
+    } catch (error) {
+      if (attempt) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
+}

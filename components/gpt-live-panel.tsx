@@ -1,4 +1,5 @@
 "use client";
+import { requestLiveClose } from "@/lib/live-close";
 
 import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
 
@@ -786,7 +787,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     const closingId=sessionIdRef.current;
     sessionIdRef.current="";
     const waitForServer=Boolean(closingId&&personalCreditRef.current&&!personalCloseRequestedRef.current);
-    if(closingId&&!personalCloseRequestedRef.current)guardCloseRef.current = fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId:closingId,metrics:efficiencyRef.current})}).catch(()=>undefined);
+    if(closingId&&!personalCloseRequestedRef.current)guardCloseRef.current = requestLiveClose(closingId,efficiencyRef.current).catch(()=>undefined);
     personalCloseRequestedRef.current=false;
     personalCreditRef.current=false;
     clinicalContext.current.reset();
@@ -974,13 +975,26 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       halfDuplexRef.current?.stop(); halfDuplexRef.current=null;
       releaseMicStream(streamRef.current); releaseMicHold(); streamRef.current=null;
       setCallAudioSession(false);
-      const closing=fetch("/api/live/guard",{method:"POST",credentials:"same-origin",keepalive:true,signal:AbortSignal.timeout(15000),
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"close",sessionId,metrics:efficiencyRef.current})});
+      const closing=requestLiveClose(sessionId,efficiencyRef.current);
       guardCloseRef.current=closing.catch(()=>undefined);
       let confirmed=false;
-      void closing.then(response=>{confirmed=response.ok;if(!confirmed)setError("El cierre está pendiente de conciliación en el servidor.");})
-        .catch(()=>setError("No se pudo confirmar el cierre. El servidor conservará la reserva."))
-        .finally(()=>{if(sessionIdRef.current===sessionId){sessionIdRef.current="";releaseMedia();setVoiceStatus(confirmed?"closed":"unconfirmed");void refreshSummary();}});
+      void closing.then(async response=>{
+        confirmed=response.ok;
+        if(confirmed)return;
+        const released=response.status===409 && await response.json().then(
+          (data: {reservationReleased?:boolean})=>data?.reservationReleased===true,()=>false);
+        if(sessionIdRef.current===sessionId)setError(released
+          ? "Reserva liberada. El consumo es estimado mientras se verifica el cierre."
+          : "El servidor aún debe verificar el cierre. Revisa el saldo actualizado.");
+      }).catch(()=>{
+        if(sessionIdRef.current===sessionId)setError("Sin conexión para verificar el cierre. El servidor revisará la sesión.");
+      }).finally(()=>{
+        if(sessionIdRef.current!==sessionId)return;
+        sessionIdRef.current="";
+        releaseMedia();
+        setVoiceStatus(confirmed?"closed":"unconfirmed");
+        void refreshSummary();
+      });
       return;
     }
     try {
@@ -1397,7 +1411,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     returnToMicRef.current = false;
     setVoiceStatus("starting");
     try {
-      if (resumesMobileCall) await Promise.race([guardCloseRef.current, new Promise(resolve => window.setTimeout(resolve, 4000))]);
+      const previousClose = Promise.race([guardCloseRef.current, new Promise(resolve => window.setTimeout(resolve, 4000))]);
       if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
       let peer: RTCPeerConnection | null = null;
       let channel: NizaChannel;
@@ -3048,7 +3062,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       })();
       const microphone = await micReady;
       if (microphone && !microphone.ok) throw microphone.cause;
-      await iceReady;
+      await Promise.all([iceReady, previousClose]);
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
       const localSdp = peer.localDescription?.sdp;
       if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
