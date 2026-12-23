@@ -18,7 +18,7 @@ export const tools = {
   set_tooth_status:["chart","Cambiar estado"], set_tooth_surface:["chart","Marcar superficie"],
 } as const;
 export const results = {
-  running:"En curso", interrupted:"Interrumpida", empty:"Sin coincidencias", ambiguous:"Varias coincidencias",
+  running:"En curso", stalled:"Sin cierre recibido", interrupted:"Interrumpida", empty:"Sin coincidencias", ambiguous:"Varias coincidencias",
   identified:"Coincidencia única", selected:"Ficha seleccionada", waiting:"Espera una respuesta",
   blocked:"Acción bloqueada", cancelled:"Cancelada", ready:"Propuesta lista", read:"Consulta realizada",
   verified:"Guardado verificado", partial:"Resultado parcial", mismatch:"Discrepancia al releer",
@@ -43,7 +43,7 @@ export type Operation = {
 };
 export const writeTools = new Set<Tool>(["save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
   "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
-export const issues:Result[] = ["failed","partial","mismatch","interrupted","blocked","unknown","unverified"];
+export const issues:Result[] = ["failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
 export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);
 export function device(ua:string,touches:number):Pick<Operation,"platform"|"browser"> {
   const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) || /Macintosh|MacIntel/i.test(ua) && touches>1 ? "ios" : "pc";
@@ -79,7 +79,7 @@ export function classify(tool:Tool,v:Row,points:TracePoint[]):Result {
   if(write && v.saved===true && (v.verificationFailed===true || v.verified===true && Array.isArray(v.failed) && v.failed.length>0))return "mismatch";
   if(v.partial===true || (Number(v.applied)>0 && v.saved===false))return "partial";
   if(v.verificationUnavailable===true || v.uncertain===true || v.stage==="uncertain")return write?"unverified":"unknown";
-  if(v.verified===true&&v.saved===false&&write || v.verificationFailed===true&&v.saved===true ||
+  if(v.verified===true&&v.saved===false&&write ||
       points.some(p=>p.stage==="post_read"&&p.code==="failed"))return "mismatch";
   if(v.saved===true&&write)return v.verified===true?"verified":"unverified";
   if(v.cancelled===true)return "cancelled";
@@ -100,6 +100,7 @@ export function classify(tool:Tool,v:Row,points:TracePoint[]):Result {
   if(v.updated===true||v.deleted===true)return write?(v.verified===true?"verified":"unverified"):"ready";
   if(v.saved===false&&write||v.ok===false||v.internalAccess===false||v.updated===false||v.shown===false||
      v.prepared===false||v.retrieved===false||v.found===false||v.done===false)return "failed";
+  if(tool==="list_patient_evolutions" && Array.isArray(v.evolutions))return "read";
   if(v.found===true||v.retrieved===true||v.shown===true||v.ok===true||v.done===true)return "read";
   return points.some(p=>p.code==="failed"||p.code.startsWith("http_")||p.code==="timeout"||p.code==="network_or_exception")?"failed":"unknown";
 }

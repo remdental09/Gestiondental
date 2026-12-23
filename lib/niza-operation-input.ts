@@ -19,7 +19,7 @@ export async function parseBatch(request:Request,now=Date.now()):Promise<Operati
     let off=0;
     for(const chunk of chunks){bytes.set(chunk,off);off+=chunk.length;}
     const batch:unknown=JSON.parse(new TextDecoder().decode(bytes));
-    if(!Array.isArray(batch)||!batch.length||batch.length>6||!batch.every(x=>validOperation(x,now)))return null;
+    if(!Array.isArray(batch)||!batch.length||batch.length>6||!batch.every(x=>validOperation(x,now)&&x.result!=="stalled"))return null;
     return batch;
   }catch{return null;}
 }

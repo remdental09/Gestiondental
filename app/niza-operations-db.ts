@@ -32,13 +32,18 @@ export async function flowHistory(db:D1Database,id:string,now=Date.now()){
 }
 export async function operationReport(db:D1Database,f:ReportFilter,now=Date.now()):Promise<Report>{
   const {where,values}=reportScope(f,now);
+  // Sin resultado a los tres minutos. El registro sigue abierto si el desenlace llega tarde.
+  const projection=`(SELECT id,flow,at_ms,day,build,platform,browser,mode,tool,
+    CASE WHEN result='running' AND at_ms<=? THEN 'stalled' ELSE result END AS result,
+    signal,ms,requested,confirmed,checked,points FROM niza_operations)`;
+  const cutoff=now-180000;
   // Agregados sobre todo el intervalo. Solo la lista detallada tiene límite.
   const [summary,latest,versions]=await db.batch<Record<string,unknown>>([
     db.prepare(`SELECT platform,tool,result,signal,count(*) AS n,sum(ms) AS elapsed,
       sum(requested) AS requested,sum(confirmed) AS confirmed,sum(coalesce(checked,0)) AS checked,
-      sum(CASE WHEN ms>=10000 THEN 1 ELSE 0 END) AS slow FROM niza_operations`+
-      where+" GROUP BY platform,tool,result,signal").bind(...values),
-    db.prepare("SELECT "+fields+" FROM niza_operations"+where+" ORDER BY at_ms DESC LIMIT 61").bind(...values),
+      sum(CASE WHEN ms>=10000 THEN 1 ELSE 0 END) AS slow FROM ${projection}`+
+      where+" GROUP BY platform,tool,result,signal").bind(cutoff,...values),
+    db.prepare("SELECT "+fields+" FROM "+projection+where+" ORDER BY at_ms DESC LIMIT 61").bind(cutoff,...values),
     db.prepare("SELECT DISTINCT build FROM niza_operations WHERE at_ms>=? ORDER BY build DESC LIMIT 150").bind(now-retention),
   ]);
   return {now,totals:summary.results as unknown as Bucket[],recent:decode(latest.results.slice(0,60),now),

@@ -164,3 +164,34 @@ test("cobertura de ambas búsquedas, entrega, verificación e interrupciones en 
   assert.match(route,/private, no-store/);
   assert.match(read("components/niza-developer-panel.tsx"),/canEditCredit&&<>\s*<NizaOperationCenter/);
 });
+
+test("cambio de ficha después de tres segundos en cola conserva el resultado final en D1",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const db=database(),events=[],m=new ClinicalMonitor(e=>events.push(e));
+  m.begin("open_patient_record","hands",performance.now(),()=>[],1).finish({internalAccess:true});
+  const pending=m.begin("save_clinical_review","hands",performance.now(),()=>[]);
+  t.mock.timers.tick(3100);
+  m.scopeFor(pending,2);
+  pending.finish({saved:true,verified:true});
+  assert.deepEqual(events.map(e=>e.result),["selected","running","verified"]);
+  assert.notEqual(events[0].flow,events[1].flow);
+  assert.equal(events[1].flow,events[2].flow);
+  await recordOperations(db,events);
+  const report=await operationReport(db,initial);
+  assert.equal(report.recent.length,2);
+  assert.equal(report.recent.find(e=>e.id===events[1].id).result,"verified");
+  db.close();
+});
+
+test("las operaciones largas sin cierre son visibles al filtrar problemas y admiten desenlace tardío",async()=>{
+  const db=database(),at=Date.now()-190000;
+  const v=event({at,result:"running"});
+  await recordOperations(db,[v]);
+  const stalled=await operationReport(db,{...initial,status:"issues"});
+  assert.equal(stalled.recent[0].result,"stalled");
+  assert.equal(stats(stalled.totals).ms,null);
+  await recordOperations(db,[{...v,result:"verified",ms:200000}]);
+  assert.equal((await operationReport(db,{...initial,status:"issues"})).recent.length,0);
+  assert.equal((await operationReport(db,initial)).recent[0].result,"verified");
+  db.close();
+});

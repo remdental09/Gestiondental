@@ -85,6 +85,8 @@ export function NizaOperationCenter(){
     {error&&<p role="alert">No se pudo consultar el diagnóstico. Vuelve a actualizar.</p>}
     {!error&&!report&&<p role="status">Consultando registros…</p>}
     {report&&<>
+      {total.mismatch>0&&<div className="nd-line nd-note"><strong>Alta prioridad · {total.mismatch} con discrepancias al releer</strong>
+        <button type="button" onClick={()=>change("status","mismatch")}>Ver discrepancias</button></div>}
       <div className="nd-cards">
         {([[total.n,"Operaciones"],[total.errors,"Por revisar"],[total.interrupted,"Interrumpidas"],
           [percentage(total.verified,total.writes),"Guardados verificados"],[seconds(total.ms),"Tiempo medio"],[total.slow,"De 10 s o más"]] as const)
@@ -107,7 +109,7 @@ export function NizaOperationCenter(){
           })}
         </div>
         <div className="nd-meta">Búsqueda · {total.empty} sin coincidencias · {total.ambiguous} con varias · {total.selected} aperturas verificadas</div>
-        <div className="nd-meta">Odontograma · {total.confirmed} marcas confirmadas · {total.checked} con verificación positiva, incluidas las de evoluciones</div>
+        <div className="nd-meta">Odontograma · {total.requested} marcas solicitadas en llamadas · {total.confirmed} confirmadas · {total.checked} con verificación positiva, incluidas las de evoluciones</div>
         {total.top.length>0&&<div className="nd-patterns"><h4>Incidencias frecuentes</h4>
           {total.top.map(({tool,result,signal,count})=><div key={tool+result+signal} className="nd-line">
             <span>{tools[tool][1]} · {results[result]} · {signals[signal]}</span><b>{count}</b></div>)}</div>}

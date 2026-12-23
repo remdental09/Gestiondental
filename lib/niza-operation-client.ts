@@ -98,11 +98,17 @@ export class Measure {
   private detached=false;
   private providerError=false;
   errorDuringCall(){this.providerError=true;}
-  changeFlow(flow:string){this.packet.flow=flow;}
+  // El inicio y el desenlace comparten SIEMPRE el recorrido que D1 recibirá.
+  changeFlow(flow:string){if(!this.sentStart)this.packet.flow=flow;}
   constructor(packet:Packet,start:number,snapshot:()=>TracePoint[],emit:(event:Operation)=>void,forget:()=>void){
     this.packet=packet;this.started=start;this.snapshot=snapshot;this.emit=emit;this.forget=forget;
     // Las operaciones largas dejan constancia aun si el sistema termina el navegador.
-    this.timer=setTimeout(()=>this.publish("running","none"),3000);
+    this.timer=setTimeout(()=>{
+      // Si la cola aún no entregó la orden, se desconoce la ficha definitiva.
+      // Separar ese recorrido antes de emitir el primer evento.
+      if(!this.snapshot().length)this.packet.flow=this.packet.id;
+      this.publish("running","none");
+    },3000);
   }
   marks(requested:number,confirmed:number,checked:number|null=null){
     this.requested=bounded(requested);

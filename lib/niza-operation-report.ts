@@ -39,11 +39,13 @@ export function reportScope(f:ReportFilter,now:number){
   return {where:" WHERE "+terms.join(" AND "),values};
 }
 export function stats(rows:Bucket[]){
+  let timed=0;
   let n=0,errors=0,elapsed=0,verified=0,writes=0,interrupted=0,slow=0,empty=0,ambiguous=0,selected=0,requested=0,confirmed=0,checked=0;
   const byArea:Record<Area,number>={search:0,evolution:0,chart:0};
   const alarms=new Map<string,number>();
   for(const b of rows){
-    n+=b.n;elapsed+=b.elapsed;slow+=b.slow;
+    n+=b.n;
+    if(b.result!=="running"&&b.result!=="stalled"){timed+=b.n;elapsed+=b.elapsed;slow+=b.slow;}
     if(issues.includes(b.result)){
       errors+=b.n;
       byArea[tools[b.tool][0]]+=b.n;
@@ -60,9 +62,10 @@ export function stats(rows:Bucket[]){
     if(b.result==="selected")selected+=b.n;
     requested+=b.requested;confirmed+=b.confirmed;checked+=b.checked;
   }
+  const mismatch=rows.reduce((n,r)=>n+(r.result==="mismatch"?r.n:0),0);
   const top=[...alarms.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,count])=>{
     const [tool,result,signal]=k.split("|") as [Tool,Result,Operation["signal"]];
     return {tool,result,signal,count};
   });
-  return {n,errors,ms:n?Math.round(elapsed/n):null,verified,writes,byArea,top,interrupted,slow,empty,ambiguous,selected,requested,confirmed,checked};
+  return {n,errors,mismatch,ms:timed?Math.round(elapsed/timed):null,verified,writes,byArea,top,interrupted,slow,empty,ambiguous,selected,requested,confirmed,checked};
 }

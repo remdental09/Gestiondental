@@ -1639,7 +1639,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             const mode = startsInChat ? "text" : quiet ? "quiet" : nizaModeRef.current==="manos" ? "hands" : "screen";
             let operationTrace:NizaTrace|undefined;
             const snapshot=()=>operationTrace?.snapshot() ?? [];
-            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot);
+            // Separar la ficha explícita ya al encolar. Nunca se envían argumentos ni identificadores clínicos.
+            let explicitScope:number|undefined;
+            try {
+              const id=JSON.parse(item.arguments||"{}")?.patientId;
+              if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
+            }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
+            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope);
             let activityToken = 0;
             let referenceShown = false;
             let stepId = 0;
