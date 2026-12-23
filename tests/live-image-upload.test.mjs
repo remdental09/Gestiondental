@@ -5,7 +5,7 @@ import {runPatientImageUpload} from "../lib/live-image-upload.ts";
 const args={patientId:4,kind:"Radiografía",tooth:36,note:"Control"};
 const file=new File(["%PDF-1.7 prueba"],"rx.pdf",{type:"application/pdf"});
 
-test("archivo se sube solo tras confirmar y se verifica en la misma ficha",async()=>{
+test("la orden sube el archivo de inmediato, una sola vez, y lo verifica en la misma ficha",async()=>{
  let writes=0;
  const request=async(path,options={})=>{
   if(path==="/api/images"){
@@ -17,19 +17,20 @@ test("archivo se sube solo tras confirmar y se verifica en la misma ficha",async
   return Response.json({clinicalImages:[{id:7,...args}]});
  };
  const deps={file,conversation:{},current:()=>true,request};
- const first=await runPatientImageUpload(args,deps);
- assert.equal(first.needsVoiceConfirmation,true);assert.equal(writes,0);
- const saved=await runPatientImageUpload({...args,confirmationId:first.confirmationId},deps);
+ const saved=await runPatientImageUpload(args,deps);
  assert.equal(saved.verified,true);assert.equal(writes,1);
- const repeated=await runPatientImageUpload({...args,confirmationId:first.confirmationId},deps);
+ const repeated=await runPatientImageUpload(args,deps);
  assert.equal(repeated.ok,false);assert.equal(writes,1);
 });
 
-test("cambiar el archivo invalida la confirmación",async()=>{
+test("sin ficha vigente no sube nada, y un rechazo del servidor permite reintentar",async()=>{
  let writes=0;
- const deps={file,conversation:{},current:()=>true,request:async()=>{writes++;return Response.json({});}};
- const first=await runPatientImageUpload(args,deps);
  const other=new File(["%PDF-1.7 otro"],"otro.pdf",{type:"application/pdf"});
- const result=await runPatientImageUpload({...args,confirmationId:first.confirmationId},{...deps,file:other});
- assert.equal(result.ok,false);assert.equal(writes,0);
+ const request=async()=>{writes++;return Response.json({error:"Tipo no permitido."},{status:400});};
+ assert.equal((await runPatientImageUpload(args,{file:other,conversation:{},current:()=>false,request})).ok,false);
+ assert.equal(writes,0);
+ for(let i=1;i<=2;i++){
+  const result=await runPatientImageUpload(args,{file:other,conversation:{},current:()=>true,request});
+  assert.equal(result.ok,false);assert.equal(writes,i);
+ }
 });

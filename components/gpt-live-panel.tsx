@@ -78,7 +78,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, ordersAppointmentDirectly, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { AndroidClinicalScope, androidHandsFree } from "@/lib/android-clinical";
 import { androidMarks, applyAndroidChart, chartProblem } from "@/lib/android-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -2095,9 +2095,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                        body:JSON.stringify({action:callArgs.action,entry:{kind:callArgs.kind,phrase:callArgs.phrase,replacement:callArgs.replacement}})});
                   output=JSON.stringify(response.ok?await response.json():{error:"No se pudieron consultar o guardar las preferencias."});
                 } else if(item.name==="coordinate_clinical_visit"){
-                  output=JSON.stringify(callArgs.action==="skip"&&!voiceApproved
-                    ?askVoiceConfirmation(item.name,callArgs,"¿Omito el paso actual sin realizarlo ni deshacer nada?")
-                    :clinicalVisit.control(callArgs,screenRef.current?.patientId));
+                  // Omitir no hace ni deshace nada: basta la orden.
+                  output=JSON.stringify(clinicalVisit.control(callArgs,screenRef.current?.patientId));
                 } else if(item.name==="complete_budget_treatment"){
                   const result=await budgetActionRef.current?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
@@ -2988,7 +2987,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
-                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && ordersAppointmentDirectly(item.name, args)) || DIRECT_WRITES.has(item.name));
+                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && orderIsEnough(item.name, args)) || DIRECT_WRITES.has(item.name));
                 // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (item.name === "create_appointment" && appointmentMissingFields(args).length) {

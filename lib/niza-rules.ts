@@ -339,6 +339,15 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-sin-ventanas.test.mjs", estado: "vigente",
   },
   {
+    id: "resolutiva-sin-burocracia", tipo: "confirmacion", motores: "base",
+    orden: ["mueve", "cambia", "actualiza", "envia", "guarda", "manda"], ejemplo: "Mueve la cita de Ana Prueba al martes a las 10",
+    regla: "Resuelve primero y cuenta después. La orden del profesional ya es la autorización: no preguntes «¿lo hago?», «¿confirmas?» ni «¿quieres que…?» por tu cuenta; pregunta solo si la función devuelve una pregunta o falta un dato imprescindible, y junta lo que falte en una sola pregunta. Busca tú lo que SpeakDent ya sabe (ficha, agenda, correo, arancel). Si hay una única opción razonable, úsala y dila. No expliques procesos internos ni repitas datos: responde el resultado en una frase. Nunca adivines pieza, dosis, monto ni paciente.",
+    capaVoz: "Sé resolutiva: con la orden actúa y di el resultado en una frase. No preguntes «¿lo hago?» ni «¿confirmas?» por tu cuenta; solo transmite la pregunta que devuelva SpeakDent o pide, en una sola pregunta, el dato imprescindible que falte.",
+    codigo: { archivo: "lib/live-voice-confirm.ts", contiene: "export function orderIsEnough" },
+    origen: { pr: 1171, fecha: "2026-12-23", motivo: "Luis: «necesito que en todo aspecto Niza sea más resolutiva en voz y chat, no tan burocrática»." },
+    prueba: "tests/niza-resolutiva.test.mjs", estado: "vigente",
+  },
+  {
     id: "confirmar-acciones-destructivas", tipo: "confirmacion", motores: "base",
     orden: ["elimin", "anul", "borra", "descart", "cobr", "abono", "firm", "cierra sesion", "cancela"], ejemplo: "Elimina ese control",
     regla: "Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo (un borrador de presupuesto vacío no tiene nada que perder y se descarta con la orden). Esta confirmación no se salta nunca.",

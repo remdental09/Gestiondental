@@ -95,7 +95,7 @@ export async function cancelAgendaEvent(ownerId: string, input: Input) {
 export const agendaMoveTool = {
   name: "move_agenda_event",
   title: "Mover cita de la agenda (Google o sin ficha)",
-  description: "Mueve a otra fecha u hora una cita que no se maneja con move_app_appointment: eventos de Google Calendar y citas de pacientes que aún no tienen ficha. Usa el agendaRef, día y hora actuales que devolvió list_agenda (voiceCancelTool=cancel_agenda_event) y la nueva fecha y hora. Solo tras el «sí» del profesional. Devuelve dayLoad: cuántos pacientes hay antes y después en esa franja; menciónalo.",
+  description: "Mueve a otra fecha u hora una cita que no se maneja con move_app_appointment: eventos de Google Calendar y citas de pacientes que aún no tienen ficha. Usa el agendaRef, día y hora actuales que devolvió list_agenda (voiceCancelTool=cancel_agenda_event) y la nueva fecha y hora. Solo por orden expresa del profesional. Devuelve dayLoad: cuántos pacientes hay antes y después en esa franja; menciónalo.",
   inputSchema: { type: "object", properties: {
     agendaRef: { type: "string", description: "agendaRef exacto devuelto por list_agenda" },
     day: { type: "string", description: "Día actual de la cita AAAA-MM-DD" },

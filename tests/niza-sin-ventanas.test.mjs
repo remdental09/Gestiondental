@@ -42,7 +42,7 @@ test('el «sí» hablado: la primera llamada solo pregunta; el confirmationId si
   assert.equal(takeVoiceConfirmation('set_tooth_status', { status: 'ausente', toothFDI: 36, patientId: 7, confirmationId: again.confirmationId }), true, 'mismo pedido, otro orden de claves');
   assert.equal(takeVoiceConfirmation('set_tooth_status', { ...args, confirmationId: again.confirmationId }), false, 'se usa una sola vez');
   const old = askVoiceConfirmation('cancel_app_appointment', { appointmentId: 3 }, '¿Cancelo?', 0);
-  assert.equal(takeVoiceConfirmation('cancel_app_appointment', { appointmentId: 3, confirmationId: old.confirmationId }), false, 'vence a los dos minutos');
+  assert.equal(takeVoiceConfirmation('cancel_app_appointment', { appointmentId: 3, confirmationId: old.confirmationId }), false, 'vence a los diez minutos');
   assert.equal(voiceActionKey('x', { a: 1, confirmationId: 'z', confirmed: true }), voiceActionKey('x', { a: 1 }));
   assert.deepEqual(withoutVoiceConfirmation({ a: 1, confirmationId: 'z' }), { a: 1 });
   // Lo que la app pidió escribir (prompt) se dicta después de la pregunta: el sí sigue valiendo con answer.

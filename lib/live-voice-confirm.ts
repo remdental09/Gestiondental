@@ -5,12 +5,13 @@ import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 // un toque en la pantalla. Lo que antes era un cuadro «¿Lo autorizas?» ahora es una pregunta hablada:
 //   1. Niza pide la acción sin confirmationId → no se hace nada y vuelve { needsVoiceConfirmation, question, confirmationId }.
 //   2. Niza lee la pregunta en voz alta y espera. Si oye «sí», repite la misma llamada con ese confirmationId.
-//   3. El confirmationId sirve una sola vez, solo para esa misma acción con los mismos datos, y vence en dos minutos.
+//   3. El confirmationId sirve una sola vez, solo para esa misma acción con los mismos datos, y vence en diez minutos
+//      (eran dos: en el chat escrito el «sí» llegaba tarde y Niza volvía a preguntar; 23-dic-2026).
 // Los cuadros propios de la app (window.confirm, alert, prompt y los AlertDialog) se interceptan mientras actúa Niza:
 // su texto pasa a ser la pregunta hablada y la ventana no se muestra (o se cierra sola). Cuando el profesional toca la
 // pantalla con el dedo, todo sigue igual que siempre.
 
-export const VOICE_CONFIRM_TTL_MS = 2 * 60_000;
+export const VOICE_CONFIRM_TTL_MS = 10 * 60_000;
 /** Tras una acción de Niza, la app puede preguntar algo después de una espera (por ejemplo al preparar un correo). */
 export const VOICE_DIALOG_GRACE_MS = 8_000;
 
@@ -80,6 +81,21 @@ export function appointmentMissingFields(args: Record<string, unknown>): string[
 export function ordersAppointmentDirectly(name: string, args: Record<string, unknown>): boolean {
   // Sin box, la API solo ofrece opciones; no guarda nada. Los otros datos sí deben estar completos.
   return name === "create_appointment" && appointmentMissingFields(args).length === 0;
+}
+
+const isoDay = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const clock = (value: unknown) => typeof value === "string" && /^\d{1,2}:\d{2}$/.test(value.trim());
+const positiveId = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+/**
+ * La orden completa del profesional ya es la autorización (23-dic-2026, Luis: «que en todo aspecto Niza sea más resolutiva en voz y
+ * chat, no tan burocrática»). Vale para agendar, mover una cita y corregir teléfono o correo: se pueden deshacer y el servidor los
+ * relee; un cruce de horario se sigue avisando una vez (needsOverlapConfirmation; con su «sí», acceptOverlap). Cancelar, eliminar, cobrar, cambiar el RUT y lo clínico conservan su único «sí».
+ */
+export function orderIsEnough(name: string, args: Record<string, unknown>): boolean {
+  if (name === "move_app_appointment") return positiveId(args.appointmentId) && positiveId(args.patientId) && isoDay(args.day) && clock(args.time);
+  if (name === "move_agenda_event") return typeof args.agendaRef === "string" && !!args.agendaRef && isoDay(args.newDay) && clock(args.newTime);
+  if (name === "update_patient_contact") return positiveId(args.patientId) && args.rut === undefined && args.documentType === undefined && args.documentCountry === undefined && [args.phone, args.email].some(value => typeof value === "string" && !!value.trim());
+  return ordersAppointmentDirectly(name, args);
 }
 
 /** Escrituras que no borran, anulan ni cobran: se hacen con la orden del profesional, sin un segundo «sí» (14-dic-2026: estado y estrella de una cita). */

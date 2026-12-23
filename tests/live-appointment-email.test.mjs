@@ -6,19 +6,19 @@ import {takeVoiceConfirmation} from "../lib/live-voice-confirm.ts";
 const args={agendaRef:"app:12",patientId:7,day:"2027-01-02",time:"10:00"};
 const preview={eventId:-12,patientId:7,startAt:"2027-01-02T13:00:00.000Z",patientName:"Paciente Ficticio",email:"demo@example.invalid",day:"sábado 2 de enero",time:"10:00",from:"clinica@example.invalid",previousSentAt:null};
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
-function fixture(){
- let posts=0,p={...preview};
+function fixture(previousSentAt=null){
+ let posts=0,p={...preview,previousSentAt};
  const request=async(url,init)=>{
   if(url.includes("?eventId="))return json({preview:p});
   posts++;assert.equal(JSON.parse(init.body).expected.email,p.email);return json({delivery:"gmail_accepted"});
  };
  return {request,posts:()=>posts,change:()=>{p={...p,email:"otro@example.invalid"}}};
 }
-test("envíala por correo conserva la intención y requiere confirmación",async()=>{
+test("envíala por correo conserva la intención; reenviar requiere confirmación",async()=>{
  assert.equal(appointmentCommunicationTurn(null,"Envíala por correo"),"email");
  assert.equal(appointmentCommunicationBlocked("send_appointment_email",null,false,"",false),true);
  assert.equal(appointmentMailId("app:12"),-12);assert.equal(appointmentMailId("cal:3"),3);assert.equal(appointmentMailId("gcal:x|y"),null);
- const f=fixture(),session=newAppointmentEmailSession();
+ const f=fixture("2026-12-20T10:00:00.000Z"),session=newAppointmentEmailSession();
  const first=await sendAppointmentEmail(args,false,session,()=>true,f.request);
  assert.equal(first.needsVoiceConfirmation,true);assert.equal(f.posts(),0);
  const approvedArgs={...args,confirmationId:first.confirmationId};
@@ -27,8 +27,17 @@ test("envíala por correo conserva la intención y requiere confirmación",async
  assert.equal((await sendAppointmentEmail(approvedArgs,false,session,()=>true,f.request)).sent,false);
  assert.equal(f.posts(),1);
 });
-test("si cambia destinatario o ficha, no envía sin nueva revisión",async()=>{
+test("primer envío: la orden basta, sin otra pregunta, y no se repite",async()=>{
  const f=fixture(),session=newAppointmentEmailSession();
+ const sent=await sendAppointmentEmail(args,false,session,()=>true,f.request);
+ assert.equal(sent.sent,true);assert.equal(sent.to,preview.email);
+ assert.equal((await sendAppointmentEmail(args,false,session,()=>true,f.request)).sent,false);
+ assert.equal(f.posts(),1);
+ assert.equal((await sendAppointmentEmail(args,false,newAppointmentEmailSession(),()=>false,f.request)).sent,false);
+ assert.equal(f.posts(),1);
+});
+test("si cambia destinatario o ficha, no envía sin nueva revisión",async()=>{
+ const f=fixture("2026-12-20T10:00:00.000Z"),session=newAppointmentEmailSession();
  await sendAppointmentEmail(args,false,session,()=>true,f.request);f.change();
  const changed=await sendAppointmentEmail(args,true,session,()=>true,f.request);
  assert.equal(changed.needsVoiceConfirmation,true);assert.equal(f.posts(),0);
