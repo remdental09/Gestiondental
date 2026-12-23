@@ -8,6 +8,7 @@ import { toothFromLabel } from "../lib/live-tooth-target.ts";
 import { teethFrom, teethInOrder } from "../lib/niza-task-plan.ts";
 import { androidTooth } from "../lib/android-clinical.ts";
 import { ClinicalContext } from "../lib/live-clinical-context.ts";
+import { EngineSwitch } from "../lib/niza-engines.ts";
 import { structureTranscript } from "../lib/dictation/proposal.ts";
 import { chileToFdiTooth } from "../lib/tooth-numbering.ts";
 
@@ -71,6 +72,11 @@ test("el relato de una evolución llega al motor en la nomenclatura elegida", ()
   for (const same of ["pieza chilena 14", "pieza 14 en numeración chilena", "pieza 1.4", "control a las 15:30", "a las 15 horas", "en la 12 semana",
     "instrumentación con limas hasta la 25", "torque de 35 Ncm, implante de 11 mm", "controlar en 15 días", "folio 14", "resina en la pieza 3.6, 15 minutos de espera"])
     assert.equal(toFdi(same), same);
+  assert.equal(toFdi("resina oclusal en piezas 14,15."), "resina oclusal en piezas 1.4,1.5.");
+  assert.equal(toFdi("piezas 14,15,16 y 24"), "piezas 1.4,1.5,1.6 y 2.4");
+  assert.equal(toFdi("piezas 14/15, piezas 14-15 y piezas 1.4,15"), "piezas 1.4/1.5, piezas 1.4-1.5 y piezas 1.4,1.5");
+  assert.equal(toFdi("piezas 14 o 15"), "piezas 1.4 o 1.5");
+  for (const same of ["pieza 1,4", "la 12,5 mm", "piezas 1.4,1.5"]) assert.equal(toFdi(same), same);
   const once = toFdi("pieza 14"); assert.equal(toFdi(once), once);
   assert.equal(dictationWithNumbering("pieza 14", "chile"), "pieza 14");
   assert.equal(numberingMatters("pieza 14"), true);
@@ -78,6 +84,7 @@ test("el relato de una evolución llega al motor en la nomenclatura elegida", ()
   const teeth = text => [...new Set(structureTranscript(text).odontogram.map(item => item.tooth))];
   const said = "Se realiza restauración de resina compuesta en la pieza 14 cara oclusal.";
   assert.deepEqual(teeth(toFdi(said)), [14]);
+  assert.deepEqual(teeth(toFdi("Se realiza resina oclusal en piezas 14,15.")), [14, 15]);
   assert.deepEqual(teeth(dictationWithNumbering(said, "chile")), [26]);
 });
 
@@ -95,4 +102,13 @@ test("voz y chat reciben la regla de la preferencia y se reemplaza si cambia", (
   // El catálogo MCP conserva su texto, pero Niza no lo recibe con la numeración chilena fija.
   const pattern = new RegExp(read("lib/live-clinical.ts").match(/MCP_NUMBERING = \/(.+)\/;/)[1]);
   assert.match(read("app/mcp/route.ts"), pattern);
+});
+
+test("al cambiar la preferencia con la voz abierta, la sesión recibe el instructivo nuevo sin cambiar de motor", async () => {
+  const sent = [], old = "base" + numberingInstruction("chile");
+  const engines = new EngineSwitch(event => { sent.push(event); queueMicrotask(() => engines.handle({ type: "session.updated", client_event_id: event.event_id })); return true; }, [{ name: "find_patient" }], 500, { directo: old, clinico: old });
+  engines.mapInstructions(text => withNumberingInstruction(text, "fdi"));
+  assert.equal(await engines.reload(), true);
+  assert.equal(engines.engine, "directo");
+  assert.equal(sent[0].session.delegation.responses.instructions, "base" + numberingInstruction("fdi"));
 });

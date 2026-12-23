@@ -253,9 +253,18 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   const formGateRef = useRef(new FormOutlineGate());
   // Niza lee y nombra las piezas con la nomenclatura de Configuración, también si cambia con ella abierta.
   const { numbering: dentalNumbering } = useDentalNumbering();
+  const lastNumbering = useRef(dentalNumbering);
   useEffect(() => {
     setNizaNumbering(dentalNumbering);
-    if (dentalNumbering) enginesRef.current?.mapInstructions(text => withNumberingInstruction(text, dentalNumbering));
+    if (!dentalNumbering) return;
+    const changed = lastNumbering.current !== null && lastNumbering.current !== dentalNumbering;
+    lastNumbering.current = dentalNumbering;
+    enginesRef.current?.mapInstructions(text => withNumberingInstruction(text, dentalNumbering));
+    if (!changed) return;
+    // Voz abierta: la regla nueva llega ya a la capa que habla y a la delegación, que convierte toothFDI.
+    const channel = channelRef.current;
+    if (channel && channel.readyState === "open") try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_numbering", delegation_id: null, content: "Reemplaza la regla anterior." + numberingInstruction(dentalNumbering) })); } catch { /* las funciones locales ya usan la nueva */ }
+    void enginesRef.current?.reload().catch(() => false);
   }, [dentalNumbering]);
   // La pieza que se elige en el odontograma pasa a ser «la pieza» de la conversación («márcala», «ábrela en grande»).
   const followTooth = () => clinicalContext.current.screenTooth(screenRef.current?.patientId, toothOnScreen(), toothPick());

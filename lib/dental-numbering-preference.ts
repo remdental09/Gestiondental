@@ -44,9 +44,11 @@ const WORD = "treinta\\s+y\\s+(?:un[oa]|dos)|veinti(?:un[oa]|d[oó]s|tr[eé]s|cu
 const MONTH = "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre";
 const UNIT = `(?!\\s*(?:mm|mil[ií]metros?|cm|mg|ml|ncm|n\\/cm|%|grados?|años?|meses|mes\\b|semanas?|d[ií]as?|horas?|hrs?|minutos?|min\\b|segundos?|veces|sesiones|tubos?|mil\\b|pesos|de\\s+(?:${MONTH})))`;
 const TAG = "chilen[ao]|nacional|universal|estadounidense|american[ao]|fdi|iso";
-const ITEM = `(?:[1-8][.,][1-8]|\\d{1,2}|${WORD})(?![\\p{L}\\d]|[.,:/]\\d)${UNIT}`;
+// Lista pegada («14,15», «14/15»): lo que sigue tiene que ser otra pieza entera, no un decimal («14,5 mm»).
+const NEXT = "(?:[1-8][.][1-8]|[1-8][1-8])(?![\\d.,]\\d|\\d)|(?:[1-8][.][1-8]|[1-8][1-8])(?=[,/]\\d{2}(?!\\d))";
+const ITEM = `(?:[1-8][.,][1-8]|\\d{1,2}|${WORD})(?![\\p{L}\\d]|[.:]\\d|[,/](?!${NEXT})\\d)${UNIT}`;
 const LEAD = "(?:(?:piezas?|dientes?|muelas?|molar(?:es)?|premolar(?:es)?|caninos?|incisivos?)(?:\\s+(?:superior|inferior|derech[oa]|izquierd[oa]|central|lateral)(?:es|s)?){0,3}(?:\\s+(?:n[uú]mero|n[°º.]))?|la|las)";
-const SPOKEN_LIST = new RegExp(`(?<![\\p{L}\\d])(${LEAD}\\s+)(${ITEM}(?:\\s*(?:,\\s*(?:y\\s+)?|\\s+y\\s+|\\s+e\\s+)(?:la\\s+)?${ITEM})*)`, "giu");
+const SPOKEN_LIST = new RegExp(`(?<![\\p{L}\\d])(${LEAD}\\s+)(${ITEM}(?:\\s*(?:[,/-]\\s*(?:y\\s+)?|\\s+(?:y|e|o|m[aá]s|a|al|hasta)\\s+)(?:la\\s+)?${ITEM})*)`, "giu");
 const FILE_SIZE = /(?<!\p{L})(?:limas?|instrument\p{L}*|conformaci[oó]n|ensanchad\p{L}*|rotatori\p{L}*|reciproc\p{L}*|conductometr\p{L}*)(?!\p{L})/iu;
 
 /**
@@ -64,7 +66,7 @@ export function dictationWithNumbering(text: string, preference: ToothNumbering 
       const sentence = (before.split(/[.;\n](?!\d)/).pop() ?? "") + whole + (after.split(/[.;\n](?!\d)/)[0] ?? "");
       if ((/^las\s/i.test(lead) && /(?:^|\s)(?:a|desde|hasta|entre|sobre)\s+$/i.test(before)) || FILE_SIZE.test(sentence)) return whole;
     }
-    return lead + list.replace(new RegExp(`(?<![\\p{L}\\d.,])(?:\\d{2}(?![.,]?\\d)|(?:${WORD})(?!\\p{L}))`, "giu"), item => {
+    return lead + list.replace(new RegExp(`[1-8][.,][1-8](?!\\d)|\\d{1,2}|(?<!\\p{L})(?:${WORD})(?!\\p{L})`, "giu"), item => {
       const plain = item.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
       const tooth = Number(NUMBERS[plain] ?? plain);
       return isFdiTooth(tooth) ? formatFdiTooth(tooth) : item;

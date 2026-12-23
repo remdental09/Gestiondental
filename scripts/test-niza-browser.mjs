@@ -128,7 +128,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    iceGatheringState='complete';addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}} close(){}
    createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
    createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
-     const e=JSON.parse(s);
+     const e=JSON.parse(s);(window.sentEvents??=[]).push(e);
      if(e.type==='session.update')setTimeout(()=>c.emit({type:'session.updated',client_event_id:e.event_id}),50);
      if(e.item?.type==='function_call_output')window.receipt=JSON.parse(e.item.output);
     };return c}
@@ -189,6 +189,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   let changed=await run('Cambia la nomenclatura a FDI','manage_clinic_operations',{patientId:undefined,action:'execute',operation:'numbering_update',fields:{numbering:'fdi'}});
   if(changed.confirmationId)changed=await run('Sí','manage_clinic_operations',{patientId:undefined,action:'apply',reviewId:changed.reviewId,confirmationId:changed.confirmationId});
   assert.equal(changed.numbering,'fdi',JSON.stringify(changed));assert.equal(dentalNumbering,'fdi');
+  if(voice)await p.waitForFunction(()=>window.sentEvents.some(e=>e.event_id==='speakdent_numbering'&&e.content.includes('eligió FDI')));
   await check(14,'1.4 (Chile 5)');
   await run('Abre la ficha de prueba 1 en evoluciones','open_patient_record',{tab:'evoluciones'});
   await run('Evoluciona: resina oclusal en la pieza 14. Listo','structure_clinical_evolution',{fullName:'Ficha de prueba 1',transcript:'Se realiza resina oclusal en la pieza 14.'}).catch(e=>{if(!dictated)throw e});
