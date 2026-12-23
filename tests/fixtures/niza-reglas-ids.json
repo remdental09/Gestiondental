@@ -97,5 +97,6 @@
   "arranque-espera-fichas",
   "operaciones-directas-reversibles",
   "agenda-correo-de-turno",
-  "movil-evolucion-segundo-plano"
+  "movil-evolucion-segundo-plano",
+  "agenda-aplicar-respuesta"
 ]

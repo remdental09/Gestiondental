@@ -15,7 +15,7 @@ export function asksForDutyEmail(said: string): boolean {
   if (/^(?:(?:a|al|el|la|mi) )*(?:correo|email|direccion)(?: electronico)? (?:de|del) turno$/.test(words)) return true;
   if (!/\b(tecnic[oa]s?|tons|tens)\b/.test(words) &&
       !(/\basistentes?\b/.test(words) && /\b(turno|registrad[oa]|configurad[oa]|guardad[oa])\b/.test(words))) return false;
-  return !words.replace(FILLER, " ").replace(/\b(correo|email|electronico|direccion|tecnic[oa]s?|tons|tens|asistentes?|registrad[oa]|configurad[oa]|guardad[oa]|que|esta)\b/g, "").trim();
+  return !words.replace(FILLER, " ").replace(/\b(correo|email|electronico|direccion|tecnic[oa]s?|tons|tens|asistentes?|registrad[oa]|configurad[oa]|guardad[oa]|ingresad[oa]|predeterminad[oa]|asignad[oa]|ya|que|esta)\b/g, "").trim();
 }
 
 const ROLE_WORDS: Array<[role: string, label: string, words: RegExp]> = [
@@ -34,6 +34,7 @@ export function teamRecipient(said: string, members: RecipientMember[]): Recipie
   let rest = plain(said);
   const roles: string[] = [];
   for (const [role, , words] of ROLE_WORDS) { const without = rest.replace(words, " "); if (without !== rest) roles.push(role); rest = without; }
+  if (roles.length) rest = rest.replace(/\b(correo|electronico|email|registrad[oa]|configurad[oa]|guardad[oa]|ingresad[oa]|asignad[oa])\b/g, " ");
   const names = rest.replace(FILLER, " ").split(" ").filter(Boolean);
   if (!roles.length && !names.length) return { ok: false, reason: "falta", asksAssistant: false, error: "¿A quién del equipo le envío la agenda?" };
   const found = active.filter(member => (!roles.length || roles.includes(member.role)) && names.every(name => plain(member.name).split(" ").includes(name)));

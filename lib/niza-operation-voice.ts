@@ -23,6 +23,7 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  agenda_prepare:"Preparar correo de agenda",agenda_apply:"Aplicar confirmación de agenda",
   agenda_config:"Lectura del correo de turno",agenda_changed:"Cambió la configuración del envío",
   agenda_permission:"Permiso para enviar la agenda",agenda_rejected:"Solicitud de agenda rechazada",
   agenda_previous:"Envío previo sin verificar",
