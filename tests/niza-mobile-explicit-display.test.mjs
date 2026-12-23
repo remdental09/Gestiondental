@@ -24,3 +24,30 @@ test("el teléfono no abre agenda automáticamente; conserva contexto interno y 
   assert.match(panel,/DICTATION_HANDOFF_ENABLED&&\(!mobileSession\|\|mobileDisplayRequestRef\.current\)/);
   assert.match(MOBILE_DISPLAY_INSTRUCTION,/Nunca llames show_app solo porque terminaste una operación/);
 });
+
+import {displayGate, internalRecordResult} from "../lib/live-display-gate.ts";
+import {operationPhase} from "../lib/live-orchestrator.ts";
+
+test("móvil separa el acceso interno de la petición de ver la ficha",()=>{
+  const gate=(latest,mobile=true)=>displayGate({mobile,latest,atCall:"",sameTurn:true});
+  for(const text of ["Abre la ficha","Niza, ábreme la ficha y dime la última evolución","Accede a la ficha",
+    "Abre la ficha y lee su anamnesis","No me muestres la ficha, coméntamela","Abre la ficha sin mostrarla"]){
+    assert.equal(gate(text).allowed,false,text);
+    assert.equal(gate(text,false).allowed,true,text);
+  }
+  for(const text of ["Muéstrame la ficha","Quiero verla","Abre la ficha en pantalla","Abre la ficha y muéstramela"])
+    assert.equal(gate(text).allowed,true,text);
+  assert.equal(displayGate({mobile:true,latest:"Lee su ficha",atCall:"Muéstrame la ficha",sameTurn:false}).allowed,false);
+});
+test("acceso a la ficha exacta en manos libres es una consulta verificada y no un error de vista",()=>{
+  const result=internalRecordResult(15,15,true);
+  assert.equal(result.internalAccess,true);
+  assert.equal(result.displayed,false);
+  assert.equal(result.patientId,15);
+  assert.equal(operationPhase(result),"observed");
+  for(const rejected of [internalRecordResult(15,16,true),internalRecordResult(15,undefined,true),internalRecordResult(15,15,false),internalRecordResult(0,0,true)])
+    assert.equal(operationPhase(rejected),"failed");
+  assert.equal(operationPhase({shown:false}),"failed");
+  assert.match(panel,/visibleAction && !displayAllowed && !internalRecord/);
+  assert.match(panel,/launcherRef\.current && !hasPendingWork\(\) && navigateRef\.current/);
+});

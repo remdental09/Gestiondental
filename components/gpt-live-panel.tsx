@@ -131,7 +131,7 @@ import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay } from "@/lib/live-show-phrase";
-import { displayGate } from "@/lib/live-display-gate";
+import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
@@ -1718,6 +1718,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
               // La transcripción final puede llegar después de la llamada: lo que decide show_app y la navegación abajo se alinea con la orden ya leída.
               if (mobileSession && displayAllowed) mobileDisplayRequestRef.current = true;
+              const internalRecord = mobileSession && item.name === "open_patient_record" && !displayAllowed;
               const visibleAction = liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
               // Un presupuesto con paciente o borrador explícito no depende de la pantalla ni de que el profesional siga dictando:
               // antes, decir la prestación siguiente mientras se anotaba la anterior la rechazaba con «Cambió la ficha».
@@ -1747,7 +1748,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 ? { blocked: true, message: "El profesional pausó el control de pantalla. Espera una nueva orden." }
                 : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
-                : visibleAction && !displayAllowed
+                : visibleAction && !displayAllowed && !internalRecord
                 ? {blocked:true,displayNotRequested:true,message:"Usa la vía directa. Si necesitas abrir una vista, explica cuál y pide que la abran."}
                 : undefined);
               const listStop=listOrder?(!listCurrent()
@@ -2466,6 +2467,32 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   const pending = tidy ? leftOpenMessage(tidy.left) : "";
                   setNavigationMessage(result.shown ? "" : result.message);
                   output = JSON.stringify({ ...result, ...(pending ? { message: result.message + " " + pending, leftOpen: tidy?.left } : {}), state: screenState() });
+                } else if (internalRecord) {
+                  const target = parseLiveNavigation(item.name, callArgs);
+                  const current = () => sameTurnAtCall() && orchestratorRef.current.isCurrent(operationEpoch) &&
+                    channelRef.current === channel && channel.readyState === "open";
+                  if (target?.kind !== "patient" || !current()) {
+                    output = JSON.stringify({ok:false,internalAccess:false,message:"Identifica una única ficha con find_patient antes de continuar."});
+                  } else {
+                    const id = target.patientId;
+                    // Solo montar contexto detrás del micrófono. No abrir visores, desplazar la pantalla ni descartar trabajo.
+                    if (launcherRef.current && !hasPendingWork() && navigateRef.current && screenRef.current?.patientId !== id) {
+                      const opened = navigateRef.current({kind:"patient",patientId:id,tab:"evoluciones"});
+                      if (!opened.shown) {
+                        output = JSON.stringify({ok:false,internalAccess:false,message:opened.message});
+                        return;
+                      }
+                      for (let i=0; i<15 && current() && screenRef.current?.patientId !== id; i++) await new Promise(resolve => window.setTimeout(resolve,100));
+                      output = JSON.stringify(internalRecordResult(id,screenRef.current?.patientId,current()));
+                    } else if (screenRef.current?.patientId === id) {
+                      output = JSON.stringify(internalRecordResult(id,screenRef.current.patientId,current()));
+                    } else {
+                      // Vista visible o edición pendiente: consultar solo la ficha solicitada, sin sustituir la abierta.
+                      const record = documentPatientRef.current?.(id);
+                      output = JSON.stringify(record && !record.ok ? {ok:false,internalAccess:false,message:record.message}
+                        : internalRecordResult(id,record?.ok ? record.patient.id : undefined,current() && patientAtCall===screenRef.current?.patientId));
+                    }
+                  }
                 } else if (liveNavigationNames.has(item.name) && mobileSession && !mobileDisplayRequestRef.current && (item.name !== "open_patient_record" || !launcherRef.current)) {
                   output=JSON.stringify({shown:false,displayNotRequested:true,message:"No se solicitó ver una pantalla. Usa las funciones de consulta, agenda y gestión directamente; confirma el resultado en la conversación."});
                 } else if (liveNavigationNames.has(item.name)) {

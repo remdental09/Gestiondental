@@ -20,3 +20,12 @@ export function displayGate({ mobile, latest, atCall, sameTurn }: DisplayGateInp
   const explicit = sameTurn && (explicitMobileDisplay(latest) || (!latest.trim() && explicitMobileDisplay(atCall)));
   return { explicit, allowed: explicit || !mobile };
 }
+
+/** Verifica identidad sin prometer que se leyeron datos que todavía requieren su herramienta. */
+export function internalRecordResult(requestedId: number, verifiedId: number | undefined, current: boolean) {
+  if (!current || !Number.isSafeInteger(requestedId) || requestedId <= 0 || requestedId !== verifiedId)
+    return { ok:false, internalAccess:false, message:"No pude verificar la ficha solicitada. Vuelve a identificar al paciente antes de consultar." };
+  // shown se reserva para órdenes visuales. El orquestador considera shown=false un fallo.
+  return { ok:true, found:true, internalAccess:true, patientId:requestedId, displayed:false,
+    message:"Ficha identificada en manos libres. Continúa por voz sin cambiar la pantalla. Consulta con este patientId los datos pedidos mediante get_patient_record, list_patient_evolutions, get_evolution o read_patient_anamnesis. No anuncies fallos de apertura ni pidas mostrarla." };
+}

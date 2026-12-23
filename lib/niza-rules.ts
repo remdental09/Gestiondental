@@ -227,11 +227,19 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "vista-telefono-solo-si-lo-pide", tipo: "vista", motores: "base",
     orden: ["muestr", "ensena", "quiero ver", "dejame ver"], ejemplo: "Muéstrame la receta de Juan Pérez",
-    regla: "En el teléfono (manos libres) no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar; entonces abre exactamente eso y llama show_app.",
+    regla: "En el teléfono «abre la ficha» permite consultarla internamente. Responde lo solicitado sin enseñar la pantalla. Si pide verla, abre el destino y llama show_app.",
     ancla: { texto: "Solo una petición expresa de ver, mostrar o abrir una vista autoriza mostrarla", modos: ["manos"] },
     codigo: { archivo: "lib/live-show-phrase.ts", contiene: "export function explicitMobileDisplay" },
-    capaVoz: "En el teléfono no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar.",
+    capaVoz: "En el teléfono «abre la ficha» significa consulta interna. Si internalAccess es true, comenta lo solicitado por voz sin decir que falló. Muestra la ficha solo si pide verla.",
     origen: { fecha: "2026-12-18", motivo: "Manos libres: la pantalla del micrófono no se retira sola mientras el profesional maneja o atiende (fecha: primer registro en el historial actual)." },
+    prueba: "tests/niza-mobile-explicit-display.test.mjs", estado: "vigente",
+  },
+  {
+    id: "ficha-interna-manos-libres", tipo: "vista", motores: "base",
+    orden: ["abre la ficha","accede a la ficha","lee la ficha","comentame la ficha"], ejemplo: "Accede a la ficha y cuéntame su última evolución",
+    regla: "En manos libres, internalAccess=true confirma la ficha identificada. Usa su patientId para leer los datos solicitados. No confundas la pantalla del micrófono con una denegación. Respeta errores reales de identidad, permisos o lectura.",
+    codigo: { archivo: "lib/live-display-gate.ts", contiene: "internalRecordResult" },
+    origen: { fecha: "2026-12-23", motivo: "La ausencia de presentación visual se interpretaba como fallo al consultar la ficha en el celular." },
     prueba: "tests/niza-mobile-explicit-display.test.mjs", estado: "vigente",
   },
   {
