@@ -250,7 +250,15 @@ try{
   const c=await s.run('Haz un presupuesto para la ficha de prueba 2','open_budget_draft',{patientId:2,newDraft:true});
   const c1=await s.run('Agrega destartraje por 40 mil','edit_budget_draft',{draftId:c.draftId,revision:c.revision,operation:'add',row:{label:'Destartraje',priceInput:'40 mil'}});
   assert.equal(c1.changed,true);
-  const nav=await s.run('Abre la ficha de prueba 1','open_patient_record',{patientId:1,tab:'evoluciones'});
+  if(width<600){
+    const internal=await s.run('Abre la ficha de prueba 1','open_patient_record',{patientId:1,tab:'evoluciones'});
+    assert.equal(internal.internalAccess,true,JSON.stringify(internal));
+    assert.equal(internal.patientId,1);
+    assert.equal(internal.displayed,false);
+    assert.equal(internal.operationPhase,'observed');
+    ok('Consulta interna de ficha '+tag);
+  }
+  const nav=await s.run(width<600?'Muéstrame la ficha de prueba 1':'Abre la ficha de prueba 1','open_patient_record',{patientId:1,tab:'evoluciones'});
   assert.equal(nav.shown,true,JSON.stringify(nav));
   await s.close();
   // Otra sesión (recarga de la app) y el OTRO canal: recupera el borrador, lo edita y lo guarda.
