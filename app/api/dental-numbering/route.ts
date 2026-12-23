@@ -1,7 +1,8 @@
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { ensureFollowup } from "@/app/followup-db";
 import { json, sameOrigin } from "@/app/followup-http";
-import { DEFAULT_DENTAL_NUMBERING, isDentalNumbering } from "@/lib/dental-numbering-preference";
+import { readDentalNumbering } from "@/app/dental-numbering-db";
+import { isDentalNumbering } from "@/lib/dental-numbering-preference";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -10,9 +11,7 @@ export async function GET() {
   const user = await getChatGPTUser();
   if (!user) return json({ error: "Inicia sesión." }, 401);
   try {
-    const db = await ensureFollowup();
-    const row = await db.prepare("SELECT value FROM owner_prefs WHERE owner_id = ? AND key = 'dentalNumbering'").bind(personalIdOf(user)).first<{ value: string }>();
-    return json({ numbering: isDentalNumbering(row?.value) ? row.value : DEFAULT_DENTAL_NUMBERING });
+    return json({ numbering: await readDentalNumbering(personalIdOf(user)) });
   } catch { return json({ error: "No se pudo leer la preferencia." }, 500); }
 }
 

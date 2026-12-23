@@ -123,6 +123,13 @@ export class EngineSwitch {
   mapInstructions(change: (text: string) => string): void {
     this.instructions = Object.fromEntries(Object.entries(this.instructions).map(([engine, text]) => [engine, typeof text === "string" ? change(text) : text]));
   }
+  /** Entrega ya a la sesión abierta los instructivos cambiados con mapInstructions, sin cambiar de motor. */
+  reload(): Promise<boolean> {
+    return this.exclusive(async () => {
+      if (this.current === "desconocido" || this.instructions[this.current] === undefined) return false;
+      return this.request(this.current === "todos" ? this.all : engineTools(this.all, this.current), this.current);
+    });
+  }
   get engine() { return this.current; }
   get enabled() { return this.on; }
   handle(message: Record<string, unknown>): void {

@@ -1,3 +1,4 @@
+import { nizaToothLabel } from "./dental-numbering-preference.ts";
 import { captureQuickSave, verifyQuickSave } from "./quick-evolution-proof.ts";
 import { executeTaskRow, parseTaskRows, rowText, TaskProgress, type TaskRow } from "./live-task-sequence.ts";
 import { desktopPlan, destination, openTaskModule, type ModuleAccess, type TaskMemory } from "./niza-desktop-task.ts";
@@ -8,7 +9,6 @@ import { runLiveComputer, snapshot, type ComputerResult } from "./live-computer.
 import { openPanel, panelTitle } from "./live-panel.ts";
 import { refFor } from "./live-refs.ts";
 import { settleScreen } from "./live-settle.ts";
-import { formatFdiTooth } from "./tooth-numbering.ts";
 import { faceName } from "./tooth-story.ts";
 import { toothButton, toothOnScreen } from "./live-tooth-target.ts";
 import { askVoiceConfirmation } from "./live-voice-confirm.ts";
@@ -117,7 +117,7 @@ async function act(step: TaskStep, active: () => boolean): Promise<ComputerResul
 function told(step: TaskStep, tooth = 11): string {
   switch (step.do) {
     case "open_chart": return "Abrí el odontograma";
-    case "pick_tooth": return `Elegí la pieza ${formatFdiTooth(step.tooth)}`;
+    case "pick_tooth": return `Elegí la pieza ${nizaToothLabel(step.tooth)}`;
     case "open_form": return "Abrí las prestaciones de la pieza";
     case "pick_preset": return `Elegí «${presetOf(step.preset)?.label}»`;
     case "faces": return step.faces.length ? "Marqué " + step.faces.map(face => faceName(face, tooth).toLowerCase()).join(", ") : "Quité las caras que venían marcadas";

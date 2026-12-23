@@ -60,6 +60,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
  p.setDefaultTimeout(12000);
  const errors=[];
  p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack.slice(0,670))});
+ let dentalNumbering='chile',dictated='';
  let exams=0,writes=0,emails=0,call,receipt,seq=0;
  const data={viewer:{registered:true,spaceRole:width===390?(voice?'dentista':'admin'):'titular',name:'Prueba',budgetCreationScope:'a'.repeat(64)},patients:[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:"",birthDate:"",status:"",allergies:"",history:"",reason:"",rut:'',email:'test@example.test'})),trash:[],notes:[],appointments:[],clinicalImages:[],periodontalExams:{1:[{id:20,recordedAt:'2026-01-01T12:00:00.000Z',teeth:{36:{mobility:'I'}}}],2:[]},toothStatuses:{},payments:[],budgets:[]};
  await p.route('**/*',async route=>{
@@ -67,7 +68,8 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
   const body=r.postData()?.startsWith('{')?r.postDataJSON():{};
   const send=json=>route.fulfill({json});
-  if(path==='/api/dental-numbering')return send({numbering:'chile'});
+  if(path==='/api/dental-numbering'){if(r.method()==='PUT')dentalNumbering=body.numbering;return send({numbering:dentalNumbering})}
+  if(path==='/api/dictation/structure')dictated=JSON.stringify(body);
   if(path==='/api/anamnesis')return send({anamnesis:null});
   if(path==='/api/auditoria')return send({findings:[]});
   if(path==='/api/finanzas'){
@@ -109,7 +111,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    receipt=JSON.parse(body.input.at(-1).output);
    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]});
   }
-  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['get_finance_report','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
+  if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true,engines:{tools:['get_finance_report','open_section','get_screen_state','consult_specialty_record','manage_periodontal_reading','manage_clinic_operations','get_dental_chart','save_periodontal_exam','open_patient_record','mark_teeth','structure_clinical_evolution','read_patient_anamnesis','open_budget_draft','edit_budget_draft','get_budget_draft','show_budget_draft','save_budget_draft','prepare_budget_email','send_budget_email'].map(name=>({name}))}});
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:'PDF simulado',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':createHash('sha256').update('PDF simulado').digest('hex')}});
   if(path==='/api/presupuesto/enviar'){
    if(r.method()==='POST'){emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
@@ -126,7 +128,7 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
    iceGatheringState='complete';addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}} close(){}
    createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
    createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
-     const e=JSON.parse(s);
+     const e=JSON.parse(s);(window.sentEvents??=[]).push(e);
      if(e.type==='session.update')setTimeout(()=>c.emit({type:'session.updated',client_event_id:e.event_id}),50);
      if(e.item?.type==='function_call_output')window.receipt=JSON.parse(e.item.output);
     };return c}
@@ -171,6 +173,29 @@ for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   }
   assert.deepEqual(errors,[]);
   console.log('OK módulos',data.viewer.spaceRole,width,voice?'voz':'chat');
+  await p.close();continue;
+ }
+ // NIZA_NUMERACION=1: la misma frase con cada nomenclatura de Configuración, y al cambiarla con Niza abierta.
+ if(process.env.NIZA_NUMERACION){
+  const check=async(tooth,label)=>{
+   let opened=await run('Muéstrame en pantalla la ficha de prueba 1 en la pieza 14','open_patient_record',{tab:'odontograma',tooth:'14'});
+   if(opened.needsVoiceConfirmation)opened=await run('Sí','open_patient_record',{tab:'odontograma',tooth:'14',confirmationId:opened.confirmationId});
+   assert.equal(opened.shown,true,JSON.stringify(opened));
+   await p.waitForFunction(value=>[...document.querySelectorAll('[data-live-tooth]')].some(e=>e.getAttribute('data-live-tooth')===value),String(tooth));
+   const marks=await run('Pieza 14 corona','mark_teeth',{fullName:'Ficha de prueba 1',changes:[{tooth:'14',status:'Corona'}]});
+   assert.ok(marks.question?.includes(label),JSON.stringify(marks));
+  };
+  await check(26,'14 (FDI 2.6)');
+  let changed=await run('Cambia la nomenclatura a FDI','manage_clinic_operations',{patientId:undefined,action:'execute',operation:'numbering_update',fields:{numbering:'fdi'}});
+  if(changed.confirmationId)changed=await run('Sí','manage_clinic_operations',{patientId:undefined,action:'apply',reviewId:changed.reviewId,confirmationId:changed.confirmationId});
+  assert.equal(changed.numbering,'fdi',JSON.stringify(changed));assert.equal(dentalNumbering,'fdi');
+  if(voice)await p.waitForFunction(()=>window.sentEvents.some(e=>e.event_id==='speakdent_numbering'&&e.content.includes('eligió FDI')));
+  await check(14,'1.4 (Chile 5)');
+  await run('Abre la ficha de prueba 1 en evoluciones','open_patient_record',{tab:'evoluciones'});
+  await run('Evoluciona: resina oclusal en la pieza 14. Listo','structure_clinical_evolution',{fullName:'Ficha de prueba 1',transcript:'Se realiza resina oclusal en la pieza 14.'}).catch(e=>{if(!dictated)throw e});
+  assert.match(dictated,/pieza 1\.4/);
+  assert.deepEqual(errors,[]);
+  console.log('OK nomenclatura',width,voice?'voz':'chat');
   await p.close();continue;
  }
  const finances=await run('Consulta el informe financiero de diciembre','get_finance_report',{from:'2026-12-01',to:'2026-12-31',section:'debtors'});

@@ -60,11 +60,11 @@ export function numberingOf(value: unknown): SaidNumbering {
   return fdi ? "fdi" : chile ? "chile" : null;
 }
 
-/** Piezas nombradas. Número suelto = numeración chilena; con punto o si se dijo FDI = FDI. Vacío si la numeración no está clara. */
+/** Piezas nombradas. Número suelto = la nomenclatura de Configuración; con punto o si se dijo FDI = FDI. Vacío si la numeración no está clara. */
 export function teethFrom(value: unknown, numbering: SaidNumbering = numberingOf(value)): number[] {
   if (numbering === "unclear") return [];
   const text = String(value ?? "").toLowerCase().replace(/([1-8])\s*punto\s*([1-8])/g, "$1.$2").replace(/([1-8]),([1-8])(?!\d)/g, "$1.$2");
-  const read = (token: string) => numbering === "fdi" ? spokenTooth(token, "fdi") : spokenTooth(token) ?? (numbering === "chile" ? null : spokenTooth(token, "fdi"));
+  const read = (token: string) => spokenTooth(token, numbering ?? undefined);
   const found = [...text.matchAll(/\d+(?:\.\d+)?|\b[a-t]\b(?=\s*(?:$|,))/g)].map(match => read(match[0]));
   return [...new Set(found.filter((tooth): tooth is number => tooth !== null))];
 }

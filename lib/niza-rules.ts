@@ -911,6 +911,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-22", motivo: "La visibilidad podía desempatar botones de distintas filas clínicas." },
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
+  {
+    id: "nomenclatura-dental-configurada", tipo: "comportamiento", motores: "base",
+    orden: ["pieza", "diente", "nomenclatura", "numeracion"], ejemplo: "Abre la pieza 14",
+    regla: "Un número de pieza sin etiqueta se lee y se nombra con la nomenclatura dental que el profesional eligió en Configuración (FDI o chilena), en voz y en chat. Pásalo a las funciones tal como lo dijo.",
+    codigo: { archivo: "lib/dental-numbering-preference.ts", contiene: "export function untaggedTooth" },
+    origen: { fecha: "2026-12-23", motivo: "Luis: Niza debe regirse en voz y chat por la nomenclatura elegida en Configuración; leía siempre el número suelto como chileno." },
+    prueba: "tests/niza-nomenclatura-configurada.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

@@ -1,3 +1,4 @@
+import { nizaToothLabel } from "./dental-numbering-preference.ts";
 import { formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
 import { hasNoSurfaces, isLesionStatus } from "./tooth-status.ts";
 import { androidTooth } from "./android-clinical.ts";
@@ -14,7 +15,7 @@ export function chartProblem(actions:ToothAction[]) {
   for (const {name,args} of actions) {
     const tooth = Number(args.toothFDI);
     if (!isFdiTooth(tooth)) return "Aclara la pieza en FDI o numeración chilena.";
-    const label = formatFdiTooth(tooth);
+    const label = nizaToothLabel(tooth);
     const face = name === "set_tooth_surface";
     const target = tooth + ":" + (face ? args.surface : "estado");
     if (targets.has(target)) return "Hay dos cambios en el mismo sitio de " + label + ". ¿Cuál dejo?";

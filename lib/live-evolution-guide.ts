@@ -24,7 +24,7 @@ export const EVOLUTION_SECTIONS = [
 export const EVOLUTION_AUTOMATIC = [
   "título y tipo de evolución",
   "redacción clínica en tercera persona, sin códigos de arancel ni CIE en el texto",
-  "numeración de piezas (número suelto = chilena; con punto = FDI) y su equivalencia",
+  "numeración de piezas (número suelto = la nomenclatura configurada; con punto = FDI) y su equivalencia",
   "propuestas de odontograma y periodontograma (no se aplican sin el sí)",
   "diagnósticos CIE para revisar (se dicen en palabras, nunca el código)",
   "profesional autor (el de la sesión) y hora de registro",

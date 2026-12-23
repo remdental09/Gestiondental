@@ -1,3 +1,4 @@
+import { nizaToothLabel } from "./dental-numbering-preference.ts";
 import { newCase, normalizeEndo, CASE_TYPES, PULPAL_DX, PERIAPICAL_DX, DIFFICULTY, TESTS, SESSION_STEPS, OUTCOMES, type EndoCase, type EndoData } from "./endodontics.ts";
 import { normalizeOrtho, type OrthoData, DIAGNOSIS_FIELDS, HYGIENE } from "./orthodontics.ts";
 import { spokenTooth } from "./live-chart.ts";
@@ -42,14 +43,14 @@ export function specialtyDraft(area: "endodoncia" | "ortodoncia", raw: unknown, 
       const entry={...newCase(id(),tooth,String(changes.openedOn??today)),...changes} as EndoCase;
       const result=normalizeEndo({...data,cases:[...data.cases,entry]});
       if(result.cases.length!==data.cases.length+1) fail("No se pudo validar el caso.");
-      return {data:result,finished,summary:`Crear caso de endodoncia FDI ${formatFdiTooth(tooth)}.`};
+      return {data:result,finished,summary:`Crear caso de endodoncia, pieza ${nizaToothLabel(tooth)}.`};
     }
     const matches=data.cases.filter(c=>caseId?c.id===caseId:tooth?c.tooth===tooth:false);
     if(matches.length!==1)fail("Identifica un único caso por su ID o pieza.");
     const c=matches[0];
     let next: EndoCase={...c};
     if(op==="delete"){
-      return {data:{...data,cases:data.cases.filter(x=>x.id!==c.id)},finished,summary:`Eliminar el caso de endodoncia FDI ${formatFdiTooth(c.tooth)} y sus registros.`};
+      return {data:{...data,cases:data.cases.filter(x=>x.id!==c.id)},finished,summary:`Eliminar el caso de endodoncia, pieza ${nizaToothLabel(c.tooth)} y sus registros.`};
     } else if(op==="update"){
       const keys=["type","openedOn","complaint","pain","tests","pulpal","periapical","difficulty","diagnosisNotes","canals","obturation","rx","nextControlDate","closedReason"];
       if(!Object.keys(changes).length||!allowed(changes,keys))fail("Indica los campos que quieres corregir.");
@@ -74,7 +75,7 @@ export function specialtyDraft(area: "endodoncia" | "ortodoncia", raw: unknown, 
     const updated=result.cases.find(x=>x.id===c.id);
     if(!updated || op==="add_session"&&updated.sessions.length!==c.sessions.length+1 || op==="add_control"&&updated.followUps.length!==c.followUps.length+1 ||
       op==="update_session"&&updated.sessions.length!==c.sessions.length || op==="update_control"&&updated.followUps.length!==c.followUps.length)fail("Los datos no cumplen el formato del endograma.");
-    return {data:result,finished,summary:`${op.startsWith("delete")?"Eliminar registro":op.startsWith("update")?"Corregir registro":op==="add_session"?"Agregar sesión":"Agregar control"} de endodoncia FDI ${formatFdiTooth(c.tooth)}.`};
+    return {data:result,finished,summary:`${op.startsWith("delete")?"Eliminar registro":op.startsWith("update")?"Corregir registro":op==="add_session"?"Agregar sesión":"Agregar control"} de endodoncia, pieza ${nizaToothLabel(c.tooth)}.`};
   }
   if(changes.hygiene!==undefined&&!validChoice(changes.hygiene,HYGIENE))fail("Revisa el valor de higiene.");
   const data=normalizeOrtho(raw);

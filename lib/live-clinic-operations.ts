@@ -549,7 +549,7 @@ export class NizaClinicOperations {
     if (op === "numbering_update") {
       await post(paths.numeracion, f, "PUT");
       if ((await read("numeracion")).numbering !== f.numbering) fail("No se verificó la nomenclatura.");
-      return { message: "Nomenclatura verificada." };
+      return { message: "Nomenclatura verificada.", numbering: f.numbering };
     }
     if (op === "clinic_update") {
       const before = obj((await this.request(paths.clinica)).clinic);
