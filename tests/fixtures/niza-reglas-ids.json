@@ -77,6 +77,7 @@
   "documento-campos-pendientes",
   "odontograma-referencia-activa",
   "evolucion-recibo-exacto",
+  "evolucion-reintento-parcial",
   "pausa-orden-expresa",
   "borrador-vista-con-contexto",
   "retomar-verificacion-pendiente",
