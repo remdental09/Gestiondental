@@ -37,7 +37,7 @@ const MAX_GUIDE = 3200;
 export function orderGuide(order: string, screen?: string, engine?: NizaEngine | null): string {
   const query = order.trim();
   // Saludos y frases sueltas («hola Niza», «gracias») no son una orden: no llevan guía.
-  if (query.split(/\s+/).filter(Boolean).length < 3) return "";
+  if (query.split(/\s+/).filter(Boolean).length < 3 && !/^(?:niza[, ]+)?cuelga[.!]?$/i.test(query)) return "";
   const answer = consultNizaManual({ query, screen }, { topics: 2, examples: 2 });
   const fixes = rulesForOrder(query);
   // Un paciente nuevo se ingresa con fill_new_patient_form: su formulario no es «Editar datos».
