@@ -1,4 +1,4 @@
-import { allocationForSession, settleAllocation } from "./niza-allocation-db.ts";
+import { allocationForSession, ensureAllocations, settleAllocation } from "./niza-allocation-db.ts";
 import {LIVE_LEASE_MS,LIVE_PROVIDER_MAX_SESSION_MS,LIVE_START_LEASE_MS,normalizeEfficiency} from "../lib/live-efficiency.ts";
 import {closeLiveSideband} from "../lib/live-sideband.ts";
 import {estimateLiveCostMicros} from "../lib/live-usage.ts";
@@ -82,6 +82,21 @@ export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,re
   }
  }
  return false;
+}
+/** Reserva de minutos que dejó una conversación anterior de la misma cuenta, revisada antes de abrir otra.
+ * Un cierre sin confirmación de OpenAI dejaba la reserva tomada hasta una hora y cada inicio fallaba por el índice único.
+ * Si esa conversación ya se cerró o dejó de dar señales, se cobra lo observado (mínimo 15 s, como todo cierre) y se libera.
+ * Su fila en live_session_guard se conserva: el barrido sigue intentando cerrar la sesión en OpenAI.
+ * «busy» = de verdad está abierta (u otra se está abriendo) en otra pestaña o equipo. */
+export async function releaseStaleAllocation(db:GuardDb,owner:string,now=Date.now()):Promise<"free"|"busy">{
+ await ensureAllocations(db);
+ const hold=await db.prepare("SELECT s.token AS token,s.reserved_seconds AS reserved,g.state AS state,g.lease_until AS lease_until,MAX(COALESCE(e.observed_seconds,0),COALESCE(u.billable_seconds,0)) AS seconds FROM niza_allocation_sessions s LEFT JOIN live_session_guard g ON g.token=s.token LEFT JOIN live_session_efficiency e ON e.session_id=s.session_id AND e.owner_id=s.owner_id LEFT JOIN live_session_usage u ON u.session_id=s.session_id AND u.owner_id=s.owner_id WHERE s.owner_id=? AND s.state='held'").bind(owner).first<{token:string;reserved:number;state:string|null;lease_until:number|null;seconds:number}>();
+ if(!hold)return "free";
+ if(hold.state!==null&&hold.state!=="closing"&&Number(hold.lease_until)>now)return "busy";
+ // Nunca más que lo reservado: una estimación no debe registrar exceso ni congelar el fondo.
+ const charged=Math.min(hold.reserved,Math.max(15,Math.ceil(Number(hold.seconds)||0)));
+ await db.prepare("UPDATE niza_allocation_sessions SET state='settled',charged_seconds=?,reason='superseded_estimate',closed_at=? WHERE token=? AND owner_id=? AND state='held'").bind(charged,new Date(now).toISOString(),hold.token,owner).run();
+ return "free";
 }
 export async function sweepLiveGuards(db:GuardDb,key:string,now=Date.now()){
  await db.prepare("DELETE FROM live_session_guard WHERE session_id IS NULL AND lease_until<=?").bind(now).run();

@@ -677,6 +677,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-22", motivo: "Luis: faltaba el tipo «dispositivos médicos»; la foto de una etiqueta caía como examen médico y no llegaba a la trazabilidad de la ficha." },
     prueba: "tests/dispositivos-medicos-recibidos.test.mjs", estado: "vigente",
   },
+  {
+    id: "voz-reserva-abandonada-se-libera", tipo: "comportamiento", motores: "base",
+    orden: ["no conecta", "no conectaba", "no se pudo conectar", "abierta en otro"], ejemplo: "¿Por qué Niza no conectaba hace un rato?",
+    regla: "Si preguntan por qué la voz no conectaba: al abrir una conversación, SpeakDent libera sola la reserva de minutos que dejó otra cerrada sin confirmación. Si la otra sigue abierta en otra pestaña o equipo, hay que cerrarla allí o esperar un minuto.",
+    codigo: { archivo: "app/api/live/session/route.ts", contiene: "await releaseStaleAllocation(guardDb, voiceOwner)" },
+    origen: { pr: 1150, fecha: "2026-12-22", motivo: "Luis: «No se pudo conectar con GPT-Live» en cada intento; una reserva sin cierre confirmado bloqueaba la cuenta hasta 60 minutos." },
+    prueba: "tests/niza-reserva-pegada.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");
