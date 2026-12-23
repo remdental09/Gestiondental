@@ -1,3 +1,4 @@
+import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
 import type { TracePoint } from "./live-diagnostic-trace.ts";
 
@@ -94,7 +95,8 @@ export class Measure {
   private requested=0;
   private confirmed=0;
   private checked:number|null=null;
-  private evidence:TracePoint[]=[];
+  private evidence:Point[]=[];
+  private copied=0;
   private detached=false;
   private providerError=false;
   errorDuringCall(){this.providerError=true;}
@@ -115,12 +117,19 @@ export class Measure {
     this.confirmed=Math.min(this.requested,bounded(confirmed));
     this.checked=checked===null?null:Math.min(this.confirmed,bounded(checked));
   }
-  step(stage:TracePoint["stage"],code:TracePoint["code"],ms=0){
+  private sync(){
+    const points=this.snapshot();
+    if(points.length>this.copied)this.evidence.push(...points.slice(this.copied));
+    this.copied=points.length;
+  }
+  step(stage:Point["stage"],code:Point["code"],ms=0){
+    this.sync();
     this.evidence.push({stage,code,ms:Math.max(0,Math.min(300000,Math.round(ms)))});
   }
   handoff(){this.detached=true;this.forget();}
   private points(){
-    const points=[...this.snapshot(),...this.evidence];
+    this.sync();
+    const points=this.evidence.slice();
     return points.length>32?[...points.slice(0,16),...points.slice(-16)]:points;
   }
   private publish(result:Operation["result"],signal:Signal){
@@ -144,6 +153,7 @@ export class Measure {
     try{
       const data=typeof output==="string"?JSON.parse(output):output;
       const v=data&&typeof data==="object"?data:{};
+      voiceOutcome(this.packet.tool,v,this.points(),(s,c)=>this.step(s,c));
       const points=this.points();
       let result=classify(this.packet.tool,v,points);
       if(this.checked!==null&&this.checked<this.confirmed&&result==="verified")result="mismatch";
@@ -162,11 +172,12 @@ export class ClinicalMonitor {
   private open=new Set<Measure>();
   private emit:(event:Operation)=>void;
   constructor(emit:(event:Operation)=>void=event=>reports().push(event)){this.emit=emit;}
-  begin(name:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown){
+  begin(rawName:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown,args:Record<string,unknown>={}){
+    const name=actionName(rawName,args);
     if(!isTool(name))return;
     try{
       const at=Date.now();
-      if(name==="find_patient"||at>=this.expires||scope!=null&&this.scope!=null&&this.scope!==scope){
+      if(name==="find_patient"||name==="fill_new_patient_form"&&args.differentPerson===true||at>=this.expires||scope!=null&&this.scope!=null&&this.scope!==scope){
         this.flow=crypto.randomUUID();
         this.expires=at+600000;
         this.scope=undefined;
@@ -177,6 +188,7 @@ export class ClinicalMonitor {
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
       const measure=new Measure(packet,start,snapshot,this.emit,()=>this.open.delete(measure));
+      voiceContext(name,args,(s,c)=>measure.step(s,c));
       this.open.add(measure);
       return measure;
     }catch{return;}

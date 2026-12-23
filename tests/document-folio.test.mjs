@@ -49,6 +49,6 @@ test('confirmación de envío: solo una vez y ligada al folio, ficha, destinatar
   const live=readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url),'utf8');
   assert.match(live,/liveChartNames\.has\(item\.name\) \|\| liveDocumentNames\.has\(item\.name\) \|\| recordManagementNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
   const panel=readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url),'utf8');
-  assert.match(panel,/emailDocumentPdf\(doc, true, confirmedTo\)/);
+  assert.match(panel,/emailDocumentPdf\(doc, true, confirmedTo, fetch\)/);
   assert.match(panel,/expectedTo: previewData\.preview\.to/);
 });

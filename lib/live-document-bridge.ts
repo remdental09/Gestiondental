@@ -1,6 +1,6 @@
 // Puente entre Niza y el formulario de documentos que está en pantalla. El panel de documentación registra aquí su
 // manejador mientras está montado; la herramienta fill_clinical_document lo usa para abrir, llenar y guardar sin tocar.
-export type LiveDocumentHandler = { patientId: number; run: (args: Record<string, unknown>) => Promise<Record<string, unknown>> };
+export type LiveDocumentHandler = { patientId: number; run: (args: Record<string, unknown>, request?: typeof fetch) => Promise<Record<string, unknown>> };
 
 let current: LiveDocumentHandler | null = null;
 export const setLiveDocumentHandler = (handler: LiveDocumentHandler | null) => { current = handler; };

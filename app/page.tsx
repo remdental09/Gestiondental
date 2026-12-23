@@ -196,6 +196,7 @@ import { NO_PRIORITY, PriorityDialog, PriorityEditField, PriorityField, Priority
 import { priorityChange, priorityDraft, priorityText, type PriorityDraft, type PriorityItem } from "@/lib/priority";
 import type { LiveNavigation } from "@/lib/live-navigation";
 import { liveProfilePatch } from "@/lib/live-patient-profile";
+import type { Observe } from "@/lib/niza-operation-voice";
 import { autoSkippedNote, inferredGenderNote, livePatientPending, namesMatch, newPatientGuide, settleProfileMisses, registeredMatches, registeredNameMessage, type LivePatientIntake, type NewPatientStepKey } from "@/lib/live-patient-intake";
 import { imageForVoice } from "@/lib/image-tree";
 import { isPhoneUserAgent } from "@/lib/niza-wake-phone";
@@ -1999,7 +2000,17 @@ export default function Home(){
     const alerts=[...new Set(deriveMedicalAlerts({allergies:found.allergies,history:found.history}).map(item=>item.text))].slice(0,8);
     return {ok:true,patient:{id:found.id,name:found.name,email:found.email||""},alerts};
   };
-  const liveNewPatient=async(spoken:LivePatientIntake,saveNow:boolean):Promise<Record<string,unknown>>=>{
+  const liveNewPatient=async(spoken:LivePatientIntake,saveNow:boolean,observe?:Observe):Promise<Record<string,unknown>>=>{
+    // Solo el ingreso por voz emite etapas, sin valores de campos ni mensajes de error.
+    const observeWrite=async <T,>(stage:"intake_update"|"intake_create",run:()=>Promise<T>)=>{
+      const start=performance.now();
+      try{
+        const result=await run();
+        observe?.(stage,"ok",performance.now()-start);
+        return result;
+      }catch(error){observe?.(stage,"failed",performance.now()-start);throw error;}
+    };
+    if(spaceRole==="asistente")observe?.("intake_role","blocked");
     if(spaceRole==="asistente")return {filled:false,created:false,message:"Tu rol no permite crear fichas."};
     if(spoken.rename){
       const {patientId,expectedName}=spoken.rename;
@@ -2023,6 +2034,7 @@ export default function Home(){
     // «Ficha rápida» (21-dic-2026): con nombre y apellido (y RUT si lo dijo) se crea y no se pregunta nada más.
     if(intake.quick)newPatientQuickRef.current=true;
     let genderNote="";
+    if(modalRef.current&&modalRef.current!=="patient")observe?.("intake_context","blocked");
     if(modalRef.current&&modalRef.current!=="patient")return {filled:false,created:false,message:"Hay otra ventana abierta. Pide cerrarla antes del nuevo ingreso."};
     // Ingreso en curso: la ficha ya se creó con el nombre y el apellido; cada dato nuevo se guarda de inmediato en ella.
     const current=liveIntakeRef.current,currentPatient=current&&Date.now()-current.at<20*60_000?patients.find(item=>item.id===current.id):undefined;
@@ -2030,10 +2042,12 @@ export default function Home(){
       const problem=modalRef.current||section!=="Ficha clínica"||savingRef.current
         ? "Vuelve a la ficha del ingreso y espera a que termine el guardado."
         : intakeRutProblem(intake.rutTargetId,selectedIdRef.current,currentPatient,intake.fields.rut??"");
+      if(problem)observe?.("intake_context","blocked");
       if(problem)return {filled:false,saved:false,message:problem};
     }
     if(intake.resume&&(Object.keys(intake.fields).length||intake.differentPerson||saveNow||intake.skip?.length))return {filled:false,inProgress:true,message:"Para retomar, llama solo con resume=true y sin otros datos."};
     if(intake.resume&&!currentPatient&&modalRef.current!=="patient")return {resumeUnavailable:true,filled:false,message:"No hay un ingreso activo en esta pantalla. Identifica la ficha existente; no crees otra."};
+    if(currentPatient&&selectedId!==currentPatient.id&&!intake.differentPerson)observe?.("intake_context","blocked");
     if(currentPatient&&selectedId!==currentPatient.id&&!intake.differentPerson)return {filled:false,inProgress:true,message:"El ingreso sigue vinculado a otra ficha. Identifícala y vuelve a abrirla antes de continuar; no se escribió nada."};
     const sameName=!intake.differentPerson&&((intake.fields.name===undefined)||(currentPatient!==undefined&&namesMatch(currentPatient.name,intake.fields.name)));
     if(current&&currentPatient&&sameName){
@@ -2053,11 +2067,12 @@ export default function Home(){
       let latest=currentPatient;
       if(written.length){
         try{
-          const data=await persist({...payload,expectedBudgetScope:budgetCreationScope},()=>{
+          const data=await observeWrite("intake_update",()=>persist({...payload,expectedBudgetScope:budgetCreationScope},()=>{
             if(selectedIdRef.current!==currentPatient.id||liveIntakeRef.current!==current||budgetScopeRef.current!==budgetCreationScope)
               throw new Error("Cambió la ficha del ingreso. Revisa la ficha antes de continuar.");
-          });
+          }));
           if(data.patient?.id!==currentPatient.id)return {filled:false,uncertain:true,verified:false,message:"No pude comprobar la ficha del ingreso. Revisa el dato antes de repetir."};
+          if(f.rut && payload.documentType==="rut" && !sameRut(f.rut,data.patient?.rut))observe?.("intake_id","failed");
           if(f.rut && payload.documentType==="rut" && (data.patient?.id!==currentPatient.id || !sameRut(f.rut,data.patient?.rut)))
             return {filled:false,saved:false,verified:false,message:"No pude verificar el RUT devuelto por la ficha. Revisa el ingreso antes de repetir."};
           latest={...currentPatient,...data.patient} as Patient;
@@ -2074,8 +2089,10 @@ export default function Home(){
     // ¿Ya está ingresado? Mismo RUT: nunca se duplica. Mismo nombre: se pregunta si es otra persona.
     const found=registeredMatches(intake.fields,patients);
     const describe=(item:Patient)=>({patientId:item.id,name:item.name,rut:item.rut||"",birthDate:item.birthDate||""});
+    if(found.byRut.length)observe?.("duplicate_id","blocked");
     if(found.byRut.length>1)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:"El documento corresponde a varias fichas. Pide identificar la ficha correcta antes de abrirla. No crees otra."};
     if(found.byRut.length)return {filled:false,created:false,alreadyRegistered:true,matches:found.byRut.map(describe),message:`Ya está ingresado con ese documento: ${found.byRut[0].name}. Abre su ficha con open_patient_record (patientId ${found.byRut[0].id}); no se crea otra.`};
+    if(found.byName.length&&!intake.differentPerson)observe?.("duplicate_name","blocked");
     if(found.byName.length&&!intake.differentPerson)return {filled:false,created:false,alreadyRegistered:true,matches:found.byName.map(describe),message:registeredNameMessage(found.byName,section==="Ficha clínica"?selectedIdRef.current:null)};
     if(modalRef.current!=="patient")openNewPatientForm("");
     if(intake.quick)newPatientQuickRef.current=true;
@@ -2099,7 +2116,7 @@ export default function Home(){
       savingRef.current=true;setSaving(true);
       try{
         const intakeId=selectedPatientIntakeId??undefined;
-        const created=await savePatientDraft(draft,intakeId);
+        const created=await observeWrite("intake_create",()=>savePatientDraft(draft,intakeId));
         if(intakeId)setPendingPatientIntakes(previous=>previous.filter(item=>item.id!==intakeId));
         const extrasNow=liveProfilePatch(profileRef.current);
         liveIntakeRef.current={id:created.id,at:Date.now(),reasonSet:Boolean(draft.reason.trim())};
@@ -2116,11 +2133,12 @@ export default function Home(){
       return {filled:true,written,created:false,inProgress:true,form:shown,pending,nextQuestion:guide.nextQuestion,remaining:guide.remaining,canSave:guide.canSave,message:skippedNote+genderNote+"Escribí "+(written.join(", ")||"nada nuevo")+" en «Nuevo paciente». Aún no se guarda. "+guide.message};
     }
     if(!draft.name||draft.name.trim().split(/\s+/).filter(Boolean).length<2)return {filled:written.length>0,written,created:false,inProgress:true,form:shown,nextQuestion:newPatientGuide({...draft,...liveProfilePatch(profileRef.current)},newPatientSkippedRef.current,newPatientQuickRef.current).nextQuestion,message:"Para guardar falta el nombre y al menos un apellido. Pregúntalo: ¿Nombre y apellido del paciente?"};
+    if(savingRef.current)observe?.("intake_busy","waiting");
     if(savingRef.current)return {filled:true,created:false,message:"Ya se está guardando la ficha. Espera el resultado."};
     savingRef.current=true;setSaving(true);
     try{
       const intakeId=selectedPatientIntakeId??undefined;
-      const created=await savePatientDraft(draft,intakeId);
+      const created=await observeWrite("intake_create",()=>savePatientDraft(draft,intakeId));
       if(intakeId)setPendingPatientIntakes(previous=>previous.filter(item=>item.id!==intakeId));
       resetModal();newPatientSkippedRef.current=[];newPatientMissRef.current={};newPatientQuickRef.current=false;
       return {filled:true,created:true,patientId:created.id,name:created.name,rut:created.rut||"",pending,message:genderNote+"Ficha creada"+(pending.length?". Queda pendiente: "+pending.join(", ")+"; se completa después en «Editar datos».":".")};
