@@ -8,6 +8,7 @@ import { Mic, Pause, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatFdi } from "@/app/clinical-data";
 import { pickLatinVoice } from "@/lib/dictation/speech";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { guideAuthorize, guideFace, guideHear, guideSite, guideStart, siteName, type GuideOutcome, type GuideRecord, type GuideState } from "@/lib/dictation/perio-guide";
 import type { GuideLive } from "@/components/perio-live-readout";
 
@@ -41,6 +42,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
+  const { numbering } = useDentalNumbering();
   const [listening, setListening] = useState(false);
   const [saved, setSaved] = useState<number[]>([]);
   const stateRef = useRef<GuideState | null>(null);
@@ -148,7 +150,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     const current = stateRef.current;
     if (!current || current.done) return;
     setHeard(utterance);
-    const out = guideHear(current, utterance, firstName, typed);
+    const out = guideHear(current, utterance, firstName, typed, numbering);
     // El navegador no dio una medida válida: se intenta una vez con la transcripción de OpenAI de ese mismo fragmento.
     if (out.miss && !typed && clip.current.enabled && clip.current.recorder) {
       speaking.current = true;
@@ -165,7 +167,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
           const response = await fetch("/api/audio-transcription", { method: "POST", body: form, signal: AbortSignal.timeout(12_000) });
           const data = await response.json().catch(() => ({})) as { text?: string };
           if (response.ok && data.text?.trim() && stateRef.current === current) {
-            const second = guideHear(current, data.text, firstName);
+            const second = guideHear(current, data.text, firstName, false, numbering);
             if (!second.miss) { setHeard(`${utterance} → ${data.text}`); speaking.current = false; setTranscribing(false); settle(second); return; }
           }
         }
@@ -174,7 +176,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
       if (stateRef.current !== current) return;
     }
     settle(out);
-  }, [firstName, settle, takeClip]);
+  }, [firstName, numbering, settle, takeClip]);
   const authorize = useCallback((tooth: number) => {
     const current = stateRef.current;
     if (!current || current.done) return false;

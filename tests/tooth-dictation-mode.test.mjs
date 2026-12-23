@@ -24,12 +24,13 @@ test('el modo pieza deja pasar cambios de la pieza elegida y bloquea si el dicta
   assert.deepEqual(scopeToothProposal([intended, other], 36), { otherTeeth: [24], changes: [] });
 });
 
-test('la pregunta visible conserva FDI y Chile, y la voz usa Chile 1–32', () => {
+test('la pregunta visible conserva FDI y Chile, y la voz usa la nomenclatura configurada', () => {
   assert.equal(toothPrompt('diagnosis', 11), '¿Cuál es el diagnóstico o hipótesis diagnóstica de la pieza FDI 1.1 (Chile 8)?');
   assert.equal(toothPrompt('plan', 11), '¿Qué plan de tratamiento preliminar propones para la pieza FDI 1.1 (Chile 8)?');
-  assert.equal(toothSpeechPrompt('diagnosis', 11), '¿Cuál es el diagnóstico o hipótesis diagnóstica de la pieza número 8?');
-  assert.equal(toothSpeechPrompt('plan', 11), '¿Qué plan de tratamiento preliminar propones para la pieza número 8?');
+  assert.equal(toothSpeechPrompt('diagnosis', 11, 'chile'), '¿Cuál es el diagnóstico o hipótesis diagnóstica de la pieza número 8?');
+  assert.equal(toothSpeechPrompt('plan', 11, 'chile'), '¿Qué plan de tratamiento preliminar propones para la pieza número 8?');
   assert.equal(toothChileSpeechLabel(11), 'la pieza número 8');
+  assert.equal(toothSpeechPrompt('plan', 11, 'fdi'), '¿Qué plan de tratamiento preliminar propones para la pieza uno punto uno?');
   assert.equal(toothChileSpeechLabel(53), 'la pieza chilena C');
 });
 

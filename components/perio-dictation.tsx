@@ -3,6 +3,7 @@ import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { formatFdi } from "@/app/clinical-data";
 import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
@@ -21,9 +22,10 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const livePreview = useLivePreview();
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const { numbering } = useDentalNumbering();
   const [help, setHelp] = useState(false);
   useEffect(() => () => engine.current?.abort(), []);
-  const result = phase === "review" ? parsePerioDictation(text) : null;
+  const result = phase === "review" ? parsePerioDictation(text, numbering) : null;
 
   const start = () => {
     engine.current ??= createAudioTranscription();
@@ -56,7 +58,7 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
       <p><strong>Margen:</strong> «margen cero uno uno», «recesión dos dos uno», «margen menos uno» si la encía cubre la UAC.</p>
       <p><strong>Sangrado y supuración:</strong> «sangrado mesial y distal», «sangrado» solo marca los tres sitios de la cara, «supuración distal».</p>
       <p><strong>Un sitio suelto:</strong> «mesiovestibular siete», «distolingual seis». <strong>Otros:</strong> «movilidad dos», «furca uno».</p>
-      <p>«Uno seis» o «1.6» es FDI; «pieza 3» sin más es numeración chilena, como en el resto de la aplicación. El audio se envía a OpenAI solo para transcribirlo.</p>
+      <p>«Uno seis» o «1.6» es FDI; {numbering === "chile" ? "«pieza 14» sin más es la 14 chilena" : numbering === "fdi" ? "«pieza 14» sin más es la 1.4" : "di el punto, porque no se pudo leer tu nomenclatura"}, según tu Configuración. El audio se envía a OpenAI solo para transcribirlo.</p>
     </div>}
     <LivePreviewText preview={livePreview} recording={phase === "recording"} transcribing={phase === "transcribing"} />
     {error && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-xs text-rose-900">{error}</p>}
