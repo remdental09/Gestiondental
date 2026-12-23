@@ -72,8 +72,8 @@ export function liveResumeEvents(context: string, batchId: string) {
   ];
 }
 
-export type StartupStage = "microphone" | "ice" | "request" | "server" | "remote" | "connected" | "channel" | "ready" | "response" | "failed";
-export type StartupTiming = { trigger: "button" | "wake"; marks: Partial<Record<StartupStage, number>> };
+export type StartupStage = "permission" | "capture" | "close" | "microphone" | "ice" | "request" | "server" | "remote" | "connected" | "channel" | "ready" | "response" | "failed";
+export type StartupTiming = { access?: string; trigger: "button" | "wake"; marks: Partial<Record<StartupStage, number>> };
 /** Duraciones del servidor, sin identificadores ni contenido de la conversación. */
 export type LiveServerTiming = {
   validationMs: number;
@@ -103,9 +103,13 @@ export class LiveStartupTiming {
     this.clock = clock;
     this.began = clock();
   }
+  private accessLabel = "";
+  access(label: string) {
+    if (this.marks.request === undefined) this.accessLabel = label;
+  }
   mark(stage: StartupStage) {
     if (this.marks[stage] === undefined) this.marks[stage] = Math.max(0, Math.round(this.clock() - this.began));
-    return { trigger: this.trigger, marks: { ...this.marks } };
+    return { trigger: this.trigger, marks: { ...this.marks }, ...(this.accessLabel ? {access:this.accessLabel} : {}) };
   }
 }
 
@@ -138,4 +142,19 @@ export async function waitForLiveTrack(microphone: Promise<MicrophoneResult>, ti
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+/** Diagnóstico local del último inicio. No contiene datos de voz, identificadores ni direcciones de red. */
+export function liveRequestSummary(timing: StartupTiming) {
+  const {request, capture, close, microphone, ice} = timing.marks;
+  if (request === undefined) return timing.access || "";
+  const audio = capture ?? microphone;
+  const parallel = audio === undefined || request < audio;
+  const last = Math.max(audio ?? 0, ice ?? 0);
+  const outcome = close !== undefined && close > last && request - close < 50
+    ? "Esperó el cierre anterior"
+    : parallel ? "Solicitud en paralelo con el micrófono"
+    : ice !== undefined && ice > (audio ?? 0) ? "Esperó la red"
+    : "Solicitud después de la captura";
+  return [outcome, timing.access].filter(Boolean).join(" · ");
 }
