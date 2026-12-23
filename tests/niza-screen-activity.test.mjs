@@ -104,3 +104,7 @@ test("el panel presenta solo con petición expresa en el turno vigente y modo co
   assert.match(source("lib/live-view.ts"), /No llames show_app por tu cuenta si no lo pidió/);
   assert.match(source("app/page.tsx"), /target\.section==="Pacientes" && target\.search!==undefined\)setSearch\(target\.search\)/);
 });
+
+test("los exámenes recibidos abren su sección por el id interno, no por el nombre visible", () => {
+  assert.deepEqual(screenActivity("list_received_medical", {}).target, { kind: "section", section: "Exámenes y pases" });
+});
