@@ -188,6 +188,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   const clinicalContext = useRef(new ClinicalContext());
   const visitRef=useRef(new ClinicalVisit());
   const screenRef = useRef(screen);
+  const taskScopeRef = useRef(taskScope);
+  useEffect(() => { taskScopeRef.current = taskScope; }, [taskScope]);
   const handWatchRef = useRef(new HandChangeWatch());
   useEffect(() => {
     screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId);
@@ -1956,7 +1958,14 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify({ ...result, done: result.saved === true && result.verified === true });
                 } else if (item.name === COMPLETE_TASK) {
-                  const result = await runLiveTask(callArgs, voiceApproved, { section: screenRef.current?.section, tab: screenRef.current?.tab, patientId: screenRef.current?.patientId, read: liveRead });
+                  const scope = taskScopeRef.current;
+                  const result = await runLiveTask(callArgs, voiceApproved, {
+                    section: screenRef.current?.section, tab: screenRef.current?.tab, patientId: patientAtCall, read: liveRead, scope,
+                    current: () => screenRef.current?.patientId === patientAtCall && taskScopeRef.current === scope &&
+                      orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open",
+                    place: () => JSON.stringify([screenRef.current?.section, screenRef.current?.tab]),
+                    progress: (index, total, label) => setNavigationMessage(`Paso ${index} de ${total} · ${label}`),
+                  });
                   setNavigationMessage(result.needsVoiceConfirmation && result.question ? result.question : result.nextQuestion ?? result.message);
                   output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveUiNames.has(item.name)) {

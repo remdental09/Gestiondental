@@ -1,4 +1,5 @@
 import { captureQuickSave, verifyQuickSave } from "./quick-evolution-proof.ts";
+import { executeTaskRow, parseTaskRows, rowText, TaskProgress, type TaskRow } from "./live-task-sequence.ts";
 import { actTurn } from "./live-showcase.ts";
 import { readWhole, type LiveRead } from "./live-write-verify.ts";
 import { activeDialog, dialogTitle, fieldValue, visible } from "./live-ui.ts";
@@ -10,7 +11,7 @@ import { formatFdiTooth } from "./tooth-numbering.ts";
 import { faceName } from "./tooth-story.ts";
 import { toothButton, toothOnScreen } from "./live-tooth-target.ts";
 import { askVoiceConfirmation } from "./live-voice-confirm.ts";
-import { COMPLETE_TASK } from "./live-task-tools.ts";
+import { COMPLETE_TASK, MAX_TASK_STEPS } from "./live-task-tools.ts";
 import { answeredBy, facesFrom, facesInOrder, isCommitLabel, nextTaskStep, numberingInOrder, numberingOf, pickPreset, presetOf, teethFrom, teethInOrder, type Face, type TaskGoal, type TaskStep, type TaskView } from "./niza-task-plan.ts";
 
 /**
@@ -19,14 +20,15 @@ import { answeredBy, facesFrom, facesInOrder, isCommitLabel, nextTaskStep, numbe
  * a ciegas: si un paso no deja la pantalla como debía, lo dice y para. Guardar exige el «sí» sobre lo que se leyó en voz alta.
  */
 export type TaskResult = {
-  done: boolean; message: string; steps?: string[]; nextQuestion?: string; missing?: string[]; options?: string[]; inProgress?: boolean;
+  done: boolean; message: string; completedSteps?: number; totalSteps?: number; steps?: string[]; nextQuestion?: string; missing?: string[]; options?: string[]; inProgress?: boolean;
   needsVoiceConfirmation?: true; confirmationId?: string; question?: string; saved?: boolean; verified?: boolean; uncertain?: boolean; stopped?: boolean;
   useInstead?: string; failedStep?: string; pendingSteps?: string[]; view?: string[]; candidates?: string[];
 };
-export type TaskContext = { section?: string; tab?: string; patientId?: number; read?: LiveRead };
+export type TaskContext = { section?: string; tab?: string; patientId?: number; read?: LiveRead; scope?: string;
+  current?: () => boolean; place?: () => string; progress?: (index: number, total: number, label: string) => void };
 
-const MAX_STEPS = 24;
-const STOPPED = "El profesional te detuvo. No seguí: lo hecho hasta aquí quedó en pantalla, sin guardar. Espera su próxima indicación.";
+const taskActive = (context: TaskContext, turn: number) => actTurn() === turn && context.current?.() !== false;
+const STOPPED = "Se detuvo la tarea o cambió la ficha. Revisa el último paso antes de continuar.";
 const text = (value: unknown, max = 300) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
 const all = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector));
 const isOpen = (el: HTMLElement) => el.isConnected && el.getAttribute("data-state") !== "closed";
@@ -65,11 +67,13 @@ function observe(): TaskView {
 // ——— Ejecutar ———
 const press = (el: HTMLElement | null | undefined, double = false): Promise<ComputerResult> => el ? runLiveComputer("click", { ref: refFor(el), ...(double ? { double } : {}) }) : Promise.resolve({ done: false, message: "Ese control no está a la vista." });
 
-async function act(step: TaskStep): Promise<ComputerResult> {
+async function act(step: TaskStep, active: () => boolean): Promise<ComputerResult> {
   const form = formEl();
+  const stopped = { done: false, cancelled: true, message: STOPPED };
+  if (!active()) return stopped;
   switch (step.do) {
     case "open_chart": return press(chartTab());
-    case "pick_tooth": return press(await toothButton(step.tooth));
+    case "pick_tooth": { const button = await toothButton(step.tooth); return active() ? press(button) : stopped; }
     case "open_form": return press(evolveButton());
     case "pick_preset": {
       const find = () => input(form, "evolve-quick-" + step.preset);
@@ -77,13 +81,15 @@ async function act(step: TaskStep): Promise<ComputerResult> {
         // Un filtro de especialidad o una búsqueda la escondía.
         const search = input(form, "evolve-search");
         if (search?.value) await runLiveComputer("type_text", { ref: refFor(search), mode: "clear", text: "" });
+        if (!active()) return stopped;
         if (!find()) await press(inside(form, '[aria-label="Filtrar prestaciones por especialidad"] button').find(button => /^Todas/.test(button.textContent ?? "")));
       }
-      return press(find());
+      return active() ? press(find()) : stopped;
     }
     case "faces": {
       let last: ComputerResult = { done: true, message: "" };
       for (const box of inside<HTMLInputElement>(form, "[data-evolve-face]")) {
+        if (!active()) return stopped;
         if (box.checked === step.faces.includes(box.dataset.evolveFace as Face)) continue;
         last = await press(box);
         if (last.done === false) return last;
@@ -123,7 +129,8 @@ function told(step: TaskStep, tooth = 11): string {
 // ——— Memoria de la tarea: solo en esta pestaña y mientras siga la misma ventana ———
 type Draft = { key: string; answered: Set<string>; asked: string; operation?: string };
 let draft: Draft = { key: "", answered: new Set(), asked: "" };
-let sequence: { key: string; next: number; layer: string } | null = null;
+let sequence: { key: string; next: number; id: string; turn: number; layer: Element | null; title: string;
+  place: string; steps: string[] } | null = null;
 export function resetTasks() { draft = { key: "", answered: new Set(), asked: "" }; sequence = null; }
 
 /** La autorización corresponde a una operación concreta, aunque se vuelva a abrir un diálogo idéntico. */
@@ -133,21 +140,23 @@ async function confirmAndVerify(view: TaskView, steps: string[], context: TaskCo
     try { await readWhole(context.read, "list_patient_evolutions", { patientId: context.patientId, fromDate: day, toDate: day }); }
     catch { /* la lectura decisiva es la posterior por identificador */ }
   }
-  if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
+  if (!taskActive(context, turn)) return { done: false, stopped: true, steps, message: STOPPED };
   const dialog = reviewEl();
   if (!token || !context.patientId || dialog?.dataset.reviewOperation !== token ||
       Number(dialog.dataset.reviewPatient) !== context.patientId || observe().review?.text !== view.review?.text)
     return { done: false, saved: false, steps, message: "Cambió la ficha o la revisión. No pulsé nada. Vuelve a leerla y pide nueva confirmación." };
   const slot = captureQuickSave(token);
   try {
-    const pressed = await act({ do: "confirm" });
+    const pressed = await act({ do: "confirm" }, () => taskActive(context, turn));
     if (pressed.done === false) return { done: false, saved: false, steps, message: pressed.message };
     let now = observe();
-    for (let waited = 0; waited < 20_000 && now.form && !now.form.problem; waited += 200) { await wait(200); now = observe(); }
+    for (let waited = 0; waited < 20_000 && taskActive(context, turn) && now.form && !now.form.problem; waited += 200) { await wait(200); now = observe(); }
     resetTasks();
+    if (!taskActive(context, turn)) return { done: false, stopped: true, uncertain: true, steps, message: STOPPED };
     const proof = slot.result();
     if (proof && proof.patientId === context.patientId && proof.date === day && proof.steps.every(step => step.tooth === view.form?.tooth)) {
       const result = await verifyQuickSave(proof);
+      if (!taskActive(context, turn)) return { done: false, stopped: true, uncertain: true, steps, message: STOPPED };
       if (result?.verified) return { done: true, saved: true, verified: true, steps: [...steps, "Guardé"],
         message: proof.steps.length ? "Comprobé la evolución y cada cambio del odontograma." : "Comprobé la evolución en la ficha." };
       if (result?.note) return { done: false, saved: true, uncertain: true, verified: false, steps,
@@ -184,12 +193,12 @@ async function runTreatment(args: Record<string, unknown>, approved: boolean, co
   const { goal } = parsed, turn = actTurn(), patient = context.patientId;
   const steps: string[] = [];
   const fail = (message: string, failedStep: string): TaskResult => ({ done: false, steps, failedStep, message: message + " No se guardó nada.", view: snapshot({ maxLines: 25 }).lines });
-  let lastKey = "";
-  for (let count = 0; count < MAX_STEPS; count++) {
-    if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
+  const progress = new TaskProgress();
+  for (let count = 0; count < MAX_TASK_STEPS; count++) {
+    if (!taskActive(context, turn)) return { done: false, stopped: true, steps, message: STOPPED };
     const view = observe();
     if (view.form) {
-      const preset = goal.preset?.id ?? view.form.preset, key = [patient ?? "", view.form.tooth, preset].join(":");
+      const preset = goal.preset?.id ?? view.form.preset, key = [context.scope ?? "", patient ?? "", view.form.tooth, preset].join(":");
       if (draft.key !== key) draft = { key, answered: new Set(), asked: "" };
       for (const item of answeredBy(presetOf(preset), goal)) draft.answered.add(item);
     }
@@ -202,16 +211,15 @@ async function runTreatment(args: Record<string, unknown>, approved: boolean, co
       return { done: false, inProgress: true, steps, missing: step.key.split(","), nextQuestion: question, ...(step.options ? { options: step.options } : {}), message: "Falta solo eso: haz esta pregunta y vuelve a llamar complete_task con la respuesta y lo ya dicho. Nada está guardado." };
     }
     if (step.do === "confirm") return confirmAndVerify(view, steps, context, turn);
-    // El mismo paso dos veces seguidas: la pantalla no quedó como debía.
-    const key = JSON.stringify(step);
-    if (key === lastKey) return fail(`Lo intenté y la pantalla no cambió (${told(step, view.form?.tooth) || "revisión"}).`, told(step, view.form?.tooth) || step.do);
-    lastKey = key;
-    const result = await act(step);
-    if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
+    if (!progress.advance(view, step)) return fail("Volví al mismo paso con la misma pantalla. Me detuve para no repetirlo.", told(step, view.form?.tooth) || step.do);
+    const result = await act(step, () => taskActive(context, turn));
+    if (!taskActive(context, turn)) return { done: false, stopped: true, steps, message: STOPPED };
     // Tras abrir algo se espera a que esté; los demás pasos ya esperaron a la pantalla.
     await settleScreen({ minMs: 40 });
+    if (!taskActive(context, turn)) return { done: false, stopped: true, steps, message: STOPPED };
     if (step.do === "review") {
-      for (let waited = 0; waited < 3000 && !observe().review && !observe().form?.problem; waited += 100) await wait(100);
+      for (let waited = 0; waited < 3000 && taskActive(context, turn) && !observe().review && !observe().form?.problem; waited += 100) await wait(100);
+      if (!taskActive(context, turn)) return { done: false, stopped: true, steps, message: STOPPED };
       const now = observe();
       if (!now.review) return { done: false, steps, message: (now.form?.problem || "La app no abrió la revisión.") + " No se guardó nada.", failedStep: "Revisar" };
       draft.asked = now.review.text;
@@ -227,49 +235,65 @@ async function runTreatment(args: Record<string, unknown>, approved: boolean, co
 }
 
 // ——— Secuencias en cualquier pantalla ———
-type Row = { accion: string; en: string; valor: string };
-const layerNow = () => { const panel = openPanel(), dialog = activeDialog(); return panel ? panelTitle(panel) : dialog ? dialogTitle(dialog) : ""; };
-const rowText = (row: Row) => row.accion.replace("_", " ") + " «" + row.en + "»" + (row.valor ? ": " + row.valor : "");
+const layerNow = () => openPanel() ?? activeDialog() ?? null;
+const layerName = () => { const panel = openPanel(), dialog = activeDialog(); return panel ? panelTitle(panel) : dialog ? dialogTitle(dialog) : ""; };
 
-async function runRows(rows: Row[], args: Record<string, unknown>, approved: boolean, context: TaskContext): Promise<TaskResult> {
-  const key = JSON.stringify([context.patientId, rows]), turn = actTurn(), steps: string[] = [];
-  // Con el «sí» sigue desde el paso que lo esperaba; sin él, desde el comienzo.
+async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved: boolean, context: TaskContext): Promise<TaskResult> {
+  const key = JSON.stringify([context.scope, context.patientId, rows]), turn = actTurn();
+  const active = () => taskActive(context, turn);
+  const place = () => context.place?.() ?? JSON.stringify([context.section, context.tab]);
   const resumed = approved && sequence?.key === key ? sequence : null;
-  if (approved && (!resumed || resumed.layer !== layerNow())) { sequence = null; return { done: false, message: "La pantalla cambió desde que preguntaste: no pulsé nada. Mira la pantalla y propón de nuevo lo que falta." }; }
   sequence = null;
+  if (approved && (!resumed || resumed.id !== args.confirmationId || resumed.turn !== turn ||
+      resumed.layer !== layerNow() || resumed.title !== layerName() || resumed.place !== place())) {
+    return { done: false, message: "Cambió la pantalla o la confirmación. No pulsé nada. Revisa lo pendiente." };
+  }
+  const steps = resumed?.steps.slice() ?? [];
+  const interrupted = (): TaskResult => ({ done: false, stopped: true, steps, completedSteps: steps.length, totalSteps: rows.length,
+    message: "Secuencia interrumpida. Comprueba el último paso antes de continuar. No repitas lo hecho." });
   for (let index = resumed?.next ?? 0; index < rows.length; index++) {
-    if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
+    if (!active()) return interrupted();
     const row = rows[index], authorized = index === resumed?.next;
-    const pending = rows.slice(index).map(rowText);
+    const progress = { steps, completedSteps: index, totalSteps: rows.length };
     const ask = (question: string): TaskResult => {
-      sequence = { key, next: index, layer: layerNow() };
-      return { ...askVoiceConfirmation(COMPLETE_TASK, args, question), steps, pendingSteps: pending };
+      const prompt = askVoiceConfirmation(COMPLETE_TASK, args, question);
+      sequence = { key, next: index, id: prompt.confirmationId, turn, layer: layerNow(), title: layerName(),
+        place: place(), steps: steps.slice() };
+      return { ...prompt, ...progress, pendingSteps: rows.slice(index).map(rowText) };
     };
     const clicking = row.accion === "pulsar" || row.accion === "doble_clic";
-    if (clicking && !authorized && isCommitLabel(row.en)) return ask(`${steps.length ? "Está todo listo. " : ""}Falta «${row.en}»${layerNow() ? ` en «${layerNow()}»` : ""}. ¿Lo hago?`);
-    let result = clicking ? await runLiveComputer("click", { label: row.en, ...(row.accion === "doble_clic" ? { double: true } : {}) }, authorized)
-      : row.accion === "elegir" ? await runLiveComputer("choose_option", { label: row.en, option: row.valor })
-      : row.accion === "escribir" ? await runLiveComputer("type_text", { label: row.en, text: row.valor })
-      : await runLiveComputer("look_at_screen", { expect: row.en });
-    // Una transición lenta admite otra observación. Pulsar, escribir o elegir son acciones de un solo intento.
-    if (row.accion === "comprobar" && result.verified === false) {
-      await settleScreen({ minMs: 180 });
-      if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
-      result = await runLiveComputer("look_at_screen", { expect: row.en });
-    }
+    if (clicking && !authorized && isCommitLabel(row.en))
+      return ask(`Falta «${row.en}»${row.contexto ? " en «" + row.contexto + "»" : ""}${layerName() ? " en «" + layerName() + "»" : ""}. ¿Lo hago?`);
+    context.progress?.(index + 1, rows.length, row.accion.replace("_"," ") + " · " + row.en);
+    const result = await executeTaskRow(row, authorized, runLiveComputer, active, () => settleScreen({ minMs: 180 }));
+    if (!active() || result.cancelled) return interrupted();
     if (result.needsVoiceConfirmation) return ask(result.question ?? `Voy a pulsar «${row.en}». ¿Lo hago?`);
-    if (result.done === false || result.verified === false) return { done: false, steps, failedStep: rowText(row), pendingSteps: pending, message: `Me detuve en ${rowText(row)}. ${result.message}`, ...(result.options ? { options: result.options } : {}), ...(result.candidates ? { candidates: result.candidates } : {}), view: result.view ?? snapshot({ maxLines: 25 }).lines };
+    if (result.done !== true || result.verified === false || result.inView === false) {
+      // Un paso incierto queda separado de lo pendiente. Nunca sugerir repetir una escritura.
+      const uncertain = row.accion !== "comprobar" && row.accion !== "mostrar" && result.pressed !== false;
+      return { done: false, ...progress, failedStep: rowText(row), pendingSteps: rows.slice(index + (uncertain ? 1 : 0)).map(rowText),
+        ...(uncertain ? { uncertain: true, verified: false } : {}),
+        message: `Me detuve en el paso ${index + 1} de ${rows.length}. ${result.message}` + (uncertain ? " Comprueba el resultado antes de continuar." : ""),
+        ...(result.options ? { options: result.options } : {}), ...(result.candidates ? { candidates: result.candidates } : {}),
+        view: result.view ?? snapshot({ maxLines: 25 }).lines };
+    }
     steps.push(rowText(row));
   }
-  return { done: true, steps, message: "Hice los pasos y la pantalla respondió a cada uno. Si alguno guardaba datos, comprueba el resultado antes de decir que quedó guardado.", view: snapshot({ maxLines: 25 }).lines };
+  return { done: true, steps, completedSteps: steps.length, totalSteps: rows.length,
+    message: "Completé la secuencia en pantalla. Verifica los datos guardados en la ficha antes de confirmar un guardado.",
+    view: snapshot({ maxLines: 25 }).lines };
 }
 
 /** approved=true solo con el «sí» vigente para esta misma llamada (confirmationId). */
 export async function runLiveTask(args: Record<string, unknown>, approved = false, context: TaskContext = {}): Promise<TaskResult> {
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
-  if (Array.isArray(args.pasos) && args.pasos.length > 10) return { done: false, message: "Hay más de diez pasos. Divide la orden antes de empezar. No ejecuté ninguno." };
-  const rows = (Array.isArray(args.pasos) ? args.pasos : []).map(item => { const row = (item ?? {}) as Record<string, unknown>; return { accion: text(row.accion), en: text(row.en, 120), valor: text(row.valor, 2000) }; });
-  if (!rows.length) return runTreatment(args, approved, context);
-  if (rows.some(row => !["pulsar", "doble_clic", "escribir", "elegir", "comprobar"].includes(row.accion) || !row.en || ["escribir", "elegir"].includes(row.accion) && !row.valor)) return { done: false, message: "Cada paso lleva accion y en; escribir y elegir llevan además valor." };
+  if (args.confirmationId && !approved) return { done: false, message: "La confirmación no está vigente. Revisa lo pendiente sin repetir acciones." };
+  if (context.current?.() === false) return { done: false, stopped: true, message: "La ficha o la sesión cambió. No inicié la orden." };
+  const rows = parseTaskRows(args.pasos);
+  if (typeof rows === "string") return { done: false, message: rows };
+  if (!rows.length) {
+    sequence = null;
+    return runTreatment(args, approved, context);
+  }
   return runRows(rows, args, approved, context);
 }
