@@ -261,7 +261,7 @@ export class NizaClinicOperations {
       : args.action === "apply" && this.pending(args.reviewId)?.operation === "digest_send";
   }
   /** Destinatario de la agenda: correo dictado, persona del equipo, quien ya la recibe o la única asistente. */
-  private async digestRecipient(fields: Data, digest: Data): Promise<{ email: string; label: string }> {
+  private async digestRecipient(fields: Data, digest: Data): Promise<{ email: string; label: string; checkDuty?: boolean }> {
     if (digest.mailConnected === false) fail("Falta conectar el correo de envío de la clínica (Configuración, «Correo para confirmar citas»). No se envió nada.");
     const dictated = text(fields.toEmail) || (/@|\barroba\b/i.test(text(fields.recipient)) ? text(fields.recipient) : "");
     if (dictated) {
@@ -280,12 +280,18 @@ export class NizaClinicOperations {
     if (found.ok) return found;
     // La asistente aún no acepta la invitación, pero su correo ya está guardado como quien recibe la agenda.
     if (found.reason === "nadie" && found.asksAssistant && configuredIsAssistant(configured, members)) return { email: configured, label: readEmailAloud(configured) };
+    // Si se nombró al técnico y al turno juntos, no atribuir la dirección guardada a esa persona.
+    const duty = /\b(?:personal\s+t[eé]cnico|t[eé]cnic[oa]\s+de\s+turno|asistente\s+de\s+turno)\b/i.test(text(fields.recipient));
+    if (duty && found.reason === "nadie" && isValidEmail(configured) && configuredIsAssistant(configured, members)) {
+      return {email: configured, label: readEmailAloud(configured), checkDuty: true};
+    }
     return fail(found.error);
   }
   async run(args: Data, current: () => boolean, approved = false, observe?: Observe): Promise<Data> {
     let phase: ExtraStage = "authorization";
     const agenda = this.leavesScreenAlone(args);
     if (!current()) return { error: "La sesión cambió." };
+    if (agenda) observe?.(args.action === "prepare" ? "agenda_prepare" : "agenda_apply", "ok");
     if (this.busy && args.action !== "list" && args.action !== "capabilities") return { error: "Hay una operación en curso." };
     try {
       if (args.action === "capabilities") return clinicCapabilities(args.screen);
@@ -355,7 +361,7 @@ export class NizaClinicOperations {
           context = " de " + text(item.patientName) + " del " + text(item.dueOn);
         }
         if (!current()) fail("La sesión cambió.");
-        const question = recipient ? "¿Envío la agenda actualizada a " + recipient.label + "?"
+        const question = recipient?.checkDuty ? "No pude verificar el nombre. ¿Envío la agenda al correo de turno " + recipient.label + "?" : recipient ? "¿Envío la agenda actualizada a " + recipient.label + "?"
           : definitions[op][1] + context + " con estos datos " + JSON.stringify(visible) + ". ¿Confirmas?";
         const review = { id: this.uuid(), operation: op, fields: recipient ? { toEmail: recipient.email } : fields, question, snapshot, expires: Date.now() + VOICE_CONFIRM_TTL_MS, requestId: this.uuid() };
         if (this.busy) fail("Hay una operación en curso.");

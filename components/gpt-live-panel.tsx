@@ -6,6 +6,7 @@ import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-o
 import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
 import { asksLastVisit, spokenVisitDate, visitForDictation, type VisitResult } from "@/lib/niza-last-visit";
+import { AgendaConfirmation } from "@/lib/niza-agenda-confirm";
 import { alreadySavedReview, EvolutionSaveConsent } from "@/lib/live-evolution-consent";
 import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
@@ -1553,6 +1554,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       const mobileRecord = new MobileRecordScope();
       const android = androidHandsFree(navigator.userAgent, floating, startsInChat) ? new AndroidClinicalScope() : undefined;
       const saveConsent = new EvolutionSaveConsent();
+        const agendaConfirmation = new AgendaConfirmation();
       const evolutionSaveQuestion = (plan: VoiceReviewPlan) => {
         saveConsent.offer(plan,budgetTurnRef.current);
         return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday())},!!android);
@@ -1926,7 +1928,16 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
               }
               const navigationTool = liveNavigationNames.has(item.name);
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
-              if (clinicOperationsNames.has(item.name)) callArgs=clinicOperations.current.confirmationArgs(callArgs);
+              if (clinicOperationsNames.has(item.name) && !taskStop && !engineCall && !retryReasoning) {
+                if (clinicOperations.current.leavesScreenAlone(callArgs)) {
+                  for(let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)
+                    await new Promise(resolve=>window.setTimeout(resolve,50));
+                  if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+                  const words=turnIsCurrent() && budgetTranscriptFinalRef.current && !transcriptFreshRef.current ? utteranceRef.current : "";
+                  callArgs=agendaConfirmation.resume(callArgs,budgetTurnRef.current,words);
+                } else agendaConfirmation.clear();
+                callArgs=clinicOperations.current.confirmationArgs(callArgs);
+              } else agendaConfirmation.clear();
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
@@ -2113,7 +2124,9 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                       output=JSON.stringify({...result,engine:enginesRef.current.engine,availability:enginesRef.current.describe(names)});
                     }else if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
                       const confirmation=askVoiceConfirmation(item.name,{action:"apply",reviewId:result.reviewId},result.question);
-                      output=JSON.stringify({...result,...confirmation});
+                      if (active() && turnIsCurrent() && budgetTranscriptFinalRef.current && !transcriptFreshRef.current)
+                        agendaConfirmation.offer(callArgs,result.reviewId,confirmation.confirmationId,budgetTurnRef.current);
+                      output=JSON.stringify({...result,...confirmation,nextAction:"apply"});
                     }else{
                       if(result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                       output=JSON.stringify(result);

@@ -49,6 +49,10 @@ export function askVoiceConfirmation(name: string, args: Record<string, unknown>
   const text = question.replace(/\s+/g, " ").trim().slice(0, 400) || "¿Lo hago?";
   const id = newId();
   pending.set(id, { key: voiceActionKey(name, args), question: text, expires: now + VOICE_CONFIRM_TTL_MS });
+  if (name === "manage_clinic_operations" && args.action === "apply" && typeof args.reviewId === "string") {
+    return { needsVoiceConfirmation:true, done:false, confirmationId:id, question:text,
+      message:"Pregunta una vez. Con el sí usa manage_clinic_operations con action=apply, reviewId y confirmationId de esta respuesta. No repitas prepare ni agregues fields. Sin autorización no ejecutes." };
+  }
   return {
     needsVoiceConfirmation: true, done: false, ...(name === "press_button" ? { pressed: false as const } : {}), confirmationId: id, question: text,
     message: "Todavía no lo hice. Pregunta en voz alta: «" + text + "» Si dice que sí, repite la misma llamada con confirmationId=" + id + ". Si dice que no, no lo hagas.",

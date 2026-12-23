@@ -742,6 +742,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-aplicar-respuesta", tipo: "comportamiento", motores: "base",
+    orden: ["agenda", "reenvia", "tecnic", "turno"], ejemplo: "Reenvía la agenda al técnico de turno",
+    regla: "Tras confirmar el correo de agenda usa apply con reviewId y confirmationId. No vuelvas a preparar la misma solicitud.",
+    codigo: { archivo: "lib/niza-agenda-confirm.ts", contiene: "AgendaConfirmation" },
+    origen: { fecha: "2026-12-23", motivo: "En manos libres el envío quedaba repetidamente a la espera de confirmación." },
+    prueba: "tests/niza-agenda-confirm.test.mjs", estado: "vigente",
+  },
+  {
     id: "operaciones-directas-reversibles", tipo: "comportamiento", motores: "base",
     orden: ["favorit", "contactado", "nomenclatura"], ejemplo: "Marca esta prestación como favorita",
     regla: "Ejecuta las preferencias y marcas reversibles autorizadas con execute y verifica el resultado. Para envíos y acciones sensibles conserva la revisión y no repitas la pregunta.",
