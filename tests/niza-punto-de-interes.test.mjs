@@ -21,9 +21,9 @@ test('punto de interés: solo cuenta como a la vista si empieza bajo lo fijo y d
   assert.equal(startsInView(40, 120, 800), false, 'tapado por la cabecera');
 });
 
-test('modo de Niza: app instalada = manos libres; navegador = con pantalla; la elección manual manda', () => {
+test('modo de Niza en escritorio y teléfono', () => {
   assert.equal(resolveNizaMode(null, true), 'manos');
-  assert.equal(resolveNizaMode(null, false), 'pantalla', 'navegador de PC o iPhone cuenta como pantalla');
+  assert.equal(resolveNizaMode(null, false), 'pantalla', 'navegador de PC cuenta como pantalla');
   assert.equal(resolveNizaMode(null, false, true), 'manos', 'Android parte en manos libres aunque sea el navegador');
   assert.equal(resolveNizaMode('pantalla', true), 'pantalla');
   assert.equal(resolveNizaMode('manos', false), 'manos');
@@ -53,7 +53,7 @@ test('panel: abre el punto de interés tras navegar y manda el modo al abrir la 
   assert.match(panel, /data-testid="niza-mode-toggle"/);
   assert.match(source('app/api/live/session/route.ts'), /mode: \(body as Record<string, unknown>\)\.mode === "pantalla"/);
   // Codex (PR 882): el cambio manual de modo se respeta al volver del segundo plano y «Voz sola» activa la pantalla del micrófono.
-  // Desde el 16-dic-2026 al volver vale lo guardado a mano (no el «Ir a SpeakDent» de esa visita) y Android cuenta como manos libres.
+  // Desde el 16-dic-2026 al volver vale lo guardado a mano (no el «Ir a SpeakDent» de esa visita) y el teléfono cuenta como manos libres.
   assert.match(panel, /installed: handsFreeHome && homeMode === "manos", hiddenMs/);
   assert.match(panel, /else if \(floating\) setLauncher\(true\)/);
 });

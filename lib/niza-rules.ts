@@ -201,6 +201,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-muestra-lo-que-hace.test.mjs", estado: "vigente",
   },
   {
+    id: "vista-inicio-manos-libres", tipo: "vista", motores: "base",
+    orden: ["manos libres", "iniciar niza"], ejemplo: "Quiero iniciar Niza en manos libres",
+    regla: "Al abrir SpeakDent en el teléfono se muestra Manos libres. «Ir a SpeakDent» cambia la vista solo durante esa visita. Abrir la pantalla del micrófono no inicia una conversación.",
+    codigo: { archivo: "lib/install-app.ts", contiene: 'if (phone) return "manos"' },
+    origen: { fecha: "2026-12-23", motivo: "Al iniciar en el celular aparecía la aplicación en lugar de la pantalla de Manos libres." },
+    prueba: "tests/niza-manos-libres-android.test.mjs", estado: "vigente",
+  },
+  {
     id: "vista-telefono-solo-si-lo-pide", tipo: "vista", motores: "base",
     orden: ["muestr", "ensena", "quiero ver", "dejame ver"], ejemplo: "Muéstrame la receta de Juan Pérez",
     regla: "En el teléfono (manos libres) no muestres pantallas por iniciativa propia: solo «muéstrame», «quiero ver» o «abre…» autorizan mostrar; entonces abre exactamente eso y llama show_app.",
