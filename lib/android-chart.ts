@@ -67,7 +67,11 @@ function matches(chart:Row, {name,args}:ToothAction) {
       ["condition","depth","restorationStage","restorationMaterial"].every(key => wanted[key] == null || wanted[key] === actual[key]);
   }
   const extra = row(chart.extras)[tooth];
-  const present = status === args.status || (isLesionStatus(String(args.status)) && Array.isArray(extra) && extra.includes(args.status));
+  // applyStatusToChart elimina el estado principal y las lesiones adicionales al marcar sano.
+  // Las superficies se registran por separado y no se deducen del estado general.
+  const present = args.status === "Sin hallazgos"
+    ? (status === undefined || status === "Sin hallazgos") && (extra === undefined || (Array.isArray(extra) && extra.length===0))
+    : status === args.status || (isLesionStatus(String(args.status)) && Array.isArray(extra) && extra.includes(args.status));
   if (args.remove === true) return !present;
   const crown = row(row(chart.crowns)[tooth]);
   return present && (!args.crownMaterial || crown.material === args.crownMaterial) &&

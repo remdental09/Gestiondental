@@ -7,6 +7,7 @@ import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-c
 import { LiveDictationBridge } from "../lib/live-dictation-bridge.ts";
 import { evolutionSaveQuestion } from "../lib/live-evolution-guide.ts";
 import { isFinishedDialog, hasUnsavedTyping } from "../lib/live-cleanup.ts";
+import { applyStatusToChart } from "../lib/tooth-status.ts";
 import { parseLiveNavigation } from "../lib/live-navigation.ts";
 
 const lookup = id => ({androidIdentified:"name",matchCount:1,matches:[{id,name:"Persona Ficticia "+(id===1?"Uno":"Dos")}]});
@@ -158,4 +159,26 @@ test("la recuperación del dictado comprueba la acción vinculada, sin recrear l
   assert.equal(reviewRecovery(a,before,edited),"check");
   assert.equal(reviewRecovery(a,before,{...edited,history:[a]}),"received");
   assert.equal(reviewDetailMatches(a,edited),false);
+});
+
+test("Sin hallazgos se verifica con el estado canónico vacío y sin lesiones adicionales",async()=>{
+  const actions=androidMarks({patientId:2,changes:[{teeth:["3.6","3.7"],status:"Sin hallazgos"}]}).actions;
+  assert.equal(actions.length,2);
+  for (const preserveLesion of [false,true]) {
+    const chart={teeth:{36:"Ausente",37:"Corona"},extras:{37:["Granuloma apical"]},surfaces:{}};
+    let writes=0;
+    const result=await applyAndroidChart(actions,{
+      current:()=>true,
+      read:async id=>({found:true,patient:{id},odontogram:structuredClone(chart),odontogramUpdatedAt:String(writes)}),
+      write:async ({args})=>{
+        applyStatusToChart(chart,args.toothFDI,args.status);
+        if (preserveLesion && args.toothFDI===37) chart.extras[37]=["Granuloma apical"];
+        return {saved:true,verified:true,patientId:2,chartVersion:String(++writes)};
+      }
+    });
+    assert.equal(writes,2);
+    assert.deepEqual(chart.teeth,{});
+    assert.equal(result.verified,!preserveLesion);
+    assert.equal(result.applied,preserveLesion?1:2);
+  }
 });
