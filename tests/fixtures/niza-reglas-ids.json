@@ -99,5 +99,7 @@
   "operaciones-directas-reversibles",
   "agenda-correo-de-turno",
   "movil-evolucion-segundo-plano",
-  "agenda-aplicar-respuesta"
+  "agenda-aplicar-respuesta",
+  "voz-operacion-despedida",
+  "voz-evolucion-basica"
 ]

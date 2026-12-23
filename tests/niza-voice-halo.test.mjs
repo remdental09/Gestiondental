@@ -107,7 +107,8 @@ test('launcher attaches only remote audio and keeps the existing playback and st
   assert.doesNotMatch(panel,/halo\.style\.transform|halo\.style\.opacity/);
   assert.match(panel,/prefers-reduced-motion: reduce/);
   assert.match(panel,/haloSpeaking \? "Hablando" : "Escuchando"/);
-  assert.match(panel,/onClick=\{event => listening \? finishSession\(\) : void startSession\("button","voice",event\.isTrusted\)\}/);
+  assert.match(panel,/const endByButton = \(\) => \{\s*monitorRef\.current\?\.stop\("manual_end"\);\s*finishSession\(\);\s*\}/);
+  assert.match(panel,/onClick=\{event => listening \? endByButton\(\) : void startSession\("button","voice",event\.isTrusted\)\}/);
 });
 
 test('light expands gently with voice but always ends inside reserved space', () => {

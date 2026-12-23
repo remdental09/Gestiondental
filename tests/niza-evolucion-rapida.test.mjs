@@ -32,15 +32,17 @@ async function timed(agent) {
 
 test("dictado de voz: una sola vuelta al modelo en vez de las vueltas del agente", async () => {
   const agent = await timed(true);
-  const voice = await timed(false);
+  const voice = await timed(dictationAgentWanted({voice:true, listed:true, sensitivity:"basic"}));
   assert.equal(agent.calls, 2, "el agente pide herramientas y vuelve a enviar las ~68.000 instrucciones");
   assert.equal(voice.calls, 1);
   assert.match(voice.usedModel, /^openai\/gpt-5\.6-luna$/);
   assert.ok(voice.ms < agent.ms * 0.75, `voz ${Math.round(voice.ms)} ms vs agente ${Math.round(agent.ms)} ms`);
 });
 
-test("agente: la voz usa el mismo motor que la ventana a mano; NIZA_DICTATION_AGENT=0 vuelve a la pasada única", () => {
-  assert.equal(dictationAgentWanted({ voice: true, listed: true }), true);
+test("agente: voz básica en una pasada, revisión completa y dictado manual conservan sus herramientas", () => {
+  assert.equal(dictationAgentWanted({ voice: true, listed: true }), false);
+  assert.equal(dictationAgentWanted({ voice: true, listed: true, sensitivity:"full" }), true);
+  assert.equal(dictationAgentWanted({ voice: true, listed: true, sensitivity:"full", flag:"0" }), false);
   assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "1" }), true);
   assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "0" }), false);
   assert.equal(dictationAgentWanted({ voice: false, listed: true }), true, "el botón Dictar de la ficha queda igual");

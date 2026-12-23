@@ -33,6 +33,10 @@ export const signals = {
   context:"Ficha o contexto", motor:"Motor de dictado", server:"Respuesta del servidor",
   timeout:"Tiempo de espera", offline:"Sin conexión", exception:"Red o excepción local",
   audio:"Interrupción de audio", connection:"Conexión de voz perdida", expired:"Sesión vencida",
+  manual_end:"Cierre desde el botón de Niza", voice_end:"Cierre por despedida de voz",
+  idle_end:"Cierre por inactividad", work_end:"Límite de trabajo de la sesión",
+  credit_end:"Se agotó el tiempo disponible", remote_end:"Cierre informado por el servicio de voz",
+  replaced:"Nueva sesión de Niza", unmounted:"Se desmontó el panel de Niza",
   exit:"Salida de la página", closed:"Fin de sesión durante la operación", readback:"Relectura",
   model:"Error comunicado por GPT Live", queue:"Espera de ejecución",
 };
