@@ -14,7 +14,7 @@ import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { useNizaClapWake } from "@/components/use-niza-clap-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LayoutGrid, Mic, Volume2 } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
@@ -23,7 +23,7 @@ import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
-import { cameFromLogin, isAndroidDevice, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
+import { cameFromLogin, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
 import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
@@ -3241,8 +3241,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   const [launcher, setLauncher] = useState(false);
   // Modo de Niza: voz sola (app instalada, conduciendo) o con pantalla (PC o navegador). Se detecta solo y se puede cambiar a mano.
   const [nizaMode, setNizaMode] = useState<NizaMode>("pantalla");
-  // Android: una elección de pantalla vale únicamente en este documento/panel; nunca heredarla al abrir de nuevo.
-  const androidVisitModeRef = useRef<NizaMode | null>(null);
+  // Teléfono: una elección de pantalla vale únicamente en este documento/panel; nunca heredarla al abrir de nuevo.
+  const phoneVisitModeRef = useRef<NizaMode | null>(null);
   const nizaModeRef = useRef<NizaMode>("pantalla");
   // Zoom de pantalla: botones + / − y rótulo; sigue también lo que Niza cambie por voz (lib/live-zoom.ts).
   const [zoomPercent, setZoomPercent] = useState(100);
@@ -3275,8 +3275,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     setNizaMode(next);
     nizaModeRef.current = next;
     try {
-      if (isAndroidDevice(navigator.userAgent)) {
-        androidVisitModeRef.current = next;
+      if (isPhoneUserAgent(navigator.userAgent)) {
+        phoneVisitModeRef.current = next;
         window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY);
       } else if (remember) { window.localStorage.setItem(NIZA_MODE_KEY, next); window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); }
       else window.sessionStorage.setItem(NIZA_VISIT_MODE_KEY, next);
@@ -3353,31 +3353,31 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     if (!sessionOpen && returnToMicRef.current && launcherUsedRef.current) { returnToMicRef.current = false; setLauncher(true); }
     if (ended && launcherUsedRef.current && !handoffInProgress.current && !handoffNotice) void tidyPopups();
   }, [sessionOpen]);
-  useEffect(() => {
+  // Resuelve el modo antes del primer repintado al terminar la carga diferida del panel.
+  useLayoutEffect(() => {
     if (!floating) return;
     const installed = isInstalledDisplay(query => window.matchMedia(query).matches, (navigator as Navigator & { standalone?: boolean }).standalone, navigator.userAgent);
-    // Android (Chrome, app instalada o cápsula) parte en manos libres igual que la app instalada del iPhone (Luis, 16-dic-2026).
-    const android = isAndroidDevice(navigator.userAgent);
-    const handsFreeHome = installed || android;
+    const phone = isPhoneUserAgent(navigator.userAgent);
+    const handsFreeHome = installed || phone;
     let stored: string | null = null, visit: string | null = null;
     try { stored = storedNizaMode(window.localStorage.getItem(NIZA_MODE_KEY), window.localStorage.getItem(LEGACY_NIZA_MODE_KEY)); } catch { /* sin almacenamiento */ }
     const freshLogin = cameFromLogin(document.referrer, window.location.origin);
     try {
-      visit = android ? androidVisitModeRef.current : freshLogin ? null : window.sessionStorage.getItem(NIZA_VISIT_MODE_KEY);
-      if (freshLogin || android) window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY);
+      visit = phone ? phoneVisitModeRef.current : freshLogin ? null : window.sessionStorage.getItem(NIZA_VISIT_MODE_KEY);
+      if (freshLogin || phone) window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY);
     } catch { /* sin sessionStorage */ }
     const search = window.location.search;
     const explicitLaunch = wantsNizaLaunch(search);
-    const mode = explicitLaunch ? "manos" : startupNizaMode({ visit, stored, installed, android });
+    const mode = explicitLaunch ? "manos" : startupNizaMode({ visit, stored, installed, phone });
     if (!sessionOpenRef.current) { setNizaMode(mode); nizaModeRef.current = mode; }
-    if (android && explicitLaunch) androidVisitModeRef.current = "manos";
+    if (phone && explicitLaunch) phoneVisitModeRef.current = "manos";
     let shown = false;
-    // Chrome/PWA puede restaurar sessionStorage tras cerrar la app: no usar esa marca para Android.
-    try { if (!android) shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1" && !freshLogin; } catch { /* sin sessionStorage: se ofrece igual */ }
+    // Safari y Chrome pueden restaurar sessionStorage incluso al reabrir desde el ícono.
+    try { if (!phone) shown = sessionStorage.getItem(NIZA_LAUNCHER_KEY) === "1" && !freshLogin; } catch { /* sin sessionStorage: se ofrece igual */ }
     if (!sessionOpenRef.current && !draftRef.current && !handoffInProgress.current &&
         shouldShowNizaLauncher({ search, installed: handsFreeHome && mode === "manos", shownThisVisit: shown })) {
       setLauncher(true);
-      if (!android) try { sessionStorage.setItem(NIZA_LAUNCHER_KEY, "1"); } catch { /* nada */ }
+      if (!phone) try { sessionStorage.setItem(NIZA_LAUNCHER_KEY, "1"); } catch { /* nada */ }
     }
     if (wantsNizaLaunch(search)) window.history.replaceState(window.history.state, "", window.location.pathname + searchWithoutNizaLaunch(search) + window.location.hash);
     let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
@@ -3386,10 +3386,10 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       // Tras un rato fuera vale lo guardado (no el «Ir a SpeakDent» de esa visita): vuelve como si se abriera desde el ícono.
       let remembered: NizaMode | null = null;
       try { remembered = storedNizaMode(window.localStorage.getItem(NIZA_MODE_KEY), window.localStorage.getItem(LEGACY_NIZA_MODE_KEY)); } catch { /* sin almacenamiento */ }
-      const homeMode = startupNizaMode({ visit: null, stored: remembered, installed, android });
+      const homeMode = startupNizaMode({ visit: null, stored: remembered, installed, phone });
       const protectedWork = !!draftRef.current || saving.current || handoffInProgress.current || evolutionMicRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || !!blockingDialog(document);
-      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: handsFreeHome && homeMode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current || voiceStatusRef.current === "starting" || voiceStatusRef.current === "closing", android, protectedWork })) {
-        if (android) androidVisitModeRef.current = null;
+      if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: handsFreeHome && homeMode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current || voiceStatusRef.current === "starting" || voiceStatusRef.current === "closing", phone, installedPhoneHome: installed && screenRef.current?.section === "Inicio", protectedWork })) {
+        if (phone) phoneVisitModeRef.current = null;
         try { window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); } catch { /* nada */ }
         setNizaMode("manos"); nizaModeRef.current = "manos";
         setLauncher(true);
