@@ -18,6 +18,14 @@ const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replac
 const CLINICAL = / (evoluci|dicta|dictado|anota |hoy le hice|odontograma|periodont|sondaje|pieza|diente|molar|caries|corona|obturaci|resina|endodonci|exodonci|implante|radiograf|tomograf|imagen|foto|anamnesis|receta|recet|certificado|consentimiento|farmac|dosis|medicamento|antibiotic|alergi|diagnostic|tratamiento|limpieza|higiene|ortodonci|cad cam)/;
 const MANAGEMENT = / (agenda|agend|cita|reagend|disponibilidad|horas? libres?|presupuest|cotiz|pagos?|pagad|pagu|abono|cobr|caja|saldo|deud|moros|me deben|me debe |deben en total|por cobrar|boleta|recordator|recuerdame|avisame|anotame|rut |run |telefono|celular|correo|mail |direccion|bloque|confirmacion|lista de llamadas|nuevo ingreso|nuevo paciente)/;
 
+/** Una referencia al día de la cita puede completar la orden clínica del turno anterior. */
+export function continuesEvolution(order: string, previous: string[]) {
+  const text = plain(order);
+  return asksLastVisit(text) && / (dia|fecha|anda|busca|fue|corresponde|de su ultima|su ultima|en la ultima)/.test(text)
+    && !/ (agend|reagend|cancel|program|mueve|cambia|cobr|pago|presupuest)/.test(text)
+    && previous.some(turn => / evoluci/.test(plain(turn)));
+}
+
 /** Motor que necesita la orden; null si no se reconoce o si pide ambos (entonces decide Niza). */
 export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));

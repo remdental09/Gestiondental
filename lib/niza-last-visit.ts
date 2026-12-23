@@ -39,15 +39,16 @@ export type VisitResult = { patientId?: number; clinicalDate?: string; candidate
 export function visitForDictation(value: VisitResult | null, patientId: number, date: unknown, evolutionId: unknown, clarified = false) {
   if (!value || value.patientId !== patientId || !Array.isArray(value.evolutionIds))
     return { nextQuestion: "No pude verificar la agenda de esta ficha. ¿Qué fecha tuvo la atención?" };
+  const ids = value.evolutionIds;
   if (clarified && !value.clinicalDate && value.candidateDate && date === value.candidateDate) {
     value = {...value, clinicalDate:value.candidateDate, nextQuestion:undefined};
   }
   if (!value.clinicalDate) return { nextQuestion: value.nextQuestion || "¿Qué fecha tuvo la atención?" };
   if (date !== undefined && date !== value.clinicalDate)
     return { nextQuestion: "La última atención figura el " + value.clinicalDate + ". ¿Qué fecha debo usar?" };
-  if (evolutionId != null && !value.evolutionIds.includes(Number(evolutionId)))
+  if (evolutionId != null && !ids.includes(Number(evolutionId)))
     return { nextQuestion: "Esa evolución no corresponde a la atención encontrada. ¿Cuál quieres complementar?" };
-  if (value.evolutionIds.length && evolutionId == null)
+  if (ids.length && evolutionId == null)
     return { nextQuestion: value.nextQuestion || "Ya hay una evolución ese día. ¿Quieres complementarla?" };
   return { clinicalDate: value.clinicalDate };
 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { engineForOrder, orderGuide } from "../lib/niza-order-guide.ts";
+import { continuesEvolution, engineForOrder, orderGuide } from "../lib/niza-order-guide.ts";
 import { lastVisit, visitForDictation } from "../lib/niza-last-visit.ts";
 
 const now = "2026-12-23T14:30:00Z";
@@ -14,6 +14,12 @@ test("evolución pendiente se resuelve desde clínica aunque se mencione la agen
   assert.match(orderGuide(order,"Inicio"),/lastVisit/);
   assert.equal(engineForOrder("Busca en agenda y dicta la evolución del último control"),"clinico");
   assert.equal(engineForOrder("Reagenda su última cita"),"gestion");
+});
+test("el día de su última cita retoma la orden previa de evolución sin cambiar de motor",()=>{
+  const previous=["Haz la evolución pendiente de este paciente"];
+  assert.equal(continuesEvolution("Anda al día de su última cita",previous),true);
+  assert.equal(continuesEvolution("Anda al día de su última cita",[]),false);
+  assert.equal(continuesEvolution("Reagenda su última cita",previous),false);
 });
 test("descarta horas futuras, otros pacientes, cancelaciones, inasistencias y rechazos",()=>{
   const later={...visit,day:"2026-12-23"};

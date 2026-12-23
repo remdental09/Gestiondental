@@ -78,7 +78,7 @@ import { askVoiceConfirmation, appointmentMissingFields, DIRECT_WRITES, describe
 import { describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { liveFailureMessage, recordLiveFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
-import { engineForOrder, orderGuide } from "@/lib/niza-order-guide";
+import { continuesEvolution, engineForOrder, orderGuide } from "@/lib/niza-order-guide";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
@@ -332,7 +332,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     else if (text) resumeUiControl();
     if (!engines || !text || preparedOrderRef.current === text) return;
     preparedOrderRef.current = text;
-    const engine = engineForOrder(text);
+    const engine = continuesEvolution(text, previousUtterances()) ? "clinico" : engineForOrder(text);
     const guide = orderGuide(text, placeRef.current, engine);
     // Un «sí» o «gracias» a mitad de una tarea no es una orden nueva: conserva la guía y el motor que ya estaban.
     if (!guide && !engine) return;
