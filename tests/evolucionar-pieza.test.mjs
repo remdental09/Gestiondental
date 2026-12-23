@@ -95,7 +95,9 @@ test('lo que la pieza no admite se rechaza antes de crear la evolución', () => 
 
 test('«Evolucionar pieza» crea la evolución y liga a ella los cambios del odontograma', () => {
   const page = src('app/page.tsx'), route = src('app/api/clinical/route.ts');
-  assert.match(page, /action:"addNote",patientId,\.\.\.\(target\.kind==="zone"\?evolveZoneNote\(target\.zone,input,note\):evolveNote\(/);
+  assert.match(page, /const content=target\.kind==="zone"\?evolveZoneNote\(target\.zone,input,note\):evolveNote\(tooth,input,note,status\)/);
+  assert.match(page, /action:"addNote",patientId,\.\.\.content,clinicalDate:date,requestId,chartHandled:true,expectedBudgetScope:budgetCreationScope/);
+  assert.match(page, /reportQuickSave\(operation,\{patientId,requestId,noteId:saved\.note\.id,scope:budgetCreationScope,date,\.\.\.content,steps\}\)/);
   assert.match(page, /sourceEvolutionId:saved\.note\.id,sourceActionId:`evolve:\$\{index\}`/);
   assert.match(route, /input\.chartHandled !== true/);
 });

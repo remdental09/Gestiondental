@@ -64,6 +64,10 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «¿Por qué Niza no conectaba hace un rato?». Origen: PR 1150, 2026-12-22: Luis: «No se pudo conectar con GPT-Live» en cada intento; una reserva sin cierre confirmado bloqueaba la cuenta hasta 60 minutos. Prueba: `tests/niza-reserva-pegada.test.mjs`.
 - **ingreso-escolaridad-pendiente**: Si dice «siguiente» en escolaridad, omite esa caja. Ante un homónimo espera la identificación.
   - Motor: todos. Ejemplo: «Siguiente en escolaridad». Origen: 2026-12-22: Una opción de escolaridad omitida volvía a bloquear el ingreso. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
+- **pausa-orden-expresa**: Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.
+  - Motor: todos. Ejemplo: «No sigas, espera un segundo». Origen: 2026-12-22: El ruido y las frases ajenas reactivaban acciones detenidas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
+- **retomar-verificacion-pendiente**: Al retomar, identifica la ficha y relee el resultado incierto antes de hacer cambios. Nunca repitas automáticamente una escritura.
+  - Motor: todos. Ejemplo: «Retoma la tarea pendiente». Origen: 2026-12-22: Se perdía el paso pendiente al terminar la sesión de voz. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
@@ -111,6 +115,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Retoma el documento pendiente». Origen: 2026-12-22: El corte por inactividad interrumpía documentos con campos aún pendientes. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 - **odontograma-referencia-activa**: Comprueba pieza y ventana en view antes de elegir. Si cambió la referencia o no se verificó el doble clic, revisa los controles actuales sin repetir el gesto.
   - Motor: todos. Ejemplo: «Selecciona corona PFU». Origen: 2026-12-22: Una referencia vencida y las tarjetas de coronas parecidas bloqueaban la selección. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
+- **controles-contexto-clinico**: Ante controles de distintas piezas o filas pregunta cuál. Si la pantalla tarda, comprueba otra vez sin repetir el clic.
+  - Motor: todos. Ejemplo: «Editar la prestación». Origen: 2026-12-22: La visibilidad podía desempatar botones de distintas filas clínicas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 
 ### Confirmaciones por voz
 
@@ -131,6 +137,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Guárdalo, déjalo listo el presupuesto». Origen: PR 1083, 2026-12-19: Niza no guardaba borradores de presupuesto por voz o preguntaba de nuevo. Prueba: `tests/niza-budget-save.test.mjs`.
 - **confirmar-descartar-borradores-una-vez**: Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha. Si la lista de la ficha abierta tiene un único borrador, «descártalo» usa ese draftId y la única confirmación hablada. No pulses el botón para abrir un cuadro del navegador.
   - Motor: gestion. Ejemplo: «Elimina los otros 3 borradores». Origen: 2026-12-20: Luis en el chat: «Elimina los otros 3» + «Sí» y Niza respondió «No se descartó ninguno… la herramienta no permitió completar el descarte». Prueba: `tests/niza-descartar-borradores.test.mjs`.
+- **evolucion-recibo-exacto**: Verifica la evolución por su operación y cada marca por pieza y cara. Si solo consta la nota, informa qué falta y evita duplicarla.
+  - Motor: todos. Ejemplo: «Comprueba la evolución rápida». Origen: 2026-12-22: Una nota o marca simultánea ajena podía dar por verificada otra intervención. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 
@@ -184,6 +192,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «¿Puedes abrirlo, el borrador?». Origen: 2026-12-20: Una petición expresa de abrir el borrador fue rechazada por los filtros de presentación. Prueba: `tests/niza-budget-presentation.test.mjs`.
 - **vista-borrador-voz-estable**: Una petición explícita de ver el borrador solo permite mostrarlo. Si falta la orden, conserva el borrador y pregunta una vez.
   - Motor: todos. Ejemplo: «Muéstrame el borrador del presupuesto». Origen: 2026-12-22: La voz llegaba por fragmentos sin evento final y bloqueaba la vista del borrador. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
+- **borrador-vista-con-contexto**: Muestra el borrador solo a petición expresa. Un pronombre requiere un borrador identificado y nunca autoriza guardarlo.
+  - Motor: todos. Ejemplo: «¿Me muestras el presupuesto?». Origen: 2026-12-22: La vista interpretaba de forma distinta órdenes de voz ya terminadas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 
 ## Reglas por tema
 

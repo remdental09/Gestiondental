@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Niza y la verificación de tareas · 22 de diciembre de 2026
+
+- En evolución rápida, la revisión identifica la operación y la ficha. Tras la confirmación se comprueba la nota vigente por solicitud, paciente, fecha y contenido, y cada hito del odontograma por su vínculo, pieza y atributos. Un guardado parcial requiere revisión. Solo se reintenta la lectura.
+- Una orden expresa levanta la pausa. La vista del presupuesto requiere contexto para pronombres. La reanudación guarda tipo y hora durante diez minutos en la pestaña, separados por profesional y espacio. El aviso de verificación pendiente no es autorización de escritura.
+- La agenda avisa si falla alguna cuenta y muestra la lectura común más antigua. No certifica una cita individual. El informe local agrupa fallos por categorías fijas, sin entrenar modelos ni enviar texto clínico.
+- Prueba de regresión en `tests/niza-verificacion-integral.test.mjs`. Pendiente la validación de escritorio con voz real y cuentas de prueba de Calendar.
+
 ## Niza completa órdenes de varios pasos · 22 de diciembre de 2026
 - Pedido de Luis: un agente que observe, interprete, ejecute y vuelva a observar («Agrega una resina compuesta»). Función `complete_task`: `lib/niza-task-plan.ts` decide un paso según lo que se ve (puro) y `lib/live-task-agent.ts` lo ejecuta y vuelve a mirar.
 - Lo que el formulario trae de fábrica (zirconio, overlay, cara oclusal del sellante) no cuenta como dicho y se pregunta. Las caras con caries ya registrada sí quedan propuestas y se leen antes de guardar.

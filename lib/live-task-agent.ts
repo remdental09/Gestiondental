@@ -1,3 +1,4 @@
+import { captureQuickSave, verifyQuickSave } from "./quick-evolution-proof.ts";
 import { actTurn } from "./live-showcase.ts";
 import { readWhole, type LiveRead } from "./live-write-verify.ts";
 import { activeDialog, dialogTitle, fieldValue, visible } from "./live-ui.ts";
@@ -120,44 +121,41 @@ function told(step: TaskStep, tooth = 11): string {
 }
 
 // ——— Memoria de la tarea: solo en esta pestaña y mientras siga la misma ventana ———
-type Draft = { key: string; answered: Set<string>; asked: string };
+type Draft = { key: string; answered: Set<string>; asked: string; operation?: string };
 let draft: Draft = { key: "", answered: new Set(), asked: "" };
 let sequence: { key: string; next: number; layer: string } | null = null;
 export function resetTasks() { draft = { key: "", answered: new Set(), asked: "" }; sequence = null; }
 
-async function readRecord(context: TaskContext, day: string): Promise<{ notes: Array<{ id: number; title: string }>; chart: string } | null> {
-  if (!context.read || !context.patientId) return null;
-  try {
-    const [list, chart] = await Promise.all([
-      readWhole(context.read, "list_patient_evolutions", { patientId: context.patientId, fromDate: day, toDate: day }) as Promise<{ evolutions?: Array<{ id: number; title: string }> } | null>,
-      readWhole(context.read, "get_dental_chart", { patientId: context.patientId }),
-    ]);
-    return Array.isArray(list?.evolutions) ? { notes: list.evolutions, chart: JSON.stringify(chart ?? null) } : null;
-  } catch { return null; }
-}
-
-/** Guarda lo ya leído y autorizado, espera la respuesta de la app y relee la ficha. */
+/** La autorización corresponde a una operación concreta, aunque se vuelva a abrir un diálogo idéntico. */
 async function confirmAndVerify(view: TaskView, steps: string[], context: TaskContext, turn: number): Promise<TaskResult> {
-  const day = view.form?.date ?? "";
-  const drawn = /actualiza el odontograma/.test(view.review?.text ?? "");
-  const before = await readRecord(context, day);
-  // La lectura previa tarda: si mientras tanto lo detuvieron o cambió la revisión, no se guarda.
+  const day = view.form?.date ?? "", token = draft.operation;
+  if (context.read && context.patientId) {
+    try { await readWhole(context.read, "list_patient_evolutions", { patientId: context.patientId, fromDate: day, toDate: day }); }
+    catch { /* la lectura decisiva es la posterior por identificador */ }
+  }
   if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
-  if (observe().review?.text !== view.review?.text) return { done: false, saved: false, steps, message: "La revisión cambió antes de guardar: no pulsé nada. Vuelve a llamar complete_task para leerla de nuevo." };
-  const pressed = await act({ do: "confirm" });
-  if (pressed.done === false) return { done: false, saved: false, steps, message: pressed.message };
-  let now = observe();
-  for (let waited = 0; waited < 20_000 && now.form && !now.form.problem; waited += 200) { await wait(200); now = observe(); }
-  if (now.form) return now.form.problem
-    ? { done: false, saved: false, steps, message: now.form.problem }
-    : { done: false, uncertain: true, steps, message: "La app todavía no responde al guardado. No lo repitas: revisa las evoluciones de la ficha antes de decir que quedó." };
-  resetTasks();
-  const after = before && await readRecord(context, day);
-  const note = after && after.notes.find(item => !before.notes.some(old => old.id === item.id));
-  const chartChanged = !!after && after.chart !== before.chart;
-  if (note) return { done: true, saved: true, verified: !drawn || chartChanged, steps: [...steps, "Guardé"], message: `Quedó en la evolución (releída)${drawn ? chartChanged ? " y en el odontograma (releído)" : "; no vi un cambio nuevo en el odontograma: puede que ya estuviera marcado, revísalo con get_dental_chart" : ""}.` };
-  // Que la ventana se cierre no prueba el guardado: sin releer la evolución no se afirma.
-  return { done: false, uncertain: true, verified: false, steps, message: "La ventana se cerró, pero no pude comprobar en la ficha que la evolución quedó. No digas que se guardó ni lo repitas: compruébalo con list_patient_evolutions." };
+  const dialog = reviewEl();
+  if (!token || !context.patientId || dialog?.dataset.reviewOperation !== token ||
+      Number(dialog.dataset.reviewPatient) !== context.patientId || observe().review?.text !== view.review?.text)
+    return { done: false, saved: false, steps, message: "Cambió la ficha o la revisión. No pulsé nada. Vuelve a leerla y pide nueva confirmación." };
+  const slot = captureQuickSave(token);
+  try {
+    const pressed = await act({ do: "confirm" });
+    if (pressed.done === false) return { done: false, saved: false, steps, message: pressed.message };
+    let now = observe();
+    for (let waited = 0; waited < 20_000 && now.form && !now.form.problem; waited += 200) { await wait(200); now = observe(); }
+    resetTasks();
+    const proof = slot.result();
+    if (proof && proof.patientId === context.patientId && proof.date === day && proof.steps.every(step => step.tooth === view.form?.tooth)) {
+      const result = await verifyQuickSave(proof);
+      if (result?.verified) return { done: true, saved: true, verified: true, steps: [...steps, "Guardé"],
+        message: proof.steps.length ? "Comprobé la evolución y cada cambio del odontograma." : "Comprobé la evolución en la ficha." };
+      if (result?.note) return { done: false, saved: true, uncertain: true, verified: false, steps,
+        message: "La evolución está guardada. No pude verificar todos los cambios del odontograma. Revisa la pieza antes de continuar. No repitas la evolución." };
+    }
+    return { done: false, uncertain: true, verified: false, steps,
+      message: "No pude comprobar esa evolución en la ficha. No la repitas ni afirmes que quedó guardada. Revisa list_patient_evolutions." };
+  } finally { slot.close(); }
 }
 
 function goalFrom(args: Record<string, unknown>): { goal: TaskGoal } | { result: TaskResult } {
@@ -217,6 +215,7 @@ async function runTreatment(args: Record<string, unknown>, approved: boolean, co
       const now = observe();
       if (!now.review) return { done: false, steps, message: (now.form?.problem || "La app no abrió la revisión.") + " No se guardó nada.", failedStep: "Revisar" };
       draft.asked = now.review.text;
+      draft.operation = reviewEl()?.dataset.reviewOperation;
       const [name, ...details] = now.review.text.split(" | ");
       const question = `Para ${name}: ${details.join(" ")}`.slice(0, 380).replace(/[.\s]*$/, ". ") + "¿La guardo?";
       return { ...askVoiceConfirmation(COMPLETE_TASK, args, question), steps };
@@ -232,8 +231,8 @@ type Row = { accion: string; en: string; valor: string };
 const layerNow = () => { const panel = openPanel(), dialog = activeDialog(); return panel ? panelTitle(panel) : dialog ? dialogTitle(dialog) : ""; };
 const rowText = (row: Row) => row.accion.replace("_", " ") + " «" + row.en + "»" + (row.valor ? ": " + row.valor : "");
 
-async function runRows(rows: Row[], args: Record<string, unknown>, approved: boolean): Promise<TaskResult> {
-  const key = JSON.stringify(rows), turn = actTurn(), steps: string[] = [];
+async function runRows(rows: Row[], args: Record<string, unknown>, approved: boolean, context: TaskContext): Promise<TaskResult> {
+  const key = JSON.stringify([context.patientId, rows]), turn = actTurn(), steps: string[] = [];
   // Con el «sí» sigue desde el paso que lo esperaba; sin él, desde el comienzo.
   const resumed = approved && sequence?.key === key ? sequence : null;
   if (approved && (!resumed || resumed.layer !== layerNow())) { sequence = null; return { done: false, message: "La pantalla cambió desde que preguntaste: no pulsé nada. Mira la pantalla y propón de nuevo lo que falta." }; }
@@ -248,10 +247,16 @@ async function runRows(rows: Row[], args: Record<string, unknown>, approved: boo
     };
     const clicking = row.accion === "pulsar" || row.accion === "doble_clic";
     if (clicking && !authorized && isCommitLabel(row.en)) return ask(`${steps.length ? "Está todo listo. " : ""}Falta «${row.en}»${layerNow() ? ` en «${layerNow()}»` : ""}. ¿Lo hago?`);
-    const result = clicking ? await runLiveComputer("click", { label: row.en, ...(row.accion === "doble_clic" ? { double: true } : {}) }, authorized)
+    let result = clicking ? await runLiveComputer("click", { label: row.en, ...(row.accion === "doble_clic" ? { double: true } : {}) }, authorized)
       : row.accion === "elegir" ? await runLiveComputer("choose_option", { label: row.en, option: row.valor })
       : row.accion === "escribir" ? await runLiveComputer("type_text", { label: row.en, text: row.valor })
       : await runLiveComputer("look_at_screen", { expect: row.en });
+    // Una transición lenta admite otra observación. Pulsar, escribir o elegir son acciones de un solo intento.
+    if (row.accion === "comprobar" && result.verified === false) {
+      await settleScreen({ minMs: 180 });
+      if (actTurn() !== turn) return { done: false, stopped: true, steps, message: STOPPED };
+      result = await runLiveComputer("look_at_screen", { expect: row.en });
+    }
     if (result.needsVoiceConfirmation) return ask(result.question ?? `Voy a pulsar «${row.en}». ¿Lo hago?`);
     if (result.done === false || result.verified === false) return { done: false, steps, failedStep: rowText(row), pendingSteps: pending, message: `Me detuve en ${rowText(row)}. ${result.message}`, ...(result.options ? { options: result.options } : {}), ...(result.candidates ? { candidates: result.candidates } : {}), view: result.view ?? snapshot({ maxLines: 25 }).lines };
     steps.push(rowText(row));
@@ -262,8 +267,9 @@ async function runRows(rows: Row[], args: Record<string, unknown>, approved: boo
 /** approved=true solo con el «sí» vigente para esta misma llamada (confirmationId). */
 export async function runLiveTask(args: Record<string, unknown>, approved = false, context: TaskContext = {}): Promise<TaskResult> {
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
-  const rows = (Array.isArray(args.pasos) ? args.pasos : []).slice(0, 10).map(item => { const row = (item ?? {}) as Record<string, unknown>; return { accion: text(row.accion), en: text(row.en, 120), valor: text(row.valor, 2000) }; });
+  if (Array.isArray(args.pasos) && args.pasos.length > 10) return { done: false, message: "Hay más de diez pasos. Divide la orden antes de empezar. No ejecuté ninguno." };
+  const rows = (Array.isArray(args.pasos) ? args.pasos : []).map(item => { const row = (item ?? {}) as Record<string, unknown>; return { accion: text(row.accion), en: text(row.en, 120), valor: text(row.valor, 2000) }; });
   if (!rows.length) return runTreatment(args, approved, context);
   if (rows.some(row => !["pulsar", "doble_clic", "escribir", "elegir", "comprobar"].includes(row.accion) || !row.en || ["escribir", "elegir"].includes(row.accion) && !row.valor)) return { done: false, message: "Cada paso lleva accion y en; escribir y elegir llevan además valor." };
-  return runRows(rows, args, approved);
+  return runRows(rows, args, approved, context);
 }

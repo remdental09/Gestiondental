@@ -1,4 +1,4 @@
-import { explicitMobileDisplay } from "./live-show-phrase.ts";
+import { directDraftView, explicitMobileDisplay } from "./live-show-phrase.ts";
 
 // La intención de presentar una vista se obtiene del turno del profesional.
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -14,6 +14,7 @@ export function isBudgetCreationRequest(text: string): boolean {
 
 export function isBudgetDisplayRequest(text: string, hasBudgetContext = false): boolean {
   const t = normalize(text);
+  if (directDraftView(text, hasBudgetContext)) return true;
   if (!explicitMobileDisplay(text) || !t || /\b(no|nunca|todavia|espera|como|explicame|cuando|para que)\b/.test(t)) return false;
   const display = /\b(?:llevame a|muestra(?:me|lo|la|melo|mela|selo|sela)?|mostrar(?:me|lo|la|melo|mela)?|ensena(?:me|lo|la|melo|mela)?|ver|abre(?:me|lo|la)?|abrir(?:lo|la)?|previsualiza(?:r|me|lo|la)?)\b/.test(t);
   const budget = /\b(presupuesto|cotizacion|vista previa|pdf)\b/.test(t);

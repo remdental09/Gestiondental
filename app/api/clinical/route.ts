@@ -51,7 +51,7 @@ import { appendToothHistory, mergeRecentSurfaceEvent, toothHistorySnapshot } fro
 import { revertEvolution } from "@/lib/odontogram-timeline";
 import { addLink, revertLinks, LINK_KINDS, type LinkKind, hasLinks } from "@/app/evolution-links-db";
 import { crownShadeAfterDictation } from "@/lib/dictation/tooth-mode";
-import { CALENDAR_SYNC_STATE_SQL, agendaSyncedAt, type CalendarSyncState } from "@/lib/calendar-freshness";
+import { CALENDAR_SYNC_STATE_SQL, agendaCoverage, agendaSyncedAt, type CalendarSyncState } from "@/lib/calendar-freshness";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -406,6 +406,7 @@ export async function GET() {
       calendarEvents: [...ces.filter(e => e.status !== "cancelled").map(e => ({ id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, sourceTimeZone: e.sourceTimeZone, htmlLink: e.htmlLink, status: e.status, allDay: e.allDay, patientId: e.patientId, ...(agendaSync.links[e.id] ? { appointmentId: agendaSync.links[e.id] } : {}) })), ...snapshot.events],
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
       calendarSyncedAt: agendaSyncedAt(ces, await calendarAccountsP),
+      calendarCoverage: agendaCoverage(await calendarAccountsP),
       viewer: { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
       periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
       toothStatuses: charts,
@@ -445,9 +446,9 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
   const action = input.action, patientId = Number(input.patientId);
   try {
     // The browser's immutable origin must agree with the authenticated space, even if another tab switched it during save.
-    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"||( (action==="addPayment"||action==="setBudgetItemDone")&&input.expectedBudgetScope!==undefined)){
+    if(action==="readQuickEvolution"||((action==="addNote"||action==="updatePatient"||input.sourceEvolutionId!==undefined)&&input.expectedBudgetScope!==undefined)||action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"||( (action==="addPayment"||action==="setBudgetItemDone")&&input.expectedBudgetScope!==undefined)){
       const actualScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(actor)])));
-      if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen del presupuesto no coincide. Actualiza la ficha antes de guardar.",409);
+      if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen no coincide. Actualiza la ficha antes de guardar.",409);
     }
     if (action === "importCalendarEvents") {
       const raw = input.events;
@@ -866,6 +867,20 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
           : (await loadProfiles(ownerId)).get(patientId) ?? emptyProfile();
       return Response.json({ patient: { ...updated, rut: updated.rut || "", address, profile } });
     }
+    if (action === "readQuickEvolution") {
+      const requestId = string(input.requestId, 80);
+      if (!requestId) return error("Falta la operación a verificar.");
+      const rows = await db.select({ id: evolutions.id, patientId: evolutions.patientId, requestId: evolutions.requestId,
+        clinicalDate: evolutions.clinicalDate, title: evolutions.title, body: evolutions.body, status: evolutions.status })
+        .from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId),
+          eq(evolutions.requestId, requestId))).limit(2);
+      if (rows.length !== 1 || rows[0].status !== "vigente") return error("La evolución no se pudo identificar como vigente.", 409);
+      const [chart] = await db.select({ data: toothStatuses.data }).from(toothStatuses)
+        .where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
+      const events = (chart ? normalizeOdontogram(JSON.parse(chart.data)).history ?? [] : [])
+        .filter(event => event.sourceEvolutionId === rows[0].id && event.sourceActionId?.startsWith("evolve:"));
+      return Response.json({ note: rows[0], events }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (action === "addNote") {
       const title = string(input.title, 180) || "Evolución clínica", body = string(input.body, 30000);
       if (!body) return error("Escribe o dicta el registro clínico.");
@@ -878,6 +893,8 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         const [existing] = await db.select().from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId)));
         if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
         if (existing && input.chartHandled === true && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
+        if (existing && (existing.title !== title || existing.body !== body || existing.clinicalDate !== clinicalDate))
+          return error("La operación anterior ya guardó otra versión. Revisa la evolución antes de continuar.", 409);
         if (existing) return Response.json({ note: { id: existing.id, patientId: existing.patientId, date: displayDate(existing.clinicalDate), clinicalDate: existing.clinicalDate, recordedAt: existing.recordedAt, title: existing.title, body: existing.body, backupStatus: existing.backupStatus } });
       }
       const [[n]] = await db.batch([db.insert(evolutions).values({ ownerId, patientId, clinicalDate, recordedAt: t, title, body, requestId, backupStatus: "not_configured" }).returning(), (await authorStatement(db, ownerId)).statement]);

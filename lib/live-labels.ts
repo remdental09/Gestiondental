@@ -5,7 +5,7 @@ export const normalizeLabel = (value: string) => value.normalize("NFD").replace(
 export type ButtonInfo = { label: string; index: number; context?: string; dialog?: unknown; rank?: number };
 
 const DESTRUCTIVE_WORD = /\b(eliminar|elimina|borrar|borra|anular|anula|quitar|quita|descartar|descarta|retirar|retira|desactivar)\b/;
-/** ¿La etiqueta es de borrar algo y el profesional NO pidió borrar? Entonces es la última opción al desempatar. */
+/** ¿La etiqueta es de borrar algo y el profesional NO pidió borrar? Se excluye incluso si es la única coincidencia. */
 export const unaskedDestructive = (label: string, wanted: string) => DESTRUCTIVE_WORD.test(normalizeLabel(label)) && !DESTRUCTIVE_WORD.test(normalizeLabel(wanted));
 
 const SAME_CLOSE = /^(cerrar|cerrar ventana|cancelar|volver|salir)$/;
@@ -27,11 +27,12 @@ export function pickButton(wanted: string, buttons: ButtonInfo[]): { match?: But
   if (!target) return {};
   const norm = buttons.map(button => ({ button, key: normalizeLabel(button.label) }));
   for (const test of [(key: string) => key === target, (key: string) => key.startsWith(target), (key: string) => key.includes(target)]) {
-    let hits = norm.filter(item => item.key && test(item.key));
+    let hits = norm.filter(item => item.key && test(item.key) && !unaskedDestructive(item.button.label, wanted));
     // Desempate como lo haría una persona: si el profesional no pidió borrar, jamás se elige «Eliminar a …»; y entre
     // lo demás gana lo que se ve (y está en el contenido, no en el menú). Solo se descarta lo claramente peor.
-    if (hits.length > 1) {
-      const scored = hits.map(item => ({ item, score: (item.button.rank ?? 0) + (unaskedDestructive(item.button.label, wanted) ? 100 : 0) }));
+    const differentContexts = new Set(hits.map(item => item.button.context).filter(Boolean)).size > 1;
+    if (hits.length > 1 && !differentContexts) {
+      const scored = hits.map(item => ({ item, score: item.button.rank ?? 0 }));
       const best = Math.min(...scored.map(entry => entry.score));
       hits = scored.filter(entry => entry.score === best).map(entry => entry.item);
     }

@@ -51,6 +51,8 @@ export type SilenceClock = {
   taskOpen?: boolean;
   /** La herramienta terminó en este turno, incluso si ya se oyó el resultado. */
   afterTool?: boolean;
+  paused?: boolean;
+  reported?: boolean;
   /** Rechazo al conectar antes de cualquier voz. */
   startupRejected?: boolean;
 };
@@ -128,10 +130,11 @@ export function silenceVerdict(clock: SilenceClock): SilenceVerdict {
   if (clock.startupRejected && lastActivityAt === null && !clock.afterTool && !clock.taskOpen && !clock.awaitingAnswer) {
     return now - startedAt >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "startup_error" } : { close: false };
   }
+  if (clock.paused) return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
   if (clock.awaitingAnswer) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "unanswered" } : { close: false };
   if (clock.taskOpen) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "task" } : { close: false };
   if (clock.owesReport || clock.owesReply) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "no_report" } : { close: false };
-  if (clock.afterTool) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "after_tool" } : { close: false };
+  if (clock.afterTool && !clock.reported) return now - quietSince >= LIVE_ANSWER_IDLE_SECONDS * 1000 ? { close: true, reason: "after_tool" } : { close: false };
   if (lastActivityAt === null) return now - quietSince >= LIVE_FIRST_WAKE_SECONDS * 1000 ? { close: true, reason: "no_speech" } : { close: false };
   return now - quietSince >= LIVE_IDLE_SECONDS * 1000 ? { close: true, reason: "idle" } : { close: false };
 }
