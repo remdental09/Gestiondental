@@ -270,14 +270,26 @@ async function archiveEvolution(ownerId: string, patientId: number, evolutionId:
   } catch { return false; }
 }
 
-export async function GET() {
+/** Quién entró y con qué permisos: lo usan la carga completa y la inicial del teléfono, para que el espacio y el rol sean los mismos. */
+async function viewerView(viewer: ChatGPTUser, profile: Awaited<ReturnType<typeof loadProfile>>, profileFailed: boolean) {
+  const ownerId = viewer.userId, personalId = personalIdOf(viewer), spaceRole = spaceRoleOf(viewer);
+  return { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer.displayName || "", email: viewer.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer.fullName || viewer.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) };
+}
+
+/** `?acceso=1` responde solo quién entró, sin leer fichas: el teléfono abre Manos libres sin esperar la carga completa. */
+export async function GET(request?: Request) {
   const viewer = await getChatGPTUser();
   const ownerId = viewer?.userId;
   if (!ownerId) return error("Inicia sesión para ver las fichas.", 401);
+  if (request && new URL(request.url).searchParams.get("acceso") === "1") {
+    let profileFailed = false;
+    const profile = await loadProfile(personalIdOf(viewer)).catch(() => { profileFailed = true; return null; });
+    return Response.json({ viewer: await viewerView(viewer, profile, profileFailed) }, { headers: { "Cache-Control": "no-store" } });
+  }
   try {
     // La papelera de presupuestos se vacía sola a los 30 días; si falla, la ficha carga igual.
     const bin = trashDb();
-    if (bin) await purgeBudgetTrash(bin, ownerId).catch(() => undefined);
+    const purgeP = bin ? purgeBudgetTrash(bin, ownerId).catch(() => undefined) : undefined;
     const db = getDb();
     let profileFailed = false;
     const personalId = viewer ? personalIdOf(viewer) : ownerId;
@@ -310,7 +322,7 @@ export async function GET() {
       return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
     };
     // Evoluciones importadas con el JSON del editor de otra plataforma: se limpian en la base antes de leerlas (si falla, la ficha carga igual).
-    await repairImportedNotes(ownerId).catch(() => 0);
+    await Promise.all([purgeP, repairImportedNotes(ownerId).catch(() => 0)]);
     const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
       db.select().from(patients).where(eq(patients.ownerId, ownerId)).orderBy(patients.name),
       db.select().from(evolutions).where(eq(evolutions.ownerId, ownerId)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
@@ -407,7 +419,7 @@ export async function GET() {
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
       calendarSyncedAt: agendaSyncedAt(ces, await calendarAccountsP),
       calendarCoverage: agendaCoverage(await calendarAccountsP),
-      viewer: { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
+      viewer: await viewerView(viewer, profile, profileFailed),
       periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
       toothStatuses: charts,
       clinicalImages: imgs.filter(i => !i.kind.startsWith("Comprobante de pago")).map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, tooth: i.tooth ?? null, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), addedOn: chileDay(i.addedAt), size: i.size, contentType: i.contentType })),
