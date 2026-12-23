@@ -111,7 +111,8 @@ export function outputAwaitsAnswer(output: unknown): boolean {
     const value: unknown = JSON.parse(output);
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const v = value as Record<string, unknown>;
-    return v.needsVoiceConfirmation === true || v.needsOverlapConfirmation === true || typeof v.nextQuestion === "string" && v.nextQuestion.trim() !== "";
+    return v.alreadyRegistered === true || v.reason === "transcript_pending" ||
+      v.needsVoiceConfirmation === true || v.needsOverlapConfirmation === true || typeof v.nextQuestion === "string" && v.nextQuestion.trim() !== "";
   } catch { return false; }
 }
 

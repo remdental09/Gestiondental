@@ -294,6 +294,7 @@ export function ToothEvolve({ tooth, surfaces, today, onEvolve, disabled }: {
                     key={preset.id}
                     type="button"
                     data-testid={`evolve-quick-${preset.id}`}
+                    aria-label={preset.label}
                     aria-pressed={selected}
                     onClick={() => applyPreset(preset)}
                     className={`rounded-md border px-2.5 py-1.5 text-left text-xs font-medium transition ${selected ? "border-[#594775] bg-[#f7f1eb] font-semibold text-[#4b3f5e]" : "border-[#ece5de] bg-white text-[#42565c] hover:border-[#bbb6c9]"}`}

@@ -362,10 +362,18 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
     if ("date" in birth) fields.birthDate = birth.date;
     else problems.push({ field: "Fecha de nacimiento", heard: rawBirth, message: birth.problem + " Pregunta la fecha de nacimiento." });
   }
+  const skip = parseNewPatientSkip(args.skip);
   for (const key of LIVE_PROFILE_KEYS) {
     // El modelo a veces nombra la caja en español («profesion», «estadoCivil»): sin esto no se escribía nada y Niza volvía a preguntar.
     const raw = [key, ...PROFILE_KEY_ALIASES[key]].map(name => text(args[name], key === "occupation" ? 120 : 80)).find(Boolean) ?? "";
     if (!raw) continue;
+    if (key === "education") {
+      if (skip.includes(key)) continue;
+      if (/^(?:siguiente|omitir|saltar|salta|pasar)(?: por favor)?[.!]?$/iu.test(raw.trim())) {
+        skip.push(key);
+        continue;
+      }
+    }
     const value = normalizeLiveProfileValue(key, raw);
     if (value !== null) fields[key] = value;
     else problems.push({ field: key, heard: raw, message: "No entendí esa opción. Pregunta cuál: " + (PROFILE_OPTIONS[key] ?? []).join(", ") + ". También puede decir siguiente (entonces llama con skip de esa caja)." });
@@ -384,7 +392,6 @@ export function prepareLivePatientIntake(args: Record<string, unknown>, today: s
   }
   const reason = text(args.reason, 240);
   if (reason) fields.reason = reason;
-  const skip = parseNewPatientSkip(args.skip);
   // Género evidente por el nombre («Edelmira», «Juan»): se completa solo y no se pregunta; si es raro o ambiguo, se pregunta.
   const inferredGender = fields.name && fields.gender === undefined && !problems.some(problem => problem.field === "gender") ? inferGenderFromName(fields.name) : null;
   return { fields, problems, ...(args.resume === true ? { resume: true } : {}), ...(args.differentPerson === true ? { differentPerson: true } : {}), ...(skip.length ? { skip } : {}), ...(args.quick === true ? { quick: true } : {}), ...(inferredGender ? { inferredGender } : {}) };

@@ -96,7 +96,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
-import { onSpeechStarted, onDelta, onDone, onNoise, type TurnState } from "@/lib/live-transcript-turn";
+import { onSpeechStarted, onDelta, onDone, onNoise, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, acceptsUndefinedValues, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -261,6 +261,8 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const budgetTranscriptFinalRef=useRef(false);
   const transcriptFreshRef=useRef(false);
   const heldFinalRef=useRef(false);
+  const draftSpeechEndRef = useRef(0);
+  const draftEndTurnRef = useRef(-1);
   const noiseTimerRef=useRef<number|null>(null);
   const clearNoiseTimer=()=>{if(noiseTimerRef.current!==null){window.clearTimeout(noiseTimerRef.current);noiseTimerRef.current=null;}};
   /** Aplica un paso del turno de voz sobre los refs existentes (turno, frase final, texto). */
@@ -1333,6 +1335,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     userVoiceAtRef.current = null;
     userSaidAtRef.current = null;
     utteranceRef.current = "";
+    draftSpeechEndRef.current = 0;
     recentUtterancesRef.current = [];
     rutGuard.current.clear();
     phoneGuard.current.clear();
@@ -1593,8 +1596,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Teléfono: solo una petición expresa abre vistas; computador: siempre pudo (lib/live-display-gate.ts).
               // Si la llamada llegó antes de que terminara la transcripción, se espera (como en el guardado) para leer la orden completa.
               const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
+              const canViewDraft = () => item.name === "show_budget_draft" && sameTurnAtCall() &&
+                !uiPausedRef.current && !transcriptFreshRef.current && !textTransportRef.current &&
+                draftEndTurnRef.current === budgetTurnRef.current &&
+                settledDraftView(utteranceRef.current, draftSpeechEndRef.current, userVoiceAtRef.current ?? 0, Date.now());
               if (!budgetTranscriptFinalRef.current && (budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
-                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && waited < (budgetDisplayCall ? 6000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && waited < (budgetDisplayCall ? 6000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
@@ -2112,7 +2119,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   }
                   if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
-                    if(item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current)
+                    if(item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current&&!canViewDraft())
                       output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
                     else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
@@ -2825,9 +2832,12 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; askedByVoiceRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
-        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; speechCountRef.current++; clearNoiseTimer(); applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        if (message.type === "input_audio_buffer.speech_started") { preparedOrderRef.current = ""; draftSpeechEndRef.current = 0; speechCountRef.current++; clearNoiseTimer(); applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         else if (message.type === "input_audio_buffer.speech_stopped") {
-          prepareOrder(utteranceRef.current);
+          // Un ruido sin palabras no puede reanudar la orden anterior tras «detente».
+          draftSpeechEndRef.current = Date.now();
+          draftEndTurnRef.current = budgetTurnRef.current + (transcriptFreshRef.current ? 1 : 0);
+          if (!transcriptFreshRef.current && !budgetTranscriptFinalRef.current) prepareOrder(utteranceRef.current);
           // Un ruido o el eco de Niza puede abrir voz sin que llegue ninguna transcripción: no deja la orden vigente en suspenso para siempre.
           clearNoiseTimer();
           if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; applyTranscriptTurn(onNoise); }, 4000);
