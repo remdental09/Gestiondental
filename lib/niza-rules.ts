@@ -527,6 +527,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-guia-por-orden.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-ultima-cita", tipo: "motor", motores: "base",
+    orden: ["ultima cita","ultima atencion","ultimo control","ultima consulta","ultima visita","su ultima cita","de la ultima cita","ultima sesion"], ejemplo: "Haz la evolución de su última cita",
+    regla: "Para evolucionar la última cita, atención o control usa el motor clínico. Identifica y abre la ficha. Consulta list_patient_evolutions con patientId y lastVisit=true sin pedir que abra agenda. Conserva el relato y usa la fecha de la cita, nunca la de la última evolución.",
+    codigo: { archivo: "lib/niza-last-visit.ts", contiene: "export function visitForDictation" },
+    origen: { fecha: "2026-12-23", motivo: "La evolución pendiente solo se ubicaba al pedir explícitamente consultar la agenda." },
+    prueba: "tests/niza-last-visit.test.mjs", estado: "vigente",
+  },
+  {
     id: "motor-evolucion-por-dictado", tipo: "motor", motores: "clinico",
     orden: ["evolu", "agrega a la", "sumale", "se me olvido anotar", "dicta"], ejemplo: "Agrega a la evolución de hoy que se indicó control",
     regla: "Toda evolución, también sumar a una ya guardada, pasa por structure_clinical_evolution (el motor de dictado; con evolutionId abre «Sumar a esta sesión»). revise_existing_evolution es solo para erratas.",
