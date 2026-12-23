@@ -156,6 +156,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: clinico. Ejemplo: «Recétale amoxicilina 500 cada 8 horas por 7 días». Origen: PR 985, 2026-12-16: Regla de Luis: el criterio clínico es del profesional. Prueba: `tests/pharmacology-issuance.test.mjs`.
 - **permiso-verificado-solo-tras-releer**: Di «verificado» solo cuando SpeakDent releyó lo guardado (verified_success); con verificationFailed avisa y nunca repitas la escritura por tu cuenta.
   - Motor: todos. Ejemplo: «¿Ya quedó guardado?». Origen: PR 874, 2026-12-12: Regla de Luis: «guardado» y «verificado» se dicen solo tras releer. Prueba: `tests/niza-verificador.test.mjs`.
+- **agenda-correo-al-equipo**: Si el dentista pide enviar un correo con la agenda o el cambio de hoy a su asistente, recepción o alguien del equipo, está autorizado: manage_clinic_operations prepare con operation=digest_send y recipient como lo dijo; SpeakDent busca el correo. Una sola pregunta y, con el «sí», apply. No digas que no está permitido sin intentarlo; si falla, di el motivo exacto. Di «enviado» solo con sent=true.
+  - Motor: todos. Ejemplo: «Envíale el correo a mi asistente con la agenda». Origen: 2026-12-23: Tras agendar un paciente a las 17:30, SpeakDent no dejó que Niza enviara el correo a la asistente registrada en el equipo. Prueba: `tests/niza-agenda-asistente.test.mjs`.
 
 ### Motor y enrutamiento de la orden
 
