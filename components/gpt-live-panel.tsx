@@ -56,6 +56,8 @@ import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
+import { NizaDesktopTask } from "@/components/niza-desktop-task";
+import { TaskMemory } from "@/lib/niza-desktop-task";
 import { runLiveTask } from "@/lib/live-task-agent";
 import { COMPLETE_TASK } from "@/lib/live-task-tools";
 import { isStopUiOrder, stopUiActions, revealUiElement } from "@/lib/live-scroll-control";
@@ -189,6 +191,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   const visitRef=useRef(new ClinicalVisit());
   const screenRef = useRef(screen);
   const taskScopeRef = useRef(taskScope);
+  const taskMemory = useRef(new TaskMemory());
+  useEffect(() => { taskMemory.current.clear(); }, [taskScope, screen?.patientId]);
   useEffect(() => { taskScopeRef.current = taskScope; }, [taskScope]);
   const handWatchRef = useRef(new HandChangeWatch());
   useEffect(() => {
@@ -1960,6 +1964,11 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 } else if (item.name === COMPLETE_TASK) {
                   const scope = taskScopeRef.current;
                   const result = await runLiveTask(callArgs, voiceApproved, {
+                    memory: taskMemory.current,
+                    modules: !mobileSession && nizaModeRef.current === "pantalla" ? {
+                      screen: () => screenRef.current, navigate: target => navigateRef.current?.(target),
+                      blocked: () => uiPausedRef.current || !!hasPendingWork(),
+                    } : undefined,
                     section: screenRef.current?.section, tab: screenRef.current?.tab, patientId: patientAtCall, read: liveRead, scope,
                     current: () => screenRef.current?.patientId === patientAtCall && taskScopeRef.current === scope &&
                       orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open",
@@ -3584,6 +3593,12 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
         {handoffStatus}
+        {wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
+          <NizaDesktopTask key={screen?.patientId ?? "menu"} scope={taskScope}
+            available={() => !sessionOpenRef.current && !chatOpenRef.current && taskScopeRef.current === taskScope}
+            modules={{ screen: () => screenRef.current, navigate: target => navigateRef.current?.(target),
+              blocked: () => !!draftRef.current || saving.current || liveDictationBridge.isReviewOpen() ||
+                liveDictationBridge.isSaving(screenRef.current?.patientId) || navigationBlocked(document) }} />}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
           <button type="button" onClick={() => { changeZoom("in"); void zoomScreenWithImage("in"); }} aria-label="Agrandar la pantalla y la imagen abierta" title="Agrandar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-in">+</button>

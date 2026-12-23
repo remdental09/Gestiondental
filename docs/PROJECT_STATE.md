@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Recorridos de Niza en PC · 23 de diciembre de 2026
+
+- En «Niza · modo silencioso» se pueden escribir hasta 48 pasos con abre, muestra o comprueba. Por ejemplo, «Abre Evoluciones y luego abre Presupuestos y luego abre Pagos» dentro de una ficha. Se ejecuta en el navegador sin conversación GPT Live. Para guardar se conservan los flujos con revisión.
+- `complete_task` usa el mapa de destinos y el navegador autorizado de la app. Verifica cada destino sin cambiar de paciente. Reintenta observaciones transitorias y nunca repite automáticamente un clic o una escritura.
+- Pausar, Escape o cambiar de ventana detienen el recorrido local. «Continuar» requiere la misma vista, ficha y espacio. Solo se retoman pasos de consulta durante diez minutos en el panel actual. Cerrar o recargar elimina la continuación. En una sesión con Niza se usa el identificador devuelto si el profesional pide reanudar.
+
 ## Niza al abrir SpeakDent en el celular · 23 de diciembre de 2026
 
 - En iPhone y Android, el navegador y la aplicación instalada inician en Manos libres. «Ir a SpeakDent» solo vale en la visita actual, aunque el sistema restaure la pestaña. En PC se conserva la preferencia del equipo.
