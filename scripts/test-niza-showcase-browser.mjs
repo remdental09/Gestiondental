@@ -57,8 +57,8 @@ for(const [width,voice] of [[1366,true]]){
     const note=data.notes.find(n=>n.requestId===body.requestId&&n.patientId===body.patientId);
     return send({note,events:chart().history.filter(e=>e.sourceEvolutionId===note?.id)});
   }
-  if(path==='/api/clinical'&&body.action==='addNote'){const note={requestId:body.requestId,id:data.notes.length+50,patientId:body.patientId,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:'vigente',createdAt:new Date().toISOString()};data.notes.unshift(note);taskSaves.push('nota');return send({ok:true,note})}
-  if(path==='/api/clinical'&&body.action==='setToothSurface'){const c=chart();c.surfaces[body.tooth]={...c.surfaces[body.tooth],[body.surface]:body.finding};c.history.push({source:"evolution",tooth:body.tooth,eventType:"surface",surface:body.surface,clinicalDate:body.clinicalDate,sourceEvolutionId:body.sourceEvolutionId,sourceActionId:body.sourceActionId,title:body.historyTitle,after:{surfaces:c.surfaces[body.tooth]}});taskSaves.push(body.tooth+body.surface);return send({ok:true,odontogram:c})}
+  if(path==='/api/clinical'&&body.action==='addNote'){const note={requestId:body.requestId,id:data.notes.length+50,patientId:body.patientId,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:'vigente',recordedAt:new Date().toISOString(),createdAt:new Date().toISOString()};data.notes.unshift(note);taskSaves.push('nota');return send({ok:true,note})}
+  if(path==='/api/clinical'&&body.action==='setToothSurface'){const c=chart();c.surfaces[body.tooth]={...c.surfaces[body.tooth],[body.surface]:body.finding};c.history.push({id:body.sourceActionId,recordedAt:new Date().toISOString(),source:"evolution",tooth:body.tooth,eventType:"surface",surface:body.surface,clinicalDate:body.clinicalDate,sourceEvolutionId:body.sourceEvolutionId,sourceActionId:body.sourceActionId,title:body.historyTitle,after:{surfaces:c.surfaces[body.tooth]}});taskSaves.push(body.tooth+body.surface);return send({ok:true,odontogram:c})}
   if(path==='/api/clinical'){
    if(body.action==='updatePerioToothReading'){
     assert.equal(body.examId,20);assert.equal(body.patientId,1);
@@ -256,6 +256,7 @@ for(const [width,voice] of [[1366,true]]){
  // Secuencia en cualquier pantalla: se detiene antes de guardar y donde algo no resulta.
  task=await run('Edita la comuna y guarda','complete_task',{pasos:[{accion:'pulsar',en:'Editar datos'},{accion:'escribir',en:'Comuna',valor:'Ñuñoa'},{accion:'pulsar',en:'Guardar'}]});
  assert.equal(task.needsVoiceConfirmation,true);assert.deepEqual(task.pendingSteps,['pulsar «Guardar»']);
+ assert.equal(task.completedSteps,2);assert.equal(task.totalSteps,3);
  console.log('OK mostrar',width);
  }catch(e){console.error(width,voice,receipt,(await p.locator('body').innerText()).slice(-450));throw e}
  await p.close();

@@ -115,6 +115,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Retoma el documento pendiente». Origen: 2026-12-22: El corte por inactividad interrumpía documentos con campos aún pendientes. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 - **odontograma-referencia-activa**: Comprueba pieza y ventana en view antes de elegir. Si cambió la referencia o no se verificó el doble clic, revisa los controles actuales sin repetir el gesto.
   - Motor: todos. Ejemplo: «Selecciona corona PFU». Origen: 2026-12-22: Una referencia vencida y las tarjetas de coronas parecidas bloqueaban la selección. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
+- **tarea-secuencia-verificada**: Usa complete_task para secuencias de hasta 48 pasos en la misma ficha. Distingue filas con contexto, desplaza con mostrar y verifica lo esperado. Si un paso falla, no repitas la acción ni avances a los siguientes.
+  - Motor: todos. Ejemplo: «Sigue estos pasos en la ficha». Origen: 2026-12-22: Las secuencias de pantalla se detenían en diez pasos y no distinguían la fila del control. Prueba: `tests/niza-tarea-ampliada.test.mjs`.
 - **controles-contexto-clinico**: Ante controles de distintas piezas o filas pregunta cuál. Si la pantalla tarda, comprueba otra vez sin repetir el clic.
   - Motor: todos. Ejemplo: «Editar la prestación». Origen: 2026-12-22: La visibilidad podía desempatar botones de distintas filas clínicas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 

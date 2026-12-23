@@ -734,6 +734,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/evolucion-reintento-parcial.test.mjs", estado: "vigente",
   },
   {
+    id: "tarea-secuencia-verificada", tipo: "clic-espera", motores: "base",
+    orden: ["sigue estos pasos", "haz estos pasos", "paso a paso"], ejemplo: "Sigue estos pasos en la ficha",
+    regla: "Usa complete_task para secuencias de hasta 48 pasos en la misma ficha. Distingue filas con contexto, desplaza con mostrar y verifica lo esperado. Si un paso falla, no repitas la acción ni avances a los siguientes.",
+    codigo: { archivo: "lib/live-task-sequence.ts", contiene: "executeTaskRow" },
+    origen: { fecha: "2026-12-22", motivo: "Las secuencias de pantalla se detenían en diez pasos y no distinguían la fila del control." },
+    prueba: "tests/niza-tarea-ampliada.test.mjs", estado: "vigente",
+  },
+  {
     id: "pausa-orden-expresa", tipo: "comportamiento", motores: "base",
     orden: ["no sigas"], ejemplo: "No sigas, espera un segundo",
     regla: "Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.",

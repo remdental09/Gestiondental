@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza y las secuencias de escritorio · 22 de diciembre de 2026
+
+- `complete_task` acepta hasta 48 pasos de pantalla y hasta 48 decisiones clínicas. Valida toda la lista antes de empezar. `contexto` acota la fila o el grupo. `mostrar` usa el desplazamiento a un control y `esperado` comprueba un texto visible después del paso.
+- Muestra el avance y conserva los pasos hechos al confirmar. Un cambio de ficha, espacio, conexión o una orden de detener interrumpe la secuencia. La confirmación se limita a la acción vigente. La observación de pantalla no reemplaza la verificación clínica.
+- El planificador clínico se detiene si vuelve a la misma pantalla con la misma acción pendiente. Pruebas en `tests/niza-tarea-ampliada.test.mjs`.
+
 ## Evolución rápida con odontograma pendiente · 22 de diciembre de 2026
 
 - Al volver a confirmar el mismo formulario en la pestaña, se conservan la solicitud, el texto y los pasos originales en memoria. Si la nota ya tiene identificador, se releen la evolución vigente y sus hitos antes de completar solo los pendientes. Una respuesta perdida no cambia los índices ni el material.
