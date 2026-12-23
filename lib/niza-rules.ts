@@ -734,6 +734,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
   {
+    id: "operaciones-directas-reversibles", tipo: "comportamiento", motores: "base",
+    orden: ["favorit", "contactado", "nomenclatura"], ejemplo: "Marca esta prestación como favorita",
+    regla: "Ejecuta las preferencias y marcas reversibles autorizadas con execute y verifica el resultado. Para envíos y acciones sensibles conserva la revisión y no repitas la pregunta.",
+    codigo: { archivo: "lib/live-clinic-operations.ts", contiene: "canExecuteDirectly" },
+    origen: { fecha: "2026-12-23", motivo: "El profesional pidió menos confirmaciones para tareas sin daño clínico." },
+    prueba: "tests/niza-operaciones-directas.test.mjs", estado: "vigente",
+  },
+  {
     id: "agenda-correo-de-turno", tipo: "comportamiento", motores: "base",
     orden: ["agenda", "turno", "tecnic"], ejemplo: "Reenvía la agenda al correo del técnico de turno",
     regla: "Para el personal técnico de turno usa el correo guardado de Enviar ahora. Conserva nombres y correos explícitos. Si cambia el destino, pide una nueva confirmación.",

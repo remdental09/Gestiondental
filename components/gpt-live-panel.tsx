@@ -1925,6 +1925,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
               }
               const navigationTool = liveNavigationNames.has(item.name);
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
+              if (clinicOperationsNames.has(item.name)) callArgs=clinicOperations.current.confirmationArgs(callArgs);
               const voiceApproved = !taskStop && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";

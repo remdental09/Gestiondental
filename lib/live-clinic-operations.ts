@@ -7,6 +7,7 @@ import { DOC_KINDS } from "./report-reading.ts";
 import { CLINICAL_IMAGE_KINDS } from "./clinical-image-metadata.ts";
 import { PRODUCT_IMAGE_KIND, cleanTooth } from "./biomedical-products.ts";
 import { registerDevice } from "./device-register.ts";
+import { VOICE_CONFIRM_TTL_MS } from "./live-voice-confirm.ts";
 import type { Observe, ExtraStage } from "./niza-operation-voice.ts";
 import { asksForDutyEmail, configuredIsAssistant, teamRecipient, type RecipientMember } from "./agenda-recipient.ts";
 import { isValidEmail } from "./appointment-mail.ts";
@@ -80,15 +81,21 @@ export function clinicCapabilities(screen?: unknown) {
   if (map.sections && map.patientTabs) return {...map, sections:map.sections.map(expand), patientTabs:map.patientTabs.map(expand)};
   return "screen" in map ? expand(map) : map;
 }
+export function canExecuteDirectly(op: string, fields: Data) {
+  const only = (...keys:string[]) => Object.keys(fields).every(k => keys.includes(k));
+  return (op === "tariff_preference" && only("tariffKey","favorite") && !!text(fields.tariffKey) && typeof fields.favorite === "boolean")
+    || (op === "numbering_update" && only("numbering") && ["chile","fdi"].includes(text(fields.numbering)))
+    || (op === "contact_mark" && only("patientId","list","contacted") && !!id(fields.patientId) && isCallList(fields.list) && typeof fields.contacted === "boolean");
+}
 const validOp = (v: unknown): v is Operation => typeof v === "string" && Object.hasOwn(definitions, v);
 const validArea = (v: unknown): v is Area => typeof v === "string" && Object.hasOwn(paths, v);
 const allowedFields = (op: Operation, fields: Data) => Object.fromEntries(definitions[op][2].filter(k => fields[k] !== undefined).map(k => [k, fields[k]]));
 export const clinicOperationsTool = {
   type: "function" as const, name: "manage_clinic_operations", strict: false,
-  description: "Consulta o gestiona controles, caja, aranceles, bandeja de documentos, inventario, perfil y equipo. Lee primero con list y area. Para cambios usa prepare con operation y fields, luego apply con reviewId únicamente tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
+  description: "Consulta o gestiona controles, caja, aranceles, bandeja de documentos, inventario, perfil y equipo. Consulta con list y area si faltan datos. execute solo para favoritos, nomenclatura y marca de contacto. Para otros cambios usa prepare con operation y fields, luego apply con reviewId únicamente tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
     operations.map(op => op + " (" + definitions[op][1] + "; " + definitions[op][2].join(", ") + ")").join(". "),
   parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
-    action: { type: "string", enum: ["list", "prepare", "apply", "capabilities"] },
+    action: { type: "string", enum: ["list", "execute", "prepare", "apply", "capabilities"] },
     area: { type: "string", enum: Object.keys(paths) },
     operation: { type: "string", enum: operations },
     fields: { type: "object", additionalProperties: true, description: "Solo campos indicados para la operación. Fechas AAAA-MM-DD, horas HH:mm. Para asignar bandeja indica kind de imagen clínica y paciente identificado." },
@@ -108,7 +115,10 @@ class RequestError extends Error {
 }
 const digestSnapshot = (digest: Data) => canonical({ mailConnected: digest.mailConnected, from: digest.from, toEmail: digest.toEmail });
 export class NizaClinicOperations {
-  private review: Review | null = null;
+  private reviews = new Map<Area, Review>();
+  private pending(reviewId: unknown) {
+    return typeof reviewId === "string" ? [...this.reviews.values()].find(r => r.id === reviewId) : undefined;
+  }
   private busy = false;
   private uncertain = new Set<Area>();
   private fetcher: Fetcher;
@@ -237,10 +247,18 @@ export class NizaClinicOperations {
     if (["team_invite", "team_role"].includes(op) && !text(f.role)) fail("Indica el rol.");
     if (op !== "digest_send" && !Object.keys(f).length) fail("Faltan los datos del cambio.");
   }
+  /** Los valores de una revisión se conservan en la sesión. No aceptar argumentos nuevos con el sí. */
+  confirmationArgs(args: Data): Data {
+    const r = this.pending(args.reviewId);
+    if (args.action !== "apply" || !r || (args.operation !== undefined && args.operation !== r.operation)) return args;
+    if (args.fields !== undefined && canonical(args.fields) !== "{}" && canonical(args.fields) !== canonical(r.fields)) return args;
+    const { operation, fields, ...rest } = args;
+    return rest;
+  }
   /** Enviar la agenda no toca la pantalla: un formulario abierto (la cita recién agendada) no la detiene. */
   leavesScreenAlone(args: Data): boolean {
     return args.action === "prepare" ? args.operation === "digest_send"
-      : args.action === "apply" && !!this.review && this.review.id === args.reviewId && this.review.operation === "digest_send";
+      : args.action === "apply" && this.pending(args.reviewId)?.operation === "digest_send";
   }
   /** Destinatario de la agenda: correo dictado, persona del equipo, quien ya la recibe o la única asistente. */
   private async digestRecipient(fields: Data, digest: Data): Promise<{ email: string; label: string }> {
@@ -268,14 +286,14 @@ export class NizaClinicOperations {
     let phase: ExtraStage = "authorization";
     const agenda = this.leavesScreenAlone(args);
     if (!current()) return { error: "La sesión cambió." };
-    if (this.busy) return { error: "Hay una operación en curso." };
+    if (this.busy && args.action !== "list" && args.action !== "capabilities") return { error: "Hay una operación en curso." };
     try {
       if (args.action === "capabilities") return clinicCapabilities(args.screen);
       if (args.action === "list") {
         if (!validArea(args.area)) return { areas: Object.keys(paths), error: "Elige un área." };
         const data = await this.read(args.area, args);
         if (!current()) fail("La sesión cambió.");
-        this.uncertain.delete(args.area);
+        if (!this.busy) this.uncertain.delete(args.area);
         if (["controles", "bandeja", "inventario"].includes(args.area)) {
           const offset = Number.isSafeInteger(args.offset) && Number(args.offset) >= 0 ? Number(args.offset) : 0;
           const key = args.area === "controles" ? "controls" : "items";
@@ -293,10 +311,13 @@ export class NizaClinicOperations {
         }
         return { area: args.area, data };
       }
-      if (args.action === "prepare") {
+      if (args.action === "prepare" || args.action === "execute") {
         if (!validOp(args.operation)) fail("Operación desconocida.");
         const op = args.operation, fields = allowedFields(op, obj(args.fields));
         this.validate(op, fields);
+        if (args.action === "execute" && !canExecuteDirectly(op, obj(args.fields))) {
+          fail("Esta acción requiere revisión. Usa prepare una vez y espera la respuesta del profesional.");
+        }
         // El correo resuelto queda en la revisión, no en lo que se devuelve al modelo.
         phase = "agenda_config";
         const digest = op === "digest_send" ? obj((await this.read("resumen_agenda")).digest) : null;
@@ -304,7 +325,7 @@ export class NizaClinicOperations {
         const recipient = digest ? await this.digestRecipient(fields, digest) : null;
         const snapshot = digest ? digestSnapshot(digest) : await this.snapshot(op, fields);
         if (!current()) fail("La sesión cambió.");
-        this.review = null;
+        const area = definitions[op][0];
         const visible = { ...fields }; if (op === "profile_update" || op.startsWith("professional_")) delete visible.rut;
         let context = "";
         if (op === "patient_delete" || op === "contact_mark" || op === "control_create" || op === "inbox_assign") {
@@ -336,11 +357,15 @@ export class NizaClinicOperations {
         if (!current()) fail("La sesión cambió.");
         const question = recipient ? "¿Envío la agenda actualizada a " + recipient.label + "?"
           : definitions[op][1] + context + " con estos datos " + JSON.stringify(visible) + ". ¿Confirmas?";
-        this.review = { id: this.uuid(), operation: op, fields: recipient ? { toEmail: recipient.email } : fields, question, snapshot, expires: Date.now() + 120000, requestId: this.uuid() };
-        return { reviewId: this.review.id, question, fields: visible };
+        const review = { id: this.uuid(), operation: op, fields: recipient ? { toEmail: recipient.email } : fields, question, snapshot, expires: Date.now() + VOICE_CONFIRM_TTL_MS, requestId: this.uuid() };
+        if (this.busy) fail("Hay una operación en curso.");
+        this.reviews.set(area, review);
+        // Solo preferencias y marcas reversibles. El mismo flujo comprueba el estado antes y después.
+        if (args.action === "execute") return this.run({ action:"apply", reviewId:review.id }, current, true, observe);
+        return { reviewId: review.id, question, fields: visible };
       }
       if (args.action !== "apply") fail("Acción desconocida.");
-      const r = this.review;
+      const r = this.pending(args.reviewId);
       if (!r || r.id !== args.reviewId || r.expires < Date.now()) fail("Prepara una revisión nueva.");
       if (!approved) return { reviewId: r.id, question: r.operation === "digest_send" ? r.question : definitions[r.operation as Operation][1] + ". ¿Confirmas?" };
       const op = r.operation as Operation, f = r.fields;
@@ -352,8 +377,10 @@ export class NizaClinicOperations {
       if (!current()) fail("La sesión cambió.");
       phase = "agenda_previous";
       // Un cambio dudoso en otra área no detiene el envío de la agenda.
-      if (op === "digest_send" ? this.uncertain.has("resumen_agenda") : this.uncertain.size) fail("Hay un cambio sin verificar. Revisa el registro antes de repetir.");
-      this.review = null; this.busy = true; this.uncertain.add(definitions[op][0]);
+      const area = definitions[op][0];
+      if (this.busy || this.reviews.get(area) !== r || r.expires < Date.now()) fail("La operación ya se procesó o cambió.");
+      if (this.uncertain.has(area)) fail("Hay un cambio sin verificar. Revisa el registro antes de repetir.");
+      this.reviews.delete(area); this.busy = true; this.uncertain.add(definitions[op][0]);
       try {
         const receipt = await this.write(op, f, r.requestId);
         this.uncertain.delete(definitions[op][0]);
@@ -642,4 +669,4 @@ export class NizaClinicOperations {
   }
 }
 
-export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para contactos, profesionales, correo de agenda, controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Enviar la agenda por correo a la asistente o a otra persona del equipo: el profesional lo autoriza al pedirlo; usa prepare con operation=digest_send y recipient tal como lo dijo, sin pedir su correo, sin abrir pantallas ni usar send_appointment_email (ese correo es para el paciente). Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Primero list para identificar registros. Para modificar usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. La eliminación completa de una ficha es irreversible y solo está disponible al titular o administrador. Úsala únicamente por orden expresa y confirma el nombre exacto. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Una foto de dispositivo médico (docKind dispositivo) se asigna con kind=Producto biomédico, la pieza si la dicen y las indicaciones en note: entra sola a «Productos» de la ficha, por revisar. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";
+export const CLINIC_OPERATIONS_INSTRUCTION = " Usa manage_clinic_operations para contactos, profesionales, correo de agenda, controles, caja, aranceles, bandeja de imagenología y exámenes, inventario, perfil, equipo, clínica, boxes, horarios, nomenclatura, resumen de agenda y enlaces de pago. Enviar la agenda por correo a la asistente o a otra persona del equipo: el profesional lo autoriza al pedirlo; usa prepare con operation=digest_send y recipient tal como lo dijo, sin pedir su correo, sin abrir pantallas ni usar send_appointment_email (ese correo es para el paciente). Consulta conexiones para conocer su estado. Para saber qué herramientas tiene una pantalla usa action=capabilities y screen, u omite screen para ver el mapa completo. Para estadísticas consulta dashboard. Usa list si falta identificar registros. Para cambios que requieren revisión usa prepare y lee la pregunta. Con un sí claro repite apply con reviewId y confirmationId recibido. La eliminación completa de una ficha es irreversible y solo está disponible al titular o administrador. Úsala únicamente por orden expresa y confirma el nombre exacto. Nunca inventes valores, destinatarios ni identidades. Para asignar un archivo verifica el paciente y su tipo. Una foto de dispositivo médico (docKind dispositivo) se asigna con kind=Producto biomédico, la pieza si la dicen y las indicaciones en note: entra sola a «Productos» de la ficha, por revisar. Ante uncertain relee el área antes de decidir si corresponde repetir. Respeta los permisos del espacio. ";
