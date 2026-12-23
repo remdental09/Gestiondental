@@ -215,3 +215,6 @@ try {
     console.log("OK pantalla", width);
   }
 } finally { await browser.close(); }
+
+const {testVoiceStartup} = await import("./test-niza-live-startup-browser.mjs");
+await testVoiceStartup(build,chromium);
