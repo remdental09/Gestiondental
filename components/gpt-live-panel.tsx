@@ -1639,7 +1639,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             const mode = startsInChat ? "text" : quiet ? "quiet" : nizaModeRef.current==="manos" ? "hands" : "screen";
             let operationTrace:NizaTrace|undefined;
             const snapshot=()=>operationTrace?.snapshot() ?? [];
-            let measure=monitor.begin(item.name,mode,enqueuedAt,snapshot);
+            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot);
             let activityToken = 0;
             let referenceShown = false;
             let stepId = 0;
@@ -1685,7 +1685,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   continuation.request();
                 }
                 if (mobileStep) setMobileProgress(mobileToolResult(mobileStep, output));
-                measure?.finish(output);
+                clinicalMeasure?.finish(output);
                 releaseOutput();
                 return;
               }
@@ -1718,28 +1718,28 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   if (id) mobileRecord.accept(id,originScope);
                 }
               };
-              if (recordScope.problem) measure?.step("context","blocked");
-              if (measure && typeof callArgs.patientId==="number") monitor.scopeFor(measure,callArgs.patientId);
+              if (recordScope.problem) clinicalMeasure?.step("context","blocked");
+              if (clinicalMeasure && typeof callArgs.patientId==="number") monitor.scopeFor(clinicalMeasure,callArgs.patientId);
               const journalId = operationEpoch + ":" + item.call_id;
               resumeJournal.current.started(journalId, item.name, callArgs);
               // mark_teeth confirma contra la ficha ya resuelta (más abajo), no contra lo que dijo Niza.
               // Una escritura decidida con el nivel rebajado no se ejecuta: se sube el nivel y el modelo la vuelve a decidir.
               const reasoning = reasoningRef.current;
               const retryReasoning = !!reasoning?.mustRetry(item.name, decidedWith);
-              if (retryReasoning) { measure?.discard(); output = reasoningRetryOutput(); }
+              if (retryReasoning) { clinicalMeasure?.discard(); output = reasoningRetryOutput(); }
               const engineCall = !retryReasoning && item.name === SELECT_ENGINE;
               if (engineCall) {
                 const requested = (callArgs as { engine?: unknown }).engine;
                 const engines = enginesRef.current;
                 // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
                 const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, androidLookup ? {...readArgs,androidClinical:true} : readArgs)) : null;
-                if(search || (rutCheck.question && callArgs.patient)) measure=monitor.begin("find_patient",mode,enqueuedAt,snapshot);
+                if(search || (rutCheck.question && callArgs.patient)) clinicalMeasure=monitor.begin("find_patient",mode,enqueuedAt,snapshot);
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
-                if(measure){
-                  measure.step("motor",patientSearch?"ok":"failed",performance.now()-diagnosticStarted);
-                  measure.finish(patientSearch ?? {error:true,ok:false});
+                if(clinicalMeasure){
+                  clinicalMeasure.step("motor",patientSearch?"ok":"failed",performance.now()-diagnosticStarted);
+                  clinicalMeasure.finish(patientSearch ?? {error:true,ok:false});
                 }
                 if (android && search) rememberAndroidSearch(patientSearch);
                 output = JSON.stringify(patientSearch ? { ...loaded, patientSearch } : loaded);
@@ -1942,7 +1942,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 const missed = voiceDialogOutcome(takeLateVoiceDialogs());
                 const { dialogs } = await withVoiceDialogs(voiceApproved && item.name !== "save_clinical_review" && item.name !== "save_periodontal_exam", async () => {
                 const applyMarks = async (actions: Parameters<typeof applyAndroidChart>[0]) => {
-                  measure?.marks(actions.length,actions.length);
+                  clinicalMeasure?.marks(actions.length,actions.length);
                   const result = await applyAndroidChart(actions, {
                     current:()=>channelRef.current===channel && channel.readyState==="open" &&
                       orchestratorRef.current.isCurrent(operationEpoch) && handoffScope.current===originScope && !uiPausedRef.current,
@@ -1964,8 +1964,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   });
                   window.dispatchEvent(new Event("gd-clinical-updated"));
                   if ("applied" in result && typeof result.applied==="number") {
-                    measure?.marks(actions.length,actions.length,result.applied);
-                    measure?.step("post_read",result.verified?"ok":"failed");
+                    clinicalMeasure?.marks(actions.length,actions.length,result.applied);
+                    clinicalMeasure?.step("post_read",result.verified?"ok":"failed");
                   }
                   if (result.verified) clinicalContext.current.remember(actions[0]?.args.patientId,actions.map(a=>a.args),"odontograma verificado");
                   setNavigationMessage(result.message);
@@ -2489,7 +2489,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   output = JSON.stringify(await runLiveTeam(item.name, callArgs, read));
                 } else if (android && (item.name === "set_tooth_status" || item.name === "set_tooth_surface")) {
                   const action = {name:item.name as "set_tooth_status" | "set_tooth_surface",args:withoutVoiceConfirmation(callArgs)};
-                  measure?.marks(1,0);
+                  clinicalMeasure?.marks(1,0);
                   const question = chartProblem([action]);
                   if (question) output = JSON.stringify({saved:false,nextQuestion:question,message:question});
                   else if (!voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name,callArgs,describeLiveWrite(item.name,callArgs)));
@@ -2500,7 +2500,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   const openPatient = screenRef.current;
                   const chartArgs = missingId && openPatient?.patientId ? { ...callArgs, patientId: openPatient.patientId, ...(typeof callArgs.fullName === "string" && callArgs.fullName.trim() ? {} : { fullName: openPatient.patient ?? "" }) } : callArgs;
                   const plan = android ? androidMarks(chartArgs) : planToothMarks(chartArgs);
-                  measure?.marks(plan.actions.length,0);
+                  clinicalMeasure?.marks(plan.actions.length,0);
                   clinicalContext.current.remember(chartArgs.patientId,[],"pendiente");
                   if (!Number.isSafeInteger(Number(chartArgs.patientId)) || Number(chartArgs.patientId) <= 0) output = JSON.stringify({ saved: false, message: "Falta el paciente: identifícalo con find_patient o abre su ficha." });
                   else if (plan.questions.length) output = JSON.stringify({ saved: false, ...(android?{nextQuestion:plan.questions[0]}:{}), questions: plan.questions, ready: plan.lines, message: "Pregunta solo esto y vuelve a llamar con todas las piezas: " + plan.questions.join(" ") });
@@ -2514,7 +2514,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                     output = await applyMarks(plan.actions);
                   } else {
                     const results: unknown[] = [];
-                    measure?.marks(plan.actions.length,plan.actions.length);
+                    clinicalMeasure?.marks(plan.actions.length,plan.actions.length);
                     for (const action of plan.actions) {
                       const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})}),r=>traceHttp(r.status));
                       results.push(response.ok ? await response.json().catch(() => null) : null);
@@ -2522,8 +2522,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                     window.dispatchEvent(new Event("gd-clinical-updated"));
                     const summary = summarizeToothMarks(plan.actions, results);
                     const checked=results.filter(v=>v && typeof v==="object" && "saved" in v && v.saved===true && "verified" in v && v.verified===true).length;
-                    measure?.marks(plan.actions.length,plan.actions.length,checked);
-                    measure?.step("post_read",summary.verified?"ok":results.some(v=>v && typeof v==="object" && "verificationFailed" in v && v.verificationFailed===true)?"failed":"uncertain");
+                    clinicalMeasure?.marks(plan.actions.length,plan.actions.length,checked);
+                    clinicalMeasure?.step("post_read",summary.verified?"ok":results.some(v=>v && typeof v==="object" && "verificationFailed" in v && v.verificationFailed===true)?"failed":"uncertain");
                     if(summary.verified&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)
                       clinicalContext.current.remember(chartArgs.patientId,plan.actions.map(a=>a.args),"odontograma verificado");
                     setNavigationMessage(summary.failed.length ? "Algunas piezas no se guardaron." : "Odontograma actualizado.");
@@ -2745,7 +2745,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                         const id=++handoffSequence.current;
                         handoffInProgress.current=true;
                         closeAfterHandoff=true;
-                        measure?.handoff();
+                        clinicalMeasure?.handoff();
                         returnToMicRef.current=false;
                         setLauncher(false);
                         setHandoffNotice({id,phase:"processing"});
@@ -2753,12 +2753,12 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                         // El motor no depende del epoch de voz. No enviar resultados a un canal viejo, ni volver a ejecutarlo.
                         void completion.then(result=>{
                           const resultText=JSON.stringify(result);
-                          measure?.finish(resultText);
+                          clinicalMeasure?.finish(resultText);
                           recordNizaDiagnostic(item.name,resultText,performance.now()-diagnosticStarted);
                           recordNizaTrace(trace.finish(resultText));
                           if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:handoff.isCurrent()?handoffPhase(result):"uncertain"});
                         }).catch(()=>{
-                          measure?.finish({motorFailed:true});
+                          clinicalMeasure?.finish({motorFailed:true});
                           if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:"uncertain"});
                         }).finally(()=>{if(handoffSequence.current===id)handoffInProgress.current=false;});
                       }else{
@@ -2807,7 +2807,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                     else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,
-                        onMarks:(count,checked)=>measure?.marks(count,count,checked),isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
+                        onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
                       // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
                       const view=evolutionSavedView({saved:result.saved===true,windowClosed:result.windowClosed===true,handsFree:floating&&nizaModeRef.current==="manos"&&launcherUsedRef.current,micVisible:launcherRef.current,pendingDraft:!!draftRef.current});
@@ -2925,7 +2925,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:"Bloquear agenda",remove_agenda_block:"Desbloquear agenda"};
                 const label = writeLabels[item.name];
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
-                if(individualMark)measure?.marks(1,0);
+                if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
                 const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && ordersAppointmentDirectly(item.name, args)) || DIRECT_WRITES.has(item.name));
                 // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
@@ -2937,7 +2937,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
                 else {
                   const writeArgs = withoutVoiceConfirmation(args);
-                  if(individualMark)measure?.marks(1,approved?1:0);
+                  if(individualMark)clinicalMeasure?.marks(1,approved?1:0);
                   const reply=await recoverAction(item.name,writeArgs,async(name,actionArgs)=>{
                     const response=await trace.run("http",()=>fetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
@@ -2951,8 +2951,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
                   const data=reply.body;
                   if(individualMark&&approved&&data&&typeof data==="object"){
-                    if("verified" in data&&data.verified===true)measure?.marks(1,1,1);
-                    if("verificationFailed" in data&&data.verificationFailed===true)measure?.step("post_read","failed");
+                    if("verified" in data&&data.verified===true)clinicalMeasure?.marks(1,1,1);
+                    if("verificationFailed" in data&&data.verificationFailed===true)clinicalMeasure?.step("post_read","failed");
                   }
                   if (android && item.name==="find_patient" && reply.status===200) rememberAndroidSearch(data);
                   if ((item.name === "create_agenda_block" || item.name === "remove_agenda_block") && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && (data as Record<string, unknown>).verified === true) window.dispatchEvent(new Event(AGENDA_CHANGED));
@@ -2984,7 +2984,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
-              if(!retryReasoning&&!engineCall)measure?.finish(output);
+              if(!retryReasoning&&!engineCall)clinicalMeasure?.finish(output);
               resumeJournal.current.finished(journalId, output);
               try { stopLedgerRef.current.finished(item.call_id, operationPhase(JSON.parse(output))); } catch { stopLedgerRef.current.finished(item.call_id, undefined); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
@@ -3078,12 +3078,12 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               releaseOutput();
               // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
               if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
-            }, toolKind(item.name) === "read" || item.name === SELECT_ENGINE).catch(() => { measure?.interrupt("queue"); if (orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) {
+            }, toolKind(item.name) === "read" || item.name === SELECT_ENGINE).catch(() => { clinicalMeasure?.interrupt("queue"); if (orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) {
               const output = JSON.stringify({error:"Una operación anterior no terminó de responder. Comprueba su estado por lectura antes de repetir una escritura; continúa las tareas independientes.",uncertain:true});
               if (channel.readyState === "open") { try { channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}})); continuation.request(); } catch { /* canal cerrado */ } }
               if (mobileSession) setMobileProgress(previous => mobileResponseFinished(previous, true));
             } }).finally(() => {
-              measure?.abandon();
+              clinicalMeasure?.abandon();
               if (stepId && panelMounted.current) setSteps(previous => endStep(previous, stepId, "failed"));
               if (activityToken && activityToken === activitySequence.current && panelMounted.current) {
                 setVisibleActivity(previous => previous ? { ...previous, phase: "finished" } : null);

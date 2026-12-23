@@ -15,6 +15,7 @@ export async function POST(request:Request){
   const batch=await parseBatch(request);
   if(!batch)return json({recorded:false},400);
   try{
+    if(!env.DB)return json({recorded:false},503);
     await recordOperations(env.DB,batch);
     return json({recorded:true});
   }catch{return json({recorded:false},503);}
@@ -26,6 +27,7 @@ export async function GET(request:Request){
     return json({error:"Acceso no permitido."},403);
   const params=new URL(request.url).searchParams;
   try{
+    if(!env.DB)return json({error:"Diagnóstico no disponible."},503);
     const flow=params.get("flow");
     if(flow!==null){
       if(!/^[0-9a-f-]{36}$/.test(flow))return json({error:"Recorrido inválido."},400);

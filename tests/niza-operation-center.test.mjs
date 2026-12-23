@@ -157,7 +157,7 @@ test("los totales no se truncan al paginar el detalle",async()=>{
 
 test("cobertura de ambas búsquedas, entrega, verificación e interrupciones en el panel real",()=>{
   const p=read("components/gpt-live-panel.tsx");
-  for(const s of ["monitor.begin(item.name",'monitor.begin("find_patient"',"measure?.handoff()","measure?.finish(resultText)",'stop("audio")','stop("expired")','stop("connection")','stop("exit")','measure?.marks(actions.length','measure?.marks(plan.actions.length','onMarks:(count,checked)'])assert.ok(p.includes(s),s);
+  for(const s of ["monitor.begin(item.name",'monitor.begin("find_patient"',"clinicalMeasure?.handoff()","clinicalMeasure?.finish(resultText)",'stop("audio")','stop("expired")','stop("connection")','stop("exit")','clinicalMeasure?.marks(actions.length','clinicalMeasure?.marks(plan.actions.length','onMarks:(count,checked)'])assert.ok(p.includes(s),s);
   const route=read("app/api/live/operations/route.ts");
   assert.match(route,/managesSpace\(user\).*isDeveloperEmail/);
   assert.match(route,/spaceRoleOf\(user\)/);

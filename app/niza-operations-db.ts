@@ -33,7 +33,7 @@ export async function flowHistory(db:D1Database,id:string,now=Date.now()){
 export async function operationReport(db:D1Database,f:ReportFilter,now=Date.now()):Promise<Report>{
   const {where,values}=reportScope(f,now);
   // Agregados sobre todo el intervalo. Solo la lista detallada tiene límite.
-  const [summary,latest,versions]=await db.batch([
+  const [summary,latest,versions]=await db.batch<Record<string,unknown>>([
     db.prepare(`SELECT platform,tool,result,signal,count(*) AS n,sum(ms) AS elapsed,
       sum(requested) AS requested,sum(confirmed) AS confirmed,sum(coalesce(checked,0)) AS checked,
       sum(CASE WHEN ms>=10000 THEN 1 ELSE 0 END) AS slow FROM niza_operations`+

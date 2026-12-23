@@ -67,7 +67,7 @@ function reports(){
       if(navigator.onLine===false)return false;
       const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",keepalive:true,
         headers:{"Content-Type":"application/json"},body:JSON.stringify(batch),signal:AbortSignal.timeout(12000)});
-      return response.ok && (await response.json()).recorded===true;
+      return response.ok && (await response.json() as {recorded?:boolean}).recorded===true;
     },local);
   }
   return queue;

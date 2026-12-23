@@ -47,7 +47,7 @@ export function NizaOperationCenter(){
         if(!res.ok)throw Error();
         const data=await res.json();
         if(controller.signal.aborted)return;
-        if(flow)setHistory(data);else setReport(data);
+        if(flow)setHistory(data as Flow);else setReport(data as Report);
       }).catch(()=>{if(!controller.signal.aborted)setError(true);});
     return ()=>controller.abort();
   },[filter,flow,refresh]);
