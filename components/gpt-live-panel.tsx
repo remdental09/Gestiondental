@@ -19,7 +19,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { LayoutGrid, Mic, Volume2 } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
-import { micPermissionState, acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
+import { LocalVoiceOffer, liveMicAccess } from "@/lib/live-activation";
+import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellation } from "@/lib/mic-stream";
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
@@ -32,7 +33,7 @@ import { recoverAction } from "@/lib/niza-recovery";
 import { AGENDA_CHANGED } from "@/components/next-controls";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
-import { waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
+import { liveRequestSummary, waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
 import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
@@ -414,6 +415,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   useEffect(() => { voiceStatusRef.current = voiceStatus; }, [voiceStatus]);
   const [usage, setUsage] = useState<LiveUsageSeconds | null>(null);
   const [error, setError] = useState("");
+  const localOffer = useRef<LocalVoiceOffer | null>(null);
+  const accessRef = useRef<ReturnType<typeof liveMicAccess> | null>(null);
+  useEffect(() => {
+    const cancel = () => localOffer.current?.cancel();
+    document.addEventListener("visibilitychange", cancel);
+    return () => { cancel(); accessRef.current?.stop(); document.removeEventListener("visibilitychange", cancel); };
+  }, []);
   const startupTimingRef = useRef<LiveStartupTiming | null>(null);
   const startupResponseSeenRef = useRef(false);
   const startupTimerRef = useRef<number | null>(null);
@@ -780,6 +788,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   }, []);
 
   const releaseMedia = useCallback(() => {
+    localOffer.current?.cancel();
+    accessRef.current?.stop();
+    accessRef.current=null;
     quietQuestions.current?.stop();
     quietQuestions.current = null;
     if (startupTimerRef.current !== null) window.clearTimeout(startupTimerRef.current);
@@ -1290,9 +1301,11 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     <details className="max-w-xs text-left text-xs text-[#473a6d]" data-testid="niza-startup-timing">
       <summary className="cursor-pointer underline">Tiempo del último inicio</summary>
       <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la frase de activación" : "el botón"}.</p>
+      <p className="mt-1 font-medium">{liveRequestSummary(startupTiming)}</p>
       <dl className="mt-1 space-y-0.5">
         {([
-          ["microphone", "Micrófono listo"], ["ice", "Red preparada"],
+          ["permission", "Permiso confirmado"], ["capture", "Captura disponible"],
+          ["microphone", "Micrófono listo"], ["ice", "Red preparada"], ["close", "Fin de espera del cierre"],
           ["request", "Solicitud enviada"], ["server", "Respuesta del servidor"],
           ["remote", "Respuesta WebRTC aplicada"], ["connected", "WebRTC conectado"],
           ["channel", "Canal abierto"], ["ready", "Sesión lista"], ["response", "Primera transcripción de voz"],
@@ -1313,10 +1326,19 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     </details>
   );
   // trigger "wake": abierta con «Niza, despierta»; el servidor responde siempre con el saludo personal.
-  const startSession = async (trigger: "button" | "wake" = "button", transport: "voice" | "text" = "voice") => {
+  const startSession = async (trigger: "button" | "wake" = "button", transport: "voice" | "text" = "voice", trustedTap = false) => {
     if(["starting","connected","closing"].includes(voiceStatusRef.current))return;
     const startsInChat=transport==="text";
     if (startsInChat !== chatOpenRef.current) return; // ninguna acción escrita abre voz, ni un despertar abre el chat
+    // Leer el gesto al entrar, antes de síntesis de voz, AudioContext o cualquier espera.
+    const startupTrace = startsInChat ? null : new LiveStartupTiming(trigger);
+    const resumesMobileCall = !startsInChat && callResumePendingRef.current;
+    const browserGesture = trigger === "button" && !resumesMobileCall && navigator.userActivation?.isActive === true;
+    const directTap = trigger === "button" && !resumesMobileCall && !startsInChat &&
+      document.visibilityState === "visible" && (trustedTap || browserGesture);
+    const access = directTap && startupTrace ? liveMicAccess(startupTrace) : null;
+    accessRef.current = access;
+    if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
     const desktopVoice = !startsInChat && floating && !isPhoneUserAgent(navigator.userAgent) && nizaModeRef.current === "pantalla";
     let quiet = desktopVoice && quietRequested.current;
     quietRequested.current = false;
@@ -1331,13 +1353,11 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       setNavigationMessage(question);
     }) : null;
     textTransportRef.current=startsInChat;
-    const resumesMobileCall = !startsInChat && callResumePendingRef.current;
     if(startsInChat){callResumePendingRef.current=false;callResumeReadyRef.current=false;clearCallInterruptionMarker();}
     const continuity = resumeJournal.current.instruction();
     const offerResume = Boolean(taskHint() || continuity);
     resumeOfferedRef.current = offerResume || resumesMobileCall;
     resumeContextSentRef.current = false;
-    const startupTrace = startsInChat ? null : new LiveStartupTiming(trigger);
     startupTimingRef.current = startupTrace;
     startupResponseSeenRef.current = false;
     setStartupTiming(null);
@@ -1346,11 +1366,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     claps.pause();
     wake.pause();
     if (quiet) window.speechSynthesis?.getVoices();
-    if (!startsInChat) unlockSpeech(); // permiso local de audio solo al iniciar voz.
-    // Preparar solo el medidor visual durante el gesto; no cambia la reproducción.
     voiceHaloRef.current?.close();
-    // El medidor también corre en la pantalla grande del micrófono: con él, el silencio no cuenta mientras se oye a Niza.
-    voiceHaloRef.current = startsInChat ? null : new NizaVoiceHalo();
+    voiceHaloRef.current = null;
     voiceStatusRef.current="starting";
     const operationEpoch = orchestratorRef.current.beginSession();
     if (!startsInChat) setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
@@ -1413,23 +1430,30 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     returnToMicRef.current = false;
     setVoiceStatus("starting");
     try {
-      const previousClose = Promise.race([guardCloseRef.current, new Promise(resolve => window.setTimeout(resolve, 4000))]);
+      const closeWaitStart = performance.now();
+      const previousClose = Promise.race([guardCloseRef.current, new Promise(resolve => window.setTimeout(resolve, 4000))])
+        .then(() => { if (startupTrace && performance.now() - closeWaitStart > 20) startupTrace.mark("close"); });
       if (!orchestratorRef.current.isCurrent(operationEpoch)) return;
       let peer: RTCPeerConnection | null = null;
       let channel: NizaChannel;
       let dcid: number | undefined;
-      let permission = Promise.resolve<string>("unknown");
+      const permission = access?.permission ?? Promise.resolve("unknown");
+      const prepared = directTap && trustedTap ? localOffer.current?.take() : null;
+      if (!prepared) localOffer.current?.cancel();
       let micReady: Promise<{ ok: true } | { ok: false; cause: unknown }> | null = null;
       if (startsInChat && !archive.selectedId()) throw new Error("Abre una conversación antes de escribir.");
       if (startsInChat) {
         channel = new NizaTextChannel(mobileSession ? "manos" : nizaModeRef.current);
         if (channel instanceof NizaTextChannel) channel.attachConversation(archive.selectedId()!);
       } else {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
+        if (!navigator.mediaDevices?.getUserMedia) {
+          prepared?.transport.peer.close();
+          throw new Error("Este navegador no permite acceder al micrófono.");
+        }
         const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
         setMicEchoCancellation(!noEcho);
         // Preparar WebRTC y pedir el micrófono en paralelo. La oferta ya incluye audio aunque aún no llegue la pista.
-        const transport = createLiveVoiceTransport();
+        const transport = prepared?.transport ?? createLiveVoiceTransport();
         const voicePeer = transport.peer;
         const sender = transport.sender;
         peer = voicePeer;
@@ -1437,9 +1461,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         micSenderRef.current = sender;
         channel = transport.channel;
         dcid = transport.dcid;
-        // Consultar antes de abrir la captura. Nunca adelantar la sesión por despertar o reconexión.
-        if (trigger === "button" && !resumesMobileCall && navigator.userActivation?.isActive === true
-            && document.visibilityState === "visible") permission = micPermissionState();
+        // Elegir la ruta de llamada antes de abrir la captura o desbloquear la salida de audio.
+        setCallAudioSession(true);
         micReady = acquireMicStream().then(async stream => {
           if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== voicePeer) {
             releaseMicStream(stream, 0);
@@ -1451,10 +1474,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
           applyMicGate();
           audioRouteRef.current?.sync();
           const track = stream.getAudioTracks()[0];
-          if (!track) throw new Error("El micrófono no entregó una pista de audio.");
+          if (!track || track.readyState === "ended") throw new Error("El micrófono no entregó una pista de audio.");
+          if (access) access.capture(); else startupTrace?.mark("capture");
           await sender.replaceTrack(track);
           startupTrace?.mark("microphone");
         }).then(() => ({ ok: true as const }), cause => ({ ok: false as const, cause }));
+        if (!startsInChat) unlockSpeech(); // Sigue dentro del gesto, después de pedir la entrada.
+        voiceHaloRef.current = new NizaVoiceHalo();
         voicePeer.ontrack = event => {
           if (peerRef.current !== voicePeer) return;
           const remote = event.streams[0] ?? new MediaStream([event.track]);
@@ -3047,8 +3073,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         }
       });
 
-      const offer = await voicePeer.createOffer();
-      await voicePeer.setLocalDescription(offer);
+      if (prepared) {
+        const error = await prepared.local;
+        if (error) throw error;
+      } else {
+        const offer = await voicePeer.createOffer();
+        await voicePeer.setLocalDescription(offer);
+      }
       const iceReady = (async () => {
         if (voicePeer.iceGatheringState !== "complete") {
           await new Promise<void>(resolve => {
@@ -3069,6 +3100,12 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       })();
       if (!micReady) throw new Error("No se pudo iniciar el micrófono.");
       await waitForLiveRequest(micReady, permission, Promise.all([iceReady, previousClose]));
+      if (access && !access.allowed()) {
+        // El permiso puede revocarse mientras ICE o el cierre anterior siguen pendientes.
+        const mic = await micReady;
+        if (!mic.ok) throw mic.cause;
+      }
+      access?.stop();
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || channelRef.current !== channel) return;
       const localSdp = peer.localDescription?.sdp;
       if (!localSdp || !localSdp.startsWith("v=")) throw new Error("No se pudo preparar una oferta WebRTC válida.");
@@ -3149,6 +3186,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       setVoiceStatus("error");
       const startError = cause instanceof Error ? cause.message : "No se pudo iniciar GPT-Live.";
       setError(resumesMobileCall ? startError + " Toca el botón de Niza para volver a intentar." : startError);
+    } finally {
+      access?.stop();
+      if (accessRef.current === access) accessRef.current = null;
     }
   };
 
@@ -3604,7 +3644,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
         <div className={"relative isolate flex aspect-square w-full max-w-[min(15rem,34dvh)] min-w-0 items-center justify-center justify-self-center " + (listening ? "" : "-my-6")} data-testid="niza-halo-stage">
           {listening && <canvas ref={haloElementRef} aria-hidden="true" data-testid="niza-voice-halo" width={240} height={240} className="pointer-events-none absolute inset-0 size-full" />}
-        <button type="button" onClick={() => listening ? finishSession() : void startSession()} disabled={chatOpen || busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
+        <button type="button" onPointerDown={event => {
+          if (!event.isTrusted || !event.isPrimary || event.button !== 0 || listening || busyState || chatOpen ||
+              exhausted || document.hidden || callResumePendingRef.current || !navigator.mediaDevices?.getUserMedia) return;
+          localOffer.current ??= new LocalVoiceOffer();
+          localOffer.current.prepare();
+        }} onPointerCancel={() => localOffer.current?.cancel()}
+          onClick={event => listening ? finishSession() : void startSession("button","voice",event.isTrusted)} disabled={chatOpen || busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
           <span className="text-lg font-semibold">{listening ? (chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm [@media(max-height:620px)]:text-xs">Toca para terminar</span>}
@@ -3663,7 +3709,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
           <button type="button" onClick={() => { changeZoom("out"); void zoomScreenWithImage("out"); }} aria-label="Achicar la pantalla y la imagen abierta" title="Achicar la pantalla y la imagen abierta" className="flex size-7 items-center justify-center rounded-full text-sm font-semibold text-[#473a6d] hover:bg-[#f3eef9] disabled:opacity-40" data-testid="niza-zoom-out">−</button>
         </div>
         <button type="button" onClick={() => chooseNizaMode(nizaMode === "pantalla" ? "manos" : "pantalla")} aria-pressed={nizaMode === "manos"} data-testid="niza-mode-toggle" title={nizaMode === "pantalla" ? "Activar Niza manos libres: conversa sin abrir pantallas automáticamente." : "Niza manos libres está activa: conversa sin abrir pantallas automáticamente. Toca para volver al modo con pantalla."} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm hover:bg-white">Niza manos libres</button>
-        <button type="button" onClick={() => void startSession()} aria-label="Iniciar Niza, asistente de voz" title="Conversa con Niza e interactúa con SpeakDent mediante la voz." className="flex size-10 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-1.5 sm:px-3 sm:text-xs sm:font-semibold" data-testid="gpt-live-floating-start">
+        <button type="button" onClick={event => void startSession("button","voice",event.isTrusted)} aria-label="Iniciar Niza, asistente de voz" title="Conversa con Niza e interactúa con SpeakDent mediante la voz." className="flex size-10 items-center justify-center rounded-full border border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] shadow-lg hover:from-[#f6efe7] hover:to-[#e2d2c0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#473a6d] sm:w-auto sm:gap-1.5 sm:px-3 sm:text-xs sm:font-semibold" data-testid="gpt-live-floating-start">
           <Mic className="size-5 sm:size-4" aria-hidden="true" />
           <span className="hidden sm:inline">Niza · asistente de voz</span>
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
@@ -3707,7 +3753,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       {!chatOpen && <div className="flex flex-wrap items-center gap-3">
         {voiceStatus === "connected" || voiceStatus === "closing"
           ? <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="rounded-lg bg-[#b42332] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Finalizar conversación</button>
-          : <button type="button" onClick={() => void startSession()} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar asistente de voz</button>}
+          : <button type="button" onClick={event => void startSession("button","voice",event.isTrusted)} disabled={voiceStatus === "starting"} className="rounded-lg bg-[#473a6d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">Iniciar asistente de voz</button>}
         <span className="text-sm text-[#4f4e62]" role="status" aria-live="polite">{statusLabel[voiceStatus]}</span>
         
         {usage && <span className="text-sm font-medium text-[#473a6d]">{duration(usage.seconds)} · estimado {money(liveEstimate)}</span>}

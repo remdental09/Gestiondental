@@ -186,7 +186,10 @@ type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
 export function setCallAudioSession(active: boolean, nav: AudioSessionNavigator | undefined = typeof navigator === "undefined" ? undefined : navigator as AudioSessionNavigator) {
   const session = nav?.audioSession;
   if (!session) return;
-  try { session.type = active ? "play-and-record" : "auto"; } catch { /* navegador sin el tipo */ }
+  try {
+    const type = active ? "play-and-record" : "auto";
+    if (session.type !== type) session.type = type;
+  } catch { /* navegador sin el tipo */ }
 }
 
 type MediaSessionLike = { metadata: unknown; playbackState?: string };
