@@ -51,3 +51,30 @@ export function withScreenPatient(name: string, args: Record<string, unknown>, s
   if (!PATIENT_SCOPED_READS.has(name) || !missing || !id || !Number.isSafeInteger(id) || id <= 0) return { args, fromScreen: false };
   return { args: { ...args, patientId: id }, fromScreen: true };
 }
+
+/** Una selección por conversación puede diferir de la ficha bajo el micrófono.
+ * Vive solo en la sesión. Nunca proporciona un destinatario implícito para escribir. */
+export class MobileRecordScope {
+  private selection?: { id: number; scope: number } | null;
+
+  reset() { this.selection = null; }
+  accept(id: number, scope: number) {
+    this.selection = Number.isSafeInteger(id) && id > 0 ? {id,scope} : null;
+  }
+  resolve(name: string, args: Record<string,unknown>, scope: number, visibleId?: number) {
+    const selected = this.selection;
+    if (selected === undefined) return {args};
+    const read = PATIENT_SCOPED_READS.has(name) || name === "read_patient_anamnesis";
+    if (!read && name !== "mark_teeth" && name !== "structure_clinical_evolution") return {args};
+    const missing = args.patientId === undefined || args.patientId === null || args.patientId === "";
+    const active = selected && selected.scope === scope ? selected.id : undefined;
+    const problem = {blocked:true, message:"Verifica el paciente solicitado con find_patient y su identificador exacto. No uses la ficha anterior ni supongas el destinatario."};
+    if (!missing) {
+      if (active && active !== visibleId && active !== args.patientId) return {args,problem};
+      return {args, directId: read && active === args.patientId ? active : undefined};
+    }
+    if (!active) return {args,problem};
+    if (!read) return active === visibleId ? {args} : {args,problem};
+    return {args:{...args,patientId:active},directId:active};
+  }
+}

@@ -51,3 +51,47 @@ test("acceso a la ficha exacta en manos libres es una consulta verificada y no u
   assert.match(panel,/visibleAction && !displayAllowed && !internalRecord/);
   assert.match(panel,/launcherRef\.current && !hasPendingWork\(\) && navigateRef\.current/);
 });
+
+import {MobileRecordScope,withScreenPatient} from "../lib/live-screen.ts";
+import {routeLiveContext} from "../lib/live-context-route.ts";
+
+test("dos fichas, la consulta interna no toma el paciente del formulario pendiente",()=>{
+  const session = new MobileRecordScope();
+  const screen = {patientId:11,section:"Ficha clínica"};
+  session.accept(22,4);
+  for(const name of ["get_patient_record","list_patient_evolutions","get_dental_chart","read_patient_anamnesis"]){
+    const result = session.resolve(name,{},4,screen.patientId);
+    assert.equal(result.directId,22);
+    assert.equal(withScreenPatient(name,result.args,screen).args.patientId,22);
+    assert.ok(session.resolve(name,{patientId:11},4,11).problem);
+  }
+  assert.equal(screen.patientId,11);
+  assert.equal(new MobileRecordScope().resolve("get_patient_record",{},4,11).args.patientId,undefined);
+});
+
+test("una selección distinta no autoriza marcar dientes ni evolucionar implícitamente",async()=>{
+  const session = new MobileRecordScope();
+  session.accept(22,4);
+  for(const name of ["mark_teeth","structure_clinical_evolution"]){
+    assert.ok(session.resolve(name,{},4,11).problem);
+    assert.ok(session.resolve(name,{patientId:11},4,11).problem);
+    assert.equal(session.resolve(name,{patientId:22},4,11).problem,undefined);
+  }
+  const problem=await routeLiveContext("structure_clinical_evolution",{patientId:22},{
+    screen:()=>({section:"Ficha clínica",patientId:11}),active:()=>true,blocked:()=>true,
+    navigate:()=>assert.fail("Se sustituyó la edición pendiente"),wait:async()=>{}
+  });
+  assert.match(problem,/Conservé el formulario/);
+});
+
+test("cambio de ficha, nueva búsqueda o fallo de identificación invalidan la selección implícita",()=>{
+  const session=new MobileRecordScope();
+  session.accept(22,4);
+  assert.ok(session.resolve("get_patient_record",{},5,33).problem);
+  session.reset();
+  assert.ok(session.resolve("mark_teeth",{},4,11).problem);
+  assert.ok(session.resolve("list_patient_evolutions",{},4,11).problem);
+  session.accept(33,5);
+  assert.equal(session.resolve("mark_teeth",{},5,33).problem,undefined);
+  assert.equal(session.resolve("get_patient_record",{patientId:33},5,33).args.patientId,33);
+});

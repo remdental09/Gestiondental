@@ -237,9 +237,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "ficha-interna-manos-libres", tipo: "vista", motores: "base",
     orden: ["abre la ficha","accede a la ficha","lee la ficha","comentame la ficha"], ejemplo: "Accede a la ficha y cuéntame su última evolución",
-    regla: "En manos libres, internalAccess=true confirma la ficha identificada. Usa su patientId para leer los datos solicitados. No confundas la pantalla del micrófono con una denegación. Respeta errores reales de identidad, permisos o lectura.",
+    regla: "En manos libres, internalAccess=true confirma la ficha identificada. Usa su patientId para leer los datos solicitados. Si otra ficha queda debajo, conserva el paciente consultado y exige su identificador explícito antes de proponer cambios. No confundas la pantalla del micrófono con una denegación. Respeta errores reales de identidad, permisos o lectura.",
     codigo: { archivo: "lib/live-display-gate.ts", contiene: "internalRecordResult" },
-    origen: { fecha: "2026-12-23", motivo: "La ausencia de presentación visual se interpretaba como fallo al consultar la ficha en el celular." },
+    origen: { fecha: "2026-12-23", motivo: "La consulta interna debe conservar su identidad aunque haya otra ficha con cambios pendientes en pantalla." },
     prueba: "tests/niza-mobile-explicit-display.test.mjs", estado: "vigente",
   },
   {
