@@ -2,11 +2,13 @@
 
 ## Centro de Diagnóstico de Niza · 23 de diciembre de 2026
 
-- En Desarrollador, el centro compara búsqueda, evoluciones y odontograma en PC, Android e iOS. Incluye voz, modo silencioso y chat del panel de Niza. El historial previo de incidencias sigue separado. No se reconstruyen sesiones anteriores al despliegue.
+- En Desarrollador, el centro compara búsqueda, evoluciones, odontograma, ingreso de pacientes y documentación en PC, Android e iOS. Incluye voz, modo silencioso y chat del panel de Niza. El historial previo de incidencias sigue separado. No se reconstruyen sesiones anteriores al despliegue.
 - La API privada de operaciones acepta lotes de hasta seis mediciones de los roles con acceso a Niza. La lectura global exige administrador autorizado como desarrollador. La tabla técnica de la migración 0083 conserva 30 días y se depura al recibir datos. La cola local guarda hasta 48 mediciones durante 24 horas y reintenta solo la entrega técnica.
 - Cada llamada lleva un identificador al azar y un recorrido efímero de hasta diez minutos, que cambia al buscar de nuevo, cambiar de ficha o cerrar la sesión. Se registran códigos cerrados, contadores, tiempos, versión de compilación y familia del navegador. Sin argumentos, texto libre, audio, RUT, identificadores de personas ni contenido clínico.
 - El resultado procede de los comprobantes y relecturas de la aplicación. Un HTTP correcto por sí solo no acredita guardado. Una aclaración no es un error. Una interrupción o un inicio sin cierre no prueban que una escritura se haya perdido. Los gráficos cubren lo recibido y no identifican todas las órdenes mal interpretadas antes de llegar a una herramienta.
-- Pruebas en `tests/niza-operation-center.test.mjs`. Validación pendiente de voz en equipos físicos.
+- Ingreso y documentos por voz usan la tabla técnica existente. El alta inicial y el cierre con relectura del nombre e identificador se cuentan por separado. Se distinguen coincidencias, campos por corregir y errores al guardar. Nunca se envían los valores del formulario.
+- En documentación, filtrar por acción, tipo y etapa. La relectura del folio es independiente del envío. El correo se cuenta como aceptado solo con respuesta del servicio, solicitud de firma confirmada o comprobante de presupuesto nuevo. No acredita recepción, impresión física ni firma. Un envío incierto se revisa en Enviados. El diagnóstico no lo repite.
+- Pruebas en `tests/niza-operation-center.test.mjs` y `tests/niza-operation-voice.test.mjs`. Validación pendiente de voz en equipos físicos.
 
 ## Recorridos de Niza en PC · 23 de diciembre de 2026
 
@@ -18,6 +20,7 @@
 
 - En iPhone y Android, el navegador y la aplicación instalada inician en Manos libres. «Ir a SpeakDent» solo vale en la visita actual, aunque el sistema restaure la pestaña. En PC se conserva la preferencia del equipo.
 - El micrófono aparece al conocer el rol (`/api/clinical?acceso=1`, sin leer fichas), no al terminar la carga completa, que crece con los registros. Hasta que llegan las fichas (`recordsReady`), cada función de Niza espera hasta 16 s y, si no llegan, no ejecuta nada y lo dice. Pruebas en `tests/niza-arranque-movil.test.mjs`.
+- «Cargando Niza…» cuenta los segundos desde que se abre la página y el micrófono muestra el total («Abrió en X s»). Solo se ve en el teléfono y no se envía a ninguna parte.
 - Durante la carga del rol y del panel se muestra el inicio de Manos libres. La aplicación instalada, al volver a primer plano en Inicio sin trabajo protegido, ofrece el micrófono de inmediato. En las demás vistas del teléfono se mantienen los 15 segundos de espera y las protecciones de conversación, dictado y formularios. Pruebas en `tests/niza-manos-libres-android.test.mjs`.
 
 ## Niza y las secuencias de escritorio · 22 de diciembre de 2026

@@ -27,7 +27,7 @@ export class NizaTrace{
   this.group=(Object.keys(diagnosticGroups) as DiagnosticGroup[]).find(k=>(diagnosticGroups[k] as readonly string[]).includes(tool));
   this.add("queue","ok",queueMs);
  }
- add(stage:TraceStage,code:TraceCode,ms=0){if(this.group&&this.points.length<32)this.points.push({stage,code,ms:safeMs(ms)});}
+ add(stage:TraceStage,code:TraceCode,ms=0){if(this.points.length<32)this.points.push({stage,code,ms:safeMs(ms)});}
  async run<T>(stage:TraceStage,fn:()=>Promise<T>,classify?:(value:T)=>TraceCode):Promise<T>{
   const start=this.now();
   try{const value=await fn();this.add(stage,classify?classify(value):"ok",this.now()-start);return value;}

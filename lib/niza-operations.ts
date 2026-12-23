@@ -1,11 +1,13 @@
-import { stageLabels, traceCodeLabels, type TracePoint } from "./live-diagnostic-trace.ts";
+import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraStages, type Point } from "./niza-operation-voice.ts";
+import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
-export const areas = { search:"Búsqueda", evolution:"Evolución", chart:"Odontograma" };
+export const areas = { search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
 export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
 export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
 export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };
 export const tools = {
+  ...voiceTools,
   find_patient:["search","Buscar paciente"], open_patient_record:["search","Abrir ficha"],
   get_patient_record:["search","Consultar ficha"], get_evolution:["evolution","Leer evolución"],
   list_patient_evolutions:["evolution","Listar evoluciones"], structure_clinical_evolution:["evolution","Procesar dictado"],
@@ -18,6 +20,7 @@ export const tools = {
   set_tooth_status:["chart","Cambiar estado"], set_tooth_surface:["chart","Marcar superficie"],
 } as const;
 export const results = {
+  ...voiceResults,
   running:"En curso", stalled:"Sin cierre recibido", interrupted:"Interrumpida", empty:"Sin coincidencias", ambiguous:"Varias coincidencias",
   identified:"Coincidencia única", selected:"Ficha seleccionada", waiting:"Espera una respuesta",
   blocked:"Acción bloqueada", cancelled:"Cancelada", ready:"Propuesta lista", read:"Consulta realizada",
@@ -25,6 +28,7 @@ export const results = {
   failed:"Falló", unknown:"Sin comprobar", unverified:"Guardado sin verificar",
 };
 export const signals = {
+  ...voiceSignals,
   none:"Sin incidencia técnica", unknown:"Origen indeterminado", validation:"Validación de entrada",
   context:"Ficha o contexto", motor:"Motor de dictado", server:"Respuesta del servidor",
   timeout:"Tiempo de espera", offline:"Sin conexión", exception:"Red o excepción local",
@@ -39,11 +43,11 @@ export type Signal = keyof typeof signals;
 export type Operation = {
   id:string; flow:string; at:number; build:number; platform:keyof typeof platforms;
   browser:keyof typeof browsers; mode:keyof typeof modes; tool:Tool; result:Result; signal:Signal;
-  ms:number; points:TracePoint[]; requested:number; confirmed:number; checked:number|null;
+  ms:number; points:Point[]; requested:number; confirmed:number; checked:number|null;
 };
-export const writeTools = new Set<Tool>(["save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
+export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
   "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
-export const issues:Result[] = ["failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
+export const issues:Result[] = ["mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
 export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);
 export function device(ua:string,touches:number):Pick<Operation,"platform"|"browser"> {
   const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) || /Macintosh|MacIntel/i.test(ua) && touches>1 ? "ios" : "pc";
@@ -56,6 +60,7 @@ export function device(ua:string,touches:number):Pick<Operation,"platform"|"brow
 export const dayMs=86_400_000;
 export const maxDelay=dayMs;
 export const retention=30*dayMs;
+export const operationStages={...stageLabels,...extraStages};
 const keys = ["id","flow","at","build","platform","browser","mode","tool","result","signal","ms","points","requested","confirmed","checked"];
 const uuid = (v:unknown) => typeof v==="string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 const allowed = (o:object,v:unknown) => typeof v==="string" && Object.hasOwn(o,v);
@@ -71,10 +76,12 @@ export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is O
     !bounded(x.ms,3600000)||!bounded(x.requested,10000)||!bounded(x.confirmed,x.requested)||
     !(x.checked===null||bounded(x.checked,x.confirmed)))return false;
   return Array.isArray(x.points)&&x.points.length<=32&&x.points.every(p=>p&&typeof p==="object"&&
-    Object.keys(p).length===3&&allowed(stageLabels,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
+    Object.keys(p).length===3&&allowed(operationStages,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
 }
 type Row=Record<string,unknown>;
-export function classify(tool:Tool,v:Row,points:TracePoint[]):Result {
+export function classify(tool:Tool,v:Row,points:Point[]):Result {
+  const voice=voiceResult(tool,v,points);
+  if(voice)return voice;
   const write=writeTools.has(tool);
   if(write && v.saved===true && (v.verificationFailed===true || v.verified===true && Array.isArray(v.failed) && v.failed.length>0))return "mismatch";
   if(v.partial===true || (Number(v.applied)>0 && v.saved===false))return "partial";
@@ -104,9 +111,11 @@ export function classify(tool:Tool,v:Row,points:TracePoint[]):Result {
   if(v.found===true||v.retrieved===true||v.shown===true||v.ok===true||v.done===true)return "read";
   return points.some(p=>p.code==="failed"||p.code.startsWith("http_")||p.code==="timeout"||p.code==="network_or_exception")?"failed":"unknown";
 }
-export function cause(result:Result,points:TracePoint[],online=true):Signal {
-  if(!issues.includes(result))return "none";
+export function cause(result:Result,points:Point[],online=true):Signal {
   if(result==="mismatch")return "readback";
+  if(!issues.includes(result)&&result!=="existing"&&result!=="correction")return "none";
+  const voice=voiceCause(result,points);
+  if(voice)return voice;
   const point=points.find(p=>p.code==="timeout"||p.code==="network_or_exception"||p.code.startsWith("http_")) ??
     points.find(p=>p.stage!=="result"&&["failed","blocked","uncertain"].includes(p.code));
   if(!point)return "unknown";

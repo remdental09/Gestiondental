@@ -56,3 +56,20 @@ test("el teléfono muestra Manos libres al conocer el rol y las funciones espera
   assert.ok(gate > 0 && gate < panel.indexOf("const recordsMissing"));
   assert.match(panel, /if \(recordsMissing \|\| resumeGateAtCall/);
 });
+
+test("el contador escribe los segundos mientras se ve «Cargando Niza…», guarda el total y se detiene", () => {
+  const source = read("app/layout.tsx").match(/const START_COUNTER = `([\s\S]*?)`;/)[1];
+  let now = 1234, visible = true, tick = null;
+  const label = { text: "", setAttribute(name, value) { assert.equal(name, "data-niza-seconds"); this.text = value; }, getClientRects: () => (visible ? [1] : []) }, events = [];
+  const window = { dispatchEvent: event => events.push(event.type) };
+  new Function("window", "document", "performance", "setInterval", "clearInterval", "Event", source)(
+    window, { querySelectorAll: () => [label] }, { now: () => now }, run => { tick = run; return 1; }, () => { tick = null; }, class { constructor(type) { this.type = type; } });
+  assert.equal(label.text, "1,2 s");
+  now = 5060; tick();
+  assert.equal(label.text, "5,1 s");
+  visible = false; now = 6000; tick();
+  assert.equal(window.__nizaStart, "6,0");
+  assert.deepEqual(events, ["niza-start-time"]);
+  assert.equal(tick, null);
+  assert.match(read("app/page.tsx"), /aria-hidden="true" data-niza-seconds="" suppressHydrationWarning/);
+});
