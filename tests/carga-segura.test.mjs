@@ -10,5 +10,5 @@ test("la carga de fichas no queda colgada y una página desactualizada se recupe
   assert.match(page, /Reintentar/);
   assert.match(layout, /Importing a module script failed/);
   assert.match(layout, /now-last<60000/, "recarga a lo más una vez por minuto (sin bucles)");
-  assert.match(layout, /indexOf\("Cargando fichas"\)>=0/);
+  assert.match(layout, /Cargando \(fichas\|Niza\)/, "también la pantalla inicial del teléfono");
 });

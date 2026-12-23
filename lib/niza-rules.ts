@@ -742,6 +742,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-agenda-asistente.test.mjs", estado: "vigente",
   },
   {
+    id: "arranque-espera-fichas", tipo: "clic-espera", motores: "base",
+    orden: ["fichas cargando", "terminan de cargar", "abriendo la app"], ejemplo: "¿Las fichas ya terminan de cargar?",
+    regla: "Recién abierta la app, las funciones esperan solas a que lleguen las fichas. Si una responde que aún no terminan de cargar, no se hizo ningún cambio: dilo, no afirmes que el paciente no existe y repite la orden solo cuando el profesional lo pida.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "const recordsMissing = !recordsReadyRef.current" },
+    origen: { pr: 1168, fecha: "2026-12-23", motivo: "«Cargando Niza…» quedaba pegado en iPhone y Android esperando todas las fichas; ahora el micrófono aparece antes que ellas." },
+    prueba: "tests/niza-arranque-movil.test.mjs", estado: "vigente",
+  },
+  {
     id: "equipo-perfil-sin-correos", tipo: "comportamiento", motores: "base",
     orden: ["equipo", "quien soy", "como me llamo", "asistente", "colega", "perfil"], ejemplo: "¿Quién está en mi equipo?",
     regla: "Para el perfil y el equipo usa list_team, sin leer correos en voz alta. Invitar, reenviar o revocar se confirma antes con el destinatario.",

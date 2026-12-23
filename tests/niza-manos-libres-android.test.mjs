@@ -32,7 +32,7 @@ test("en iPhone y Android, una apertura nueva siempre muestra Manos libres aun c
 test("el teléfono espera el rol y la carga del panel sin mostrar Inicio antes del micrófono", () => {
   const home = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(home, /data-testid="niza-starting"/);
-  assert.match(home, /phoneDevice !== false && loading \? nizaStart/);
+  assert.match(home, /phoneDevice !== false && loading && !accessReady \? nizaStart/);
   assert.match(home, /:nizaStart\}><GptLivePanel/);
   assert.match(panel, /useLayoutEffect\(\(\) => \{\s*if \(!floating\) return;\s*const installed = isInstalledDisplay/);
   assert.match(panel, /const phone = isPhoneUserAgent\(navigator\.userAgent\)/);
