@@ -5,7 +5,7 @@ import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-o
 
 import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
-import { asksLastVisit, visitForDictation, type VisitResult } from "@/lib/niza-last-visit";
+import { asksLastVisit, spokenVisitDate, visitForDictation, type VisitResult } from "@/lib/niza-last-visit";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
@@ -27,7 +27,7 @@ import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
-import { liveDictationBridge, validClinicalDictationDate } from "@/lib/live-dictation-bridge";
+import { liveDictationBridge, validClinicalDictationDate, type LiveDictationResult } from "@/lib/live-dictation-bridge";
 import { PatientTasks, runPatientSequence } from "@/lib/live-patient-sequence";
 import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
@@ -1549,8 +1549,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       const mobileRecord = new MobileRecordScope();
       const android = androidHandsFree(navigator.userAgent, floating, startsInChat) ? new AndroidClinicalScope() : undefined;
-      const evolutionSaveQuestion = (plan: Parameters<typeof formatSaveQuestion>[0]) => formatSaveQuestion(plan,!!android);
-      let pendingVisit: { patientId: number; scope: number; date?: string; candidate?: string; turn: number } | undefined;
+      const evolutionSaveQuestion = (plan: Parameters<typeof formatSaveQuestion>[0]) => formatSaveQuestion({...plan,atDate:spokenVisitDate((plan as {clinicalDate?:string}).clinicalDate,santiagoToday())},!!android);
+      let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
         let message: Record<string, unknown>;
@@ -2745,20 +2745,22 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                   pendingVisit = undefined;
                   const result = await liveRead(item.name, callArgs).catch(() => null) as VisitResult | null;
                   if (result?.patientId && result.patientId === screenRef.current?.patientId && sameTurnAtCall() && handoffScope.current === originScope) {
-                    pendingVisit = {patientId:result.patientId,scope:originScope,date:result.clinicalDate,candidate:result.candidateDate,turn:budgetTurnAtCall};
+                    pendingVisit = {patientId:result.patientId,scope:originScope,date:result.clinicalDate};
                   }
-                  output = JSON.stringify(result ?? {error:"No pude consultar la agenda. No supongas la fecha de hoy."});
+                  output = JSON.stringify(result ?? {error:"No pude consultar la agenda. No preguntes por la cita: sigue con el dictado y pasa lastVisit=true a structure_clinical_evolution."});
                 } else if (item.name === "structure_clinical_evolution") {
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown;evolutionId?:unknown};
                   const patientId = Number(args.patientId);
                   const transcript = typeof args.transcript === "string" ? args.transcript.trim() : "";
                   const pending = pendingVisit?.scope === originScope && pendingVisit.patientId === patientId ? pendingVisit : undefined;
-                  const useVisit = callArgs.lastVisit === true || asksLastVisit(turnAtCall) ||
-                    (!!pending && (args.clinicalDate === undefined || args.clinicalDate === pending.date || args.clinicalDate === pending.candidate));
+                  // Sumar a una evolución guardada conserva la fecha de esa atención: no se consulta la agenda.
+                  const useVisit = (args.evolutionId === undefined || args.evolutionId === null) &&
+                    (callArgs.lastVisit === true || asksLastVisit(turnAtCall) || (!!pending && args.clinicalDate === undefined));
                   const visit = useVisit && Number.isSafeInteger(patientId) && patientId > 0 && !draftRef.current
-                    ? visitForDictation(await liveRead("list_patient_evolutions",{patientId,lastVisit:true}).catch(()=>null) as VisitResult | null,
-                        patientId, args.clinicalDate ?? pending?.date, args.evolutionId,
-                        !!pending?.candidate && pending.turn !== budgetTurnAtCall && args.clinicalDate === pending.candidate && callArgs.lastVisit !== true)
+                    ? visitForDictation(args.clinicalDate !== undefined ? null
+                        : pending?.date ? {patientId,clinicalDate:pending.date}
+                        : await liveRead("list_patient_evolutions",{patientId,lastVisit:true}).catch(()=>null) as VisitResult | null,
+                        patientId, args.clinicalDate)
                     : null;
                   if (visit?.clinicalDate) args.clinicalDate = visit.clinicalDate;
                   if (draftRef.current) {
@@ -2769,8 +2771,6 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     const evolutionId = args.evolutionId === undefined || args.evolutionId === null ? undefined : Number(args.evolutionId);
                     if (visit && (!sameTurnAtCall() || handoffScope.current !== originScope || !orchestratorRef.current.isCurrent(operationEpoch))) {
                       output = JSON.stringify({prepared:false,saved:false,message:"Cambió la ficha o la orden durante la consulta. Verifica el contexto."});
-                    } else if (visit && !visit.clinicalDate) {
-                      output = JSON.stringify({prepared:false,saved:false,nextQuestion:visit.nextQuestion,message:"Aclara la atención antes de continuar. Conserva el relato completo."});
                     } else if (evolutionId !== undefined && (!Number.isSafeInteger(evolutionId) || evolutionId <= 0)) {
                       output = JSON.stringify({prepared:false,saved:false,message:"evolutionId inválido. Busca el ID exacto con list_patient_evolutions; no se procesó el relato."});
                     } else if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
@@ -2811,7 +2811,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                           if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:"uncertain"});
                         }).finally(()=>{if(handoffSequence.current===id)handoffInProgress.current=false;});
                       }else{
-                        const result=await completion;
+                        const result:LiveDictationResult={...await completion,...(visit?.dateNote?{dateNote:visit.dateNote}:{})};
                         if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                         // La propuesta y la pregunta de guardar van ya en esta respuesta: Niza no gasta otra vuelta en get_clinical_review_plan.
                         const reviewId=typeof result.reviewId==="string"?result.reviewId:"";
@@ -2869,7 +2869,9 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 } else if (item.name === "amend_clinical_review") {
                   const patientId=Number(callArgs.patientId);
                   output = JSON.stringify(Number.isSafeInteger(patientId)&&patientId>0&&screenRef.current?.patientId===patientId&&typeof callArgs.reviewId==="string"&&callArgs.reviewId.length<=80
-                    ? liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?callArgs.transcript:""})
+                    ? callArgs.clinicalDate!==undefined&&!validClinicalDictationDate(callArgs.clinicalDate,santiagoToday())
+                      ? {updated:false,message:"La fecha es inválida o futura; no se cambió nada."}
+                      : liveDictationBridge.amendReview({patientId,reviewId:callArgs.reviewId,transcript:typeof callArgs.transcript==="string"?callArgs.transcript:"",...(typeof callArgs.clinicalDate==="string"?{clinicalDate:callArgs.clinicalDate}:{})})
                     : {updated:false,message:"Abre la ficha de esa revisión y usa su reviewId exacto; no se cambió nada."});
                 } else if (item.name === "get_clinical_review_status") {
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;reviewId?:unknown};

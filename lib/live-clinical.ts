@@ -61,7 +61,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
         patientId: { type: "integer", minimum: 1 },
         fullName: { type: "string", description: "Nombre tal como aparece en la ficha identificada" },
         transcript: { type: "string", description: "Relato clínico literal dictado por el profesional" },
-        lastVisit: { type: "boolean", description: "Para la última cita, control o atención usa true. El revisor verifica la fecha con la agenda. Si el profesional precisó otra fecha usa solo clinicalDate." },
+        lastVisit: { type: "boolean", description: "Para la última cita, control o atención usa true. La app toma la fecha de la agenda sola; no la preguntes. Si el profesional precisó otra fecha usa solo clinicalDate." },
         clinicalDate: { type: "string", description: "Fecha de atención YYYY-MM-DD; omitir si es hoy" },
         evolutionId: { type: "integer", minimum: 1, description: "Solo para SUMAR a una atención ya guardada («agrega a la evolución de hoy», «suma a esa sesión», «se me olvidó anotar…»): ID exacto de esa evolución (list_patient_evolutions o get_evolution). Abre «Sumar a esta sesión»: el motor recibe lo ya guardado, no lo repite y lo nuevo se suma a ese mismo registro. Omitir para una atención nueva." },
       }, required: ["patientId", "fullName", "transcript"], additionalProperties: false },

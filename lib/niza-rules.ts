@@ -561,9 +561,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "evolucion-ultima-cita", tipo: "motor", motores: "base",
     orden: ["ultima cita","ultima atencion","ultimo control","ultima consulta","ultima visita","su ultima cita","de la ultima cita","ultima sesion"], ejemplo: "Haz la evolución de su última cita",
-    regla: "Para evolucionar la última cita, atención o control usa el motor clínico. Identifica y abre la ficha. Consulta list_patient_evolutions con patientId y lastVisit=true sin pedir que abra agenda. Conserva el relato y usa la fecha de la cita, nunca la de la última evolución.",
+    regla: "Para evolucionar la última cita, atención o control usa el motor clínico. Identifica y abre la ficha. Consulta list_patient_evolutions con patientId y lastVisit=true sin pedir que abra agenda. Conserva el relato y usa la fecha de la cita, nunca la de la última evolución. No preguntes por la fecha, la hora ni la asistencia de la cita: solo evoluciona.",
     codigo: { archivo: "lib/niza-last-visit.ts", contiene: "export function visitForDictation" },
-    origen: { fecha: "2026-12-23", motivo: "La evolución pendiente solo se ubicaba al pedir explícitamente consultar la agenda." },
+    origen: { fecha: "2026-12-23", motivo: "La evolución pendiente solo se ubicaba al pedir explícitamente consultar la agenda. El mismo día Luis pidió quitar las preguntas sobre la cita: «el dentista solo quiere evolucionar»." },
     prueba: "tests/niza-last-visit.test.mjs", estado: "vigente",
   },
   {
