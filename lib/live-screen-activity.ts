@@ -38,7 +38,7 @@ const patientActions: Record<string, [string, string]> = {
 const sectionActions: Record<string, [string, string]> = {
   find_patient: ["Buscar paciente", "Pacientes"],
   list_received_imaging: ["Consultar imagenología recibida", "Imagenología recibida"],
-  list_received_medical: ["Consultar exámenes y pases", "Exámenes y pases"],
+  list_received_medical: ["Consultar exámenes, pases y dispositivos médicos", "Exámenes, pases y dispositivos médicos"],
   get_finance_report: ["Consultar finanzas", "Finanzas y Auditoría"],
   get_cash_status: ["Consultar caja", "Caja"],
   list_team: ["Consultar equipo", "Equipo"],

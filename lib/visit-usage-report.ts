@@ -6,7 +6,7 @@ export const usageLabels:Record<string,string>={
  buscar:"Buscar paciente",ficha:"Abrir ficha",aranceles:"Aranceles",borrador:"Editar borrador",
  dictado:"Dictado",disponibilidad:"Disponibilidad",historial:"Historial",imagenes:"Imágenes",
  cadcam:"CAD/CAM",productos:"Productos",endodoncia:"Endodoncia",implantologia:"Implantología",
- ortodoncia:"Ortodoncia","examenes-pases":"Exámenes y pases"
+ ortodoncia:"Ortodoncia","examenes-pases":"Exámenes, pases y dispositivos médicos"
 };
 export const durationLabels:Record<number,string>={0:"Menos de 1 s",1:"1 a menos de 3 s",3:"3 a menos de 10 s",10:"10 a menos de 30 s",30:"30 a menos de 60 s",60:"60 s o más"};
 const sum=(rows:UsageRow[])=>rows.reduce((n,r)=>n+r.total,0);
