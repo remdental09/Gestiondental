@@ -37,7 +37,7 @@ test("sin destinatario, respuesta fallida o estado sin confirmar no anuncia éxi
 });
 test("panel de voz delega firma antes del envío PDF y conserva copia al remitente",()=>{
   const panel=read("components/documentation-panel.tsx");
-  assert.match(panel,/if \(consentDeliveryMode\(doc\) === "signature"\)[\s\S]*?requestConsentSignature\(doc.id, confirmedTo\)[\s\S]*?const sent = await emailDocumentPdf/);
+  assert.match(panel,/if \(consentDeliveryMode\(doc\) === "signature"\)[\s\S]*?requestConsentSignature\(doc.id, confirmedTo, fetch\)[\s\S]*?const sent = await emailDocumentPdf/);
   const route=read("app/api/documentos/firma/route.ts");
   assert.ok(route.indexOf("target.to !== body.expectedTo") < route.indexOf("tokenHash: await sha256Hex(token)"));
   assert.match(read("app/document-pdf.ts"),/function sendSignedCopy[\s\S]*bcc: sender.google_email/);

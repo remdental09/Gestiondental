@@ -31,7 +31,7 @@ export const checkpoints={
   draft:"Guardado del borrador",issue:"Emisión y QR",qualification:"Habilitación del profesional",author:"Profesional emisor",
   doc_check:"Relectura del documento",issued_check:"Documento emitido verificado",recipient:"Destinatario",
   sender:"Remitente",recipient_changed:"Destinatario modificado",pdf:"Generación del PDF",
-  mail_build:"Preparación del mensaje",provider:"Servicio de correo",signature:"Solicitud de firma",
+  mail_build:"Preparación del mensaje",mail_auth:"Conexión con Gmail",mail_rejected:"Rechazo explícito de Gmail",provider:"Servicio de correo",signature:"Solicitud de firma",
   authorization:"Confirmación de voz",mail_ack:"Envío aceptado por el servicio",mail_previous:"Comprobante anterior",
   doc_print:"Diálogo de impresión",doc_download:"Descarga del PDF",incomplete:"Borrador incompleto",revision:"Revisión del borrador",
   edit_doc:"Editar borrador",replace_doc:"Reemplazar documento",annul_doc:"Anular documento",delete_doc:"Eliminar borrador",
@@ -95,7 +95,9 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if(v.printRequested===true||v.printed===false)step("doc_print",v.printRequested===true?"ok":"failed");
   if(v.downloadRequested!==undefined)step("doc_download",v.downloadRequested===true?"ok":"failed");
   if(v.signatureRequested===true&&v.emailed===true)step("mail_ack","ok");
-  if(tool==="send_budget_email"&&v.receiptVerified===true){
+  // El diálogo de PDF comprueba respuesta y destinatario, la vía directa además coteja el comprobante.
+  const fromDialog=typeof v.replayed==="boolean"&&typeof v.previouslyVerified==="boolean";
+  if(tool==="send_budget_email"&&(v.receiptVerified===true||fromDialog)){
     if(v.replayed===true||v.previouslyVerified===true||v.manualVerified===true)step("mail_previous","ok");
     else if(v.sent===true)step("mail_ack","ok");
   }
@@ -130,7 +132,7 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
       return v.signatureRequested===true?"signature_sent":"mail_sent";
     }
     if(v.prepared===true&&v.sent===false)return "ready";
-    if(v.uncertain===true||v.emailed===true||v.sent===true||points.some(p=>
+    if(v.uncertain===true||v.emailed===true||v.sent===true||has("signature","ok")||points.some(p=>
       (p.stage==="provider"||p.stage==="signature")&&["network_or_exception","timeout","uncertain","http_5xx"].includes(p.code)))return "mail_unknown";
     return "mail_failed";
   }
@@ -144,7 +146,7 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
   if(tool==="list_clinical_documents"&&Array.isArray(v.documents))return "read";
 }
 export function voiceCause(result:Result,points:Point[]):Signal|undefined{
-  if(result==="existing")return "duplicate";
+  if(result==="existing")return points.some(p=>p.stage==="duplicate_id")?"duplicate_id":points.some(p=>p.stage==="duplicate_name")?"duplicate_name":"duplicate";
   const point=points.find(p=>bad(p)&&Object.hasOwn(checkpoints,p.stage));
   if(point)return point.stage as keyof typeof checkpoints;
   if(result==="correction")return "validation";
@@ -168,10 +170,14 @@ export function observeDocumentRequest(step:Observe,request:typeof fetch=fetch):
       throw e;
     }
     const hint=res.headers?.get("X-Niza-Step");
-    const observed=hint&&["recipient","sender","recipient_changed","pdf","mail_build","qualification","author","provider","select_doc","issue"].includes(hint)?hint as ExtraStage:stage;
+    const observed=hint&&["recipient","sender","recipient_changed","pdf","mail_build","mail_auth","mail_rejected","qualification","author","provider","select_doc","issue"].includes(hint)?hint as ExtraStage:stage;
     const ack=stage==="provider"&&res.ok&&hint==="mail_ack";
     step(observed,res.ok?(stage==="provider"&&!ack?"uncertain":"ok"):res.status>=500?"http_5xx":res.status>=400?"http_4xx":"http_other",performance.now()-start);
-    if(ack)step("mail_ack","ok");
+    if(ack){
+      step("pdf","ok");
+      step("sender","ok");
+      step("mail_ack","ok");
+    }
     return res;
   };
 }

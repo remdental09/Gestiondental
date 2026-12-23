@@ -33,7 +33,7 @@ const OTHER_FIELDS: Record<"orden" | "certificado", [string, string][]> = {
 export const documentPdfFileName = (kind: string, id: number) => `${FILE_PREFIX[kind] ?? "documento"}-${documentFolio(id)}.pdf`;
 
 /** PDF de un documento emitido del profesional (nunca de otro). Exige el QR de habilitación en recetas y consentimientos. */
-export type MailPhase="select_doc"|"issue"|"qualification"|"pdf"|"sender"|"recipient"|"recipient_changed"|"mail_build"|"provider";
+export type MailPhase="select_doc"|"issue"|"qualification"|"pdf"|"sender"|"recipient"|"recipient_changed"|"mail_build"|"mail_auth"|"provider"|"mail_rejected";
 type ObserveMail=(step:MailPhase)=>void;
 export async function renderDocumentPdf(ownerId: string, documentId: number, origin: string, phase?:ObserveMail) {
   phase?.("select_doc");
@@ -116,14 +116,15 @@ export async function previewDocumentMail(ownerId: string, documentId: number, p
 export async function sendDocumentPdf(ownerId: string, documentId: number, origin: string, expectedTo?: string, phase?:ObserveMail) {
   const pdf = await renderDocumentPdf(ownerId, documentId, origin, phase);
   const { to, sender } = await mailTarget(ownerId, pdf.patient.email, pdf.patient.name, phase);
-  phase?.("recipient_changed");
-  if (expectedTo !== undefined && to !== expectedTo) throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
+  if (expectedTo !== undefined && to !== expectedTo) {
+    phase?.("recipient_changed");
+    throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
+  }
   phase?.("mail_build");
   const mail = documentEmail({ patientName: pdf.patient.name, clinicName: pdf.clinicName, doctorName: pdf.doctorName, kind: pdf.kind, folio: pdf.folio });
   const message = buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, replyTo: sender.google_email, ...mail,
     attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }] });
-  phase?.("provider");
-  await sendMailWithSender(sender, message);
+  await sendMailWithSender(sender, message, phase);
   return { to, from: sender.google_email };
 }
 

@@ -50,7 +50,7 @@ test("duplicado, actualización interrumpida y cierre releído son resultados di
 
 test("una emisión correcta no acredita el envío, y un envío no acredita la recepción",async()=>{
   for(const [header,code,want,signal] of [["pdf",502,"mail_failed","pdf"],["recipient_changed",502,"mail_failed","recipient_changed"],
-     ["provider",502,"mail_unknown","provider"],[null,200,"mail_unknown","provider"],["mail_ack",200,"mail_sent","none"]]){
+     ["mail_auth",502,"mail_failed","mail_auth"],["mail_rejected",502,"mail_failed","mail_rejected"],["provider",502,"mail_unknown","provider"],[null,200,"mail_unknown","provider"],["mail_ack",200,"mail_sent","none"]]){
     const {begin,events}=harness();
     const patient={id:881199,name:"PRIVADO",email:"synthetic@example.invalid"};
     const doc={id:222111,patientId:patient.id,kind:"certificado",title:"PRIVADO",status:"borrador",createdAt:"2026-12-23",content:'{"motivo":"PRIVADO"}'};
@@ -100,6 +100,9 @@ test("firma, salida local, comprobante anterior, emisión y borrador",()=>{
   assert.equal(finish({printRequested:true,done:true,emitted:true},{print:true}).result,"printing");
   assert.equal(finish({downloadRequested:true,done:true,emitted:true},{downloadPdf:true}).result,"download");
   assert.equal(finish({receiptVerified:true,replayed:true,sent:false},{},"send_budget_email").result,"mail_previous");
+  assert.equal(finish({sent:true,replayed:true,previouslyVerified:false},{},"send_budget_email").result,"mail_previous");
+  assert.equal(finish({sent:true,replayed:false,previouslyVerified:false},{},"send_budget_email").result,"mail_sent");
+  assert.equal(finish({sent:true},{},"send_budget_email").result,"mail_unknown");
   assert.equal(finish({verified:true,emitted:true},{emit:true}).result,"verified");
   assert.equal(finish({saved:false,ready:true,revision:2},{save:true}).result,"blocked");
   assert.equal(finish({saved:true,verified:true,incompleteDraft:true},{save:true}).result,"verified");

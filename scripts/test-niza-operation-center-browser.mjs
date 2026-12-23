@@ -80,7 +80,7 @@ const sqlite=new DatabaseSync(':memory:');
  await page.getByRole('button',{name:'Documentos por voz'}).click();
  await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===2);
  await page.getByRole('combobox',{name:'Tipo o etapa',exact:true}).selectOption('certificado');
- await page.getByText('Envío fallido',{exact:true}).waitFor();
+ await page.locator('.nd-row').getByText('Envío fallido',{exact:true}).waitFor();
  await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===1);
  await page.locator('.nd-row summary').click();
  assert.ok(await page.getByText(/Destinatario · Respuesta HTTP 4xx/).isVisible());
