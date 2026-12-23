@@ -171,7 +171,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { taskScope?: string; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -201,6 +201,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   const taskMemory = useRef(new TaskMemory());
   useEffect(() => { taskMemory.current.clear(); }, [taskScope, screen?.patientId]);
   useEffect(() => { taskScopeRef.current = taskScope; }, [taskScope]);
+  // El teléfono muestra Manos libres antes de tener las fichas: ninguna función corre hasta que llegan.
+  const recordsReadyRef = useRef(recordsReady);
+  useEffect(() => { recordsReadyRef.current = recordsReady; }, [recordsReady]);
   const handWatchRef = useRef(new HandChangeWatch());
   useEffect(() => {
     screenRef.current = screen; visitRef.current.focus(screen?.patientId); clinicalContext.current.focus(screen?.patientId);
@@ -1624,7 +1627,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             };
             const decidedWith = responseFloorRef.current;
             let patientAtCall = screenRef.current?.patientId;
-            const originSection=screenRef.current?.section;
+            let originSection=screenRef.current?.section;
             const originScope=handoffScope.current;
             const turnAtCall = utteranceRef.current;
             const budgetTurnAtCall=budgetTurnRef.current;
@@ -1650,6 +1653,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             let referenceShown = false;
             let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              if (!recordsReadyRef.current && initialItem.name !== "stop_ui_actions") {
+                for (let waited=0;!recordsReadyRef.current&&channel.readyState==="open"&&waited<16000;waited+=50)
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+                // La carga puede abrir la ficha del enlace: la orden parte desde esa pantalla.
+                patientAtCall=screenRef.current?.patientId;
+                originSection=screenRef.current?.section;
+              }
               // En voz la llamada puede adelantarse a la transcripción completa.
               if(listedAtCall.length||requestedItem?.name==="get_budget_operation_status")for(let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
                 await new Promise(resolve=>window.setTimeout(resolve,50));
@@ -1682,8 +1692,11 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               if(listOrder)callArgs=listTarget?{draftId:listTarget.draftId,patientId:listTarget.patientId}:{patientId:patientAtCall};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
-              if (resumeGateAtCall || callResumeConfirmationPendingRef.current) {
-                output = JSON.stringify({ blocked: true, message: "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
+              const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions";
+              if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
+                output = JSON.stringify({ blocked: true, message: recordsMissing
+                  ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
+                  : "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
                 if (channel.readyState === "open") {
                   channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
                   awaitingToolReplyRef.current = true;

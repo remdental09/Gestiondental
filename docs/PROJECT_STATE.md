@@ -17,6 +17,7 @@
 ## Niza al abrir SpeakDent en el celular · 23 de diciembre de 2026
 
 - En iPhone y Android, el navegador y la aplicación instalada inician en Manos libres. «Ir a SpeakDent» solo vale en la visita actual, aunque el sistema restaure la pestaña. En PC se conserva la preferencia del equipo.
+- El micrófono aparece al conocer el rol (`/api/clinical?acceso=1`, sin leer fichas), no al terminar la carga completa, que crece con los registros. Hasta que llegan las fichas (`recordsReady`), cada función de Niza espera hasta 16 s y, si no llegan, no ejecuta nada y lo dice. Pruebas en `tests/niza-arranque-movil.test.mjs`.
 - Durante la carga del rol y del panel se muestra el inicio de Manos libres. La aplicación instalada, al volver a primer plano en Inicio sin trabajo protegido, ofrece el micrófono de inmediato. En las demás vistas del teléfono se mantienen los 15 segundos de espera y las protecciones de conversación, dictado y formularios. Pruebas en `tests/niza-manos-libres-android.test.mjs`.
 
 ## Niza y las secuencias de escritorio · 22 de diciembre de 2026
