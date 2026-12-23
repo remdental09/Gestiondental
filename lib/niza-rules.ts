@@ -259,6 +259,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-android-clinical.test.mjs", estado: "vigente",
   },
   {
+    id: "movil-evolucion-segundo-plano", tipo: "vista", motores: "clinico",
+    orden: ["evoluciona", "dicta la evolucion"], ejemplo: "Evoluciona la ficha desde el teléfono",
+    regla: "En Android e iPhone, por chat o voz, prepara y corrige la evolución sin mostrar la ventana, salvo petición expresa de verla. Mantén la revisión y la confirmación clínica.",
+    codigo: { archivo: "components/clinical-dictation.tsx", contiene: "open && !voiceBackground" },
+    origen: { fecha: "2026-12-23", motivo: "El revisor aparecía sin que el profesional solicitara verlo." },
+    prueba: "tests/niza-mobile-evolution-background.test.mjs", estado: "vigente",
+  },
+  {
     id: "android-odontograma-final", tipo: "vista", motores: "clinico",
     orden: ["marca el odontograma"], ejemplo: "Marca el odontograma en Android",
     regla: "En Manos libres Android usa FDI con punto o numeración chilena. Aclara contradicciones antes de marcar. Informa las piezas y caras pendientes según la relectura. No repitas todo el grupo tras un corte.",

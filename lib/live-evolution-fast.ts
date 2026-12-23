@@ -41,7 +41,7 @@ export async function waitForReadyPlan(inspect: () => VoiceReviewPlan, options: 
   }
 }
 
-export const EVOLUTION_READY_MESSAGE = "Propuesta lista y a la vista en la ficha; no se ha guardado nada. No llames get_clinical_review_plan: di «Así quedó tu evolución» en una o dos frases (diagnósticos en palabras clínicas, sin códigos) y lee tal cual saveOffer.question. Con su «sí», save_clinical_review con revision y saveOffer.confirmationId, de una vez. Si corrige algo, amend_clinical_review.";
+export const EVOLUTION_READY_MESSAGE = "Propuesta lista en la revisión clínica; no se ha guardado nada. No llames get_clinical_review_plan: di «Así quedó tu evolución» en una o dos frases (diagnósticos en palabras clínicas, sin códigos) y lee tal cual saveOffer.question. Con su «sí», save_clinical_review con revision y saveOffer.confirmationId, de una vez. Si corrige algo, amend_clinical_review.";
 
 /** Resultado del motor con la propuesta y la pregunta de guardar incluidas, para que Niza no necesite otra vuelta. */
 export function withReadyPlan(result: Record<string, unknown>, plan: VoiceReviewPlan, saveOffer: unknown): Record<string, unknown> {
