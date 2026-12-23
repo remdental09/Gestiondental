@@ -660,7 +660,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     if (taskPatient.current !== undefined && taskPatient.current !== screenRef.current?.patientId)
       return "La ficha cambió. No retomes la operación anterior en esta ficha. Pide identificar al paciente.";
     if (restoredTask.current) return "Se recargó la aplicación. Antes de retomar, pide identificar al paciente y comprueba la ficha. No ejecutes acciones automáticamente. " + resumeInstruction(task);
-    return resumeInstruction(task);
+    return resumeInstruction(taskRef.current);
   };
   const resumeJournal = useRef(new LiveResumeJournal());
   useEffect(() => { resumeJournal.current.bindPatient(screen?.patientId); }, [screen?.patientId]);

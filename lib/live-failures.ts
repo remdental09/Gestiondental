@@ -84,7 +84,7 @@ const tools = new Set((
   "complete_task save_clinical_review fill_clinical_document structure_clinical_evolution mark_teeth save_periodontal_exam " +
   "make_budget open_budget_draft show_budget_draft edit_budget_draft get_budget_draft save_budget_draft discard_budget_draft " +
   "list_budget_drafts print_budget preview_budget_pdf send_budget_email create_appointment move_app_appointment " +
-  "cancel_app_appointment get_appointment_availability get_dental_chart list_patient_evolutions search_patients"
+  "cancel_app_appointment cancel_appointment get_appointment_availability get_dental_chart list_patient_evolutions search_patients"
 ).split(" "));
 const places = new Set(["Inicio","Ficha clínica","Documentación","Configuración","Agenda","Odontograma",
   ...[...SPEAKDENT_SECTIONS, ...SPEAKDENT_PATIENT_TABS].flatMap(x => [x.label, x.id])]);
@@ -112,10 +112,10 @@ function safeFailure(input: NizaFailure): NizaFailure {
   const screen = String(input.screen).split(" › ").filter(part => places.has(part)).slice(0, 2).join(" › ") || "Otra vista";
   const at = typeof input.at === "string" && Number.isFinite(Date.parse(input.at)) ? new Date(input.at).toISOString() : new Date(0).toISOString();
   const message = String(input.reason ?? "");
-  const head = /^(?:idle|no_speech|work_limit|unanswered|after_tool|no_report|task|startup_rejected); prof (?:\d{1,5}s|nunca), Niza (?:\d{1,5}s|nunca), trabajo (?:\d{1,5}s|nunca), fn \d{1,3}, resp [01](?:, preg [01])?(?:, tarea [01])?\./.exec(message);
+  const head = /^(?:idle|no_speech|work_limit|unanswered|after_tool|no_report|task|startup_error); prof (?:\d{1,5}s|nunca), Niza (?:\d{1,5}s|nunca), trabajo (?:\d{1,5}s|nunca), fn \d{1,3}, resp [01](?:, preg [01])?(?:, tarea [01])?\./.exec(message);
   if (tool === "corte_silencio" && head) {
     const tail = message.slice(head[0].length).trim().split(", ").filter(part => {
-      const match = /^(?:(?:pide|fin) ([a-z_]+)|resp\.(?:created|completed|done|failed|incomplete|cancell?ed)|delega|habla prof|frase (?:prof|Niza)|ses\.(?:started|paused|resumed|closed)) -\d{1,5}$/.exec(part);
+      const match = /^(?:(?:pide|fin) ([a-z_]+)|resp\.(?:created|completed|done|failed|incomplete|cancell?ed)|error (?:conversation_already_has_active_response|invalid_value|invalid_request_error|rate_limit_exceeded|server_error|insufficient_quota)|delega|habla prof|frase (?:prof|Niza)|ses\.(?:started|paused|resumed|closed)) -\d{1,5}$/.exec(part);
       return match && (!match[1] || tools.has(match[1]));
     });
     return { tool, screen, at, reason: (head[0] + " " + tail.join(", ")).trim().slice(0, 200) };
