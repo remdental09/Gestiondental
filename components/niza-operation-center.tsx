@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { areas, browsers, issues, modes, platforms, results, signals, tools, type Operation } from "@/lib/niza-operations";
+import { areas, browsers, issues, modes, platforms, results, signals, tools, operationStages, type Operation } from "@/lib/niza-operations";
 import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
-import { stageLabels, traceCodeLabels } from "@/lib/live-diagnostic-trace";
+import { extraStages, kinds } from "@/lib/niza-operation-voice";
+import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
 
 const endpoint="/api/live/operations";
 const stamp=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -15,15 +16,19 @@ type Flow={events:Operation[];hasMore:boolean};
 function OperationRow({row,now}:{row:Operation;now:number}){
   const stalled=row.result==="running"&&now-row.at>=180000;
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
+  const kind=row.points.find(p=>Object.hasOwn(kinds,p.stage));
   return <article className="nd-row">
-    <div className="nd-line"><strong>{tools[row.tool][1]}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":results[row.result]}</span></div>
+    <div className="nd-line"><strong>{tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
     {row.signal!=="none"&&<div className="nd-note">{signals[row.signal]}</div>}
+    {row.points.some(p=>p.stage==="issued_check"&&p.code==="ok")&&<div>Documento emitido y releído</div>}
+    {row.points.some(p=>p.stage==="mail_ack"&&p.code==="ok")&&<div>Envío aceptado · Recepción sin comprobar</div>}
+    {row.result==="mail_unknown"&&<div className="nd-note">Comprobar en Enviados antes de repetir.</div>}
     {row.requested>0&&<div>Marcas en esta llamada · {row.requested} solicitadas · {row.confirmed} confirmadas · {row.checked??"—"} verificadas</div>}
     <details><summary>Etapas y versión</summary>
       <p className="nd-meta">Compilación del {version(row.build)} · Operación {row.id.slice(0,8)}</p>
       {row.points.length?<ol>{row.points.map((point,i)=><li key={i}>
-        <span>{stageLabels[point.stage]} · {traceCodeLabels[point.code]}</span><b>{seconds(point.ms)}</b>
+        <span>{operationStages[point.stage]} · {traceCodeLabels[point.code]}</span><b>{seconds(point.ms)}</b>
       </li>)}</ol>:<p>Sin etapas adicionales recibidas.</p>}
       {row.result==="mismatch"&&<p className="nd-note">Alta prioridad. La relectura contradice el resultado. Revisar antes de repetir.</p>}
     </details>
@@ -53,7 +58,11 @@ export function NizaOperationCenter(){
   },[filter,flow,refresh]);
   const change=(key:keyof ReportFilter,value:string)=>{
     setFlow("");
-    setFilter(f=>({...f,[key]:value,...(key==="period"?{day:""}:{})}));
+    setFilter(f=>({...f,[key]:value,...(key==="period"?{day:""}:{}),...(key==="area"?{action:"",step:""}:{})}));
+  };
+  const shortcut=(area:"documents"|"intake",status="")=>{
+    setFlow("");
+    setFilter(f=>({...initial,area,status,mode:"voice",platform:f.platform,period:f.period,day:f.day}));
   };
   const select=(label:string,key:keyof ReportFilter,options:Record<string,string>,all="Todos")=>
     <label>{label}<select aria-label={label} value={filter[key]} onChange={e=>change(key,e.target.value)}>
@@ -68,13 +77,20 @@ export function NizaOperationCenter(){
       <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
+    <div className="nd-line nd-shortcuts">
+      <button type="button" onClick={()=>shortcut("intake")}>Ingreso por voz</button>
+      <button type="button" onClick={()=>shortcut("documents")}>Documentos por voz</button>
+      <button type="button" onClick={()=>shortcut("documents","issues")}>Documentos por revisar</button>
+    </div>
     <div className="nd-filters">
       {select("Período","period",periods,"")}
       <label>Fecha específica<input type="date" value={filter.day} onChange={e=>change("day",e.target.value)}/></label>
       {select("Plataforma","platform",platforms,"Todas")}
       {select("Navegador","browser",browsers)}
-      {select("Modo","mode",modes)}
+      {select("Modo","mode",{voice:"Todos los modos de voz",...modes})}
       {select("Área","area",areas,"Todas")}
+      {select("Acción","action",Object.fromEntries(Object.entries(tools).filter(([,v])=>!filter.area||v[0]===filter.area).map(([key,v])=>[key,v[1]])),"Todas")}
+      {select("Tipo o etapa","step",extraStages,"Todos")}
       {select("Resultado","status",{issues:"Requiere revisión",...results})}
       {select("Versión","build",Object.fromEntries([...new Set([...(report?.builds??[]),...(filter.build?[Number(filter.build)]:[])])].map(n=>[String(n),version(n)])),"Todas")}
     </div>
@@ -93,7 +109,7 @@ export function NizaOperationCenter(){
           .map(([n,label])=><div key={label}><strong>{n}</strong>{label}</div>)}
       </div>
       <p className="nd-meta">{total.verified} de {total.writes} intentos de escritura con relectura confirmada. Las consultas y preguntas quedan fuera del porcentaje.</p>
-      {!total.n?<p className="nd-none">Sin operaciones recibidas para estos filtros. No hay evidencia para evaluar las tres funciones.</p>:<>
+      {!total.n?<p className="nd-none">Sin operaciones recibidas para estos filtros. Aún no hay datos para evaluar esta selección.</p>:<>
         <div className="nd-compare">
           {Object.entries(platforms).filter(([k])=>!filter.platform||k===filter.platform).map(([key,name])=>{
             const p=stats(report.totals.filter(r=>r.platform===key));
@@ -108,8 +124,26 @@ export function NizaOperationCenter(){
             </section>;
           })}
         </div>
-        <div className="nd-meta">Búsqueda · {total.empty} sin coincidencias · {total.ambiguous} con varias · {total.selected} aperturas verificadas</div>
-        <div className="nd-meta">Odontograma · {total.requested} marcas solicitadas en llamadas · {total.confirmed} confirmadas · {total.checked} con verificación positiva, incluidas las de evoluciones</div>
+        {(!filter.area||filter.area==="intake"||filter.area==="documents")&&<div className="nd-compare">
+          {filter.area!=="documents"&&<section>
+            <h4>Ingreso de pacientes</h4>
+            <div className="nd-line"><span>Fichas creadas según la aplicación</span><b>{total.created}</b></div>
+            <div className="nd-line"><span>Cierres con identidad releída</span><b>{total.intakeVerified}</b></div>
+            <div className="nd-line"><span>Coincidencias con fichas existentes</span><b>{total.existing}</b></div>
+            <div className="nd-line"><span>Datos por corregir</span><b>{total.corrections}</b></div>
+            <p className="nd-meta">El ingreso puede continuar después de crear la ficha. Al cerrar se cotejan el identificador y el nombre.</p>
+          </section>}
+          {filter.area!=="intake"&&<section>
+            <h4>Documentación y correo</h4>
+            <div className="nd-line"><span>Relecturas de documentos emitidos</span><b>{total.issued}</b></div>
+            <div className="nd-line"><span>Envíos aceptados</span><b>{total.accepted}</b></div>
+            <div className="nd-line"><span>Solicitudes de envío fallidas</span><b>{total.sendFailed}</b></div>
+            <div className="nd-line"><span>Envíos sin confirmar</span><b>{total.sendUnknown}</b></div>
+            <p className="nd-meta">La aceptación del correo no acredita recepción ni firma. Si el resultado es incierto, revisar Enviados antes de repetir.</p>
+          </section>}
+        </div>}
+        {(!filter.area||filter.area==="search")&&<div className="nd-meta">Búsqueda · {total.empty} sin coincidencias · {total.ambiguous} con varias · {total.selected} aperturas verificadas</div>}
+        {(!filter.area||filter.area==="chart"||filter.area==="evolution")&&<div className="nd-meta">Odontograma · {total.requested} marcas solicitadas en llamadas · {total.confirmed} confirmadas · {total.checked} con verificación positiva, incluidas las de evoluciones</div>}
         {total.top.length>0&&<div className="nd-patterns"><h4>Incidencias frecuentes</h4>
           {total.top.map(({tool,result,signal,count})=><div key={tool+result+signal} className="nd-line">
             <span>{tools[tool][1]} · {results[result]} · {signals[signal]}</span><b>{count}</b></div>)}</div>}
@@ -138,7 +172,10 @@ export function NizaOperationCenter(){
       .nd button{cursor:pointer;color:#443594;font-weight:600;background:#f6f4ff;padding:8px 13px}
       .nd button:hover{background:#eae6ff}
       .nd .nd-filters,.nd .nd-cards,.nd .nd-compare{display:grid;gap:10px;margin:16px 0}
-      .nd .nd-filters{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+      .nd .nd-shortcuts{justify-content:flex-start;margin-top:14px}
+      .nd .nd-filters{grid-template-columns:repeat(5,minmax(0,1fr))}
+      @media(max-width:1050px){.nd .nd-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:370px){.nd .nd-filters{grid-template-columns:1fr}}
       .nd label{font-size:12px;color:#57536b;font-weight:600}
       .nd select,.nd input{display:block;width:100%;margin-top:4px;font-weight:400}
       .nd .nd-cards{grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr))}

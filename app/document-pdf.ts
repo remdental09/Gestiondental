@@ -33,18 +33,24 @@ const OTHER_FIELDS: Record<"orden" | "certificado", [string, string][]> = {
 export const documentPdfFileName = (kind: string, id: number) => `${FILE_PREFIX[kind] ?? "documento"}-${documentFolio(id)}.pdf`;
 
 /** PDF de un documento emitido del profesional (nunca de otro). Exige el QR de habilitación en recetas y consentimientos. */
-export async function renderDocumentPdf(ownerId: string, documentId: number, origin: string) {
+export type MailPhase="select_doc"|"issue"|"qualification"|"pdf"|"sender"|"recipient"|"recipient_changed"|"mail_build"|"provider";
+type ObserveMail=(step:MailPhase)=>void;
+export async function renderDocumentPdf(ownerId: string, documentId: number, origin: string, phase?:ObserveMail) {
+  phase?.("select_doc");
   await ensureDocumentIssuanceColumns();
   const db = getDb();
   const [doc] = await db.select().from(patientDocuments).where(and(eq(patientDocuments.id, documentId), eq(patientDocuments.ownerId, ownerId))).limit(1);
   if (!doc) throw new Error("No encontré ese documento.");
+  phase?.("issue");
   if (doc.status !== "emitido" || !doc.verifyToken || !doc.contentHash) throw new Error("Solo se puede enviar un documento emitido (con QR de verificación).");
   if (!(doc.kind in FILE_PREFIX)) throw new Error("Este tipo de documento no se envía en PDF.");
   const [patient] = await db.select().from(patients).where(and(eq(patients.id, doc.patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) throw new Error("No encontré la ficha del paciente.");
   const [regs, titles, clinic, mark, stamp, stampLayout] = await Promise.all([loadApprovedRegistrations([doc.createdBy]).catch(() => new Map()), loadProfileTitles([doc.createdBy]).catch(() => new Map()), loadClinic(ownerId).catch(() => null), loadDocumentMark(doc.createdBy).catch(() => ""), loadPrintableStamp(doc.createdBy).catch(() => ""), loadStampLayout(doc.createdBy).catch(() => null)]);
   const reg = regs.get(doc.createdBy) ?? null;
+  phase?.("qualification");
   if (requiresHabilitacionQr(doc.kind) && !reg?.qrUrl) throw new Error(`${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.`);
+  phase?.("pdf");
   const kind = doc.kind as ClinicalDocumentKind;
   let raw: unknown = {}; try { raw = JSON.parse(doc.content); } catch { /* contenido ilegible: se envía vacío */ }
   const content = cleanClinicalDocumentContent(kind, raw);
@@ -85,8 +91,10 @@ export async function renderDocumentPdf(ownerId: string, documentId: number, ori
   return { bytes: await buildDocumentPdf(input), fileName: documentPdfFileName(kind, doc.id), patient, doctorName, clinicName: clinic?.clinicName || "", kind, folio: documentFolio(doc.id) };
 }
 
-async function mailTarget(ownerId: string, patientEmail: string, patientName: string) {
+async function mailTarget(ownerId: string, patientEmail: string, patientName: string, phase?:ObserveMail) {
+  phase?.("recipient");
   if (!isValidEmail(patientEmail)) throw new Error(`La ficha de ${patientName} no tiene un correo electrónico válido. Agrégalo en «Editar datos».`);
+  phase?.("sender");
   const db = mailDb(); if (db) await ensureMailTables(db);
   const sender = await getSender(ownerId);
   if (!sender) throw new Error("Primero conecta el correo de envío (Agenda → correo a pacientes).");
@@ -94,23 +102,28 @@ async function mailTarget(ownerId: string, patientEmail: string, patientName: st
 }
 
 /** A quién y desde dónde se enviaría (para confirmar antes). */
-export async function previewDocumentMail(ownerId: string, documentId: number) {
+export async function previewDocumentMail(ownerId: string, documentId: number, phase?:ObserveMail) {
+  phase?.("select_doc");
   const [doc] = await getDb().select({ patientId: patientDocuments.patientId }).from(patientDocuments).where(and(eq(patientDocuments.id, documentId), eq(patientDocuments.ownerId, ownerId))).limit(1);
   if (!doc) throw new Error("No encontré ese documento.");
   const [patient] = await getDb().select().from(patients).where(and(eq(patients.id, doc.patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) throw new Error("No encontré la ficha del paciente.");
-  const { to, sender } = await mailTarget(ownerId, patient.email, patient.name);
+  const { to, sender } = await mailTarget(ownerId, patient.email, patient.name, phase);
   return { patientName: patient.name, to, from: sender.google_email };
 }
 
 /** Genera el PDF y lo envía de inmediato al correo registrado del paciente. */
-export async function sendDocumentPdf(ownerId: string, documentId: number, origin: string, expectedTo?: string) {
-  const pdf = await renderDocumentPdf(ownerId, documentId, origin);
-  const { to, sender } = await mailTarget(ownerId, pdf.patient.email, pdf.patient.name);
+export async function sendDocumentPdf(ownerId: string, documentId: number, origin: string, expectedTo?: string, phase?:ObserveMail) {
+  const pdf = await renderDocumentPdf(ownerId, documentId, origin, phase);
+  const { to, sender } = await mailTarget(ownerId, pdf.patient.email, pdf.patient.name, phase);
+  phase?.("recipient_changed");
   if (expectedTo !== undefined && to !== expectedTo) throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
+  phase?.("mail_build");
   const mail = documentEmail({ patientName: pdf.patient.name, clinicName: pdf.clinicName, doctorName: pdf.doctorName, kind: pdf.kind, folio: pdf.folio });
-  await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, replyTo: sender.google_email, ...mail,
-    attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }] }));
+  const message = buildRawMessage({ from: sender.google_email, fromName: pdf.clinicName || undefined, to, replyTo: sender.google_email, ...mail,
+    attachments: [{ filename: pdf.fileName, contentType: "application/pdf", base64: toBase64(pdf.bytes) }] });
+  phase?.("provider");
+  await sendMailWithSender(sender, message);
   return { to, from: sender.google_email };
 }
 

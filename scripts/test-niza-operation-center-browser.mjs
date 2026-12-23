@@ -32,6 +32,15 @@ const sqlite=new DatabaseSync(':memory:');
      await recordOperations(db,[{id:crypto.randomUUID(),flow,at,build:at-3600000,tool,result,signal,ms,platform,mode:platform==='pc'?'screen':'hands',browser:platform==='ios'?'safari':'chrome',requested:tool==='mark_teeth'?3:0,confirmed:tool==='mark_teeth'?3:0,checked:tool==='mark_teeth'?platform==='android'?1:3:null,points:[{stage:'queue',code:'ok',ms:30},{stage:'post_read',code:result==='mismatch'?'failed':'ok',ms:608}]}])
    }
  }
+ const voiceFlow=crypto.randomUUID();
+ for(const [tool,result,signal,steps] of [
+   ["fill_new_patient_form","continued","none",["intake_create"]],
+   ["fill_new_patient_form","verified","none",["intake_check"]],
+   ["document_email","mail_failed","recipient",["certificado","issued_check","recipient"]],
+   ["document_email","mail_sent","none",["orden","issued_check","mail_ack"]],
+ ]){
+   await recordOperations(db,[{id:crypto.randomUUID(),flow:voiceFlow,at:Date.now()-50000+n++*1000,build:0,tool,result,signal,ms:450,platform:"ios",mode:"hands",browser:"safari",requested:0,confirmed:0,checked:null,points:steps.map(stage=>({stage,code:stage==="recipient"?"http_4xx":"ok",ms:30}))}]);
+ }
  const browser=await chromium.launch({args:['--no-sandbox']});
  try{
  for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
@@ -50,7 +59,7 @@ const sqlite=new DatabaseSync(':memory:');
  try{
  await page.goto('http://localhost/');await page.getByText("Incidencias frecuentes").waitFor({timeout:5000});
  await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'.png',fullPage:true});
- assert.equal(await page.locator('.nd-row').count(),15);
+ assert.equal(await page.locator('.nd-row').count(),19);
  await page.getByRole('combobox',{name:'Plataforma',exact:true}).selectOption('android');
  await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===5);
  await page.getByRole('combobox',{name:'Resultado',exact:true}).selectOption('issues');
@@ -63,7 +72,20 @@ const sqlite=new DatabaseSync(':memory:');
  await page.getByText('Volver a resultados').click();
  await page.getByRole('combobox',{name:'Navegador',exact:true}).selectOption('safari');
  await page.getByText(/Sin operaciones recibidas/).waitFor({timeout:2500});
- await page.getByText('Limpiar filtros').click();await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===15);
+ await page.getByText('Limpiar filtros').click();await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===19);
+ await page.getByRole('button',{name:'Ingreso por voz'}).click();
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===2);
+ await page.getByRole('combobox',{name:'Tipo o etapa',exact:true}).selectOption('intake_create');
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===1);
+ await page.getByRole('button',{name:'Documentos por voz'}).click();
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===2);
+ await page.getByRole('combobox',{name:'Tipo o etapa',exact:true}).selectOption('certificado');
+ await page.getByText('Envío fallido',{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===1);
+ await page.locator('.nd-row summary').click();
+ assert.ok(await page.getByText(/Destinatario · Respuesta HTTP 4xx/).isVisible());
+ assert.ok(await page.evaluate(()=>document.body.scrollWidth===innerWidth));
+ await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'-documentos.png',fullPage:true});
  console.log(name,dims,'✓',errors);assert.equal(errors.length,0)
  }catch(e){console.log(errors);throw e}
  await page.close();

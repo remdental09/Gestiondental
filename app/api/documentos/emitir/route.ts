@@ -11,7 +11,7 @@ import { loadProfileTitles } from "@/app/clinician-profile-db";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
-const fail = (message: string, status = 400) => Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+const fail = (message: string, status = 400, phase?:"qualification"|"author") => Response.json({ error: message }, { status, headers: { ...(phase?{"X-Niza-Step":phase}:{}), "Cache-Control": "no-store" } });
 
 /** Emite un borrador: queda bloqueado, con código de verificación (QR) y huella de su contenido. Si reemplaza a otro emitido, ese pasa a «reemplazado». */
 export async function POST(request: Request) {
@@ -34,11 +34,11 @@ export async function POST(request: Request) {
     if (requiresHabilitacionQr(doc.kind)) {
       const reg = await loadRegistration(doc.createdBy).catch(() => null);
       const noun = habilitacionNoun(doc.kind).emitir;
-      if (reg?.status !== "aprobado") return fail(`Para emitir ${noun}, sube tu certificado de inscripción de la Superintendencia de Salud y espera su aprobación.`, 403);
-      if (!publicRegistration(reg).qrUrl) return fail(`Para emitir ${noun} falta el QR de tu certificado de la Superintendencia. Vuelve a subir el certificado (PDF).`, 403);
+      if (reg?.status !== "aprobado") return fail(`Para emitir ${noun}, sube tu certificado de inscripción de la Superintendencia de Salud y espera su aprobación.`, 403, "qualification");
+      if (!publicRegistration(reg).qrUrl) return fail(`Para emitir ${noun} falta el QR de tu certificado de la Superintendencia. Vuelve a subir el certificado (PDF).`, 403, "qualification");
     }
     // Solo el profesional autor emite su receta (identidad, no criterio farmacológico).
-    if (isPrescriptionKind(doc.kind) && doc.createdBy !== personalIdOf(user)) return fail("Solo el profesional que redactó la receta puede emitirla.", 403);
+    if (isPrescriptionKind(doc.kind) && doc.createdBy !== personalIdOf(user)) return fail("Solo el profesional que redactó la receta puede emitirla.", 403, "author");
     // La receta se emite como cualquier documento: la decisión farmacológica es del profesional (sin cribado obligatorio ni fundamento exigido).
     const issuedAt = new Date().toISOString();
     const verifyToken = newVerifyToken();

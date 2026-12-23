@@ -9,7 +9,7 @@ export const upsert = `INSERT INTO niza_operations
   WHERE niza_operations.result='running' AND excluded.result!='running'
     AND niza_operations.flow=excluded.flow AND niza_operations.tool=excluded.tool AND niza_operations.at_ms=excluded.at_ms`;
 export const bindings=(v:Operation)=>[v.id,v.flow,v.at,chileDay(v.at),v.build,v.platform,v.browser,v.mode,v.tool,
-  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points)];
+  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points.map(({stage,code,ms})=>({stage,code,ms})))];
 
 export async function recordOperations(db:D1Database,batch:Operation[],now=Date.now()){
   const statements=batch.map(v=>db.prepare(upsert).bind(...bindings(v)));
@@ -41,6 +41,9 @@ export async function operationReport(db:D1Database,f:ReportFilter,now=Date.now(
   const [summary,latest,versions]=await db.batch<Record<string,unknown>>([
     db.prepare(`SELECT platform,tool,result,signal,count(*) AS n,sum(ms) AS elapsed,
       sum(requested) AS requested,sum(confirmed) AS confirmed,sum(coalesce(checked,0)) AS checked,
+      sum(instr(points,'"stage":"intake_create","code":"ok"')>0) AS created,
+      sum(instr(points,'"stage":"mail_ack","code":"ok"')>0) AS accepted,
+      sum(instr(points,'"stage":"issued_check","code":"ok"')>0) AS issued,
       sum(CASE WHEN ms>=10000 THEN 1 ELSE 0 END) AS slow FROM ${projection}`+
       where+" GROUP BY platform,tool,result,signal").bind(cutoff,...values),
     db.prepare("SELECT "+fields+" FROM "+projection+where+" ORDER BY at_ms DESC LIMIT 61").bind(cutoff,...values),

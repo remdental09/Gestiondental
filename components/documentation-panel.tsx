@@ -315,7 +315,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     finally { setBusy(false); }
   };
   /** Correo: el servidor arma el PDF y lo envía desde el correo conectado del profesional, previa confirmación. */
-  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false, expectedTo?: string): Promise<{ sent: boolean; to?: string; message: string }> => {
+  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false, expectedTo?: string, fetch:typeof globalThis.fetch=globalThis.fetch): Promise<{ sent: boolean; to?: string; message: string }> => {
     if (busy) return { sent: false, message: "La pantalla está ocupada; intenta de nuevo en un momento." };
     setBusy(true); setError(""); setNotice("");
     try {
@@ -366,7 +366,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const hasContent = contentHas(kind, content);
   const savingRef = useRef(false);
   /** Guarda el borrador y abre su vista de impresión. Niza pasa el contenido y el tipo que acaba de escribir (el estado aún no se dibuja). */
-  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }): Promise<{ document?: SavedDocument; error?: string }> => {
+  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }, fetch:typeof globalThis.fetch=globalThis.fetch): Promise<{ document?: SavedDocument; error?: string }> => {
     const docKind = voice?.kind ?? kind, docContent = voice?.content ?? content;
     if (!patient || !contentHas(docKind, docContent) || savingRef.current) return { error: !patient ? "No hay paciente elegido." : savingRef.current ? "Ya se está guardando." : "El documento está vacío." };
     savingRef.current = true;
@@ -396,7 +396,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const composingRef = useRef(composing);
   const voiceRef = useRef({ skipped: [] as string[], revision: 0, key: "" });
   const runVoiceRef = useRef<LiveDocumentHandler["run"]>(async () => ({}));
-  const runVoice: LiveDocumentHandler["run"] = async args => {
+  const runVoice: LiveDocumentHandler["run"] = async (args,fetch=globalThis.fetch) => {
     if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica el tipo de documento: receta, receta magistral, orden, certificado o consentimiento." };
     const docKind = args.kind;
@@ -421,7 +421,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
-      const preparation=await prepareLiveDocumentDelivery(args,saved,patient);
+      const preparation=await prepareLiveDocumentDelivery(args,saved,patient,fetch);
       if(!preparation.ok)return preparation.result;
       const {confirmedTo}=preparation;
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
@@ -444,18 +444,18 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         if (!patient.email) return { done: false, emitted: doc.status === "emitido", emailed: false, documentId: doc.id, message: "El paciente no tiene correo registrado. Pregunta si se lo agregas (update_patient_contact) o si prefieres imprimirlo." };
         if (printBlocked(doc)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.` };
         if (consentDeliveryMode(doc) === "signature") {
-          const result = await requestConsentSignature(doc.id, confirmedTo);
+          const result = await requestConsentSignature(doc.id, confirmedTo, fetch);
           if (result.sent && result.signature) {
             patchSignature(doc.id, result.signature); setActiveDocumentId(doc.id); setNotice(result.message);
           } else { setError(result.message); refreshDocuments(); }
           return { done: result.sent, emitted: true, emailed: result.sent, signatureRequested: result.sent, signed: false, documentId: doc.id, folio: documentFolio(doc.id), message: result.message };
         }
-        const sent = await emailDocumentPdf(doc, true, confirmedTo);
+        const sent = await emailDocumentPdf(doc, true, confirmedTo, fetch);
         return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.sent && briefPrescription(doc.kind) ? "Receta enviada." : sent.sent ? "Documento enviado por correo." : sent.message };
       }
       if (args.downloadPdf === true) {
         if (printBlocked(doc)) return {done:false,emitted:true,downloadRequested:false,message:"Falta el QR de habilitación del documento."};
-        try { await downloadClinicalPdf(doc.id,doc.kind); return {done:true,emitted:true,downloadRequested:true,documentId:doc.id,message:"PDF generado. Se solicitó la descarga en este dispositivo; revisa Descargas."}; }
+        try { await downloadClinicalPdf(doc.id,doc.kind,fetch); return {done:true,emitted:true,downloadRequested:true,documentId:doc.id,message:"PDF generado. Se solicitó la descarga en este dispositivo; revisa Descargas."}; }
         catch(failure){return {done:false,emitted:true,downloadRequested:false,documentId:doc.id,message:failure instanceof Error?failure.message:"No se pudo descargar el PDF."};}
       }
       if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
@@ -507,7 +507,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
       if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: briefPrescription(docKind) ? "La receta cambió. Verifica los campos y confirma de nuevo." : "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
       if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
-      const result = await saveDraft({ kind: docKind, content: change.content });
+      const result = await saveDraft({ kind: docKind, content: change.content }, fetch);
       if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.skipped = []; voice.revision += 1;
       contentRef.current = blankContent(); composingRef.current = false;
@@ -521,7 +521,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   useEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
   useEffect(() => {
     if (!patient) return;
-    const handler: LiveDocumentHandler = { patientId: patient.id, run: args => runVoiceRef.current(args) };
+    const handler: LiveDocumentHandler = { patientId: patient.id, run: (args,request) => runVoiceRef.current(args,request) };
     setLiveDocumentHandler(handler);
     return () => clearLiveDocumentHandler(handler);
   }, [patient]);

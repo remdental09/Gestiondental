@@ -49,6 +49,7 @@ import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase
 import { evolutionSavedView } from "@/lib/live-evolution-return";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
+import { observeDocumentRequest, type Observe } from "@/lib/niza-operation-voice";
 import { ClinicalMonitor, connectReports } from "@/lib/niza-operation-client";
 import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
@@ -171,7 +172,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { taskScope?: string; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { taskScope?: string; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -1641,11 +1642,18 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             const snapshot=()=>operationTrace?.snapshot() ?? [];
             // Separar la ficha explícita ya al encolar. Nunca se envían argumentos ni identificadores clínicos.
             let explicitScope:number|undefined;
+            let hints:Record<string,unknown>={};
             try {
-              const id=JSON.parse(item.arguments||"{}")?.patientId;
+              const input=JSON.parse(item.arguments||"{}");
+              const id=input?.patientId;
+              // Se conservan únicamente los indicadores de la acción durante esta llamada.
+              if(input)hints={kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
+                print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
               if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
-            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope);
+            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints);
+            const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
+            const docRequest=observeDocumentRequest(observe);
             let activityToken = 0;
             let referenceShown = false;
             let stepId = 0;
@@ -1704,6 +1712,10 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
               callArgs = rutCheck.args;
               const phoneCheck = rutCheck.question ? { args: callArgs } : phoneGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, screenRef.current?.patientId, previousUtterances());
               callArgs = phoneCheck.args;
+              if(item.name==="fill_new_patient_form"){
+                if(rutCheck.question)observe("intake_id","blocked");
+                else if(phoneCheck.question)observe("intake_phone","blocked");
+              }
               if (mobileSession && (item.name === "open_patient_record" || item.name === "find_patient")) mobileRecord.reset();
               if (android && (item.name === "find_patient" || (item.name === SELECT_ENGINE && callArgs.patient))) android.reset();
               const recordScope = android?.handles(item.name)
@@ -1910,6 +1922,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   : isBudgetEmailControl(callArgs.label));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop){
+                if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");
                 if(item.name==="save_budget_draft"){
                   trace.add(unavailable?"motor":"context","failed");
                   output=JSON.stringify({...taskStop,ok:false,saved:false,reason:contextChanged?"save_context_changed":unavailable?"engine_unavailable":listStop?.reason??"save_context_blocked"});
@@ -2122,13 +2135,15 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 } else if (budgetControl && budgetEmailButton && isBudgetEmailRequest(utteranceRef.current,true) &&
                   screenRef.current?.patientId===budgetControl.patientId) {
                   // El diálogo protege sus botones. El envío usa el folio y el PDF verificados del diálogo.
+                  clinicalMeasure=monitor.begin("prepare_budget_email",mode,enqueuedAt,snapshot,budgetControl.patientId);
                   output=JSON.stringify(await offerBudgetEmail(budgetControl.patientId,budgetControl.budgetId));
                 } else if (item.name === "fill_field" && patientRutLabel(callArgs.label) && !callArgs.context &&
                   !activeDialog() && !document.querySelector('[data-patient-rut="true"]') &&
                   typeof patientAtCall === "number" && newPatientRef.current) {
                   // La ficha se pudo crear tras el apellido. Nunca abrir un ingreso desde fill_field.
+                  clinicalMeasure=monitor.begin("intake_rut",mode,enqueuedAt,snapshot,patientAtCall);
                   const intake = prepareLivePatientIntake({ rut: callArgs.text, documentType: "rut" }, santiagoToday());
-                  const result = await newPatientRef.current({ ...intake, rutTargetId: patientAtCall }, false);
+                  const result = await newPatientRef.current({ ...intake, rutTargetId: patientAtCall }, false, observe);
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify({ ...result, done: result.saved === true && result.verified === true });
                 } else if (item.name === COMPLETE_TASK) {
@@ -2209,15 +2224,16 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   const patientArgs = callArgs;
                   const fill = newPatientRef.current;
                   const result = fill
-                    ? await fill(item.name === "rename_patient" ? prepareLivePatientRename(patientArgs) : prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true)
+                    ? await fill(item.name === "rename_patient" ? prepareLivePatientRename(patientArgs) : prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true, item.name==="fill_new_patient_form"?observe:undefined)
                     : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
+                  if(clinicalMeasure&&typeof result.patientId==="number")monitor.scopeFor(clinicalMeasure,result.patientId);
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   output = JSON.stringify(result);
                   // Verificador común: al cerrar el ingreso, relee la ficha antes de decir «verificado».
                   output = await trace.run("post_read",()=>verifyWrite(item.name, patientArgs, output, async (name, readArgs) => {
                     const read = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
                     return read.ok ? await read.json() as unknown : null;
-                  }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verified===false?"failed":"ok";}catch{return "ok";}});
+                  }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verificationUnavailable?"uncertain":p.verified===false?"failed":p.verifiedBy==="relectura"?"ok":"waiting";}catch{return "uncertain";}});
                 } else if (liveBudgetDeliveryNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
                   const budgetId=Number(args.budgetId);
@@ -2297,13 +2313,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   else if(result.uncertain===true)attachImage(null);
                   output=JSON.stringify(result);
                 } else if (item.name==="list_clinical_documents") {
-                  output=JSON.stringify(await runListClinicalDocuments(callArgs, fetch));
+                  output=JSON.stringify(await runListClinicalDocuments(callArgs, docRequest));
                 } else if (recordManagementNames.has(item.name)) {
                   const patientId=callArgs.patientId;
                   const current=()=>typeof patientId==="number"&&
                     (homeOperation ? currentHome() && (callArgs.operation==="list" || (!hasPendingWork() && sameTurnAtCall())) : item.name==="manage_clinical_document" ? screenRef.current?.patientId===patientAtCall : screenRef.current?.patientId===patientId)&&
                     orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                  const result=await runRecordManagement(item.name,callArgs,{request:fetch,conversation:channel,current,today:santiagoToday(),home:target});
+                  const result=await runRecordManagement(item.name,callArgs,{request:item.name==="manage_clinical_document"?docRequest:fetch,conversation:channel,current,today:santiagoToday(),home:target});
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
@@ -2431,12 +2447,14 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   output = JSON.stringify({ done: false, blocked: true, message: docTarget.message, state: screenState() });
                 } else if (liveDocumentNames.has(item.name) && directDoc !== undefined) {
                   // Sin pantalla: no se abre la ficha ni la Documentación; el servidor guarda, emite con QR y envía.
+                  observe("direct","ok");
+                  if(clinicalMeasure)monitor.scopeFor(clinicalMeasure,directDoc);
                   const found = documentPatientRef.current?.(directDoc) ?? { ok: false as const, message: "Los documentos no están disponibles." };
                   const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && screenRef.current?.patientId === patientAtCall;
                   if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
                   else if (!stillHere()) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
                   else {
-                    const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel });
+                    const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel, request:docRequest });
                     if (typeof result.message === "string") setNavigationMessage(result.message);
                     const { contentSent, ...shown } = result as Record<string, unknown>;
                     output = JSON.stringify({ ...shown, state: screenState() });
@@ -2452,7 +2470,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   const opened = openDocumentsRef.current?.() ?? { opened: false, message: "Los documentos no están disponibles en esta pantalla." };
                   const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
                   const handler = registered && screenRef.current?.patientId === registered.patientId && samePatient(registered.patientId) ? registered : null;
-                  const result = handler ? await handler.run(docArgs) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
+                  observe("form",handler?"ok":"blocked");
+                  if(clinicalMeasure&&handler)monitor.scopeFor(clinicalMeasure,handler.patientId);
+                  const result = handler ? await handler.run(docArgs,docRequest) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
                   const { contentSent, ...shown } = result as Record<string, unknown>;
@@ -2685,6 +2705,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                     const opened = openDocumentsRef.current?.() ?? {opened:false,message:"Abre primero la ficha del paciente."};
                     const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
                   const handler = registered && screenRef.current?.patientId === registered.patientId && samePatient(registered.patientId) ? registered : null;
+                    observe("form",handler?"ok":"blocked");
                     if (!handler) output = JSON.stringify({motor:item.name,prepared:false,shown:false,message:opened.message || "El formulario de documentos no se abrió."});
                     else {
                       const content = result.content as Record<string, unknown>;
