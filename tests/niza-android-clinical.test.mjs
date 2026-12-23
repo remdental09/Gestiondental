@@ -87,13 +87,15 @@ test("un revisor activo con controles deshabilitados no se cierra y la pregunta 
 
 test("el marcado y la navegación interpretan la misma pieza o piden aclaración",()=>{
   const s=new AndroidClinicalScope();s.found(lookup(2),1);
-  for (const [tooth,numbering,expected] of [["30",undefined,36],["3 punto 6",undefined,36],["36","fdi",36],["12",undefined,24],["1,2",undefined,12],["A","chile",55]]) {
+  for (const [tooth,numbering,expected] of [["30",undefined,36],["3 punto 6",undefined,36],["tres punto seis",undefined,36],["36",undefined,36],["Universal 19",undefined,36],["Chile 19",undefined,46],["36","fdi",36],["12",undefined,24],["1,2",undefined,12],["A","chile",55]]) {
     const nav=s.resolve("open_patient_record",{tab:"odontograma",tooth,numbering},1);
     assert.equal(parseLiveNavigation("open_patient_record",nav.args,"2026-12-23").tooth,expected);
     assert.equal(androidMarks({patientId:2,changes:[{tooth,numbering,status:"Ausente"}]}).actions[0].args.toothFDI,expected);
   }
   assert.equal(androidTooth("3.6","chile"),null);
-  assert.equal(androidTooth("30","universal"),null);
+  assert.equal(androidTooth("Chile 30","universal"),null);
+  const universal = [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28,38,37,36,35,34,33,32,31,41,42,43,44,45,46,47,48];
+  universal.forEach((fdi,i)=>assert.equal(androidTooth(i+1,"universal"),fdi));
 });
 
 test("se detiene antes de confirmar dos estados opuestos, la misma cara o datos que no pueden persistirse",()=>{
@@ -117,7 +119,8 @@ function fixture(failure="") {
         if (failure==="conflict") {version++;return {saved:false,concurrentChange:true};}
       }
       chart.surfaces[36][args.surface]={...args.finding};version++;
-      if (failure==="lost" && sent.length===3) throw Error("Failed to fetch");
+      if ((failure==="lost" && sent.length===3) || (failure==="lostMiddle" && sent.length===2)) throw Error("Failed to fetch");
+      if (failure==="foreign" && sent.length===2) {chart.surfaces[36].D={condition:"caries"};throw Error("Failed to fetch");}
       if (failure==="wrong" && sent.length===3) delete chart.surfaces[36].M.restorationMaterial;
       return {patientId:2,saved:true,verified:true,chartVersion:String(version)};
     }
@@ -133,6 +136,10 @@ test("MOD con corte en la segunda cara relee y recupera solo la pendiente",async
 test("respuesta perdida tras guardar no duplica y un conflicto no se sobreescribe",async()=>{
   const lost=fixture("lost");assert.ok((await applyAndroidChart(mod(),lost.io)).verified);
   assert.deepEqual(lost.sent,["M","O","D"]);
+  const middle=fixture("lostMiddle");assert.ok((await applyAndroidChart(mod(),middle.io)).verified);
+  assert.deepEqual(middle.sent,["M","O","D"]);
+  const foreign=fixture("foreign");assert.equal((await applyAndroidChart(mod(),foreign.io)).verified,false);
+  assert.deepEqual(foreign.sent,["M","O"]);
   const conflict=fixture("conflict");const partial=await applyAndroidChart(mod(),conflict.io);
   assert.equal(partial.verified,false);assert.equal(partial.applied,1);assert.deepEqual(conflict.sent,["M","O"]);
 });

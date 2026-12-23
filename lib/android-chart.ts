@@ -32,8 +32,16 @@ export function chartProblem(actions:ToothAction[]) {
 }
 
 export function androidMarks(args:Row) {
-  const plan = planToothMarks(args);
   const changes = Array.isArray(args.changes) ? args.changes : [];
+  const canonical = changes.map(change=>{
+    const c = row(change);
+    const fdi = (value:unknown) => {
+      const tooth = androidTooth(value,c.numbering);
+      return tooth ? formatFdiTooth(tooth) : "";
+    };
+    return {...c,numbering:"fdi",tooth:fdi(c.tooth),teeth:Array.isArray(c.teeth) ? c.teeth.map(fdi) : undefined};
+  });
+  const plan = planToothMarks({...args,changes:canonical});
   if (changes.length > 32) plan.questions.push("Divide la orden en grupos de hasta 32 cambios.");
   for (const change of changes) {
     const c = row(change);
@@ -96,7 +104,7 @@ export async function applyAndroidChart(actions:ToothAction[], io:ChartIO) {
   let reason = "";
   let stop = false;
   let written = 0;
-  for (const action of actions) {
+  for (const [index,action] of actions.entries()) {
     if (stop || !io.current()) break;
     if (snapshot && matches(snapshot,action)) continue;
     for (let attempt=0; attempt<2 && io.current(); attempt++) {
@@ -116,8 +124,19 @@ export async function applyAndroidChart(actions:ToothAction[], io:ChartIO) {
       if (!fresh) return unavailable();
       snapshot = fresh.chart;
       if (fresh.version !== version) {
-        // Puede ser nuestra respuesta perdida o una edición de otro profesional.
-        // Sin acuse exacto no se adopta una versión ajena para seguir escribiendo.
+        // Si la respuesta de una cara se perdió, continuar solo si la relectura demuestra
+        // todos los pasos anteriores y ningún destino pendiente cambió desde el inicio.
+        const remaining = actions.slice(index+1);
+        const target = (data:Row,a:ToothAction) => {
+          const tooth = String(a.args.toothFDI);
+          return JSON.stringify([row(data.teeth)[tooth],data[tooth],row(data.crowns)[tooth],
+            row(data.extras)[tooth],row(data.missingReason)[tooth],row(row(data.surfaces)[tooth])[String(a.args.surface)]]);
+        };
+        if (action.name==="set_tooth_surface" && actions.slice(0,index+1).every(a=>matches(fresh.chart,a)) &&
+            remaining.every(a=>a.name==="set_tooth_surface" && target(before.chart,a)===target(fresh.chart,a))) {
+          version = fresh.version;
+          break;
+        }
         stop = true;
         reason = "Cambió la versión. Revisa solo lo pendiente.";
         break;

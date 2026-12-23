@@ -43,7 +43,7 @@ import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, patientSearchAlongside, SELECT_ENGINE } from "@/lib/niza-engines";
 import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
 import { verifyDocumentWrite } from "@/lib/live-document-verify";
-import { evolutionGuide, evolutionSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
+import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { evolutionSavedView } from "@/lib/live-evolution-return";
@@ -1528,6 +1528,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       const mobileRecord = new MobileRecordScope();
       const android = androidHandsFree(navigator.userAgent, floating, startsInChat) ? new AndroidClinicalScope() : undefined;
+      const evolutionSaveQuestion = (plan: Parameters<typeof formatSaveQuestion>[0]) => formatSaveQuestion(plan,!!android);
       let pendingVisit: { patientId: number; scope: number; date?: string; candidate?: string; turn: number } | undefined;
       channel.addEventListener("message", event => {
         if(channelRef.current!==channel)return;
@@ -1688,7 +1689,11 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 ? android.resolve(item.name,callArgs,handoffScope.current,screenRef.current?.patientId)
                 : mobileRecord.resolve(item.name,callArgs,handoffScope.current,screenRef.current?.patientId);
               callArgs = recordScope.args;
-              if (android && item.name === "find_patient") callArgs = {...callArgs,androidClinical:true};
+              // No cambiar la búsqueda auxiliar de citas, cobros, presupuestos ni documentos.
+              const androidLookup = android && !appointmentCommunicationRef.current &&
+                !(item.name===SELECT_ENGINE && callArgs.engine==="gestion") &&
+                !/\b(?:agend\w*|citas?|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?|recet\w*|certificados?|consentimiento|periodont\w*|radiograf\w*)\b/i.test(turnAtCall);
+              if (androidLookup && item.name === "find_patient") callArgs = {...callArgs,androidClinical:true};
               if (android && ["save_reviewed_evolution","revise_current_draft","get_current_evolution_draft"].includes(item.name) &&
                   draftRef.current && draftRef.current.args.patientId !== callArgs.patientId)
                 recordScope.problem = {blocked:true,message:"La evolución pendiente pertenece a otra ficha. Verifica el paciente."};
@@ -1710,7 +1715,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                 const requested = (callArgs as { engine?: unknown }).engine;
                 const engines = enginesRef.current;
                 // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
-                const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, android ? {...readArgs,androidClinical:true} : readArgs)) : null;
+                const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, androidLookup ? {...readArgs,androidClinical:true} : readArgs)) : null;
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
@@ -2688,7 +2693,8 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                       output = JSON.stringify({prepared:false,saved:false,message:"evolutionId inválido. Busca el ID exacto con list_patient_evolutions; no se procesó el relato."});
                     } else if (args.clinicalDate !== undefined && !validClinicalDictationDate(args.clinicalDate, santiagoToday())) {
                       output = JSON.stringify({prepared:false,saved:false,message:"La fecha clínica es inválida o futura. Confirma la fecha antes de preparar el dictado."});
-                    } else if (screenRef.current?.patientId !== patientId || !namesMatch(screenRef.current?.patient??"",args.fullName)) {
+                    } else if (screenRef.current?.patientId !== patientId || !namesMatch(screenRef.current?.patient??"",args.fullName) ||
+                        (android && !android.sameName(patientId,screenRef.current?.patient))) {
                       trace.add("context","blocked");
                       output = JSON.stringify({prepared:false,saved:false,message:"Abre primero la ficha identificada con open_patient_record. Así el motor usa su contexto real; no se procesó el relato."});
                     } else {
@@ -2725,7 +2731,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                         // La propuesta y la pregunta de guardar van ya en esta respuesta: Niza no gasta otra vuelta en get_clinical_review_plan.
                         const reviewId=typeof result.reviewId==="string"?result.reviewId:"";
                         const plan=result.prepared===true&&reviewId?await waitForReadyPlan(()=>liveDictationBridge.inspect(patientId,reviewId),{isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}):null;
-                        output = JSON.stringify(quietEvolutionForVoice(plan?.revision ? withReadyPlan(result,plan,askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan,!!android))) : result));
+                        output = JSON.stringify(quietEvolutionForVoice(plan?.revision ? withReadyPlan(result,plan,askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan))) : result));
                       }
                     }
                   }
@@ -2760,9 +2766,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                     const plan=liveDictationBridge.inspect(patientId,reviewId);
                     // Lista para guardar: la pregunta de guardado ya va en el plan, así el «sí» guarda de una vez. Sin avisos para leer:
                     // quedan en la ventana de la ficha (Luis, 15-dic-2026: «que no las hable, solo que transcriba bien y deje guardar»).
-                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan,!!android)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
+                    if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
                     else if (!plan.ready||typeof callArgs.revision!=="string"||plan.revision!==callArgs.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista o cambió la propuesta; vuelve a leerla antes de confirmar."}));
-                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan,!!android)));
+                    else if (!voiceApproved) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision:callArgs.revision as string,isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");

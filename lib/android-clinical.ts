@@ -16,9 +16,26 @@ export function androidHandsFree(ua: string, floating: boolean, chat: boolean) {
 
 /** La navegación y el marcado comparten el mismo analizador. Los endpoints de bajo nivel ya reciben FDI compacto. */
 export function androidTooth(value: unknown, numbering?: unknown) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  let token = String(value).trim().toLowerCase().replace(/^pieza\s+/,"");
+  const tag = /^(fdi|chile|chilena|nacional|universal)\s+/.exec(token);
+  if (tag) {
+    const system = ["chilena","nacional"].includes(tag[1]) ? "chile" : tag[1];
+    if (numbering != null && numbering !== system) return null;
+    numbering = system;
+    token = token.slice(tag[0].length);
+  }
+  const digits = ["","uno","dos","tres","cuatro","cinco","seis","siete","ocho"];
+  token = token.replace(/\b(uno|dos|tres|cuatro|cinco|seis|siete|ocho)\b/g, word => String(digits.indexOf(word)));
+  if (numbering === "universal") {
+    const position = Number(token);
+    if (!/^\d{1,2}$/.test(token) || position < 1 || position > 32) return null;
+    // En Universal los dos cuadrantes inferiores están invertidos respecto de Chile.
+    return spokenTooth(position <= 16 ? position : 49 - position,"chile");
+  }
   if (numbering != null && numbering !== "fdi" && numbering !== "chile") return null;
-  const token = String(value ?? "").trim().replace(/^pieza\s+/i,"");
-  if (numbering === "chile" && /[.,]|punto/i.test(token)) return null;
+  if (numbering === "chile" && /[.,]|punto/.test(token)) return null;
+  if (numbering == null && /^\d{2}$/.test(token) && Number(token)>32) numbering="fdi";
   return spokenTooth(token,numbering);
 }
 
@@ -31,6 +48,9 @@ export class AndroidClinicalScope {
     this.selected = undefined;
     this.searched = true;
     clearAndroidClinicalOffers();
+  }
+  sameName(id:number, name?:string) {
+    return !!name && this.selected?.id === id && normalizePatientName(this.selected.name) === normalizePatientName(name);
   }
   handles(name: string) {
     return name === "open_patient_record" || reads.has(name) || review.has(name) || chart.has(name);
