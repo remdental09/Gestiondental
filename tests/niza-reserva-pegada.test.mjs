@@ -89,3 +89,19 @@ test("la ruta libera antes de revisar el crédito y registra el motivo real de u
   assert.ok(route.indexOf("await releaseStaleAllocation(") < route.indexOf("await readLiveCredit("));
   assert.match(route, /niza-live-start-exception/);
 });
+
+test("D1 registra una sesión personal en dos lotes sin bloquear el cierre ni la siguiente reserva", {timeout:120000}, () => withDb(async db=>{
+  const {reservePersonalStart,registerPersonalStart}=await import("../app/live-personal-start.ts");
+  for(const col of ["day","created_at"]) await db.prepare("ALTER TABLE live_session_usage ADD COLUMN "+col+" TEXT").run();
+  const now = Date.now();
+  const a=await reservePersonalStart(db,"a","t1",now);
+  assert.equal(a.credit.remainingSeconds,3600);
+  assert.equal(await reservePersonalStart(db,"a","t2",now),null);
+  assert.ok(await registerPersonalStart(db,"a","t1","s1",3588,null,"test",new Date(now),now+2000));
+  await reportEfficiency(db,"a","s1",{observed:31,speech:20,work:1,quiet:10},now+35000);
+  assert.equal(await closeGuard(db,"a","s1","fake","client_close",now+35000,noAnswer),false);
+  assert.equal((await holdOf(db,"t1")).charged_seconds,31);
+  const b=await reservePersonalStart(db,"a","t2",now+36000);
+  assert.equal(b.credit.remainingSeconds,3569);
+  assert.equal((await holdOf(db,"t2")).state,"held");
+}));

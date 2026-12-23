@@ -72,7 +72,7 @@ export function liveResumeEvents(context: string, batchId: string) {
   ];
 }
 
-export type StartupStage = "microphone" | "ice" | "server" | "remote" | "ready" | "response" | "failed";
+export type StartupStage = "microphone" | "ice" | "request" | "server" | "remote" | "connected" | "channel" | "ready" | "response" | "failed";
 export type StartupTiming = { trigger: "button" | "wake"; marks: Partial<Record<StartupStage, number>> };
 /** Duraciones del servidor, sin identificadores ni contenido de la conversación. */
 export type LiveServerTiming = {
@@ -106,5 +106,36 @@ export class LiveStartupTiming {
   mark(stage: StartupStage) {
     if (this.marks[stage] === undefined) this.marks[stage] = Math.max(0, Math.round(this.clock() - this.began));
     return { trigger: this.trigger, marks: { ...this.marks } };
+  }
+}
+
+type MicrophoneResult = { ok: true } | { ok: false; cause: unknown };
+
+/** Sólo el botón pulsado con permiso conocido puede adelantar la solicitud.
+ * Un permiso pendiente, no consultable o denegado espera la pista de audio real. */
+export async function waitForLiveRequest(
+  microphone: Promise<MicrophoneResult>, permission: Promise<string>, network: Promise<unknown>,
+) {
+  let result: MicrophoneResult | undefined;
+  const captured = microphone.then(value => {
+    result = value;
+    if (!value.ok) throw value.cause;
+  });
+  const allowed = permission.catch(() => "unknown").then(state => state === "granted" ? undefined : captured);
+  await Promise.all([network, Promise.race([captured, allowed])]);
+  // La captura pudo fallar mientras se completaba ICE.
+  if (result && !result.ok) throw result.cause;
+}
+
+/** Nunca aplicar la respuesta SDP sin audio. Una captura atascada no mantiene saldo reservado. */
+export async function waitForLiveTrack(microphone: Promise<MicrophoneResult>, timeoutMs = 3500) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([microphone, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("El micrófono no respondió. Vuelve a activar Niza.")), timeoutMs);
+    })]);
+    if (!result.ok) throw result.cause;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
