@@ -19,7 +19,7 @@ export function parseTaskRows(raw: unknown): TaskRow[] | string {
     const accion = field("accion"), en = field("en"), valor = field("valor"), contexto = field("contexto"), esperado = field("esperado");
     if (!TASK_ACTIONS.includes(accion) || !en || en.length > 120 || contexto.length > 120 || esperado.length > 200 ||
         (["escribir","elegir"].includes(accion) && !valor) || valor.length > (accion === "elegir" ? 120 : 2000) ||
-        (accion === "comprobar" && (contexto || esperado))) return invalid;
+        (accion === "comprobar" && (contexto || esperado)) || (accion === "abrir" && (valor || contexto || esperado))) return invalid;
     rows.push({ accion, en, valor, contexto, esperado });
   }
   return rows;
@@ -36,17 +36,23 @@ export async function executeTaskRow(row: TaskRow, approved: boolean, run: Run, 
   const target = { label: row.en, ...context };
   const check = async (expect: string): Promise<ComputerResult> => {
     const read = () => run("look_at_screen", { expect });
-    let result = await read();
-    if (result.verified === false && active()) {
+    const attempt = async (): Promise<ComputerResult> => {
+      try { return await read(); }
+      catch { return { done: false, verified: false, message: "No pude leer la pantalla." }; }
+    };
+    let result = await attempt();
+    for (let retry = 0; retry < 2 && active() && !result.cancelled &&
+      (result.verified === false || result.onScreen === false); retry++) {
       await settle();
       if (!active()) return stopped;
-      result = await read();
+      result = await attempt();
     }
     if (!active()) return stopped;
     return result.verified === true && result.onScreen !== false ? result :
       { ...result, done: false, verified: false, message: `No pude comprobar «${expect}». ${result.message}` };
   };
   if (row.accion === "comprobar") return check(row.en);
+  if (row.accion === "abrir") return { done: false, pressed: false, message: "Falta el navegador de módulos." };
   const result = row.accion === "mostrar" ? await run("scroll_to_element", { query: row.en, ...context })
     : row.accion === "elegir" ? await run("choose_option", { ...target, option: row.valor })
     : row.accion === "escribir" ? await run("type_text", { ...target, text: row.valor })

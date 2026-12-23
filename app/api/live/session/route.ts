@@ -11,6 +11,7 @@ import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
 import { readLiveCredit, type LiveCredit } from "@/app/live-credit-db";
 import { liveCreditExhaustedMessage, liveCreditStatusSeconds } from "@/lib/live-credit";
+import { QUIET_VOICE_INSTRUCTION } from "@/lib/niza-instructions";
 import { LIVE_DATA_CHANNEL_ID, liveStartupInput, liveServerTiming } from "@/lib/live-startup";
 import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-start";
 import { chooseLiveModel, modelSessionFields } from "@/lib/live-models";
@@ -169,7 +170,8 @@ export async function POST(request: Request) {
       ? clinicDisplayName(titularProfile?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
       : ownProfile?.clinicName?.trim() || "";
     const speaker = speakerFrom(ownProfile, user.fullName, spaceRoleOf(user), clinicName);
-    const speakerLine = speakerInstruction(speaker);
+    const quiet = input.quietVoice === true && input.mode === "pantalla" && input.resumeCall !== true;
+    const speakerLine = speakerInstruction(speaker) + (quiet ? QUIET_VOICE_INSTRUCTION : "");
     const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
       baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences) + "\n" + speakerLine;
     const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
@@ -184,7 +186,7 @@ export async function POST(request: Request) {
     const greeting = shouldGreetOnStart(liveStartTrigger(input.trigger), history.available, history.last, now)
       ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
       : resumeGreeting(speaker.fullName);
-    const startupSeeded = input.startupVersion === 1;
+    const startupSeeded = input.startupVersion === 1 && !quiet;
     const startupGreeting = input.resumeCall === true
       ? guardedCallResumeInstruction(callInterruptionGreeting(speaker.fullName), "")
       : greeting + (input.offerResume === true ? " Si hay una tarea pendiente, ofrece retomarla y espera confirmación antes de actuar." : "");
@@ -320,7 +322,7 @@ export async function POST(request: Request) {
       serverTiming,
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
-      greeting,
+      greeting: quiet ? "" : greeting,
       startupSeeded,
       interruptionGreeting: callInterruptionGreeting(speaker.fullName),
     }, 201);

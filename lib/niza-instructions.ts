@@ -111,6 +111,8 @@ export function instructionSections(options: InstructionOptions): InstructionSec
 const has = (scope: InstructionScope, engine: NizaEngine | "todos") =>
   scope === "base" || engine === "todos" || (Array.isArray(scope) ? scope.includes(engine as "clinico" | "gestion") : scope === engine);
 
+export const QUIET_VOICE_INSTRUCTION = "\nModo silencioso de escritorio. Esta regla sustituye todo saludo, frase de espera, narración de pasos, despedida y resumen hablado. Escucha al profesional y ejecuta sus órdenes con las herramientas. Solo habla si falta un dato indispensable o una autorización. Formula una sola pregunta breve, usando la pregunta exacta de la herramienta si la hay. No ofrezcas otras acciones. Mantén las confirmaciones y todas las verificaciones. Para recorridos de consulta entre módulos usa complete_task con recorrido y la orden literal.";
+
 /** Instructivo completo para un motor (o «todos»), terminado con la fecha local. */
 export function nizaInstructions(engine: NizaEngine | "todos", options: InstructionOptions, date: string): string {
   return instructionSections(options).filter(section => has(section.engines, engine)).map(section => section.text).join("") + date;

@@ -201,6 +201,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-muestra-lo-que-hace.test.mjs", estado: "vigente",
   },
   {
+    id: "vista-recorrido-silencioso", tipo: "vista", motores: "base",
+    orden: ["modo silencioso", "recorrido por voz"], ejemplo: "Inicia un recorrido por voz en modo silencioso",
+    regla: "En modo silencioso de PC escucha la orden y ejecuta sin narrar. Solo pregunta para aclarar o confirmar. Usa abrir en complete_task para encadenar módulos o pestañas de la misma ficha. Continúa con reanudar solo si lo piden y hay resumeId. No repitas una escritura incierta.",
+    codigo: { archivo: "lib/live-task-agent.ts", contiene: "await openTaskModule(" },
+    origen: { fecha: "2026-12-23", motivo: "Luis pide dar instrucciones hablando y oír solo preguntas indispensables." },
+    prueba: "tests/niza-recorrido.test.mjs", estado: "vigente",
+  },
+  {
     id: "vista-inicio-manos-libres", tipo: "vista", motores: "base",
     orden: ["manos libres", "iniciar niza"], ejemplo: "Quiero iniciar Niza en manos libres",
     regla: "Al abrir SpeakDent en el teléfono se muestra Manos libres. «Ir a SpeakDent» cambia la vista solo durante esa visita. Abrir la pantalla del micrófono no inicia una conversación.",

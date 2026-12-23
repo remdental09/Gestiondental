@@ -1,5 +1,6 @@
 import { captureQuickSave, verifyQuickSave } from "./quick-evolution-proof.ts";
 import { executeTaskRow, parseTaskRows, rowText, TaskProgress, type TaskRow } from "./live-task-sequence.ts";
+import { desktopPlan, destination, openTaskModule, type ModuleAccess, type TaskMemory } from "./niza-desktop-task.ts";
 import { actTurn } from "./live-showcase.ts";
 import { readWhole, type LiveRead } from "./live-write-verify.ts";
 import { activeDialog, dialogTitle, fieldValue, visible } from "./live-ui.ts";
@@ -20,11 +21,12 @@ import { answeredBy, facesFrom, facesInOrder, isCommitLabel, nextTaskStep, numbe
  * a ciegas: si un paso no deja la pantalla como debía, lo dice y para. Guardar exige el «sí» sobre lo que se leyó en voz alta.
  */
 export type TaskResult = {
-  done: boolean; message: string; completedSteps?: number; totalSteps?: number; steps?: string[]; nextQuestion?: string; missing?: string[]; options?: string[]; inProgress?: boolean;
+  done: boolean; message: string; resumeId?: string; completedSteps?: number; totalSteps?: number; steps?: string[]; nextQuestion?: string; missing?: string[]; options?: string[]; inProgress?: boolean;
   needsVoiceConfirmation?: true; confirmationId?: string; question?: string; saved?: boolean; verified?: boolean; uncertain?: boolean; stopped?: boolean;
   useInstead?: string; failedStep?: string; pendingSteps?: string[]; view?: string[]; candidates?: string[];
 };
 export type TaskContext = { section?: string; tab?: string; patientId?: number; read?: LiveRead; scope?: string;
+  memory?: TaskMemory; modules?: ModuleAccess; quiet?: boolean;
   current?: () => boolean; place?: () => string; progress?: (index: number, total: number, label: string) => void };
 
 const taskActive = (context: TaskContext, turn: number) => actTurn() === turn && context.current?.() !== false;
@@ -238,20 +240,29 @@ async function runTreatment(args: Record<string, unknown>, approved: boolean, co
 const layerNow = () => openPanel() ?? activeDialog() ?? null;
 const layerName = () => { const panel = openPanel(), dialog = activeDialog(); return panel ? panelTitle(panel) : dialog ? dialogTitle(dialog) : ""; };
 
-async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved: boolean, context: TaskContext): Promise<TaskResult> {
+async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved: boolean, context: TaskContext, start = 0): Promise<TaskResult> {
   const key = JSON.stringify([context.scope, context.patientId, rows]), turn = actTurn();
   const active = () => taskActive(context, turn);
   const place = () => context.place?.() ?? JSON.stringify([context.section, context.tab]);
+  for (const row of rows.slice(start)) {
+    if (row.accion === "abrir" && (!context.modules || !destination(row.en, context.patientId)))
+      return { done: false, message: "No reconocí el módulo en esta pantalla. No inicié la secuencia." };
+  }
   const resumed = approved && sequence?.key === key ? sequence : null;
   sequence = null;
   if (approved && (!resumed || resumed.id !== args.confirmationId || resumed.turn !== turn ||
       resumed.layer !== layerNow() || resumed.title !== layerName() || resumed.place !== place())) {
     return { done: false, message: "Cambió la pantalla o la confirmación. No pulsé nada. Revisa lo pendiente." };
   }
-  const steps = resumed?.steps.slice() ?? [];
-  const interrupted = (): TaskResult => ({ done: false, stopped: true, steps, completedSteps: steps.length, totalSteps: rows.length,
+  const steps = resumed?.steps.slice() ?? rows.slice(0, start).map(rowText);
+  const checkpoint = () => {
+    if (context.current?.() === false || layerNow()) return {};
+    const resumeId = context.memory?.pause(context.scope ?? "", context.patientId, place(), steps.length, rows);
+    return resumeId ? { resumeId } : {};
+  };
+  const interrupted = (): TaskResult => ({ done: false, stopped: true, ...checkpoint(), steps, completedSteps: steps.length, totalSteps: rows.length,
     message: "Secuencia interrumpida. Comprueba el último paso antes de continuar. No repitas lo hecho." });
-  for (let index = resumed?.next ?? 0; index < rows.length; index++) {
+  for (let index = resumed?.next ?? start; index < rows.length; index++) {
     if (!active()) return interrupted();
     const row = rows[index], authorized = index === resumed?.next;
     const progress = { steps, completedSteps: index, totalSteps: rows.length };
@@ -265,20 +276,32 @@ async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved:
     if (clicking && !authorized && isCommitLabel(row.en))
       return ask(`Falta «${row.en}»${row.contexto ? " en «" + row.contexto + "»" : ""}${layerName() ? " en «" + layerName() + "»" : ""}. ¿Lo hago?`);
     context.progress?.(index + 1, rows.length, row.accion.replace("_"," ") + " · " + row.en);
-    const result = await executeTaskRow(row, authorized, runLiveComputer, active, () => settleScreen({ minMs: 180 }));
+    if (context.quiet) {
+      await wait(520);
+      if (!active()) return interrupted();
+    }
+    let result: ComputerResult;
+    try {
+      result = row.accion === "abrir"
+        ? await openTaskModule(destination(row.en, context.patientId)!, context.modules!, active, wait)
+        : await executeTaskRow(row, authorized, runLiveComputer, active, () => settleScreen({ minMs: 180 }));
+    } catch {
+      result = { done: false, message: "Se interrumpió el paso. Revisa el resultado antes de continuar." };
+    }
     if (!active() || result.cancelled) return interrupted();
     if (result.needsVoiceConfirmation) return ask(result.question ?? `Voy a pulsar «${row.en}». ¿Lo hago?`);
     if (result.done !== true || result.verified === false || result.inView === false) {
       // Un paso incierto queda separado de lo pendiente. Nunca sugerir repetir una escritura.
-      const uncertain = row.accion !== "comprobar" && row.accion !== "mostrar" && result.pressed !== false;
-      return { done: false, ...progress, failedStep: rowText(row), pendingSteps: rows.slice(index + (uncertain ? 1 : 0)).map(rowText),
+      const uncertain = row.accion !== "comprobar" && row.accion !== "mostrar" && row.accion !== "abrir" && result.pressed !== false;
+      return { done: false, ...progress, ...checkpoint(), failedStep: rowText(row), pendingSteps: rows.slice(index + (uncertain ? 1 : 0)).map(rowText),
         ...(uncertain ? { uncertain: true, verified: false } : {}),
         message: `Me detuve en el paso ${index + 1} de ${rows.length}. ${result.message}` + (uncertain ? " Comprueba el resultado antes de continuar." : ""),
         ...(result.options ? { options: result.options } : {}), ...(result.candidates ? { candidates: result.candidates } : {}),
-        view: result.view ?? snapshot({ maxLines: 25 }).lines };
+        view: context.quiet ? undefined : result.view ?? snapshot({ maxLines: 25 }).lines };
     }
     steps.push(rowText(row));
   }
+  if (context.quiet) return { done: true, steps, completedSteps: steps.length, totalSteps: rows.length, message: "Recorrido completado." };
   return { done: true, steps, completedSteps: steps.length, totalSteps: rows.length,
     message: "Completé la secuencia en pantalla. Verifica los datos guardados en la ficha antes de confirmar un guardado.",
     view: snapshot({ maxLines: 25 }).lines };
@@ -288,6 +311,21 @@ async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved:
 export async function runLiveTask(args: Record<string, unknown>, approved = false, context: TaskContext = {}): Promise<TaskResult> {
   if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
   if (context.current?.() === false) return { done: false, stopped: true, message: "La ficha o la sesión cambió. No inicié la orden." };
+  if (args.reanudar !== undefined) {
+    const point = context.memory?.take(args.reanudar, context.scope ?? "", context.patientId,
+      context.place?.() ?? JSON.stringify([context.section, context.tab]));
+    if (!point || approved || Object.keys(args).length !== 1 || layerNow())
+      return { done: false, message: "Cambió la vista o venció la continuación. No repetí acciones." };
+    return runRows(point.rows, { pasos: point.rows }, false, context, point.next);
+  }
+  context.memory?.clear();
+  if (args.recorrido !== undefined) {
+    if (!context.modules || approved || typeof args.recorrido !== "string" || Object.keys(args).length !== 1)
+      return { done: false, message: "Usa solo una orden de recorrido en el escritorio." };
+    const plan = desktopPlan(args.recorrido, context.patientId);
+    if (typeof plan === "string") return { done: false, message: plan };
+    return runRows(plan, args, false, { ...context, quiet: true });
+  }
   const rows = parseTaskRows(args.pasos);
   if (typeof rows === "string") return { done: false, message: rows };
   if (!rows.length) {
