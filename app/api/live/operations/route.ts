@@ -1,0 +1,40 @@
+import {env} from "cloudflare:workers";
+import {getChatGPTUser,managesSpace,spaceRoleOf} from "@/app/chatgpt-auth";
+import {isDeveloperEmail} from "@/lib/developer-dashboard";
+import {parseBatch} from "@/lib/niza-operation-input";
+import {readFilters} from "@/lib/niza-operation-report";
+import {recordOperations,operationReport,flowHistory} from "@/app/niza-operations-db";
+export const runtime="edge";
+export const dynamic="force-dynamic";
+const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+
+export async function POST(request:Request){
+  const user=await getChatGPTUser();
+  if(!user||!["titular","admin","dentista"].includes(spaceRoleOf(user))||
+     request.headers.get("origin")!==new URL(request.url).origin)return json({recorded:false},403);
+  const batch=await parseBatch(request);
+  if(!batch)return json({recorded:false},400);
+  try{
+    if(!env.DB)return json({recorded:false},503);
+    await recordOperations(env.DB,batch);
+    return json({recorded:true});
+  }catch{return json({recorded:false},503);}
+}
+
+export async function GET(request:Request){
+  const user=await getChatGPTUser();
+  if(!user||!managesSpace(user)||!isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS))
+    return json({error:"Acceso no permitido."},403);
+  const params=new URL(request.url).searchParams;
+  try{
+    if(!env.DB)return json({error:"Diagnóstico no disponible."},503);
+    const flow=params.get("flow");
+    if(flow!==null){
+      if(!/^[0-9a-f-]{36}$/.test(flow))return json({error:"Recorrido inválido."},400);
+      return json(await flowHistory(env.DB,flow));
+    }
+    const filter=readFilters(params);
+    if(!filter)return json({error:"Filtro inválido."},400);
+    return json(await operationReport(env.DB,filter));
+  }catch{return json({error:"Diagnóstico temporalmente no disponible."},503);}
+}

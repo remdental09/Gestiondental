@@ -1,0 +1,166 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { areas, browsers, issues, modes, platforms, results, signals, tools, type Operation } from "@/lib/niza-operations";
+import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
+import { stageLabels, traceCodeLabels } from "@/lib/live-diagnostic-trace";
+
+const endpoint="/api/live/operations";
+const stamp=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+const seconds=(ms:number|null)=>ms==null?"—":(ms/1000).toLocaleString("es-CL",{maximumFractionDigits:2})+" s";
+const version=(build:number)=>build?stamp.format(build):"Local";
+const percentage=(n:number,d:number)=>d?Math.round(100*n/d)+" %":"—";
+type Flow={events:Operation[];hasMore:boolean};
+
+function OperationRow({row,now}:{row:Operation;now:number}){
+  const stalled=row.result==="running"&&now-row.at>=180000;
+  const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
+  return <article className="nd-row">
+    <div className="nd-line"><strong>{tools[row.tool][1]}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":results[row.result]}</span></div>
+    <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
+    {row.signal!=="none"&&<div className="nd-note">{signals[row.signal]}</div>}
+    {row.requested>0&&<div>Marcas en esta llamada · {row.requested} solicitadas · {row.confirmed} confirmadas · {row.checked??"—"} verificadas</div>}
+    <details><summary>Etapas y versión</summary>
+      <p className="nd-meta">Compilación del {version(row.build)} · Operación {row.id.slice(0,8)}</p>
+      {row.points.length?<ol>{row.points.map((point,i)=><li key={i}>
+        <span>{stageLabels[point.stage]} · {traceCodeLabels[point.code]}</span><b>{seconds(point.ms)}</b>
+      </li>)}</ol>:<p>Sin etapas adicionales recibidas.</p>}
+      {row.result==="mismatch"&&<p className="nd-note">Alta prioridad. La relectura contradice el resultado. Revisar antes de repetir.</p>}
+    </details>
+  </article>;
+}
+
+export function NizaOperationCenter(){
+  const [filter,setFilter]=useState<ReportFilter>(initial);
+  const [report,setReport]=useState<Report|null>(null);
+  const [flow,setFlow]=useState("");
+  const [history,setHistory]=useState<Flow|null>(null);
+  const [error,setError]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setError(false);setHistory(null);
+    if(!flow)setReport(null);
+    const query=flow?new URLSearchParams({flow}):new URLSearchParams(filter);
+    void fetch(endpoint+"?"+query,{credentials:"same-origin",cache:"no-store",signal:controller.signal})
+      .then(async res=>{
+        if(!res.ok)throw Error();
+        const data=await res.json();
+        if(controller.signal.aborted)return;
+        if(flow)setHistory(data as Flow);else setReport(data as Report);
+      }).catch(()=>{if(!controller.signal.aborted)setError(true);});
+    return ()=>controller.abort();
+  },[filter,flow,refresh]);
+  const change=(key:keyof ReportFilter,value:string)=>{
+    setFlow("");
+    setFilter(f=>({...f,[key]:value,...(key==="period"?{day:""}:{})}));
+  };
+  const select=(label:string,key:keyof ReportFilter,options:Record<string,string>,all="Todos")=>
+    <label>{label}<select aria-label={label} value={filter[key]} onChange={e=>change(key,e.target.value)}>
+      {all&&<option value="">{all}</option>}
+      {Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+    </select></label>;
+  const total=stats(report?.totals??[]);
+  const rows=flow?history?.events:report?.recent;
+  return <section className="nd" aria-label="Centro de Diagnóstico de Niza" data-testid="niza-operation-center">
+    <div className="nd-line">
+      <div><div className="nd-overline">SpeakDent · Desarrollo</div><h3>Centro de Diagnóstico de Niza</h3></div>
+      <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>
+    </div>
+    <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
+    <div className="nd-filters">
+      {select("Período","period",periods,"")}
+      <label>Fecha específica<input type="date" value={filter.day} onChange={e=>change("day",e.target.value)}/></label>
+      {select("Plataforma","platform",platforms,"Todas")}
+      {select("Navegador","browser",browsers)}
+      {select("Modo","mode",modes)}
+      {select("Área","area",areas,"Todas")}
+      {select("Resultado","status",{issues:"Requiere revisión",...results})}
+      {select("Versión","build",Object.fromEntries([...new Set([...(report?.builds??[]),...(filter.build?[Number(filter.build)]:[])])].map(n=>[String(n),version(n)])),"Todas")}
+    </div>
+    <div className="nd-line">
+      <small>{filter.day?"La fecha específica sustituye al período.":"Cada llamada se cuenta una vez, incluidos los pasos de confirmación."}</small>
+      <button type="button" onClick={()=>{setFlow("");setFilter({...initial});}}>Limpiar filtros</button>
+    </div>
+    {error&&<p role="alert">No se pudo consultar el diagnóstico. Vuelve a actualizar.</p>}
+    {!error&&!report&&<p role="status">Consultando registros…</p>}
+    {report&&<>
+      {total.mismatch>0&&<div className="nd-line nd-note"><strong>Alta prioridad · {total.mismatch} con discrepancias al releer</strong>
+        <button type="button" onClick={()=>change("status","mismatch")}>Ver discrepancias</button></div>}
+      <div className="nd-cards">
+        {([[total.n,"Operaciones"],[total.errors,"Por revisar"],[total.interrupted,"Interrumpidas"],
+          [percentage(total.verified,total.writes),"Guardados verificados"],[seconds(total.ms),"Tiempo medio"],[total.slow,"De 10 s o más"]] as const)
+          .map(([n,label])=><div key={label}><strong>{n}</strong>{label}</div>)}
+      </div>
+      <p className="nd-meta">{total.verified} de {total.writes} intentos de escritura con relectura confirmada. Las consultas y preguntas quedan fuera del porcentaje.</p>
+      {!total.n?<p className="nd-none">Sin operaciones recibidas para estos filtros. No hay evidencia para evaluar las tres funciones.</p>:<>
+        <div className="nd-compare">
+          {Object.entries(platforms).filter(([k])=>!filter.platform||k===filter.platform).map(([key,name])=>{
+            const p=stats(report.totals.filter(r=>r.platform===key));
+            return <section key={key} aria-label={name}>
+              <div className="nd-line"><h4>{name}</h4><b>{p.n} llamadas</b></div>
+              {p.n?<><p className="nd-meta">{p.errors} por revisar · {p.interrupted} interrupciones</p>
+                <div className="nd-bar" aria-hidden="true"><div style={{width:(100*p.errors/p.n)+"%"}}/></div>
+                {Object.entries(areas).map(([k,v])=><div className="nd-line" key={k}><span>{v} por revisar</span><b>{p.byArea[k as keyof typeof areas]}</b></div>)}
+                <div className="nd-line"><span>Tiempo medio</span><b>{seconds(p.ms)}</b></div>
+                <div className="nd-line"><span>Verificados</span><b>{p.verified} / {p.writes}</b></div>
+              </>:<p>Sin actividad recibida</p>}
+            </section>;
+          })}
+        </div>
+        <div className="nd-meta">Búsqueda · {total.empty} sin coincidencias · {total.ambiguous} con varias · {total.selected} aperturas verificadas</div>
+        <div className="nd-meta">Odontograma · {total.requested} marcas solicitadas en llamadas · {total.confirmed} confirmadas · {total.checked} con verificación positiva, incluidas las de evoluciones</div>
+        {total.top.length>0&&<div className="nd-patterns"><h4>Incidencias frecuentes</h4>
+          {total.top.map(({tool,result,signal,count})=><div key={tool+result+signal} className="nd-line">
+            <span>{tools[tool][1]} · {results[result]} · {signals[signal]}</span><b>{count}</b></div>)}</div>}
+        <div className="nd-line"><h4>{flow?"Recorrido "+flow.slice(0,8):"Últimas operaciones"}</h4>
+          {flow&&<button type="button" onClick={()=>setFlow("")}>Volver a resultados</button>}</div>
+        {flow&&<p className="nd-meta">Todas las etapas de este recorrido, incluso fuera del filtro actual. El identificador cambia al iniciar otra búsqueda.</p>}
+        {flow&&!history&&!error&&<p role="status">Cargando recorrido…</p>}
+        {rows&&<div className="nd-list">{rows.map(row=><div key={row.id}>
+          <OperationRow row={row} now={report.now}/>
+          {!flow&&<button type="button" onClick={()=>{setHistory(null);setFlow(row.flow);}}>Ver recorrido · {row.flow.slice(0,8)}</button>}
+        </div>)}</div>}
+        {(flow?history?.hasMore:report.hasMore)&&<small>{flow?"Se muestran las primeras 100 operaciones del recorrido.":"Se muestran las 60 más recientes. El resumen cubre todo el período filtrado."}</small>}
+      </>}
+    </>}
+    <p className="nd-meta">Las señales orientan la revisión. Una consulta sin coincidencias o una aclaración no implica un fallo. Un inicio sin cierre puede deberse a una desconexión o al cierre del navegador. Los tiempos de etapas pueden superponerse.</p>
+    <style>{`
+      .nd{min-width:0;padding:clamp(12px,2vw,24px);border:1px solid #dfd9d2;border-radius:16px;background:white;color:#292740;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+      .nd *{box-sizing:border-box;min-width:0}
+      .nd h3,.nd h4,.nd p,.nd ol{margin:0}
+      .nd h3{font-size:clamp(18px,2.2vw,24px);font-weight:700;letter-spacing:-.025em}
+      .nd h4{font-size:16px;font-weight:650}
+      .nd .nd-overline{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#5c4faf;font-weight:700}
+      .nd .nd-meta,.nd small{font-size:12px;color:#625f76;margin:5px 0}
+      .nd .nd-line,.nd li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+      .nd button,.nd input,.nd select{appearance:auto;font:inherit;font-size:13px;color:#343247;border:1px solid #dad8e5;border-radius:9px;background:white;padding:8px;min-height:40px;max-width:100%}
+      .nd button{cursor:pointer;color:#443594;font-weight:600;background:#f6f4ff;padding:8px 13px}
+      .nd button:hover{background:#eae6ff}
+      .nd .nd-filters,.nd .nd-cards,.nd .nd-compare{display:grid;gap:10px;margin:16px 0}
+      .nd .nd-filters{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+      .nd label{font-size:12px;color:#57536b;font-weight:600}
+      .nd select,.nd input{display:block;width:100%;margin-top:4px;font-weight:400}
+      .nd .nd-cards{grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr))}
+      .nd .nd-cards>div{padding:12px;border-radius:10px;background:#f4f3fa;font-size:12px}
+      .nd .nd-cards strong{display:block;font-size:22px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+      .nd .nd-compare{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+      .nd .nd-compare section,.nd .nd-patterns{border:1px solid #e5e3ee;padding:14px;border-radius:12px;font-size:13px;line-height:1.85}
+      .nd .nd-bar{height:7px;border-radius:5px;background:#dbd6fa;overflow:hidden;margin:10px 0}
+      .nd .nd-bar>div{height:100%;background:#cb6026}
+      .nd .nd-patterns,.nd .nd-none{margin:18px 0;padding:14px;background:#fff8ef}
+      .nd .nd-list{max-height:34rem;overflow-y:auto;margin-top:12px}
+      .nd .nd-list>div{border-top:1px solid #e5e3ee;padding:14px 2px}
+      .nd .nd-row{font-size:13px}
+      .nd .nd-tag{padding:3px 8px;border-radius:7px;font-size:12px;font-weight:600}
+      .nd .red,.nd .nd-note,.nd [role=alert]{color:#952e29;background:#fff1ed}
+      .nd .nd-note{padding:6px 10px;border-radius:7px}
+      .nd .amber{color:#884213;background:#fff0d5}
+      .nd .green{color:#075c46;background:#e1f6ee}
+      .nd .blue{color:#3b4b94;background:#ecf0ff}
+      .nd summary{cursor:pointer;font-weight:600;color:#47416d;padding:8px 0}
+      .nd ol{padding:6px 10px;background:#f8f8fa;border-radius:8px}
+      .nd li{padding:5px 0}
+    `}</style>
+  </section>;
+}

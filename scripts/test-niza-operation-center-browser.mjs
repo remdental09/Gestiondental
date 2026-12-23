@@ -1,0 +1,72 @@
+// Solo datos sintéticos. Todas las solicitudes se interceptan localmente.
+import {createRequire} from "node:module";
+import {resolve} from "node:path";
+import {readFileSync,mkdirSync} from "node:fs";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {recordOperations,operationReport,flowHistory} from "../app/niza-operations-db.ts";
+import {readFilters} from "../lib/niza-operation-report.ts";
+
+const root=process.env.NIZA_BROWSER_MODULES || process.cwd();
+const require=createRequire(resolve(root,"package.json"));
+const {chromium}=require("playwright");
+const {build}=require("esbuild");
+const {outputFiles}=await build({
+  stdin:{contents:`
+    import {createRoot} from "react-dom/client";
+    import {NizaOperationCenter} from "./components/niza-operation-center";
+    createRoot(document.getElementById("panel")).render(<NizaOperationCenter/>);
+  `,resolveDir:process.cwd(),loader:"tsx"},
+  bundle:true,platform:"browser",format:"iife",write:false,jsx:"automatic",
+  nodePaths:[resolve(root,"node_modules")],
+});
+mkdirSync("artifacts/niza-diagnostico",{recursive:true});
+const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec(readFileSync("drizzle/0083_niza_operations.sql","utf8"));
+ const db={prepare(query){const stmt=sqlite.prepare(query);return {bind(...v){return {all:()=>({results:stmt.all(...v)})}}}},batch:s=>s.map(v=>v.all())};
+ let flow=crypto.randomUUID(),n=0;
+ for(let platform of ['pc','android','ios']){
+   flow=crypto.randomUUID()
+   for(let [tool,result,signal,ms] of [['find_patient','identified','none',730],['open_patient_record','selected','none',600],['structure_clinical_evolution','ready','none',14871],['save_clinical_review','verified','none',865],['mark_teeth',platform==='android'?'mismatch':'verified',platform==='android'?'readback':'none',1800]]){
+     let at=Date.now()-600000+n++*5000;
+     await recordOperations(db,[{id:crypto.randomUUID(),flow,at,build:at-3600000,tool,result,signal,ms,platform,mode:platform==='pc'?'screen':'hands',browser:platform==='ios'?'safari':'chrome',requested:tool==='mark_teeth'?3:0,confirmed:tool==='mark_teeth'?3:0,checked:tool==='mark_teeth'?platform==='android'?1:3:null,points:[{stage:'queue',code:'ok',ms:30},{stage:'post_read',code:result==='mismatch'?'failed':'ok',ms:608}]}])
+   }
+ }
+ const browser=await chromium.launch({args:['--no-sandbox']});
+ try{
+ for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
+ const page=await browser.newPage({viewport:{width,height}});let errors=[];
+ page.on("pageerror",e=>errors.push(e.message));
+ await page.route('**/*',async route=>{
+    const u=new URL(route.request().url());let f=u.pathname,body='',contentType='text/javascript'
+    if(f==='/'){contentType='text/html';body='<html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#f8f2ec;font:14px Arial;margin:0;padding:12px"><div id="panel"></div><script type=module src="/root"></script></body></html>'}
+    else if(f==='/root')body=outputFiles[0].text;
+    else if(f==='/api/live/operations'){
+      let data=u.searchParams.get("flow")?await flowHistory(db,u.searchParams.get("flow")):await operationReport(db,readFilters(u.searchParams));
+      contentType="application/json";body=JSON.stringify(data)
+    }else return route.abort()
+    return route.fulfill({body,contentType})
+ });
+ try{
+ await page.goto('http://localhost/');await page.getByText("Incidencias frecuentes").waitFor({timeout:5000});
+ await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'.png',fullPage:true});
+ assert.equal(await page.locator('.nd-row').count(),15);
+ await page.getByRole('combobox',{name:'Plataforma',exact:true}).selectOption('android');
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===5);
+ await page.getByRole('combobox',{name:'Resultado',exact:true}).selectOption('issues');
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===1);
+ await page.getByText(/Ver recorrido/).first().click();
+ await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===5);
+ await page.locator('.nd-row summary').last().click();
+ const dims=await page.evaluate(()=>[document.body.scrollWidth,innerWidth,...Array.from(document.querySelectorAll('.nd,.nd-list,.nd-row,.nd-cards,.nd-compare')).filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)]);
+ assert.equal(dims[0],dims[1]);assert.equal(dims.length,2);
+ await page.getByText('Volver a resultados').click();
+ await page.getByRole('combobox',{name:'Navegador',exact:true}).selectOption('safari');
+ await page.getByText(/Sin operaciones recibidas/).waitFor({timeout:2500});
+ await page.getByText('Limpiar filtros').click();await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===15);
+ console.log(name,dims,'✓',errors);assert.equal(errors.length,0)
+ }catch(e){console.log(errors);throw e}
+ await page.close();
+ }
+ }finally{await browser.close()}
+sqlite.close();

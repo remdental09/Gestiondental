@@ -808,3 +808,13 @@ export const tariffAdjustments = sqliteTable("tariff_adjustments", {
   createdAt: text("created_at").notNull(),
   undoneAt: text("undone_at"),
 }, table => [index("tariff_adjustments_owner").on(table.ownerId)]);
+
+// Solo mediciones técnicas. No existe vínculo con cuentas, pacientes ni sesiones de autenticación.
+export const nizaOperations = sqliteTable("niza_operations", {
+  id: text("id").primaryKey(), flow: text("flow").notNull(),
+  atMs: integer("at_ms").notNull(), day: text("day").notNull(), build: integer("build").notNull(),
+  platform: text("platform").notNull(), browser: text("browser").notNull(), mode: text("mode").notNull(),
+  tool: text("tool").notNull(), result: text("result").notNull(), signal: text("signal").notNull(),
+  ms: integer("ms").notNull(), requested: integer("requested").notNull(), confirmed: integer("confirmed").notNull(),
+  checked: integer("checked"), points: text("points").notNull(),
+}, t => [index("niza_operations_at").on(t.atMs), index("niza_operations_flow").on(t.flow,t.atMs)]);

@@ -29,6 +29,6 @@ test("usa el guardado existente, no un clic, y relee antes de escribir",()=>{
  assert.match(panel,/plan.revision!==callArgs.revision/);
  assert.match(review,/fresh=await reload\(\)/);
  assert.match(review,/chartReviewState\(fresh.toothStatuses\[patientId\]\)!==before/);
- assert.match(review,/await confirm\(false,approvedIds\)/);
+ assert.match(review,/await confirm\(false,approvedIds,undefined,androidReview\.current\?request\.isCurrent:undefined,request\.onMarks\)/);
  assert.match(review,/card.review\|\|card.askMaterial/);
 });

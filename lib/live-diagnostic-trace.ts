@@ -33,6 +33,7 @@ export class NizaTrace{
   try{const value=await fn();this.add(stage,classify?classify(value):"ok",this.now()-start);return value;}
   catch(error){this.add(stage,error instanceof Error&&(error.name==="TimeoutError"||error.name==="AbortError")?"timeout":"network_or_exception",this.now()-start);throw error;}
  }
+ snapshot():TracePoint[]{return this.points.slice();}
  finish(output:string):DiagnosticTrace|null{
   if(!this.group)return null;
   let v:Record<string,unknown>={};

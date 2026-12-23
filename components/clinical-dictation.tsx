@@ -711,7 +711,7 @@ export function ClinicalDictation({
 
   const [changesAsk, setChangesAsk] = useState<{ cards: ChangeCard[]; resolve: (decision: ChangesDecision) => void } | null>(null);
   const askChanges = (cards: ChangeCard[]) => new Promise<ChangesDecision>((resolve) => setChangesAsk({ cards, resolve: (decision) => { setChangesAsk(null); resolve(decision); } }));
-  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>, androidCurrent?:()=>boolean) => {
+  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>, androidCurrent?:()=>boolean, onMarks?:VoiceSaveRequest["onMarks"]) => {
     if (!outcome || outcome.aiError || literalFallback || saving || saveInFlightRef.current || result?.ok || noteOnlyAttempt.current || savedSinceOpen.current || structuring) return;
     if (patientBlocked) {
       updateVoiceReceipt("awaiting_review","Confirma la identidad del paciente antes de guardar.");
@@ -965,6 +965,7 @@ export function ClinicalDictation({
       }
       // Cada cambio del odontograma se intenta por separado: uno rechazado no deja sin guardar lo demás del dictado.
       const chartPlan = planChartWrites(patientId, before, after, acceptedTeeth);
+      onMarks?.(acceptedTeeth.length,null);
       for (const [index, action] of chartPlan.entries()) {
         if (androidCurrent && !androidCurrent()) {
           chartFailures.push("La sesión cambió. Verifica las piezas pendientes sin repetir la evolución.");
@@ -1108,6 +1109,16 @@ export function ClinicalDictation({
           if (!reviewDetailMatches(step,finalRead.toothStatuses[patientId] ?? {teeth:{},surfaces:{}}))
             chartFailures.push("Falta comprobar el detalle de FDI " + formatFdi(step.tooth) + (step.action==="setToothSurface" ? " cara " + step.surface : "") + ".");
         }
+      }
+      // Un comprobante parcial puede deberse a otra sección. Verificar el conjunto dental por separado.
+      if(onMarks && acceptedTeeth.length){
+        try {
+          const dental=verifyDictationSave({patientId,before,note:null,accepted:acceptedTeeth,budgets:[]},
+            {notes:[],budgets:[],toothStatuses:finalRead.toothStatuses});
+          const complete=dental.ok && !chartFailures.length && chartPlan.every(step=>
+            reviewDetailMatches(step,finalRead.toothStatuses[patientId] ?? {teeth:{},surfaces:{}}));
+          onMarks(acceptedTeeth.length,complete?acceptedTeeth.length:null);
+        }catch{/* La medición no condiciona el guardado. */}
       }
       if (chartFailures.length) check = { ok: false, messages: [...check.messages, ...chartFailures] };
       if (lineMessages.length) check = { ...check, ok: check.ok && !lineBudgetFailed, messages: [...check.messages, ...lineMessages] };
@@ -1354,8 +1365,7 @@ export function ClinicalDictation({
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
     if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);
-    else if (androidReview.current) await confirm(false,approvedIds,undefined,request.isCurrent);
-    else await confirm(false,approvedIds);
+    else await confirm(false,approvedIds,undefined,androidReview.current?request.isCurrent:undefined,request.onMarks);
     const receipt=voiceReceiptRef.current;
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
     const output=reviewStatusOutput(receipt);

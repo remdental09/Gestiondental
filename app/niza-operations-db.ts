@@ -1,0 +1,51 @@
+import { retention, validOperation, type Operation } from "../lib/niza-operations.ts";
+import { chileDay, reportScope, type Report, type ReportFilter, type Bucket } from "../lib/niza-operation-report.ts";
+
+export const upsert = `INSERT INTO niza_operations
+  (id,flow,at_ms,day,build,platform,browser,mode,tool,result,signal,ms,requested,confirmed,checked,points)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET result=excluded.result,signal=excluded.signal,ms=excluded.ms,
+    requested=excluded.requested,confirmed=excluded.confirmed,checked=excluded.checked,points=excluded.points
+  WHERE niza_operations.result='running' AND excluded.result!='running'
+    AND niza_operations.flow=excluded.flow AND niza_operations.tool=excluded.tool AND niza_operations.at_ms=excluded.at_ms`;
+export const bindings=(v:Operation)=>[v.id,v.flow,v.at,chileDay(v.at),v.build,v.platform,v.browser,v.mode,v.tool,
+  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points)];
+
+export async function recordOperations(db:D1Database,batch:Operation[],now=Date.now()){
+  const statements=batch.map(v=>db.prepare(upsert).bind(...bindings(v)));
+  statements.push(db.prepare("DELETE FROM niza_operations WHERE rowid IN (SELECT rowid FROM niza_operations WHERE at_ms<? LIMIT 500)").bind(now-retention));
+  await db.batch(statements);
+}
+const fields="id,flow,at_ms AS at,build,platform,browser,mode,tool,result,signal,ms,requested,confirmed,checked,points";
+function decode(items:Record<string,unknown>[],now:number){
+  return items.flatMap(item=>{
+    try{
+      const v={...item,points:JSON.parse(String(item.points))};
+      return validOperation(v,now,retention)?[v]:[];
+    }catch{return [];}
+  });
+}
+export async function flowHistory(db:D1Database,id:string,now=Date.now()){
+  const rows=await db.prepare("SELECT "+fields+" FROM niza_operations WHERE flow=? AND at_ms>=? ORDER BY at_ms LIMIT 101")
+    .bind(id,now-retention).all<Record<string,unknown>>();
+  return {events:decode(rows.results.slice(0,100),now),hasMore:rows.results.length>100};
+}
+export async function operationReport(db:D1Database,f:ReportFilter,now=Date.now()):Promise<Report>{
+  const {where,values}=reportScope(f,now);
+  // Sin resultado a los tres minutos. El registro sigue abierto si el desenlace llega tarde.
+  const projection=`(SELECT id,flow,at_ms,day,build,platform,browser,mode,tool,
+    CASE WHEN result='running' AND at_ms<=? THEN 'stalled' ELSE result END AS result,
+    signal,ms,requested,confirmed,checked,points FROM niza_operations)`;
+  const cutoff=now-180000;
+  // Agregados sobre todo el intervalo. Solo la lista detallada tiene límite.
+  const [summary,latest,versions]=await db.batch<Record<string,unknown>>([
+    db.prepare(`SELECT platform,tool,result,signal,count(*) AS n,sum(ms) AS elapsed,
+      sum(requested) AS requested,sum(confirmed) AS confirmed,sum(coalesce(checked,0)) AS checked,
+      sum(CASE WHEN ms>=10000 THEN 1 ELSE 0 END) AS slow FROM ${projection}`+
+      where+" GROUP BY platform,tool,result,signal").bind(cutoff,...values),
+    db.prepare("SELECT "+fields+" FROM "+projection+where+" ORDER BY at_ms DESC LIMIT 61").bind(cutoff,...values),
+    db.prepare("SELECT DISTINCT build FROM niza_operations WHERE at_ms>=? ORDER BY build DESC LIMIT 150").bind(now-retention),
+  ]);
+  return {now,totals:summary.results as unknown as Bucket[],recent:decode(latest.results.slice(0,60),now),
+    hasMore:latest.results.length>60,builds:versions.results.map(r=>Number(r.build))};
+}

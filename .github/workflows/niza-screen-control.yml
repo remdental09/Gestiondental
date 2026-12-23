@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'lib/live-*.ts'
+      - 'lib/niza-operation*.ts'
+      - 'components/niza-operation-center.tsx'
+      - 'scripts/test-niza-operation-center-browser.mjs'
       - 'lib/niza-rules.ts'
       - 'components/gpt-live-panel.tsx'
       - 'scripts/test-niza-screen-control-browser.mjs'
@@ -23,7 +26,17 @@ jobs:
           node-version: '22'
       - name: Instalar navegador de prueba
         run: |
-          npm install --prefix "$RUNNER_TEMP/niza-screen" --no-save --package-lock=false esbuild@0.28.0 playwright@1.51.1
+          npm install --prefix "$RUNNER_TEMP/niza-screen" --no-save --package-lock=false esbuild@0.28.0 playwright@1.51.1 react@19.2.9 react-dom@19.2.9
           node "$RUNNER_TEMP/niza-screen/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Verificar pantalla con datos ficticios
         run: NIZA_BROWSER_MODULES="$RUNNER_TEMP/niza-screen" node scripts/test-niza-screen-control-browser.mjs
+
+      - name: Probar Centro de Diagnóstico en cuatro anchos
+        run: NIZA_BROWSER_MODULES="$RUNNER_TEMP/niza-screen" node --experimental-strip-types scripts/test-niza-operation-center-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: niza-diagnostico-sintetico
+          path: artifacts/niza-diagnostico/
+          retention-days: 3
+          if-no-files-found: ignore
