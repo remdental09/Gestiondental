@@ -2,7 +2,7 @@ import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraS
 import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
-export const areas = { search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
+export const areas = { agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
 export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
 export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
 export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };

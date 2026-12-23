@@ -7,7 +7,8 @@ import { DOC_KINDS } from "./report-reading.ts";
 import { CLINICAL_IMAGE_KINDS } from "./clinical-image-metadata.ts";
 import { PRODUCT_IMAGE_KIND, cleanTooth } from "./biomedical-products.ts";
 import { registerDevice } from "./device-register.ts";
-import { configuredIsAssistant, teamRecipient, type RecipientMember } from "./agenda-recipient.ts";
+import type { Observe, ExtraStage } from "./niza-operation-voice.ts";
+import { asksForDutyEmail, configuredIsAssistant, teamRecipient, type RecipientMember } from "./agenda-recipient.ts";
 import { isValidEmail } from "./appointment-mail.ts";
 import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 
@@ -105,6 +106,7 @@ class RequestError extends Error {
   status: number;
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
+const digestSnapshot = (digest: Data) => canonical({ mailConnected: digest.mailConnected, from: digest.from, toEmail: digest.toEmail });
 export class NizaClinicOperations {
   private review: Review | null = null;
   private busy = false;
@@ -190,7 +192,7 @@ export class NizaClinicOperations {
     // Enviar la agenda depende solo de quién envía y quién recibe: un envío automático entre la pregunta y el «sí» no la invalida.
     if (op === "digest_send") {
       const digest = obj(data.digest);
-      return canonical({ mailConnected: digest.mailConnected, from: digest.from, toEmail: digest.toEmail });
+      return digestSnapshot(digest);
     }
     if (area === "controles") return canonical(fields.id ? rows(data.controls).find(x => x.id === id(fields.id)) ?? null : rows(data.controls).filter(x => x.patientId === id(fields.patientId)));
     if (area === "bandeja") return canonical(rows(data.items).find(x => x.id === id(fields.id)) ?? null);
@@ -241,8 +243,7 @@ export class NizaClinicOperations {
       : args.action === "apply" && !!this.review && this.review.id === args.reviewId && this.review.operation === "digest_send";
   }
   /** Destinatario de la agenda: correo dictado, persona del equipo, quien ya la recibe o la única asistente. */
-  private async digestRecipient(fields: Data): Promise<{ email: string; label: string }> {
-    const digest = obj((await this.read("resumen_agenda")).digest);
+  private async digestRecipient(fields: Data, digest: Data): Promise<{ email: string; label: string }> {
     if (digest.mailConnected === false) fail("Falta conectar el correo de envío de la clínica (Configuración, «Correo para confirmar citas»). No se envió nada.");
     const dictated = text(fields.toEmail) || (/@|\barroba\b/i.test(text(fields.recipient)) ? text(fields.recipient) : "");
     if (dictated) {
@@ -251,6 +252,10 @@ export class NizaClinicOperations {
       return { email, label: readEmailAloud(email) };
     }
     const configured = text(digest.toEmail);
+    if (asksForDutyEmail(text(fields.recipient))) {
+      if (!isValidEmail(configured)) fail("Falta un correo válido del técnico de turno en Agenda de la semana por correo.");
+      return { email: configured, label: readEmailAloud(configured) };
+    }
     if (!text(fields.recipient) && configured) return { email: configured, label: readEmailAloud(configured) };
     const members = rows(obj((await this.request(paths.equipo)).team).members).map((m): RecipientMember => ({ name: text(m.name), email: text(m.email), role: text(m.role), status: text(m.status) }));
     const found = teamRecipient(text(fields.recipient) || "asistente", members);
@@ -259,7 +264,9 @@ export class NizaClinicOperations {
     if (found.reason === "nadie" && found.asksAssistant && configuredIsAssistant(configured, members)) return { email: configured, label: readEmailAloud(configured) };
     return fail(found.error);
   }
-  async run(args: Data, current: () => boolean, approved = false): Promise<Data> {
+  async run(args: Data, current: () => boolean, approved = false, observe?: Observe): Promise<Data> {
+    let phase: ExtraStage = "authorization";
+    const agenda = this.leavesScreenAlone(args);
     if (!current()) return { error: "La sesión cambió." };
     if (this.busy) return { error: "Hay una operación en curso." };
     try {
@@ -291,8 +298,11 @@ export class NizaClinicOperations {
         const op = args.operation, fields = allowedFields(op, obj(args.fields));
         this.validate(op, fields);
         // El correo resuelto queda en la revisión, no en lo que se devuelve al modelo.
-        const recipient = op === "digest_send" ? await this.digestRecipient(fields) : null;
-        const snapshot = await this.snapshot(op, fields);
+        phase = "agenda_config";
+        const digest = op === "digest_send" ? obj((await this.read("resumen_agenda")).digest) : null;
+        phase = digest?.mailConnected === false ? "sender" : "recipient";
+        const recipient = digest ? await this.digestRecipient(fields, digest) : null;
+        const snapshot = digest ? digestSnapshot(digest) : await this.snapshot(op, fields);
         if (!current()) fail("La sesión cambió.");
         this.review = null;
         const visible = { ...fields }; if (op === "profile_update" || op.startsWith("professional_")) delete visible.rut;
@@ -334,8 +344,13 @@ export class NizaClinicOperations {
       if (!r || r.id !== args.reviewId || r.expires < Date.now()) fail("Prepara una revisión nueva.");
       if (!approved) return { reviewId: r.id, question: r.operation === "digest_send" ? r.question : definitions[r.operation as Operation][1] + ". ¿Confirmas?" };
       const op = r.operation as Operation, f = r.fields;
-      if (await this.snapshot(op, f) !== r.snapshot) fail("Los datos cambiaron. Prepara una revisión nueva.");
+      phase = "agenda_config";
+      const latest = await this.snapshot(op, f);
+      phase = "agenda_changed";
+      if (latest !== r.snapshot) fail(agenda ? "Cambió la configuración del correo. Vuelve a confirmar el envío." : "Los datos cambiaron. Prepara una revisión nueva.");
+      phase = "authorization";
       if (!current()) fail("La sesión cambió.");
+      phase = "agenda_previous";
       // Un cambio dudoso en otra área no detiene el envío de la agenda.
       if (op === "digest_send" ? this.uncertain.has("resumen_agenda") : this.uncertain.size) fail("Hay un cambio sin verificar. Revisa el registro antes de repetir.");
       this.review = null; this.busy = true; this.uncertain.add(definitions[op][0]);
@@ -345,12 +360,17 @@ export class NizaClinicOperations {
         return { verified: true, ...receipt };
       } catch (error) {
         if (op === "digest_send" && error instanceof RequestError && error.status < 500) {
+          observe?.(error.status === 403 ? "agenda_permission" : "agenda_rejected", "http_4xx");
           this.uncertain.delete("resumen_agenda");
           return { sent: false, error: error.message + " No se envió la agenda." };
         }
+        if (agenda) observe?.("provider", error instanceof RequestError ? "http_5xx" : error instanceof Error && error.name === "TimeoutError" ? "timeout" : "uncertain");
         return { uncertain: true, error: (error instanceof Error ? error.message : "No se pudo verificar el cambio.") + " Revisa el registro antes de repetir." };
       } finally { this.busy = false; }
-    } catch (error) { return { error: error instanceof Error ? error.message : "No se pudo completar la operación." }; }
+    } catch (error) {
+      if (agenda) observe?.(phase, error instanceof RequestError ? (error.status >= 500 ? "http_5xx" : "http_4xx") : "failed");
+      return { error: error instanceof Error ? error.message : "No se pudo completar la operación." };
+    }
   }
   private async write(op: Operation, f: Data, requestId: string): Promise<Data> {
     const read = (area: Area) => this.read(area);

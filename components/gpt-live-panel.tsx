@@ -1646,8 +1646,9 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             try {
               const input=JSON.parse(item.arguments||"{}");
               const id=input?.patientId;
+              if(input && clinicOperationsNames.has(item.name) && clinicOperations.current.leavesScreenAlone(input)) hints.agendaMail=true;
               // Se conservan únicamente los indicadores de la acción durante esta llamada.
-              if(input)hints={kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
+              if(input)hints={...hints,kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
                 print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
               if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
@@ -2078,7 +2079,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
                   if(!["list","capabilities"].includes(String(callArgs.action))&&!clinicOperations.current.leavesScreenAlone(callArgs)&&navigationBlocked(document)){
                     output=JSON.stringify({error:"Termina el formulario abierto antes de modificar otro registro."});
                   }else{
-                    const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved);
+                    const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved,observe);
                     if(callArgs.action==="capabilities" && Array.isArray(result.tools) && enginesRef.current) {
                       const names=result.tools.filter((name): name is string=>typeof name==="string");
                       output=JSON.stringify({...result,engine:enginesRef.current.engine,availability:enginesRef.current.describe(names)});

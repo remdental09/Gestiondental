@@ -48,7 +48,7 @@ export function reportScope(f:ReportFilter,now:number){
 export function stats(rows:Bucket[]){
   let timed=0,created=0,existing=0,corrections=0,intakeVerified=0,accepted=0,issued=0,sendFailed=0,sendUnknown=0;
   let n=0,errors=0,elapsed=0,verified=0,writes=0,interrupted=0,slow=0,empty=0,ambiguous=0,selected=0,requested=0,confirmed=0,checked=0;
-  const byArea:Record<Area,number>={search:0,evolution:0,chart:0,intake:0,documents:0};
+  const byArea:Record<Area,number>={agenda:0,search:0,evolution:0,chart:0,intake:0,documents:0};
   const alarms=new Map<string,number>();
   for(const b of rows){
     n+=b.n;
