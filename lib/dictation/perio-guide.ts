@@ -12,6 +12,7 @@
  */
 import { isNotInMouth } from "../tooth-status.ts";
 import { describePerioDictation, spokenPerioValues, type PerioDictationSite, type PerioDictationTooth } from "./perio-dictation.ts";
+import type { ToothNumbering } from "../tooth-numbering.ts";
 import { perioCommand, perioSuspicious, spokenNumber, spokenToothCommand, voiceValues } from "./perio-voice.ts";
 
 /** «await»: la aplicación propone una pieza y espera que el profesional la autorice con un clic antes de escuchar medidas. «site»: sondaje o margen de un sitio (ver `pos`). */
@@ -150,7 +151,7 @@ function inlineFlags(text: string): { bleeding: boolean; suppuration: boolean } 
   return { bleeding: has(affirmed, /\b(sangrado|sangra|sangran|sangrando|sangramiento)\b/), suppuration: has(affirmed, /\b(supuracion|supura|supuran|supurando|pus)\b/) };
 }
 
-export function guideHear(current: GuideState, utterance: string, name = "", typed = false): GuideOutcome {
+export function guideHear(current: GuideState, utterance: string, name = "", typed = false, numbering: ToothNumbering | null = "chile"): GuideOutcome {
   const text = fold(utterance).trim();
   const state: GuideState = { ...current, absent: [...current.absent] };
   if (state.done || !text) return { state, say: "" };
@@ -203,7 +204,7 @@ export function guideHear(current: GuideState, utterance: string, name = "", typ
   if (command === "salta") return goTooth(state.index + 1);
 
   // «Pieza N»: autoriza por voz la pieza nombrada (solo mientras se espera autorización).
-  const named = spokenToothCommand(text);
+  const named = spokenToothCommand(text, numbering);
   if (state.step === "await") {
     if (command === "sigue") return guideAuthorize(state, tooth, name);
     if (named) return guideAuthorize(state, named, name);

@@ -76,7 +76,7 @@ test('respaldo determinista: obturación oclusal de composite → cara O con res
 
 test('la segunda pregunta cambia según el modo', () => {
   assert.match(toothPrompt('done', 34), /¿Qué tratamiento realizaste hoy en la pieza FDI/);
-  assert.match(toothSpeechPrompt('done', 34), /realizaste hoy/);
+  assert.match(toothSpeechPrompt('done', 34, 'fdi'), /realizaste hoy/);
   assert.match(toothPrompt('plan', 34), /plan de tratamiento preliminar/);
 });
 

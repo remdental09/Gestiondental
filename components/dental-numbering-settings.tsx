@@ -56,7 +56,7 @@ export function DentalNumberingSettings() {
   }
   return <section className="space-y-3 rounded-xl border border-[#ece4dd] bg-white p-5" aria-labelledby="dental-numbering-title">
     <h3 id="dental-numbering-title" className="font-semibold text-[#39304a]">Nomenclatura dental predeterminada</h3>
-    <p className="text-sm text-[#6e6b7b]">Elige cuál se muestra primero en tu odontograma y periodontograma, y cuál usa Niza en voz y chat cuando dices solo el número («pieza 14»). Ambas equivalencias seguirán disponibles. Esta preferencia es personal.</p>
+    <p className="text-sm text-[#6e6b7b]">Elige cuál se muestra primero en tu odontograma y periodontograma, y cuál usan Niza y los botones «Dictar» cuando dices solo el número («pieza 14»). Ambas equivalencias seguirán disponibles. Esta preferencia es personal.</p>
     <div role="radiogroup" aria-label="Nomenclatura dental predeterminada" className="grid gap-2 sm:grid-cols-2">
       {([["chile", "Chilena", "1–32 · temporales A–T"], ["fdi", "FDI / ISO", "1.1–4.8 · temporales 5.1–8.5"]] as const).map(([value, label, description]) =>
         <button key={value} type="button" role="radio" aria-checked={numbering === value} disabled={saving || !numbering} onClick={() => void save(value)}

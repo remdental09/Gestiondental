@@ -8,6 +8,8 @@ import { focusedToothReview, proposeFromTranscript, sanitizeChart } from "@/lib/
 import { createWorkersAiModel } from "@/lib/dictation/workers-ai";
 import { agentEnabledFor } from "@/lib/dictation/openai-agent";
 import { dictationAgentWanted } from "@/lib/live-evolution-fast";
+import { dictationWithNumbering, numberingMatters } from "@/lib/dental-numbering-preference";
+import { readDentalNumbering } from "@/app/dental-numbering-db";
 import { learnFromFeedback, NOTHING_LEARNED } from "@/lib/dictation/learning";
 
 export const runtime = "edge";
@@ -34,7 +36,11 @@ export async function POST(request: Request) {
   catch { return error("Solicitud inválida."); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return error("Solicitud inválida.");
   const record = body as Record<string, unknown>;
-  const transcript = typeof record.transcript === "string" ? record.transcript : "";
+  const dictated = typeof record.transcript === "string" ? record.transcript : "";
+  // Un número suelto se lee con la nomenclatura de Configuración; el motor, sin punto, supone la chilena.
+  const numbering = await readDentalNumbering(personalIdOf(user)).catch(() => null);
+  if (!numbering && numberingMatters(dictated)) return error("No se pudo leer tu nomenclatura de Configuración y el dictado trae piezas que cambian según ella. Reintenta, o di el sistema junto al número («pieza FDI 14» o «pieza chilena 14»).", 503);
+  const transcript = dictationWithNumbering(dictated, numbering);
   // El uso de IA cuenta contra la cuenta (espacio) en que se trabaja: en una clínica, la del titular.
   const account = user.userId;
   const limited = await aiLimitResponse(account, "text", user.email);

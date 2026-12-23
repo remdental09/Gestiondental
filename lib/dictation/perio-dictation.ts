@@ -3,11 +3,13 @@
  * con reglas fijas (sin IA): lo que no se entiende se devuelve aparte y nunca se inventa un valor.
  *
  * Numeración, igual que en el resto de la aplicación: «uno seis», «1.6» o «FDI 16» son FDI; un cardinal
- * sin etiqueta entre 1 y 32 («pieza 3», «pieza dieciséis») es numeración nacional chilena y se convierte a FDI.
+ * sin etiqueta («pieza 3», «pieza dieciséis») se lee con la nomenclatura de Configuración y se guarda en FDI.
  *
  * Forma de dictar: pieza, cara y tres números de mesial a distal.
  *   «uno seis vestibular tres dos cuatro, margen cero uno uno, sangrado mesial, palatino cinco seis cinco, movilidad dos»
  */
+import { untaggedTooth } from "../dental-numbering-preference.ts";
+import type { ToothNumbering } from "../tooth-numbering.ts";
 export type PerioDictationSite = "MV" | "V" | "DV" | "ML" | "L" | "DL";
 export type PerioDictationReading = { depth?: number; margin?: number; bleeding?: boolean; suppuration?: boolean };
 export type PerioDictationTooth = { tooth: number; sites: Partial<Record<PerioDictationSite, PerioDictationReading>>; mobility?: string; furcation?: string };
@@ -79,7 +81,7 @@ export function spokenPerioValues(text: string): number[] {
   return values;
 }
 
-export function parsePerioDictation(text: string): PerioDictationResult {
+export function parsePerioDictation(text: string, numbering: ToothNumbering | null = "chile"): PerioDictationResult {
   const tokens = tokenize(text);
   const teeth: PerioDictationTooth[] = [];
   const ignored: string[] = [];
@@ -103,8 +105,8 @@ export function parsePerioDictation(text: string): PerioDictationResult {
   };
   // Una pieza dictada que no existe: se descarta lo que siga hasta la próxima pieza válida, para no cargarlo a otra.
   const loseTooth = (raw: string) => { flushFlag(); skip(raw); current = null; lost = true; expectTooth = false; fdiLabel = false; };
-    // Un cardinal sin etiqueta FDI entre 1 y 32 es numeración chilena; sobre 32 solo puede ser FDI.
-  const cardinalTooth = (n: number) => (fdiLabel ? (validTooth(n) ? n : null) : n >= 1 && n <= 32 ? chileToFdi(n) : validTooth(n) ? n : null);
+  // Un cardinal sin etiqueta se lee con la nomenclatura de Configuración; si ahí no existe, con la otra.
+  const cardinalTooth = (n: number) => { const tooth = fdiLabel ? n : untaggedTooth(n, numbering); return tooth && validTooth(tooth) ? tooth : null; };
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i], next = tokens[i + 1];

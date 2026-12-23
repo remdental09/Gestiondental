@@ -1,4 +1,4 @@
-import { formatFdiTooth, fdiToChile } from "../tooth-numbering.ts";
+import { formatFdiTooth, fdiToChile, type ToothNumbering } from "../tooth-numbering.ts";
 
 /** «done»: segunda pregunta cuando el tratamiento ya se realizó en la cita (en vez del plan). */
 export type ToothGuidedStep = "diagnosis" | "plan" | "done";
@@ -19,9 +19,15 @@ export function toothChileSpeechLabel(tooth: number): string {
   return /^\d+$/.test(chile) ? `la pieza número ${chile}` : `la pieza chilena ${chile}`;
 }
 
-/** La voz usa nomenclatura chilena; FDI queda como referencia visual. */
-export function toothSpeechPrompt(step: ToothGuidedStep, tooth: number): string {
-  const piece = toothChileSpeechLabel(tooth);
+const DIGITS = ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho"];
+/** Cómo nombra la voz la pieza, según la nomenclatura de Configuración: «la pieza uno punto cuatro» o «la pieza número 5». */
+export function toothSpeechLabel(tooth: number, numbering: ToothNumbering | null): string {
+  return numbering === "chile" ? toothChileSpeechLabel(tooth) : `la pieza ${DIGITS[Math.floor(tooth / 10)]} punto ${DIGITS[tooth % 10]}`;
+}
+
+/** La voz usa la nomenclatura configurada; en pantalla se ven las dos. */
+export function toothSpeechPrompt(step: ToothGuidedStep, tooth: number, numbering: ToothNumbering | null): string {
+  const piece = toothSpeechLabel(tooth, numbering);
   return step === "diagnosis"
     ? `¿Cuál es el diagnóstico o hipótesis diagnóstica de ${piece}?`
     : step === "done"

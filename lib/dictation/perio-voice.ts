@@ -5,7 +5,9 @@
  *
  * Lógica pura y probada (tests/perio-voz.test.mjs). La usa `perio-guide.ts`.
  */
-import { chileToFdi, type PerioDictationSite } from "./perio-dictation.ts";
+import { untaggedTooth } from "../dental-numbering-preference.ts";
+import type { ToothNumbering } from "../tooth-numbering.ts";
+import { type PerioDictationSite } from "./perio-dictation.ts";
 
 export const PERIO_MAX_DEPTH = 12;
 export const PERIO_MAX_MARGIN = 12;
@@ -91,9 +93,9 @@ const validFdi = (n: number) => Number.isInteger(n) && Math.floor(n / 10) >= 1 &
 
 /**
  * «pieza N» con la convención de la aplicación: «2.6», «dos punto seis» o «dos seis» (dos dígitos) son FDI;
- * un número 1–32 sin punto es numeración chilena; 33–48 válido es FDI. Devuelve la pieza FDI o null.
+ * un número sin punto se lee con la nomenclatura de Configuración (y, si ahí no existe, con la otra). Devuelve la pieza FDI o null.
  */
-export function spokenToothCommand(text: string): number | null {
+export function spokenToothCommand(text: string, numbering: ToothNumbering | null = "chile"): number | null {
   const m = fold(text).match(/\b(?:pieza|diente|molar|premolar)\s+(.+)$/);
   if (!m) return null;
   const rest = m[1].trim();
@@ -107,8 +109,8 @@ export function spokenToothCommand(text: string): number | null {
   const plain = rest.match(/^(\d{1,2})\b/);
   const n = plain ? Number(plain[1]) : EXACT[words[0]] ?? NaN;
   if (!Number.isInteger(n)) return null;
-  if (n >= 1 && n <= 32) return chileToFdi(n);
-  return validFdi(n) ? n : null;
+  const tooth = untaggedTooth(n, numbering);
+  return tooth && validFdi(tooth) ? tooth : null;
 }
 
 /** Sitios vecinos: en la misma cara y el interproximal del otro lado (MV ↔ ML, DV ↔ DL). */
