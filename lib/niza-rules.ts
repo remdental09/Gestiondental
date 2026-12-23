@@ -750,6 +750,22 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-descartar-borradores.test.mjs", estado: "vigente",
   },
   {
+    id: "voz-operacion-despedida", tipo: "comportamiento", motores: "base",
+    orden: ["receta","prepar","colgar"], ejemplo: "Prepara la receta",
+    regla: "Una despedida automática o parcial no debe interrumpir una operación en curso. Respeta las órdenes finales de cierre y registra la causa.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "isPendingFarewell" },
+    origen: { fecha: "2026-12-23", motivo: "El recorrido de receta se interrumpió sin distinguir el origen del cierre." },
+    prueba: "tests/niza-voz-receta-evolucion.test.mjs", estado: "vigente",
+  },
+  {
+    id: "voz-evolucion-basica", tipo: "comportamiento", motores: "base",
+    orden: ["evolucion","dictado","basica"], ejemplo: "Dicta una evolución básica",
+    regla: "Usa una pasada del motor en la revisión básica por voz salvo configuración explícita. Conserva la revisión completa y verifica el guardado.",
+    codigo: { archivo: "lib/live-evolution-fast.ts", contiene: "dictationAgentWanted" },
+    origen: { fecha: "2026-12-23", motivo: "El motor de dictado tardó 16,62 segundos en la sesión revisada." },
+    prueba: "tests/niza-voz-receta-evolucion.test.mjs", estado: "vigente",
+  },
+  {
     id: "agenda-aplicar-respuesta", tipo: "comportamiento", motores: "base",
     orden: ["agenda", "reenvia", "tecnic", "turno"], ejemplo: "Reenvía la agenda al técnico de turno",
     regla: "Tras confirmar el correo de agenda usa apply con reviewId y confirmationId. No vuelvas a preparar la misma solicitud.",

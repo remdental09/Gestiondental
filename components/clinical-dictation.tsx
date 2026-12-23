@@ -961,9 +961,12 @@ export function ClinicalDictation({
           savedNote = { id: saved.note?.id, title: evolutionTitle.trim() || "Evolución dictada", body: saved.note?.body ?? finalBody, clinicalDate: saved.note?.clinicalDate };
           if (saved.note?.id && dxTags.length) await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: saved.note.id, tags: dxTags });
         }
-        const readBack = await reload();
-        after = readBack.toothStatuses[patientId] ?? before;
-        onApplied(readBack);
+        // La lectura intermedia solo alimenta el plan dental. Se mantiene la verificación final de cada escritura.
+        if (acceptedTeeth.length) {
+          const readBack = await reload();
+          after = readBack.toothStatuses[patientId] ?? before;
+          onApplied(readBack);
+        }
       }
       // Cada cambio del odontograma se intenta por separado: uno rechazado no deja sin guardar lo demás del dictado.
       const chartPlan = planChartWrites(patientId, before, after, acceptedTeeth);

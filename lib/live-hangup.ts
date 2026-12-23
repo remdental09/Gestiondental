@@ -135,6 +135,7 @@ export class HangUpListener {
   settled(now: number): string | null {
     return this.text && now - this.lastAt >= HANGUP_SETTLE_MS ? this.text : null;
   }
+  isPendingFarewell(): boolean { return !!this.text && endsWithHangUp(this.text); }
   reset(): void { this.text = ""; this.lastAt = 0; this.lastEndMs = null; }
 }
 
