@@ -78,6 +78,7 @@
 - Los resultados conservan el identificador para las operaciones y la verificación. Los mensajes de guardado, envío y confirmación evitan reiterarlo. Pendiente comprobar el comportamiento con voz real.
 
 ## Inicio de voz de Niza · 23 de diciembre de 2026
+- Última atención para dictado (23-dic-2026). Con lastVisit=true, list_patient_evolutions consulta la agenda local por espacio y ficha, distingue asistencia de reserva y comprueba evoluciones vigentes. El revisor vuelve a comprobar la fecha antes de preparar. La fecha de registro y la confirmación de guardado siguen independientes. Pruebas en tests/niza-last-visit.test.mjs.
 - El micrófono y WebRTC se preparan en paralelo. El canal de eventos se preacuerda cuando el navegador lo permite.
 - La sesión recibe un saludo breve al iniciarse. El contexto anterior se comparte en fragmentos después de que el profesional confirma retomar.
 - Los errores de comandos se asocian con su identificador de cliente. El panel permite consultar los tiempos acumulados del último inicio y libera una conexión que no abre.

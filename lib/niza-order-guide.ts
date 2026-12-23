@@ -8,6 +8,7 @@
  */
 import type { NizaEngine } from "./niza-engines.ts";
 import { consultNizaManual } from "./niza-manual.ts";
+import { asksLastVisit } from "./niza-last-visit.ts";
 import { rulesForOrder } from "./niza-rules.ts";
 import { formGuideForOrder } from "./niza-form-map.ts";
 
@@ -21,6 +22,7 @@ const MANAGEMENT = / (agenda|agend|cita|reagend|disponibilidad|horas? libres?|pr
 export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));
   const clinical = CLINICAL.test(text), management = MANAGEMENT.test(text);
+  if (/ (evoluci|dicta|anota )/.test(text) && asksLastVisit(text) && !/ (reagend|cancel|agendar|programar)/.test(text)) return "clinico";
   if (clinical && !management) return "clinico";
   if (management && !clinical) return "gestion";
   return null;

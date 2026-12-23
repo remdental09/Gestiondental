@@ -14,8 +14,8 @@ export const evolutionReadTools = [
   {
     name: "list_patient_evolutions",
     title: "Listar todas las evoluciones de una ficha",
-    description: "Lista todas las evoluciones vigentes de una ficha identificada, de la más reciente a la más antigua, 20 por página, con fecha, título y un extracto. Filtra opcionalmente por rango de fechas (fromDate/toDate AAAA-MM-DD). Usa nextCursor para seguir. Para leer una completa usa get_evolution.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID devuelto por find_patient" }, fromDate: { type: "string", description: "Desde AAAA-MM-DD (opcional)" }, toDate: { type: "string", description: "Hasta AAAA-MM-DD (opcional)" }, cursor: { type: "string", description: "nextCursor de la página anterior" } }, required: ["patientId"], additionalProperties: false },
+    description: "Lista todas las evoluciones vigentes de una ficha identificada, de la más reciente a la más antigua, 20 por página, con fecha, título y un extracto. Filtra opcionalmente por rango de fechas (fromDate/toDate AAAA-MM-DD). Usa nextCursor para seguir. Para leer una completa usa get_evolution. Para evolucionar la última cita usa lastVisit=true y patientId sin fechas ni cursor. Consulta la agenda y comprueba las evoluciones de esa fecha.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID devuelto por find_patient" }, lastVisit: { type: "boolean", description: "Última cita, atención o control del paciente en agenda, aunque falte su evolución" }, fromDate: { type: "string", description: "Desde AAAA-MM-DD (opcional)" }, toDate: { type: "string", description: "Hasta AAAA-MM-DD (opcional)" }, cursor: { type: "string", description: "nextCursor de la página anterior" } }, required: ["patientId"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -41,6 +41,21 @@ export async function listPatientEvolutions(ownerId: string, input: Record<strin
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { error: "No encontré esa ficha." };
+  if (input.lastVisit === true) {
+    if (input.cursor !== undefined || input.fromDate !== undefined || input.toDate !== undefined)
+      return {error:"Usa lastVisit solo con patientId."};
+    const { lastPatientVisit } = await import("@/app/agenda-box-db");
+    const visit = await lastPatientVisit(ownerId, patientId);
+    const date = visit.clinicalDate ?? visit.candidateDate;
+    const existing = date ? await db.select({ id: evolutions.id }).from(evolutions).where(and(
+      eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId),
+      eq(evolutions.clinicalDate, date), ne(evolutions.status, "anulada")
+    )).orderBy(desc(evolutions.id)) : [];
+    const nextQuestion = visit.nextQuestion ?? (existing.length > 1
+      ? "Hay varias evoluciones del " + date + ". ¿Cuál quieres complementar?"
+      : existing.length ? "Ya hay una evolución del " + date + ". ¿Quieres complementarla?" : undefined);
+    return { patientId, ...visit, evolutionIds: existing.map(note => note.id), nextQuestion };
+  }
   const rows = await db.select({ id: evolutions.id, clinicalDate: evolutions.clinicalDate, title: evolutions.title, body: evolutions.body })
     .from(evolutions)
     .where(and(

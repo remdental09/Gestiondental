@@ -198,6 +198,35 @@ export type BoxAppointment = {
 };
 
 /** Citas de la app (con su box y estado) y eventos de Google que no son citas de la app (van a «Sin box»), entre from y to. */
+/** Lectura histórica por ficha, sin los límites de filas de la agenda semanal ni búsqueda por nombre. */
+export async function lastPatientVisit(ownerId: string, patientId: number) {
+  const { lastVisit } = await import("@/lib/niza-last-visit");
+  const db = await database();
+  await ensureAttendance(db as never);
+  const [rows, answers, mail] = await Promise.all([
+    db.prepare(`SELECT a.patient_id AS patientId, a.day, a.time, NULL AS instant,
+      COALESCE(aa.status, ca.status) AS status, ce.status='cancelled' AS cancelled,
+      a.id AS appId, ce.id AS calendarId
+      FROM appointments a
+      LEFT JOIN appointment_google_events g ON g.owner_id=a.owner_id AND g.appointment_id=a.id
+      LEFT JOIN calendar_events ce ON ce.owner_id=g.owner_id AND ce.calendar_id=g.calendar_id AND ce.google_event_id=g.event_id
+      LEFT JOIN appointment_attendance aa ON aa.owner_id=a.owner_id AND aa.source='app' AND aa.ref_id=a.id
+      LEFT JOIN appointment_attendance ca ON ca.owner_id=a.owner_id AND ca.source='cal' AND ca.ref_id=ce.id
+      WHERE a.owner_id=? AND a.patient_id=?
+      UNION ALL
+      SELECT ce.patient_id, NULL, NULL, ce.start_at, ca.status, ce.status='cancelled', NULL, ce.id
+      FROM calendar_events ce
+      LEFT JOIN appointment_attendance ca ON ca.owner_id=ce.owner_id AND ca.source='cal' AND ca.ref_id=ce.id
+      WHERE ce.owner_id=? AND ce.patient_id=? AND ce.all_day=0 AND COALESCE(ce.needs_patient,0)=0
+      AND NOT EXISTS (SELECT 1 FROM appointment_google_events g WHERE g.owner_id=ce.owner_id
+        AND g.calendar_id=ce.calendar_id AND g.event_id=ce.google_event_id)`)
+      .bind(ownerId, patientId, ownerId, patientId).all<import("@/lib/niza-last-visit").VisitRow>(),
+    import("@/app/whatsapp-answers-db").then(m => m.loadWhatsAppAnswers(ownerId)),
+    import("@/app/appointment-mail-db").then(m => m.declinedEvents(ownerId)),
+  ]);
+  return lastVisit(rows.results, patientId, new Set([...answers.declined, ...mail]), new Date().toISOString());
+}
+
 export async function loadBoxAppointments(ownerId: string, from: string, to: string): Promise<BoxAppointment[]> {
   const db = await database();
   await ensureAttendance(db as never);
