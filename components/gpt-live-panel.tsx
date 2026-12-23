@@ -980,6 +980,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
       return;
     }
     setVoiceStatus("closing");
+    if (!document.hidden && streamRef.current) claps.returnAfterVoice(streamRef.current);
     if (personalCreditRef.current) {
       // Let the server obtain the provider's final event before closing WebRTC locally.
       personalCloseRequestedRef.current=true;
@@ -1301,7 +1302,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   const startupDetails = startupTiming && (
     <details className="max-w-xs text-left text-xs text-[#473a6d]" data-testid="niza-startup-timing">
       <summary className="cursor-pointer underline">Tiempo del último inicio</summary>
-      <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la frase de activación" : "el botón"}.</p>
+      <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la activación manos libres" : "el botón"}.</p>
       <p className="mt-1 font-medium">{liveRequestSummary(startupTiming)}</p>
       <dl className="mt-1 space-y-0.5">
         {([
@@ -1337,9 +1338,15 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     const browserGesture = trigger === "button" && !resumesMobileCall && navigator.userActivation?.isActive === true;
     const directTap = trigger === "button" && !resumesMobileCall && !startsInChat &&
       document.visibilityState === "visible" && (trustedTap || browserGesture);
-    const access = directTap && startupTrace ? liveMicAccess(startupTrace) : null;
+    const visibleVoice = !startsInChat && !resumesMobileCall && document.visibilityState === "visible";
+    const borrowed = visibleVoice ? claps.takeForVoice() : null;
+    const recognizedWake = visibleVoice && trigger === "wake" && wake.armed;
+    const access = !borrowed && (directTap || recognizedWake) && startupTrace ? liveMicAccess(startupTrace) : null;
     accessRef.current = access;
-    if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
+    if (borrowed) {
+      streamRef.current = borrowed;
+      startupTrace?.access("Preparando micrófono de aplausos");
+    } else if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
     const desktopVoice = !startsInChat && floating && !isPhoneUserAgent(navigator.userAgent) && nizaModeRef.current === "pantalla";
     let quiet = desktopVoice && quietRequested.current;
     quietRequested.current = false;
@@ -1464,12 +1471,13 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         dcid = transport.dcid;
         // Elegir la ruta de llamada antes de abrir la captura o desbloquear la salida de audio.
         setCallAudioSession(true);
-        micReady = acquireMicStream().then(async stream => {
+        micReady = acquireMicStream(borrowed).then(async stream => {
           if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== voicePeer) {
             releaseMicStream(stream, 0);
             return;
           }
           streamRef.current = stream;
+          if (borrowed) startupTrace?.access(stream === borrowed ? "Micrófono reutilizado · aplausos" : "Nueva captura tras interrupción");
           halfDuplexRef.current?.stop();
           halfDuplexRef.current = noEcho ? createHalfDuplex(() => applyMicGate()) : null;
           applyMicGate();

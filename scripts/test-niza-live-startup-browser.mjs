@@ -43,7 +43,9 @@ export async function testVoiceStartup(build, chromium) {
         const other=new RTCPeerConnection();
         let stream;
         try {
-          const mic=window.acquireMicStream().then(async value=>{
+          const existing=window.starts===3 ? await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:false}}) : null;
+          const mic=window.acquireMicStream(existing).then(async value=>{
+            if(existing && existing!==value)throw Error("Se reabrió el micrófono");
             stream=value;
             access.capture();
             await sender.replaceTrack(stream.getAudioTracks()[0]);
@@ -84,7 +86,7 @@ export async function testVoiceStartup(build, chromium) {
     await page.mouse.up();
     await page.waitForTimeout(1500);
     assert.equal(await page.evaluate(()=>window.starts),0);
-    for(const tap of [true,false]) {
+    for(const tap of [true,false,true]) {
       if(tap) await page.locator("button").tap();
       else {await page.locator("button").focus();await page.keyboard.press("Enter");}
       const result=await page.evaluate(()=>Promise.race([window.connection,new Promise((_,reject)=>

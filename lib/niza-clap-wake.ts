@@ -28,6 +28,38 @@ export class NizaClapWake {
   private context: AudioContext | null = null;
   private capture: Capture | null = null;
 
+  private offered?: MediaStream;
+  private returning?: MediaStream;
+  private expiry?: ReturnType<typeof setTimeout>;
+
+  takeForVoice() {
+    const stream = this.offered ?? this.capture?.stream;
+    const track = stream?.getAudioTracks()[0];
+    if (!this.enabled || !this.available || !stream?.active || !track?.enabled || track.muted || track.readyState !== "live") return null;
+    track.onended = null;
+    if (this.capture) this.capture.stream = undefined;
+    this.offered = undefined;
+    return stream;
+  }
+
+  clearReturn() {
+    clearTimeout(this.expiry);
+    this.returning?.getTracks().forEach(track => track.stop());
+    this.returning = undefined;
+  }
+
+  // Una copia silenciada sobrevive al cierre del transporte sólo si siguen armados los aplausos.
+  returnAfterVoice(stream: MediaStream) {
+    this.clearReturn();
+    const track = stream.getAudioTracks()[0];
+    if (!this.enabled || !stream.active || track?.readyState !== "live" || track.muted) return;
+    try {
+      this.returning = stream.clone();
+      this.returning.getTracks().forEach(t => { t.enabled = false; });
+      this.expiry = setTimeout(() => this.clearReturn(), 15000);
+    } catch { this.clearReturn(); }
+  }
+
   private platform: ClapWakePlatform;
   private changed: (snapshot: ClapWakeSnapshot) => void;
   private wake: () => void;
@@ -76,6 +108,7 @@ export class NizaClapWake {
 
   stop(message = "", notify = true) {
     this.enabled = false;
+    this.clearReturn();
     this.pause();
     const context = this.context;
     this.context = null;
@@ -102,7 +135,17 @@ export class NizaClapWake {
     }
     void (async () => {
       try {
-        const stream = await this.platform.getStream();
+        let stream = this.returning;
+        const track = stream?.getAudioTracks()[0];
+        if (stream?.active && track?.readyState === "live" && !track.muted) {
+          clearTimeout(this.expiry);
+          this.returning = undefined;
+          track.enabled = true;
+          void track.applyConstraints?.({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }).catch(() => undefined);
+        } else {
+          this.clearReturn();
+          stream = await this.platform.getStream();
+        }
         if (this.capture !== current) { stream.getTracks().forEach(track => track.stop()); return; }
         current.stream = stream;
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -132,8 +175,15 @@ export class NizaClapWake {
           analyser.getFloatTimeDomainData(samples);
           const found = detector.process(samples, now);
           if (found === 2) {
-            this.pause();
-            this.wake();
+            this.offered = current.stream;
+            current.stream = undefined;
+            try {
+              this.pause();
+              this.wake();
+            } finally {
+              this.offered?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+              this.offered = undefined;
+            }
             return;
           }
           if (found !== previous) { previous = found; this.publish("listening", found); }

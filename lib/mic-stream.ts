@@ -62,7 +62,15 @@ export function setMicEchoCancellation(on: boolean) {
 export const micEchoCancellation = () => echoCancellation;
 
 /** Entrega una copia del micrófono compartido (siempre el predeterminado del equipo); pide permiso solo si todavía no hay una captura viva. */
-export async function acquireMicStream(): Promise<MediaStream> {
+export async function acquireMicStream(existing?: MediaStream | null): Promise<MediaStream> {
+  if (existing) {
+    const track = existing.getAudioTracks()[0];
+    if (existing.active && track?.readyState === "live" && track.enabled && !track.muted) {
+      void track.applyConstraints?.(audioConstraints(echoCancellation)).catch(() => undefined);
+      return existing;
+    }
+    stopTracks(existing);
+  }
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
   clearWarmTimer();
   forgetLegacyMicChoice();

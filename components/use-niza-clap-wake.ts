@@ -30,8 +30,8 @@ export function useNizaClapWake(ready: boolean, wake: () => void, sessionState: 
       cancelFrame: frame => cancelAnimationFrame(frame),
     }, setSnapshot, () => wakeRef.current());
     controller.current = listener;
-    const visibility = () => listener.setAvailable(readyRef.current && document.visibilityState !== "hidden");
-    const leave = () => listener.setAvailable(false);
+    const leave = () => { listener.clearReturn(); listener.setAvailable(false); };
+    const visibility = () => document.hidden ? leave() : listener.setAvailable(readyRef.current);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", leave);
     window.addEventListener("pageshow", visibility);
@@ -52,5 +52,7 @@ export function useNizaClapWake(ready: boolean, wake: () => void, sessionState: 
   const enable = useCallback(() => controller.current?.enable(), []);
   const stop = useCallback(() => controller.current?.stop(), []);
   const pause = useCallback(() => controller.current?.pause(), []);
-  return { ...snapshot, enable, stop, pause };
+  const takeForVoice = useCallback(() => controller.current?.takeForVoice() ?? null, []);
+  const returnAfterVoice = useCallback((stream: MediaStream) => controller.current?.returnAfterVoice(stream), []);
+  return { ...snapshot, enable, stop, pause, takeForVoice, returnAfterVoice };
 }

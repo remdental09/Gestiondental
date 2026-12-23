@@ -124,7 +124,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["niza despierta", "activar niza", "hablar con niza"], ejemplo: "Niza, despierta por favor",
     regla: "Al activar por botón o por «Niza, despierta», saluda una sola vez y escucha. Si hay una tarea anterior, espera confirmación para retomarla y verifica las operaciones inciertas.",
     codigo: { archivo: "lib/live-activation.ts", contiene: "export function liveMicAccess" },
-    origen: { fecha: "2026-12-23", motivo: "El profesional informó demoras al activar la voz con el botón o la frase. En iPhone la red quedó lista a los 0,20 s y la solicitud esperó hasta los 1,94 s. Se observa la concesión del permiso durante la captura y se prepara WebRTC al tocar. La voz requiere pista y sesión iniciada." },
+    origen: { fecha: "2026-12-23", motivo: "El profesional informó demoras al activar la voz con el botón o la frase. En iPhone la red quedó lista a los 0,20 s y la solicitud esperó hasta los 1,94 s. Se observa la concesión del permiso durante la captura y se prepara WebRTC al tocar. La voz requiere pista y sesión iniciada. Los aplausos entregan su micrófono activo a la conversación y lo recuperan al cerrar. La frase reconocida en primer plano permite observar el permiso durante la apertura." },
     prueba: "tests/niza-ios-paralelo.test.mjs", estado: "vigente",
   },
   {
