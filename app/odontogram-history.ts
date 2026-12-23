@@ -24,7 +24,10 @@ export function appendToothHistory(
 ): OdontogramData {
   const after = toothHistorySnapshot(chart, tooth);
   // Los diagnósticos son hitos informativos y pueden no cambiar el estado actual del diente.
-  if (JSON.stringify(before) === JSON.stringify(after) && eventType !== "diagnosis") return chart;
+  // Una prestación confirmada puede dejar una marca idéntica. Su vínculo demuestra el paso
+  // y evita aplicarlo otra vez al reintentar la misma evolución tras una respuesta perdida.
+  const linkedStep = metadata.source === "evolution" && !!metadata.sourceEvolutionId && /^evolve:\d+$/.test(metadata.sourceActionId ?? "");
+  if (JSON.stringify(before) === JSON.stringify(after) && eventType !== "diagnosis" && !linkedStep) return chart;
   const history = chart.history ?? [];
   const recordedAt = metadata.recordedAt ?? new Date().toISOString();
   const event: ToothHistoryEvent = {

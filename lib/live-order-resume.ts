@@ -9,6 +9,21 @@
  */
 import { isStopUiOrder } from "./live-scroll-control.ts";
 
+import { normalizeHangUp } from "./live-hangup.ts";
+import { directDraftView } from "./live-show-phrase.ts";
+
+/** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
+export function resumesWork(text: string): boolean {
+  const s = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
+  if (!s || isStopUiOrder(text) || /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca)\b/.test(s)) return false;
+  if (directDraftView(s)) return true;
+  if (/^(?:reanuda|continua|retoma|sigue)(?: (?:con |desde |donde |lo |el |la |por |aqui|adelante).*)?$/.test(s)) return true;
+  if (/^(?:guardalo|guardala|muestramelo|ensenamelo|abrel[oa]|vuelve|sube|baja|acercate|alejate|cierra la ventana)$/.test(s)) return true;
+  const command = s.replace(/^(?:(?:me )?(?:puedes|podrias)|quiero que|necesito que) /, "");
+  return /^(?:abre|abrir|abreme|muestra|muestrame|ensename|busca|buscar|encuentra|edita|editar|agrega|agregar|anota|registra|guarda|guardar|descarta|envia|imprime|haz|hazme|prepara|preparar|crea|crear|cambia|corrige|revisa|lee|actualiza|selecciona|marca|pulsa|presiona|escribe|ingresa|completa|bloquea|desbloquea|ve|vuelve|baja|sube|agenda|agendame|reagenda|programa|quiero|necesito)\b/.test(command)
+    && /\b(?:presupuestos?|borrador|cotizacion|pacientes?|fichas?|datos|rut|run|nombre|agenda|horas?|citas?|box|controles?|pagos?|saldo|historial|documentos?|recetas?|certificado|orden|odontograma|periodontograma|evolucion|evoluciones|anamnesis|radiografia|imagenes|pieza|diente|corona|resina|ventana|pantalla|boton|formulario|menu|pestana|seccion|clic|click|scroll|calendario|correo|telefono|direccion|tratamiento|implante|prestacion|material|arancel|examenes|inicio)\b/.test(command);
+}
+
 /** Silencio entre trozos que separa una frase de la siguiente (el mismo de lib/live-hangup.ts). */
 export const NEW_ORDER_GAP_MS = 1500;
 /** Sin trozos nuevos por este tiempo, la frase se da por terminada. */
@@ -39,7 +54,7 @@ export class OrderAfterStop {
   settled(now: number): boolean { return now - this.lastAt >= ORDER_SETTLE_MS; }
 
   /** ¿Ya hay una orden nueva y completa (que no es otro «detente»)? */
-  ready(now: number): boolean { return this.stopped && this.fresh && this.settled(now) && !!this.text.trim() && !isStopUiOrder(this.text); }
+  ready(now: number): boolean { return this.stopped && this.fresh && this.settled(now) && resumesWork(this.text); }
 
   /**
    * Una llamada llegó antes de dar la frase por terminada: ¿puede ser de esa frase? Solo si su respuesta empezó después de

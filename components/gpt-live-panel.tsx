@@ -63,7 +63,7 @@ import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { showStopButton } from "@/lib/live-stop-button";
 import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
-import { ORDER_SETTLE_MS, OrderAfterStop } from "@/lib/live-order-resume";
+import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork } from "@/lib/live-order-resume";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
@@ -162,7 +162,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { taskScope?: string; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -317,6 +317,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const prepareOrder = (order: string) => {
     const engines = enginesRef.current;
     const text = order.trim();
+    if (uiPausedRef.current && !isStopUiOrder(text) && !resumesWork(text)) return;
     if (isStopUiOrder(text)) pauseUiControl();
     else if (text) resumeUiControl();
     if (!engines || !text || preparedOrderRef.current === text) return;
@@ -527,9 +528,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
-      setUiStopNotice("");
-      if (isStopUiOrder(text)) pauseUiControl();
-      else resumeUiControl();
+      if (!uiPausedRef.current || isStopUiOrder(text) || resumesWork(text)) {
+        if (isStopUiOrder(text)) pauseUiControl();
+        else resumeUiControl();
+      }
       if(isBudgetDiscardRequest(text))discardOrderTurnRef.current=budgetTurnRef.current;
       appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,text);
       setAppointmentWhatsApp(null);
@@ -650,6 +652,16 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const returnToMicRef = useRef(false);
   // Tarea en curso: se conserva para retomar tras cerrar la voz por silencio (lib/live-task.ts).
   const taskRef = useRef<LiveTask | null>(null);
+  const taskPatient = useRef<number | undefined>(undefined);
+  const restoredTask = useRef(false);
+  const taskHint = () => {
+    const task = taskRef.current;
+    if (!taskIsActive(task)) return "";
+    if (taskPatient.current !== undefined && taskPatient.current !== screenRef.current?.patientId)
+      return "La ficha cambió. No retomes la operación anterior en esta ficha. Pide identificar al paciente.";
+    if (restoredTask.current) return "Se recargó la aplicación. Antes de retomar, pide identificar al paciente y comprueba la ficha. No ejecutes acciones automáticamente. " + resumeInstruction(task);
+    return resumeInstruction(task);
+  };
   const resumeJournal = useRef(new LiveResumeJournal());
   useEffect(() => { resumeJournal.current.bindPatient(screen?.patientId); }, [screen?.patientId]);
   const guardCloseRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -662,7 +674,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   const sendResumeContext = () => {
     const channel = channelRef.current;
     if (!channel || channel.readyState !== "open" || resumeContextSentRef.current) return;
-    const context = [resumeInstruction(taskRef.current), resumeJournal.current.instruction()].filter(Boolean).join(" ");
+    const context = [taskHint(), resumeJournal.current.instruction()].filter(Boolean).join(" ");
     if (!context) return;
     resumeContextSentRef.current = true;
     try { for (const event of liveResumeEvents(context, crypto.randomUUID())) channel.send(JSON.stringify(event)); }
@@ -674,8 +686,17 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
   // Programa el corte de la conversación si el audio sigue tomado por una llamada (lo arma el efecto de llamadas del teléfono).
   const scheduleCallDropRef = useRef<() => void>(() => undefined);
   const startSessionRef = useRef<() => void>(() => undefined);
-  useEffect(() => { taskRef.current = readLiveTask(); }, []);
-  const setTask = (task: LiveTask | null) => { taskRef.current = task; writeLiveTask(task); };
+  useEffect(() => {
+    taskPatient.current = undefined;
+    taskRef.current = taskScope ? readLiveTask(undefined, taskScope) : null;
+    restoredTask.current = taskIsActive(taskRef.current);
+  }, [taskScope]);
+  const setTask = (task: LiveTask | null) => {
+    restoredTask.current = false;
+    taskPatient.current = task ? screenRef.current?.patientId : undefined;
+    taskRef.current = task;
+    if (taskScope) writeLiveTask(task, undefined, taskScope);
+  };
   const launcherRef = useRef(false);
   const launcherUsedRef = useRef(false);
   const sessionIdRef = useRef("");
@@ -1140,10 +1161,10 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
       const owesReply = nizaOwesReply(userSaidAtRef.current, nizaVoiceAt);
       // Receta, ingreso o formulario a medias en ESTA conversación (una tarea de otra vez no alarga nada).
       const task = taskRef.current;
-      const taskOpen = taskIsActive(task, now) && task.at >= connectedAtRef.current;
+      const taskOpen = taskIsActive(task, now) && task.at >= connectedAtRef.current && task.kind !== "presupuesto" && task.kind !== "verificacion";
       // El chat permite leer y escribir durante 60 s, sin anular los límites de trabajo y crédito.
       if (chatOpenRef.current && !working && now-Math.max(connectedAtRef.current,lastActivityAtRef.current??0,lastWorkAtRef.current??0)<60000) return;
-      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, awaitingAnswer: awaitingAnswerRef.current || askedByVoiceRef.current, owesReport, owesReply, taskOpen, afterTool: lastToolFinishedRef.current !== null, startupRejected: startupRejectedRef.current });
+      const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, paused: uiPausedRef.current, reported: nizaVoiceAt !== null && lastToolFinishedRef.current !== null && nizaVoiceAt > lastToolFinishedRef.current, awaitingAnswer: awaitingAnswerRef.current || askedByVoiceRef.current, owesReport, owesReply, taskOpen, afterTool: lastToolFinishedRef.current !== null, startupRejected: startupRejectedRef.current });
       if (!verdict.close) return;
       recordSilenceCut(verdict.reason, now);
       setIdleNotice(verdict.reason === "startup_error" ? "Niza se desconectó tras un error de inicio sin voz. Vuelve a conectarla." : verdict.reason === "after_tool" ? "Niza se desactivó tras " + LIVE_ANSWER_IDLE_SECONDS + " segundos sin conversación después de la operación." : verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : verdict.reason === "task" ? TASK_OPEN_NOTICE : IDLE_NOTICE);
@@ -1272,7 +1293,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
     const resumesMobileCall = !startsInChat && callResumePendingRef.current;
     if(startsInChat){callResumePendingRef.current=false;callResumeReadyRef.current=false;clearCallInterruptionMarker();}
     const continuity = resumeJournal.current.instruction();
-    const offerResume = Boolean(resumeInstruction(taskRef.current) || continuity);
+    const offerResume = Boolean(taskHint() || continuity);
     resumeOfferedRef.current = offerResume || resumesMobileCall;
     resumeContextSentRef.current = false;
     const startupTrace = startsInChat ? null : new LiveStartupTiming(trigger);
@@ -1596,9 +1617,11 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
               // Teléfono: solo una petición expresa abre vistas; computador: siempre pudo (lib/live-display-gate.ts).
               // Si la llamada llegó antes de que terminara la transcripción, se espera (como en el guardado) para leer la orden completa.
               const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
+              const hasDraftContext = () => !!budgetDraftIdRef.current && budgetDraftPatientRef.current !== null &&
+                (screenRef.current?.patientId === undefined || screenRef.current.patientId === budgetDraftPatientRef.current);
               const canViewDraft = () => item.name === "show_budget_draft" && sameTurnAtCall() &&
                 !uiPausedRef.current && !transcriptFreshRef.current && !textTransportRef.current &&
-                draftEndTurnRef.current === budgetTurnRef.current &&
+                draftEndTurnRef.current === budgetTurnRef.current && isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()) &&
                 settledDraftView(utteranceRef.current, draftSpeechEndRef.current, userVoiceAtRef.current ?? 0, Date.now());
               if (!budgetTranscriptFinalRef.current && (budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
                 for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && waited < (budgetDisplayCall ? 6000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
@@ -2121,7 +2144,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current&&!canViewDraft())
                       output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
-                    else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,true))
+                    else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()))
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
                     else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:speechPendingAtCall&&budgetTurnRef.current===budgetTurnAtCall+1?budgetTurnAtCall+1:budgetTurnAtCall}))
                       output=JSON.stringify({discarded:false,notRequested:true,message:"El profesional no pidió descartar en este turno: no se descartó nada. Cuando lo ordene, llama discard_budget_draft en ese mismo turno (sin preguntar tú): la herramienta descarta los vacíos y hace la única pregunta para los que tienen prestaciones."});
@@ -2714,7 +2737,7 @@ export function GptLivePanel({ floating = false, onNavigate, onNewPatient, onOpe
                 const taskArgs = recoverNewBudget ? callArgs : (() => { try { return JSON.parse(item.arguments || "{}") as Record<string, unknown>; } catch { return {}; } })();
                 const update = liveTaskUpdate(item.name, output, taskArgs);
                 if (update?.action === "start" && update.kind) setTask({ kind: update.kind, at: Date.now() });
-                else if (update?.action === "clear") setTask(null);
+                else if (update?.action === "clear" && !(taskRef.current?.kind === "verificacion" && ["press_button","press_key"].includes(item.name))) setTask(null);
               } catch { /* la tarea es una ayuda: nunca debe romper la respuesta */ }
               // Los avisos son de lectura y nunca interrumpen el resultado de la operación.
               // En las evoluciones por voz no se piden ni se dicen avisos clínicos (Luis, 15-dic-2026: «que no las hable, solo que

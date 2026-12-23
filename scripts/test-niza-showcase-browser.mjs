@@ -52,8 +52,13 @@ for(const [width,voice] of [[1366,true]]){
   const chart=()=>data.toothStatuses[1]??={teeth:{},surfaces:{},history:[]};
   if(path==='/api/live/action'&&body.name==='list_patient_evolutions'){await reading;if(readFails)return route.fulfill({status:500,json:{error:'simulado'}});return send({evolutions:data.notes.filter(n=>n.clinicalDate===body.args.fromDate).map(({id,title,clinicalDate})=>({id,title,clinicalDate})),nextCursor:null})}
   if(path==='/api/live/action'&&body.name==='get_dental_chart')return send(chart());
-  if(path==='/api/clinical'&&body.action==='addNote'){const note={id:data.notes.length+50,patientId:body.patientId,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:'vigente',createdAt:new Date().toISOString()};data.notes.unshift(note);taskSaves.push('nota');return send({ok:true,note})}
-  if(path==='/api/clinical'&&body.action==='setToothSurface'){const c=chart();c.surfaces[body.tooth]={...c.surfaces[body.tooth],[body.surface]:body.finding};taskSaves.push(body.tooth+body.surface);return send({ok:true,odontogram:c})}
+  if(path==='/api/clinical'&&body.action==='readQuickEvolution'){
+    if(readFails)return route.fulfill({status:500,json:{error:'simulado'}});
+    const note=data.notes.find(n=>n.requestId===body.requestId&&n.patientId===body.patientId);
+    return send({note,events:chart().history.filter(e=>e.sourceEvolutionId===note?.id)});
+  }
+  if(path==='/api/clinical'&&body.action==='addNote'){const note={requestId:body.requestId,id:data.notes.length+50,patientId:body.patientId,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:'vigente',createdAt:new Date().toISOString()};data.notes.unshift(note);taskSaves.push('nota');return send({ok:true,note})}
+  if(path==='/api/clinical'&&body.action==='setToothSurface'){const c=chart();c.surfaces[body.tooth]={...c.surfaces[body.tooth],[body.surface]:body.finding};c.history.push({source:"evolution",tooth:body.tooth,eventType:"surface",surface:body.surface,clinicalDate:body.clinicalDate,sourceEvolutionId:body.sourceEvolutionId,sourceActionId:body.sourceActionId,title:body.historyTitle,after:{surfaces:c.surfaces[body.tooth]}});taskSaves.push(body.tooth+body.surface);return send({ok:true,odontogram:c})}
   if(path==='/api/clinical'){
    if(body.action==='updatePerioToothReading'){
     assert.equal(body.examId,20);assert.equal(body.patientId,1);

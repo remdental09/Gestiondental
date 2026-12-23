@@ -8,7 +8,7 @@ let current: ScrollRun | null = null;
 
 /** Solo una orden completa interrumpe el movimiento. Una frase clínica con «pausa» sigue intacta. */
 export function isStopUiOrder(text: string): boolean {
-  return /^(?:(?:niza|nisa|nissa|nizza|oye) )?(?:detente|para|pausa|alto|yo lo hago|yo sigo|para el scroll|pausa el scroll|deten el scroll|deten el desplazamiento)(?: (?:por favor|porfa|ahora))?$/.test(normalizeHangUp(text));
+  return /^(?:(?:niza|nisa|nissa|nizza|oye|por favor|porfa) )*(?:detente|para|pausa|alto|yo lo hago|yo sigo|para el scroll|pausa el scroll|deten el scroll|deten el desplazamiento|no (?:hagas nada|sigas|continues|toques nada|hagas nada mas)|espera(?:me)?(?: un (?:momento|segundo|minuto|poco))?|deja todo como esta)(?: (?:por favor|porfa|ahora|niza))?$/.test(normalizeHangUp(text));
 }
 
 const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

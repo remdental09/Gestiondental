@@ -6,8 +6,7 @@ import { SPEAKDENT_PATIENT_TABS, SPEAKDENT_SECTIONS } from "./speakdent-map.ts";
  * está, formulario incompleto, guardado no verificado) queda una línea con la hora, la herramienta, la pantalla y el
  * motivo. Luis lo revisa en Configuración y lo copia para convertir cada caso en un ejemplo del manual (NIZA_EXAMPLES).
  *
- * Sin datos de pacientes: no se guarda la frase dictada ni los argumentos; el motivo pasa por `scrubFailureText`,
- * que quita nombres, números (RUT, teléfonos, IDs), correos y textos entre comillas que no sean de la app.
+ * El registro persistente solo acepta categorías predefinidas y métricas técnicas. No copia texto libre.
  * Se guarda solo en este navegador (localStorage), con un máximo de MAX_FAILURES líneas.
  */
 export type NizaFailure = { at: string; tool: string; screen: string; reason: string };
@@ -31,7 +30,7 @@ export function liveFailureMessage(output: string): string | null {
   if (value.stopped === true && value.executed === false && value.blocked === true && value.saved !== true && !value.error) return null;
   // Un borrador previamente abierto es un bloqueo explícito; un borrador recién preparado no lo es.
   const phase = operationPhase(value);
-  const failed = phase === "failed" || phase === "partial" || (value.draftPending === true && value.created === false);
+  const failed = value.uncertain === true || phase === "failed" || phase === "partial" || (value.draftPending === true && value.created === false);
   if (!failed) return null;
   const message = typeof value.message === "string" ? value.message : typeof value.error === "string" ? value.error : "sin detalle";
   return message;
@@ -74,25 +73,60 @@ const store = (): Store | null => {
 export function readLiveFailures(storage: Store | null = store()): NizaFailure[] {
   try {
     const parsed: unknown = JSON.parse(storage?.getItem(NIZA_FAILURES_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed.filter((item): item is NizaFailure => !!item && typeof item === "object" && typeof (item as NizaFailure).tool === "string").slice(-MAX_FAILURES) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is NizaFailure => !!item && typeof item === "object" && typeof (item as NizaFailure).tool === "string").slice(-MAX_FAILURES).map(safeFailure) : [];
   } catch { return []; }
 }
 
-/** Anota un fallo ya limpio. Devuelve la lista nueva (la más reciente al final). */
-/**
- * Diagnóstico técnico armado solo con textos fijos, nombres de funciones, códigos de error y segundos (lib/live-silence-trace.ts):
- * se guarda tal cual para no perder las cifras, pero solo si no trae nada que pueda ser texto libre (comillas, correos, tildes).
- */
-const TECHNICAL_REASON = /^[A-Za-z0-9_ .,:;+-]{1,200}$/;
+// Los mismos límites se aplican al leer registros antiguos y al exportar.
+const tools = new Set((
+  "corte_silencio error_gpt_live stop_ui_actions click press_button scroll_to_element type_text choose_option " +
+  "look_at_screen get_screen_state fill_form press_key list_buttons fill_new_patient_form open_patient_record " +
+  "complete_task save_clinical_review fill_clinical_document structure_clinical_evolution mark_teeth save_periodontal_exam " +
+  "make_budget open_budget_draft show_budget_draft edit_budget_draft get_budget_draft save_budget_draft discard_budget_draft " +
+  "list_budget_drafts print_budget preview_budget_pdf send_budget_email create_appointment move_app_appointment " +
+  "cancel_app_appointment get_appointment_availability get_dental_chart list_patient_evolutions search_patients"
+).split(" "));
+const places = new Set(["Inicio","Ficha clínica","Documentación","Configuración","Agenda","Odontograma",
+  ...[...SPEAKDENT_SECTIONS, ...SPEAKDENT_PATIENT_TABS].flatMap(x => [x.label, x.id])]);
+const categories: [RegExp, string][] = [
+  [/no pude verificar todos|parcial|incomplet[oa].*odontograma/i, "Guardado parcial en odontograma"],
+  [/no pude comprobar|sin verificar|no se pudo verificar|inciert/i, "Guardado sin verificar"],
+  [/referencia|cambi[oó] la (?:ficha|pantalla|ventana|revisi[oó]n)/i, "Cambió el contexto"],
+  [/varios|parecidos|ambig/i, "Control ambiguo"],
+  [/fecha v[aá]lida/i, "Formato de fecha"],
+  [/\b(?:rut|run)\b/i, "Identificación del paciente"],
+  [/orden de voz|transcripci[oó]n/i, "Orden de voz incompleta"],
+  [/detenerse|detuvo|detenida|pausa/i, "Acción detenida"],
+  [/bot[oó]n|destino|no se ve|no encontr/i, "Control no encontrado"],
+  [/opci[oó]n|campo|casilla/i, "Campo pendiente"],
+  [/presupuesto|borrador/i, "Revisar borrador"],
+  [/timeout|tiempo|conexi[oó]n|red\b/i, "Error de conexión"],
+  [/permisos?|acceso/i, "Comprobar permisos"],
+];
+function category(message: string) {
+  return categories.find(([, label]) => message === label)?.[1] ??
+    categories.find(([pattern]) => pattern.test(message))?.[1] ?? "Resultado no confirmado";
+}
+function safeFailure(input: NizaFailure): NizaFailure {
+  const tool = tools.has(input.tool) ? input.tool : "otra_herramienta";
+  const screen = String(input.screen).split(" › ").filter(part => places.has(part)).slice(0, 2).join(" › ") || "Otra vista";
+  const at = typeof input.at === "string" && Number.isFinite(Date.parse(input.at)) ? new Date(input.at).toISOString() : new Date(0).toISOString();
+  const message = String(input.reason ?? "");
+  const head = /^(?:idle|no_speech|work_limit|unanswered|after_tool|no_report|task|startup_rejected); prof (?:\d{1,5}s|nunca), Niza (?:\d{1,5}s|nunca), trabajo (?:\d{1,5}s|nunca), fn \d{1,3}, resp [01](?:, preg [01])?(?:, tarea [01])?\./.exec(message);
+  if (tool === "corte_silencio" && head) {
+    const tail = message.slice(head[0].length).trim().split(", ").filter(part => {
+      const match = /^(?:(?:pide|fin) ([a-z_]+)|resp\.(?:created|completed|done|failed|incomplete|cancell?ed)|delega|habla prof|frase (?:prof|Niza)|ses\.(?:started|paused|resumed|closed)) -\d{1,5}$/.exec(part);
+      return match && (!match[1] || tools.has(match[1]));
+    });
+    return { tool, screen, at, reason: (head[0] + " " + tail.join(", ")).trim().slice(0, 200) };
+  }
+  if (tool === "error_gpt_live" && /^(invalid_value|invalid_request_error|rate_limit_exceeded|server_error|insufficient_quota)$/.test(message))
+    return { tool, screen, at, reason: message };
+  return { tool, screen, at, reason: category(message) };
+}
 
 export function recordLiveFailure(input: { tool: string; screen: string; message: string; names?: string[]; at?: Date; technical?: boolean }, storage: Store | null = store()): NizaFailure[] {
-  const technical = input.technical === true && TECHNICAL_REASON.test(input.message) && !(input.names ?? []).some(name => name.split(/\s+/).some(part => part.length > 2 && input.message.toLowerCase().includes(part.toLowerCase())));
-  const entry: NizaFailure = {
-    at: (input.at ?? new Date()).toISOString(),
-    tool: input.tool.replace(/[^a-z_]/gi, "").slice(0, 40) || "desconocida",
-    screen: scrubFailureText(input.screen, input.names).slice(0, 60),
-    reason: technical ? input.message : scrubFailureText(input.message, input.names),
-  };
+  const entry = safeFailure({ at: (input.at ?? new Date()).toISOString(), tool: input.tool, screen: input.screen, reason: input.message });
   const next = [...readLiveFailures(storage), entry].slice(-MAX_FAILURES);
   try { storage?.setItem(NIZA_FAILURES_KEY, JSON.stringify(next)); } catch { /* sin espacio: se pierde esta línea */ }
   return next;
@@ -106,5 +140,15 @@ export function clearLiveFailures(storage: Store | null = store()) {
 export function liveFailuresReport(list: NizaFailure[]): string {
   if (!list.length) return "Sin fallos registrados de Niza.";
   const time = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
-  return ["Fallos de Niza (para agregar como ejemplos en lib/niza-manual.ts):", ...list.map(item => `- ${time(item.at)} · ${item.tool} · ${item.screen} · ${item.reason}`)].join("\n");
+  const rows = list.map(safeFailure);
+  const counts = new Map<string, number>();
+  for (const item of rows) {
+    const reason = item.tool === "corte_silencio" ? item.reason.split(";")[0] : item.reason;
+    const key = [item.tool, item.screen, reason].join(" · ");
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const repeated = [...counts].filter(([, n]) => n > 1).sort((a,b) => b[1] - a[1]);
+  return ["Fallos de Niza (para agregar como ejemplos en lib/niza-manual.ts):",
+    ...repeated.map(([key, n]) => `Repetido ${n} veces · ${key}`),
+    ...rows.map(item => `- ${time(item.at)} · ${item.tool} · ${item.screen} · ${item.reason}`)].join("\n");
 }

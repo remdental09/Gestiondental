@@ -717,6 +717,46 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-22", motivo: "Una referencia vencida y las tarjetas de coronas parecidas bloqueaban la selección." },
     prueba: "tests/niza-incidentes-22dic.test.mjs", estado: "vigente",
   },
+  {
+    id: "evolucion-recibo-exacto", tipo: "confirmacion", motores: "base",
+    orden: ["comprueba la evolucion"], ejemplo: "Comprueba la evolución rápida",
+    regla: "Verifica la evolución por su operación y cada marca por pieza y cara. Si solo consta la nota, informa qué falta y evita duplicarla.",
+    codigo: { archivo: "lib/quick-evolution-proof.ts", contiene: "checkQuickEvolution" },
+    origen: { fecha: "2026-12-22", motivo: "Una nota o marca simultánea ajena podía dar por verificada otra intervención." },
+    prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
+  },
+  {
+    id: "pausa-orden-expresa", tipo: "comportamiento", motores: "base",
+    orden: ["no sigas"], ejemplo: "No sigas, espera un segundo",
+    regla: "Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.",
+    codigo: { archivo: "lib/live-order-resume.ts", contiene: "resumesWork" },
+    origen: { fecha: "2026-12-22", motivo: "El ruido y las frases ajenas reactivaban acciones detenidas." },
+    prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
+  },
+  {
+    id: "borrador-vista-con-contexto", tipo: "vista", motores: "base",
+    orden: ["me muestras el presupuesto"], ejemplo: "¿Me muestras el presupuesto?",
+    regla: "Muestra el borrador solo a petición expresa. Un pronombre requiere un borrador identificado y nunca autoriza guardarlo.",
+    codigo: { archivo: "lib/live-show-phrase.ts", contiene: "directDraftView" },
+    origen: { fecha: "2026-12-22", motivo: "La vista interpretaba de forma distinta órdenes de voz ya terminadas." },
+    prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
+  },
+  {
+    id: "retomar-verificacion-pendiente", tipo: "comportamiento", motores: "base",
+    orden: ["retoma"], ejemplo: "Retoma la tarea pendiente",
+    regla: "Al retomar, identifica la ficha y relee el resultado incierto antes de hacer cambios. Nunca repitas automáticamente una escritura.",
+    codigo: { archivo: "lib/live-task.ts", contiene: "task.kind === \"verificacion\"" },
+    origen: { fecha: "2026-12-22", motivo: "Se perdía el paso pendiente al terminar la sesión de voz." },
+    prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
+  },
+  {
+    id: "controles-contexto-clinico", tipo: "clic-espera", motores: "base",
+    orden: ["editar"], ejemplo: "Editar la prestación",
+    regla: "Ante controles de distintas piezas o filas pregunta cuál. Si la pantalla tarda, comprueba otra vez sin repetir el clic.",
+    codigo: { archivo: "lib/live-labels.ts", contiene: "differentContexts" },
+    origen: { fecha: "2026-12-22", motivo: "La visibilidad podía desempatar botones de distintas filas clínicas." },
+    prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

@@ -35,11 +35,22 @@ export function endsWithShowScreen(text: string): boolean {
 }
 
 
+/** Frases completas de solo lectura. Los pronombres requieren contexto de presupuesto. */
+export function directDraftView(text: string, hasContext = true): boolean {
+  const s = normalizeHangUp(text)
+    .replace(/^(?:(?:niza|nisa|nissa|nizza|oye|ahora|por favor|porfa|ya|ok) )+/, "")
+    .replace(/ (?:en pantalla|por favor|porfa)$/, "").replace(/ en pantalla$/, "");
+  if (hasContext && /^(?:muestramelo|muestralo|ensename(?:lo)|abrelo|quiero verlo)$/.test(s)) return true;
+  return /^(?:muestrame|muestra|me muestras|ensename|me ensenas|quiero ver|abre|abreme|me abres|(?:me )?(?:puedes|podrias) (?:mostrarme|mostrar|abrir|ensenar)) (?:el |mi |este )?(?:borrador(?: del presupuesto)?|presupuesto|cotizacion)$/.test(s)
+    && (hasContext || /\b(presupuesto|cotizacion)\b/.test(s));
+}
+
 /** Phone: only a direct request to display something authorizes revealing the UI.
  * A read, write, print or send request alone does not authorize display. */
 export function explicitMobileDisplay(text: string): boolean {
   const clean = normalizeHangUp(text);
   if (!clean || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
+  if (directDraftView(text)) return true;
   const request = "(?:baja hasta|sube hasta|vuelve al formulario|regresa al formulario|abrelo|abrela|abrirlo|abrirla|muestralo|muestrala|previsualiza|abre(?:me)? (?:(?:la|el|los|las) )?(?:pagos|configuracion|administracion|plantillas|imagenes|agenda|presupuestos|caja|controles|inventario|documentacion|aranceles|inicio|dashboard|resumen|pacientes|implantologia|endodoncia|ortodoncia|historial|anamnesis|cadcam|productos|imaginologia|imagenologia|examenes)|muestrame(?:lo|la|los|las)?|muestra(?:me)?|ensename(?:lo|la|los|las)?|ensena(?:me)?|dejame ver|quiero ver|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)? (?:la|el|los|las|esta|este) (?:agenda|ficha|receta|certificado|pantalla|radiografia|tomografia|imagen|evolucion|documento|presupuesto|odontograma|periodontograma|seccion|aplicacion)|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a|pasa a (?:la|el) (?:agenda|ficha|pantalla))";
   const filler = "(?:(?:niza|nisa|nissa|nizza|oye|ya|ok|ahora|por favor|porfa|entonces|bueno|dale|y) )*(?:(?:puedes|podrias|me puedes|me podrias) )?";
   const clauses = text.split(/[.!?¡¿;,\n]+|\s+y\s+/i);
