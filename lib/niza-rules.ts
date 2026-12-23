@@ -225,6 +225,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-manos-libres-android.test.mjs", estado: "vigente",
   },
   {
+    id: "vista-un-solo-boton-telefono", tipo: "vista", motores: "base",
+    orden: ["boton del microfono", "boton de niza"], ejemplo: "¿Dónde está el botón de Niza en el celular?",
+    regla: "En el teléfono hay un solo botón flotante de voz, «Niza manos libres»: abre la pantalla del micrófono y ahí se toca «Hablar». En el computador siguen «Niza manos libres» y «Niza · asistente de voz».",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: 'data-testid="niza-phone-hands-free"' },
+    origen: { pr: 1175, fecha: "2026-12-23", motivo: "En el celular el micrófono flotante y «Niza manos libres» servían para lo mismo; uno estaba de más." },
+    prueba: "tests/niza-punto-de-interes.test.mjs", estado: "vigente",
+  },
+  {
     id: "vista-telefono-solo-si-lo-pide", tipo: "vista", motores: "base",
     orden: ["muestr", "ensena", "quiero ver", "dejame ver"], ejemplo: "Muéstrame la receta de Juan Pérez",
     regla: "En el teléfono «abre la ficha» permite consultarla internamente. Responde lo solicitado sin enseñar la pantalla. Si pide verla, abre el destino y llama show_app.",

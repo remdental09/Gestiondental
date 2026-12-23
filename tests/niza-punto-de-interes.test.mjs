@@ -99,3 +99,14 @@ test("el interruptor de modo muestra siempre Niza manos libres y conserva el cam
   assert.match(button, /chooseNizaMode\(nizaMode === "pantalla" \? "manos" : "pantalla"\)/);
   assert.match(button, /aria-pressed=\{nizaMode === "manos"\}/);
 });
+
+test("en el teléfono hay un solo botón de voz: Niza manos libres abre siempre la pantalla del micrófono", () => {
+  const panel = source('components/gpt-live-panel.tsx');
+  const [, phone, desktop] = panel.match(/\{phoneWake \? (<button[^]*?<\/button>) : <>([^]*?)<\/>\}/) ?? [];
+  assert.ok(phone, 'el teléfono tiene su propio botón');
+  assert.match(phone, /onClick=\{\(\) => chooseNizaMode\("manos"\)\}/);
+  assert.match(phone, /Niza manos libres/);
+  assert.doesNotMatch(phone, /gpt-live-floating-start/);
+  assert.match(desktop, /data-testid="niza-mode-toggle"/);
+  assert.match(desktop, /data-testid="gpt-live-floating-start"/);
+});
