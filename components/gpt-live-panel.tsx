@@ -136,7 +136,7 @@ import { ClimaChip, IndicadoresTicker } from "@/components/indicadores-ticker";
 import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
-import { endsWithShowScreen, explicitMobileDisplay } from "@/lib/live-show-phrase";
+import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -564,6 +564,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
+      if (isMobilePhoneBrowser() && mobileDisplayRequestRef.current && showCurrentClinicalReview(text)) window.dispatchEvent(new Event("gd-niza-show-clinical-review"));
       if (!uiPausedRef.current || isStopUiOrder(text) || resumesWork(text)) {
         if (isStopUiOrder(text)) pauseUiControl();
         else resumeUiControl();
@@ -1166,7 +1167,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
         const phrase = hangUpRef.current.settled(Date.now());
         if (phrase && endsWithHangUp(phrase)) hangUpByVoiceRef.current(farewellWaitsForReply(phrase));
         else if (phrase && endsWithReturnToMic(phrase)) returnToMicByVoiceRef.current();
-        else if (phrase) { mobileDisplayRequestRef.current=explicitMobileDisplay(phrase); if (endsWithShowScreen(phrase)) void showScreenByVoiceRef.current(); }
+        else if (phrase) { mobileDisplayRequestRef.current=explicitMobileDisplay(phrase); if (endsWithShowScreen(phrase)) void showScreenByVoiceRef.current(); if (isMobilePhoneBrowser() && mobileDisplayRequestRef.current && showCurrentClinicalReview(phrase)) window.dispatchEvent(new Event("gd-niza-show-clinical-review")); }
       }, HANGUP_SETTLE_MS + 50);
       return;
     }
@@ -1179,7 +1180,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       hangUpRef.current.reset();
       if (endsWithHangUp(text)) hangUpByVoiceRef.current(farewellWaitsForReply(text));
       else if (endsWithReturnToMic(text)) returnToMicByVoiceRef.current();
-      else { mobileDisplayRequestRef.current=explicitMobileDisplay(text); if (endsWithShowScreen(text)) void showScreenByVoiceRef.current(); }
+      else { mobileDisplayRequestRef.current=explicitMobileDisplay(text); if (endsWithShowScreen(text)) void showScreenByVoiceRef.current(); if (isMobilePhoneBrowser() && mobileDisplayRequestRef.current && showCurrentClinicalReview(text)) window.dispatchEvent(new Event("gd-niza-show-clinical-review")); }
     }
   };
 
@@ -2795,7 +2796,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                         mobileRecord.accept(patientId,scope);
                       }
                       const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,DICTATION_HANDOFF_ENABLED&&(!mobileSession||mobileDisplayRequestRef.current)&&pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
-                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,...(android?{androidHandsFree:true}:{}),...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
+                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,...(android?{androidHandsFree:true}:{}),...(mobileSession&&!mobileDisplayRequestRef.current?{mobileBackground:true}:{}),...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
                       if(handoff.detached){
                         const id=++handoffSequence.current;
                         handoffInProgress.current=true;

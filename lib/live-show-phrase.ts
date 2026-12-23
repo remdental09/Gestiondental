@@ -59,4 +59,12 @@ export function explicitMobileDisplay(text: string): boolean {
   return clauses.some(clause => new RegExp("^" + filler + request + "(?: |$)").test(normalizeHangUp(clause)));
 }
 
+/** Solo la revisión actual; no mostrarla cuando se pide otra ficha u objeto. */
+export function showCurrentClinicalReview(text: string): boolean {
+  if (!explicitMobileDisplay(text)) return false;
+  if (endsWithShowScreen(text)) return true;
+  const clean = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|oye|ahora|por favor|porfa) )+/, "").replace(/ (?:en pantalla|por favor|porfa)$/, "");
+  return /^(?:muestrame|muestra|ensename|quiero ver|abre|abreme|puedes mostrarme|podrias mostrarme) (?:la |esta |mi )?(?:evolucion|propuesta|revision|dictado)$/.test(clean);
+}
+
 export const MOBILE_DISPLAY_INSTRUCTION = "En Android e iPhone, tanto voz como chat, permanece en la conversación: ejecuta consultas, agenda, recetas, certificados y otras tareas sin mostrar pantallas por iniciativa propia. Solo una petición expresa de ver, mostrar o abrir una vista autoriza mostrarla. «Abre la ficha» o «accede a la ficha» pide acceso interno. Identifica al paciente y consulta los datos solicitados con su patientId. Con acceso interno verificado responde por voz sin anunciar un fallo ni pedir permiso para mostrar. Solo «muéstrame la ficha», «quiero verla» o equivalente visual cambia la vista. Usa las herramientas directas de agenda/documentos y responde con el resultado. Si el usuario pide mostrar algo, abre exactamente lo solicitado y llama show_app. Nunca llames show_app solo porque terminaste una operación.";

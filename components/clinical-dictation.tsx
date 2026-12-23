@@ -271,6 +271,7 @@ export function ClinicalDictation({
   // Lo ya guardado en este dictado no se repite si hay que reintentar tras un error.
   const savedOnce = useRef(new Map<string, number>());
   const [open, setOpen] = useState(false);
+  const [voiceBackground, setVoiceBackground] = useState(false);
   // Atención (sesión) que se está rectificando: lo dictado se SUMA a ella en vez de crear un registro nuevo.
   const [amend, setAmend] = useState<{ id: number; title: string; body: string; clinicalDate?: string; label: string } | null>(null);
   const notesRef = useRef(notes);
@@ -456,6 +457,7 @@ export function ClinicalDictation({
       resetReview();
     }
     setOpen(false);
+    setVoiceBackground(false);
   };
 
   const start = async () => {
@@ -1215,6 +1217,7 @@ export function ClinicalDictation({
     voiceReviewOpenRef.current = true;
     voiceOriginRef.current = true;
     androidReview.current = request.androidHandsFree === true;
+    setVoiceBackground(request.mobileBackground === true);
     voiceRevisionRef.current.clear();
     const reviewId = crypto.randomUUID();
     voiceReceiptRef.current = {reviewId,stage:"processing",saved:false,verified:false,message:"El motor está preparando la revisión."};
@@ -1226,9 +1229,14 @@ export function ClinicalDictation({
     const current=()=>request.isCurrent()&&voiceReceiptRef.current?.reviewId===reviewId;
     const data = await structure(request.transcript, true, current, request.onAccepted, sessionNote?.body);
     if(!current())return {prepared:false,shown:false,saved:false,message:"Cambió la ficha o la revisión; comprueba el dictado antes de repetirlo."};
-    if (!data || data.aiError) return {reviewId,prepared:true,shown:true,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
-    return {reviewId,prepared:true,shown:true,saved:false,handedToFicha:true,clinicalDate:(sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? chileTodayIso(),...(sessionNote?{addsToEvolutionId:sessionNote.id,addsToSession:sessionLabel(sessionNote)}:{}),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),next:"get_clinical_review_plan",message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee get_clinical_review_plan con este reviewId: di en corto cómo quedó y pregunta de una vez si la guardas, con los avisos; no repases las dudas del motor. Con el sí, save_clinical_review con su saveOffer.confirmationId. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
+    if (!data || data.aiError) return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
+    return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,handedToFicha:true,clinicalDate:(sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? chileTodayIso(),...(sessionNote?{addsToEvolutionId:sessionNote.id,addsToSession:sessionLabel(sessionNote)}:{}),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),next:"get_clinical_review_plan",message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee get_clinical_review_plan con este reviewId: di en corto cómo quedó y pregunta de una vez si la guardas, con los avisos; no repases las dudas del motor. Con el sí, save_clinical_review con su saveOffer.confirmationId. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
+  useEffect(() => {
+    const showReview = () => { if (voiceOriginRef.current && voiceReviewOpenRef.current) setVoiceBackground(false); };
+    window.addEventListener("gd-niza-show-clinical-review", showReview);
+    return () => window.removeEventListener("gd-niza-show-clinical-review", showReview);
+  }, []);
   // Una edición del relato en la revisión de Niza vuelve al mismo motor, no crea otro borrador.
   const voiceAmendNowRef = useRef(false);
   useEffect(() => {
@@ -1527,7 +1535,7 @@ export function ClinicalDictation({
     {prominent
       ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6 max-sm:mr-0 max-sm:size-5" /><span className="max-sm:hidden">Dictar nueva evolución</span></Button>
       : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
-    <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
+    <Dialog open={open && !voiceBackground} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
       <DialogContent data-live-saved={result?.ok ? "true" : undefined} data-android-review={androidReview.current && voiceOriginRef.current && !result?.ok ? "active" : undefined} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={(event) => { if (SCROLL_KEYS.has(event.key) && !isEditingElement(event.target as HTMLInputElement)) markUserScroll(); }} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>
           <DialogTitle>{amend ? "Sumar a esta sesión" : "Dictado de una sesión nueva"}</DialogTitle>
