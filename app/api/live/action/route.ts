@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   if (!user || !["titular","admin","dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
-  const data = body as {name:string;args:Record<string,unknown>;approved?:boolean};
+  const data = body as {name:string;args:Record<string,unknown>;approved?:boolean;androidChartCheck?:boolean};
   if ((!liveNames.has(data.name) && data.name !== APPOINTMENT_WHATSAPP) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
   const {responseOffset,responseVersion,clinicalArgs:args}=splitLiveReadArgs(data.args);
   const offset=args.offset??0;
@@ -87,6 +87,14 @@ export async function POST(request: Request) {
     const item = value as Record<string, unknown>;
     const appointment = item.appointment && typeof item.appointment === "object" ? item.appointment as Record<string, unknown> : null;
     await recordEvent(user, auditKind, appointment?.id ?? args.appointmentId ?? args.agendaRef ?? "", { source: "niza" });
+  }
+  // Lectura privada de comprobación. No enviar al modelo historia ni exámenes periodontales.
+  if (data.name === "get_dental_chart" && data.androidChartCheck === true && value && typeof value === "object") {
+    const {found,patient,odontogram,odontogramUpdatedAt} = value as Record<string,unknown>;
+    if (found === true) {
+      const {history: _history,...chart} = (odontogram ?? {}) as Record<string,unknown>;
+      return Response.json({found,patient,odontogram:chart,odontogramUpdatedAt},{headers:{"Cache-Control":"no-store"}});
+    }
   }
   const serialized = JSON.stringify(value);
   // Un cambio guardado puede traer el odontograma completo: se responde solo lo esencial (saved, error…) para no partir

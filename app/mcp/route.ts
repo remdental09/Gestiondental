@@ -398,7 +398,10 @@ const documentArg = (value: unknown, type: unknown) => {
   return type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw);
 };
 
-async function findPatient(ownerId: string, queryInput: unknown) {
+async function findPatient(ownerId: string, queryInput: unknown, androidClinical = false) {
+  // La fecha solo filtra la búsqueda explícita de Manos libres. Nunca se toma de la pantalla.
+  const birth = androidClinical && typeof queryInput === "string" ? /\s*\|\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(queryInput) : null;
+  if (birth && typeof queryInput === "string") queryInput = queryInput.slice(0,birth.index);
   // Un RUT dictado («8.111.466 raya 8», en palabras, «… guion ka») se busca ya convertido.
   const query = spokenRutText(string(queryInput, 120));
   const rawQuery = string(queryInput, 120);
@@ -422,10 +425,16 @@ async function findPatient(ownerId: string, queryInput: unknown) {
   } else {
     const term = query.replace(/[%_\\]/g, " ").replace(/\s+/g, " ").trim();
     if (term.length < 3) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica un nombre más completo." };
-    const namedPatients = await db.select(patientFields).from(patients).where(eq(patients.ownerId, ownerId)).limit(10000);
+    const namedPatients = await db.select(patientFields).from(patients).where(birth
+      ? and(eq(patients.ownerId, ownerId),eq(patients.birthDate,birth[1])) : eq(patients.ownerId, ownerId)).limit(10000);
     const normalizedTerm = normalizePatientName(term);
     const bestMatches = bestStoredNameMatches(term, namedPatients);
     matches = (bestMatches.length ? bestMatches : namedPatients.filter(patient => normalizePatientName(patient.name).includes(normalizedTerm))).slice(0, 10);
+    if (androidClinical && normalizedTerm.split(" ").length === 2) {
+      // Una ficha abreviada no debe ocultar otra más completa que comparte ese nombre.
+      const compatible = namedPatients.filter(row => storedNameMatchScore(row.name, term) > 0);
+      if (compatible.length) matches = compatible.slice(0,10);
+    }
     patientCount = namedPatients.length;
     if (!matches.length) {
       // Un solo nombre o apellido, nombres del medio omitidos, tildes o mal oído: búsqueda tolerante.
@@ -435,6 +444,20 @@ async function findPatient(ownerId: string, queryInput: unknown) {
     }
   }
   if (!matches.length) return { foundInApp: false, matchCount: 0, matches: [], patientsSearched: patientCount, didYouMean, nextStep: didYouMean.length ? "No hay una coincidencia exacta, pero hay nombres parecidos en didYouMean: pregunta cuál es antes de decir que no existe. También prueba solo con el apellido o con el RUT." : "Prueba con solo el apellido o con el RUT. Si tampoco aparece, busca el nombre o RUT en Google Drive antes de crear una ficha nueva." };
+  const single = matches.length === 1 ? matches[0] : undefined;
+  const exactName = single && normalizePatientName(query) === normalizePatientName(single.name);
+  const byBirth = !!(birth && single && single.birthDate === birth[1] && validDate(birth[1]) &&
+    (storedNameMatchScore(single.name, query) || storedNameMatchScore(query, single.name)));
+  const androidIdentified = !androidClinical || !single ? undefined :
+    rutLike && !birth && cleanRut(query) === single.rut ? "rut" :
+    byBirth ? "birth" :
+    !birth && exactName && normalizePatientName(single.name).split(" ").length >= 3 ? "name" : undefined;
+  if (androidClinical && !androidIdentified) return {
+    foundInApp:true, matchCount:matches.length, needsClarification:true,
+    matches:matches.map(({name})=>({name})),
+    nextQuestion:"Confirma el RUT o la fecha de nacimiento del paciente.",
+    message:"No selecciones por la pantalla. Repite find_patient con el RUT indicado o con el nombre y la fecha dictada en formato nombre | AAAA-MM-DD."
+  };
   const ids = matches.map(patient => patient.id);
   const history = await db.select({ patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), inArray(evolutions.patientId, ids), ne(evolutions.status, "anulada"))).orderBy(desc(evolutions.clinicalDate));
   const historyByPatient = new Map<number, { count: number; latestDate: string | null }>();
@@ -447,6 +470,7 @@ async function findPatient(ownerId: string, queryInput: unknown) {
   return {
     foundInApp: true,
     patientsSearched: patientCount,
+    ...(androidIdentified ? {androidIdentified} : {}),
     matchCount: matches.length,
     needsClarification: matches.length > 1,
     matches: matches.map(patient => ({ ...patient, rut: patient.rut || "", evolutionCount: historyByPatient.get(patient.id)?.count ?? 0, latestEvolutionDate: historyByPatient.get(patient.id)?.latestDate ?? null })),
@@ -770,7 +794,7 @@ async function setToothStatus(ownerId: string, args: JsonRecord) {
   const crownMaterial = string(args.crownMaterial, 40), missingReason = string(args.missingReason, 10);
   if (crownMaterial && !["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"].includes(crownMaterial)) return { saved: false, invalidFields: ["Material de la corona"] };
   if (missingReason && !["caries", "other", "unknown"].includes(missingReason)) return { saved: false, invalidFields: ["Causa de la ausencia"] };
-  return persistMcpToothStatus(ownerId, patientId, tooth, status, { remove: args.remove === true, crownMaterial: crownMaterial || undefined, crownShade: string(args.crownShade, 20) || undefined, missingReason: (missingReason || undefined) as "caries" | "other" | "unknown" | undefined });
+  return persistMcpToothStatus(ownerId, patientId, tooth, status, { remove: args.remove === true, crownMaterial: crownMaterial || undefined, crownShade: string(args.crownShade, 20) || undefined, missingReason: (missingReason || undefined) as "caries" | "other" | "unknown" | undefined }, args.expectedChartVersion);
 }
 
 async function setToothSurface(ownerId: string, args: JsonRecord) {
@@ -784,7 +808,7 @@ async function setToothSurface(ownerId: string, args: JsonRecord) {
   if (!patient) return { saved: false, error: "No encontré esa ficha. Busca al paciente antes de guardar." };
   const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, args, db);
   if (identityError) return { saved: false, ...identityError, patient };
-  return persistMcpToothSurface(ownerId, patientId, tooth, surface, args.finding);
+  return persistMcpToothSurface(ownerId, patientId, tooth, surface, args.finding, args.expectedChartVersion);
 }
 
 async function linkDriveBackup(ownerId: string, args: JsonRecord) {
@@ -931,7 +955,7 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       .orderBy(evolutions.id).limit(11);
     return {evolutions:rows.slice(0,10).map(row => ({ ...row, body: cleanStoredNoteBody(row.body) })),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
   }
-  if (name === "find_patient") return findPatient(ownerId, input.query);
+  if (name === "find_patient") return findPatient(ownerId, input.query, input.androidClinical === true);
   if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);

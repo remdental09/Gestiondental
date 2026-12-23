@@ -14,7 +14,7 @@ type DialogLike = { getAttribute(name: string): string | null; querySelector(sel
 
 /** Ventana abierta que ya solo muestra un resultado (sin campos para escribir) y que tiene su botón «Cerrar». */
 export function isFinishedDialog(dialog: DialogLike): boolean {
-  if (dialog.getAttribute("data-state") === "closed") return false;
+  if (dialog.getAttribute("data-state") === "closed" || dialog.getAttribute("data-android-review") === "active") return false;
   if (dialog.querySelector(EDITABLE)) return false;
   return !!dialog.querySelector(DIALOG_CLOSE);
 }
@@ -47,6 +47,7 @@ type TypedDialog = { getAttribute(name: string): string | null; querySelectorAll
 
 /** ¿La ventana tiene algo escrito que se perdería al cerrarla? Las ya guardadas (data-live-saved) nunca. */
 export function hasUnsavedTyping(dialog: TypedDialog): boolean {
+  if (dialog.getAttribute("data-android-review") === "active") return true;
   if (dialog.getAttribute(LIVE_SAVED_ATTR) === "true") return false;
   return Array.from(dialog.querySelectorAll(TYPED)).some(field => {
     const text = field.getAttribute?.("contenteditable") === "true" ? field.textContent : field.value;
@@ -85,7 +86,7 @@ const titleOf = (popup: PopupLike): string => {
  * puede tener trabajo pendiente fuera de sus cajas (p. ej. el diagnóstico ya confirmado del dictado de una pieza, Codex PR 984).
  */
 export function isEmptyFormDialog(dialog: PopupLike): boolean {
-  if (dialog.getAttribute("data-state") === "closed") return false;
+  if (dialog.getAttribute("data-state") === "closed" || dialog.getAttribute("data-android-review") === "active") return false;
   if (dialog.getAttribute(LIVE_SAVED_ATTR) !== "true") return false;
   return !!dialog.querySelector(DIALOG_CLOSE);
 }

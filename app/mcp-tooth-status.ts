@@ -10,9 +10,11 @@ export type ToothStatusDetails = { remove?: boolean; crownMaterial?: string; cro
 const CROWNED = new Set(["Corona", "Implante", "Implante con pilar"]);
 const LOST = new Set(["Ausente", "Indicación de exodoncia", "Implante", "Implante con pilar"]);
 
-export async function persistMcpToothStatus(ownerId: string, patientId: number, tooth: number, status: string, details: ToothStatusDetails = {}) {
+export async function persistMcpToothStatus(ownerId: string, patientId: number, tooth: number, status: string, details: ToothStatusDetails = {}, expectedVersion?: unknown) {
   const db = getDb();
   const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
+  if (expectedVersion !== undefined && expectedVersion !== (old?.updatedAt ?? null))
+    return { saved:false, concurrentChange:true, message:"El odontograma cambió. Relee la ficha antes de continuar." };
   let raw: unknown;
   try { raw = old ? JSON.parse(old.data) : {}; }
   catch { return { saved: false, error: "El odontograma existente no se pudo leer con seguridad; no se modificó." }; }
@@ -72,5 +74,5 @@ export async function persistMcpToothStatus(ownerId: string, patientId: number, 
   if (!changed.length) return { saved: false, concurrentChange: true, message: "El odontograma cambió en otra sesión; vuelve a leerlo antes de reintentar." };
   const [verified] = await db.select({ data: toothStatuses.data }).from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
   if (!verified || verified.data !== serialized) return { saved: false, verificationFailed: true, message: "No se pudo verificar el odontograma; relee la ficha antes de reintentar." };
-  return { saved: true, verified: true, patientId, toothFDI: tooth, toothFDILabel: formatFdi(tooth), status, ...(details.remove ? { removed: true } : {}), ...(data.crowns?.[tooth] ? { crown: data.crowns[tooth] } : {}), ...(data.missingReason[tooth] ? { missingReason: data.missingReason[tooth] } : {}), odontogram: preserved };
+  return { saved: true, verified: true, ...(expectedVersion !== undefined ? {chartVersion:updatedAt} : {}), patientId, toothFDI: tooth, toothFDILabel: formatFdi(tooth), status, ...(details.remove ? { removed: true } : {}), ...(data.crowns?.[tooth] ? { crown: data.crowns[tooth] } : {}), ...(data.missingReason[tooth] ? { missingReason: data.missingReason[tooth] } : {}), odontogram: preserved };
 }
