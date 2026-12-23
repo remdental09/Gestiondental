@@ -982,7 +982,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
         confirmed=response.ok;
         if(confirmed)return;
         const released=response.status===409 && await response.json().then(
-          (data: {reservationReleased?:boolean})=>data?.reservationReleased===true,()=>false);
+          (data: unknown)=>typeof data==="object" && data!==null && "reservationReleased" in data && data.reservationReleased===true,()=>false);
         if(sessionIdRef.current===sessionId)setError(released
           ? "Reserva liberada. El consumo es estimado mientras se verifica el cierre."
           : "El servidor aún debe verificar el cierre. Revisa el saldo actualizado.");
