@@ -1301,7 +1301,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
   const startupDetails = startupTiming && (
     <details className="max-w-xs text-left text-xs text-[#473a6d]" data-testid="niza-startup-timing">
       <summary className="cursor-pointer underline">Tiempo del último inicio</summary>
-      <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la frase de activación" : "el botón"}.</p>
+      <p className="mt-1">Tiempo acumulado desde {startupTiming.trigger === "wake" ? "la activación manos libres" : "el botón"}.</p>
       <p className="mt-1 font-medium">{liveRequestSummary(startupTiming)}</p>
       <dl className="mt-1 space-y-0.5">
         {([
@@ -1344,7 +1344,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
     accessRef.current = access;
     if (borrowed) {
       streamRef.current = borrowed;
-      startupTrace?.access("Micrófono reutilizado · aplausos");
+      startupTrace?.access("Preparando micrófono de aplausos");
     } else if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
     const desktopVoice = !startsInChat && floating && !isPhoneUserAgent(navigator.userAgent) && nizaModeRef.current === "pantalla";
     let quiet = desktopVoice && quietRequested.current;
@@ -1476,6 +1476,7 @@ export function GptLivePanel({ taskScope = "", floating = false, onNavigate, onN
             return;
           }
           streamRef.current = stream;
+          if (borrowed) startupTrace?.access(stream === borrowed ? "Micrófono reutilizado · aplausos" : "Nueva captura tras interrupción");
           halfDuplexRef.current?.stop();
           halfDuplexRef.current = noEcho ? createHalfDuplex(() => applyMicGate()) : null;
           applyMicGate();
