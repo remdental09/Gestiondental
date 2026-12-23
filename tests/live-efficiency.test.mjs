@@ -42,7 +42,7 @@ test('server-side close only after owner and session match; cron and client fall
  assert.match(guard,/state='active' AND lease_until>\? AND hard_until>\?/);
  assert.match(read('../app/scheduled.ts'),/sweepLiveGuards/);
  assert.match(read('../wrangler.cloudflare.jsonc'),/"\* \* \* \* \*"/);
- assert.match(read('../components/gpt-live-panel.tsx'),/action:"close",sessionId:closingId/);
+ assert.match(read('../components/gpt-live-panel.tsx'),/requestLiveClose\(closingId,efficiencyRef.current\)/);
 });
 
 function fixture(){
@@ -61,7 +61,8 @@ test('la reserva usa un lote si D1 lo admite y conserva sesiones activas',async(
   assert.equal(await attachLive(db,'owner','old','active',120,now),true);
   assert.equal(await reserveLive(db,'owner','expired',now),true);
   assert.equal(await reserveLive(db,'owner','new',now+91000),true);
-  assert.equal(batches,3);
+  assert.equal(batches,4); // tres reservas y un registro conjunto de sesión y métricas
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM live_session_efficiency WHERE session_id='active'").get().n,1);
   assert.equal(sql.prepare("SELECT session_id FROM live_session_guard WHERE token='old'").get().session_id,'active');
   assert.equal(sql.prepare("SELECT token FROM live_session_guard WHERE token='expired'").get(),undefined);
  }finally{sql.close()}

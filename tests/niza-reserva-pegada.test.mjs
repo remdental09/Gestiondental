@@ -42,11 +42,9 @@ test("un cierre sin confirmar ya no bloquea el siguiente inicio y cobra solo lo 
   await open(db, "a", "t1", "s1", now);
   await reportEfficiency(db, "a", "s1", { observed: 42, speech: 20, work: 2, quiet: 20 }, now + 45_000);
   assert.equal(await closeGuard(db, "a", "s1", "fake", "client_close", now + 45_000, noAnswer), false);
-  // La falla de la captura: la reserva sigue tomada y el inicio choca con el índice único.
-  await assert.rejects(beginAllocation(db, "a", "t2"), /UNIQUE/);
-
+  // El saldo queda libre en el propio cierre, antes de otro inicio o del barrido.
+  assert.deepEqual({ ...await holdOf(db, "t1") }, { state: "settled", charged_seconds: 42, overrun_seconds: 0, reason: "close_unconfirmed_estimate" });
   assert.equal(await releaseStaleAllocation(db, "a", now + 46_000), "free");
-  assert.deepEqual({ ...await holdOf(db, "t1") }, { state: "settled", charged_seconds: 42, overrun_seconds: 0, reason: "superseded_estimate" });
   await open(db, "a", "t2", "s2", now + 46_000);
   assert.equal((await db.prepare("SELECT spent_seconds AS n FROM niza_allocations WHERE owner_id='a'").first()).n, 42);
   // La sesión vieja sigue en la lista del barrido para cerrarla en OpenAI, y eso no toca la reserva nueva.

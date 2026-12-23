@@ -24,7 +24,13 @@ export async function abandonStart(db:GuardDb,owner:string,token:string){
 export async function attachLive(db:GuardDb,owner:string,token:string,id:string,remaining:number,now=Date.now(),providerExpiresAt:unknown=null){
  const hard=now+Math.max(1,remaining)*1000;
  const providerUntil=typeof providerExpiresAt==="number"&&Number.isFinite(providerExpiresAt)&&providerExpiresAt*1000>now?Math.floor(providerExpiresAt*1000):0;
- const attached=changed(await db.prepare("UPDATE live_session_guard SET session_id=?,state='active',lease_until=?,hard_until=?,provider_until=? WHERE owner_id=? AND token=? AND session_id IS NULL AND lease_until>?").bind(id,Math.min(hard,now+LIVE_LEASE_MS),hard,providerUntil,owner,token,now).run());
+ const update=db.prepare("UPDATE live_session_guard SET session_id=?,state='active',lease_until=?,hard_until=?,provider_until=? WHERE owner_id=? AND token=? AND session_id IS NULL AND lease_until>?").bind(id,Math.min(hard,now+LIVE_LEASE_MS),hard,providerUntil,owner,token,now);
+ const batch=(db as GuardDb & {batch?:(statements:Statement[])=>Promise<Array<{meta?:{changes?:number}}>>}).batch;
+ if(typeof batch==="function"){
+  const record=db.prepare("INSERT OR IGNORE INTO live_session_efficiency(session_id,owner_id,created_ms) SELECT session_id,owner_id,? FROM live_session_guard WHERE token=? AND owner_id=? AND session_id=? AND state='active'").bind(now,token,owner,id);
+  return changed((await batch.call(db,[update,record]))[0]);
+ }
+ const attached=changed(await update.run());
  if(attached)await db.prepare("INSERT OR IGNORE INTO live_session_efficiency(session_id,owner_id,created_ms) VALUES(?,?,?)").bind(id,owner,now).run();
  return attached;
 }
@@ -41,7 +47,10 @@ export async function heartbeatLive(db:GuardDb,owner:string,id:string,metrics:un
 }
 export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,reason:string,now=Date.now(),fetcher:typeof fetch=fetch){
  const row=await db.prepare("SELECT owner_id,token,session_id,lease_until,hard_until,provider_until,state FROM live_session_guard WHERE owner_id=? AND session_id=?").bind(owner,id).first<Guard>();
- if(!row)return false;
+ if(!row){
+  // Si se perdió la respuesta anterior, sólo reconocer un cierre final de esta cuenta.
+  return Boolean(await db.prepare("SELECT session_id FROM live_session_usage WHERE owner_id=? AND session_id=? AND status='final'").bind(owner,id).first());
+ }
  const claimed=changed(await db.prepare("UPDATE live_session_guard SET state='closing',lease_until=? WHERE owner_id=? AND token=? AND session_id=? AND (state='closing' OR ?!='server_timeout' OR lease_until<=? OR hard_until<=?)").bind(now,owner,row.token,id,reason,now,now).run());
  if(!claimed)return false;
  const finalSaved=async()=>Boolean(await db.prepare("SELECT session_id FROM live_session_usage WHERE owner_id=? AND session_id=? AND status='final'").bind(owner,id).first());
@@ -60,10 +69,22 @@ export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,re
   return release();
  }
  if(!allocation&&await finalSaved())return release(); // browser final arrived during sideband attempt.
+ // Separar el saldo personal de la confirmación del proveedor. La sesión sigue en el
+ // barrido hasta confirmar su cierre. No tocar otra reserva, incluso si ya se reconectó.
+ if(allocation){
+  const seen=await db.prepare(`SELECT MAX(COALESCE(e.observed_seconds,0),COALESCE(u.billable_seconds,0)) AS seconds
+    FROM niza_allocation_sessions s
+    LEFT JOIN live_session_efficiency e ON e.session_id=s.session_id AND e.owner_id=s.owner_id
+    LEFT JOIN live_session_usage u ON u.session_id=s.session_id AND u.owner_id=s.owner_id
+    WHERE s.owner_id=? AND s.session_id=? AND s.state='held'`).bind(owner,id).first<{seconds:number}>();
+  if(seen){
+   const seconds=Math.min(allocation.reserved_seconds,Math.max(15,Math.ceil(Number(seen.seconds)||0)));
+   await settleAllocation(db,owner,id,seconds,"close_unconfirmed_estimate");
+  }
+ }
  // A failed attach, 404/410 or socket close is NOT proof. Only the provider's explicit expiry
  // can bound an otherwise unconfirmed session. Preserve the distinction from observed final usage.
  if(row.provider_until>0&&now>=row.provider_until+10000){
-  if(allocation)await settleAllocation(db,owner,id,null);
   await db.prepare("UPDATE live_session_efficiency SET fallback_seconds=MAX(fallback_seconds,MAX(0,CAST((?-created_ms+999)/1000 AS INTEGER))) WHERE owner_id=? AND session_id=?").bind(row.provider_until,owner,id).run();
   await db.prepare("UPDATE live_session_usage SET status='unconfirmed',close_reason='provider_expired_unconfirmed',updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(new Date(now).toISOString(),owner,id).run();
   return release();
@@ -76,7 +97,6 @@ export async function closeGuard(db:GuardDb,owner:string,id:string,key:string,re
   const seen=await db.prepare("SELECT e.created_ms AS created_ms,MAX(COALESCE(e.observed_seconds,0),COALESCE(u.billable_seconds,0)) AS seconds FROM live_session_efficiency e LEFT JOIN live_session_usage u ON u.owner_id=e.owner_id AND u.session_id=e.session_id WHERE e.owner_id=? AND e.session_id=?").bind(owner,id).first<{created_ms:number;seconds:number}>();
   const opened=Number(seen?.created_ms)||row.hard_until;
   if(now>=opened+LIVE_PROVIDER_MAX_SESSION_MS+10000){
-   if(allocation)await settleAllocation(db,owner,id,Math.ceil(Number(seen?.seconds)||0),"provider_unknown_estimate");
    await db.prepare("UPDATE live_session_usage SET status='unconfirmed',close_reason='provider_lifetime_unconfirmed',updated_at=? WHERE owner_id=? AND session_id=? AND status!='final'").bind(new Date(now).toISOString(),owner,id).run();
    return release();
   }

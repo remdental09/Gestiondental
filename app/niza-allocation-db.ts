@@ -11,6 +11,9 @@ type Statement = {
 export type AllocationDb = { prepare(sql: string): Statement };
 type Pool = { enabled: number; funded_seconds: number; frozen: number; revision: number };
 type Account = { owner_id: string; granted_seconds: number; spent_seconds: number; revision: number };
+type BalanceRow = Pick<Pool, "enabled" | "frozen"> & {
+  granted_seconds: number | null; spent_seconds: number | null;
+};
 type Hold = { token: string; owner_id: string; session_id: string | null; reserved_seconds: number; started_ms: number; state: string };
 const ready = new WeakMap<object, Promise<void>>();
 export function ensureAllocations(db: AllocationDb) {
@@ -27,31 +30,32 @@ const run = (db: AllocationDb, sql: string, ...v: (string | number | null)[]) =>
 const changed = (r: { meta?: { changes?: number } }) => Boolean(r.meta?.changes);
 const now = () => new Date().toISOString();
 const pool = (db: AllocationDb) => first<Pool>(db, "SELECT * FROM niza_allocation_pool WHERE id=1");
-const account = (db: AllocationDb, owner: string) => first<Account>(db, "SELECT * FROM niza_allocations WHERE owner_id=?", owner);
 export async function readAllocatedCredit(db: AllocationDb, owner: string, time = Date.now()) {
   await ensureAllocations(db);
-  const p = await pool(db);
+  // Una sola instantánea del fondo, la cuenta y la reserva. Una consulta en lugar de tres.
+  const p = await first<BalanceRow & { reserved_seconds: number | null; started_ms: number | null }>(db, `SELECT p.enabled,p.frozen,a.granted_seconds,a.spent_seconds,
+    h.reserved_seconds,h.started_ms FROM niza_allocation_pool p
+    LEFT JOIN niza_allocations a ON a.owner_id=?
+    LEFT JOIN niza_allocation_sessions h ON h.owner_id=a.owner_id AND h.state='held'
+    WHERE p.id=1`, owner);
   if (!p) throw Error("allocation_pool_missing");
   if (!p.enabled) return null;
-  const [a, h] = await Promise.all([
-    account(db, owner),
-    first<Hold>(db, "SELECT * FROM niza_allocation_sessions WHERE owner_id=? AND state='held'", owner),
-  ]);
-  const total = a?.granted_seconds ?? 0;
-  const elapsed = h ? Math.min(h.reserved_seconds, Math.max(0, Math.ceil((time - h.started_ms) / 1000))) : 0;
-  const used = (a?.spent_seconds ?? 0) + elapsed;
+  const held = p.reserved_seconds != null && p.started_ms != null;
+  const total = p.granted_seconds ?? 0;
+  const elapsed = p.reserved_seconds != null && p.started_ms != null ? Math.min(p.reserved_seconds, Math.max(0, Math.ceil((time - p.started_ms) / 1000))) : 0;
+  const used = (p.spent_seconds ?? 0) + elapsed;
   const status = liveCreditStatusSeconds(total, used);
-  return { ...status, ...(p.frozen || (!h && status.remainingSeconds < 30) ? { remainingSeconds: 0, percent: 100, level: "agotado" as const } : {}),
+  return { ...status, ...(p.frozen || (!held && status.remainingSeconds < 30) ? { remainingSeconds: 0, percent: 100, level: "agotado" as const } : {}),
     totalSeconds: total, period: "saldo" as const, since: null, blocked: Boolean(p.frozen) };
 }
 /** Reserve the whole remaining allocation while the existing per-owner voice guard is held. */
 export async function beginAllocation(db: AllocationDb, owner: string, token: string) {
   await ensureAllocations(db);
-  const p = await pool(db);
+  const p = await first<BalanceRow>(db, `SELECT p.enabled,p.frozen,a.granted_seconds,a.spent_seconds
+    FROM niza_allocation_pool p LEFT JOIN niza_allocations a ON a.owner_id=? WHERE p.id=1`, owner);
   if (!p?.enabled) return null;
   if (p.frozen) throw Error("allocation_frozen");
-  const a = await account(db, owner);
-  const seconds = (a?.granted_seconds ?? 0) - (a?.spent_seconds ?? 0);
+  const seconds = (p.granted_seconds ?? 0) - (p.spent_seconds ?? 0);
   if (seconds < 30) throw Error("allocation_empty");
   const startedMs = Date.now();
   await run(db, "INSERT INTO niza_allocation_sessions(token,owner_id,reserved_seconds,started_ms) VALUES(?,?,?,?)",

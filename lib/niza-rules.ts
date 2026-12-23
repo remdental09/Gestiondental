@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "voz-cierre-saldo", tipo: "motor", motores: "base",
+    orden: ["cuelga", "termina la llamada"], ejemplo: "Niza, cuelga",
+    regla: "Al colgar, distingue el saldo disponible del cierre confirmado. Si falta la confirmación, evita anunciar un consumo definitivo.",
+    codigo: { archivo: "lib/live-close.ts", contiene: "export async function requestLiveClose" },
+    origen: { fecha: "2026-12-23", motivo: "Luis detectó demora al iniciar y minutos retenidos tras perder la respuesta del cierre." },
+    prueba: "tests/niza-live-cycle.test.mjs", estado: "vigente",
+  },
+  {
     id: "formularios-mapa-conocido", tipo: "clic-espera", motores: "base",
     orden: ["formulario", "editar datos", "edita los datos", "completa los datos", "completa la ficha", "llena los datos", "datos adicionales", "actualiza los datos"], ejemplo: "Completa los datos de la ficha: dirección Los Leones 100, comuna Providencia",
     regla: "Formularios: ya los conoces. Para «Editar datos», anamnesis o material nuevo llama fill_form con form (editar_datos, anamnesis, nuevo_material) y lo dictado: la app abre la ventana y escribe en la misma llamada. Al abrirse cualquier formulario, state.form trae todas sus cajas, casillas y botones: úsalo en vez de look_at_screen, list_buttons o scroll_screen. Pasa los nombres como los dijo («celular», «dirección», «sexo»): la app sabe qué caja es.",
