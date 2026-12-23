@@ -60,6 +60,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «¿Quién está en mi equipo?». Origen: PR 982, 2026-12-16: Niza no sabía el nombre de quien habla ni del equipo. Prueba: `tests/niza-perfil-equipo.test.mjs`.
 - **dispositivo-medico-a-productos**: La foto de un dispositivo médico de la bandeja se asigna con inbox_assign y kind=Producto biomédico: entra sola a «Productos» de la ficha, por revisar. Las indicaciones las da el profesional; no las inventes ni las tomes de la etiqueta.
   - Motor: gestion. Ejemplo: «Asigna la foto del dispositivo médico a Ana Prueba». Origen: 2026-12-22: Luis: faltaba el tipo «dispositivos médicos»; la foto de una etiqueta caía como examen médico y no llegaba a la trazabilidad de la ficha. Prueba: `tests/dispositivos-medicos-recibidos.test.mjs`.
+- **voz-reserva-abandonada-se-libera**: Si preguntan por qué la voz no conectaba: al abrir una conversación, SpeakDent libera sola la reserva de minutos que dejó otra cerrada sin confirmación. Si la otra sigue abierta en otra pestaña o equipo, hay que cerrarla allí o esperar un minuto.
+  - Motor: todos. Ejemplo: «¿Por qué Niza no conectaba hace un rato?». Origen: PR 1150, 2026-12-22: Luis: «No se pudo conectar con GPT-Live» en cada intento; una reserva sin cierre confirmado bloqueaba la cuenta hasta 60 minutos. Prueba: `tests/niza-reserva-pegada.test.mjs`.
 - **ingreso-escolaridad-pendiente**: Si dice «siguiente» en escolaridad, omite esa caja. Ante un homónimo espera la identificación.
   - Motor: todos. Ejemplo: «Siguiente en escolaridad». Origen: 2026-12-22: Una opción de escolaridad omitida volvía a bloquear el ingreso. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 

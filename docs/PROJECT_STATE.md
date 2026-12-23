@@ -1145,7 +1145,7 @@ La cancelación de una cita nativa desde el MCP o la agenda por box conserva el 
 
 ## Distribución personal de minutos de Niza
 
-Se añadió un fondo manual de minutos y asignaciones por cuenta en el panel de desarrollador. El modo anterior sigue activo hasta que un desarrollador habilita la distribución. El fondo se concilia con el saldo de OpenAI fuera de la aplicación. Los minutos son equivalentes conservadores de voz activa y no representan transferencias de crédito de OpenAI. El cierre confirmado por el proveedor descuenta el tiempo de sesión. Las sesiones inciertas conservan la reserva hasta la conciliación. Los excesos bloquean nuevas sesiones hasta revisión del administrador.
+Se añadió un fondo manual de minutos y asignaciones por cuenta en el panel de desarrollador. El modo anterior sigue activo hasta que un desarrollador habilita la distribución. El fondo se concilia con el saldo de OpenAI fuera de la aplicación. Los minutos son equivalentes conservadores de voz activa y no representan transferencias de crédito de OpenAI. El cierre confirmado por el proveedor descuenta el tiempo de sesión. Una sesión cerrada sin confirmación de OpenAI conserva la reserva solo hasta que la misma cuenta abre otra: entonces se cobra lo observado (mínimo 15 s, motivo `superseded_estimate`) y se libera (22-dic-2026, `releaseStaleAllocation` en `app/live-guard.ts`; antes cada inicio fallaba hasta una hora con «No se pudo conectar con GPT-Live»). Si la otra sesión sigue viva, se avisa que Niza está abierta en otro equipo. Sin una apertura nueva rige el tope de 60 minutos. Los excesos bloquean nuevas sesiones hasta revisión del administrador.
 
 ## Historial escrito de Niza
 

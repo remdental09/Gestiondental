@@ -678,6 +678,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/dispositivos-medicos-recibidos.test.mjs", estado: "vigente",
   },
   {
+    id: "voz-reserva-abandonada-se-libera", tipo: "comportamiento", motores: "base",
+    orden: ["no conecta", "no conectaba", "no se pudo conectar", "abierta en otro"], ejemplo: "¿Por qué Niza no conectaba hace un rato?",
+    regla: "Si preguntan por qué la voz no conectaba: al abrir una conversación, SpeakDent libera sola la reserva de minutos que dejó otra cerrada sin confirmación. Si la otra sigue abierta en otra pestaña o equipo, hay que cerrarla allí o esperar un minuto.",
+    codigo: { archivo: "app/api/live/session/route.ts", contiene: "await releaseStaleAllocation(guardDb, voiceOwner)" },
+    origen: { pr: 1150, fecha: "2026-12-22", motivo: "Luis: «No se pudo conectar con GPT-Live» en cada intento; una reserva sin cierre confirmado bloqueaba la cuenta hasta 60 minutos." },
+    prueba: "tests/niza-reserva-pegada.test.mjs", estado: "vigente",
+  },
+  {
     id: "vista-borrador-voz-estable", tipo: "vista", motores: "base",
     orden: ["borrador"], ejemplo: "Muéstrame el borrador del presupuesto",
     regla: "Una petición explícita de ver el borrador solo permite mostrarlo. Si falta la orden, conserva el borrador y pregunta una vez.",

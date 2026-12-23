@@ -5,7 +5,7 @@ import { env, waitUntil } from "cloudflare:workers";
 import { clinicalFunctions } from "@/lib/live-clinical";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
-import { reserveLive, abandonStart, attachLive, closeGuard, type GuardDb } from "@/app/live-guard";
+import { reserveLive, releaseStaleAllocation, abandonStart, attachLive, closeGuard, type GuardDb } from "@/app/live-guard";
 import { guardedCallResumeInstruction } from "@/lib/live-call-interruption";
 import { LIVE_HANGUP_INSTRUCTION } from "@/lib/live-hangup";
 import { closeLiveSideband } from "@/lib/live-sideband";
@@ -150,6 +150,8 @@ export async function POST(request: Request) {
     if(!await reserveLive(guardDb,voiceOwner,guardToken))return json({error:"No se pudo reservar esta conexión de voz. Vuelve a intentarlo."},409);
   }catch{return json({error:"No se pudo reservar la sesión de voz."},503);}
   try {
+    // Antes de leer el crédito: una reserva abandonada también descontaría tiempo que ya nadie está usando.
+    if (await releaseStaleAllocation(guardDb, voiceOwner) === "busy") return json({ error: "Niza ya está abierta con tu cuenta en otra pestaña o equipo. Ciérrala allí o espera un minuto y vuelve a intentar." }, 409);
     // Revisar una sola vez el crédito antes de reservar minutos y crear una sesión facturable.
     try { credit = await readLiveCredit(voiceOwner); }
     catch { return json({ error: "No se pudo revisar el crédito de minutos de Niza. Vuelve a intentar." }, 503); }
@@ -323,7 +325,10 @@ export async function POST(request: Request) {
       interruptionGreeting: callInterruptionGreeting(speaker.fullName),
     }, 201);
   } catch (cause) {
+    // Sin esto el motivo real se perdía. Solo mensajes técnicos: nunca hay texto clínico en esta ruta.
+    console.error("[niza-live-start-exception]", cause instanceof Error ? `${cause.name}: ${cause.message.slice(0, 200)}` : "desconocido");
     const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || /timed out|timeout/i.test(cause.message));
+    if (cause instanceof Error && cause.message === "allocation_frozen") return json({ error: "Los minutos de Niza están pausados hasta que el administrador revise el fondo en Desarrollador." }, 429);
     return json({ error: timedOut ? "La conexión tardó demasiado. Vuelve a iniciar la sesión." : "No se pudo conectar con GPT-Live." }, 502);
   } finally {
     if(!delivered){
