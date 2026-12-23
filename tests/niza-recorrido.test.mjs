@@ -3,8 +3,60 @@ import assert from "node:assert/strict";
 import { desktopPlan, destination, openTaskModule, TaskMemory } from "../lib/niza-desktop-task.ts";
 import { executeTaskRow, parseTaskRows } from "../lib/live-task-sequence.ts";
 
-test("recorrido sin voz interpreta hasta 48 órdenes completas sin aceptar escrituras ni mezclar fichas", () => {
-  const rows = desktopPlan("Abre Evoluciones y luego abre Presupuestos y abre Pagos", 7);
+import { readFileSync } from "node:fs";
+import { QuietQuestions, clarification, requiredQuestion } from "../lib/niza-quiet-voice.ts";
+
+test("el botón silencioso inicia voz sin casillas y descarta el audio antes de enlazar reproductor o amplificador",()=>{
+  const read = path => readFileSync(new URL("../"+path, import.meta.url),"utf8");
+  const desktop=read("components/niza-desktop-task.tsx"), panel=read("components/gpt-live-panel.tsx");
+  assert.doesNotMatch(desktop,/<(?:input|textarea)|Ejecutar sin voz/);
+  assert.match(desktop,/onClick=\{start\}/);
+  assert.match(panel,/quietRequested.current = true; void startSession\(\)/);
+  const audio=panel.slice(panel.indexOf("voicePeer.ontrack"),panel.indexOf("const handledCalls"));
+  assert.match(audio,/if \(quiet\)[\s\S]*event.track.enabled = false;\s*return;[\s\S]*bindVoiceOutput/);
+  assert.match(read("app/api/live/session/route.ts"),/startupSeeded = input.startupVersion === 1 && !quiet/);
+});
+
+test("se oyen aclaraciones y confirmaciones, no saludos, informes ni ofrecimientos",()=>{
+  for(const text of ["Hola, ¿en qué puedo ayudarte?", "Voy a revisar.", "Guardado. ¿Algo más?", "¿Quieres que lo imprima?", "¡Listo!", "¿Cómo estás?"])
+    assert.equal(clarification(text),"");
+  assert.equal(clarification("Un segundo. ¿En qué box?"),"¿En qué box?");
+  assert.equal(clarification("¿Cuál de las dos fichas?"),"¿Cuál de las dos fichas?");
+  assert.equal(requiredQuestion('{"done":true,"message":"Listo","question":"¿Algo más?"}'),"");
+  assert.equal(requiredQuestion('{"nextQuestion":"¿Qué fecha?"}'),"¿Qué fecha?");
+  const prompt="Pieza 2.5, cara mesial. ¿La guardo?";
+  assert.equal(requiredQuestion(JSON.stringify({question:prompt,needsVoiceConfirmation:true})),prompt);
+});
+
+test("la pregunta no se duplica por deltas, cierre y herramienta, el micrófono vuelve al terminar",async t=>{
+  const spoken=[],gate=[],shown=[];
+  const synth={getVoices:()=>[{localService:true,lang:"es-CL"}],speak:u=>spoken.push(u),cancel(){}};
+  globalThis.window={speechSynthesis:synth};
+  globalThis.SpeechSynthesisUtterance=class{constructor(text){this.text=text}};
+  t.after(()=>{delete globalThis.window;delete globalThis.SpeechSynthesisUtterance});
+  const voice=new QuietQuestions(()=>gate.push(voice.speaking),q=>shown.push(q));
+  voice.newTurn();
+  voice.output("¿Para qué ",false);voice.output("fecha?",false);
+  voice.ask("¿Para qué fecha?");
+  voice.output("¿Para qué fecha?",true);
+  spoken[0].onend();
+  assert.deepEqual(gate,[true,false]);
+  voice.newTurn();
+  voice.output("¿Qué pieza?",true);
+  await new Promise(resolve=>setTimeout(resolve,175));
+  assert.deepEqual(spoken.map(u=>u.text),["¿Para qué fecha?","¿Qué pieza?"]);
+  voice.stop();
+  assert.equal(voice.speaking,false);
+  synth.getVoices=()=>[{localService:false,lang:"es-CL"}];
+  voice.newTurn();
+  voice.ask("¿Qué material?");
+  await new Promise(resolve=>setTimeout(resolve,950));
+  assert.match(shown.at(-1),/Responde por voz/);
+  assert.equal(spoken.length,2);
+});
+
+test("recorrido hablado interpreta hasta 48 órdenes completas sin aceptar escrituras ni mezclar fichas", () => {
+  const rows = desktopPlan("Niza, abre Evoluciones, luego abre Presupuestos y abre Pagos.", 7);
   assert.deepEqual(rows.map(x => destination(x.en, 7).tab), ["evoluciones","presupuestos","pagos"]);
   assert.deepEqual(desktopPlan("Ve a Agenda\nMuestra Hoy\nComprueba Hoy").map(x => x.accion), ["abrir","mostrar","comprobar"]);
   assert.equal(destination("Pagos").kind,"section");

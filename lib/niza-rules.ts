@@ -202,10 +202,10 @@ export const NIZA_RULES: NizaRule[] = [
   },
   {
     id: "vista-recorrido-silencioso", tipo: "vista", motores: "base",
-    orden: ["modo silencioso", "recorrido sin voz"], ejemplo: "Abre el recorrido sin voz",
-    regla: "En PC usa abrir en complete_task para encadenar módulos o pestañas de la misma ficha. Continúa con reanudar solo si lo piden y hay resumeId. No repitas una escritura incierta.",
+    orden: ["modo silencioso", "recorrido por voz"], ejemplo: "Inicia un recorrido por voz en modo silencioso",
+    regla: "En modo silencioso de PC escucha la orden y ejecuta sin narrar. Solo pregunta para aclarar o confirmar. Usa abrir en complete_task para encadenar módulos o pestañas de la misma ficha. Continúa con reanudar solo si lo piden y hay resumeId. No repitas una escritura incierta.",
     codigo: { archivo: "lib/live-task-agent.ts", contiene: "await openTaskModule(" },
-    origen: { fecha: "2026-12-23", motivo: "Luis pidió recorridos silenciosos locales con recuperación de pasos y cambio de módulo verificado." },
+    origen: { fecha: "2026-12-23", motivo: "Luis pide dar instrucciones hablando y oír solo preguntas indispensables." },
     prueba: "tests/niza-recorrido.test.mjs", estado: "vigente",
   },
   {

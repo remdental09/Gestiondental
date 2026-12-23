@@ -22,11 +22,11 @@ export function destination(name: string, patientId?: number): LiveNavigation | 
 
 /** Solo navegación, desplazamiento y lectura. Rechazar la orden completa si queda texto sin interpretar. */
 export function desktopPlan(order: string, patientId?: number): TaskRow[] | string {
-  const parts = order.trim().replace(/[.]$/, "").split(/\s*(?:[;\n]|\s+(?:y\s+)?(?:luego|después|despues)\s+|\s+y\s+(?=abre |muestra |comprueba |ve a ))\s*/i);
+  const parts = order.trim().replace(/^niza[, ]+/i, "").replace(/[.]$/, "").split(/\s*(?:[;\n]|,\s*(?:y\s+)?(?:luego\s+|después\s+)?(?=abre |muestra |comprueba |ve a )|\s+(?:y\s+)?(?:luego|después|despues)\s+|\s+y\s+(?=abre |muestra |comprueba |ve a ))\s*/i);
   const rows = [];
   for (const part of parts) {
     const match = /^(abre|abrir|ve a|ir a|muestra|muéstrame|mostrar|busca en pantalla|comprueba|verifica|comprobar)\s+(.+)$/i.exec(part.trim());
-    if (!match) return "Usa abre, muestra o comprueba en cada paso. No ejecuté la secuencia.";
+    if (!match) return "Di abre, muestra o comprueba en cada paso. No ejecuté la secuencia.";
     const accion = /^(abre|abrir|ve a|ir a)$/i.test(match[1]) ? "abrir" : /^(comprueba|verifica|comprobar)$/i.test(match[1]) ? "comprobar" : "mostrar";
     const en = accion === "abrir" ? match[2].replace(/^(?:la pestaña de |la sección de |los |las |la |el )/i, "") : match[2];
     if (accion === "abrir" && !destination(en, patientId))

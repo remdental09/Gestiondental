@@ -20,6 +20,7 @@ export const liveTaskFunctions = [{
       detalle: { type: "string", description: "Otro dato dicho: tipo, etapa o rol («pilar», «perno de fibra», «instalación»)" },
       fecha: { type: "string", description: "Solo si dijo una fecha distinta de hoy" },
       nota: { type: "string", description: "Texto que pidió anotar" },
+      recorrido: { type: "string", description: "Orden hablada literal de consulta en PC, por ejemplo Abre Evoluciones y luego abre Pagos. No combinar con otros campos." },
       reanudar: { type: "string", description: "resumeId de una secuencia detenida, solo a petición del profesional" },
       pasos: {
         type: "array", maxItems: MAX_TASK_STEPS, description: `Hasta ${MAX_TASK_STEPS} pasos. Usa nombres visibles de la misma ficha.`,

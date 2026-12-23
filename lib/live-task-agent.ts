@@ -1,6 +1,6 @@
 import { captureQuickSave, verifyQuickSave } from "./quick-evolution-proof.ts";
 import { executeTaskRow, parseTaskRows, rowText, TaskProgress, type TaskRow } from "./live-task-sequence.ts";
-import { destination, openTaskModule, type ModuleAccess, type TaskMemory } from "./niza-desktop-task.ts";
+import { desktopPlan, destination, openTaskModule, type ModuleAccess, type TaskMemory } from "./niza-desktop-task.ts";
 import { actTurn } from "./live-showcase.ts";
 import { readWhole, type LiveRead } from "./live-write-verify.ts";
 import { activeDialog, dialogTitle, fieldValue, visible } from "./live-ui.ts";
@@ -319,6 +319,13 @@ export async function runLiveTask(args: Record<string, unknown>, approved = fals
     return runRows(point.rows, { pasos: point.rows }, false, context, point.next);
   }
   context.memory?.clear();
+  if (args.recorrido !== undefined) {
+    if (!context.modules || approved || typeof args.recorrido !== "string" || Object.keys(args).length !== 1)
+      return { done: false, message: "Usa solo una orden de recorrido en el escritorio." };
+    const plan = desktopPlan(args.recorrido, context.patientId);
+    if (typeof plan === "string") return { done: false, message: plan };
+    return runRows(plan, args, false, { ...context, quiet: true });
+  }
   const rows = parseTaskRows(args.pasos);
   if (typeof rows === "string") return { done: false, message: rows };
   if (!rows.length) {
