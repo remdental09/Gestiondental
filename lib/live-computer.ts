@@ -9,7 +9,7 @@ import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, noteRef, refFor, refNote } from "./live-refs.ts";
 import { isMenu, noteExpanded, openPanel, panelTitle } from "./live-panel.ts";
 import { closeSelectList, openSelectList, opensAsList } from "./live-select-list.ts";
-import { toothButton, toothFromLabel } from "./live-tooth-target.ts";
+import { toothButton, toothFromLabel, toothOnScreen } from "./live-tooth-target.ts";
 import { pickByFieldName } from "./niza-form-map.ts";
 import { showAct } from "./live-showcase.ts";
 import { watchScreen, type ScreenWatch } from "./live-settle.ts";
@@ -153,7 +153,7 @@ function valueOf(el: HTMLElement): string | null {
   return null;
 }
 
-function describe(el: HTMLElement): string {
+function describe(el: HTMLElement, place = placeNow()): string {
   const ref = refFor(el);
   const kind = kindOf(el);
   const label = elementLabel(el);
@@ -166,7 +166,7 @@ function describe(el: HTMLElement): string {
   const double = el.getAttribute("data-live-double") || el.parentElement?.getAttribute("data-live-double");
   if (double) line += ` [doble clic: ${double}]`;
   const context = contextLabel(el);
-  noteRef(ref, { label, context, kind, place: placeNow() });
+  noteRef(ref, { label, context, kind, place });
   if (context && normalizeLabel(context) !== normalizeLabel(label)) line += ` — en ${clean(context, 50)}`;
   return line;
 }
@@ -174,7 +174,7 @@ function describe(el: HTMLElement): string {
 /** Pantalla en que se entregó una referencia: la ruta, la ficha (va en el título de la página) y la ventana abierta. */
 function placeNow(): string {
   const dialog = activeDialog();
-  return [location.pathname, location.search, document.title, dialog ? screenTitle() : ""].join("|");
+  return [location.pathname, location.search, document.title, dialog ? screenTitle() : "", toothOnScreen() ?? ""].join("|");
 }
 
 // ——— Lo que se ve ———
@@ -230,7 +230,8 @@ function locateUi(args: Record<string, unknown>): { elements: HTMLElement[]; mat
 
 async function scrollToUi(args: Record<string, unknown>): Promise<ComputerResult> {
   const boundary = activeDialog() ?? null;
-  const tooth = args.ref || args.context ? null : toothFromLabel(args.query);
+  const chartScope = !args.context || typeof args.context === "string" && /^(?:odontograma|odontograma de la ficha)$/.test(normalizeLabel(args.context));
+  const tooth = !args.ref && chartScope ? toothFromLabel(args.query) : null;
   let el: HTMLElement | null = tooth ? await toothButton(tooth) : null;
   if (typeof args.ref === "string" && args.ref.trim()) {
     el = elementForRef(args.ref);
@@ -241,7 +242,12 @@ async function scrollToUi(args: Record<string, unknown>): Promise<ComputerResult
     if (found.elements.length > 1) return { done: false, matches: found.matches, total: found.elements.length, message: "Hay varios destinos. Elige una referencia de matches." };
     el = found.elements[0] ?? null;
   }
-  if (!el) return { done: false, inView: false, message: "No encontré ese destino en la vista activa. Indica su nombre o contexto." };
+  if (!el) {
+    const alternatives = args.context || args.kind ? locateUi({ query: args.query }) : null;
+    if (alternatives?.matches.length) return { done: false, inView: false, matches: alternatives.matches, total: alternatives.elements.length,
+      message: "El contexto pedido no coincide. Revisa las referencias y la pieza en matches antes de desplazarte." };
+    return { done: false, inView: false, view: [...viewHead(), ...snapshot({ maxLines: VIEW_LINES }).lines], message: "No encontré ese destino en la vista activa. Revisa view antes de repetir." };
+  }
   await unfold(el);
   // Un menú en un portal tiene su propio contenedor visible.
   const limit = boundary?.contains(el) ? boundary : scopes().find(root => root !== document.body && root.contains(el!)) ?? null;
@@ -262,6 +268,7 @@ type Snapshot = { lines: string[]; elements: HTMLElement[]; above: number; below
 export function snapshot(options: { all?: boolean; query?: string; maxLines?: number; maxChars?: number; deep?: boolean; only?: HTMLElement } = {}): Snapshot {
   const lines: string[] = [];
   const elements: HTMLElement[] = [];
+  const place = placeNow();
   const max = options.maxLines ?? 160;
   const maxChars = options.maxChars ?? 9000;
   let above = 0, below = 0, chars = 0, truncated = false;
@@ -289,7 +296,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       const name = el.getAttribute("aria-label");
       const zones = el.tagName.toLowerCase() === "svg" ? drawingZones(el) : [];
       if (name && where(el)) push("dibujo: " + clean(name, 80) + (zones.length ? ` (${zones.length} zonas que se pueden pulsar: búscalas con query)` : ""));
-      if (deep) for (const zone of zones) if (where(zone)) push(describe(zone), zone);
+      if (deep) for (const zone of zones) if (where(zone)) push(describe(zone, place), zone);
       return;
     }
     if (el !== root && roots.includes(el)) return; // ya se leyó, o se leerá, por su cuenta
@@ -302,7 +309,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
     if (isInteractive(el)) {
       const label = elementLabel(el);
       // Anular/eliminar un pago: Niza lo ve y lo señala, pero no lo pulsa (único límite, 20-dic-2026).
-      if (where(el)) push(describe(el) + (protectedControl(el, label) ? " [solo a mano: puedes señalarlo]" : ""), el);
+      if (where(el)) push(describe(el, place) + (protectedControl(el, label) ? " [solo a mano: puedes señalarlo]" : ""), el);
       // Una fila o tarjeta clicable puede tener botones adentro: también se ven.
       if (!el.matches(NATIVE)) for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
       return;
@@ -396,21 +403,25 @@ function relocate(ref: string, accept: (el: HTMLElement) => boolean): HTMLElemen
 
 function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => boolean = () => true): Found {
   if (typeof args.ref === "string" && args.ref.trim()) {
-    const element = elementForRef(args.ref);
-    if (!element || !visible(element)) {
-      const again = relocate(args.ref, accept);
-      if (again) return { element: again };
+    let current = elementForRef(args.ref);
+    if (!current || !visible(current)) current = relocate(args.ref, accept);
+    if (!current) {
       // Con la pantalla de ahora en la misma respuesta, Niza corrige sin otra vuelta.
       const shot = snapshot({ maxLines: VIEW_LINES });
       received = { url: location.pathname + location.search, dialog: layerTitle(), lines: new Set(shot.lines) };
       return { error: { done: false, view: [...viewHead(), ...shot.lines], message: `«${args.ref}» ya no está en pantalla (la pantalla cambió). En view está la pantalla de ahora: elige ahí y repite.` } };
     }
-    if (!accept(element) || !scopes().some(root => root.contains(element)) || own(element) ||
-        (typeof args.context === "string" && !normalizeLabel(contextLabel(element)).includes(normalizeLabel(args.context))) ||
-        (typeof args.label === "string" && args.label.trim() && normalizeLabel(args.label) !== normalizeLabel(elementLabel(element)))) {
-      return {error:{done:false,message:"La referencia no coincide con el control o formulario activo. Vuelve a consultar look_at_screen."}};
+    const note = refNote(args.ref);
+    const target = current;
+    if (!accept(target) || !scopes().some(root => root.contains(target)) || own(target) ||
+        (note && note.place !== placeNow() && isListTarget(target)) ||
+        (typeof args.context === "string" && !normalizeLabel(contextLabel(target)).includes(normalizeLabel(args.context))) ||
+        (typeof args.label === "string" && args.label.trim() && normalizeLabel(args.label) !== normalizeLabel(elementLabel(target)))) {
+      const shot = snapshot({ all: true, deep: true, maxLines: 600, maxChars: 60_000 });
+      const choices = shot.elements.filter(el => accept(el) && !own(el)).slice(0, 12).map(el => describe(el));
+      return { error: { done: false, view: [...viewHead(), ...choices], message: "La referencia no coincide con el control o formulario activo. Revisa las referencias actuales en view y confirma el contexto antes de elegir." } };
     }
-    return { element };
+    return { element: target };
   }
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (!wanted) return { error: { done: false, message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
@@ -553,6 +564,21 @@ export async function humanClick(el: HTMLElement, options: { double?: boolean; h
 // ——— Comprobar que se ve ———
 const EXPECT_MS = 4000;
 
+/** La pieza ya se veía antes del doble clic. Solo su propia ventana prueba que se amplió. */
+export function toothDetailMatches(fdi: string, current: string | null): boolean {
+  return /^[1-8][1-8]$/.test(fdi) && fdi === current;
+}
+
+async function verifyToothDetail(fdi: string) {
+  for (let i = 0; i < 20; i++) {
+    const current = activeDialog()?.getAttribute("data-live-tooth-detail") ?? null;
+    if (toothDetailMatches(fdi, current)) return { verified: true, note: " Se abrió el detalle de la pieza solicitada." };
+    if (current) break;
+    await wait(75);
+  }
+  return { verified: false, note: " No aparece el detalle de esa pieza." };
+}
+
 /** El elemento más interno, dentro de una zona, cuyo texto contiene lo buscado. */
 function innermostWith(el: HTMLElement, query: string): HTMLElement | null {
   // El panel de Niza repite lo que se pidió: su propio texto no prueba que la app lo muestre.
@@ -635,6 +661,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     const options = Array.from(list.options).map(option => clean(option.textContent)).filter(Boolean).slice(0, 40);
     return await afterAction(before, `Desplegué «${label}»: ${options.length} opciones a la vista.`, { pressed: true, options });
   }
+  const detailFdi = args.double === true && !args.hover ? el.closest("[data-tooth-cell]")?.getAttribute("data-tooth-cell") : null;
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
   if (!args.hover) {
     const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
@@ -642,9 +669,13 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   }
   // La comprobación va antes de leer la pantalla: lo que tardó en llegar (o el desplazamiento) queda en la vista que recibe Niza.
   let check: Awaited<ReturnType<typeof verifyShown>> | null = null;
-  if (expected(args)) {
+  if (expected(args) || detailFdi) {
     await before.watch.quiet();
-    if (!tabs.blocked) check = await verifyShown(expected(args));
+    if (!tabs.blocked) {
+      if (detailFdi) check = await verifyToothDetail(detailFdi);
+      const genericDetail = /^(?:(?:vista|ventana|detalle|imagen) (?:de )?(?:la )?pieza|pieza(?: en grande| ampliada| 3d)?|vista 3d|odontograma en grande)$/.test(normalizeLabel(expected(args)));
+      if (expected(args) && (!check || check.verified && !genericDetail)) check = await verifyShown(expected(args));
+    }
   }
   const result = await afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
   if (!args.hover) noteExpanded(el);
@@ -654,6 +685,11 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     if (invalid) return {...result,done:false,message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
   }
   if (check) {
+    if (!check.verified && args.double === true) {
+      const shot = snapshot({ maxLines: VIEW_LINES });
+      return { ...result, done: false, verified: false, view: [...viewHead(), ...shot.lines],
+        message: "No pude verificar el resultado del doble clic. No lo repitas. Revisa la ventana y los controles de view." + check.note };
+    }
     return { ...result, done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), message: result.message + check.note };
   }
   // El foco cambia con cualquier clic: por sí solo no prueba que haya pasado algo.

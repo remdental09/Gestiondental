@@ -5,6 +5,14 @@
  */
 export type TurnState = { turn: number; final: boolean; text: string; fresh: boolean };
 
+/** Solo lectura. No finaliza el turno ni autoriza guardar, descartar, imprimir o enviar. */
+export function settledDraftView(text: string, endedAt: number, lastInput: number, now: number): boolean {
+  if (!endedAt || !lastInput || now - Math.max(endedAt, lastInput) < 1200 || now - endedAt > 10000) return false;
+  const phrase = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.,!¡]/g, " ").replace(/\s+/g, " ").trim();
+  return /^(?:niza )?(?:por favor )?(?:muestrame|muestra|ensename|quiero ver|abre) (?:el |mi |este )?(?:borrador(?: del presupuesto)?|presupuesto)(?: en pantalla)?(?: por favor)?$/.test(phrase);
+}
+
 const hasWords = (value: string) => /[\p{L}\p{N}]/u.test(value);
 /** Palabras que llegan tras una frase ya final (o con voz nueva sin resolver) son una orden nueva, no la continuación de la anterior. */
 const begin = (s: TurnState): TurnState => s.fresh || s.final ? { turn: s.turn + 1, final: false, text: "", fresh: false } : s;

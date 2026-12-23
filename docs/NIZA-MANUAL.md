@@ -60,6 +60,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «¿Quién está en mi equipo?». Origen: PR 982, 2026-12-16: Niza no sabía el nombre de quien habla ni del equipo. Prueba: `tests/niza-perfil-equipo.test.mjs`.
 - **dispositivo-medico-a-productos**: La foto de un dispositivo médico de la bandeja se asigna con inbox_assign y kind=Producto biomédico: entra sola a «Productos» de la ficha, por revisar. Las indicaciones las da el profesional; no las inventes ni las tomes de la etiqueta.
   - Motor: gestion. Ejemplo: «Asigna la foto del dispositivo médico a Ana Prueba». Origen: 2026-12-22: Luis: faltaba el tipo «dispositivos médicos»; la foto de una etiqueta caía como examen médico y no llegaba a la trazabilidad de la ficha. Prueba: `tests/dispositivos-medicos-recibidos.test.mjs`.
+- **ingreso-escolaridad-pendiente**: Si dice «siguiente» en escolaridad, omite esa caja. Ante un homónimo espera la identificación.
+  - Motor: todos. Ejemplo: «Siguiente en escolaridad». Origen: 2026-12-22: Una opción de escolaridad omitida volvía a bloquear el ingreso. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
@@ -103,6 +105,10 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «¿Qué citas tengo en la agenda mañana?». Origen: 2026-12-21: Colega de Luis: «se demora ene con la agenda de Google, retrasa las respuestas». Cada consulta pedía un token nuevo y leía los tramos uno tras otro. Prueba: `tests/agenda-google-rapida.test.mjs`.
 - **presupuesto-sigue-mientras-dicta**: Que el profesional siga hablando o cambie de pantalla no detiene lo que ya se está anotando en un presupuesto con paciente o borrador indicado.
   - Motor: gestion. Ejemplo: «Agrega una resina en la 1.4 (y sigue dictando)». Origen: 2026-12-21: Decir la prestación siguiente mientras se anotaba la anterior la rechazaba con «Cambió la ficha o el formulario». Prueba: `scripts/test-niza-budget-engine-browser.mjs`.
+- **documento-campos-pendientes**: Con campos pendientes, espera la respuesta y retoma el documento sin emitir otra copia. Una pausa explícita se respeta.
+  - Motor: todos. Ejemplo: «Retoma el documento pendiente». Origen: 2026-12-22: El corte por inactividad interrumpía documentos con campos aún pendientes. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
+- **odontograma-referencia-activa**: Comprueba pieza y ventana en view antes de elegir. Si cambió la referencia o no se verificó el doble clic, revisa los controles actuales sin repetir el gesto.
+  - Motor: todos. Ejemplo: «Selecciona corona PFU». Origen: 2026-12-22: Una referencia vencida y las tarjetas de coronas parecidas bloqueaban la selección. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 
 ### Confirmaciones por voz
 
@@ -174,6 +180,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Hazle un presupuesto nuevo a Juan Pérez». Origen: PR 1073, 2026-12-19: El presupuesto se abría solo y tapaba lo que el profesional miraba. Prueba: `tests/niza-new-budget.test.mjs`.
 - **presupuesto-abrir-referencia**: Si el profesional pide abrir o mostrar el borrador inequívocamente identificado, también con «¿Puedes abrirlo?», usa show_budget_draft tanto por voz como por chat. No muestres la pantalla si no lo solicitó.
   - Motor: gestion. Ejemplo: «¿Puedes abrirlo, el borrador?». Origen: 2026-12-20: Una petición expresa de abrir el borrador fue rechazada por los filtros de presentación. Prueba: `tests/niza-budget-presentation.test.mjs`.
+- **vista-borrador-voz-estable**: Una petición explícita de ver el borrador solo permite mostrarlo. Si falta la orden, conserva el borrador y pregunta una vez.
+  - Motor: todos. Ejemplo: «Muéstrame el borrador del presupuesto». Origen: 2026-12-22: La voz llegaba por fragmentos sin evento final y bloqueaba la vista del borrador. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 
 ## Reglas por tema
 

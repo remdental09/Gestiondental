@@ -677,6 +677,38 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-22", motivo: "Luis: faltaba el tipo «dispositivos médicos»; la foto de una etiqueta caía como examen médico y no llegaba a la trazabilidad de la ficha." },
     prueba: "tests/dispositivos-medicos-recibidos.test.mjs", estado: "vigente",
   },
+  {
+    id: "vista-borrador-voz-estable", tipo: "vista", motores: "base",
+    orden: ["borrador"], ejemplo: "Muéstrame el borrador del presupuesto",
+    regla: "Una petición explícita de ver el borrador solo permite mostrarlo. Si falta la orden, conserva el borrador y pregunta una vez.",
+    codigo: { archivo: "lib/live-transcript-turn.ts", contiene: "settledDraftView" },
+    origen: { fecha: "2026-12-22", motivo: "La voz llegaba por fragmentos sin evento final y bloqueaba la vista del borrador." },
+    prueba: "tests/niza-incidentes-22dic.test.mjs", estado: "vigente",
+  },
+  {
+    id: "ingreso-escolaridad-pendiente", tipo: "comportamiento", motores: "base",
+    orden: ["escolaridad"], ejemplo: "Siguiente en escolaridad",
+    regla: "Si dice «siguiente» en escolaridad, omite esa caja. Ante un homónimo espera la identificación.",
+    codigo: { archivo: "lib/live-patient-intake.ts", contiene: "skip.includes(key)" },
+    origen: { fecha: "2026-12-22", motivo: "Una opción de escolaridad omitida volvía a bloquear el ingreso." },
+    prueba: "tests/niza-incidentes-22dic.test.mjs", estado: "vigente",
+  },
+  {
+    id: "documento-campos-pendientes", tipo: "clic-espera", motores: "base",
+    orden: ["pendiente"], ejemplo: "Retoma el documento pendiente",
+    regla: "Con campos pendientes, espera la respuesta y retoma el documento sin emitir otra copia. Una pausa explícita se respeta.",
+    codigo: { archivo: "lib/live-task.ts", contiene: "value.pendingFields" },
+    origen: { fecha: "2026-12-22", motivo: "El corte por inactividad interrumpía documentos con campos aún pendientes." },
+    prueba: "tests/niza-incidentes-22dic.test.mjs", estado: "vigente",
+  },
+  {
+    id: "odontograma-referencia-activa", tipo: "clic-espera", motores: "base",
+    orden: ["pfu"], ejemplo: "Selecciona corona PFU",
+    regla: "Comprueba pieza y ventana en view antes de elegir. Si cambió la referencia o no se verificó el doble clic, revisa los controles actuales sin repetir el gesto.",
+    codigo: { archivo: "lib/live-computer.ts", contiene: "note.place !== placeNow()" },
+    origen: { fecha: "2026-12-22", motivo: "Una referencia vencida y las tarjetas de coronas parecidas bloqueaban la selección." },
+    prueba: "tests/niza-incidentes-22dic.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

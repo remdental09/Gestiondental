@@ -155,7 +155,7 @@ function matchesFilter(label: string, context: string, filter: unknown) {
 }
 export const own = (element: Element) => !!element.closest('[data-testid^="gpt-live"]');
 
-const buttonLabel = (element: HTMLElement) => (element.getAttribute("aria-label") || labelledBy(element) || (element as HTMLInputElement).labels?.[0]?.textContent || (element.tagName === "INPUT" ? (element as HTMLInputElement).value : "") || element.textContent?.trim() || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+const buttonLabel = (element: HTMLElement) => (element.getAttribute("aria-label") || labelledBy(element) || (element as HTMLInputElement).labels?.[0]?.textContent || (element.tagName === "INPUT" ? (element as HTMLInputElement).value : "") || element.innerText?.trim() || element.textContent?.trim() || element.getAttribute("title") || "").replace(/\s+/g, " ").trim();
 
 function visibleButtons(): { label: string; context: string; element: HTMLElement }[] {
   const found: { label: string; context: string; element: HTMLElement }[] = [];
@@ -201,6 +201,18 @@ export function missingButtonMessage(wanted: string, dialog: HTMLElement | undef
 
 /** Busca el botón pedido; si no calza, prueba el formato con que lo listó la app: «Cerrar (Anamnesis…)» o «Cerrar (2)». */
 export function findWantedButton(wanted: string, candidates: ButtonInfo[]): { match?: ButtonInfo; ambiguous?: string[] } {
+  // La tarjeta muestra el nombre y la categoría juntos. «Corona» sola sigue siendo ambigua.
+  const request = normalizeLabel(wanted);
+  if (/^(?:pfu|corona (?:unitaria(?: pfu)?|pfu))$/.test(request)) {
+    const crowns = candidates.filter(item => /^corona unitaria\b/.test(normalizeLabel(item.label)));
+    if (crowns.length) return pickButton("Corona unitaria", crowns);
+  }
+  if (/^editar (?:los )?datos(?: del paciente)?$/.test(request)) {
+    const edits = candidates.filter(item => /^(?:editar (?:los )?datos(?: personales| del paciente)?|editar paciente|modificar datos del paciente)$/.test(normalizeLabel(item.label)));
+    if (edits.length === 1) return { match: edits[0] };
+    if (edits.length > 1) return { ambiguous: edits.map(item => item.label) };
+    return {};
+  }
   const first = pickButton(wanted, candidates);
   if (first.match) return first;
   const split = splitWantedLabel(wanted);
@@ -533,7 +545,12 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     if (list.match) return clickRef(lists[list.match.index].element, approved);
   }
   if (ambiguous) return { pressed: false, buttons: ambiguous, message: "Hay varios botones parecidos: " + ambiguous.join(", ") + ". Pregunta cuál (o repite con context)." };
-  if (!match) return { pressed: false, message: missingButtonMessage(wanted, dialog) };
+  if (!match) {
+    if (dialog && normalizeLabel(wanted) === "editar datos" && normalizeLabel(dialogTitle(dialog)) === "editar datos del paciente")
+      return { pressed: false, done: true, message: "La edición del paciente ya está abierta. Continúa con fill_form sobre este formulario." };
+    const visible = candidates.slice(0, 12).map(button => button.label.slice(0, 80));
+    return { pressed: false, buttons: visible, message: missingButtonMessage(wanted, dialog) };
+  }
   const target = buttons[match.index];
   // Sin ventanas emergentes: lo delicado se pregunta en voz alta y se pulsa solo con el «sí» hablado.
   if (needsSpokenYes(target.element, target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");

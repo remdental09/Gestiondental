@@ -49,6 +49,7 @@ const NEGATION = /\b(no|ni|nunca|tampoco)\b/;
 const NEGATED_ANSWERS = /\b(prefier[eo]|prefiera)? ?no (quiere|quiso|quiero|desea|deseo) (decir|decirlo|responder|contestar)|no (lo )?(dice|informa|responde)|no binari[oae]|no (tiene )?estudi[oó]s?|no estudio\b/g;
 function spokenProfileOption(key: LiveProfileKey, spoken: string): string | null {
   const folded = spoken.replace(/\btecnic[oa]s? profesional(es)?\b/g, "tecnica"); // «técnico profesional» es Técnica, no Universitaria
+  if (key === "education" && /^(?:sin instruccion|sin educacion formal|sin escolarizacion|no fue a la escuela|nunca fue al colegio)$/.test(folded)) return "Sin estudios";
   const rules = spokenRules[key] ?? [];
   if (key === "gender" && rules[0][0].test(folded)) return rules[0][1];
   if (key === "maritalStatus") return spokenMaritalStatus(folded, rules);

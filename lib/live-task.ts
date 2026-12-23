@@ -55,7 +55,8 @@ export function liveTaskUpdate(name: string, output: string, args: Record<string
   if (name === "fill_clinical_document") {
     if (value.needsVoiceConfirmation === true || Array.isArray(value.candidates) && value.candidates.length > 0 && value.emailed !== true && value.printed !== true && value.emitted !== true) return { kind: "documento", action: "start" };
     if (value.emitted === true || value.emailed === true || value.printed === true) return { action: "clear" };
-    if (typeof value.nextQuestion === "string" || typeof value.summary === "string" || value.saved === true || value.ready === true) return { kind: "documento", action: "start" };
+    if (value.inProgress === true || value.filled === true || Array.isArray(value.pendingFields) && value.pendingFields.length > 0 ||
+        typeof value.nextQuestion === "string" || typeof value.summary === "string" || value.saved === true || value.ready === true) return { kind: "documento", action: "start" };
     return null;
   }
   if (name === "press_button" && value.pressed === true && END_BUTTON.test(String(args.label ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase())) return { action: "clear" };

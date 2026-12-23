@@ -27,6 +27,8 @@ export function liveFailureMessage(output: string): string | null {
   if (typeof value.atEdge === "string" || value.resumeUnavailable === true) return null;
   // «Ya hay ficha con ese nombre: ¿es esa persona?» es la pregunta que evita duplicar, no un fallo (registro del 21-dic-2026).
   if (value.alreadyRegistered === true) return null;
+  // La pausa canceló el intento antes de ejecutar. Un fallo real o parcial sigue registrado.
+  if (value.stopped === true && value.executed === false && value.blocked === true && value.saved !== true && !value.error) return null;
   // Un borrador previamente abierto es un bloqueo explícito; un borrador recién preparado no lo es.
   const phase = operationPhase(value);
   const failed = phase === "failed" || phase === "partial" || (value.draftPending === true && value.created === false);
