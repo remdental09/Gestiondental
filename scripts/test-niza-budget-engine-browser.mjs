@@ -106,6 +106,8 @@ async function session({width,voice,label}){
    return send({preview:{to:'paciente1@example.test',from:'clinica@example.test'}});
   }
   if(path==='/api/niza/chat/history')return send({conversation:{id:'mock',updated_at:'2026-01-01',title:'Simulación'},rows:[],next:null});
+  if(path==='/api/niza/chat'&&body.input?.at(-1)?.role==='user'&&!call)
+    return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Listo, guardé el presupuesto.'}]}]});
   if(path==='/api/niza/chat'){if(call){const c=call;call=null;return send({output:[c]})}receipt=JSON.parse(body.input.at(-1).output);return send({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Recibo '+seq}]}]})}
   if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true});
   return send({});
@@ -172,8 +174,34 @@ try{
    if(n===49)assert.fail('No se recibió el rechazo en D1');
    await s.p.waitForTimeout(100);
   }
+  // Respuesta de éxito ficticia sin ninguna llamada. Solo se inyectan eventos del transporte.
+  const order='Guarda el presupuesto de PRUEBA_RESERVADA';
+  if(voice){
+   await s.p.evaluate(text=>{
+    mock.emit({type:'input_audio_buffer.speech_started'});
+    mock.emit({type:'session.input_transcript.done',transcript:text});
+    mock.emit({type:'session.output_transcript.done',transcript:'Listo, guardé el presupuesto.'});
+    mock.emit({type:'input_audio_buffer.speech_started'});
+    mock.emit({type:'session.input_transcript.done',transcript:'Gracias'});
+   },order);
+  }else{
+   await s.p.locator('[data-testid="niza-chat"] textarea').fill(order);
+   await s.p.getByTestId('niza-chat-send').click();
+   await s.p.waitForFunction(()=>document.querySelector('[data-testid=niza-chat]')?.innerText.includes('Listo, guardé el presupuesto.'));
+  }
+  for(let n=0;n<60;n++){
+   const row=await db.prepare("SELECT points FROM niza_operations WHERE tool='intent_review' AND result='unsupported_claim' AND "+mode).first();
+   if(row){assert.match(row.points,/want_save_budget/);assert.doesNotMatch(row.points,/PRUEBA_RESERVADA|guardé|first_call/);break}
+   if(n===59)assert.fail('Falta la alerta por éxito sin ejecución en '+mode);
+   await s.p.waitForTimeout(100);
+  }
+  assert.equal(store.writes,0);
   await s.p.evaluate(()=>window.showCenter());
   const center=s.p.getByTestId('niza-operation-center');
+  await center.getByRole('button',{name:'Órdenes por revisar',exact:true}).click();
+  const omission=center.locator('.nd-row').filter({hasText:'Éxito anunciado sin evidencia suficiente'}).filter({hasText:voice?/Manos libres|Con pantalla/:/Chat/});
+  await omission.getByText('Guardar presupuesto · Sin acción asociada').first().waitFor();
+  ok('Éxito sin ejecución detectado en '+(voice?'voz simulada':'chat'),'sin escritura');
   await center.getByRole('button',{name:'Presupuestos',exact:true}).click();
   await center.locator('.nd-row').filter({hasText:'Abrir borrador'}).first().waitFor();
   assert.equal(await center.getByLabel('Área',{exact:true}).inputValue(),'budgets');

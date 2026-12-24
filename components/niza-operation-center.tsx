@@ -17,10 +17,14 @@ type Flow={events:Operation[];hasMore:boolean};
 function OperationRow({row,now}:{row:Operation;now:number}){
   const stalled=row.result==="running"&&now-row.at>=180000;
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
+  const order=row.tool==="intent_review";
   const kind=row.points.find(p=>Object.hasOwn(kinds,p.stage));
   return <article className="nd-row">
     <div className="nd-line"><strong>{tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
+    {order&&<div className="nd-note">{row.points.filter(p=>p.stage.startsWith("want_")).map(p=>
+      <div key={p.stage}>{operationStages[p.stage]} · {p.code==="ok"?"Con evidencia":p.code==="uncertain"?"Intento sin comprobar":"Sin acción asociada"}</div>)}
+      {row.points.filter(p=>p.stage==="first_call").map(p=><div key={p.stage}>Hasta la primera acción · {seconds(p.ms)}</div>)}</div>}
     {row.signal!=="none"&&<div className="nd-note">{signals[row.signal]}</div>}
     {row.points.filter(p=>p.budgetDiagnostic).map((p,i)=><div key={i} className="nd-note">{budgetDiagnosticText(p.budgetDiagnostic!)}</div>)}
     {tools[row.tool][0]==="stalls"&&row.result!=="running"&&<div>{row.points.some(p=>p.stage==="video_on")?"Video activado":"Sin activación de video"}</div>}
@@ -30,8 +34,8 @@ function OperationRow({row,now}:{row:Operation;now:number}){
     {row.requested>0&&<div>Marcas en esta llamada · {row.requested} solicitadas · {row.confirmed} confirmadas · {row.checked??"—"} verificadas</div>}
     <details><summary>Etapas y versión</summary>
       <p className="nd-meta">Compilación del {version(row.build)} · Operación {row.id.slice(0,8)}</p>
-      {row.points.length?<ol>{row.points.map((point,i)=><li key={i}>
-        <span>{operationStages[point.stage]} · {traceCodeLabels[point.code]}</span><b>{seconds(point.ms)}</b>
+      {row.points.length?<ol>{row.points.filter(p=>!p.stage.startsWith("want_")&&p.stage!=="first_call").map((point,i)=><li key={i}>
+        <span>{operationStages[point.stage]}{!order&&" · "+traceCodeLabels[point.code]}</span>{!order&&<b>{seconds(point.ms)}</b>}
       </li>)}</ol>:<p>Sin etapas adicionales recibidas.</p>}
       {row.result==="mismatch"&&<p className="nd-note">Alta prioridad. La relectura contradice el resultado. Revisar antes de repetir.</p>}
     </details>
@@ -81,6 +85,8 @@ export function NizaOperationCenter(){
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
     <div className="nd-line nd-shortcuts">
+      <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions"});}}>Órdenes y ejecución</button>
+      <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions",status:"issues"});}}>Órdenes por revisar</button>
       <button type="button" onClick={()=>shortcut("budgets")}>Presupuestos</button>
       <button type="button" onClick={()=>shortcut("budgets","issues")}>Presupuestos por revisar</button>
       <button type="button" onClick={()=>shortcut("intake")}>Ingreso por voz</button>
@@ -101,7 +107,7 @@ export function NizaOperationCenter(){
       {select("Versión","build",Object.fromEntries([...new Set([...(report?.builds??[]),...(filter.build?[Number(filter.build)]:[])])].map(n=>[String(n),version(n)])),"Todas")}
     </div>
     <div className="nd-line">
-      <small>{filter.day?"La fecha específica sustituye al período.":"Cada llamada se cuenta una vez, incluidos los pasos de confirmación."}</small>
+      <small>{filter.day?"La fecha específica sustituye al período.":"Las órdenes y las llamadas se registran por separado."}</small>
       <button type="button" onClick={()=>{setFlow("");setFilter({...initial});}}>Limpiar filtros</button>
     </div>
     {error&&<p role="alert">No se pudo consultar el diagnóstico. Vuelve a actualizar.</p>}
@@ -109,8 +115,9 @@ export function NizaOperationCenter(){
     {report&&<>
       {total.mismatch>0&&<div className="nd-line nd-note"><strong>Alta prioridad · {total.mismatch} con discrepancias al releer</strong>
         <button type="button" onClick={()=>change("status","mismatch")}>Ver discrepancias</button></div>}
+      {filter.area==="intentions"&&<p className="nd-meta">Señales orientativas para órdenes reconocidas. Una aclaración o una confirmación pendiente no es una omisión. Revisa el recorrido antes de repetir una acción.</p>}
       <div className="nd-cards">
-        {([[total.n,"Operaciones"],[total.errors,"Por revisar"],[total.interrupted,"Interrumpidas"],
+        {([[total.n,filter.area==="intentions"?"Órdenes":filter.area?"Operaciones":"Registros"],[total.errors,"Por revisar"],[total.interrupted,"Interrumpidas"],
           [percentage(total.verified,total.writes),"Guardados verificados"],[seconds(total.ms),"Tiempo medio"],[total.slow,"De 10 s o más"]] as const)
           .map(([n,label])=><div key={label}><strong>{n}</strong>{label}</div>)}
       </div>
