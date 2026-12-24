@@ -627,7 +627,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["agenda", "manana", "pasado manana", "martes", "lunes"], ejemplo: "Abre la agenda de mañana",
     regla: "Para open_agenda_date pasa la fecha tal como la dijo («mañana», «el martes», «15 de enero»): la app la traduce a hora de Chile. La vista por defecto es el día. En el teléfono consulta la fecha sin abrir vistas salvo petición expresa. Envía el correo de cita por la vía directa, conservando la cita y el canal elegido.",
     codigo: { archivo: "lib/live-navigation.ts", contiene: "El modelo puede pasar lo que dijo el profesional" },
-    origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio: open_agenda_date exigía AAAA-MM-DD y fallaba si el modelo no traducía «mañana». El 24 de diciembre se corrigieron la lectura interna, la detección del canal y los motivos de bloqueo." },
+    origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio: open_agenda_date exigía AAAA-MM-DD y fallaba si el modelo no traducía «mañana». El 24 de diciembre se corrigieron la lectura interna, la detección del canal y los motivos de bloqueo. Si la voz queda incompleta, verifica la cita y pregunta antes de enviar." },
     prueba: "tests/niza-ios-agenda-mail.test.mjs", estado: "vigente",
   },
   {
