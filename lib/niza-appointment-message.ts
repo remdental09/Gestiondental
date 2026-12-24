@@ -51,6 +51,7 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
   if (/^(?:(?:niza|nisa|ya|ahora|oye|por favor) )*(?:marca|marcale|marcar|confirma|confirmale|cancela|cancelale|mueve|muevele|reagenda|agenda|agendale|anula|elimina|registra|guarda|dicta|receta|bloquea|desbloquea)\b/.test(clean)
       && !/\b(?:envia|enviar|enviale|manda|mandale|mandar|correo|whatsapp|wasap|guasap)\b/.test(clean)) return null;
   if (/\b(?:olvida|olvidalo|no envies|no la envies|no lo envies|no mandes|no la mandes|no lo mandes|desiste)\b/.test(clean)) return null;
+  if (previous==="whatsapp" && /^(?:no|sin) (?:por )?(?:correo|email|mail)$/.test(clean)) return previous;
   if (/^(?:niza )?(?:no|espera|detente|cancelalo|dejalo|mejor no)(?: por favor)?$/.test(clean) ||
       /\b(?:(?:no|sin|nunca|evita) (?:quiero que |quiero |vayas a |le |se lo |se la |la |lo )*(?:envi\w*|mand\w*|reenvi\w*|notific\w*|(?:por )?(?:correo|email|mail))|cancelar el envio|todavia no|mejor no|no lo hagas|no lo hagas todavia)\b/.test(clean)) return null;
   const send = /\b(?:envi[a-z]*|mand[a-z]*|reenvi[a-z]*|remit[a-z]*|recuerd[a-z]*|notific[a-z]*)\b/.test(clean);
