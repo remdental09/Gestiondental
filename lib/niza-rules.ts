@@ -511,6 +511,15 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-budget-presentation.test.mjs", estado: "vigente",
   },
   {
+    id: "guardar-presupuesto-listado-voz", tipo: "confirmacion", motores: "gestion",
+    orden: ["guarda", "guardalo", "presupuesto"], ejemplo: "Guarda el presupuesto",
+    regla: "Tras listar un único borrador por voz, guarda por identidad y revisión si el profesional lo ordena. Una consulta de estado por sí sola nunca autoriza guardar. Si hay varios, pregunta cuál.",
+    ancla: { texto: "Tras listar un único borrador llama save_budget_draft", motores: "gestion" },
+    origen: { fecha: "2026-12-24", motivo: "Manos Libres consultó el estado tres veces tras listar borradores sin llegar al guardado." },
+    codigo: { archivo: "lib/niza-budget-save.ts", contiene: "export function singleListedBudget" },
+    prueba: "scripts/test-niza-budget-engine-browser.mjs", estado: "vigente",
+  },
+  {
     id: "confirmar-presupuesto-guardalo", tipo: "confirmacion", motores: "gestion",
     orden: ["guarda", "terminalo", "dejalo listo", "presupuest"], ejemplo: "Guárdalo, déjalo listo el presupuesto",
     regla: "«Guárdalo», «termínalo», «déjalo listo» o «confirma el presupuesto» ya son la orden: guarda el borrador directo, sin «¿lo guardo?». Una consulta de estado no reemplaza el guardado. «Guarda y envíalo» guarda primero; el correo se revisa y confirma por separado. El botón Guardar del editor usa el mismo motor. Si hay un único borrador en la lista de la ficha abierta, guárdalo por su draftId sin abrir el editor. Si hay varios, pregunta cuál.",

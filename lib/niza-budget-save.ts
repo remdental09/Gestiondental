@@ -119,3 +119,13 @@ export function recoverSaveFromBudgetStatus(text:string,args:Args,draftId:string
   return !alreadyAttempted && isActiveBudgetSaveRequest(text) && !!draftId && validPatient(patientId) &&
     (!defined(args.patientId)||args.patientId===patientId);
 }
+
+// Una lista leída por voz no abre el editor. Conservamos solo la identidad de una
+// opción inequívoca y su revisión, sin nombres, importes ni prestaciones.
+export function singleListedBudget(result:Args,scope:unknown) {
+  if(result.ok!==true||result.count!==1||!Array.isArray(result.drafts)||result.drafts.length!==1)return null;
+  const d=result.drafts[0];
+  if(!d||!validPatient(d.patientId)||!validDraft(d.draftId)||!validDraft(d.revision)||
+     !["draft","editing","ready","error"].includes(d.status)||defined(scope)&&scope!==d.patientId)return null;
+  return {patientId:d.patientId as number,draftId:d.draftId as string,revision:d.revision as string};
+}
