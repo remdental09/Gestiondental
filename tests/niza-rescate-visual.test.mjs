@@ -19,7 +19,7 @@ test("rescate solo ante un obstáculo visual y sin acción ejecutada",()=>{
 });
 
 function setup(t){
-  let handle,source,choose,now;
+  let handle,source,choose,now="off";
   const sent=[],notes=[];
   const origin="https://test.invalid";
   class Track extends EventTarget {
@@ -48,7 +48,11 @@ function setup(t){
   const sender={async replaceTrack(track){sent.push(track);}};
   const peer={addTransceiver(type,opts){assert.equal(type,"video");assert.equal(opts.direction,"sendonly");return {sender,currentDirection:"sendonly"};}};
   const rescue=new VisualRescue(s=>now=s);
-  const connect=(mobile=false,model="gpt-live-1.2")=>{reserveRescue(peer,mobile);rescue.connect(peer,model,s=>notes.push(s));};
+  const connect=(mobile=false,model="gpt-live-1.2",developer=true,server=developer)=>{
+    const next={...peer};
+    reserveRescue(next,mobile,developer);
+    rescue.connect(next,model,s=>notes.push(s),server);
+  };
   t.after(()=>rescue.close());
   return {rescue,connect,source:()=>source,state:()=>now,select:fn=>choose=fn,sent,sender,notes,doc,
     run:(turn=1,tool="click",result=missing)=>rescue.outcome(tool,JSON.stringify(result),turn,()=>true)};
@@ -147,7 +151,7 @@ test("Windows solo inicia con permiso y atasco, sin abrir el selector, y descart
   x.doc.hasFocus=()=>true;
   x.doc.createElement=()=>({getContext:()=>({}),captureStream:()=>({getVideoTracks:()=>[track()]})});
   delete navigator.mediaDevices.getDisplayMedia;
-  x.connect();
+  x.connect(false,undefined,false);
   assert.deepEqual(messages,["niza.status"]);
   await x.run();
   assert.equal(messages.length,1);
@@ -171,4 +175,54 @@ test("Windows solo inicia con permiso y atasco, sin abrir el selector, y descart
   assert.equal(stopped,2);
   assert.ok(x.sent.every(t=>t===null));
   assert.equal(x.source(),undefined);
+});
+
+test("Chrome ordinario no ofrece video ni abre el selector, incluso si se invoca autorizar",async t=>{
+  const x=setup(t);
+  let offers=0;
+  reserveRescue({addTransceiver(){offers++;}},false);
+  assert.equal(offers,0);
+  for(const [view,server] of [[false,false],[false,true],[true,false]]){
+    x.connect(false,undefined,view,server);
+    await x.rescue.authorize();
+    await x.run();
+    assert.equal(x.source(),undefined);
+    assert.equal(x.sent.length,0);
+    assert.equal(x.state(),"off");
+  }
+});
+test("una autorización en dos llamadas de desarrollador, sin pista enviada entre ellas",async t=>{
+  const x=setup(t);
+  let prompts=0;
+  x.select(()=>prompts++);
+  x.connect();await x.rescue.authorize();
+  const original=x.source();
+  assert.ok(JSON.parse(await x.run()).visualRescue);
+  x.rescue.endCall();
+  assert.equal(x.state(),"standby");
+  assert.equal(x.sent.at(-1),null);
+  assert.equal(x.sent[0].readyState,"ended");
+  assert.equal(original.enabled,false);
+  assert.equal(original.readyState,"live");
+  await x.run(2);
+  assert.equal(x.sent.length,2);
+  x.connect();await x.rescue.authorize();
+  await x.run(1,"click",{done:true});
+  assert.equal(x.sent.length,2);
+  assert.ok(JSON.parse(await x.run()).visualRescue);
+  assert.equal(prompts,1);
+  x.rescue.endCall();
+  x.rescue.disarm();
+  assert.equal(original.readyState,"ended");
+  x.connect();assert.equal(x.state(),"available");
+});
+test("revocación de Chrome y pérdida del rol liberan la captura entre llamadas",async t=>{
+  const x=setup(t);
+  x.connect();await x.rescue.authorize();x.rescue.endCall();
+  x.source().dispatchEvent(new Event("ended"));
+  assert.equal(x.state(),"off");
+  x.connect();await x.rescue.authorize();x.rescue.endCall();
+  x.connect(false,undefined,true,false);
+  assert.equal(x.state(),"off");
+  assert.equal(x.source().readyState,"ended");
 });

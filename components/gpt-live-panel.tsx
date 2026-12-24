@@ -168,9 +168,9 @@ type NavigationResult = { shown: boolean; message: string; recordReason?:"record
 // Tras una acción de pantalla, React necesita un momento para dibujar la sección nueva antes de leer su estado.
 const settle = () => new Promise(resolve => setTimeout(resolve, 300));
 /** Lectura directa de SpeakDent (sin pantalla): la usa select_engine para buscar al paciente mientras carga el motor. */
-function desktopTransport(){
+function desktopTransport(browserDeveloper:boolean){
   const transport=createLiveVoiceTransport();
-  reserveRescue(transport.peer,isMobilePhoneBrowser()||isPhoneUserAgent(navigator.userAgent));
+  reserveRescue(transport.peer,isMobilePhoneBrowser()||isPhoneUserAgent(navigator.userAgent),browserDeveloper);
   return transport;
 }
 const liveRead = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
@@ -183,7 +183,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -335,6 +335,11 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   const enginesRef = useRef<EngineSwitch | null>(null);
   const [rescueState,setRescueState]=useState<RescueState>("off");
   const [rescue]=useState(()=>new VisualRescue(setRescueState));
+  const browserDeveloperRef=useRef(browserDeveloper);
+  useLayoutEffect(()=>{
+    browserDeveloperRef.current=browserDeveloper;
+    return ()=>{browserDeveloperRef.current=false;rescue.close();};
+  },[rescue,browserDeveloper,taskScope]);
   useEffect(()=>{
     const hide=()=>{if(document.hidden)rescue.stop();};
     const leave=()=>rescue.close();
@@ -844,7 +849,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   }, []);
 
   const releaseMedia = useCallback(() => {
-    rescue.close();
+    rescue.endCall();
     monitorRef.current?.stop("closed");
     localOffer.current?.cancel();
     accessRef.current?.stop();
@@ -1006,7 +1011,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   }, [releaseMedia]);
 
   const finishSession = () => {
-    rescue.close();
+    rescue.endCall();
     if (textTransportRef.current) { releaseMedia(); voiceStatusRef.current="closed"; setVoiceStatus("closed"); return; }
     if (voiceStatusRef.current === "closing") return;
     clearCallInterruptionMarker();
@@ -1526,7 +1531,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
         const noEcho = buttonVolumeRef.current && floating && /Android/i.test(navigator.userAgent);
         setMicEchoCancellation(!noEcho);
         // Preparar WebRTC y pedir el micrófono en paralelo. La oferta ya incluye audio aunque aún no llegue la pista.
-        const transport = prepared?.transport ?? (mobileSession ? createLiveVoiceTransport() : desktopTransport());
+        const transport = prepared?.transport ?? (mobileSession ? createLiveVoiceTransport() : desktopTransport(browserDeveloperRef.current));
         const voicePeer = transport.peer;
         const sender = transport.sender;
         peer = voicePeer;
@@ -3416,7 +3421,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       voicePeer.addEventListener("connectionstatechange", () => {
         if(peerRef.current!==voicePeer)return;
         if (voicePeer.connectionState === "connected") startupTrace?.mark("connected");
-        if(["disconnected","failed","closed"].includes(voicePeer.connectionState))rescue.close();
+        if(["disconnected","failed","closed"].includes(voicePeer.connectionState))rescue.endCall();
         if (isMobilePhoneBrowser() && document.visibilityState === "hidden" && ["disconnected","failed"].includes(voicePeer.connectionState)) markCallAudioInterrupted();
         // Conexión caída en el teléfono (p. ej. durante una llamada): si no vuelve sola, la conversación se corta y se reconecta al volver.
         if (isMobilePhoneBrowser() && voicePeer.connectionState === "disconnected") scheduleCallDropRef.current();
@@ -3489,12 +3494,13 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
         response = await openSession();
       }
       startupTrace?.mark("server");
-      const data = await response.json() as { model?: string; sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
+      const data = await response.json() as { browserVisualRescue?:boolean; model?: string; sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void requestLiveClose(data.sessionId, undefined).catch(()=>undefined);
         return;
       }
       if (data.credit) { personalCreditRef.current=data.credit.period==="saldo"; setCredit(data.credit); }
+      if(response.status===401 || response.status===403)rescue.close();
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.
@@ -3523,8 +3529,8 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
         rescue.connect(peer,data.model,content=>{
           try{if(channelRef.current===channel && channel.readyState==="open" && liveStartedRef.current)
             channel.send(JSON.stringify({type:"session.thinking.append",event_id:crypto.randomUUID(),delegation_id:null,content}));}catch{/* El video nunca corta el audio. */}
-        });
-        channel.addEventListener("close",()=>{if(channelRef.current===channel)rescue.close();});
+        },browserDeveloperRef.current && data.browserVisualRescue===true);
+        channel.addEventListener("close",()=>{if(channelRef.current===channel)rescue.endCall();});
       }
       startupTrace?.mark("remote");
       if (!liveStartedRef.current && orchestratorRef.current.isCurrent(operationEpoch)) {
@@ -3977,12 +3983,12 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
-  const rescueControl=wakeDevice==="desktop" && !chatOpen && voiceStatus==="connected" && rescueState!=="off" && (
+  const rescueControl=wakeDevice==="desktop" && !chatOpen && (voiceStatus==="connected"||rescueState==="standby") && rescueState!=="off" && (
     <div data-testid="gpt-live-rescue" style={rescueState==="sharing" && floating?{visibility:"visible",position:"fixed",bottom:16,right:16,maxWidth:"min(22rem,90vw)"}:undefined} className={"max-w-sm rounded-xl border px-3 py-2 text-left text-xs "+(rescueState==="sharing"?"border-red-500 bg-red-50 text-red-900":"border-[#d9d5e4] bg-white text-[#473a6d]")}>
-      <p role="status" className="font-semibold">{rescueState==="sharing"?"Enviando video a GPT-Live 1.2 · máximo 12 s":rescueState==="desktopOff"?"Rescate desactivado · habilítalo en la barra de SpeakDent":rescueState==="desktopReady"||rescueState==="armed"?"Rescate visual listo · sin enviar video":rescueState==="asking"?"Elige esta pestaña de SpeakDent":rescueState==="denied"?"Sin captura. Elige solo esta pestaña.":"Rescate visual automático"}</p>
-      {rescueState==="desktopOff"||rescueState==="desktopReady"?null:rescueState==="armed"||rescueState==="sharing"||rescueState==="asking"?
-        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>rescue.disarm()}>Desactivar por esta llamada</button>:
-        <><p className="mt-1">Solo si falla un control, GPT-Live verá esta pestaña, incluidos los datos visibles. Permiso por llamada. El video tiene costo adicional.</p>
+      <p role="status" className="font-semibold">{rescueState==="standby"?"Pestaña autorizada · sin enviar video":rescueState==="sharing"?"Enviando video a GPT-Live 1.2 · máximo 12 s":rescueState==="desktopOff"?"Rescate desactivado · habilítalo en la barra de SpeakDent":rescueState==="desktopReady"||rescueState==="armed"?"Rescate visual listo · sin enviar video":rescueState==="asking"?"Elige esta pestaña de SpeakDent":rescueState==="denied"?"Sin captura. Elige solo esta pestaña.":"Rescate visual automático"}</p>
+      {rescueState==="desktopOff"||rescueState==="desktopReady"?null:rescueState==="standby"||rescueState==="armed"||rescueState==="sharing"||rescueState==="asking"?
+        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>rescue.disarm()}>Detener rescate y quitar permiso</button>:
+        <><p className="mt-1">Solo si falla un control, GPT-Live verá esta pestaña, incluidos los datos visibles. El permiso se conserva entre llamadas hasta que lo retires, cierres sesión o recargues o cierres la pestaña. Chrome mantendrá visible el indicador. El video tiene costo adicional.</p>
         <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={e=>{if(e.isTrusted)void rescue.authorize();}}>Autorizar esta pestaña</button></>}
       {rescueState==="sharing" && floating && <button type="button" onClick={finishSession} className="ml-3 min-h-8 font-semibold underline">Colgar</button>}
     </div>
@@ -4026,7 +4032,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
               exhausted || document.hidden || callResumePendingRef.current || !navigator.mediaDevices?.getUserMedia) return;
           localOffer.current ??= new LocalVoiceOffer();
           if(isMobilePhoneBrowser() || isPhoneUserAgent(navigator.userAgent))localOffer.current.prepare();
-          else localOffer.current.prepare(desktopTransport);
+          else localOffer.current.prepare(()=>desktopTransport(browserDeveloperRef.current));
         }} onPointerCancel={() => localOffer.current?.cancel()}
           onClick={event => listening ? finishSession() : void startSession("button","voice",event.isTrusted)} disabled={chatOpen || busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />

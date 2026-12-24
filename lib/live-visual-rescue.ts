@@ -8,12 +8,12 @@ type CaptureDevices = MediaDevices & {
   setCaptureHandleConfig?(config:{handle:string;exposeOrigin:boolean;permittedOrigins:string[]}):void;
 };
 type TabTrack=MediaStreamTrack & {getCaptureHandle?():{handle?:string;origin?:string}|null};
-export type RescueState="off"|"desktopOff"|"desktopReady"|"available"|"asking"|"armed"|"sharing"|"denied";
+export type RescueState="off"|"standby"|"desktopOff"|"desktopReady"|"available"|"asking"|"armed"|"sharing"|"denied";
 const reserved=new WeakMap<RTCPeerConnection,RTCRtpTransceiver>();
 
-export function reserveRescue(peer:RTCPeerConnection,mobile:boolean){
+export function reserveRescue(peer:RTCPeerConnection,mobile:boolean,browserDeveloper=false){
   try{
-    if(mobile || window.top!==window || (!desktopBridge() && (!(navigator.mediaDevices as CaptureDevices)?.setCaptureHandleConfig ||
+    if(mobile || window.top!==window || (!desktopBridge() && (!browserDeveloper || !(navigator.mediaDevices as CaptureDevices)?.setCaptureHandleConfig ||
        !navigator.mediaDevices.getDisplayMedia)) || !RTCRtpSender.getCapabilities("video")?.codecs.some(c=>c.mimeType.toLowerCase()==="video/h264"))return;
     reserved.set(peer,peer.addTransceiver("video",{direction:"sendonly"}));
   }catch{/* La voz funciona aunque el navegador no admita compartir una pestaña. */}
@@ -69,8 +69,9 @@ export class VisualRescue {
   private readonly changed:(state:RescueState)=>void;
   constructor(changed:(state:RescueState)=>void){this.changed=changed;}
   private set(state:RescueState){this.state=state;this.changed(state);}
-  connect(peer:RTCPeerConnection,model:unknown,tell:(text:string)=>void){
-    this.close();
+  connect(peer:RTCPeerConnection,model:unknown,tell:(text:string)=>void,browserDeveloper=false){
+    this.endCall();
+    if(!desktopBridge()&&!browserDeveloper){this.close();return;}
     const video=reserved.get(peer);
     if(!isLiveVoiceModel(model)||LIVE_MODEL_SPECS[model].activeVideoUsdPerMinute===null||video?.currentDirection!=="sendonly")return;
     this.video=video;this.tell=tell;
@@ -79,7 +80,8 @@ export class VisualRescue {
       this.set("desktopOff");
       this.bridge.addEventListener("message",this.permission);
       this.bridge.postMessage("niza.status");
-    }else this.set("available");
+    }else if(this.source && this.valid(this.source))this.set("armed");
+    else this.disarm();
   }
   private valid(track:TabTrack){
     try{
@@ -141,10 +143,19 @@ export class VisualRescue {
     this.key="";
     this.set(this.video?"available":"off");
   }
-  close(){
-    if(this.video)this.disarm();else this.stop();
+  // Al colgar se libera el emisor. Solo la pista de esta pestaña, deshabilitada
+  // y sin conectar a ningún par, puede sobrevivir entre llamadas del desarrollador.
+  endCall(){
+    this.stop();
     this.video=undefined;this.tell=undefined;this.usedTurn=undefined;
-    if(this.state!=="off")this.set("off");
+    if(this.source && this.valid(this.source)){
+      this.source.enabled=false;
+      this.set("standby");
+    }else if(this.bridge||this.source||this.key||this.state!=="off")this.disarm();
+  }
+  close(){
+    this.endCall();
+    if(this.source)this.disarm();
   }
   async outcome(tool:string,output:string,turn:number,current:()=>boolean,
     report?:(reason:ReturnType<typeof obstacleCode>)=>Measure|undefined):Promise<string>{

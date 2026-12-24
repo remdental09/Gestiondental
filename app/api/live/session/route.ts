@@ -190,9 +190,10 @@ export async function POST(request: Request) {
     const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(now);
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
     const tools = engines ? engineTools(allTools, "directo") : catalog;
+    const browserVisualRescue = isDeveloperEmail(user.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS);
     const modelChoice = chooseLiveModel(voiceSettings.config, {
       ownerId: voiceOwner, email: user.email,
-      developer: isDeveloperEmail(user.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS),
+      developer: browserVisualRescue,
     }, voiceSettings.blockedUntil);
     const greeting = shouldGreetOnStart(liveStartTrigger(input.trigger), history.available, history.last, now)
       ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
@@ -331,6 +332,7 @@ export async function POST(request: Request) {
       modelFallback: fellBack,
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,
+      browserVisualRescue,
       credit,
       // Razonamiento según la tarea: el panel sube o baja el nivel de la delegación (lib/live-adaptive-reasoning.ts).
       // Funciones de todos los motores, para que el panel cargue el que pida Niza.
