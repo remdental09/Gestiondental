@@ -30,6 +30,9 @@ export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"O
 export const checkpoints={
   loading_records:"Fichas en carga",resume_pending:"Reanudación pendiente",human_stop:"Detenida por el profesional",
   screen_pause:"Pantalla en pausa",context_change:"Cambio de contexto",display_gate:"Vista no solicitada",
+  appointment_channel:"Falta una orden de correo de cita o se eligió otro canal",
+  appointment_voice:"La orden de correo no terminó o cambió de turno",
+  appointment_check:"Verificación de la cita y del destinatario",appointment_submit:"Envío del correo de cita",
   communication_gate:"Restricción de comunicación",engine_missing:"Motor no disponible",task_gate:"Acción detenida antes de ejecutar",
   record_input:"Argumentos de apertura ilegibles",record_missing:"Falta el identificador de la ficha",record_id:"Identificador de ficha inválido",
   record_tab:"Pestaña de ficha desconocida",record_image:"Imagen inválida o incompatible con la vista",record_tooth:"Pieza inválida o incompatible con la vista",
