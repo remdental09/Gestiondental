@@ -143,7 +143,7 @@ import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
-import {backgroundRead, readOnlyCall} from "@/lib/niza-background";
+import {backgroundRead, independentCatalog, readOnlyCall, waitForRecords} from "@/lib/niza-background";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -1461,8 +1461,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const monitor = new ClinicalMonitor();
     monitorRef.current = monitor;
     diagnosticSequence.current++;setDiagnosticMessage("");
+    const mobileSession = isMobilePhoneBrowser();
     const reportFailure=async (output:string,event?:import("@/lib/niza-operations").Operation)=>{
       if(!event||monitorRef.current!==monitor)return output;
+      // El informe técnico ya se envió al Centro. Conservar el resultado y los errores reales.
+      if(mobileSession && event.points.some(p=>p.stage==="background_read"))return output;
       let seq=0;
       diagnosticNotice(event,message=>{
         if(!seq)seq=++diagnosticSequence.current;
@@ -1473,7 +1476,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const intentMode=()=>startsInChat?"text":quiet?"quiet":nizaModeRef.current==="manos"?"hands":"screen";
     if (!startsInChat) setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
     appointmentCommunicationRef.current=null; appointmentEmailSession.current.pending=undefined; setAppointmentWhatsApp(null);
-    const mobileSession = isMobilePhoneBrowser();
     mobileDisplayRequestRef.current=false;
     if (mobileSession && floating && !draftRef.current) {
       // En teléfono la conversación tapa el trabajo interno, incluso si el navegador estaba en modo pantalla.
@@ -1752,7 +1754,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             let referenceShown = false;
             let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
-              if (!recordsReadyRef.current && !["stop_ui_actions","search_budget_tariffs","list_budget_protocols"].includes(initialItem.name)) {
+              if (waitForRecords(initialItem.name,recordsReadyRef.current)) {
                 for (let waited=0;!recordsReadyRef.current&&channel.readyState==="open"&&waited<16000;waited+=50)
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 // La carga puede abrir la ficha del enlace: la orden parte desde esa pantalla.
@@ -1807,7 +1809,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {parsedInput=true;callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
               const background=mobileSession && (!!recoveredRead || readOnlyCall(item.name,callArgs));
-              if(background)observe("background_read","ok");
+              if(readOnlyCall(item.name,callArgs)||recoveredRead)observe("background_read","ok");
               if(recoveredRead)observe("read_redirect","ok");
               if(item.name==="find_patient" || item.name===SELECT_ENGINE && callArgs.patient)recentSearch=undefined;
               const rememberSearch=(data:unknown)=>{
@@ -1840,7 +1842,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(listOrder)callArgs=listTarget?{draftId:listTarget.draftId,patientId:listTarget.patientId}:{patientId:patientAtCall};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
-              const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions";
+              const recordsMissing = waitForRecords(item.name,recordsReadyRef.current);
               if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 rejectRecord(recordsMissing?"record_loading":"record_resume");
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
@@ -1991,7 +1993,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 stopLedgerRef.current.release(item.call_id);
               }
               // La ficha o la edición pueden cambiar mientras termina la orden de voz.
-              const contextChanged = !budgetByIdentity && !["search_budget_tariffs","list_budget_protocols"].includes(item.name) && (patientAtCall !== screenRef.current?.patientId ||
+              const contextChanged = !budgetByIdentity && !independentCatalog(item.name) && (patientAtCall !== screenRef.current?.patientId ||
                 (item.name==="save_budget_draft" ? !turnIsCurrent() :
                   !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
                 ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision()));
@@ -3297,7 +3299,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
               if(!retryReasoning&&!engineCall&&clinicalMeasure){
-                if(background){
+                if(readOnlyCall(item.name,callArgs)||recoveredRead){
                   try{
                     const reply=JSON.parse(output);
                     const failed=reply?.error||reply?.blocked||reply?.ok===false||reply?.retrieved===false;

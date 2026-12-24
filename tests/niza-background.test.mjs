@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {backgroundRead,readOnlyCall,sharedReads} from "../lib/niza-background.ts";
+import {waitForRecords,backgroundRead,readOnlyCall,sharedReads} from "../lib/niza-background.ts";
 import {engineForOrder} from "../lib/niza-order-guide.ts";
 import {inEngine,engineTools,NIZA_ENGINES} from "../lib/niza-engines.ts";
 import {classify} from "../lib/niza-operations.ts";
@@ -85,4 +85,12 @@ test("API personal, propias, ocultas, valores pendientes, paginación y autoriza
   globalThis.__testTariffRole="recepcion";
   assert.equal((await post({})).status,403);
  }finally{delete globalThis.__testTariffRole;}
+});
+
+test("el arancel no depende de la ficha ni sustituye las barreras de escritura",()=>{
+ assert.equal(waitForRecords(name,false),false);
+ assert.equal(waitForRecords("list_budget_protocols",false),false);
+ for(const t of ["save_budget_draft","get_patient_record","make_budget","edit_budget_draft"]) assert.equal(waitForRecords(t,false),true);
+ const out=backgroundRead("open_section",open,true,"¿Cuánto cuesta una corona de zirconio?");
+ assert.equal(JSON.parse(out.arguments).query,"corona de zirconio");
 });

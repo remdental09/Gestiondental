@@ -54,3 +54,6 @@ export function backgroundRead(name:string,raw:string,mobile:boolean,order:strin
   const screen=resolveSection(args.section);
   if(screen)return {name:"manage_clinic_operations",arguments:JSON.stringify({action:"capabilities",screen})};
 }
+
+export const independentCatalog=(name:string)=>name==="search_budget_tariffs"||name==="list_budget_protocols";
+export const waitForRecords=(name:string,ready:boolean)=>!ready && name!=="stop_ui_actions" && !independentCatalog(name);
