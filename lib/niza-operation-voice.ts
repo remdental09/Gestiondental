@@ -60,7 +60,13 @@ export const checkpoints={
   doc_print:"Diálogo de impresión",doc_download:"Descarga del PDF",incomplete:"Borrador incompleto",revision:"Revisión del borrador",
   edit_doc:"Editar borrador",replace_doc:"Reemplazar documento",annul_doc:"Anular documento",delete_doc:"Eliminar borrador",
 };
-export const extraStages={...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
+const stopSources = {
+  stop_voice:"Orden de voz", stop_chat:"Orden escrita", stop_tool:"Herramienta de pausa",
+  stop_button:"Botón Detener", stop_escape:"Doble Escape", stop_pointer:"Pulsación en pantalla",
+  stop_wheel:"Rueda de desplazamiento", stop_key:"Teclado", stop_queue:"Llamada anterior cancelada",
+} as const;
+export type StopSource = keyof typeof stopSources;
+export const extraStages={...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
 export type Point={stage:TracePoint["stage"]|ExtraStage|`link_${Tool}`|`assist_${Tool}`|`origin_${Signal}`|`expected_${Tool}`;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;

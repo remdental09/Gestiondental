@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Apertura de ficha tras una pausa · 24 de diciembre de 2026
+
+En la rama de corrección se reconocen peticiones breves como «ábrela, por favor». La búsqueda por sí sola no levanta la pausa. Se conserva la cancelación de la cola y se vuelve a evaluar el contexto tras esperar la voz. El diagnóstico de record_stop añade la primera causa de la pausa sin texto, teclas ni identificadores. Los informes anteriores no distinguen el origen. Pendientes los controles completos y la prueba de pantalla publicada.
+
 ## Propuestas automáticas de Niza · 24 de diciembre de 2026
 
 El clasificador genera una propuesta por ejecución real para patrones reconocidos en dos recorridos independientes y una muestra sin truncamiento ni descartes. El ensayo sintético admite dos. Las plantillas locales cubren la omisión de guardar tras tres consultas de estado y el rechazo por falta de nombre de una prestación. Los demás casos siguen el análisis técnico habitual. Se devuelven un diff y una prueba que debe fallar por la aserción esperada en la base y pasar en la candidata. No se modifica la aplicación desde el clasificador. El resultado del ensayo no sustituye la comparación de versiones en producción.

@@ -116,6 +116,6 @@ test("detener mientras el puntero viaja anula el clic, aunque se reanude ensegui
     assert.equal(await closed, false);
     setShowcase(false);
   } finally { Object.assign(globalThis, saved); }
-  assert.match(panel, /const pauseUiControl = \(\) => \{[\s\S]{0,200}cancelPendingAct\(\);/);
+  assert.match(panel, /const pauseUiControl = \(source: StopSource = "stop_tool"\) => \{[\s\S]{0,150}stopLedgerRef\.current\.stop\(source\);\s*cancelPendingAct\(\);/);
   assert.equal(panel.match(/cancelPendingAct\(\);\n\s*stopUiActions\(\);/g)?.length, 2, "cerrar la sesión también lo anula");
 });

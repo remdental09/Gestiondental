@@ -42,14 +42,20 @@ const SCREEN_READS = new Set(["get_screen_state", "look_at_screen", "list_button
 /** Pasos internos de Niza: no son acciones que se le informen al profesional («Falló: select_engine» cuando sí había cargado). */
 const INTERNAL = new Set(["stop_ui_actions", "select_engine"]);
 
+export type StopSource = import("./niza-operation-voice.ts").StopSource;
+
 export class LiveStopLedger {
+  private source: StopSource = "stop_tool";
+  get stopSource(): StopSource { return this.halted ? this.source : "stop_queue"; }
+
   private halted = false;
   private entries = new Map<string, Entry>();
   /** Llamadas que ya no deben correr nunca: esperaban en cola al oírse «detente» o llegaron durante la pausa. */
   private cancelled = new Set<string>();
 
   /** Se oyó «detente»: lo que estaba en cola ya no corre y nada que escriba corre hasta la próxima orden. */
-  stop(): StopReport {
+  stop(source: StopSource = "stop_tool"): StopReport {
+    if (!this.halted) this.source = source;
     for (const [id, entry] of this.entries) if (entry.state === "queued") { entry.state = "notRun"; this.cancelled.add(id); }
     this.halted = true;
     return this.report();

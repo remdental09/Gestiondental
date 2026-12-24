@@ -16,6 +16,10 @@ import { directDraftView } from "./live-show-phrase.ts";
 export function resumesWork(text: string): boolean {
   const s = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
   if (!s || isStopUiOrder(text) || /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca)\b/.test(s)) return false;
+  // Una petición breve puede referirse a la ficha que se acaba de identificar.
+  // Solo admite la frase completa. El destino sigue sujeto a la validación de identidad.
+  const request = s.replace(/ (?:por favor|porfa)$/, "").replace(/ en pantalla$/, "");
+  if (/^(?:abrela|abremela|muestramela|ensenamela|(?:me )?(?:puedes|podrias) (?:abrirla|abrirmela|mostrarmela|ensenarmela)|(?:quiero|necesito) que (?:me )?(?:abras|muestres|ensenes) (?:la|su|esa|esta) ficha(?: clinica)?)$/.test(request)) return true;
   if (directDraftView(s)) return true;
   if (/^(?:reanuda|continua|retoma|sigue)(?: (?:con |desde |donde |lo |el |la |por |aqui|adelante).*)?$/.test(s)) return true;
   if (/^(?:guardalo|guardala|muestramelo|ensenamelo|abrel[oa]|vuelve|sube|baja|acercate|alejate|cierra la ventana)$/.test(s)) return true;
