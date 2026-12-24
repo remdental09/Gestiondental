@@ -11,7 +11,7 @@ import { alreadySavedReview, EvolutionSaveConsent } from "@/lib/live-evolution-c
 import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
-import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
+import { APPOINTMENT_EMAIL, mobileMailDecision, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
 import { APPOINTMENT_WHATSAPP, settledAppointmentMail, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
@@ -369,6 +369,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const orderResumeTimerRef = useRef<number | null>(null);
   const pauseUiControl = (source: StopSource = "stop_tool") => {
     rescue.stop();
+    appointmentEmailSession.current.pending=undefined;
     uiPausedRef.current = true;
     orderAfterStopRef.current.stop();
     stopLedgerRef.current.stop(source);
@@ -902,7 +903,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
     nizaFarewellTimerRef.current = null;
     nizaSaidRef.current = "";
-    appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
+    appointmentCommunicationRef.current=null; appointmentEmailSession.current.pending=undefined; setAppointmentWhatsApp(null);
     clearChatTimers(); liveStartedRef.current=false; queuedChatRef.current=null; setChatConnecting(false);
     chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; // Conserva el chat y el borrador.
     textTransportRef.current=false;
@@ -1470,7 +1471,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     };
     const intentMode=()=>startsInChat?"text":quiet?"quiet":nizaModeRef.current==="manos"?"hands":"screen";
     if (!startsInChat) setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
-    appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
+    appointmentCommunicationRef.current=null; appointmentEmailSession.current.pending=undefined; setAppointmentWhatsApp(null);
     const mobileSession = isMobilePhoneBrowser();
     mobileDisplayRequestRef.current=false;
     if (mobileSession && floating && !draftRef.current) {
@@ -1951,8 +1952,20 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const mailCurrent=()=>sameTurnAtCall() && mailTurn===budgetTurnRef.current && !transcriptFreshRef.current;
               const settledMail=()=>mobileSession && !textTransportRef.current &&
                 settledAppointmentMail(hangUpRef.current.settled(Date.now()),utteranceRef.current,userVoiceAtRef.current??0,Date.now());
-              const mailComplete=()=>mailCurrent() && (budgetTranscriptFinalRef.current || settledMail());
-              const channelMode=emailAction && !budgetTranscriptFinalRef.current
+              const mobileMail=emailAction&&mobileSession&&!textTransportRef.current;
+              const mailInput=userVoiceAtRef.current??0;
+              const spokenMail=budgetTranscriptFinalRef.current?utteranceRef.current:
+                hangUpRef.current.settled(Date.now())??utteranceRef.current;
+              const recovery=mobileMail&&mailCurrent()?mobileMailDecision(appointmentEmailSession.current,callArgs,spokenMail,
+                mailInput,Date.now(),budgetTranscriptFinalRef.current):"missing";
+              const confirmMail=recovery==="confirm";
+              if(confirmMail)callArgs={...callArgs,confirmationId:appointmentEmailSession.current.pending?.id};
+              const reviewMail=recovery==="review" && (!budgetTranscriptFinalRef.current&&!settledMail() ||
+                budgetTranscriptFinalRef.current&&appointmentCommunicationRef.current!=="email");
+              const mailComplete=()=>mailCurrent() && (!mobileMail||mailInput===(userVoiceAtRef.current??0)) &&
+                (budgetTranscriptFinalRef.current || settledMail() || confirmMail || reviewMail);
+              const channelMode=mobileMail&&recovery==="denied"?null:confirmMail||reviewMail?"email" as const:
+                emailAction && !budgetTranscriptFinalRef.current
                 ? (settledMail()?"email" as const:null) : appointmentCommunicationRef.current;
               const mailIncomplete=emailAction&&!mailComplete();
               const communicationBlocked = mailIncomplete || appointmentCommunicationBlocked(item.name,channelMode,mobileDisplayRequestRef.current,utteranceRef.current,!internalAgenda&&liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
@@ -1994,7 +2007,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 ?{ok:false,saved:false,discarded:false,reason:"context_changed",message:"Cambió la lista de borradores. No se modificó nada; indica cuál quieres usar."}
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
-              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pide que diga «envía la cita por correo» para completar la orden."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayAllowed) : undefined;
@@ -2135,7 +2148,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     return res;
                   }catch(error){observe(stage,"network_or_exception",performance.now()-start);throw error;}
                 };
-                output=JSON.stringify(await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active,mailRequest));
+                output=JSON.stringify(await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active,mailRequest,
+                  reviewMail || mobileMail && !!appointmentEmailSession.current.pending && (!confirmMail||!voiceApproved)));
               }
               else if (!retryReasoning && !engineCall && directCommunication) try {
                 if(item.name===APPOINTMENT_WHATSAPP){
