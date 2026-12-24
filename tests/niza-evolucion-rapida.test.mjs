@@ -139,6 +139,7 @@ test("la espera de entrada y la búsqueda se miden por separado y se conserva la
   assert.match(panel,/rutGuard\.current\.transcriptWaitMs/);
   assert.match(panel,/patientSearchAlongside.*trace\.run\("http"/);
   const route=read("../app/api/dictation/structure/route.ts");
-  assert.match(route,/\[learned, personalTerms\] = await Promise\.all/);
+  assert.match(route,/\[learned, personalTerms, style\] = await Promise\.all/);
+  assert.match(route,/readExpressionProfile\(db as unknown as GlossaryDb,user.userId,personalIdOf\(user\)\)/);
   assert.match(route,/dictationWithNumbering\(dictated, numbering\)/);
 });

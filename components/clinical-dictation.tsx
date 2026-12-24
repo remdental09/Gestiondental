@@ -269,7 +269,7 @@ export function ClinicalDictation({
   const savedSinceOpen = useRef(false);
   // Lo que propuso el sistema, para registrar después qué corrigió el profesional.
   // La primera interpretación sobrevive a "Volver a proponer" y a las aclaraciones por voz.
-  const firstReading = useRef<{ patientId:number; source:string; input:string; initial:string } | null>(null);
+  const firstReading = useRef<{ patientId:number; source:string; input:string; initial:string; latest:string } | null>(null);
   const demoReading = useRef(false);
   const guidanceUsed = useRef(false);
   const originalProposal = useRef<{ text: string; proposal: StructureOutcome["proposal"] } | null>(null);
@@ -454,9 +454,9 @@ export function ClinicalDictation({
     if (savedSinceOpen.current) {
       voiceOriginRef.current = false;
       savedSinceOpen.current = false;
+      setTranscript("");
       firstReading.current = null;
       demoReading.current = false;
-      setTranscript("");
       noteOnlyAttempt.current = false;
       setEvolutionTitle("");
       setEvolutionBody("");
@@ -537,7 +537,7 @@ export function ClinicalDictation({
   };
 
   // sessionBody: lo ya guardado de la atención a la que se suma (Niza abre «Sumar a esta sesión» antes de que el estado `amend` se actualice).
-  const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true, onAccepted?:()=>void, sessionBody?: string, originalTranscript?:string): Promise<StructureOutcome | null> => {
+  const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true, onAccepted?:()=>void, sessionBody?: string): Promise<StructureOutcome | null> => {
     if (transcribing || answering || structureBusyRef.current || saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
     structureBusyRef.current = true;
     updateVoiceReceipt("processing","El motor clínico está preparando la revisión.");
@@ -574,11 +574,18 @@ export function ClinicalDictation({
       if (!current()) return null; // La ficha original ya no está disponible: no aplicar una respuesta tardía.
       if (!response.ok) throw new Error(data.error || "No se pudo corregir el dictado.");
       setOutcome(data);
+      const prior = firstReading.current;
+      if (!demoReading.current && !data.aiError && data.model && data.proposal.evolution?.body) {
+        if (!prior?.initial) {
+          const source = prior?.source || text;
+          firstReading.current = { patientId,source,input:text,initial:data.proposal.evolution.body,latest:source };
+        } else if (text !== originalProposal.current?.proposal.corrected?.text) {
+          // Volver a proponer el texto automático sin editarlo no es una corrección del profesional.
+          prior.latest = text === prior.input ? prior.source : text;
+        }
+      }
       originalProposal.current = { text, proposal: data.proposal };
       guidanceUsed.current = data.expressionGuided === true;
-      if (!firstReading.current && !demoReading.current && !data.aiError && data.model && data.proposal.evolution?.body) {
-        firstReading.current = { patientId,source:originalTranscript || text,input:text,initial:data.proposal.evolution.body };
-      }
       setEvolutionTitle(data.proposal.evolution?.title ?? "");
       setEvolutionBody(data.proposal.evolution?.body ?? "");
       // Lo que IA y reglas no comparten, o un hallazgo incompleto, parte rechazado. La caries sin profundidad sí se propone.
@@ -738,7 +745,7 @@ export function ClinicalDictation({
       const clinicalChange = proposed !== evolutionBody &&
         (noteFidelity(proposed,[evolutionBody]).length > 0 || noteFidelity(evolutionBody,[proposed]).length > 0);
       const signal = compareExpression({
-        source:first.source, initial:first.initial, latest:last.text===first.input ? first.source : last.text,
+        source:first.source, initial:first.initial, latest:first.latest,
         proposed, reviewed:evolutionBody, guided:guidanceUsed.current,
       }, clinicalChange);
       if (!signal) return;
@@ -1254,8 +1261,9 @@ export function ClinicalDictation({
     // «Sumar a esta sesión» por voz: la misma atención guardada, el mismo motor y el mismo guardado que la ventana a mano.
     const sessionNote = request.evolutionId === undefined ? undefined : notesRef.current.find(item => item.id === request.evolutionId && item.status !== "anulada");
     if (request.evolutionId !== undefined && !sessionNote) return {prepared:false,shown:false,saved:false,message:"No encontré esa evolución vigente en esta ficha. Busca el ID con list_patient_evolutions; no se procesó el relato."};
-    firstReading.current = null;
-    demoReading.current = request.transcript.trim()===EXAMPLE;
+    const source = request.originalTranscript || request.transcript;
+    firstReading.current = { patientId,source,input:request.transcript,initial:"",latest:source };
+    demoReading.current = source.trim()===EXAMPLE;
     voiceReviewOpenRef.current = true;
     voiceOriginRef.current = true;
     androidReview.current = request.androidHandsFree === true;
@@ -1269,7 +1277,7 @@ export function ClinicalDictation({
     setAttentionDate((sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? "");
     setOpen(true);
     const current=()=>request.isCurrent()&&voiceReceiptRef.current?.reviewId===reviewId;
-    const data = await structure(request.transcript, true, current, request.onAccepted, sessionNote?.body, request.originalTranscript);
+    const data = await structure(request.transcript, true, current, request.onAccepted, sessionNote?.body);
     if(!current())return {prepared:false,shown:false,saved:false,message:"Cambió la ficha o la revisión; comprueba el dictado antes de repetirlo."};
     if (!data || data.aiError) return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
     return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,handedToFicha:true,clinicalDate:(sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? chileTodayIso(),...(sessionNote?{addsToEvolutionId:sessionNote.id,addsToSession:sessionLabel(sessionNote)}:{}),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),next:"get_clinical_review_plan",message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee get_clinical_review_plan con este reviewId: di en corto cómo quedó y pregunta de una vez si la guardas, con los avisos; no repases las dudas del motor. Con el sí, save_clinical_review con su saveOffer.confirmationId. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
