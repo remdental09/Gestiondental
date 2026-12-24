@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"turnos-voz-herramientas",tipo:"comportamiento",motores:"base",
+    orden:["revisa mis órdenes de voz"],ejemplo:"Revisa mis órdenes de voz",
+    regla:"Al revisar varias órdenes de voz, distingue las herramientas de cada una. Si no entendiste una orden, no la des por cumplida.",
+    codigo:{archivo:"lib/niza-voice-turns.ts",contiene:"class VoiceTurns"},
+    origen:{fecha:"2026-12-24",motivo:"Separar turnos de voz incluso sin transcripción final y vincular llamadas en cola."},
+    prueba:"tests/niza-turnos-voz.test.mjs",estado:"vigente",
+  },
+  {
     id:"ordenes-voz-individuales",tipo:"comportamiento",motores:"base",
     orden:["comprueba cada orden"],ejemplo:"Comprueba cada orden",
     regla:"Comprueba cada orden de voz por separado. Si una queda pendiente o haces algo distinto, dilo sin repetir la acción.",

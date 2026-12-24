@@ -1,5 +1,6 @@
 import { uiDiagnosis } from "./niza-ui-diagnosis.ts";
 import { checkedEffect } from "./niza-verification.ts";
+import { VoiceTurns } from "./niza-voice-turns.ts";
 import { IntentMonitor } from "./niza-intent.ts";
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { visualObstacle, obstacleCode } from "./live-visual-rescue.ts";
@@ -270,6 +271,7 @@ export class ClinicalMonitor {
   private open=new Set<Measure>();
   private emit:(event:Operation)=>void;
   readonly intent:IntentMonitor;
+  readonly voice:VoiceTurns;
   constructor(emit:(event:Operation)=>void=event=>reports().push(event)){
     this.emit=emit;
     this.intent=new IntentMonitor(report=>{
@@ -277,8 +279,9 @@ export class ClinicalMonitor {
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints),requested:0,confirmed:0,checked:null});
     },tools);
+    this.voice=new VoiceTurns(this.intent);
   }
-  begin(rawName:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown,args:Record<string,unknown>={}){
+  begin(rawName:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown,args:Record<string,unknown>={},turn?:number){
     const mapped=actionName(rawName,args);
     const name=isTool(mapped)&&mapped!=="intent_review"?mapped:"unknown_tool";
     try{
@@ -293,7 +296,7 @@ export class ClinicalMonitor {
       const packet={id:crypto.randomUUID(),flow:this.flow,at,mode,tool:name,
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
-      const observeIntent=this.intent.call(name,start,args);
+      const observeIntent=this.intent.call(name,start,args,turn);
       const measure=new Measure(packet,start,snapshot,event=>{this.emit(event);observeIntent?.(event);},()=>this.open.delete(measure));
       if(tools[name][0]==="budgets")measure.step("presupuesto","ok");
       voiceContext(name,args,(s,c)=>measure.step(s,c));
@@ -302,8 +305,8 @@ export class ClinicalMonitor {
     }catch{return;}
   }
   // Subacciones de una secuencia. La operación solo se invoca una vez.
-  async nested<T>(name:string,mode:Operation["mode"],scope:unknown,run:()=>Promise<T>|T):Promise<T>{
-    const call=this.begin(name,mode,performance.now(),()=>[],scope);
+  async nested<T>(name:string,mode:Operation["mode"],scope:unknown,run:()=>Promise<T>|T,turn?:number):Promise<T>{
+    const call=this.begin(name,mode,performance.now(),()=>[],scope,{},turn);
     try{
       const output=await run();
       call?.finish(output);
@@ -324,6 +327,7 @@ export class ClinicalMonitor {
   modelError(){for(const m of this.open)m.errorDuringCall();}
   stop(why:Signal){
     for(const m of this.open)m.interrupt(why);
+    this.voice.stop();
     this.intent.stop(why);
     this.scope=undefined;this.expires=0;this.flow="";
   }

@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **turnos-voz-herramientas**: Al revisar varias órdenes de voz, distingue las herramientas de cada una. Si no entendiste una orden, no la des por cumplida.
+  - Motor: todos. Ejemplo: «Revisa mis órdenes de voz». Origen: 2026-12-24: Separar turnos de voz incluso sin transcripción final y vincular llamadas en cola. Prueba: `tests/niza-turnos-voz.test.mjs`.
 - **ordenes-voz-individuales**: Comprueba cada orden de voz por separado. Si una queda pendiente o haces algo distinto, dilo sin repetir la acción.
   - Motor: todos. Ejemplo: «Comprueba cada orden». Origen: 2026-12-24: Distinguir órdenes repetidas, omitidas y acciones distintas en manos libres. Prueba: `tests/niza-ordenes-voz.test.mjs`.
 - **comprobar-orden**: Contrasta cada paso solicitado con su resultado. Una lista vacía también responde a la consulta. Distingue una propuesta de un guardado verificado y una solicitud de un envío confirmado. Si falta evidencia, dilo sin repetir la acción.

@@ -21,7 +21,7 @@ test("el informe cuenta conexiones aparte y protege las expresiones desconocidas
   assert.equal(f.events.filter(e=>e.result==="voice_connected").length,1);
   const report=learningReport(f.events.map(e=>({...e,build:f.events[0].at-5000})));
   assert.equal(report.comparisons.find(c=>c.tool==="intent_review").after.neutral,1);
-  assert.deepEqual(report.voiceOrders.map(r=>[r.goal,r.result,r.count]),[["want_up","intent_met",1],["want_down","omitted",1]]);
+  assert.deepEqual(report.voiceOrders.map(r=>[r.goal,r.result,r.count]),[["voice_unclear","intent_unclear",1],["want_up","intent_met",1],["want_down","omitted",1]]);
 });
 test("distingue el destino y evita acreditar una sección desconocida",()=>{
   for(const [section,result] of [["Inicio","intent_met"],["Caja","different_action"],["PRIVADO","unverified"]]){
@@ -59,7 +59,7 @@ test("una afirmación de éxito sin llamada conserva la alerta y la orden omitid
   f.m.intent.reply("Listo, guardé el presupuesto.",true);
   assert.deepEqual(f.finish(),["unsupported_claim"]);
   const review=f.events.at(-1);
-  assert.deepEqual(review.points.map(p=>[p.stage,p.code]),[["want_save_budget","failed"],["said_done","uncertain"]]);
+  assert.deepEqual(review.points.map(p=>[p.stage,p.code]),[["want_save_budget","failed"],["said_done","uncertain"],["voice_final","ok"]]);
 });
 function voice(){
   const events=[],m=new ClinicalMonitor(e=>events.push(e));

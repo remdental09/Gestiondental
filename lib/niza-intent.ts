@@ -4,6 +4,10 @@ import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
 import type {Point} from "./niza-operation-voice.ts";
 
 export const intentStages={
+  voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
+  voice_unclear:"Intención no identificada",voice_overflow:"Lista de herramientas parcial",
+  want_history:"Buscar evoluciones por fecha",want_confirmations:"Consultar confirmaciones de agenda",
+  want_manual:"Consultar manual de SpeakDent",want_budget_status:"Consultar estado de presupuesto",
   want_screen:"Mirar pantalla",want_up:"Subir pantalla",want_down:"Bajar pantalla",want_settings:"Abrir configuración",
   want_action:"Acción del catálogo",want_buttons:"Listar botones",want_plan:"Consultar revisión",
   want_amend:"Corregir revisión",want_engine:"Cambiar motor",want_section:"Abrir sección",want_close:"Cerrar ventana",
@@ -20,6 +24,8 @@ export const intentStages={
   want_payment:"Registrar pago",want_images:"Consultar imágenes",want_scroll:"Desplazar pantalla",want_click:"Pulsar control"
 } as const;
 const actions={
+  want_history:["find_evolutions_by_date"],want_confirmations:["agenda_confirmations"],
+  want_manual:["consult_speakdent_manual"],want_budget_status:["get_budget_operation_status"],
   want_screen:["look_at_screen","get_screen_state"],want_up:["scroll_screen"],want_down:["scroll_screen"],want_settings:["open_section"],
   want_buttons:["list_buttons"],want_plan:["get_clinical_review_plan"],want_amend:["amend_clinical_review","revise_current_draft"],
   want_engine:["select_engine"],want_section:["open_section"],want_close:["close_window"],
@@ -68,7 +74,7 @@ function catalogGoal(part:string,catalog:Catalog){
 type Mode=Operation["mode"];
 type Call={section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={id:number;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
+type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
@@ -91,6 +97,12 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:mira|observa|revisa|lee|describe|que ves en) (?:la |mi |esta )?pantalla\b/.test(part)){add("want_screen");continue;}
     if(/\b(?:lista|listame|muestra|muestrame|dime|lee|enumera|que)\b.*\bbotones\b/.test(part)){add("want_buttons");continue;}
     if(/\b(?:cambia|selecciona|activa|usa)\b.*\bmotor\b/.test(part)){add("want_engine");continue;}
+    if(/\b(?:consulta|busca|lee|revisa|muestra|muestrame|dime|lista|que|cuantas|cuales)\b/.test(part)){
+      if(/\bevolucion(?:es)?\b/.test(part)&&/\b(?:fecha|ayer|hoy|semana|mes|dia|del \d+)\b/.test(part)){add("want_history");continue;}
+      if(/\b(?:confirmaciones|citas confirmadas|horas confirmadas)\b/.test(part)){add("want_confirmations");continue;}
+      if(/\bmanual\b/.test(part)){add("want_manual");continue;}
+      if(/\bestado\b.*\bpresupuesto\b/.test(part)){add("want_budget_status");continue;}
+    }
     const destination=/^(?:niza )?(?:por favor )?(?:abre|abreme|ve a|entra a|muestra|muestrame) (?:la |el )?(?:seccion (?:de )?)?(.+?)(?: por favor)?[.!?]*$/.exec(part.trim());
     const section=sectionGoal(destination?.[1]);
     if(section&&(!/agenda|citas/.test(part)||/abre|entra a|ve a/.test(part))){
@@ -230,7 +242,17 @@ function assess(t:Turn,reason?:Signal):IntentReport{
 
 // Reservar primero los efectos comprobados. Una llamada no puede acreditar dos órdenes.
 function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
-  if(!t.goals.length)return [assess(t,reason)];
+  const annotate=(item:IntentReport,matched:Call[],others=t.calls)=>{
+    const input=t.final?"voice_final":t.preview?"voice_partial":"voice_missing";
+    item.points.push({stage:input,code:input==="voice_missing"?"uncertain":"ok",ms:0});
+    const calls=others.filter(c=>!c.tool.startsWith("stall_")&&!["redirected","retrying"].includes(c.result??""));
+    for(const c of [...matched,...calls.filter(c=>!matched.includes(c))]){
+      if(item.points.length>=31){item.points.push({stage:"voice_overflow",code:"uncertain",ms:0});break;}
+      item.points.push({stage:matched.includes(c)?`link_${c.tool}`:`assist_${c.tool}`,code:c.checked?"ok":"uncertain",ms:0});
+    }
+    return item;
+  };
+  if(!t.goals.length)return [annotate(assess(t,reason),[])];
   const available=new Set(t.calls.filter(c=>c.result!=="redirected"&&c.result!=="retrying"&&!c.tool.startsWith("stall_")));
   const assigned=t.goals.map(()=>[] as Call[]);
   function reserve(test:(goal:Goal,c:Call)=>boolean){
@@ -252,7 +274,7 @@ function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
   const reports=t.goals.map((goal,i)=>{
     const calls=assigned[i],c=calls[0];
     const item=assess({...t,goals:[goal],calls},reason);
-    item.flow=flow;
+    item.flow=c?.flow??flow;
     const opposite=c?.checked&&((goal==="want_down"&&c.target==="up")||(goal==="want_up"&&c.target==="down")||
       (isSection(goal)&&c.section!==undefined&&c.section!==goal)||
       (goal==="want_settings"&&c.section!==undefined&&c.target==="other"));
@@ -263,7 +285,7 @@ function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
       item.result="omitted";
       item.signal="intent_missing";
     }
-    return item;
+    return annotate(item,calls,i===0?[...available]:[]);
   });
   // Mantener la alerta de una escritura adicional no solicitada, sin atribuirla a otra orden.
   if([...available].some(c=>c.result==="verified"&&!auxiliary(c)&&!t.goals.some(g=>match(g,c)))&&
@@ -287,7 +309,7 @@ export class IntentMonitor {
   preview(id:number,mode:Mode,text:string){
     this.begin(id,mode);
     const t=this.current;
-    if(t&&!t.final)t.goals=goalsOf(plain(text),this.catalog);
+    if(t&&!t.final){t.preview=true;t.goals=goalsOf(plain(text),this.catalog);}
   }
   private current?:Turn;
   private live=new Set<Turn>();
@@ -304,7 +326,7 @@ export class IntentMonitor {
   }
   private end(t:Turn,reason?:Signal,force=false){
     if(t.closed)return;
-    if(!force&&t.calls.some(c=>!c.result)){
+    if(!force&&(t.responses?.size||t.calls.some(c=>!c.result))){
       t.ending=reason??"none";
       this.arm(t,180000);
       return;
@@ -313,7 +335,7 @@ export class IntentMonitor {
     clearTimeout(t.timer);
     this.live.delete(t);
     if(this.current===t)this.current=undefined;
-    if(!t.goals.length&&!t.calls.length&&!(this.voice&&t.final&&!t.cancelled))return;
+    if(!t.goals.length&&!t.calls.length&&!(this.voice&&(t.final||t.preview)&&!t.cancelled))return;
     try{
       const individual=this.voice&&t.mode!=="text";
       const reports=individual?voiceOrders(t,reason):[assess(t,reason)];
@@ -348,10 +370,23 @@ export class IntentMonitor {
     this.pending=undefined;
     if(cancel){t.goals=[];t.cancelled=true;return;}
     t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s,this.catalog);
-    this.arm(t,t.calls.some(c=>!c.result)?180000:45000);
+    this.arm(t,t.responses?.size||t.calls.some(c=>!c.result)?180000:45000);
   }
-  call(tool:Tool,start:number,args:Record<string,unknown>={}){
-    const t=this.current;
+  active(id:number){return this.current?.id===id;}
+  response(id:number,key:string,open:boolean){
+    const t=[...this.live].find(turn=>turn.id===id);
+    if(!t||!key)return;
+    if(open){
+      (t.responses??=new Set()).add(key);
+      this.arm(t,180000);
+    }else{
+      t.responses?.delete(key);
+      if(t.ending)this.end(t,t.ending==="none"?undefined:t.ending);
+      else if(!t.responses?.size&&t.calls.every(c=>c.result))this.arm(t,45000);
+    }
+  }
+  call(tool:Tool,start:number,args:Record<string,unknown>={},turn?:number){
+    const t=turn===undefined?this.current:[...this.live].find(v=>v.id===turn);
     if(!t||t.closed||t.calls.length>=256)return;
     const c:Call={tool,start};
     if(tool==="scroll_screen")c.target=args.direction==="up"||args.direction==="top"?"up":
@@ -367,7 +402,7 @@ export class IntentMonitor {
       c.result=op.result;c.flow=op.flow;
       c.checked=op.signal==="none"&&(op.result==="verified"||op.points.some(p=>p.stage==="effect"&&p.code==="ok"));
       if(t.ending)this.end(t,t.ending==="none"?undefined:t.ending);
-      else if(t.calls.every(v=>v.result))this.arm(t,45000);
+      else if(!t.responses?.size&&t.calls.every(v=>v.result))this.arm(t,45000);
     };
   }
   reply(text:string,final=false){
@@ -375,7 +410,7 @@ export class IntentMonitor {
     if(!t)return;
     if(text.trim())t.answer=response(text);
     if(final&&!t.answer?.promise)this.end(t);
-    else if(!t.calls.some(c=>!c.result))this.arm(t,t.answer?.promise?30000:12000);
+    else if(!t.responses?.size&&!t.calls.some(c=>!c.result))this.arm(t,t.answer?.promise?30000:12000);
   }
   stop(reason:Signal){
     for(const t of this.live)this.end(t,reason,true);
