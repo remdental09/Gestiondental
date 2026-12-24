@@ -130,16 +130,19 @@ function assess(t:Turn,reason?:Signal):IntentReport{
   if(reason==="human_stop"&&done!==goals.length)return report("cancelled",reason);
   if(actual.some(c=>!c.result||c.result==="interrupted"))return report("interrupted",reason??"unknown");
   if(done===goals.length)return report("intent_met","none");
-  if(actual.at(-1)?.result==="cancelled")return report("cancelled","none");
+  // Una consulta interna del borrador comienza después de la llamada que lo guarda.
+  // Priorizar el resultado de la acción solicitada sobre esas lecturas auxiliares.
+  const outcome=(actual.filter(c=>goals.some(g=>match(g,c))).at(-1)??actual.at(-1))?.result;
+  if(outcome==="cancelled")return report("cancelled","none");
   if(answer?.claim&&(!done||answer.all))return report("unsupported_claim","intent_receipt");
-  if(actual.length&&["waiting","ambiguous","correction","empty"].includes(actual.at(-1)!.result!))return report("waiting","none");
+  if(outcome&&["waiting","ambiguous","correction","empty"].includes(outcome))return report("waiting","none");
   if(answer?.question){
     if(answer.repeat&&!actual.length&&goals.every(g=>["want_search","want_record","want_schedule","want_show","want_scroll","want_images"].includes(g)))
       return report("repeat_question","intent_question");
     return report("waiting","none");
   }
   if(reason&&reason!=="closed")return report("interrupted",reason);
-  if(actual.length&&["failed","mismatch","blocked","mail_failed"].includes(actual.at(-1)!.result!))return report("blocked","intent_obstacle");
+  if(outcome&&["failed","mismatch","blocked","mail_failed"].includes(outcome))return report("blocked","intent_obstacle");
   if(done>0||attempted>0&&attempted<goals.length)return report("partial","intent_gap");
   if(attempted)return report("unverified","intent_receipt");
   if(actual.length&&actual.every(c=>["find_patient","get_patient_record","get_budget_draft","list_budget_drafts","get_screen_state","get_budget_operation_status","prepare_budget_email"].includes(c.tool)))

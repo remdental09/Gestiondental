@@ -143,3 +143,12 @@ test("una pregunta posterior no oculta una afirmación anterior ni convierte una
     assert.equal(f.finish(reply).result,result,reply);
   }
 });
+
+test("la consulta interna del borrador no oculta un bloqueo del guardado",()=>{
+  const f=fixture();
+  f.say(1,"Guarda el presupuesto");
+  const save=f.m.begin("save_budget_draft","hands",performance.now(),()=>[]);
+  f.run("get_budget_draft",{ok:true,prepared:true});
+  save.finish({ok:false,saved:false});
+  assert.equal(f.finish().result,"blocked");
+});
