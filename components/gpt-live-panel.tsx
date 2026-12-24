@@ -1634,6 +1634,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
           message = parsed as Record<string, unknown>;
         } catch { return; }
+        if(!startsInChat)monitor.voice.event(message,intentMode());
         reasoningRef.current?.handle(message);
         enginesRef.current?.handle(message);
         silenceTraceRef.current.push(traceLabel(message));
@@ -1738,8 +1739,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
               if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
-            if(!startsInChat&&transcriptFreshRef.current)monitor.intent.begin(budgetTurnRef.current+1,mode);
-            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints);
+            const diagnosticTurn=monitor.voice.bind(message,mode);
+            let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints,diagnosticTurn);
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
             const docRequest=observeDocumentRequest(observe);
             let activityToken = 0;
@@ -1766,7 +1767,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const item=listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:lateRecover?{...initialItem,name:"save_budget_draft"}:initialItem;
               if(initialItem.name!==item.name){
                 clinicalMeasure?.redirect();
-                clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,listTarget?.patientId??explicitScope,hints);
+                clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,listTarget?.patientId??explicitScope,hints,diagnosticTurn);
               }
               const listCurrent=()=>!activeDialog()&&sameListedBudgetDrafts(listedAtCall,visibleListedBudgetDrafts(document,screenRef.current?.patientId));
               const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
@@ -1878,7 +1879,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
                 const engineStart=performance.now();
                 const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => trace.run("http",()=>liveRead(name, androidLookup ? {...readArgs,androidClinical:true} : readArgs),v=>v===null?"failed":"ok")) : null;
-                const lookup=search || (rutCheck.question && callArgs.patient) ? monitor.begin("find_patient",mode,enqueuedAt,snapshot):undefined;
+                const lookup=search || (rutCheck.question && callArgs.patient) ? monitor.begin("find_patient",mode,enqueuedAt,snapshot,undefined,{},diagnosticTurn):undefined;
                 try {
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
@@ -2045,7 +2046,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const prepared=await budgetActionRef.current?.("prepare_budget_email",{patientId,budgetId});
                   if(!active()||prepared?.prepared!==true||typeof prepared.reviewId!=="string")return prepared??{ok:false,sent:false,message:"No se pudo preparar el correo."};
                   const args={patientId,budgetId,reviewId:prepared.reviewId};
-                  const question=await monitor.nested("send_budget_email",mode,patientId,()=>budgetActionRef.current?.("send_budget_email",args,undefined,false));
+                  const question=await monitor.nested("send_budget_email",mode,patientId,()=>budgetActionRef.current?.("send_budget_email",args,undefined,false),diagnosticTurn);
                   if(!active()||typeof question?.question!=="string")return question??{ok:false,sent:false,message:"No se pudo preparar la confirmación."};
                   return {...askVoiceConfirmation("send_budget_email",args,question.question),prepared:true,sent:false,action:"send_budget_email",arguments:args,
                     message:"El correo está preparado sin abrir la vista previa. Lee la pregunta y espera la confirmación."};
@@ -2288,14 +2289,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   screenRef.current?.patientId===budgetControl.patientId) {
                   // El diálogo protege sus botones. El envío usa el folio y el PDF verificados del diálogo.
                   clinicalMeasure?.redirect();
-                  clinicalMeasure=monitor.begin("prepare_budget_email",mode,enqueuedAt,snapshot,budgetControl.patientId);
+                  clinicalMeasure=monitor.begin("prepare_budget_email",mode,enqueuedAt,snapshot,budgetControl.patientId,{},diagnosticTurn);
                   output=JSON.stringify(await offerBudgetEmail(budgetControl.patientId,budgetControl.budgetId));
                 } else if (item.name === "fill_field" && patientRutLabel(callArgs.label) && !callArgs.context &&
                   !activeDialog() && !document.querySelector('[data-patient-rut="true"]') &&
                   typeof patientAtCall === "number" && newPatientRef.current) {
                   // La ficha se pudo crear tras el apellido. Nunca abrir un ingreso desde fill_field.
                   clinicalMeasure?.redirect();
-                  clinicalMeasure=monitor.begin("intake_rut",mode,enqueuedAt,snapshot,patientAtCall);
+                  clinicalMeasure=monitor.begin("intake_rut",mode,enqueuedAt,snapshot,patientAtCall,{},diagnosticTurn);
                   const intake = prepareLivePatientIntake({ rut: callArgs.text, documentType: "rut" }, santiagoToday());
                   const result = await newPatientRef.current({ ...intake, rutTargetId: patientAtCall }, false, observe);
                   if (typeof result.message === "string") setNavigationMessage(result.message);
@@ -2304,7 +2305,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const scope = taskScopeRef.current;
                   const result = await runLiveTask(callArgs, voiceApproved, {
                     memory: taskMemory.current,
-                    computer:(name,args,approved)=>monitor.nested(name,mode,patientAtCall,()=>runLiveComputer(name,args,approved)),
+                    computer:(name,args,approved)=>monitor.nested(name,mode,patientAtCall,()=>runLiveComputer(name,args,approved),diagnosticTurn),
                     modules: !mobileSession && nizaModeRef.current === "pantalla" ? {
                       screen: () => screenRef.current, navigate: target => navigateRef.current?.(target),
                       blocked: () => uiPausedRef.current || !!hasPendingWork(),
@@ -2567,7 +2568,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                                 ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
                                   :handler(name,{...input,editorKey},undefined,approved)
                                 :handler(name,input,undefined,approved);
-                              return name===item.name?run():monitor.nested(name,mode,explicitScope??patientAtCall,run);
+                              return name===item.name?run():monitor.nested(name,mode,explicitScope??patientAtCall,run,diagnosticTurn);
                             }:undefined,
                             current:stillCurrent,confirmed,undefinedAccepted:pricesAnswered,editorControl:!!editorKey||!!listTarget,contextualRecovery:(recoverBudgetSave||lateRecover)&&!editorKey,trustModelCall:true,trace,
                             offerConfirmation:input=>{
@@ -3391,11 +3392,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); }
         else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         if(!startsInChat){
-          const turn=budgetTurnRef.current;
-          if(message.type==="session.input_transcript.delta"&&!transcriptFreshRef.current&&utteranceRef.current.trim())
-            monitor.intent.preview(turn,intentMode(),utteranceRef.current);
-          if((message.type==="session.input_transcript.done"||message.type==="session.input_transcript.completed")&&budgetTranscriptFinalRef.current)
-            monitor.intent.heard(turn,intentMode(),utteranceRef.current);
           if(message.type==="session.output_transcript.delta"&&typeof message.delta==="string"&&nizaSaidRef.current)
             monitor.intent.reply(nizaSaidRef.current.slice(-600));
           if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed"){

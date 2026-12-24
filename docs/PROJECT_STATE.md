@@ -2,6 +2,8 @@
 
 ## Niza · Órdenes de voz individuales · 24 de diciembre de 2026
 
+El observador de voz separa frases por eventos de voz, identificadores y pausas de audio. Los códigos de las herramientas permiten distinguir una acción asociada de las demás llamadas del turno. El informe incluye frases sin intención identificada y herramientas sin transcripción. La segmentación se prueba con datos sintéticos en `tests/niza-turnos-voz.test.mjs`. No se puede reconstruir la conversación histórica a partir de los agregados.
+
 Cada objetivo reconocido en voz recibe una evaluación independiente. Las llamadas comprobadas se asignan una sola vez. Las conexiones de voz se cuentan aparte. El informe agrega 24 horas de actividad por plataforma, modo y versión, incluso fuera de la comparación. No conserva palabras ni argumentos. Las versiones antiguas no ofrecen el marcador de conexión y la ausencia de eventos no demuestra desconexión. Pruebas locales en `tests/niza-ordenes-voz.test.mjs` y `tests/niza-learning.test.mjs`.
 
 ## Niza · Comprobación de operaciones e intención · 24 de diciembre de 2026

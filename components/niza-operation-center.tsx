@@ -247,7 +247,9 @@ function Learning(){
       </details>}
       {data.voiceOrders?.length>0&&<details>
         <summary>Órdenes de voz por resultado · versión actual</summary>
-        {data.voiceOrders.map((r,i)=><p key={i}>{platforms[r.platform]} · {modes[r.mode]} · {operationStages[r.goal]} · {results[r.result]} × {r.count}</p>)}
+        {data.voiceOrders.map((r,i)=><p key={i}>{platforms[r.platform]} · {modes[r.mode]} · {operationStages[r.goal]} · {results[r.result]} × {r.count}
+          {r.input&&<><br/>{operationStages[r.input]}</>}
+          {r.links?.map((stage,n)=><span key={n}><br/>{operationStages[stage]}</span>)}</p>)}
       </details>}
       {data.releases?.length>0&&<details>
         <summary>Historial de versiones · {verdictLabel(data.verdict)}</summary>

@@ -85,7 +85,10 @@ export function device(ua:string,touches:number):Pick<Operation,"platform"|"brow
 export const dayMs=86_400_000;
 export const maxDelay=dayMs;
 export const retention=30*dayMs;
-export const operationStages={...stageLabels,...extraStages};
+const linkedTools=Object.fromEntries(Object.entries(tools).flatMap(([name,[,label]])=>[
+  ["link_"+name,"Acción asociada · "+label],["assist_"+name,"Otra acción del turno · "+label]
+])) as Record<`link_${Tool}`|`assist_${Tool}`,string>;
+export const operationStages={...stageLabels,...extraStages,...linkedTools};
 const keys = ["id","flow","at","build","platform","browser","mode","tool","result","signal","ms","points","requested","confirmed","checked"];
 const uuid = (v:unknown) => typeof v==="string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 const allowed = (o:object,v:unknown) => typeof v==="string" && Object.hasOwn(o,v);

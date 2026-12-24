@@ -62,7 +62,7 @@ export const checkpoints={
 };
 export const extraStages={...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
-export type Point={stage:TracePoint["stage"]|ExtraStage;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
+export type Point={stage:TracePoint["stage"]|ExtraStage|`link_${Tool}`|`assist_${Tool}`;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;
 type Data=Record<string,unknown>;
 export const voiceSignals={...checkpoints,receipt:"Comprobante del envío",duplicate:"Coincidencia en la admisión"};

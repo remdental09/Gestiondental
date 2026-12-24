@@ -21,7 +21,8 @@ function pattern({tool,mode,platform,result,signal,points}:Operation){
 export function learningReport(events:(Operation|null)[],truncated=false,now=Date.now(),pair?:[number,number|null]){
   const valid=events.filter((e):e is Operation=>validOperation(e,now,retention)&&e.build>0&&e.build<=now);
   const [afterBuild,beforeBuild]=pair??[...new Set(valid.map(e=>e.build))].sort((a,b)=>b-a);
-  type Order=Pick<Operation,"platform"|"mode"|"result">&{goal:Operation["points"][number]["stage"];count:number};
+  type Stage=Operation["points"][number]["stage"];
+  type Order=Pick<Operation,"platform"|"mode"|"result">&{goal:Stage;input?:Stage;links:Stage[];count:number};
   const orders=new Map<string,Order>();
   const groups=new Map<string,ReturnType<typeof bucket>>();
   const patterns=new Map<string,ReturnType<typeof pattern>&{count:number;flows:Set<string>;positive:boolean}>();
@@ -32,10 +33,12 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     if(row.result==="voice_connected")continue;
     if(build===afterBuild&&mode!=="text"&&tool==="intent_review"){
       const goals=row.points.filter(p=>p.stage.startsWith("want_"));
-      if(goals.length===1){
-        const goal=goals[0].stage,result=row.result;
-        const key=[platform,mode,goal,result].join("/");
-        const order=orders.get(key)??{platform,mode,goal,result,count:0};
+      const input=row.points.find(p=>["voice_partial","voice_final","voice_missing"].includes(p.stage))?.stage;
+      if(goals.length===1||!goals.length&&row.result==="intent_unclear"){
+        const goal=goals[0]?.stage??"voice_unclear",result=row.result;
+        const links=row.points.map(p=>p.stage).filter(s=>s.startsWith("link_")||s.startsWith("assist_")||s==="voice_overflow");
+        const key=[platform,mode,goal,result,input,...links].join("/");
+        const order=orders.get(key)??{platform,mode,goal,result,input,links,count:0};
         order.count++;
         orders.set(key,order);
       }
