@@ -9,7 +9,7 @@ const event=(overrides={})=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at
 function database(){
   const sqlite=new DatabaseSync(":memory:");
   const sql=read("drizzle/0083_niza_operations.sql");
-  sqlite.exec(sql);sqlite.exec(sql);
+  sqlite.exec(sql);sqlite.exec(sql);sqlite.exec(read("drizzle/0084_niza_release_metrics.sql"));
   return {prepare(query){
     const stmt=sqlite.prepare(query);
     return {bind(...values){return {all:()=>({results:stmt.all(...values)})};}};
@@ -85,15 +85,15 @@ test("compara versiones solo con recorridos independientes, mismo canal y sin mu
   assert.equal(trend(sample.map(e=>e.build===build?{...e,mode:"text"}:e)),"insufficient");
   assert.equal(trend(sample.map(e=>e.build===build?{...e,ms:2000}:e)),"regression");
 });
-test("MCP de desarrollo solo permite un SELECT fijo y rechaza identidad ajena, parámetros y escrituras",async()=>{
+test("MCP de desarrollo solo permite consultas SELECT fijas y rechaza identidad ajena, parámetros y escrituras",async()=>{
   const db=database(),e=event({build});await recordOperations(db,[e]);let reads=0;
-  const env={DB:{prepare(q){reads++;assert.match(q,/^SELECT .*?id/);assert.match(q,/FROM niza_operations/);return db.prepare(q);}},
+  const env={DB:{prepare(q){reads++;assert.match(q,/^SELECT /);assert.match(q,/FROM niza_(operations|release_metrics) /);return db.prepare(q);}},
     DEVELOPER_EMAILS:"dev@example.test",CLINIC_OWNERS:'{"dev@example.test":"developer-123"}'};
   const call=(args={},name="read_niza_diagnostics",owner="developer-123")=>diagnosticMcp(new Request("https://example.test/mcp",{method:"POST",body:JSON.stringify({id:1,jsonrpc:"2.0",method:"tools/call",params:{name,arguments:args}})}),env,owner);
   assert.equal((await call({},undefined,"other-owner")).status,403);
   assert.ok((await (await call({sql:"SELECT 1"})).json()).error);
   assert.ok((await (await call({},"save_budget_draft")).json()).error);assert.equal(reads,0);
-  const result=await (await call()).json();assert.equal(reads,1);
+  const result=await (await call()).json();assert.equal(reads,2);
   assert.equal(result.result.structuredContent.verified.length,1);
   for(const secret of [e.id,e.flow,"developer-123","dev@example.test"])assert.ok(!JSON.stringify(result).includes(secret));
   db.close();

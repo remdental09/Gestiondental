@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Niza · Evaluación autónoma de versiones · 24 de diciembre de 2026
+
+- El cron existente de un minuto identifica la versión servida por el Worker con la fecha de compilación y el SHA de GitHub. Mide al detectar un cambio, al cerrar la versión anterior y cada 15 minutos. La tarea es independiente de la sesión de voz. Un despliegue que no llega a recibir un pulso puede no quedar registrado. Contrastar el historial con GitHub.
+- La migración 0084 registra métricas agregadas, sin identificadores personales. Se conservan 30 días desde la medición. La vista de desarrollo y el MCP leen hasta 100 versiones. No se incluyen en las copias clínicas. Sin concesiones OAuth nuevas. La autorización del complemento técnico sigue siendo individual.
+- La primera versión con diez recorridos en algún grupo inicia la referencia. Después solo una mejora observada sin retrocesos y con evidencia comparable puede reemplazarla. La decisión se bloquea si falta muestra en cualquier grupo evaluable, hay datos descartados, mediciones incompletas o empeora la tasa de éxito o la duración media. El volumen absoluto de incidencias se conserva por separado. El cambio de referencia no modifica código ni sustituye la autorización para publicar o revertir. Son señales observacionales, sin atribución causal.
+- Se programó la revisión técnica diaria a las 08:00 de Santiago además de la revisión semanal. La generación de propuestas por Codex requiere la herramienta de lectura vinculada. El procedimiento de prueba de regresión está en `.agents/skills/niza-diagnostico/SKILL.md`. Para desactivar, pausa la automatización y revierte el cambio de código conservando la tabla aditiva.
+
 ## Niza · Diagnóstico y aprendizaje técnico · 24 de diciembre de 2026
 
 - Ante una traba, la respuesta de herramienta lleva el motivo técnico y el estado del registro. La confirmación exige releer ese desenlace en D1. Sin acuse se informa que falta confirmación. Solo se reintenta telemetría.

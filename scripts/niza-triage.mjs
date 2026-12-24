@@ -3,6 +3,7 @@
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
+import {releaseVerdict} from "../lib/niza-learning.ts";
 import {tools,issues,signals,platforms,modes} from "../lib/niza-operations.ts";
 const suites={
   record:["niza-record-opening","Aislar la validación de ficha y el cambio de contexto. Comprobar el destino antes de navegar."],
@@ -28,13 +29,27 @@ export function proposals(report){
   }
   return plans.sort((a,b)=>b.flows-a.flows).slice(0,5);
 }
+export function decision(report,testsPassed){
+  const trend=releaseVerdict(report);
+  const releases=Array.isArray(report.releases)?report.releases:[];
+  const current=releases[0],base=releases.find(r=>r?.build===current?.previous);
+  const linked=current?.build===report.afterBuild&&base?.build===report.beforeBuild&&
+    current?.previous===base?.build&&[current,base].every(r=>r&&/^[a-f0-9]{40}$/.test(r.sha));
+  const verdict=!testsPassed?"tests_failed":trend==="regression"?"regression":
+    !linked||trend!==report.verdict?"insufficient":trend;
+  return {testsPassed,verdict,passed:verdict==="candidate",autoPublish:false,
+    decision:({tests_failed:"Bloquear. Fallaron las pruebas.",regression:"Bloquear. Reproducir el retroceso y proponer corrección o reversión.",
+      insufficient:"Esperar evidencia comparable.",unchanged:"No promover. Sin mejora medible.",
+      candidate:"Candidata a conservar. Verificar la atribución al cambio y la prueba específica."})[verdict]};
+}
 if(process.argv[1]===fileURLToPath(import.meta.url)){
   const input=JSON.parse(readFileSync(0,"utf8"));
-  const plans=proposals(input.structuredContent??input);
+  const report=input.structuredContent??input;
+  const plans=proposals(report);
   const cases=[...new Set(["tests/niza-learning.test.mjs",...plans.map(p=>p.test)])];
   const run=spawnSync(process.execPath,["--experimental-strip-types","--test",...cases],
     {cwd:fileURLToPath(new URL("../",import.meta.url)),shell:false,timeout:120000,env:{NODE_ENV:"test"}});
-  const passed=run.status===0;
-  console.log(JSON.stringify({plans,cases,passed,decision:"Solo propuesta. Se requiere reproducción específica antes, prueba corregida después y revisión."},null,2));
-  if(!passed)process.exitCode=1;
+  const outcome=decision(report,run.status===0);
+  console.log(JSON.stringify({plans,cases,...outcome},null,2));
+  if(!outcome.passed)process.exitCode=outcome.testsPassed?2:1;
 }

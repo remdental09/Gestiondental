@@ -1,20 +1,71 @@
-import {learningReport} from "../lib/niza-learning.ts";
+import {learningReport,releaseVerdict} from "../lib/niza-learning.ts";
 import {retention,type Operation} from "../lib/niza-operations.ts";
 import {developerEmails} from "../lib/developer-dashboard.ts";
 import {resolveOwnerWithRegistration,type OwnerConfig} from "./access-owners.ts";
 
-export async function readLearning(db:D1Database,now=Date.now()){
+type Release={
+  build:number;sha:string;previous:number|null;measured:number;verdict:string;
+  evaluated:number;adverse:number;mean_ms:number|null;
+};
+async function history(db:D1Database,now:number){
+  const {results}=await db.prepare(`SELECT build,sha,previous,measured,verdict,evaluated,adverse,mean_ms
+    FROM niza_release_metrics WHERE measured BETWEEN ? AND ? ORDER BY build DESC LIMIT 100`)
+    .bind(now-retention,now).all<Release>();
+  return results.filter(r=>/^[0-9a-f]{40}$/.test(r.sha)&&
+    ["insufficient","candidate","regression","unchanged"].includes(r.verdict));
+}
+async function sample(db:D1Database,now:number,current?:Release){
+  const where=current?" AND build IN (?,?)":"";
   const rows=await db.prepare(`SELECT id,flow,at_ms AS at,build,platform,browser,mode,tool,result,signal,
-    ms,requested,confirmed,checked,points FROM niza_operations WHERE at_ms BETWEEN ? AND ? AND build>0
-    ORDER BY at_ms DESC,id LIMIT 2001`).bind(now-retention,now).all<Record<string,unknown>>();
+    ms,requested,confirmed,checked,points FROM niza_operations WHERE at_ms BETWEEN ? AND ? AND build>0`+where+
+    " ORDER BY at_ms DESC,id LIMIT 2001").bind(now-retention,now,...(current?[current.build,current.previous]:[])).all<Record<string,unknown>>();
   const events=rows.results.slice(0,2000).map(row=>{
     try{return {...row,points:JSON.parse(String(row.points))} as Operation;}
     catch{return null;}
   });
-  return learningReport(events,rows.results.length>2000,now);
+  return learningReport(events,rows.results.length>2000,now,current?[current.build,current.previous]:undefined);
+}
+export async function readLearning(db:D1Database,now=Date.now()){
+  const releases=await history(db,now);
+  const report=await sample(db,now,releases[0]);
+  const linked=releases.some(r=>r.build===releases[0]?.previous)&&releases[0].measured>=now-1800000;
+  return {...report,releases,verdict:linked?releaseVerdict(report):"insufficient"};
 }
 
-const tool={name:"read_niza_diagnostics",description:"Compara señales técnicas agregadas de las dos últimas compilaciones observadas. Sin fichas, texto libre ni identificadores de recorrido.",
+async function snapshot(db:D1Database,row:Release,now:number){
+  const report=await sample(db,now,row);
+  let evaluated=0,adverse=0,total=0;
+  for(const {after:m} of report.comparisons){
+    const n=m.met+m.verified+m.negative;
+    evaluated+=n;adverse+=m.negative;total+=n*(m.meanMs??0);
+  }
+  const verdict=releaseVerdict(report);
+  const eligible=verdict==="candidate"||row.previous===null&&!report.truncated&&!report.excluded&&
+    report.comparisons.some(c=>c.after.flows>=10);
+  await db.prepare(`UPDATE niza_release_metrics SET measured=?,verdict=?,evaluated=?,adverse=?,mean_ms=?,eligible=?
+    WHERE build=? AND sha=? AND measured<=?`).bind(now,verdict,evaluated,adverse,
+    evaluated?Math.round(total/evaluated):null,eligible?1:0,row.build,row.sha,now).run();
+}
+
+// Solo se aceptan versiones del Worker desplegado, nunca un SHA del navegador.
+export async function measureRelease(db:D1Database,build:number,sha:string,now=Date.now()){
+  if(!Number.isSafeInteger(build)||build<=0||build>now||!/^[0-9a-f]{40}$/.test(sha))return;
+  const latest=await db.prepare("SELECT build,measured,sha,previous FROM niza_release_metrics ORDER BY build DESC LIMIT 1").first<Release>();
+  if(latest&&(latest.build>build||latest.build===build&&(latest.sha!==sha||latest.measured>now-900000)))return;
+  if(!latest||latest.build!==build){
+    // Cerrar la versión previa antes de elegir referencia. Una regresión no puede sustituirla.
+    if(latest)await snapshot(db,latest,now);
+    await db.prepare(`INSERT OR IGNORE INTO niza_release_metrics(build,sha,previous)
+      VALUES(?,?,(SELECT MAX(build) FROM niza_release_metrics WHERE build<? AND measured>=? AND eligible=1))`)
+      .bind(build,sha,build,now-retention).run();
+  }
+  const row=await db.prepare("SELECT build,measured,sha,previous FROM niza_release_metrics ORDER BY build DESC LIMIT 1").first<Release>();
+  if(!row||row.build!==build||row.sha!==sha)return;
+  await snapshot(db,row,now);
+  await db.prepare("DELETE FROM niza_release_metrics WHERE measured<? AND build<>?").bind(now-retention,build).run();
+}
+
+const tool={name:"read_niza_diagnostics",description:"Compara señales técnicas agregadas de la versión activa y su referencia técnica. Sin fichas, texto libre ni identificadores de recorrido.",
   inputSchema:{type:"object",properties:{},additionalProperties:false},
   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}};
 type Config=OwnerConfig&{DB?:D1Database;DEVELOPER_EMAILS?:string};

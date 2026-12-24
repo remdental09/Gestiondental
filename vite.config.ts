@@ -53,7 +53,7 @@ export default defineConfig(async () => {
 
   return {
     // Momento de compilación (= de publicación): se muestra arriba a la derecha como «Actualizada».
-    define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
+    define: { __NIZA_COMMIT__: JSON.stringify(process.env.GITHUB_SHA ?? ""), __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
     server: {
       ...(managedLinux ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] } : {}),
       ...(isCodexSeatbeltSandbox ? { watch: { useFsEvents: false, usePolling: true } } : {}),

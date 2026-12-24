@@ -979,6 +979,8 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
 
 const legacyOauthProvider = createOAuthProvider(MCP_RESOURCE, OAUTH_ISSUER, false);
 const speakdentOauthProvider = createOAuthProvider(SPEAKDENT_MCP_RESOURCE, SPEAKDENT_OAUTH_ISSUER, true);
+declare const __NIZA_COMMIT__:string;
+declare const __BUILD_TIME__:string;
 const worker = {
   fetch(request: Request, env: OAuthEnv, context: ExecutionContext) {
     // Archivos del build: públicos como siempre, pero un faltante no queda en caché (ver lib/build-assets.ts).
@@ -998,6 +1000,12 @@ const worker = {
     }
   },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {
+    // Trabajo independiente del guardián de voz. Nunca se escribe desde MCP.
+    if(controller.cron==="* * * * *" && env.DB && typeof __NIZA_COMMIT__==="string" && typeof __BUILD_TIME__==="string"){
+      const db=env.DB;
+      context.waitUntil(import("./app/niza-learning-db").then(m=>
+        m.measureRelease(db,Date.parse(__BUILD_TIME__),__NIZA_COMMIT__)));
+    }
     const { runScheduled } = await import("./app/scheduled");
     context.waitUntil(runScheduled(controller.cron, env as unknown as Parameters<typeof runScheduled>[1]));
   },
