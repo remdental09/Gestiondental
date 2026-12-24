@@ -2,12 +2,19 @@ import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraS
 import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
-export const areas = { agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
+export const areas = { stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
 export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
 export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
 export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };
 export const tools = {
   ...voiceTools,
+  stall_find_ui_element:["stalls","Atasco al buscar un control"],
+  stall_scroll_to_element:["stalls","Atasco al ir a un control"],
+  stall_click:["stalls","Atasco al hacer clic"], stall_press_button:["stalls","Atasco al pulsar un botón"],
+  stall_type_text:["stalls","Atasco al escribir"], stall_fill_field:["stalls","Atasco al completar un campo"],
+  stall_fill_form:["stalls","Atasco al completar un formulario"], stall_select_option:["stalls","Atasco al seleccionar"],
+  stall_choose_option:["stalls","Atasco al elegir opción"], stall_scroll_screen:["stalls","Atasco al desplazar la pantalla"],
+  stall_focus_field:["stalls","Atasco al enfocar un campo"],
   find_patient:["search","Buscar paciente"], open_patient_record:["search","Abrir ficha"],
   get_patient_record:["search","Consultar ficha"], get_evolution:["evolution","Leer evolución"],
   list_patient_evolutions:["evolution","Listar evoluciones"], structure_clinical_evolution:["evolution","Procesar dictado"],
@@ -21,6 +28,7 @@ export const tools = {
 } as const;
 export const results = {
   ...voiceResults,
+  retry_ok:"Paso posterior completado", unresolved:"Sin resolución verificada", rescue_timeout:"Tiempo de rescate agotado",
   running:"En curso", stalled:"Sin cierre recibido", interrupted:"Interrumpida", empty:"Sin coincidencias", ambiguous:"Varias coincidencias",
   identified:"Coincidencia única", selected:"Ficha seleccionada", waiting:"Espera una respuesta",
   blocked:"Acción bloqueada", cancelled:"Cancelada", ready:"Propuesta lista", read:"Consulta realizada",
@@ -29,6 +37,8 @@ export const results = {
 };
 export const signals = {
   ...voiceSignals,
+  ui_missing:"Control no encontrado en la vista activa", ui_many:"Varios controles posibles",
+  ui_stale:"La pantalla o la referencia cambió", ui_disabled:"Control desactivado", ui_covered:"Otra ventana cubre el control",
   none:"Sin incidencia técnica", unknown:"Origen indeterminado", validation:"Validación de entrada",
   context:"Ficha o contexto", motor:"Motor de dictado", server:"Respuesta del servidor",
   timeout:"Tiempo de espera", offline:"Sin conexión", exception:"Red o excepción local",
@@ -47,7 +57,7 @@ export type Operation = {
 };
 export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
   "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
-export const issues:Result[] = ["mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
+export const issues:Result[] = ["unresolved","rescue_timeout","mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
 export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);
 export function device(ua:string,touches:number):Pick<Operation,"platform"|"browser"> {
   const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) || /Macintosh|MacIntel/i.test(ua) && touches>1 ? "ios" : "pc";

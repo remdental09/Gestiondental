@@ -38,7 +38,7 @@ export function NizaDeveloperPanel() {
         <h3 className="font-semibold">Gasto oficial de la organización</h3>
         <p className="mt-1 text-2xl font-semibold">{summary.officialOrganizationCost?formatLiveUsd(summary.officialOrganizationCost.amountUsd,summary.officialOrganizationCost.currency.toUpperCase()):"No disponible"}</p>
         <p className="text-xs text-[#6b6a7c]">{summary.officialOrganizationCost?"Costo reportado para el mes":summary.officialCostConfigured?"No se pudo consultar el costo oficial.":"Falta configurar OPENAI_ADMIN_KEY en el Worker."}</p>
-        <p className="mt-2 text-xs text-[#6b6a7c]">Tarifa estimada (1.1 y 1.2): US$0,05/min activa y US$0,02/min en espera; 1.2 con video sería US$0,07/min (desactivado). Las herramientas y el modelo backend se facturan aparte.</p>
+        <p className="mt-2 text-xs text-[#6b6a7c]">La voz activa cuesta US$0,05/min y la espera US$0,02/min. El video de Live 1.2 cuesta US$0,07/min en total mientras se comparte. La estimación de voz excluye el recargo de video. Las herramientas y el modelo backend se facturan aparte.</p>
       </div>
       {summary.efficiency&&<div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-efficiency">
         <h3 className="font-semibold">Eficiencia de voz · todas las cuentas</h3>

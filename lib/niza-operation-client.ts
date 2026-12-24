@@ -142,6 +142,17 @@ export class Measure {
         points:this.points(),requested,confirmed,checked});
     }catch{/* Un fallo de telemetría no cambia la respuesta de Niza. */}
   }
+  private obstacle?:Signal;
+  startStall(reason:Signal){
+    clearTimeout(this.timer);
+    this.obstacle=reason;
+    this.publish("running",reason);
+  }
+  endStall(result:"retry_ok"|"unresolved"|"rescue_timeout"|"interrupted"){
+    if(!this.active||!this.obstacle)return;
+    if(!this.evidence.some(p=>p.stage==="video_on"))this.step("video_off","uncertain");
+    this.publish(result,this.obstacle);
+  }
   discard(){
     if(this.sentStart)this.publish("cancelled","none");
     clearTimeout(this.timer);
@@ -161,7 +172,7 @@ export class Measure {
       this.publish(result,this.providerError&&signal==="unknown"?"model":signal);
     }catch{this.publish("unknown","unknown");}
   }
-  interrupt(why:Signal){this.publish("interrupted",why);}
+  interrupt(why:Signal){if(this.obstacle)return this.endStall("interrupted");this.publish("interrupted",why);}
   abandon(){if(!this.detached)this.interrupt("unknown");}
 }
 

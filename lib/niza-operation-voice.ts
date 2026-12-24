@@ -52,7 +52,7 @@ export const checkpoints={
   doc_print:"Diálogo de impresión",doc_download:"Descarga del PDF",incomplete:"Borrador incompleto",revision:"Revisión del borrador",
   edit_doc:"Editar borrador",replace_doc:"Reemplazar documento",annul_doc:"Anular documento",delete_doc:"Eliminar borrador",
 };
-export const extraStages={...kinds,...checkpoints};
+export const extraStages={video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
 export type Point={stage:TracePoint["stage"]|ExtraStage;code:TraceCode;ms:number};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;

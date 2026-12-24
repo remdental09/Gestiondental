@@ -87,7 +87,7 @@ export function NizaVoiceModelsPanel() {
       <label className="flex flex-col gap-1">Rapidez para responder (solo 1.2)<select className={field} value={draft.speechEagerness ?? ""} onChange={e => setDraft({ ...draft, speechEagerness: (e.target.value || null) as LiveModelConfig["speechEagerness"] })}><option value="">Normal (OpenAI)</option><option value="low">Espera más (dictado largo)</option><option value="medium">Media</option><option value="high">Responde antes</option></select></label>
       <label className="flex flex-col gap-1">Pausa tras un rechazo (min)<input type="number" min={1} max={1440} className={field} value={draft.cooldownMinutes} onChange={e => setDraft({ ...draft, cooldownMinutes: Number(e.target.value) })}/></label>
     </div>
-    <p className="text-xs text-[#6b6a7c]">Video y pantalla: desactivados. No se envían imágenes a OpenAI.</p>
+    <p className="text-xs text-[#6b6a7c]">En PC con Live 1.2, cada profesional puede autorizar su pestaña para el rescate visual durante una llamada. Solo se envía video si falla un control.</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} onClick={() => void save({})} className="rounded-lg bg-[#2b2540] px-3 py-2 text-sm font-medium text-white">Guardar</button>
       {state.models.map(m => <button key={m.id} type="button" disabled={busy} onClick={() => void runProbe(m.id)} className="rounded-lg border border-[#dbd2ca] px-3 py-2 text-sm" data-testid={`niza-voice-probe-${m.id}`}>Probar conexión {m.label}</button>)}
