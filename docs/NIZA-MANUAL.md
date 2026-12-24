@@ -220,6 +220,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Qué se muestra en pantalla
 
+- **audio-pausado-android**: En Manos libres de Android, recuperar el audio no autoriza a repetir la última orden.
+  - Motor: todos. Ejemplo: «Reanudar voz de Niza». Origen: 2026-12-24: La sesión puede conectar sin que Chrome reproduzca la voz. Prueba: `tests/android-audio-guard.test.mjs`.
 - **vista-pc-lleva-la-vista** (retirada): En el computador lleva tú la vista al lugar de cada acción o consulta (ficha, pestaña, pieza, scroll) aunque no diga «muéstrame». Solo en el teléfono hace falta que lo pida.
   - Motor: todos. Ejemplo: «Abre la ficha de Ana Prueba y baja a las evoluciones». Origen: PR 1085, 2026-12-19: El commit 64b27e1 aplicó la regla del teléfono al computador y Niza dejó de hacer scroll y abrir fichas. Prueba: `tests/niza-display-gate.test.mjs`.
   - Retirada 2026-12-20: Las operaciones internas de guardado deben conservar la vista salvo petición expresa.

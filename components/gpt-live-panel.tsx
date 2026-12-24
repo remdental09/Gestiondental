@@ -29,6 +29,7 @@ import { acquireMicStream, releaseMicHold, releaseMicStream, setMicEchoCancellat
 import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT } from "@/lib/live-voice-volume";
+import { androidAudioGuard, type AudioNotice } from "@/lib/android-audio-guard";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { liveDictationBridge, validClinicalDictationDate, type LiveDictationResult } from "@/lib/live-dictation-bridge";
@@ -716,6 +717,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     // applyMicGate solo lee refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const [audioNotice, setAudioNotice] = useState<AudioNotice>(null);
+  const androidGuard = useRef<ReturnType<typeof androidAudioGuard> | null>(null);
   const audioRouteRef = useRef<AudioRouteWatch | null>(null);
   // Audio remoto de Niza: se guarda aparte porque el <audio> cambia de lugar al pasar de la pantalla del micrófono a la app (p. ej. al abrir un borrador).
   const remoteStreamRef = useRef<MediaStream | null>(null);
@@ -1602,7 +1605,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!audioRef.current) return;
           audioRef.current.srcObject = remote;
           bindVoiceOutput(audioRef.current, remote);
-          if (!chatOpenRef.current) void audioRef.current.play().catch(() => setError(callResumeConfirmationPendingRef.current ? "Toca el botón de Niza para retomar la conversación." : "Pulsa reproducir en el audio del navegador para escuchar GPT-Live."));
+          if (!chatOpenRef.current) void audioRef.current.play().catch(() => {
+            if (peerRef.current !== voicePeer || androidHandsFree(navigator.userAgent, floating, chatOpenRef.current)) return;
+            setError(callResumeConfirmationPendingRef.current ? "Toca el botón de Niza para retomar la conversación." : "Pulsa reproducir en el audio del navegador para escuchar GPT-Live.");
+          });
         };
       }
       let spokenList:{draft:ReturnType<typeof singleListedBudget>}|null=null;
@@ -4007,11 +4013,28 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         callResumeCheckRef.current();
       },
       // Sin mensajes de micrófono: si no se pudo recuperar el predeterminado, la conversación se corta sola y queda lista para volver a abrirla.
-      onFailed: what => { if (what === "mic") dropSession(); else setError("El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."); },
+      onFailed: what => { if (what === "mic") dropSession(); else if (!androidGuard.current) setError("El teléfono pausó la voz de Niza. Toca la pantalla para seguir escuchándola."); },
     });
     audioRouteRef.current = watch;
     return () => { audioRouteRef.current = null; watch.stop(); setCallAudioSession(false); showNizaInMediaSession(false); };
   }, [sessionOpen,chatOpen]);
+  useEffect(() => {
+    setAudioNotice(null);
+    if (voiceStatus !== "connected" || !androidHandsFree(navigator.userAgent, floating, chatOpen)) return;
+    const peer = peerRef.current;
+    const guard = androidAudioGuard({
+      active: () => !!peer && peer === peerRef.current && voiceStatusRef.current === "connected" &&
+        !chatOpenRef.current && document.visibilityState === "visible" &&
+        (navigator as Navigator & { audioSession?: { state?: string } }).audioSession?.state !== "interrupted",
+      mic: () => micSenderRef.current?.track ?? null,
+      audio: () => audioRef.current,
+      replace: () => swapMicRef.current(),
+      notify: setAudioNotice,
+    });
+    androidGuard.current = guard;
+    const timer = window.setInterval(guard.check, 1000);
+    return () => { window.clearInterval(timer); guard.stop(); androidGuard.current = null; };
+  }, [voiceStatus, floating, chatOpen]);
   // El micrófono llega después de abrir la sesión y el <audio> cambia con la pantalla: se re-enganchan los vigilantes.
   useEffect(() => { audioRouteRef.current?.sync(); });
   // Tras mostrar un resultado, al terminar la conversación se vuelve sola a la pantalla del micrófono.
@@ -4225,13 +4248,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         }} onPointerCancel={() => localOffer.current?.cancel()}
           onClick={event => listening ? finishSession() : void startSession("button","voice",event.isTrusted)} disabled={chatOpen || busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? (chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (audioNotice ? "Audio pausado" : chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm [@media(max-height:620px)]:text-xs">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
         </NizaHandsFreeControls>
         {mobileActivity}
+        {listening && audioNotice && <button type="button" className="min-h-11 rounded-full bg-[#473a6d] px-4 text-sm font-semibold text-white"
+          onClick={() => androidGuard.current?.retry()}>
+          {audioNotice === "mic" ? "Reactivar micrófono" : "Reanudar voz de Niza"}
+        </button>}
         </>}
         {chatPanel}
         {!expandedChat && <>
