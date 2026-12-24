@@ -604,6 +604,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
+      monitorRef.current?.intent.heard(budgetTurnRef.current,"text",text);
       if (isMobilePhoneBrowser() && mobileDisplayRequestRef.current && showCurrentClinicalReview(text)) window.dispatchEvent(new Event("gd-niza-show-clinical-review"));
       if (!uiPausedRef.current || isStopUiOrder(text) || resumesWork(text)) {
         if (isStopUiOrder(text)) pauseUiControl();
@@ -645,6 +646,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     if(chatResponseTimerRef.current!==null)window.clearTimeout(chatResponseTimerRef.current);
     chatResponseTimerRef.current=null;
     const reply=chatReplyRef.current.trim() || chatSpeechRef.current.trim();
+    if(failed)monitorRef.current?.intent.stop("connection");
+    else monitorRef.current?.intent.reply(reply,true);
     if (reply) appendChat("assistant",reply,"text");
     else if (failed) setError("Niza no pudo completar el mensaje. Revisa el estado de la tarea antes de reintentar.");
     else setError("La tarea terminó sin una respuesta escrita. Revisa su resultado en SpeakDent.");
@@ -1446,6 +1449,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     monitorRef.current?.stop("closed");
     const monitor = new ClinicalMonitor();
     monitorRef.current = monitor;
+    const intentMode=()=>startsInChat?"text":quiet?"quiet":nizaModeRef.current==="manos"?"hands":"screen";
     if (!startsInChat) setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
     appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
     const mobileSession = isMobilePhoneBrowser();
@@ -1716,6 +1720,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
               if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
+            if(!startsInChat&&transcriptFreshRef.current)monitor.intent.begin(budgetTurnRef.current+1,mode);
             let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints);
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
             const docRequest=observeDocumentRequest(observe);
@@ -3344,6 +3349,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); }
         else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        if(!startsInChat){
+          const turn=budgetTurnRef.current;
+          if(message.type==="session.input_transcript.delta"&&!transcriptFreshRef.current&&utteranceRef.current.trim())
+            monitor.intent.begin(turn,intentMode());
+          if((message.type==="session.input_transcript.done"||message.type==="session.input_transcript.completed")&&budgetTranscriptFinalRef.current)
+            monitor.intent.heard(turn,intentMode(),utteranceRef.current);
+          if(message.type==="session.output_transcript.delta"&&typeof message.delta==="string"&&nizaSaidRef.current)
+            monitor.intent.reply(nizaSaidRef.current.slice(-600));
+          if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed"){
+            const spoken=message.transcript??message.text;
+            monitor.intent.reply(typeof spoken==="string"?spoken:nizaSaidRef.current);
+          }
+        }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
           nizaVoiceAtRef.current = Date.now();
           if (message.type === "session.output_transcript.completed" && endsWithQuestion(message.transcript ?? message.text)) awaitingAnswerRef.current = true;

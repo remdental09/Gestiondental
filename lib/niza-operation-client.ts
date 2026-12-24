@@ -1,3 +1,4 @@
+import { IntentMonitor } from "./niza-intent.ts";
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { visualObstacle, obstacleCode } from "./live-visual-rescue.ts";
 import { tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
@@ -202,10 +203,18 @@ export class ClinicalMonitor {
   private scope:unknown;
   private open=new Set<Measure>();
   private emit:(event:Operation)=>void;
-  constructor(emit:(event:Operation)=>void=event=>reports().push(event)){this.emit=emit;}
+  readonly intent:IntentMonitor;
+  constructor(emit:(event:Operation)=>void=event=>reports().push(event)){
+    this.emit=emit;
+    this.intent=new IntentMonitor(report=>{
+      this.emit({...report,tool:"intent_review",id:crypto.randomUUID(),flow:report.flow??crypto.randomUUID(),
+        build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
+        ...device(navigator.userAgent,navigator.maxTouchPoints),requested:0,confirmed:0,checked:null});
+    });
+  }
   begin(rawName:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown,args:Record<string,unknown>={}){
     const mapped=actionName(rawName,args);
-    const name=isTool(mapped)?mapped:"unknown_tool";
+    const name=isTool(mapped)&&mapped!=="intent_review"?mapped:"unknown_tool";
     try{
       const at=Date.now();
       if(name==="find_patient"||name==="fill_new_patient_form"&&args.differentPerson===true||at>=this.expires||scope!=null&&this.scope!=null&&this.scope!==scope){
@@ -218,7 +227,8 @@ export class ClinicalMonitor {
       const packet={id:crypto.randomUUID(),flow:this.flow,at,mode,tool:name,
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
-      const measure=new Measure(packet,start,snapshot,this.emit,()=>this.open.delete(measure));
+      const observeIntent=this.intent.call(name,start);
+      const measure=new Measure(packet,start,snapshot,event=>{this.emit(event);observeIntent?.(event);},()=>this.open.delete(measure));
       if(tools[name][0]==="budgets")measure.step("presupuesto","ok");
       voiceContext(name,args,(s,c)=>measure.step(s,c));
       this.open.add(measure);
@@ -248,6 +258,7 @@ export class ClinicalMonitor {
   modelError(){for(const m of this.open)m.errorDuringCall();}
   stop(why:Signal){
     for(const m of this.open)m.interrupt(why);
+    this.intent.stop(why);
     this.scope=undefined;this.expires=0;this.flow="";
   }
 }

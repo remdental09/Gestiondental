@@ -4,11 +4,12 @@ import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
 import { validBudgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
-export const areas = { ...universalAreas, stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
+export const areas = { intentions:"Órdenes y ejecución", ...universalAreas, stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
 export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
 export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
 export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };
 export const tools = {
+  intent_review:["intentions","Evaluar orden"],
   ...universalTools,
   ...voiceTools,
   stall_find_ui_element:["stalls","Atasco al buscar un control"],
@@ -30,6 +31,9 @@ export const tools = {
   set_tooth_status:["chart","Cambiar estado"], set_tooth_surface:["chart","Marcar superficie"],
 } as const;
 export const results = {
+  intent_met:"Acciones con evidencia", unsupported_claim:"Éxito anunciado sin evidencia suficiente",
+  unkept:"Promesa sin ejecución observada",repeat_question:"Posible pregunta redundante",different_action:"Acción distinta por revisar",
+  omitted:"Sin ejecución observada",abandoned:"Orden sin cierre",
   ...voiceResults,
   executed:"Acción ejecutada", redirected:"Acción redirigida", retrying:"Reevaluación solicitada",
   retry_ok:"Paso posterior completado", unresolved:"Sin resolución verificada", rescue_timeout:"Tiempo de rescate agotado",
@@ -40,6 +44,10 @@ export const results = {
   failed:"Falló", unknown:"Sin comprobar", unverified:"Guardado sin verificar",
 };
 export const signals = {
+  intent_receipt:"Falta comprobar el resultado",intent_question:"Se volvió a preguntar antes de actuar",
+  intent_gap:"Quedaron pasos sin comprobar",intent_other:"Las herramientas no coinciden con la orden",
+  intent_silent:"Sin acción antes del cierre",intent_missing:"Sin llamada asociada",
+  intent_promise:"Se ofreció actuar sin iniciar la tarea",intent_obstacle:"Se informó o registró una traba",
   ...voiceSignals,
   permission:"Acceso denegado", conflict:"Conflicto de versión", invalid_response:"Respuesta ilegible",
   ui_missing:"Control no encontrado en la vista activa", ui_many:"Varios controles posibles",
@@ -62,7 +70,7 @@ export type Operation = {
 };
 export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","make_budget","save_budget_draft","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
   "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
-export const issues:Result[] = ["unresolved","rescue_timeout","mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
+export const issues:Result[] = ["unsupported_claim","unkept","repeat_question","different_action","omitted","abandoned","unresolved","rescue_timeout","mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
 export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);
 export function device(ua:string,touches:number):Pick<Operation,"platform"|"browser"> {
   const platform = /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) || /Macintosh|MacIntel/i.test(ua) && touches>1 ? "ios" : "pc";

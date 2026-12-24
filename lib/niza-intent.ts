@@ -1,0 +1,241 @@
+// Diagnóstico local. Nunca autoriza, reproduce ni modifica una orden.
+import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
+import type {Point} from "./niza-operation-voice.ts";
+
+export const intentStages={
+  first_call:"Primera herramienta",said_done:"Niza anunció un resultado",said_plan:"Niza ofreció ejecutar",asked_data:"Pregunta de Niza",
+  want_search:"Buscar paciente",want_record:"Abrir ficha",want_patient:"Ingresar paciente",
+  want_budget:"Preparar presupuesto",want_edit:"Editar presupuesto",want_save_budget:"Guardar presupuesto",
+  want_show:"Mostrar presupuesto",want_discard:"Descartar borrador",want_send_budget:"Enviar presupuesto",
+  want_print:"Imprimir",want_save:"Guardar",want_send:"Enviar por correo",
+  want_evolution:"Preparar evolución",want_save_evolution:"Guardar evolución",want_chart:"Marcar odontograma",
+  want_periodontal:"Guardar periodontograma",want_document:"Preparar documento",want_save_document:"Guardar documento",
+  want_issue:"Emitir documento",want_send_document:"Enviar documento",want_schedule:"Consultar agenda",
+  want_digest:"Enviar agenda",want_book:"Agendar cita",want_move:"Mover cita",want_cancel:"Cancelar cita",
+  want_payment:"Registrar pago",want_images:"Consultar imágenes",want_scroll:"Desplazar pantalla",want_click:"Pulsar control"
+} as const;
+const actions={
+  want_search:["find_patient"],want_record:["open_patient_record"],want_patient:["fill_new_patient_form"],
+  want_budget:["open_budget_draft","make_budget","resume_budget_draft"],
+  want_edit:["edit_budget_draft","make_budget","apply_budget_protocol"],
+  want_save_budget:["save_budget_draft","make_budget"],want_show:["show_budget_draft","preview_budget_pdf"],
+  want_discard:["discard_budget_draft"],want_send_budget:["send_budget_email"],want_print:["print_budget","print_local_document","document_print"],
+  want_evolution:["structure_clinical_evolution","append_clinical_evolution","amend_clinical_review"],
+  want_save_evolution:["save_clinical_review","save_reviewed_evolution","revise_existing_evolution"],
+  want_chart:["mark_teeth","set_tooth_status","set_tooth_surface"],want_periodontal:["save_periodontal_exam"],
+  want_document:["fill_clinical_document","structure_document_dictation","document_save","document_issue"],
+  want_save_document:["document_save"],want_send_document:["document_email"],want_issue:["document_issue"],
+  want_schedule:["list_agenda","list_app_appointments","open_agenda_date","get_appointment_availability","search_agenda_availability"],
+  want_digest:["digest_send"],want_book:["create_appointment"],want_move:["move_app_appointment","move_agenda_event"],
+  want_cancel:["cancel_app_appointment","cancel_agenda_event"],want_payment:["register_budget_payment"],
+  want_images:["list_patient_images","list_received_imaging","review_patient_image","open_received_file"],
+  want_scroll:["scroll_screen","scroll_to_element"],want_click:["click","press_button","complete_task"],
+  want_save:["save_budget_draft","make_budget","document_save","save_clinical_review","save_reviewed_evolution","save_periodontal_exam"],
+  want_send:["document_email","send_budget_email","digest_send","send_appointment_email"]
+} satisfies Partial<Record<keyof typeof intentStages,Tool[]>>;
+type Goal=keyof typeof actions;
+type Mode=Operation["mode"];
+type Call={tool:Tool;start:number;result?:Result;flow?:string};
+type Reply={all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
+type Turn={id:number;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;ending?:Signal};
+export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
+const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+const stop=/^(?:niza[, ]+)?(?:no[, ]+)?(?:detente|para|olvidalo|cancela(?:lo| la orden| el guardado| el envio| la operacion)?|no (?:lo |la )?(?:hagas|guardes|envies|mandes|imprimas|registres)|no hagas nada|dejalo)(?: ya)?[.! ]*$/;
+const goalsOf=(s:string):Goal[]=>{
+  if(/^[¿ ]*(?:niza[, ]+)?(?:como |que pasa|por que|si |cuando |explica|dime como|quiero saber|se puede|podria yo|no |nunca )/.test(s))return [];
+  const goals=new Set<Goal>();
+  const add=(g:Goal)=>goals.add(g);
+  let kind="";
+  for(const part of s.split(/\s+(?:y(?: luego| despues)?|luego|despues|pero)\s+|[,;.]\s+/)){
+    if(/^(?:por favor )?(?:no|sin|nunca)\b/.test(part.trim()))continue;
+    if(/\b(?:no|sin|nunca)\s+(?:lo |la |me )?(?:guard|envi|mand|elimin|descart|hag|imprim|abr|cancel|registr)/.test(part))continue;
+    if(/\b(?:presupuesto|cotizacion|borrador de presupuesto)s?\b/.test(part))kind="budget";
+    else if(/\bevolucion(?:es)?\b/.test(part))kind="evolution";
+    else if(/\b(?:receta|orden medica|certificado|consentimiento|documento)s?\b/.test(part))kind="document";
+    else if(/\bagenda\b/.test(part)&&!/\bagenda (?:una |la )?(?:hora|cita)\b/.test(part))kind="agenda";
+    else if(/\bperiodontograma\b/.test(part))kind="periodontal";
+    if(/\b(?:busca|buscame|encuentra|localiza) (?:a |al |el paciente |la paciente |paciente )/.test(part))add("want_search");
+    if(/\b(?:abre|abreme|muestra|muestrame|entra a) (?:la |el )?(?:ficha|registro clinico)\b/.test(part))add("want_record");
+    if(/\b(?:crea|ingresa|registra|inscribe|agrega) (?:a |al )?(?:(?:un|el|una|la|nuevo|nueva) )*(?:paciente|ficha nueva)\b/.test(part)&&!kind)add("want_patient");
+    if(kind==="budget"){
+      if(/\b(?:haz|hazme|prepara|preparame|crea|creame|genera|arma|abre|retoma|inicia|confecciona)\b/.test(part))add("want_budget");
+      if(/\b(?:agrega|anade|incluye|modifica|cambia|edita|quita|asigna)\w*\b/.test(part))add("want_edit");
+      if(/\b(?:muestra|muestrame|muestralo|visualiza|ver en pantalla)\b/.test(part))add("want_show");
+    }
+    if(!kind&&/\b(?:agrega|anade|cambia|modifica)\b.*\b(?:prestacion|precio|descuento|arancel)\b/.test(part))add("want_edit");
+    if(/\b(?:descarta(?:lo)?|desecha)\b/.test(part)&&(kind==="budget"||/borrador/.test(part)))add("want_discard");
+    if(/\b(?:guarda(?:lo|la|me)?|graba(?:lo|la)?|quiero guardar|puedes guardar)\b/.test(part))
+      add(kind==="budget"?"want_save_budget":kind==="evolution"?"want_save_evolution":kind==="document"?"want_save_document":kind==="periodontal"?"want_periodontal":"want_save");
+    if(/\b(?:reenvia|envia|manda)(?:lo|la|me|le|selo|sela)?\b/.test(part)&&!/whatsapp/.test(part))
+      add(kind==="budget"?"want_send_budget":kind==="agenda"?"want_digest":kind==="document"?"want_send_document":"want_send");
+    if(/\bimprime(?:lo|la|me)?\b/.test(part))add("want_print");
+    if(/\bevoluciona\b/.test(part)||kind==="evolution"&&/\b(?:dicta|anota|prepara|redacta|crea|registra|escribe|haz)\b/.test(part))add("want_evolution");
+    if(/\b(?:marca|pinta|registra)\b.*\b(?:pieza|diente|odontograma|caries)\b/.test(part))add("want_chart");
+    if(kind==="document"&&/\b(?:prepara|redacta|crea|genera|hazme|haz)\b/.test(part))add("want_document");
+    if(kind==="document"&&/\bemite(?:la|lo)?\b/.test(part))add("want_issue");
+    if(/\b(?:muestra|muestrame|consulta|abre|revisa|lee|busca)\b.*\b(?:agenda|horas libres|disponibilidad|citas)\b/.test(part))add("want_schedule");
+    if(/\b(?:agenda|agendame|agendale|programa|reserva|crea)\s+(?:(?:una|la|otra|nueva|proxima) )*(?:cita|hora|consulta)\b|\bagenda a\b/.test(part))add("want_book");
+    if(/\b(?:reagenda|mueve|cambia|reprograma)\b.*\b(?:cita|hora)\b/.test(part))add("want_move");
+    if(/\b(?:cancela|anula|elimina)\b.*\b(?:cita|hora)\b/.test(part))add("want_cancel");
+    if(/\b(?:registra|ingresa|anota|agrega)\b.*\b(?:abono|pago)\b/.test(part))add("want_payment");
+    if(/\b(?:abre|muestrame|busca|revisa)\b.*\b(?:imagenes|radiografias?|imaginologia)\b/.test(part))add("want_images");
+    if(/\b(?:baja|sube|desplaza|haz scroll)\b/.test(part)&&/pantalla|scroll|hasta|pagina/.test(part))add("want_scroll");
+    if(/\b(?:haz clic|pulsa|presiona)\b/.test(part))add("want_click");
+  }
+  return [...goals];
+};
+function response(text:string):Reply{
+  const s=plain(text);
+  const question=/[?¿]/.test(s)||/^(?:necesito que|me falta|indicame|confirma )/.test(s);
+  const denied=/\b(?:no|sin|imposible|fallo|error|pendiente|falta|rechazado|no pude|no puedo)\b/.test(s);
+  const statement=question?s.includes("¿")?s.split("¿")[0]:s.split("?")[0].split(/[.!]/).slice(0,-1).join(" "):s;
+  const claim=statement.split(/[.!]/).some(part=>
+    !/\b(?:no|sin|fallo|error|pendiente|falta|rechazado|cancelad[oa]|voy a|estoy trabajando|me encargo|enseguida|quieres|confirmas|necesito|puedo|debo|cuando|si se)\b/.test(part)&&
+    (/\b(?:guarde|guardad[oa]|envie|enviad[oa]|agendad[oa]|agende|registrad[oa]|registre|emitid[oa]|complete|completad[oa]|ya lo hice|abri|descartad[oa])\b/.test(part)||
+      !question&&/^(?:ya |todo )?(?:list[oa]|hecho)\b/.test(part.trim())));
+  return {question,denied,claim,all:/\b(?:todo|ambos|ambas|list[oa]|hecho)\b/.test(s)||/\b(?:guarde|guardad[oa])\b.*\b(?:envie|enviad[oa])\b/.test(s),
+    repeat:question&&/\b(?:quieres que|debo|deseas que|me pides que|vuelvo a|repit[ae]s?)\b/.test(s),
+    promise:!denied&&!question&&/\b(?:voy a|ya voy|me encargo|estoy (?:trabajando|preparando|guardando|enviando|buscando|procesando)|en seguida|enseguida|dame un momento)\b/.test(s),
+  };
+}
+const match=(goal:Goal,c:Call)=>(actions[goal] as readonly Tool[]).includes(c.tool);
+function evidence(goal:Goal,c:Call){
+  if(!match(goal,c)||!c.result)return false;
+  if(goal==="want_record")return c.result==="selected";
+  if(goal==="want_show")return c.result==="executed"||c.result==="read";
+  if(goal==="want_print")return c.result==="printing"||c.result==="executed"||c.result==="verified";
+  if(goal==="want_search")return c.result==="identified"||c.result==="read";
+  if(goal.startsWith("want_save")||["want_payment","want_periodontal","want_issue","want_book","want_move","want_cancel","want_patient","want_chart"].includes(goal))return c.result==="verified";
+  if(goal.startsWith("want_send")||goal==="want_digest")return c.result==="mail_sent"||c.result==="mail_previous"||c.result==="verified";
+  return ["executed","read","selected","verified","ready","identified","printing","download","mail_sent"].includes(c.result);
+}
+function assess(t:Turn,reason?:Signal):IntentReport{
+  const {goals,answer,calls}=t;
+  const actual=calls.filter(c=>c.result!=="redirected"&&c.result!=="retrying"&&c.tool!=="select_engine"&&!c.tool.startsWith("stall_"));
+  const points:Point[]=[];
+  if(actual.length)points.push({stage:"first_call",code:"ok",ms:Math.max(0,Math.min(300000,Math.round(actual[0].start-t.start)))});
+  let done=0,attempted=0;
+  for(const goal of goals){
+    const hit=actual.some(c=>match(goal,c));
+    const ok=actual.some(c=>evidence(goal,c));
+    if(ok)done++;
+    if(hit)attempted++;
+    points.push({stage:goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
+  }
+  if(answer?.claim)points.push({stage:"said_done",code:done===goals.length?"ok":"uncertain",ms:0});
+  if(answer?.promise)points.push({stage:"said_plan",code:"waiting",ms:0});
+  if(answer?.question)points.push({stage:"asked_data",code:"waiting",ms:0});
+  const report=(result:Result,signal:Signal):IntentReport=>({result,signal,mode:t.mode,at:t.at,
+    flow:actual.find(c=>c.flow)?.flow,ms:Math.max(0,Math.min(3600000,Date.now()-t.at)),points:points.slice(0,32)});
+  if(reason==="human_stop"&&done!==goals.length)return report("cancelled",reason);
+  if(actual.some(c=>!c.result||c.result==="interrupted"))return report("interrupted",reason??"unknown");
+  if(done===goals.length)return report("intent_met","none");
+  // Una consulta interna del borrador comienza después de la llamada que lo guarda.
+  // Priorizar el resultado de la acción solicitada sobre esas lecturas auxiliares.
+  const outcome=(actual.filter(c=>goals.some(g=>match(g,c))).at(-1)??actual.at(-1))?.result;
+  if(outcome==="cancelled")return report("cancelled","none");
+  if(answer?.claim&&(!done||answer.all))return report("unsupported_claim","intent_receipt");
+  if(outcome&&["waiting","ambiguous","correction","empty"].includes(outcome))return report("waiting","none");
+  if(answer?.question){
+    if(answer.repeat&&!actual.length&&goals.every(g=>["want_search","want_record","want_schedule","want_show","want_scroll","want_images"].includes(g)))
+      return report("repeat_question","intent_question");
+    return report("waiting","none");
+  }
+  if(reason&&reason!=="closed")return report("interrupted",reason);
+  if(outcome&&["failed","mismatch","blocked","mail_failed"].includes(outcome))return report("blocked","intent_obstacle");
+  if(done>0||attempted>0&&attempted<goals.length)return report("partial","intent_gap");
+  if(attempted)return report("unverified","intent_receipt");
+  if(actual.length&&actual.every(c=>["find_patient","get_patient_record","get_budget_draft","list_budget_drafts","get_screen_state","get_budget_operation_status","prepare_budget_email"].includes(c.tool)))
+    return report("partial","intent_gap");
+  if(actual.length)return report("different_action","intent_other");
+  if(answer?.promise)return report("unkept","intent_promise");
+  if(answer?.denied)return report("blocked","intent_obstacle");
+  if(!answer)return report("abandoned","intent_silent");
+  return report("omitted","intent_missing");
+}
+
+// Conserva únicamente códigos y tiempos por turno, incluso si la llamada precede al texto final.
+export class IntentMonitor {
+  private current?:Turn;
+  private live=new Set<Turn>();
+  private lastId?:number;
+  private previous?:Turn;
+  private pending?:{goals:Goal[];until:number};
+  private emit:(report:IntentReport)=>void;
+  constructor(emit:(report:IntentReport)=>void){this.emit=emit}
+  private arm(t:Turn,delay:number){
+    clearTimeout(t.timer);
+    if(t.closed)return;
+    t.timer=setTimeout(()=>this.end(t,undefined,true),delay);
+  }
+  private end(t:Turn,reason?:Signal,force=false){
+    if(t.closed)return;
+    if(!force&&t.calls.some(c=>!c.result)){
+      t.ending=reason??"none";
+      this.arm(t,180000);
+      return;
+    }
+    t.closed=true;
+    clearTimeout(t.timer);
+    this.live.delete(t);
+    if(this.current===t)this.current=undefined;
+    if(!t.goals.length)return;
+    try{
+      const report=assess(t,reason);
+      if((t.id===this.lastId||t===this.previous)&&report.result==="waiting")this.pending={goals:t.goals.filter(g=>!t.calls.some(c=>evidence(g,c))),until:Date.now()+60000};
+      this.emit(report);
+    }catch{/* El diagnóstico no interviene en la sesión. */}
+  }
+  begin(id:number,mode:Mode){
+    if(this.lastId===id)return;
+    if(this.previous)this.end(this.previous);
+    this.previous=this.current;
+    this.lastId=id;
+    this.current={id,mode,start:performance.now(),at:Date.now(),calls:[],goals:[]};
+    this.live.add(this.current);
+    this.arm(this.current,45000);
+  }
+  heard(id:number,mode:Mode,text:string){
+    const s=plain(text);
+    if(!s)return;
+    const cancel=stop.test(s)||/^(?:no|no,? gracias|(?:no,? )?mejor no)[.!]*$/.test(s);
+    if(cancel&&this.current&&this.current.id!==id)this.end(this.current,"human_stop",true);
+    this.begin(id,mode);
+    const t=this.current;
+    if(!t||t.final)return;
+    if(this.previous){
+      this.end(this.previous,cancel?"human_stop":undefined,cancel);
+      this.previous=undefined;
+    }
+    t.final=true;
+    const pending=this.pending;
+    this.pending=undefined;
+    if(cancel)return;
+    t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s);
+    this.arm(t,t.calls.some(c=>!c.result)?180000:45000);
+  }
+  call(tool:Tool,start:number){
+    const t=this.current;
+    if(!t||t.closed||t.calls.length>=256)return;
+    const c:Call={tool,start};t.calls.push(c);
+    this.arm(t,180000);
+    return (op:Operation)=>{
+      if(t.closed||op.result==="running")return;
+      c.result=op.result;c.flow=op.flow;
+      if(t.ending)this.end(t,t.ending==="none"?undefined:t.ending);
+      else if(t.calls.every(v=>v.result))this.arm(t,45000);
+    };
+  }
+  reply(text:string,final=false){
+    const t=this.current;
+    if(!t)return;
+    if(text.trim())t.answer=response(text);
+    if(final&&!t.answer?.promise)this.end(t);
+    else if(!t.calls.some(c=>!c.result))this.arm(t,t.answer?.promise?30000:12000);
+  }
+  stop(reason:Signal){
+    for(const t of this.live)this.end(t,reason,true);
+    this.pending=undefined;
+    this.previous=undefined;
+  }
+}
