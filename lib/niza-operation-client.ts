@@ -165,13 +165,14 @@ export class Measure {
     try{
       const data=typeof output==="string"?JSON.parse(output):output;
       const v=data&&typeof data==="object"?data:{};
-      if(this.packet.tool==="make_budget"||this.packet.tool==="save_budget_draft"){
-        const detail=budgetDiagnostic(v);
-        if(detail)this.evidence.push({stage:"content",code:"blocked",ms:0,budgetDiagnostic:detail});
-      }
       voiceOutcome(this.packet.tool,v,this.points(),(s,c)=>this.step(s,c));
+      let result=classify(this.packet.tool,v,this.points());
+      if((this.packet.tool==="make_budget"||this.packet.tool==="save_budget_draft") &&
+          (result==="failed"||result==="blocked")){
+        // Al final para no perder el motivo cuando la traza supera los 32 puntos.
+        this.evidence.push({stage:"content",code:"blocked",ms:0,budgetDiagnostic:budgetDiagnostic(v)});
+      }
       const points=this.points();
-      let result=classify(this.packet.tool,v,points);
       if(this.checked!==null&&this.checked<this.confirmed&&result==="verified")result="mismatch";
       const signal=cause(result,points,typeof navigator==="undefined"||navigator.onLine!==false);
       this.publish(result,this.providerError&&signal==="unknown"?"model":signal);

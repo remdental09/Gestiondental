@@ -56,7 +56,7 @@ export type Operation = {
   browser:keyof typeof browsers; mode:keyof typeof modes; tool:Tool; result:Result; signal:Signal;
   ms:number; points:Point[]; requested:number; confirmed:number; checked:number|null;
 };
-export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","save_budget_draft","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
+export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","make_budget","save_budget_draft","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
   "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
 export const issues:Result[] = ["unresolved","rescue_timeout","mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
 export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);

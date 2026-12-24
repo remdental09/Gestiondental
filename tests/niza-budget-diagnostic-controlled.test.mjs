@@ -59,3 +59,51 @@ test("el guardado directo conserva un motivo fijo, y una confirmación no se mar
   assert.equal(events.at(-1).result,"waiting");
   assert.equal(events.at(-1).points.some(point=>point.budgetDiagnostic),false);
 });
+
+test("montos, identificadores, descuentos y límites conservan la causa sin la etiqueta",()=>{
+  const label="ETIQUETA PRIVADA";
+  for(const rows of [[null],[{label,amount:-1}],[{label,amount:1.5}],[{label,amount:1_000_000_001}],
+    [{label,amount:5,quantity:2,unitPrice:3}],[{label,amount:1,billingUnit:"inexistente"}],
+    [{label,amount:10,discountPercent:101}],[{label,amount:1,discountAmount:2}],
+    [{label,amount:1,itemId:"?"}],[{label,amount:1e9},{label,amount:1}],Array(101).fill({label,amount:1})]){
+    const problem=budgetItemsProblem(rows,true);
+    assert.ok(problem);
+    const events=[];
+    const measure=new ClinicalMonitor(e=>events.push(e)).begin("save_budget_draft","hands",performance.now(),()=>[]);
+    for(let i=0;i<50;i++)measure.step("input","ok");
+    measure.finish({ok:false,saved:false,message:problem.message+" El borrador se conserva sin cambios."});
+    const event=events.at(-1);
+    assert.equal(validOperation(event),true);
+    assert.doesNotMatch(JSON.stringify(event),/ETIQUETA/);
+    const detail=event.points.find(p=>p.budgetDiagnostic).budgetDiagnostic;
+    assert.equal(budgetDiagnosticText(detail),problem.message.replace(" «"+label+"»",""));
+  }
+});
+
+test("una espera, cancelación, éxito o incertidumbre nunca se rotula como rechazo",()=>{
+  const events=[];
+  const monitor=new ClinicalMonitor(e=>events.push(e));
+  for(const tool of ["make_budget","save_budget_draft"]){
+    for(const [data,result] of [
+      [{ok:false,needsPriceDecision:true},"waiting"],[{ok:false,needsChoice:true},"waiting"],
+      [{ok:false,pending:true},"waiting"],[{ok:false,uncertain:true},"unverified"],
+      [{ok:false,cancelled:true},"cancelled"],[{saved:true,verified:true},"verified"],
+      [{ok:false,saved:true,verified:false},"unverified"]]){
+      monitor.begin(tool,"hands",performance.now(),()=>[]).finish({saved:false,revision:"1",...data});
+      assert.equal(events.at(-1).result,result);
+      assert.equal(events.at(-1).points.some(p=>p.budgetDiagnostic),false);
+    }
+  }
+});
+
+test("los rechazos sin texto conocido conservan el código técnico o el estado sin copiar texto libre",()=>{
+  const events=[];
+  const monitor=new ClinicalMonitor(e=>events.push(e));
+  for(const [value,kind] of [[{reason:"source_changed"},"source_changed"],[{httpStatus:403},"http"],[{reason:"__proto__"},"unclassified"]]){
+    monitor.begin("save_budget_draft","text",performance.now(),()=>[]).finish({ok:false,message:"NOMBRE PRIVADO",...value});
+    const row=events.at(-1);
+    assert.equal(validOperation(row),true);
+    assert.equal(row.points.find(p=>p.budgetDiagnostic).budgetDiagnostic.kind,kind);
+    assert.doesNotMatch(JSON.stringify(row),/NOMBRE PRIVADO/);
+  }
+});

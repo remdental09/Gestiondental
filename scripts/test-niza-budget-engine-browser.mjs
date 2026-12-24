@@ -7,6 +7,9 @@ import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
+import {parseBatch} from '../lib/niza-operation-input.ts';
+import {readFilters} from '../lib/niza-operation-report.ts';
+import {recordOperations,operationReport,flowHistory} from '../app/niza-operations-db.ts';
 import {runDraftOperation} from '../lib/budget-draft-service.ts';
 import {PRESTACIONES,prestacionLabel} from '../lib/prestaciones-catalog.ts';
 import {effectiveTariffUnit} from '../lib/arancel-smart.ts';
@@ -18,6 +21,8 @@ const {build}=req('esbuild','vite','wrangler');
 const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
 const {outputFiles:[app]}=await build({stdin:{contents:`
   import Home from './app/page';
+  import {NizaOperationCenter} from './components/niza-operation-center';
+  window.showCenter=()=>{const panel=document.body.appendChild(document.createElement('dialog'));panel.showModal();createRoot(panel).render(<NizaOperationCenter/>);};
   import {createRoot} from 'react-dom/client';
   createRoot(document.querySelector('#app')).render(<Home/>);`,loader:'tsx',resolveDir:process.cwd()},
   plugins:[{name:'wasm',setup(b){b.onResolve({filter:/wasm\?url$/},()=>({external:false,path:'test',namespace:'wasm'}));b.onLoad({filter:/.*/,namespace:'wasm'},()=>({contents:'export default ""'}))}}],
@@ -33,10 +38,13 @@ const mf=new Miniflare({modules:true,script:'export default {fetch(){return new 
 const db=await mf.getD1Database('DB');
 const sql=readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.url),'utf8').replace(/^--(?!>).*$/gm,'');
 await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+const operations=readFileSync(new URL('../drizzle/0083_niza_operations.sql',import.meta.url),'utf8');
+await db.batch(operations.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
 const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));
 const tariffs=PRESTACIONES.map(p=>({key:'catalog:'+p.code,label:prestacionLabel(p.name),original:p.name,group:p.group,price:p.code==='5003001'?40000:null,unit:effectiveTariffUnit(p.name),favorite:false}));
-const draftCtx=()=>({tariffs:async()=>tariffs,db,owner:{space:'clinica-prueba',user:'dentista-prueba'},
+let diagnostics=true;
+const draftCtx=()=>({tariffs:async()=>tariffs,db,owner:{space:diagnostics?'diagnostico-prueba':'clinica-prueba',user:'dentista-prueba'},
   patient:async id=>patients.find(p=>p.id===id)??null,
   budgetSource:async(patientId,id)=>{const b=store.budgets.find(x=>x.id===id&&x.patientId===patientId);return b?{id:b.id,patientId,title:b.title,items:b.items,parentBudgetId:null,version:budgetVersionData(b),editable:true}:null},
   hasPayments:async()=>false,
@@ -71,6 +79,16 @@ async function session({width,voice,label}){
   if(url.host==='127.0.0.1:18763'){ // SpeakDent Print local, simulado
    if(path==='/printers')return send({ok:true,printers:[{name:'Impresora ficticia',default:true}]});
    store.prints++;return send({ok:true,state:'submitted',jobId:'job-1',printer:'Impresora ficticia'});
+  }
+  if(path==='/api/live/operations'){
+   if(r.method()==='POST'){
+    const batch=await parseBatch(new Request(url,{method:'POST',headers:{origin:url.origin,'content-type':'application/json'},body:r.postData()}));
+    if(!batch)return send({recorded:false},400);
+    await recordOperations(db,batch);
+    return send({recorded:true});
+   }
+   const flow=url.searchParams.get('flow');
+   return send(flow?await flowHistory(db,flow):await operationReport(db,readFilters(url.searchParams),Date.now()));
   }
   if(path==='/api/presupuesto/borradores'){
    if(store.offline)return route.abort('internetdisconnected');
@@ -137,6 +155,36 @@ async function session({width,voice,label}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
+ // La respuesta de Niza y el Centro deben coincidir, incluso después de releer D1.
+ for(const [width,voice] of [[1280,false],[390,true]]){
+  const s=await session({width,voice});
+  const patientId=voice?2:1;
+  const d=await s.run('Prepara un presupuesto para la ficha de prueba '+patientId,'open_budget_draft',{patientId,newDraft:true});
+  assert.ok(d.draftId,JSON.stringify(d));
+  const failed=await s.run('Guárdalo','save_budget_draft',{draftId:d.draftId});
+  const reason='Prestación 1: falta el nombre de la prestación.';
+  assert.equal(failed.message,reason);
+  assert.equal(store.writes,0);
+  const mode=voice?"mode IN ('screen','hands')":"mode='text'";
+  for(let n=0;n<50;n++){
+   const row=await db.prepare("SELECT points FROM niza_operations WHERE tool='save_budget_draft' AND result='failed' AND "+mode).first();
+   if(row){assert.doesNotMatch(row.points,/Ficha de prueba|example[.]test/);break;}
+   if(n===49)assert.fail('No se recibió el rechazo en D1');
+   await s.p.waitForTimeout(100);
+  }
+  await s.p.evaluate(()=>window.showCenter());
+  const center=s.p.getByTestId('niza-operation-center');
+  const match=center.locator('.nd-row').filter({hasText:reason}).filter({hasText:voice?/Manos libres|Con pantalla/:/Chat/});
+  await match.waitFor();
+  await match.locator('..').getByRole('button',{name:/Ver recorrido/}).click();
+  await center.getByRole('heading',{name:/Recorrido /}).waitFor();
+  await match.waitFor();
+  assert.equal(await match.getByText(reason,{exact:true}).count(),1);
+  ok('Rechazo en Centro y recorrido '+(voice?'voz simulada':'chat'),reason);
+  await s.close();
+ }
+ diagnostics=false;
+ if(!process.argv.includes('--diagnostics-only')){
  for(const [width,voice] of [[390,true],[390,false],[1280,true],[1280,false]]){
   const tag=(voice?'voz':'chat')+' '+width+'px';
   // A/B: crear desde Inicio, resina 46 O+M $85.000, guardar; folio y persistencia.
@@ -323,5 +371,6 @@ try{
  assert.equal(retry.verified,true,JSON.stringify(retry));assert.equal(store.writes,writes+1,'un solo folio');
  ok('I sin duplicados tras corte','folio '+retry.budgetId);
  await s.close();
+ }
  console.log('\nTodos los escenarios del navegador pasaron:',results.length);
 }finally{await browser.close();await mf.dispose()}

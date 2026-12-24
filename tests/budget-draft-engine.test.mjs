@@ -281,3 +281,68 @@ test("Precio faltante: pregunta solo por eso y guarda sin precio únicamente si 
     assert.ok(sameBudgetContents(decodeBudgetData(saved.items).items, e.items.map(({ index: _i, ...item }) => item)));
   } finally { await mf.dispose(); }
 });
+
+import {runBudgetSave} from "../lib/niza-budget-save.ts";
+import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
+import {parseBatch} from "../lib/niza-operation-input.ts";
+import {budgetDiagnosticText} from "../lib/niza-budget-diagnostic.ts";
+import {initial} from "../lib/niza-operation-report.ts";
+import {recordOperations,operationReport} from "../app/niza-operations-db.ts";
+
+test("Niza → motor → Centro en D1 local: borrador vacío y rechazo clínico sin crear folios",async()=>{
+  const {mf,db}=await setup();
+  try{
+    const sql=readFileSync(new URL("../drizzle/0083_niza_operations.sql",import.meta.url),"utf8");
+    await db.batch(sql.split("--> statement-breakpoint").map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+    const {ctx}=context(db,"clinica-a","dentista-1");
+    const events=[];
+    const monitor=new ClinicalMonitor(e=>events.push(e));
+    const rejection="El espacio de origen no coincide. Actualiza la ficha antes de guardar.";
+    let attempts=0;
+    ctx.persist=async input=>{
+      assert.equal(input.action,"addBudget");
+      attempts++;
+      return {status:409,body:{error:rejection}};
+    };
+    const handler=(name,args,approved)=>{
+      if(name==="get_budget_draft")return runDraftOperation("get",args,ctx);
+      assert.equal(name,"save_budget_draft");
+      assert.equal(approved,true);
+      return runDraftOperation("save",args,ctx);
+    };
+    const created=await runDraftOperation("create",{patientId:1,channel:"voz"},ctx);
+    const draftId=created.draftId;
+    const save=()=>runBudgetSave({text:()=>"Guárdalo",supplied:{draftId},activePatient:1,handler,current:()=>true,
+      confirmed:false,trustModelCall:true,offerConfirmation:()=>assert.fail("orden explícita")});
+    async function verify(mode,tool,run,expected){
+      const measure=monitor.begin(tool,mode,performance.now(),()=>[],1,{save:true});
+      const outcome=await run();
+      measure.finish(JSON.stringify(outcome));
+      assert.equal(outcome.saved,false);
+      assert.equal(outcome.message.replace(/ El borrador se conserva sin cambios\.$/u,""),expected);
+      assert.equal(outcome.ok,false,JSON.stringify(outcome));
+      const event=events.at(-1);
+      assert.equal(event.result,"failed");
+      const request=new Request("https://example.test/api/live/operations",{method:"POST",
+        headers:{origin:"https://example.test","content-type":"application/json"},body:JSON.stringify([event])});
+      const batch=await parseBatch(request);
+      assert.equal(batch.length,1);
+      await recordOperations(db,batch);
+      const report=await operationReport(db,initial,Date.now());
+      const row=report.recent.find(v=>v.id===event.id);
+      assert.equal(row.mode,mode);
+      assert.equal(row.tool,tool);
+      assert.equal(budgetDiagnosticText(row.points.find(p=>p.budgetDiagnostic).budgetDiagnostic),expected);
+      assert.doesNotMatch(JSON.stringify(row),/Ficha ficticia|Resina compuesta/);
+      assert.equal(await count(db),0);
+    }
+    await verify("hands","save_budget_draft",save,"Prestación 1: falta el nombre de la prestación.");
+    assert.equal(attempts,0);
+    const edit=await runDraftOperation("edit",{draftId,revision:created.revision,operation:"add",row:resina46},ctx);
+    assert.equal(edit.ok,true);
+    await verify("text","save_budget_draft",save,rejection);
+    await verify("hands","make_budget",()=>runDraftOperation("compose",{patientId:1,draftId,target:"en_curso",save:true},ctx),rejection);
+    assert.equal(attempts,2);
+    assert.equal((await runDraftOperation("get",{draftId},ctx)).items.length,1);
+  }finally{await mf.dispose();}
+});

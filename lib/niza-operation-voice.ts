@@ -110,6 +110,10 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if(v.emitted===true&&v.verified===true)step("issued_check","ok");
   if(v.verificationFailed===true)step("doc_check","failed");
   else if(v.verificationUnavailable===true)step("doc_check","uncertain");
+  if(tool==="make_budget"||tool==="save_budget_draft"){
+    if(v.reason==="stale_revision"||v.reason==="source_changed")step("revision","blocked");
+    return;
+  }
   if(v.saved===false&&v.revision!=null&&!v.nextQuestion&&!points.some(p=>p.stage==="draft"))step("revision","blocked");
   if(v.done===false&&Array.isArray(v.candidates)&&!v.needsVoiceConfirmation)step("select_doc","blocked");
   if(Array.isArray(v.problems)&&v.problems.length)step("content","blocked");
@@ -128,6 +132,16 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
   const has=(stage:Point["stage"],code?:TraceCode)=>points.some(p=>p.stage===stage&&(!code||p.code===code));
   if(v.cancelled===true)return "cancelled";
   if(v.verificationFailed===true)return "mismatch";
+  if(tool==="make_budget"||tool==="save_budget_draft"){
+    if(v.uncertain===true||v.verificationUnavailable===true)return "unverified";
+    if(v.saved===true)return v.verified===true?"verified":"unverified";
+    if(v.pending===true||v.needsPriceDecision===true||v.needsChoice===true||
+       v.needsConfirmation===true||v.needsVoiceConfirmation===true||v.needsClarification===true)return "waiting";
+    if(v.blocked===true)return "blocked";
+    if(v.ok===false||v.updated===false||v.done===false||typeof v.error==="string")return "failed";
+    if(v.question||v.nextQuestion)return "waiting";
+    if(tool==="save_budget_draft"&&v.saved===false)return "failed";
+  }
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){
     if(v.alreadyRegistered===true)return "existing";
     if(Array.isArray(v.problems)&&v.problems.length||has("intake_id","blocked")||has("intake_phone","blocked"))return "correction";
