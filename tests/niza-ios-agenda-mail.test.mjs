@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {internalAgendaRange} from "../lib/live-navigation.ts";
 import {displayGate} from "../lib/live-display-gate.ts";
-import {appointmentCommunicationBlocked,appointmentCommunicationTurn} from "../lib/niza-appointment-message.ts";
+import {settledAppointmentMail,appointmentCommunicationBlocked,appointmentCommunicationTurn} from "../lib/niza-appointment-message.ts";
 import {newAppointmentEmailSession,sendAppointmentEmail} from "../lib/live-appointment-email.ts";
 import {classify,cause,device} from "../lib/niza-operations.ts";
 import {checkedEffect} from "../lib/niza-verification.ts";
@@ -72,4 +72,14 @@ test("enrutamiento móvil: no espera visual para lecturas ni navegación para la
   assert.match(s,/visibleAction&&!displayAllowed&&!internalRecord\?"display_gate"/);
   assert(s.indexOf("const communicationBlocked =")>s.indexOf("const displayAllowed ="));
   assert(s.indexOf("const range=internalAgenda?")<s.indexOf("} else if (internalRecord)"));
+});
+
+test("deltas de iPhone: solo una orden explícita, vigente y ya estable",()=>{
+  const phrase="Niza, envíale el correo de confirmación de la cita sin abrir pantallas";
+  assert(settledAppointmentMail(phrase,phrase,1000,3000));
+  for(const text of ["correo","¿se envió el correo de la cita?","no le envíes el correo de cita",phrase+" pero espera",phrase+" si corresponde","manda la cita por WhatsApp"])
+    assert.equal(settledAppointmentMail(text,text,1000,3000),false,text);
+  assert.equal(settledAppointmentMail(phrase,phrase,1000,1200),false);
+  assert.equal(settledAppointmentMail(phrase,phrase,1000,20000),false);
+  assert.equal(settledAppointmentMail(phrase,"otra orden",1000,3000),false);
 });
