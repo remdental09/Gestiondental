@@ -42,12 +42,7 @@ const SCREEN_READS = new Set(["get_screen_state", "look_at_screen", "list_button
 /** Pasos internos de Niza: no son acciones que se le informen al profesional («Falló: select_engine» cuando sí había cargado). */
 const INTERNAL = new Set(["stop_ui_actions", "select_engine"]);
 
-export const stopSources = {
-  stop_voice:"Orden de voz", stop_chat:"Orden escrita", stop_tool:"Herramienta de pausa",
-  stop_button:"Botón Detener", stop_escape:"Doble Escape", stop_pointer:"Pulsación en pantalla",
-  stop_wheel:"Rueda de desplazamiento", stop_key:"Teclado", stop_queue:"Llamada anterior cancelada",
-} as const;
-export type StopSource = keyof typeof stopSources;
+export type StopSource = import("./niza-operation-voice.ts").StopSource;
 
 export class LiveStopLedger {
   private source: StopSource = "stop_tool";
