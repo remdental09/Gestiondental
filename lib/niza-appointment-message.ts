@@ -77,3 +77,13 @@ export function appointmentCommunicationBlocked(name: string, mode: AppointmentC
   if (screenControls.has(name) && !["list_buttons", "get_screen_state", "look_at_screen", "scroll_screen", "zoom_screen"].includes(name)) return true;
   return !explicitDisplay && (isNavigation || screenControls.has(name) || name === "show_app");
 }
+
+// En iOS puede haber solo deltas. Nunca basta el silencio, una sugerencia o el canal del turno anterior.
+export function settledAppointmentMail(phrase:string|null, current:string, lastInput:number, now:number){
+  if(!phrase || !lastInput || now-lastInput<1800 || now-lastInput>15000 || normalizeHangUp(current)!==normalizeHangUp(phrase))return false;
+  const order=normalizeHangUp(phrase);
+  return /^(?:(?:niza|nisa|oye|ahora|por favor|porfa|ya|entonces) )*(?:envia|enviale|manda|mandale|reenvia|reenviale)\b/.test(order)
+    && /\b(?:cita|hora|recordatorio|confirmacion)\b/.test(order)
+    && !/\b(?:no|nunca|pero|espera|detente|despues|todavia|mejor|cancelar|whatsapp|wasap|si|cuando|antes|quizas|pendiente|presupuesto|receta)\b/.test(order)
+    && appointmentCommunicationTurn(null,phrase)==="email";
+}
