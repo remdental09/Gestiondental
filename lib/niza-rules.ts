@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"propuestas-verificadas-presupuesto",tipo:"comportamiento",motores:"base",
+    orden:["revisa la propuesta de correccion"],ejemplo:"Revisa la propuesta de corrección",
+    regla:"Una propuesta técnica de presupuesto se verifica con datos ficticios. Nunca repitas un guardado real como parte del diagnóstico.",
+    codigo:{archivo:"scripts/niza-generate-proposal.mjs",contiene:"export function generate("},
+    origen:{fecha:"2026-12-24",motivo:"Reproducir consultas repetidas y el rechazo por prestación sin nombre con pruebas de regresión."},
+    prueba:"tests/niza-generated-proposals.test.mjs",estado:"vigente",
+  },
+  {
     id:"diagnostico-causal-ordenes",tipo:"comportamiento",motores:"base",
     orden:["revisa el atasco","revisa donde se trabo"],ejemplo:"Revisa dónde se trabó la orden",
     regla:"Al explicar una traba distingue la orden sin ejecutar, el bloqueo de la herramienta y el resultado sin verificar. Señala cuándo falta evidencia para atribuir la causa.",

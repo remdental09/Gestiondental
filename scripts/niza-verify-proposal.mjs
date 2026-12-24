@@ -10,7 +10,8 @@ function run(cwd,file){
     {cwd,timeout:120000,encoding:"utf8",env:{NODE_ENV:"test"},shell:false});
   const tap=child.stdout??"";
   const count=key=>Number(tap.match(new RegExp("^# "+key+" ([0-9]+)$","m"))?.[1]??-1);
-  return {status:child.status,assertion:tap.includes("ERR_ASSERTION"),total:count("tests"),
+  const failedNames=Array.from(tap.matchAll(/^not ok [0-9]+ - (regresion-[a-z-]+)$/gm),m=>m[1]);
+  return {status:child.status,failedNames,assertion:tap.includes("ERR_ASSERTION"),total:count("tests"),
     passed:count("pass"),failed:count("fail"),ms:Math.round(performance.now()-start)};
 }
 export function verifyProposal(base,candidate,file){

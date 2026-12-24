@@ -112,6 +112,7 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
+import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave } from "@/lib/niza-budget-save";
 import { onSpeechStarted, onDelta, onDone, onNoise, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, acceptsUndefinedValues, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
@@ -1602,6 +1603,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       }
       let spokenList:{draft:ReturnType<typeof singleListedBudget>}|null=null;
       let waitedForSpeech=-1;
+      let statusReader=createBudgetStatusReader();
       const handledCalls = new Set<string>();
       channelRef.current = channel;
       const continuation = new LiveResponseGate(event => {
@@ -1755,6 +1757,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               }
               // Resolver al ejecutar, también cuando la lista anterior estaba en cola.
               const statusCall=requestedItem?.name==="get_budget_operation_status";
+              if(!statusCall)statusReader=createBudgetStatusReader();
               const priorList=spokenList;
               const listedVoice=priorList?.draft;
               if(!statusCall&&requestedItem?.name!=="save_budget_draft"||explicitScope!==undefined&&explicitScope!==listedVoice?.patientId)spokenList=null;
@@ -2615,6 +2618,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           result={...result,...asked,discarded:false,arguments:exact,message:String(result.message??"")+" Lee solo esa pregunta; con el «sí» llama discard_budget_draft con patientId="+exact.patientId+", draftIds="+JSON.stringify(pendingIds)+" y confirmationId="+asked.confirmationId+"."};
                         }
                         if(result.discarded===true||voiceApproved)discardOrderTurnRef.current=null;
+                      }else if(item.name==="get_budget_operation_status"){
+                        result=await statusReader({turn:budgetTurnRef.current,
+                          order:turnIsCurrent()&&budgetTranscriptFinalRef.current?utteranceRef.current:"",
+                          patient:args.patientId,visible:screenRef.current?.patientId,attempted},
+                          async()=>await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."}));
                       }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       if(item.name==="list_budget_drafts"&&current()){
                         // Una lista vacía o ambigua también invalida el borrador anterior.
@@ -2622,8 +2630,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         if(patientAtCall===screenRef.current?.patientId&&turnIsCurrent())
                           spokenList={draft:singleListedBudget(result,args.patientId??patientAtCall)};
                       }
-                      if(item.name==="get_budget_operation_status"&&result.ok===true)
-                        result={...result,guidance:"Solo lectura. No repitas esta consulta. Si te ordenaron guardar, llama save_budget_draft con el borrador identificado. Si hay varios, pregunta cuál. Solo confirma con recibo verificado."};
                       if(result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
                       if(typeof result.draftId==="string"&&(result.needsPriceDecision===true||Array.isArray(result.rows)&&result.rows.some(row=>(row as {amount?:unknown}).amount===null)))
                         budgetPricesAskedRef.current={draftId:result.draftId,turn:budgetTurnRef.current,speech:speechCountRef.current};

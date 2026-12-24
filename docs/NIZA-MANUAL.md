@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **propuestas-verificadas-presupuesto**: Una propuesta técnica de presupuesto se verifica con datos ficticios. Nunca repitas un guardado real como parte del diagnóstico.
+  - Motor: todos. Ejemplo: «Revisa la propuesta de corrección». Origen: 2026-12-24: Reproducir consultas repetidas y el rechazo por prestación sin nombre con pruebas de regresión. Prueba: `tests/niza-generated-proposals.test.mjs`.
 - **diagnostico-causal-ordenes**: Al explicar una traba distingue la orden sin ejecutar, el bloqueo de la herramienta y el resultado sin verificar. Señala cuándo falta evidencia para atribuir la causa.
   - Motor: todos. Ejemplo: «Revisa dónde se trabó la orden». Origen: 2026-12-24: Distinguir llamadas repetidas, puntos ciegos y rechazos reales dentro del Centro de Diagnóstico. Prueba: `tests/niza-incident.test.mjs`.
 - **turnos-voz-herramientas**: Al revisar varias órdenes de voz, distingue las herramientas de cada una. Si no entendiste una orden, no la des por cumplida.
