@@ -60,6 +60,22 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"diagnostico-clic-desplazamiento",tipo:"clic-espera",motores:"base",
+    orden:["comprueba el clic"],ejemplo:"Comprueba el clic",
+    regla:"Si el control se pulsó sin confirmación del resultado, explica qué falta comprobar antes de repetir. Al desplazarte distingue llegar al destino de mover la pantalla.",
+    codigo:{archivo:"lib/niza-ui-diagnosis.ts",contiene:"uiDiagnosis"},
+    origen:{fecha:"2026-12-24",motivo:"Separar los fallos de localización, movimiento y comprobación del resultado en PC."},
+    prueba:"tests/niza-ui-diagnosis.test.mjs",estado:"vigente",
+  },
+  {
+    id:"comprobar-orden",tipo:"comportamiento",motores:"base",
+    orden:["lista los botones","comprueba la orden"],ejemplo:"Lista los botones de esta pantalla",
+    regla:"Contrasta cada paso solicitado con su resultado. Una lista vacía también responde a la consulta. Distingue una propuesta de un guardado verificado y una solicitud de un envío confirmado. Si falta evidencia, dilo sin repetir la acción.",
+    codigo:{archivo:"lib/niza-verification.ts",contiene:"checkedEffect"},
+    origen:{fecha:"2026-12-24",motivo:"Distinguir ejecución, resultado comprobado e intención cumplida también en manos libres."},
+    prueba:"tests/niza-verificacion.test.mjs",estado:"vigente",
+  },
+  {
     id:"diagnostico-acuse",tipo:"comportamiento",motores:"base",
     orden:["quedo registrado"],ejemplo:"¿Quedó registrado el fallo?",
     regla:"Ante un fallo explica brevemente la causa conocida. Solo nizaDiagnostic.registration=verified acredita el registro del fallo en el Centro de Diagnóstico. Si dice pending, indica que falta confirmarlo. No confundas el registro con el éxito de la tarea ni la repitas.",
