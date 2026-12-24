@@ -7,6 +7,7 @@ import { areas, browsers, issues, modes, platforms, results, signals, tools, ope
 import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
+import { incident } from "@/lib/niza-incident";
 import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
 
 const endpoint="/api/live/operations";
@@ -17,6 +18,7 @@ const percentage=(n:number,d:number)=>d?Math.round(100*n/d)+" %":"—";
 type Flow={events:Operation[];hasMore:boolean};
 
 function OperationRow({row,now}:{row:Operation;now:number}){
+  const info=incident(row,now);
   const stalled=row.result==="running"&&now-row.at>=180000;
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
   const order=row.tool==="intent_review";
@@ -27,7 +29,16 @@ function OperationRow({row,now}:{row:Operation;now:number}){
     {order&&<div className="nd-note">{row.points.filter(p=>p.stage.startsWith("want_")).map(p=>
       <div key={p.stage}>{operationStages[p.stage]} · {p.code==="ok"?"Con evidencia":p.code==="uncertain"?"Intento sin comprobar":"Sin acción asociada"}</div>)}
       {row.points.filter(p=>p.stage==="first_call").map(p=><div key={p.stage}>Hasta la primera acción · {seconds(p.ms)}</div>)}</div>}
-    {row.signal!=="none"&&<div className="nd-note">{signals[row.signal]}</div>}
+    {info&&<section className="nd-cause" aria-label="Diagnóstico de la operación">
+      <strong>{info.area}</strong>
+      {info.evidence&&<div>{info.evidence}</div>}
+      {info.step&&<div>Etapa · {info.step}</div>}
+      {info.expected.length>0&&<div>Acciones posibles para la orden · {info.expected.map(name=>tools[name][1]).join(" / ")}</div>}
+      {info.calls.length>0&&<div>En el turno · {info.calls.map(([name,n])=>tools[name][1]+(n>1?" × "+n:"")).join(" · ")}</div>}
+      {info.repetitions.map(([name,n])=><div key={name}><b>Posible ciclo</b> · {tools[name][1]} se repitió {n} veces sin comprobar la orden.</div>)}
+      {info.gaps.map(gap=><div key={gap} className="nd-gap">{gap}</div>)}
+    </section>}
+    {row.signal!=="none"&&info?.evidence!==signals[row.signal]&&<div className="nd-note">{signals[row.signal]}</div>}
     {row.points.filter(p=>p.budgetDiagnostic).map((p,i)=><div key={i} className="nd-note">{budgetDiagnosticText(p.budgetDiagnostic!)}</div>)}
     {tools[row.tool][0]==="stalls"&&row.result!=="running"&&<div>{row.points.some(p=>p.stage==="video_on")?"Video activado":"Sin activación de video"}</div>}
     {row.points.some(p=>p.stage==="issued_check"&&p.code==="ok")&&<div>Documento emitido y releído</div>}
@@ -90,6 +101,7 @@ export function NizaOperationCenter(){
     <div className="nd-line nd-shortcuts">
       <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions"});}}>Órdenes y ejecución</button>
       <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions",status:"issues"});}}>Órdenes por revisar</button>
+      <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions",status:"intent_unclear"});}}>Órdenes sin identificar</button>
       <button type="button" onClick={()=>shortcut("budgets")}>Presupuestos</button>
       <button type="button" onClick={()=>shortcut("budgets","issues")}>Presupuestos por revisar</button>
       <button type="button" onClick={()=>shortcut("intake")}>Ingreso por voz</button>
@@ -202,6 +214,8 @@ export function NizaOperationCenter(){
       .nd .nd-bar{height:7px;border-radius:5px;background:#dbd6fa;overflow:hidden;margin:10px 0}
       .nd .nd-bar>div{height:100%;background:#cb6026}
       .nd .nd-patterns,.nd .nd-none{margin:18px 0;padding:14px;background:#fff8ef}
+      .nd .nd-cause{margin:8px 0;padding:10px 12px;border-left:3px solid #7562b9;background:#f5f3fc;border-radius:4px;overflow-wrap:anywhere}
+      .nd .nd-gap{color:#804008;margin-top:4px}
       .nd .nd-list{max-height:34rem;overflow-y:auto;margin-top:12px}
       .nd .nd-list>div{border-top:1px solid #e5e3ee;padding:14px 2px}
       .nd .nd-row{font-size:13px}
@@ -240,6 +254,14 @@ function Learning(){
     {data&&<>
       <p>Últimos 30 días, independiente de los filtros. Hasta 2.000 eventos. {data.truncated&&"Muestra parcial."} {data.blind} señales negativas sin causa precisa en la última versión. {data.active} en curso. {data.excluded} descartados.</p>
       <p>Antes · {data.beforeBuild?version(data.beforeBuild):"Sin referencia"} / Después · {data.afterBuild?version(data.afterBuild):"Sin datos"}</p>
+      {data.incidents&&<details>
+        <summary>Reincidencias y puntos ciegos · versión actual</summary>
+        <p>{data.incidents.loops} órdenes con posible ciclo · {data.incidents.gaps} registros con evidencia incompleta.</p>
+        <p className="nd-meta">Un posible ciclo requiere tres llamadas a la misma herramienta dentro de una orden sin resolver. Una reincidencia requiere al menos dos recorridos distintos del mismo modo y plataforma en la muestra.</p>
+        {data.incidents.recurring.map((r,i)=><p key={i}><b>{r.goal??tools[r.tool][1]}</b> · {platforms[r.platform]} · {modes[r.mode]} · {r.area} · {results[r.result]} · {r.count} registros en {r.flows} recorridos</p>)}
+        {!data.incidents.recurring.length&&<p>Sin reincidencias en la muestra.</p>}
+        {data.incidents.omitted>0&&<p>{data.incidents.omitted} patrones adicionales.</p>}
+      </details>}
       {data.deviceActivity&&<details>
         <summary>Actividad por dispositivo · últimas 24 horas · versiones registradas</summary>
         <p>Solo eventos recibidos. Las versiones anteriores no registraban la conexión por separado. {data.deviceActivity.truncated&&"Lista parcial."}</p>

@@ -7,6 +7,8 @@ import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
+import {ClinicalMonitor} from '../lib/niza-operation-client.ts';
+import {learningReport} from '../lib/niza-learning.ts';
 import {parseBatch} from '../lib/niza-operation-input.ts';
 import {readFilters} from '../lib/niza-operation-report.ts';
 import {recordOperations,operationReport,flowHistory} from '../app/niza-operations-db.ts';
@@ -86,6 +88,10 @@ async function session({width,voice,label}){
     if(!batch)return send({recorded:false},400);
     const receipts=await recordOperations(db,batch);
     return send({recorded:true,receipts});
+   }
+   if(url.searchParams.has('learning')){
+    const report=await operationReport(db,readFilters(new URLSearchParams()),Date.now());
+    return send(learningReport(report.recent));
    }
    const flow=url.searchParams.get('flow');
    return send(flow?await flowHistory(db,flow):await operationReport(db,readFilters(url.searchParams),Date.now()));
@@ -200,11 +206,34 @@ try{
    await s.p.waitForTimeout(100);
   }
   assert.equal(store.writes,0);
+  if(voice){
+   // Dos recorridos independientes con la misma omisión, sin enviar órdenes clínicas.
+   for(let i=0;i<2;i++){
+    const events=[],monitor=new ClinicalMonitor(e=>events.push({...e,build:Date.parse('2026-12-19T12:00:00Z'),platform:'android'}));
+    monitor.intent.voiceSession('hands');
+    monitor.intent.heard(1,'hands','Guarda el presupuesto');
+    for(let j=0;j<3;j++)monitor.begin('get_budget_operation_status','hands',performance.now(),()=>[]).finish({ok:true});
+    monitor.stop('closed');
+    await recordOperations(db,events);
+   }
+  }
   await s.p.evaluate(()=>window.showCenter());
   const center=s.p.getByTestId('niza-operation-center');
   await center.getByRole('button',{name:'Órdenes por revisar',exact:true}).click();
   const omission=center.locator('.nd-row').filter({hasText:'Éxito anunciado sin evidencia suficiente'}).filter({hasText:voice?/Manos libres|Con pantalla/:/Chat/});
   await omission.getByText('Guardar presupuesto · Sin acción asociada').first().waitFor();
+  await omission.first().getByText('Selección de acciones de Niza',{exact:true}).waitFor();
+  await omission.first().getByText(/Niza anunció un éxito sin comprobante/).waitFor();
+  if(voice){
+   const loop=center.locator('.nd-row').filter({hasText:'Posible ciclo'}).first();
+   await loop.getByText(/se repitió 3 veces/).waitFor();
+   if(process.env.CENTER_SCREENSHOT)await loop.screenshot({path:process.env.CENTER_SCREENSHOT+'-ciclo.png'});
+   await center.getByText('Aprendizaje técnico y comparación de versiones',{exact:true}).click();
+   await center.getByText('Reincidencias y puntos ciegos · versión actual',{exact:true}).click();
+   await center.getByText(/2 órdenes con posible ciclo/).waitFor();
+   await center.getByText(/2 registros en 2 recorridos/).first().waitFor();
+   await center.getByText('Aprendizaje técnico y comparación de versiones',{exact:true}).click();
+  }
   ok('Éxito sin ejecución detectado en '+(voice?'voz simulada':'chat'),'sin escritura');
   await center.getByRole('button',{name:'Presupuestos',exact:true}).click();
   await center.locator('.nd-row').filter({hasText:'Abrir borrador'}).first().waitFor();
@@ -216,6 +245,9 @@ try{
   await center.getByRole('heading',{name:/Recorrido /}).waitFor();
   await match.waitFor();
   assert.equal(await match.getByText(reason,{exact:true}).count(),1);
+  await match.getByText('Presupuestos de SpeakDent',{exact:true}).waitFor();
+  assert.ok(await center.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  if(process.env.CENTER_SCREENSHOT)await match.screenshot({path:process.env.CENTER_SCREENSHOT+'-'+width+'.png'});
   ok('Rechazo en Centro y recorrido '+(voice?'voz simulada':'chat'),reason);
   await s.close();
  }
