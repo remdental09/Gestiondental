@@ -5,11 +5,11 @@ import { PRESTACIONES, prestacionLabel } from "@/lib/prestaciones-catalog";
 import type { CatalogTariff } from "@/lib/budget-one-step";
 
 /** Arancel personal completo (catálogo con sus nombres y valores, más prestaciones propias), sin las ocultas. */
-export async function loadVoiceTariffs(owner: string) {
+export async function loadVoiceTariffs(owner: string, includeHidden=false) {
   const [prices, hidden, names, preferences, customs] = await Promise.all([loadPrices(owner), loadHidden(owner), loadNames(owner), loadTariffPreferences(owner), listCustom(owner)]);
-  const catalog: CatalogTariff[] = PRESTACIONES.filter(item => !hidden.includes(item.code)).map(item => {
+  const catalog: (CatalogTariff & {hidden?:boolean})[] = PRESTACIONES.filter(item => includeHidden || !hidden.includes(item.code)).map(item => {
     const key = catalogTariffKey(item.code), label = names[item.code] ?? prestacionLabel(item.name);
-    return { key, label, price: prices[item.code] ?? null, unit: effectiveTariffUnit(label, preferences[key]), favorite: !!preferences[key]?.favorite, group: item.group, original: item.name };
+    return { key, label, ...(includeHidden && hidden.includes(item.code)?{hidden:true}:{}), price: prices[item.code] ?? null, unit: effectiveTariffUnit(label, preferences[key]), favorite: !!preferences[key]?.favorite, group: item.group, original: item.name };
   });
   const own: CatalogTariff[] = customs.map(item => {
     const key = customTariffKey(item.id);

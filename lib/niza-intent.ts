@@ -1,3 +1,4 @@
+import {tariffQuestion} from "./niza-background.ts";
 // Diagnóstico local. Nunca autoriza, reproduce ni modifica una orden.
 import {SPEAKDENT_SECTIONS} from "./speakdent-map.ts";
 import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
@@ -126,6 +127,7 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:abre|abreme|muestra|muestrame|entra a) (?:la |el )?(?:ficha|registro clinico)\b/.test(part))add("want_record");
     if(/\b(?:crea|ingresa|registra|inscribe|agrega) (?:a |al )?(?:(?:un|el|una|la|nuevo|nueva) )*(?:paciente|ficha nueva)\b/.test(part)&&!kind)add("want_patient");
     const list=/\b(?:lista|listame|busca|buscame|consulta|muestrame|muestra) (?:el |los |mis |todos los )?(aranceles|arancel|borradores|presupuestos)\b/.exec(part);
+    if(!list&&tariffQuestion(part))add("want_tariff");
     if(list)add(list[1]==="presupuestos"?"want_budgets":list[1]==="borradores"?"want_drafts":"want_tariff");
     if(kind==="budget"&&!list){
       if(/\b(?:haz|hazme|prepara|preparame|crea|creame|genera|arma|abre|retoma|inicia|confecciona)\b/.test(part))add("want_budget");

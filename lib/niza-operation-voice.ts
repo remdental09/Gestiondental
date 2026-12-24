@@ -69,7 +69,7 @@ const stopSources = {
   stop_wheel:"Rueda de desplazamiento", stop_key:"Teclado", stop_queue:"Llamada anterior cancelada",
 } as const;
 export type StopSource = keyof typeof stopSources;
-export const extraStages={...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
+export const extraStages={background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
 export type Point={stage:TracePoint["stage"]|ExtraStage|`link_${Tool}`|`assist_${Tool}`|`origin_${Signal}`|`expected_${Tool}`;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;

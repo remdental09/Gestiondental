@@ -1487,10 +1487,10 @@ export default function Home(){
   };
   const startNewBudget=()=>{if(!bindBudgetDraft("budget"))return;setBudgetTitle("");setBudgetItems([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);setEditingBudgetId(null);setAlternativeParentBudgetId(null);setModal("budget")};
   // Dedicated Niza budget tools work on the same visible editor, never on a parallel plan.
-  const clinicalTarget=(id:number)=>{
+  const clinicalTarget=(id:number,readOnly=false)=>{
     const scope=budgetScopeRef.current;
     // Cualquier sección sin ficha abierta (antes solo Inicio): la ficha abierta nunca se sustituye de forma implícita.
-    if(section==="Ficha clínica" || loading || loadError || !["titular","admin","dentista"].includes(spaceRole) ||
+    if((section==="Ficha clínica" && !readOnly) || loading || loadError || !["titular","admin","dentista"].includes(spaceRole) ||
         !/^[a-f0-9]{64}$/.test(scope) || !Number.isSafeInteger(id) || id<=0)return;
     const target=patients.find(p=>p.id===id);
     if(target?.name.trim())return {name:target.name,scope};
@@ -1498,7 +1498,7 @@ export default function Home(){
   const liveSpecialty=async(args:Record<string,unknown>,active:()=>boolean)=>{
     const scope=budgetScopeRef.current;
     const current=()=>active()&&scope===budgetScopeRef.current&&selectedIdRef.current===selectedId;
-    const target=section!=="Ficha clínica" && typeof args.patientId==="number" && clinicalTarget(args.patientId)
+    const target=typeof args.patientId==="number" && clinicalTarget(args.patientId,true)
       ? patients.find(p=>p.id===args.patientId) : section==="Ficha clínica" ? patient : undefined;
     if(!current()||loading||loadError||!target||target.id!==args.patientId)return {found:false,error:"Verifica la ficha activa."};
     const {readSpecialty}=await import("@/lib/live-specialty-read");

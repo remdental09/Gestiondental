@@ -1,3 +1,4 @@
+import {sharedReads} from "./niza-background.ts";
 import { liveCommandMatches } from "./live-startup.ts";
 
 /** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
@@ -35,7 +36,7 @@ export const engineHomes = (name: string): NizaEngine[] => [...(HOMES.get(name) 
 /** ¿Esta función queda cargada con ese motor? El directo es el núcleo de todos. */
 export function inEngine(name: string, engine: NizaEngine): boolean {
   const homes = HOMES.get(name);
-  return !homes || homes.has("directo") || homes.has(engine);
+  return sharedReads.has(name) || !homes || homes.has("directo") || homes.has(engine);
 }
 
 type Named = { name: string };
@@ -51,7 +52,7 @@ export const selectEngineFunction = {
   parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] }, patient: { type: "string", description: "Opcional: paciente nombrado en la orden, tal como lo dijo. Se busca junto con la carga del motor (resultado en patientSearch)." } }, required: ["engine"], additionalProperties: false },
 };
 
-export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Para nuevo ingreso usa directamente fill_new_patient_form: está disponible en todos los motores, no llames select_engine ni find_patient de rutina; la función comprueba duplicados. Antes de agenda, citas, horas libres, presupuestos (salvo armarlos con make_budget, disponible en todos los motores), pagos, recordatorios o datos de contacto llama select_engine con gestion. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis o farmacología llama select_engine con clinico. Para documentos usa fill_clinical_document directamente, disponible en todos los motores. Si la orden nombra a un paciente existente, pásalo en patient de select_engine y usa patientSearch como el resultado de find_patient (no lo busques otra vez salvo para reintentar con el apellido o el RUT). El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
+export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Para nuevo ingreso usa directamente fill_new_patient_form: está disponible en todos los motores, no llames select_engine ni find_patient de rutina; la función comprueba duplicados. Usa las consultas ya disponibles sin cambiar de motor. Para cambios de agenda, citas, presupuestos (salvo armarlos con make_budget, disponible en todos los motores), pagos, recordatorios o datos de contacto llama select_engine con gestion. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis o farmacología llama select_engine con clinico. Para documentos usa fill_clinical_document directamente, disponible en todos los motores. Si la orden nombra a un paciente existente, pásalo en patient de select_engine y usa patientSearch como el resultado de find_patient (no lo busques otra vez salvo para reintentar con el apellido o el RUT). El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
 
 type Read = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 /** Búsqueda del paciente que corre junto con select_engine (16-dic-2026, «que no dé tantas vueltas»): es la misma lectura de find_patient,

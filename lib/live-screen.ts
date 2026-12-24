@@ -64,7 +64,7 @@ export class MobileRecordScope {
   resolve(name: string, args: Record<string,unknown>, scope: number, visibleId?: number) {
     const selected = this.selection;
     if (selected === undefined) return {args};
-    const read = PATIENT_SCOPED_READS.has(name) || name === "read_patient_anamnesis";
+    const read = PATIENT_SCOPED_READS.has(name) || ["read_patient_anamnesis","consult_patient_sequence","review_clinical_alerts","consult_specialty_record","review_patient_image"].includes(name);
     if (!read && name !== "mark_teeth" && name !== "structure_clinical_evolution") return {args};
     const missing = args.patientId === undefined || args.patientId === null || args.patientId === "";
     const active = selected && selected.scope === scope ? selected.id : undefined;
