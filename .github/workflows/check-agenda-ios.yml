@@ -1,0 +1,22 @@
+name: Verificar agenda y correo de Niza
+on:
+  push:
+    branches: [checks/niza-ios-4b3cc6cd]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4b3cc6cde683d6a776027b2a1cb18472b0dd7bcf
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: node --experimental-strip-types --test tests/niza-ios-agenda-mail.test.mjs
+      - run: npm run check
