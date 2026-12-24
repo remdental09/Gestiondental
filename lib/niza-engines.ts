@@ -1,4 +1,3 @@
-import {sharedReads} from "./niza-background.ts";
 import { liveCommandMatches } from "./live-startup.ts";
 
 /** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
@@ -36,7 +35,7 @@ export const engineHomes = (name: string): NizaEngine[] => [...(HOMES.get(name) 
 /** ¿Esta función queda cargada con ese motor? El directo es el núcleo de todos. */
 export function inEngine(name: string, engine: NizaEngine): boolean {
   const homes = HOMES.get(name);
-  return sharedReads.has(name) || !homes || homes.has("directo") || homes.has(engine);
+  return name==="search_budget_tariffs" || name==="list_budget_protocols" || !homes || homes.has("directo") || homes.has(engine);
 }
 
 type Named = { name: string };

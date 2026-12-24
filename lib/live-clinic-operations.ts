@@ -1,3 +1,4 @@
+import {sharedReads} from "./niza-background.ts";
 import { inventoryItemInput, inventoryMovementInput } from "./clinic-inventory.ts";
 import { isCallList } from "./call-lists.ts";
 import { checkClinic } from "./clinic-profile.ts";
@@ -92,10 +93,12 @@ const validArea = (v: unknown): v is Area => typeof v === "string" && Object.has
 const allowedFields = (op: Operation, fields: Data) => Object.fromEntries(definitions[op][2].filter(k => fields[k] !== undefined).map(k => [k, fields[k]]));
 export const clinicOperationsTool = {
   type: "function" as const, name: "manage_clinic_operations", strict: false,
-  description: "Consulta o gestiona controles, caja, aranceles, bandeja de documentos, inventario, perfil y equipo. Consulta con list y area si faltan datos. execute solo para favoritos, nomenclatura y marca de contacto. Para otros cambios usa prepare con operation y fields, luego apply con reviewId únicamente tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
+  description: "Consulta o gestiona controles, caja, aranceles, bandeja de documentos, inventario, perfil y equipo. Consulta con list y area si faltan datos. Para una lectura de otro motor usa read con readTool y readArgs. Solo lectura. execute solo para favoritos, nomenclatura y marca de contacto. Para otros cambios usa prepare con operation y fields, luego apply con reviewId únicamente tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
     operations.map(op => op + " (" + definitions[op][1] + "; " + definitions[op][2].join(", ") + ")").join(". "),
   parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
-    action: { type: "string", enum: ["list", "execute", "prepare", "apply", "capabilities"] },
+    action: { type: "string", enum: ["list", "execute", "prepare", "apply", "capabilities","read"] },
+    readTool:{type:"string",enum:[...sharedReads]},
+    readArgs:{type:"object",additionalProperties:true,description:"Argumentos de la consulta. Usa patientId exacto para una ficha, nunca el paciente de fondo. Para consultas sin argumentos usa {}."},
     area: { type: "string", enum: Object.keys(paths) },
     operation: { type: "string", enum: operations },
     fields: { type: "object", additionalProperties: true, description: "Solo campos indicados para la operación. Fechas AAAA-MM-DD, horas HH:mm. Para asignar bandeja indica kind de imagen clínica y paciente identificado." },

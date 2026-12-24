@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {waitForRecords,backgroundRead,readOnlyCall,sharedReads} from "../lib/niza-background.ts";
+import {independentCatalog,backgroundRead,readOnlyCall,sharedReads} from "../lib/niza-background.ts";
 import {engineForOrder} from "../lib/niza-order-guide.ts";
 import {inEngine,engineTools,NIZA_ENGINES} from "../lib/niza-engines.ts";
 import {classify} from "../lib/niza-operations.ts";
@@ -19,7 +19,12 @@ for(const ua of ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)","Mozil
   const mobile=isMobilePhoneBrowser(ua);
   for(const e of NIZA_ENGINES){
    assert.ok(engineTools(liveBudgetFunctions,e).some(t=>t.name===name));
-   for(const read of sharedReads)assert.ok(inEngine(read,e));
+   assert.ok(inEngine("manage_clinic_operations",e));
+   for(const read of sharedReads){
+    const args={action:"read",readTool:read,readArgs:{}};
+    assert.equal(backgroundRead("manage_clinic_operations",JSON.stringify(args),mobile,"consulta").name,read);
+   }
+   assert.equal(backgroundRead("manage_clinic_operations",JSON.stringify({action:"read",readTool:"save_budget_draft",readArgs:{}}),mobile,"consulta"),undefined);
    assert.deepEqual(engineTools([],e),[]);
   }
   for(const s of ["Lee mis aranceles","¿Cuánto cuesta una corona de zirconio?","Lista mis prestaciones","Dime el precio de una limpieza","Lee los precios de endodoncia"]){
@@ -88,9 +93,9 @@ test("API personal, propias, ocultas, valores pendientes, paginación y autoriza
 });
 
 test("el arancel no depende de la ficha ni sustituye las barreras de escritura",()=>{
- assert.equal(waitForRecords(name,false),false);
- assert.equal(waitForRecords("list_budget_protocols",false),false);
- for(const t of ["save_budget_draft","get_patient_record","make_budget","edit_budget_draft"]) assert.equal(waitForRecords(t,false),true);
+ assert.equal(independentCatalog(name),true);
+ assert.equal(independentCatalog("list_budget_protocols"),true);
+ for(const t of ["save_budget_draft","get_patient_record","make_budget","edit_budget_draft"]) assert.equal(independentCatalog(t),false);
  const out=backgroundRead("open_section",open,true,"¿Cuánto cuesta una corona de zirconio?");
  assert.equal(JSON.parse(out.arguments).query,"corona de zirconio");
 });

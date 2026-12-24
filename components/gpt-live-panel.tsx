@@ -143,7 +143,7 @@ import { BUILD_TIME, buildStamp } from "@/lib/build-info";
 import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener, hangUpShouldWait, endsWithHangUp, farewellWaitsForReply, isNizaFarewell } from "@/lib/live-hangup";
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
-import {backgroundRead, independentCatalog, readOnlyCall, waitForRecords} from "@/lib/niza-background";
+import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -1754,7 +1754,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             let referenceShown = false;
             let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
-              if (waitForRecords(initialItem.name,recordsReadyRef.current)) {
+              if (!recordsReadyRef.current && initialItem.name !== "stop_ui_actions" && !independentCatalog(initialItem.name)) {
                 for (let waited=0;!recordsReadyRef.current&&channel.readyState==="open"&&waited<16000;waited+=50)
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 // La carga puede abrir la ficha del enlace: la orden parte desde esa pantalla.
@@ -1842,7 +1842,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(listOrder)callArgs=listTarget?{draftId:listTarget.draftId,patientId:listTarget.patientId}:{patientId:patientAtCall};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
-              const recordsMissing = waitForRecords(item.name,recordsReadyRef.current);
+              const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions" && !independentCatalog(item.name);
               if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 rejectRecord(recordsMissing?"record_loading":"record_resume");
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
@@ -1947,7 +1947,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const agendaRead=item.name==="list_agenda"||item.name==="agenda_confirmations";
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
-              if (!background && !agendaRead && !statusCall && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
+              if (!agendaRead && !statusCall && !background && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
                 for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && waited < (budgetDisplayCall ? 6000 : emailAction ? 3000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
@@ -2954,7 +2954,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       const response=await trace.run("http",()=>fetch("/api/live/visual",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({patientId,imageId,mode:args.mode})}),r=>traceHttp(r.status));
                       const result=await response.json() as Record<string,unknown>;
                       const sameImage=quietPatient?null:await trace.run("viewer",()=>verifyVoiceImage("patient",imageId),v=>v.contentLoaded===true?"ok":"failed");
-                      output=JSON.stringify(current()&&(quietPatient?result.patientId===patientId&&result.imageId===imageId||result.retrieved===false:sameImage?.contentLoaded===true)?result:{retrieved:false,analyzed:false,message:"Cambió la ficha o imagen durante la consulta; resultado descartado."});
+                      output=JSON.stringify(current()&&(quietPatient?result.patientId===patientId&&result.imageId===imageId||result.retrieved===false:sameImage!==null&&sameImage.contentLoaded===true)?result:{retrieved:false,analyzed:false,message:"Cambió la ficha o imagen durante la consulta; resultado descartado."});
                     }
                   }
                 } else if (liveSpecialistNames.has(item.name)) {

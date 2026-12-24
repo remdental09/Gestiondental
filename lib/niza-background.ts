@@ -36,10 +36,17 @@ function tariffFallback(order:string,args:Args){
     includeHidden:/\bocult[ao]s?\b/.test(s),favorites:/\bfavorit[ao]s?\b/.test(s)})};
 }
 export function backgroundRead(name:string,raw:string,mobile:boolean,order:string){
-  if(!mobile||!["open_section","manage_clinic_operations"].includes(name))return;
+  if(!["open_section","manage_clinic_operations"].includes(name))return;
   let args:Args;
   try {args=JSON.parse(raw);}catch{return;}
   if(!args||typeof args!=="object")return;
+  // Despachar por el manejador registrado, con los mismos controles de sesión, rol e identidad.
+  if(name==="manage_clinic_operations"&&args.action==="read"){
+    if(typeof args.readTool!=="string"||!sharedReads.has(args.readTool)||
+       !args.readArgs||typeof args.readArgs!=="object"||Array.isArray(args.readArgs))return;
+    return {name:args.readTool,arguments:JSON.stringify(args.readArgs)};
+  }
+  if(!mobile)return;
   if(name==="manage_clinic_operations"){
     if(args.action!=="list"||args.area!=="aranceles")return;
     return tariffFallback(order,args);
@@ -56,4 +63,4 @@ export function backgroundRead(name:string,raw:string,mobile:boolean,order:strin
 }
 
 export const independentCatalog=(name:string)=>name==="search_budget_tariffs"||name==="list_budget_protocols";
-export const waitForRecords=(name:string,ready:boolean)=>!ready && name!=="stop_ui_actions" && !independentCatalog(name);
+
