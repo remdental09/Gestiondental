@@ -16,9 +16,9 @@ function pattern({tool,mode,platform,result,signal,points}:Operation){
   const reason=points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic?.kind;
   return {tool,mode,platform,result,signal,stages,reason};
 }
-export function learningReport(events:(Operation|null)[],truncated=false,now=Date.now()){
+export function learningReport(events:(Operation|null)[],truncated=false,now=Date.now(),pair?:[number,number|null]){
   const valid=events.filter((e):e is Operation=>validOperation(e,now,retention)&&e.build>0&&e.build<=now);
-  const [afterBuild,beforeBuild]=[...new Set(valid.map(e=>e.build))].sort((a,b)=>b-a);
+  const [afterBuild,beforeBuild]=pair??[...new Set(valid.map(e=>e.build))].sort((a,b)=>b-a);
   const groups=new Map<string,ReturnType<typeof bucket>>();
   const patterns=new Map<string,ReturnType<typeof pattern>&{count:number;flows:Set<string>;positive:boolean}>();
   let blind=0,active=0;
@@ -48,7 +48,7 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     const insufficient=truncated||valid.length!==events.length||a.flows<10||b.flows<10;
     return {...group,before:a,after:b,trend:insufficient||a.success===null||b.success===null||a.meanMs===null||b.meanMs===null?"insufficient":
       b.success<a.success||b.meanMs>a.meanMs?"regression":
-      b.success>a.success?"candidate":"unchanged"};
+      b.success>a.success||b.meanMs<a.meanMs?"candidate":"unchanged"};
   });
   const paths=[...patterns.values()].map(({flows,...p})=>({...p,flows:flows.size}))
     .sort((a,b)=>b.flows-a.flows||b.count-a.count);
@@ -58,3 +58,27 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     omittedPatterns:Math.max(0,failures.length-20)+Math.max(0,verified.length-20)};
 }
 export type LearningReport=ReturnType<typeof learningReport>;
+
+// La decisión siempre se recalcula. No aceptar un veredicto aportado por el cliente.
+export function releaseVerdict(report:LearningReport){
+  if(!Number.isSafeInteger(report?.beforeBuild)||!Number.isSafeInteger(report?.afterBuild)||
+    !report.beforeBuild||!report.afterBuild||report.beforeBuild>=report.afterBuild||
+    !Array.isArray(report.comparisons)||report.truncated!==false||report.excluded!==0)return "insufficient";
+  let improved=false,missing=report.active!==0,seen=false;
+  for(const group of report.comparisons){
+    const {before:a,after:b}=group;
+    if(!a||!b)return "insufficient";
+    const n=(m:typeof a)=>m.verified+m.met+m.negative;
+    for(const m of [a,b]){
+      if(![m.flows,m.verified,m.met,m.negative,m.neutral].every(x=>Number.isSafeInteger(x)&&x>=0)||
+        m.flows>n(m)||n(m)>2000||n(m)>0&&(!Number.isSafeInteger(m.meanMs)||m.meanMs!<0))return "insufficient";
+    }
+    if(!n(a)&&!n(b))continue;
+    seen=true;
+    if(a.flows<10||b.flows<10){missing=true;continue;}
+    const delta=b.negative*n(a)-a.negative*n(b);
+    if(delta>0||b.meanMs!>a.meanMs!)return "regression";
+    if(delta<0||b.meanMs!<a.meanMs!)improved=true;
+  }
+  return !seen||missing?"insufficient":improved?"candidate":"unchanged";
+}

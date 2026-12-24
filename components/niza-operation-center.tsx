@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { LearningReport } from "@/lib/niza-learning";
+import type { readLearning } from "@/app/niza-learning-db";
+type LearningReport=Awaited<ReturnType<typeof readLearning>>;
 import { areas, browsers, issues, modes, platforms, results, signals, tools, operationStages, type Operation } from "@/lib/niza-operations";
 import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
@@ -218,6 +219,10 @@ export function NizaOperationCenter(){
 }
 
 
+function verdictLabel(code:string){
+  return code==="candidate"?"Mejora por verificar":code==="regression"?"Revisar retroceso":
+    code==="unchanged"?"Sin mejora":"Evidencia insuficiente";
+}
 function Learning(){
   const [data,setData]=useState<LearningReport>();
   const [status,setStatus]=useState("");
@@ -235,6 +240,10 @@ function Learning(){
     {data&&<>
       <p>Últimos 30 días, independiente de los filtros. Hasta 2.000 eventos. {data.truncated&&"Muestra parcial."} {data.blind} señales negativas sin causa precisa en la última versión. {data.active} en curso. {data.excluded} descartados.</p>
       <p>Antes · {data.beforeBuild?version(data.beforeBuild):"Sin referencia"} / Después · {data.afterBuild?version(data.afterBuild):"Sin datos"}</p>
+      {data.releases?.length>0&&<details>
+        <summary>Historial de versiones · {verdictLabel(data.verdict)}</summary>
+        {data.releases.map(r=><p key={r.build}>{version(r.build)} · {r.sha.slice(0,8)} · {verdictLabel(r.verdict)} · {r.evaluated} evaluaciones · {r.adverse} negativas · {seconds(r.mean_ms)} · {r.measured?"Medido "+stamp.format(r.measured):"Medición pendiente"}</p>)}
+      </details>}
       <p>El porcentaje y el tiempo medio consideran solo verificaciones y señales negativas. En órdenes se compara el cumplimiento con evidencia, separado del guardado. Una tendencia requiere 10 recorridos por versión y pruebas antes de publicar.</p>
       {data.failures.length>0&&<strong>Prioridades por recorridos distintos</strong>}
       {data.failures.map((p,i)=><p key={i}>{tools[p.tool][1]} · {results[p.result]} · {signals[p.signal]}{p.reason&&" · "+p.reason} · {p.flows} recorridos · {p.count} eventos · {modes[p.mode]} · {platforms[p.platform]}</p>)}
