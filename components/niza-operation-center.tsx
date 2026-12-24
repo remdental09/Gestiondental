@@ -252,8 +252,9 @@ function Learning(){
         {data.verified.map((p,i)=><p key={i}>{tools[p.tool][1]} · {modes[p.mode]} · {platforms[p.platform]} · {p.flows} recorridos · {p.count} eventos<br/>
           {p.stages.map(s=>operationStages[s.split(".")[0] as keyof typeof operationStages]).join(" → ")}</p>)}
       </details>}
-      {data.comparisons.map(({tool,mode,platform,before,after,trend})=><details key={[tool,mode,platform].join("/")}>
+      {data.comparisons.map(({tool,mode,platform,before,after,trend,outcomes})=><details key={[tool,mode,platform].join("/")}>
         <summary>{tools[tool][1]} · {modes[mode]} · {platforms[platform]} · {({insufficient:"Evidencia insuficiente",regression:"Posible retroceso",candidate:"Mejora por verificar",unchanged:"Sin mejora comprobada"})[trend]}</summary>
+        {outcomes&&<p>Versión actual · {outcomes.after.confirmed} con evidencia · {outcomes.after.failed} fallidas · {outcomes.after.unchecked} sin verificar · {outcomes.after.pending} pendientes · {outcomes.after.cancelled} canceladas</p>}
         {[before,after].map((m,i)=><p key={i}>{i?"Después":"Antes"} · {m.flows} recorridos evaluables · {tool==="intent_review"?m.met+" cumplidas":m.verified+" verificadas"} · {m.negative} negativas · {m.neutral} neutras · {percentage(m.verified+m.met,m.verified+m.met+m.negative)} · {seconds(m.meanMs)}</p>)}
       </details>)}
     </>}

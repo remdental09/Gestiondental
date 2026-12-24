@@ -1,3 +1,4 @@
+import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
@@ -24,6 +25,7 @@ export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } f
  */
 
 export type ComputerResult = {
+  uiIssue?: UiIssue;
   done?: boolean; pressed?: boolean; message: string; view?: string[]; more?: string; changed?: string[];
   options?: string[]; candidates?: string[]; needsVoiceConfirmation?: boolean; confirmationId?: string; question?: string;
   inView?: boolean; moved?: boolean; cancelled?: boolean; matches?: UiMatch[]; total?: number;
@@ -245,7 +247,7 @@ async function scrollToUi(args: Record<string, unknown>): Promise<ComputerResult
   if (!el) {
     const alternatives = args.context || args.kind ? locateUi({ query: args.query }) : null;
     if (alternatives?.matches.length) return { done: false, inView: false, matches: alternatives.matches, total: alternatives.elements.length,
-      message: "El contexto pedido no coincide. Revisa las referencias y la pieza en matches antes de desplazarte." };
+      uiIssue:"ui_wrong_context",message: "El contexto pedido no coincide. Revisa las referencias y la pieza en matches antes de desplazarte." };
     return { done: false, inView: false, view: [...viewHead(), ...snapshot({ maxLines: VIEW_LINES }).lines], message: "No encontré ese destino en la vista activa. Revisa view antes de repetir." };
   }
   await unfold(el);
@@ -424,8 +426,8 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
     return { element: target };
   }
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
-  if (!wanted) return { error: { done: false, message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
-  if (isPaymentVoidControl(wanted)) return { error: { done: false, message: PAYMENT_VOID_MESSAGE } };
+  if (!wanted) return { error: { done: false, uiIssue:"ui_target_required",message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
+  if (isPaymentVoidControl(wanted)) return { error: { done: false, uiIssue:"ui_restricted", message: PAYMENT_VOID_MESSAGE } };
   // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
   const shot = snapshot({ all: true, deep: true, maxLines: 600, maxChars: 60_000 });
@@ -607,7 +609,7 @@ function coveredBy(el: Element): Element | null {
 }
 
 /** Espera a que lo esperado aparezca, lo lleva a la vista y comprueba que nada lo tape. */
-async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?: boolean; note: string }> {
+async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?: boolean; uiIssue?: UiIssue; note: string }> {
   let el = findShown(text);
   for (const until = Date.now() + EXPECT_MS; !el && Date.now() < until; el = findShown(text)) await wait(120);
   if (!el) return { verified: false, note: ` No se ve «${clean(text, 80)}»: no afirmes que resultó; revisa view.` };
@@ -615,8 +617,8 @@ async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?
   if (!uiElementInView(el, dialog?.contains(el) ? dialog : null)) await revealUiElement(el, dialog?.contains(el) ? dialog : null);
   const cover = coveredBy(el);
   if (cover) return own(cover)
-    ? { verified: true, onScreen: false, note: ` «${clean(text, 80)}» está en la app, pero lo tapa tu propia pantalla de micrófono: el profesional no lo está viendo.` }
-    : { verified: false, onScreen: false, note: ` «${clean(text, 80)}» existe, pero otra ventana lo tapa: el profesional no lo ve.` };
+    ? { verified: true, onScreen: false, uiIssue:"ui_covered", note: ` «${clean(text, 80)}» está en la app, pero lo tapa tu propia pantalla de micrófono: el profesional no lo está viendo.` }
+    : { verified: false, onScreen: false, uiIssue:"ui_covered", note: ` «${clean(text, 80)}» existe, pero otra ventana lo tapa: el profesional no lo ve.` };
   const inView = uiElementInView(el, dialog?.contains(el) ? dialog : null);
   return { verified: inView, onScreen: inView, note: inView ? ` Comprobado: se ve «${clean(text, 80)}».` : ` «${clean(text, 80)}» existe, pero no quedó a la vista.` };
 }
@@ -629,6 +631,11 @@ function blockedReason(el: HTMLElement, label: string): string | null {
   return null;
 }
 
+function clickBlock(el:HTMLElement,message:string):ComputerResult{
+  const uiIssue=message===PAYMENT_VOID_MESSAGE?"ui_restricted":el.matches('input[type="file"]')?"ui_manual":"ui_disabled";
+  return {done:false,pressed:false,uiIssue,message};
+}
+
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
   // «La pieza 2.5»: si está en otro cuadrante o dentición, primero se muestra.
   const tooth = args.ref || args.context ? null : toothFromLabel(args.label), cell = tooth ? await toothButton(tooth) : null;
@@ -637,16 +644,17 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   const el = found.element;
   const label = elementLabel(el);
   const blocked = blockedReason(el, label);
-  if (blocked) return { done: false, pressed: false, message: blocked };
+  if (blocked) return clickBlock(el,blocked);
   if (!args.hover && needsSpokenYes(el, label) && !approved) return askVoiceConfirmation("click", args, `Voy a pulsar «${label}». ¿Lo hago?`);
   const outside = args.hover ? null : openOutside(el);
   if (outside === "blocked") return { done: false, pressed: true, popupBlocked: true, message: popupBlockedMessage(label) };
   if (outside) return { done: true, pressed: true, message: `Abrí «${label}» en una pestaña nueva; SpeakDent sigue aquí.` };
   if (!args.hover) {
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
-    if (!await showAct(el, "click")) return { done: false, pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
-    const changed = !el.isConnected || !visible(el) ? "La pantalla cambió antes de pulsar. Revisa con look_at_screen." : blockedReason(el, elementLabel(el));
-    if (changed) return { done: false, pressed: false, message: changed };
+    if (!await showAct(el, "click")) return { done: false, pressed: false, uiIssue:"human_stop", message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
+    if (!el.isConnected || !visible(el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
+    const changed=blockedReason(el,elementLabel(el));
+    if(changed)return clickBlock(el,changed);
   }
   // Primero se trae a la vista: así «qué cambió» compara la misma parte de la pantalla y no cuenta el desplazamiento.
   el.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
@@ -682,15 +690,15 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   if (tabs.blocked) return { ...result, done: false, popupBlocked: true, message: popupBlockedMessage(label) };
   if (!args.hover && el instanceof HTMLButtonElement && el.type==="submit" && el.form?.isConnected) {
     const invalid = el.form.querySelector<HTMLElement>(":invalid, [aria-invalid=true]");
-    if (invalid) return {...result,done:false,message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
+    if (invalid) return {...result,done:false,uiIssue:"ui_form_invalid",message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
   }
   if (check) {
     if (!check.verified && args.double === true) {
       const shot = snapshot({ maxLines: VIEW_LINES });
-      return { ...result, done: false, verified: false, view: [...viewHead(), ...shot.lines],
+      return { ...result, done: false, verified: false, ...(check.uiIssue?{uiIssue:check.uiIssue}:{}), view: [...viewHead(), ...shot.lines],
         message: "No pude verificar el resultado del doble clic. No lo repitas. Revisa la ventana y los controles de view." + check.note };
     }
-    return { ...result, done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), message: result.message + check.note };
+    return { ...result, done: check.verified, verified: check.verified, ...(check.uiIssue?{uiIssue:check.uiIssue}:{}), ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), message: result.message + check.note };
   }
   // El foco cambia con cualquier clic: por sí solo no prueba que haya pasado algo.
   if (!args.hover && !tabs.opened && result.changed?.every(line => line === NO_CHANGE || line.startsWith("foco en ")) && !el.matches(CONTROL))
@@ -912,7 +920,7 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
 
 /** approved=true solo con el «sí» hablado vigente para esta misma llamada (confirmationId). */
 export async function runLiveComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
-  if (typeof document === "undefined") return { done: false, message: "No hay pantalla disponible." };
+  if (typeof document === "undefined") return { done: false, uiIssue:"ui_no_screen", message: "No hay pantalla disponible." };
   switch (name) {
     case "look_at_screen": return look(args);
     case "find_ui_element": {

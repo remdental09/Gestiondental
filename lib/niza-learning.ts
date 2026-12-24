@@ -1,3 +1,4 @@
+import {outcome} from "./niza-verification.ts";
 import {issues,validOperation,retention,type Operation} from "./niza-operations.ts";
 
 // Los recorridos se cuentan en memoria. Solo se exportan códigos del catálogo y agregados.
@@ -8,8 +9,9 @@ function metrics(c:ReturnType<typeof counter>){
   return {verified,met,negative,neutral,flows:flows.size,meanMs:n?Math.round(c.totalMs/n):null,
     success:n?Math.round(1000*(verified+met)/n)/10:null};
 }
+function totals(){return {confirmed:0,failed:0,unchecked:0,pending:0,cancelled:0};}
 function bucket(group:Group){
-  return {...group,before:counter(),after:counter()};
+  return {...group,before:counter(),after:counter(),outcomes:{before:totals(),after:totals()}};
 }
 function pattern({tool,mode,platform,result,signal,points}:Operation){
   const stages=points.map(p=>p.stage+"."+p.code);
@@ -31,7 +33,9 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     const b=groups.get(key)??bucket({tool,mode,platform});
     groups.set(key,b);
     const c=build===afterBuild?b.after:b.before;
-    const positive=result==="verified"&&tool!=="intent_review"&&signal==="none";
+    const state=outcome({...row,result});
+    b.outcomes[build===afterBuild?"after":"before"][state]++;
+    const positive=state==="confirmed"&&tool!=="intent_review";
     const met=result==="intent_met"&&tool==="intent_review"&&signal==="none";
     const negative=(issues.includes(result)||result==="correction")&&signal!=="human_stop"&&signal!=="record_stop";
     if(!positive&&!negative&&!met){c.neutral++;continue;}

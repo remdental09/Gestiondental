@@ -1,3 +1,5 @@
+import { uiSignals } from "./niza-ui-diagnosis.ts";
+import { buttonList } from "./niza-verification.ts";
 import { universalAreas, universalTools } from "./niza-universal-tools.ts";
 import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraStages, type Point } from "./niza-operation-voice.ts";
 import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
@@ -31,7 +33,7 @@ export const tools = {
   set_tooth_status:["chart","Cambiar estado"], set_tooth_surface:["chart","Marcar superficie"],
 } as const;
 export const results = {
-  intent_met:"Acciones con evidencia", unsupported_claim:"Éxito anunciado sin evidencia suficiente",
+  intent_unclear:"Intención sin evidencia suficiente",intent_met:"Acciones con evidencia", unsupported_claim:"Éxito anunciado sin evidencia suficiente",
   unkept:"Promesa sin ejecución observada",repeat_question:"Posible pregunta redundante",different_action:"Acción distinta por revisar",
   omitted:"Sin ejecución observada",abandoned:"Orden sin cierre",
   ...voiceResults,
@@ -48,7 +50,7 @@ export const signals = {
   intent_gap:"Quedaron pasos sin comprobar",intent_other:"Las herramientas no coinciden con la orden",
   intent_silent:"Sin acción antes del cierre",intent_missing:"Sin llamada asociada",
   intent_promise:"Se ofreció actuar sin iniciar la tarea",intent_obstacle:"Se informó o registró una traba",
-  ...voiceSignals,
+  ...voiceSignals,...uiSignals,
   permission:"Acceso denegado", conflict:"Conflicto de versión", invalid_response:"Respuesta ilegible",
   ui_missing:"Control no encontrado en la vista activa", ui_many:"Varios controles posibles",
   ui_stale:"La pantalla o la referencia cambió", ui_disabled:"Control desactivado", ui_covered:"Otra ventana cubre el control",
@@ -119,11 +121,18 @@ export function classify(tool:Tool,v:Row,points:Point[]):Result {
     if(v.ok===false||v.done===false||v.valid===false||v.error||v.failed===true||v.loaded===false||
       v.pressed===false||v.updated===false||v.success===false||v.motorFailed===true||
       typeof (v.httpStatus??v.status)==="number"&&Number(v.httpStatus??v.status)>=400)return "failed";
+    if(tool==="list_buttons"){
+      if(points.some(p=>p.code==="blocked"))return "blocked";
+      return buttonList(v)?"read":"unknown";
+    }
     if(v.verified===true&&v.saved!==false)return "verified";
     if(v.verified===true&&v.saved===false)return "mismatch";
     if(v.saved===true||v.verified===false)return "unverified";
     if(points.some(p=>p.code==="blocked"))return "blocked";
     if(v.prepared===true||v.ready===true)return "ready";
+    if(tool==="list_patient_budgets"&&Array.isArray(v.budgets)||tool==="list_budget_drafts"&&Array.isArray(v.drafts)||
+      tool==="list_team"&&Array.isArray(v.members)&&Array.isArray(v.professionals)||
+      tool==="list_reminders"&&Array.isArray(v.reminders))return "read";
     if(tool==="search_budget_tariffs"&&Array.isArray(v.results))return v.results.length?"read":"empty";
     if(tool==="get_screen_state"&&Object.keys(v).length>0)return "read";
     if(tool==="get_budget_draft"&&typeof v.draftId==="string")return "read";

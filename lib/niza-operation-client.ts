@@ -1,7 +1,9 @@
+import { uiDiagnosis } from "./niza-ui-diagnosis.ts";
+import { checkedEffect } from "./niza-verification.ts";
 import { IntentMonitor } from "./niza-intent.ts";
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { visualObstacle, obstacleCode } from "./live-visual-rescue.ts";
-import { signals, results, issues, tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
+import { writeTools, signals, results, issues, tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
 import type { TracePoint } from "./live-diagnostic-trace.ts";
 import { budgetDiagnostic, budgetDiagnosticText } from "./niza-budget-diagnostic.ts";
 
@@ -219,6 +221,11 @@ export class Measure {
       const tool=this.packet.tool;
       const status=v.httpStatus??v.status;
       if(typeof status==="number"&&status>=400&&status<600)this.step("http",status>=500?"http_5xx":"http_4xx");
+      const finding=uiDiagnosis(tool,v,(stage,code)=>this.step(stage,code));
+      if(finding){
+        this.publish(finding.result,finding.signal);
+        return;
+      }
       if(visualObstacle(tool,v)){
         this.step("navigation","blocked");
         this.publish("blocked",obstacleCode(v.message));
@@ -233,6 +240,7 @@ export class Measure {
       }
       const points=this.points();
       if(this.checked!==null&&this.checked<this.confirmed&&result==="verified")result="mismatch";
+      if(checkedEffect(tool,result,v,points,writeTools.has(tool)))this.step("effect","ok");
       const rejected=result==="failed"||result==="blocked";
       const signal=rejected&&(status===401||status===403||v.reason==="permission")?"permission":
         rejected&&(status===409||v.reason==="stale_revision"||v.reason==="source_changed")?"conflict":
@@ -257,7 +265,7 @@ export class ClinicalMonitor {
       this.emit({...report,tool:"intent_review",id:crypto.randomUUID(),flow:report.flow??crypto.randomUUID(),
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints),requested:0,confirmed:0,checked:null});
-    });
+    },tools);
   }
   begin(rawName:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown,args:Record<string,unknown>={}){
     const mapped=actionName(rawName,args);
@@ -274,7 +282,7 @@ export class ClinicalMonitor {
       const packet={id:crypto.randomUUID(),flow:this.flow,at,mode,tool:name,
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
-      const observeIntent=this.intent.call(name,start);
+      const observeIntent=this.intent.call(name,start,args);
       const measure=new Measure(packet,start,snapshot,event=>{this.emit(event);observeIntent?.(event);},()=>this.open.delete(measure));
       if(tools[name][0]==="budgets")measure.step("presupuesto","ok");
       voiceContext(name,args,(s,c)=>measure.step(s,c));

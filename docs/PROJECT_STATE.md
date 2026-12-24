@@ -1,5 +1,12 @@
 # Estado del proyecto
 
+## Niza · Comprobación de operaciones e intención · 24 de diciembre de 2026
+
+- Los casos de PC del 24 de diciembre solo tenían cola y entrada. Su causa sigue indeterminada. El monitor distingue las etapas de destino, movimiento, pulsación, visibilidad y efecto usando códigos cerrados. No conserva etiquetas ni vistas ni reintenta acciones. Un clic sin confirmación queda sin verificar.
+- El monitor contrasta la respuesta con la operación y registra solo códigos. El Centro y el MCP separan resultados confirmados, fallidos, pendientes, cancelados y sin verificar por herramienta, canal, plataforma y versión en comparisons[].outcomes. Los datos antiguos sin evidencia no se convierten en éxitos.
+- La orden se evalúa por separado. Si falta una intención reconocible se informa intent_unclear. Una lista de controles vacía es válida. La corrección de un dictado se contrasta con el mismo borrador en memoria, sin reenviar la orden. No cambia la autorización de acciones ni el esquema de datos.
+- Validación de la voz en dispositivo real y comparación de versiones pendientes antes de afirmar una mejora.
+
 ## Niza · Evaluación autónoma de versiones · 24 de diciembre de 2026
 
 - El cron existente de un minuto identifica la versión servida por el Worker con la fecha de compilación y el SHA de GitHub. Mide al detectar un cambio, al cerrar la versión anterior y cada 15 minutos. La tarea es independiente de la sesión de voz. Un despliegue que no llega a recibir un pulso puede no quedar registrado. Contrastar el historial con GitHub.

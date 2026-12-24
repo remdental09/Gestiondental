@@ -142,7 +142,7 @@ async function move(run: ScrollRun, el: Element, position: number, axis: "x" | "
  * Con un diálogo activo nunca desplaza el fondo de la página.
  */
 export async function revealUiElement(el: Element, boundary: Element | null = null) {
-  if (!el.isConnected || (boundary && !boundary.contains(el))) return { done: false, inView: false, message: "El elemento ya no pertenece a la vista activa." };
+  if (!el.isConnected || (boundary && !boundary.contains(el))) return { done: false, inView: false, uiIssue:"ui_stale" as const, message: "El elemento ya no pertenece a la vista activa." };
   const run = begin();
   let moved = false;
   try {
@@ -168,9 +168,10 @@ export async function revealUiElement(el: Element, boundary: Element | null = nu
       }
     }
     const interrupted = current !== run;
-    const inView = !interrupted && uiElementInView(el, boundary);
+    const stale=!el.isConnected||!!boundary&&!boundary.contains(el);
+    const inView = !interrupted && !stale && uiElementInView(el, boundary);
     return {
-      done: inView, inView, moved, ...(interrupted ? { cancelled: true } : {}),
+      done: inView, inView, moved, ...(interrupted ? { cancelled: true } : stale ? {uiIssue:"ui_stale" as const} : {}),
       message: interrupted ? "El desplazamiento se detuvo." : inView ? "El elemento quedó a la vista." : "No pude dejar el elemento a la vista. Revisa la vista activa.",
     };
   } finally { finish(run); }

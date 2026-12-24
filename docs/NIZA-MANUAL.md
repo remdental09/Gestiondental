@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **comprobar-orden**: Contrasta cada paso solicitado con su resultado. Una lista vacía también responde a la consulta. Distingue una propuesta de un guardado verificado y una solicitud de un envío confirmado. Si falta evidencia, dilo sin repetir la acción.
+  - Motor: todos. Ejemplo: «Lista los botones de esta pantalla». Origen: 2026-12-24: Distinguir ejecución, resultado comprobado e intención cumplida también en manos libres. Prueba: `tests/niza-verificacion.test.mjs`.
 - **diagnostico-acuse**: Ante un fallo explica brevemente la causa conocida. Solo nizaDiagnostic.registration=verified acredita el registro del fallo en el Centro de Diagnóstico. Si dice pending, indica que falta confirmarlo. No confundas el registro con el éxito de la tarea ni la repitas.
   - Motor: todos. Ejemplo: «¿Quedó registrado el fallo?». Origen: 2026-12-24: Evitar anunciar un registro sin comprobante del Centro. Prueba: `tests/niza-learning.test.mjs`.
 - **ingreso-ficha-rapida-genero-estado-civil**: Nuevo ingreso: con «ficha rápida», «solo el nombre» o «nombre y RUT nomás» usa fill_new_patient_form con quick=true y no preguntes más. No preguntes el género si el nombre es evidente; SpeakDent lo completa. Estado civil y profesión van tal como se dijeron: se aceptan todos los de Chile y cualquier oficio.
@@ -81,6 +83,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **diagnostico-clic-desplazamiento**: Si el control se pulsó sin confirmación del resultado, explica qué falta comprobar antes de repetir. Al desplazarte distingue llegar al destino de mover la pantalla.
+  - Motor: todos. Ejemplo: «Comprueba el clic». Origen: 2026-12-24: Separar los fallos de localización, movimiento y comprobación del resultado en PC. Prueba: `tests/niza-ui-diagnosis.test.mjs`.
 - **ficha-apertura-verificada**: En PC, si falta el identificador de apertura, solo se recupera de una búsqueda única del mismo turno y contexto. El diagnóstico distingue los motivos de rechazo sin incluir datos del paciente.
   - Motor: todos. Ejemplo: «Abre la ficha del paciente que acabo de buscar». Origen: 2026-12-23: Aperturas repetidas bloqueadas con una señal genérica en manos libres. Prueba: `tests/niza-record-opening.test.mjs`.
 - **formularios-mapa-conocido**: Formularios: ya los conoces. Para «Editar datos», anamnesis o material nuevo llama fill_form con form (editar_datos, anamnesis, nuevo_material) y lo dictado: la app abre la ventana y escribe en la misma llamada. Al abrirse cualquier formulario, state.form trae todas sus cajas, casillas y botones: úsalo en vez de look_at_screen, list_buttons o scroll_screen. Pasa los nombres como los dijo («celular», «dirección», «sexo»): la app sabe qué caja es.

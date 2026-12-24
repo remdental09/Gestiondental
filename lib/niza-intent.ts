@@ -3,6 +3,9 @@ import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
 import type {Point} from "./niza-operation-voice.ts";
 
 export const intentStages={
+  want_up:"Subir pantalla",want_down:"Bajar pantalla",want_settings:"Abrir configuración",
+  want_action:"Acción del catálogo",want_buttons:"Listar botones",want_plan:"Consultar revisión",
+  want_amend:"Corregir revisión",want_engine:"Cambiar motor",want_section:"Abrir sección",want_close:"Cerrar ventana",
   first_call:"Primera herramienta",said_done:"Niza anunció un resultado",said_plan:"Niza ofreció ejecutar",asked_data:"Pregunta de Niza",
   want_search:"Buscar paciente",want_record:"Abrir ficha",want_patient:"Ingresar paciente",
   want_tariff:"Consultar aranceles",want_drafts:"Consultar borradores",want_budgets:"Listar presupuestos",
@@ -16,13 +19,16 @@ export const intentStages={
   want_payment:"Registrar pago",want_images:"Consultar imágenes",want_scroll:"Desplazar pantalla",want_click:"Pulsar control"
 } as const;
 const actions={
+  want_up:["scroll_screen"],want_down:["scroll_screen"],want_settings:["open_section"],
+  want_buttons:["list_buttons"],want_plan:["get_clinical_review_plan"],want_amend:["amend_clinical_review","revise_current_draft"],
+  want_engine:["select_engine"],want_section:["open_section"],want_close:["close_window"],
   want_search:["find_patient"],want_record:["open_patient_record"],want_patient:["fill_new_patient_form"],
   want_tariff:["search_budget_tariffs"],want_drafts:["list_budget_drafts"],want_budgets:["list_patient_budgets"],
   want_budget:["open_budget_draft","make_budget","resume_budget_draft"],
   want_edit:["edit_budget_draft","make_budget","apply_budget_protocol"],
   want_save_budget:["save_budget_draft","make_budget"],want_show:["show_budget_draft","preview_budget_pdf"],
   want_discard:["discard_budget_draft"],want_send_budget:["send_budget_email"],want_print:["print_budget","print_local_document","document_print"],
-  want_evolution:["structure_clinical_evolution","append_clinical_evolution","amend_clinical_review"],
+  want_evolution:["structure_clinical_evolution","append_clinical_evolution"],
   want_save_evolution:["save_clinical_review","save_reviewed_evolution","revise_existing_evolution"],
   want_chart:["mark_teeth","set_tooth_status","set_tooth_surface"],want_periodontal:["save_periodontal_exam"],
   want_document:["fill_clinical_document","structure_document_dictation","document_save","document_issue"],
@@ -35,15 +41,36 @@ const actions={
   want_save:["save_budget_draft","make_budget","document_save","save_clinical_review","save_reviewed_evolution","save_periodontal_exam"],
   want_send:["document_email","send_budget_email","digest_send","send_appointment_email"]
 } satisfies Partial<Record<keyof typeof intentStages,Tool[]>>;
-type Goal=keyof typeof actions;
+type Goal=keyof typeof actions|`tool:${Tool}`;
+type Catalog=Partial<Record<Tool,readonly [string,string]>>;
+const catalogGoals=new WeakMap<Catalog,Map<string,Goal|null>>();
+function catalogGoal(part:string,catalog:Catalog){
+  let labels=catalogGoals.get(catalog);
+  if(!labels){
+    labels=new Map();
+    for(const tool of Object.keys(catalog) as Tool[]){
+      if(tool==="intent_review"||tool==="unknown_tool"||tool.startsWith("stall_"))continue;
+      const label=plain(catalog[tool]![1]);
+      // Las etiquetas compartidas nunca permiten inferir el destino.
+      const form=label.replace(/^(\w+)r /,"$1 ");
+      for(const key of new Set([label,form])){
+        const normalized=key.replace(/\b(el|la|los|las|un|una) /g,"");
+        labels.set(normalized,labels.has(normalized)?null:`tool:${tool}`);
+      }
+    }
+    catalogGoals.set(catalog,labels);
+  }
+  const request=part.replace(/^(?:niza[, ]+)?(?:por favor )?/,"").replace(/[.!?]+$/,"").replace(/\b(el|la|los|las|un|una) /g,"").trim().replace(/^consulta estado de caja$/,"consulta caja");
+  return labels.get(request);
+}
 type Mode=Operation["mode"];
-type Call={tool:Tool;start:number;result?:Result;flow?:string};
+type Call={target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
 type Turn={id:number;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const stop=/^(?:niza[, ]+)?(?:no[, ]+)?(?:detente|para|olvidalo|cancela(?:lo| la orden| el guardado| el envio| la operacion)?|no (?:lo |la )?(?:hagas|guardes|envies|mandes|imprimas|registres)|no hagas nada|dejalo)(?: ya)?[.! ]*$/;
-const goalsOf=(s:string):Goal[]=>{
+const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
   if(/^[¿ ]*(?:niza[, ]+)?(?:como |que pasa|por que|si |cuando |explica|dime como|quiero saber|se puede|podria yo|no |nunca )/.test(s))return [];
   const goals=new Set<Goal>();
   const add=(g:Goal)=>goals.add(g);
@@ -51,6 +78,14 @@ const goalsOf=(s:string):Goal[]=>{
   for(const part of s.split(/\s+(?:y(?: luego| despues)?|luego|despues|pero)\s+|[,;.]\s+/)){
     if(/^(?:por favor )?(?:no|sin|nunca)\b/.test(part.trim()))continue;
     if(/\b(?:no|sin|nunca)\s+(?:lo |la |me )?(?:guard|envi|mand|elimin|descart|hag|imprim|abr|cancel|registr)/.test(part))continue;
+    if(/\b(?:lista|listame|muestra|muestrame|dime|lee|enumera|que)\b.*\bbotones\b/.test(part)){add("want_buttons");continue;}
+    if(/\b(?:cambia|selecciona|activa|usa)\b.*\bmotor\b/.test(part)){add("want_engine");continue;}
+    if(/\b(?:abre|muestra|ve a)\b.*\b(?:configuracion|ajustes|seccion)\b/.test(part)){add(/configuracion|ajustes/.test(part)?"want_settings":"want_section");continue;}
+    if(/\bcierra (?:la |esta )?ventana\b/.test(part)){add("want_close");continue;}
+    if(/\b(?:corrige|modifica|edita|cambia|actualiza)\b.*\b(?:revision|propuesta|dictado|evolucion|borrador)\b/.test(part)&&!/presupuesto/.test(part)){add("want_amend");continue;}
+    if(/\b(?:lee|consulta|muestra|revisa|muestrame)\b.*\b(?:revision|propuesta)\b/.test(part)&&!/presupuesto/.test(part)){add("want_plan");continue;}
+    const named=catalogGoal(part,catalog);
+    if(named&&!Object.values(actions).some(list=>(list as readonly string[]).includes(named.slice(5)))){add(named);continue;}
     if(/\b(?:presupuesto|cotizacion|borrador de presupuesto)s?\b/.test(part))kind="budget";
     else if(/\bevolucion(?:es)?\b/.test(part))kind="evolution";
     else if(/\b(?:receta|orden medica|certificado|consentimiento|documento)s?\b/.test(part))kind="document";
@@ -83,8 +118,13 @@ const goalsOf=(s:string):Goal[]=>{
     if(/\b(?:cancela|anula|elimina)\b.*\b(?:cita|hora)\b/.test(part))add("want_cancel");
     if(/\b(?:registra|ingresa|anota|agrega)\b.*\b(?:abono|pago)\b/.test(part))add("want_payment");
     if(/\b(?:abre|muestrame|busca|revisa)\b.*\b(?:imagenes|radiografias?|imaginologia)\b/.test(part))add("want_images");
-    if(/\b(?:baja|sube|desplaza|haz scroll)\b/.test(part)&&/pantalla|scroll|hasta|pagina/.test(part))add("want_scroll");
+    if(/\b(?:baja|sube|desplaza|haz scroll)\b/.test(part)&&/pantalla|scroll|hasta|pagina/.test(part))
+      add(/hasta/.test(part)?"want_scroll":/\b(?:baja|abajo)\b/.test(part)?"want_down":/\b(?:sube|arriba)\b/.test(part)?"want_up":"want_scroll");
     if(/\b(?:haz clic|pulsa|presiona)\b/.test(part))add("want_click");
+  }
+  if(!goals.size){
+    const exact=catalogGoal(s,catalog);
+    if(exact)add(exact);
   }
   return [...goals];
 };
@@ -102,9 +142,15 @@ function response(text:string):Reply{
     promise:!denied&&!question&&/\b(?:voy a|ya voy|me encargo|estoy (?:trabajando|preparando|guardando|enviando|buscando|procesando)|en seguida|enseguida|dame un momento)\b/.test(s),
   };
 }
-const match=(goal:Goal,c:Call)=>(actions[goal] as readonly Tool[]).includes(c.tool);
+const specific=(goal:Goal):goal is `tool:${Tool}`=>goal.startsWith("tool:");
+const match=(goal:Goal,c:Call)=>specific(goal)?c.tool===goal.slice(5):(actions[goal] as readonly Tool[]).includes(c.tool);
 function evidence(goal:Goal,c:Call){
   if(!match(goal,c)||!c.result)return false;
+  if(!c.checked)return false;
+  if(goal==="want_up")return c.target==="up";
+  if(goal==="want_down")return c.target==="down";
+  if(goal==="want_settings")return c.target==="settings";
+  if(specific(goal))return true;
   if(goal==="want_record")return c.result==="selected";
   if(["want_tariff","want_drafts","want_budgets"].includes(goal))return ["read","executed","empty","verified"].includes(c.result);
   if(goal==="want_show")return c.result==="executed"||c.result==="read";
@@ -116,7 +162,7 @@ function evidence(goal:Goal,c:Call){
 }
 function assess(t:Turn,reason?:Signal):IntentReport{
   const {goals,answer,calls}=t;
-  const actual=calls.filter(c=>c.result!=="redirected"&&c.result!=="retrying"&&c.tool!=="select_engine"&&!c.tool.startsWith("stall_"));
+  const actual=calls.filter(c=>c.result!=="redirected"&&c.result!=="retrying"&&(c.tool!=="select_engine"||goals.includes("want_engine")||goals.includes("tool:select_engine"))&&!c.tool.startsWith("stall_"));
   const points:Point[]=[];
   if(actual.length)points.push({stage:"first_call",code:"ok",ms:Math.max(0,Math.min(300000,Math.round(actual[0].start-t.start)))});
   let done=0,attempted=0;
@@ -125,15 +171,21 @@ function assess(t:Turn,reason?:Signal):IntentReport{
     const ok=actual.some(c=>evidence(goal,c));
     if(ok)done++;
     if(hit)attempted++;
-    points.push({stage:goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
+    points.push({stage:specific(goal)?"want_action":goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
   }
   if(answer?.claim)points.push({stage:"said_done",code:done===goals.length?"ok":"uncertain",ms:0});
   if(answer?.promise)points.push({stage:"said_plan",code:"waiting",ms:0});
   if(answer?.question)points.push({stage:"asked_data",code:"waiting",ms:0});
   const report=(result:Result,signal:Signal):IntentReport=>({result,signal,mode:t.mode,at:t.at,
     flow:actual.find(c=>c.flow)?.flow,ms:Math.max(0,Math.min(3600000,Date.now()-t.at)),points:points.slice(0,32)});
+  if(!goals.length)return report("intent_unclear","intent_receipt");
   if(reason==="human_stop"&&done!==goals.length)return report("cancelled",reason);
   if(actual.some(c=>!c.result||c.result==="interrupted"))return report("interrupted",reason??"unknown");
+  // No dar por buena una orden si además se acreditó otra escritura no pedida.
+  if(actual.some(c=>c.result==="verified"&&!goals.some(g=>match(g,c))&&
+    ["save_clinical_review","save_reviewed_evolution","save_budget_draft","document_save","document_issue",
+     "register_budget_payment","create_appointment","cancel_app_appointment","remove_existing_evolution"].includes(c.tool)))
+    return report("different_action","intent_other");
   if(done===goals.length)return report("intent_met","none");
   // Una consulta interna del borrador comienza después de la llamada que lo guarda.
   // Priorizar el resultado de la acción solicitada sobre esas lecturas auxiliares.
@@ -167,7 +219,8 @@ export class IntentMonitor {
   private previous?:Turn;
   private pending?:{goals:Goal[];until:number};
   private emit:(report:IntentReport)=>void;
-  constructor(emit:(report:IntentReport)=>void){this.emit=emit}
+  private catalog:Catalog;
+  constructor(emit:(report:IntentReport)=>void,catalog:Catalog={}){this.emit=emit;this.catalog=catalog;}
   private arm(t:Turn,delay:number){
     clearTimeout(t.timer);
     if(t.closed)return;
@@ -184,7 +237,7 @@ export class IntentMonitor {
     clearTimeout(t.timer);
     this.live.delete(t);
     if(this.current===t)this.current=undefined;
-    if(!t.goals.length)return;
+    if(!t.goals.length&&!t.calls.length)return;
     try{
       const report=assess(t,reason);
       if((t.id===this.lastId||t===this.previous)&&report.result==="waiting")this.pending={goals:t.goals.filter(g=>!t.calls.some(c=>evidence(g,c))),until:Date.now()+60000};
@@ -216,17 +269,22 @@ export class IntentMonitor {
     const pending=this.pending;
     this.pending=undefined;
     if(cancel)return;
-    t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s);
+    t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s,this.catalog);
     this.arm(t,t.calls.some(c=>!c.result)?180000:45000);
   }
-  call(tool:Tool,start:number){
+  call(tool:Tool,start:number,args:Record<string,unknown>={}){
     const t=this.current;
     if(!t||t.closed||t.calls.length>=256)return;
-    const c:Call={tool,start};t.calls.push(c);
+    const c:Call={tool,start};
+    if(tool==="scroll_screen")c.target=args.direction==="up"||args.direction==="top"?"up":
+      args.direction==="down"||args.direction==="bottom"?"down":"other";
+    if(tool==="open_section")c.target=typeof args.section==="string"&&/^(configuracion|ajustes)$/.test(plain(args.section))?"settings":"other";
+    t.calls.push(c);
     this.arm(t,180000);
     return (op:Operation)=>{
       if(t.closed||op.result==="running")return;
       c.result=op.result;c.flow=op.flow;
+      c.checked=op.signal==="none"&&(op.result==="verified"||op.points.some(p=>p.stage==="effect"&&p.code==="ok"));
       if(t.ending)this.end(t,t.ending==="none"?undefined:t.ending);
       else if(t.calls.every(v=>v.result))this.arm(t,45000);
     };

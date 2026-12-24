@@ -94,6 +94,19 @@ test("referencias desconectadas o ajenas al diálogo no desplazan nada", async (
   } finally { f.restore(); }
 });
 
+test("un destino retirado durante el movimiento se registra como obsoleto",async()=>{
+  const f=fixture();
+  try{
+    const scroll=f.inner.scrollTo.bind(f.inner);
+    f.inner.scrollTo=options=>{scroll(options);f.target.isConnected=false;};
+    const result=await revealUiElement(f.target,f.modal);
+    assert.equal(result.done,false);
+    assert.equal(result.uiIssue,"ui_stale");
+    assert.equal(result.moved,true);
+    assert.equal(f.page.scrollTop,0);
+  }finally{f.restore();}
+});
+
 test("el desplazamiento informa el extremo y admite interrupción", async () => {
   const f = fixture();
   try {

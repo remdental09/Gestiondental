@@ -41,6 +41,7 @@ import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from 
 import { liveRequestSummary, waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
 import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
+import { reviewMatches } from "@/lib/niza-verification";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
@@ -1733,7 +1734,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const id=input?.patientId;
               if(input && clinicOperationsNames.has(item.name) && clinicOperations.current.leavesScreenAlone(input)) hints.agendaMail=true;
               // Se conservan únicamente los indicadores de la acción durante esta llamada.
-              if(input)hints={...hints,kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
+              if(input)hints={...hints,direction:input.direction,section:input.section,kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
                 print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
               if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
@@ -1884,7 +1885,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 const engineMs=performance.now()-engineStart;
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
                 clinicalMeasure?.step("motor",loaded.loaded?"ok":"failed",engineMs);
-                clinicalMeasure?.finish({loaded:loaded.loaded});
+                clinicalMeasure?.finish({loaded:loaded.loaded,engineMatched:isEngine(requested)&&engines?.engine===requested});
                 lookup?.step("motor",loaded.loaded?"ok":"failed",engineMs);
                 lookup?.finish(patientSearch ?? {ok:false});
                 if(search)rememberSearch(patientSearch);
@@ -3187,7 +3188,27 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
-              if(!retryReasoning&&!engineCall)clinicalMeasure?.finish(output);
+              if(!retryReasoning&&!engineCall&&clinicalMeasure){
+                const measure=clinicalMeasure;
+                // Comprobar solo el borrador ya montado, sin retrasar la voz ni repetir la modificación.
+                const reviewId=callArgs.reviewId,patient=Number(callArgs.patientId);
+                let amended=false;
+                if(item.name==="amend_clinical_review"){
+                  try{const reply=JSON.parse(output);amended=reply.updated===true&&reply.reviewId===reviewId;}catch{/* formato no verificable */}
+                }
+                if(amended&&typeof reviewId==="string"&&typeof callArgs.transcript==="string"){
+                  const expected=dictationWithNumbering(callArgs.transcript);
+                  const date=typeof callArgs.clinicalDate==="string"?callArgs.clinicalDate:undefined;
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patient;
+                  measure.handoff();
+                  void waitForReadyPlan(()=>{
+                    const plan=liveDictationBridge.inspect(patient,reviewId);
+                    return reviewMatches(plan,reviewId,expected,date)?plan:{...plan,ready:false};
+                  },{isCurrent:current,timeoutMs:10000,stepMs:250}).then(plan=>{
+                    measure.finish({updated:true,amendmentMatched:!!plan&&current()});
+                  }).catch(()=>measure.finish({updated:true,amendmentMatched:false}));
+                }else measure.finish(output);
+              }
               resumeJournal.current.finished(journalId, output);
               try { stopLedgerRef.current.finished(item.call_id, operationPhase(JSON.parse(output))); } catch { stopLedgerRef.current.finished(item.call_id, undefined); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
