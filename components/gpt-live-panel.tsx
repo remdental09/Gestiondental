@@ -12,7 +12,7 @@ import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
-import { APPOINTMENT_WHATSAPP, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
+import { APPOINTMENT_WHATSAPP, settledAppointmentMail, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
@@ -1949,12 +1949,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const internalAgenda=mobileSession && item.name==="open_agenda_date" && !displayAllowed;
               const mailTurn=budgetTurnRef.current;
               const mailCurrent=()=>sameTurnAtCall() && mailTurn===budgetTurnRef.current && !transcriptFreshRef.current;
-              const mailComplete=()=>mailCurrent() && (budgetTranscriptFinalRef.current ||
-                (draftEndTurnRef.current===mailTurn && draftSpeechEndRef.current>0 &&
-                  Date.now()-Math.max(draftSpeechEndRef.current,userVoiceAtRef.current??0)>=1200 &&
-                  Date.now()-draftSpeechEndRef.current<15000 && !!utteranceRef.current.trim()));
-              const channelMode=emailAction && (!budgetTranscriptFinalRef.current || !appointmentCommunicationRef.current)
-                ? appointmentCommunicationTurn(null,utteranceRef.current) : appointmentCommunicationRef.current;
+              const settledMail=()=>mobileSession && !textTransportRef.current &&
+                settledAppointmentMail(hangUpRef.current.settled(Date.now()),utteranceRef.current,userVoiceAtRef.current??0,Date.now());
+              const mailComplete=()=>mailCurrent() && (budgetTranscriptFinalRef.current || settledMail());
+              const channelMode=emailAction && !budgetTranscriptFinalRef.current
+                ? (settledMail()?"email" as const:null) : appointmentCommunicationRef.current;
               const mailIncomplete=emailAction&&!mailComplete();
               const communicationBlocked = mailIncomplete || appointmentCommunicationBlocked(item.name,channelMode,mobileDisplayRequestRef.current,utteranceRef.current,!internalAgenda&&liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
               const visibleAction = !internalAgenda && liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
@@ -2161,10 +2160,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     const name=internalAgenda?"list_agenda":item.name;
                     const args=range??withoutVoiceConfirmation(callArgs);
                     const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(35000)}),r=>traceHttp(r.status));
-                    const result=await res.json().catch(()=>null);
+                    const data=await res.json().catch(()=>null);
+                    const result=data && typeof data==="object" && !Array.isArray(data)?data as Record<string,unknown>:null;
                     const valid=res.ok && result && !result.error;
                     output=JSON.stringify(!valid?{error:result?.error||"No pude verificar la consulta de agenda."}:
-                      internalAgenda?{...result,internalAccess:true,retrieved:Array.isArray(result.appointments),displayed:false}:result);
+                      internalAgenda?{...result,internalAccess:true,retrieved:Array.isArray(result?.appointments),displayed:false}:result);
                   }
                 }
               } catch {
