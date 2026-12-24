@@ -190,7 +190,7 @@ function codesFor(text: string, tooth: number | null, faces: number): string[] {
 const COMPLEX_EXTRACTION = /quirurgic|compleja|retenid|incluid|cordal|tercer\s+molar/;
 
 /** Piezas dichas con prestaciones del arancel; devuelve las filas del presupuesto y lo que no se pudo usar. */
-export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi"): QuickParse {
+export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi", personalOnly = false): QuickParse {
   const first = numberingOf(fold(raw.normalize("NFC")), fallback);
   const { numbering } = first;
   const rest = spokenToDigits(first.rest, numbering);
@@ -214,7 +214,7 @@ export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi"):
     const source = [whereLabel({ teeth: where, zones }), text].filter(Boolean).join(" · ");
     if (!text) { if (where.length || zones.length) leftovers.push(`falta el tratamiento de ${whereLabel({ teeth: where, zones })}`); continue; }
     const faces = facesOf(text, segment.faces);
-    const options = candidatePrestaciones(text, 6).map(({ code, name }) => ({ code, name: prestacionLabel(name) }));
+    const options = personalOnly ? [] : candidatePrestaciones(text, 6).map(({ code, name }) => ({ code, name: prestacionLabel(name) }));
     const unresolved = (teeth: number[], zone: string) => push({ source, teeth, zone, code: null, label: sentence(text), needsChoice: true, options });
     const resolved = (code: string, teeth: number[], zone: string) => {
       const found = prestacionByCode(code);
@@ -227,6 +227,12 @@ export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi"):
       if (covered.length > 16) { for (const zone of zones) unresolved([], zone); continue; }
       where = [...new Set([...where, ...covered])];
       zones.length = 0;
+    }
+    if (personalOnly) {
+      if (zones.length) for (const zone of zones) unresolved([], zone);
+      else if (where.length && PER_TOOTH.test(text)) for (const tooth of where) unresolved([tooth], "");
+      else unresolved(where, "");
+      continue;
     }
     if (zones.length) {
       for (const zone of zones) {

@@ -34,6 +34,7 @@ export type ArancelPatient = { name: string; budgets: Array<{ id: number; title:
 export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   const [target, setTarget] = useState("new");
   const [prices, setPrices] = useState<PriceMap>({});
+  const [personalOnly, setPersonalOnly] = useState(true);
   const [hidden, setHiddenCodes] = useState<string[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [renamingCode, setRenamingCode] = useState<string | null>(null);
@@ -63,9 +64,9 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   useEffect(() => {
     let cancelled = false;
     fetch("/api/aranceles").then(async response => {
-      const result = await response.json() as { prices?: PriceMap; hidden?: string[]; names?: Record<string, string>; preferences?: TariffPreferences; error?: string };
+      const result = await response.json() as { personalOnly?: boolean; prices?: PriceMap; hidden?: string[]; names?: Record<string, string>; preferences?: TariffPreferences; error?: string };
       if (!response.ok) throw new Error(result.error || "No se pudo leer el arancel.");
-      if (!cancelled) { setPrices(result.prices ?? {}); setHiddenCodes(result.hidden ?? []); setNames(result.names ?? {}); setPreferences(result.preferences ?? {}); setLoaded(true); }
+      if (!cancelled) { setPersonalOnly(result.personalOnly === true); setPrices(result.prices ?? {}); setHiddenCodes(result.hidden ?? []); setNames(result.names ?? {}); setPreferences(result.preferences ?? {}); setLoaded(true); }
     }).catch(error => { if (!cancelled) { setLoadError(error instanceof Error ? error.message : "No se pudo leer el arancel."); setLoaded(true); } });
     return () => { cancelled = true; };
   }, []);
@@ -74,13 +75,14 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     let cancelled = false;
     fetch("/api/aranceles/custom").then(async response => {
       const result = await response.json() as { items?: CustomPrestacion[] };
-      if (response.ok && !cancelled) setCustoms(result.items ?? []);
-    }).catch(() => {});
+      if (!response.ok) throw new Error();
+      if (!cancelled) setCustoms(result.items ?? []);
+    }).catch(() => { if (!cancelled) setLoadError("No se pudieron leer tus prestaciones."); });
     return () => { cancelled = true; };
   }, []);
 
   // El reajuste se ofrece solo en la sección Aranceles, no al armar el presupuesto de un paciente.
-  const canAdjust = !patient;
+  const canAdjust = !patient && loaded && !loadError;
   useEffect(() => {
     if (!canAdjust) return;
     let cancelled = false;
@@ -95,7 +97,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
   const searching = words.length > 0;
   const customVisible = useMemo(() => customs.filter(item => (!onlyFavorites || preferences[customTariffKey(item.id)]?.favorite) && (!onlyPriced || item.price !== null) && (!searching || words.every(word => fold(item.name + " " + specialtyLabel(item.specialty)).includes(word)))), [customs, onlyPriced, onlyFavorites, preferences, searching, words]);
   const hiddenSet = useMemo(() => new Set(hidden), [hidden]);
-  const visible = useMemo(() => GROUPS.map(group => {
+  const visible = useMemo(() => personalOnly ? [] : GROUPS.map(group => {
     const own = customVisible.filter(item => groupOfSpecialty(item.specialty) === group.name);
     const ownAll = customs.filter(item => groupOfSpecialty(item.specialty) === group.name);
     return {
@@ -105,7 +107,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
       priced: group.items.filter(item => !hiddenSet.has(item.code) && prices[item.code] !== undefined).length + ownAll.filter(item => item.price !== null).length,
       total: group.items.filter(item => !hiddenSet.has(item.code)).length + ownAll.length,
     };
-  }).filter(group => group.shown.length > 0 || group.own.length > 0), [customs, customVisible, hiddenSet, names, onlyPriced, onlyFavorites, preferences, prices, searching, words]);
+  }).filter(group => group.shown.length > 0 || group.own.length > 0), [personalOnly, customs, customVisible, hiddenSet, names, onlyPriced, onlyFavorites, preferences, prices, searching, words]);
   const totalPriced = Object.keys(prices).filter(code => !hiddenSet.has(code)).length;
 
   const commit = async (code: string, label: string) => {
@@ -263,14 +265,15 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
         <button type="button" onClick={() => { setNotice(""); setCreating(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#70568d]" data-testid="open-create-prestacion"><Plus className="size-4"/>Crear prestación</button></span></div>
       {canAdjust && lastAdjustment && <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-[#646072]" data-testid="last-adjustment">Último reajuste: {percentLabel(lastAdjustment.percent)} el {new Date(lastAdjustment.createdAt).toLocaleDateString("es-CL", { timeZone: "America/Santiago", day: "numeric", month: "long", year: "numeric" })}, {lastAdjustment.changed === 1 ? "1 precio" : `${lastAdjustment.changed} precios`}.
         <button type="button" disabled={undoing} onClick={() => void undoAdjustment(lastAdjustment)} className="min-h-10 font-semibold text-[#594775] underline disabled:opacity-60" data-testid="undo-adjustment">{undoing ? "Deshaciendo…" : "Deshacer"}</button></p>}
+      {personalOnly ? loaded && !loadError && <p className="mt-2 text-sm text-[#594775]">Solo Mis prestaciones. Puedes volver a mostrar el catálogo en Configuración → Aranceles.</p> : <>
       <p className="mt-1 text-sm text-[#646072]">Abre cada grupo y escribe el precio (CLP) solo de las prestaciones que tú realizas. Las demás quedan sin precio. Estos valores son tuyos: ningún otro profesional los ve, y se usan para completar el valor al armar un presupuesto.</p>
-      <p className="mt-1 text-xs text-[#9089a5]">El rango en gris es solo una sugerencia orientativa: entre el 60% y el 110% del valor referencial 2026 de un arancel de aseguradoras de salud (la fuente de este catálogo), pensado para precios de consulta privada. No es un precio oficial ni de mercado verificado; decide tú.</p>
+      <p className="mt-1 text-xs text-[#9089a5]">El rango en gris es solo una sugerencia orientativa: entre el 60% y el 110% del valor referencial 2026 de un arancel de aseguradoras de salud (la fuente de este catálogo), pensado para precios de consulta privada. No es un precio oficial ni de mercado verificado; decide tú.</p></>}
     </div>
     <div className="flex flex-wrap items-center gap-3">
       <label className="relative min-w-[240px] flex-1"><span className="sr-only">Buscar prestación</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#6e6b7b]"/><Input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar prestación o código…" className="pl-9" data-testid="aranceles-search"/></label>
       <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyPriced} onChange={event => setOnlyPriced(event.target.checked)} data-testid="aranceles-only-priced"/>Solo con precio</label>
       <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4" checked={onlyFavorites} onChange={event => setOnlyFavorites(event.target.checked)}/>Solo favoritos</label>
-      <span className="text-sm text-[#646072]" data-testid="aranceles-count">{totalPriced} de {PRESTACIONES.length - hidden.length} con precio</span>
+      <span className="text-sm text-[#646072]" data-testid="aranceles-count">{personalOnly ? customs.filter(item => item.price !== null).length : totalPriced} de {personalOnly ? customs.length : PRESTACIONES.length - hidden.length} con precio</span>
     </div>
     {loadError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{loadError}</p>}
     {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950" data-testid="aranceles-message">{message}</p>}
@@ -334,7 +337,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
           </ul>}
         </section>;
       })}
-      {loaded && visible.length === 0 && <p className="rounded-lg bg-[#fbf8f5] p-4 text-sm text-[#646072]">{onlyPriced && !searching ? "Aún no has fijado ningún precio." : "No hay prestaciones que coincidan con la búsqueda."}</p>}
+      {loaded && !loadError && visible.length === 0 && !customVisible.length && <p className="rounded-lg bg-[#fbf8f5] p-4 text-sm text-[#646072]">{onlyPriced && !searching ? "Aún no has fijado ningún precio." : "No hay prestaciones que coincidan con la búsqueda."}</p>}
     </div>
     {patient && patient.cart.length > 0 && <div className="sticky bottom-3 z-10 rounded-xl border border-[#594775] bg-white p-3 shadow-xl" data-testid="cart-bar">
       <p className="text-sm font-semibold text-[#37353e]">Para el presupuesto de {patient.name} ({patient.cart.length})</p>

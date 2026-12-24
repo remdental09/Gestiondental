@@ -62,7 +62,7 @@ test("API personal, propias, ocultas, valores pendientes, paginación y autoriza
    b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
     export const getChatGPTUser=()=>({}), spaceRoleOf=()=>globalThis.__testTariffRole, personalIdOf=()=>"personal";
     const owned=(owner,data)=>{if(owner!=="personal")throw Error();return data};
-    export const loadPrices=o=>owned(o,{}),loadHidden=o=>owned(o,["1234567"]),loadNames=o=>owned(o,{}),loadTariffPreferences=o=>owned(o,{}),listProtocols=()=>[];
+    export const personalTariffsOnly=o=>owned(o,!!globalThis.__testPersonalOnly),loadPrices=o=>owned(o,{}),loadHidden=o=>owned(o,["1234567"]),loadNames=o=>owned(o,{}),loadTariffPreferences=o=>owned(o,{}),listProtocols=()=>[];
     export const listCustom=o=>owned(o,Array.from({length:20},(_,i)=>({id:i+1,name:"PruebaZeta "+i,price:i<15?1000:null,specialty:"Ficticia"})));
    `}));
    b.onResolve({filter:/prestaciones-catalog$/},()=>({path:"catalog",namespace:"catalog"}));
@@ -87,9 +87,16 @@ test("API personal, propias, ocultas, valores pendientes, paginación y autoriza
    assert.equal(mobileToolResult(mobileToolProgress(name),JSON.stringify(page)).phase,"finished");
   }
   assert.equal(classify(name,{results:[]},[]),"empty");
+  globalThis.__testPersonalOnly=true;
+  const own=await (await post({includeHidden:true})).json();
+  assert.equal(own.personalOnly,true);
+  assert.equal(own.count,20);
+  assert.ok(own.results.every(t=>t.key.startsWith("custom:")));
+  assert.equal((await (await post({query:"Oculta",includeHidden:true})).json()).count,0);
+  assert.equal((await (await post({protocols:true})).json()).protocols.length,0);
   globalThis.__testTariffRole="recepcion";
   assert.equal((await post({})).status,403);
- }finally{delete globalThis.__testTariffRole;}
+ }finally{delete globalThis.__testPersonalOnly;delete globalThis.__testTariffRole;}
 });
 
 test("el arancel no depende de la ficha ni sustituye las barreras de escritura",()=>{

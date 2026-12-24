@@ -96,3 +96,22 @@ export async function saveTariffPreference(ownerId: string, key: string, patch: 
   const setUnit = Object.prototype.hasOwnProperty.call(patch, "unit");
   await db.prepare("INSERT INTO tariff_preferences (owner_id, tariff_key, favorite, unit, updated_at) VALUES (?, ?, COALESCE(?,0), ?, ?) ON CONFLICT(owner_id, tariff_key) DO UPDATE SET favorite = COALESCE(?, tariff_preferences.favorite), unit = CASE WHEN ? = 1 THEN excluded.unit ELSE tariff_preferences.unit END, updated_at = excluded.updated_at").bind(ownerId, key, favorite, patch.unit ?? null, new Date().toISOString(), favorite, Number(setUnit)).run();
 }
+
+// Clave reservada fuera de validTariffKey. La presencia de la fila activa la opción.
+// No se modifica ninguna preferencia individual al volver a mostrar el catálogo.
+const personalScope = "scope:custom-only";
+export async function personalTariffsOnly(owner: string) {
+  const db = arancelDb();
+  if (!db) throw new Error("No se pudo consultar el arancel.");
+  const {results} = await db.prepare("SELECT 1 FROM tariff_preferences WHERE owner_id = ? AND tariff_key = ?").bind(owner, personalScope).all();
+  return results.length > 0;
+}
+export async function setPersonalTariffsOnly(owner: string, enabled: boolean) {
+  const db = arancelDb();
+  if (!db) throw new Error("No se pudo actualizar el arancel.");
+  if (enabled) {
+    await db.prepare("INSERT INTO tariff_preferences (owner_id,tariff_key,updated_at) VALUES (?,?,?) ON CONFLICT(owner_id,tariff_key) DO NOTHING").bind(owner,personalScope,new Date().toISOString()).run();
+  } else {
+    await db.prepare("DELETE FROM tariff_preferences WHERE owner_id = ? AND tariff_key = ?").bind(owner,personalScope).run();
+  }
+}

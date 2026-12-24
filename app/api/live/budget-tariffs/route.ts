@@ -21,11 +21,12 @@ export async function POST(request:Request){
  if(body.key!==undefined&&!validTariffKey(body.key))return json({error:"Clave inválida."},400);
  try{
   const owner=personalIdOf(user);
-  const protocols=body.protocols===true||typeof body.protocolId==="string"?[...(await listProtocols(owner)),...EXAMPLE_PROTOCOLS.map((draft,i)=>({...draft,id:`example:${i}`}))]:null;
+  const {tariffs:all,preferences:prefs,personalOnly}=body.protocolId===undefined&&body.key===undefined&&body.includeHidden===true?await loadVoiceTariffs(owner,true):await loadVoiceTariffs(owner);
+  const protocols=body.protocols===true||typeof body.protocolId==="string"?[...(await listProtocols(owner)),...(personalOnly?[]:EXAMPLE_PROTOCOLS).map((draft,i)=>({...draft,id:`example:${i}`}))]:null;
   if(body.protocols===true)return json({protocols:protocols??[]});
   const protocol=protocols?.find(p=>p.id===body.protocolId);
   if(body.protocolId!==undefined&&!protocol)return json({error:"Protocolo no encontrado en tu cuenta."},404);
-  const {tariffs:all,preferences:prefs}=!protocol&&body.key===undefined&&body.includeHidden===true?await loadVoiceTariffs(owner,true):await loadVoiceTariffs(owner);
+
   if(protocol){
     const rows=instantiateProtocol(protocol,row=>{
       const key=row.code?catalogTariffKey(row.code):row.customTariffId?customTariffKey(row.customTariffId):null;
@@ -34,6 +35,8 @@ export async function POST(request:Request){
     });
     return json({protocolId:protocol.id,rows});
   }
-  return json(tariffPage(all,prefs,query,offset,body.key as string|undefined,body.favorites===true));
+  const page=tariffPage(all,prefs,query,offset,body.key as string|undefined,body.favorites===true);
+  if (!personalOnly) return json(page);
+  return json({...page,personalOnly:true,...(!page.count ? {message:"Sin coincidencias en Mis prestaciones. Pregunta el valor o déjalo por definir. No repitas la búsqueda."} : {})});
  }catch{return json({error:"No se pudo leer tu arancel personal."},503);}
 }

@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Arancel personal · 24 de diciembre de 2026
+
+Configuración → Aranceles permite usar solo las prestaciones creadas o importadas por el profesional. La preferencia se guarda por identidad personal en tariff_preferences (scope:custom-only). Es reversible y conserva el catálogo, sus precios y los planes anteriores. Rige incluso con lista vacía y al consultar ocultas. Diagnóstico distingue las esperas por valor, prestación, elección o aclaración sin guardar el texto.
+
 ## Consumo por usuario · 24 de diciembre de 2026
 
 En la vista autorizada del panel de desarrollo se comparan las cuentas, incluidos los desarrolladores y perfiles sin actividad. El total de voz usa segundos facturables y costo estimado de Live. Los tokens se suman por separado, sin duplicar el audio. Los registros sin perfil quedan sin identificar. La vista personal conserva su alcance y no se modifican cuotas ni diagnósticos.
