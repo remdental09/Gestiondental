@@ -1,7 +1,7 @@
 // Cliente de respaldo para el MISMO servidor MCP, solo en entornos con concesión técnica.
 // La credencial nunca se pasa a las pruebas ni se incluye en errores.
 import {fileURLToPath} from "node:url";
-const endpoint="https://speakdent.cl/mcp";
+const endpoint="https://speakdent.cl/niza-mcp";
 export async function readDiagnostics(token,request=fetch){
   if(!token)throw Error("Falta la autorización OAuth de diagnóstico.");
   let id=0;

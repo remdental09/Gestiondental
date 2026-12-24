@@ -1,4 +1,4 @@
-import { AuthorizationError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { AuthorizationError, OAuthAuthorizationServer, OAuthResourceServer, OAuthProvider, type ConsentDescription, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
@@ -70,6 +70,9 @@ const MCP_RESOURCE = "https://gestion-dental-luis-rodriguez.remdental09.workers.
 const OAUTH_ISSUER = "https://gestion-dental-luis-rodriguez.remdental09.workers.dev";
 const SPEAKDENT_MCP_RESOURCE = "https://speakdent.cl/mcp";
 const SPEAKDENT_OAUTH_ISSUER = "https://speakdent.cl";
+const TECH_ISSUER = SPEAKDENT_OAUTH_ISSUER + "/niza-oauth";
+const TECH_RESOURCE = SPEAKDENT_OAUTH_ISSUER + "/niza-mcp";
+const TECH_AUTHORIZE = "/niza-oauth/authorize";
 const DIAGNOSTICS_SCOPE = "niza:diagnostics:read";
 const OAUTH_SCOPES = ["dental:access", "offline_access", DIAGNOSTICS_SCOPE];
 const MCP_RETURN_COOKIE = "sd_mcp_return";
@@ -727,7 +730,7 @@ function safeMcpOAuthReturn(request: Request, value: string | null | undefined):
   try {
     const current = new URL(request.url);
     const target = new URL(value, current);
-    if (target.origin !== current.origin || target.pathname !== "/authorize" || !target.search || target.search.length > 3000 || target.hash) return null;
+    if (target.origin !== current.origin || !(target.pathname === "/authorize" || (target.pathname === TECH_AUTHORIZE && current.origin === SPEAKDENT_OAUTH_ISSUER)) || !target.search || target.search.length > 3000 || target.hash) return null;
     return target.pathname + target.search;
   } catch {
     return null;
@@ -812,11 +815,13 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     if (!allowedEmail) return notReady();
     if (identity.email !== allowedEmail) return denied();
   }
-  const oauth = env.OAUTH_PROVIDER;
+  const technical = new URL(request.url).pathname === TECH_AUTHORIZE;
+  const oauth = technical ? technicalAuth.getOAuthApi(env) : env.OAUTH_PROVIDER;
 
   if (request.method === "GET") {
     try {
       const oauthRequest = await oauth.parseAuthRequest(request);
+      if (technical && !technicalScopes(oauthRequest.scope)) return denied();
       const details = await oauth.describeConsent(oauthRequest);
       const consent = await oauth.beginConsent(oauthRequest);
       const headers = securePageHeaders(consent.headers);
@@ -863,6 +868,7 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     const approved = await oauth.approveConsent(request, handle, {
       scope: form.getAll("scope").filter((scope): scope is string => typeof scope === "string"),
     });
+    if (technical && !technicalScopes(approved.request.scope)) return denied();
     const diagnosticsOnly = approved.request.scope.includes(DIAGNOSTICS_SCOPE);
     if (!diagnosticsOnly && !approved.request.scope.includes("dental:access")) return denied();
     if (diagnosticsOnly && approved.request.scope.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access"))
@@ -977,6 +983,27 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
   });
 }
 
+// Emisor, audiencia y consentimiento propios. No cambia la conexión histórica de /mcp.
+function technicalScopes(scopes: readonly string[]) {
+  return scopes.includes(DIAGNOSTICS_SCOPE) && scopes.every(s=>s===DIAGNOSTICS_SCOPE || s==="offline_access");
+}
+const technicalAuth = new OAuthAuthorizationServer<OAuthEnv>({
+  issuer: TECH_ISSUER, resources: [TECH_RESOURCE], defaultResource: TECH_RESOURCE,
+  clientRegistrationEndpoint: TECH_ISSUER + "/register",
+  scopesSupported: [DIAGNOSTICS_SCOPE, "offline_access"],
+  cookiePrefix: "__Host-niza-diagnostics",
+  clientIdMetadataDocumentEnabled: true,
+});
+const technicalMcp = new OAuthResourceServer<OAuthEnv,DentalOAuthProps>({
+  resourceMetadata: {resource:TECH_RESOURCE, authorization_servers:[TECH_ISSUER], resource_name:"Diagnóstico técnico de Niza"},
+  requiredScopes: [DIAGNOSTICS_SCOPE],
+  validateToken: env => (resource,token) => technicalAuth.validateToken<DentalOAuthProps>(resource,token,env),
+  handler: {async fetch(request,env,ctx){
+    if (!ctx.props?.diagnosticOwner || ctx.props.ownerId || !technicalScopes(ctx.auth.scope??[])) return denied();
+    const { diagnosticMcp } = await import("./app/niza-learning-db");
+    return diagnosticMcp(request,env,ctx.props.diagnosticOwner);
+  }},
+});
 const legacyOauthProvider = createOAuthProvider(MCP_RESOURCE, OAUTH_ISSUER, false);
 const speakdentOauthProvider = createOAuthProvider(SPEAKDENT_MCP_RESOURCE, SPEAKDENT_OAUTH_ISSUER, true);
 declare const __NIZA_COMMIT__:string;
@@ -986,7 +1013,14 @@ const worker = {
     // Archivos del build: públicos como siempre, pero un faltante no queda en caché (ver lib/build-assets.ts).
     const assets = (env as unknown as { ASSETS?: Fetcher }).ASSETS;
     if (assets && isBuildAssetPath(new URL(request.url).pathname)) return serveBuildAsset(request, assets);
-    const hostname = new URL(request.url).hostname;
+    const {hostname,origin,pathname} = new URL(request.url);
+    if (origin === SPEAKDENT_OAUTH_ISSUER) {
+      if (pathname === "/niza-mcp" || pathname === "/.well-known/oauth-protected-resource/niza-mcp")
+        return technicalMcp.fetch(request,env,context);
+      if (pathname === TECH_AUTHORIZE) return authorize(request,env,context,true);
+      if (pathname.startsWith("/niza-oauth/") || pathname === "/.well-known/oauth-authorization-server/niza-oauth")
+        return technicalAuth.fetch(request,env,context);
+    }
     const provider = hostname === "speakdent.cl" ? speakdentOauthProvider : legacyOauthProvider;
     return provider.fetch(request, env, context);
   },
