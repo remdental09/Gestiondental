@@ -8,9 +8,13 @@ La migración 0085 guarda por espacio y autor una señal por evolución vigente.
 
 El MCP de diagnóstico añade `expression` con recuentos del espacio autenticado desde cinco revisiones. Para separar revisiones con y sin guía exige cinco por grupo. El análisis local usa indicadores cerrados sin alterar el veredicto de publicación. La tabla de señales y el MCP no reciben texto libre. El historial estructurado preexistente de dictado se mantiene separado.
 
+## Agenda y correo de cita en manos libres · 24 de diciembre de 2026
+
+Sin petición visual, open_agenda_date consulta el día o la semana en Chile mediante list_agenda sin navegar. La consulta directa no espera autorización de pantalla. Las lecturas de asistencia, tiempos y rechazos corren en paralelo. El Centro de Diagnóstico distingue una lectura estructurada, una fuente parcial, el canal de comunicación y la autorización para mostrar. El correo valida de nuevo la cita, la sesión y el turno antes del envío. Se mantiene la confirmación de reenvíos.
+
 ## Apertura de ficha tras una pausa · 24 de diciembre de 2026
 
-En la rama de corrección se reconocen peticiones breves como «ábrela, por favor». La búsqueda por sí sola no levanta la pausa. Se conserva la cancelación de la cola y se vuelve a evaluar el contexto tras esperar la voz. El diagnóstico de record_stop añade la primera causa de la pausa sin texto, teclas ni identificadores. Los informes anteriores no distinguen el origen. Pendientes los controles completos y la prueba de pantalla publicada.
+Desde el PR #1198 se reconocen peticiones breves como «ábrela, por favor». La búsqueda por sí sola no levanta la pausa. Se conserva la cancelación de la cola y se vuelve a evaluar el contexto tras esperar la voz. El diagnóstico de record_stop añade la primera causa de la pausa sin texto, teclas ni identificadores. Los informes anteriores no distinguen el origen. Apertura tras pausa verificada en chat de escritorio publicado.
 
 ## Propuestas automáticas de Niza · 24 de diciembre de 2026
 

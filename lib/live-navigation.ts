@@ -166,3 +166,15 @@ export const liveNavigationFunctions = [
     parameters: { type: "object", properties: { patientId: { type: "integer", minimum: 1, description: "ID de la ficha devuelto por find_patient" }, tab: { type: "string", enum: [...LIVE_PATIENT_TABS], description: "Pestaña de la ficha; evoluciones si no se indica. " + PATIENT_TAB_GUIDE }, evolutionIds: { type: "array", items: { type: "integer", minimum: 1 }, maxItems: 30, description: "Evoluciones que se mostrarán desplegadas" }, expandAll: { type: "boolean", description: "Desplegar todas las evoluciones" }, imageId: { type: "integer", minimum: 1, description: "ID exacto devuelto por list_patient_images, solo con tab imagenes" }, tooth: { type: "string", description: "Pieza tal como la dijo, sin convertir (14, 2.6)" }, numbering: { type: "string", enum: ["chile", "fdi"], description: "Solo si nombró el sistema; si no, rige el configurado" } }, required: ["patientId"], additionalProperties: false },
   },
 ];
+
+// Misma semana de lunes a domingo que la agenda visible. No depende de la zona del teléfono.
+export function internalAgendaRange(args:unknown,today=santiagoToday()){
+  const target=parseLiveNavigation("open_agenda_date",args,today);
+  if(target?.kind!=="agenda")return null;
+  if(target.view==="day")return {from:target.day,to:target.day};
+  const day=new Date(target.day+"T12:00:00Z");
+  day.setUTCDate(day.getUTCDate()-(day.getUTCDay()+6)%7);
+  const from=day.toISOString().slice(0,10);
+  day.setUTCDate(day.getUTCDate()+6);
+  return {from,to:day.toISOString().slice(0,10)};
+}
