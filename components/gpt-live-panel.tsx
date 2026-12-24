@@ -77,7 +77,7 @@ import { isStopUiOrder, stopUiActions, revealUiElement } from "@/lib/live-scroll
 import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { showStopButton } from "@/lib/live-stop-button";
-import { LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
+import { type StopSource, LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
 import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork } from "@/lib/live-order-resume";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
@@ -367,11 +367,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   /** Cuándo empezó la última respuesta del modelo. */
   const responseStartedAtRef = useRef(0);
   const orderResumeTimerRef = useRef<number | null>(null);
-  const pauseUiControl = () => {
+  const pauseUiControl = (source: StopSource = "stop_tool") => {
     rescue.stop();
     uiPausedRef.current = true;
     orderAfterStopRef.current.stop();
-    stopLedgerRef.current.stop();
+    stopLedgerRef.current.stop(source);
     cancelPendingAct();
     const result = stopUiActions();
     if (result.stopped) scrollStoppedRef.current = true;
@@ -387,7 +387,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   };
   // Control humano (lib/live-human-stop.ts): el botón «Detener», Esc dos veces y lo que haga el profesional con mouse o teclado mientras Niza actúa.
   const [uiWorking, setUiWorking] = useState(false);
-  const humanStop = (notice: string) => { pauseUiControl(); setUiStopNotice(notice); setUiWorking(false); };
+  const humanStop = (notice: string, source: StopSource) => { pauseUiControl(source); setUiStopNotice(notice); setUiWorking(false); };
   const humanStopRef = useRef(humanStop);
   humanStopRef.current = humanStop;
   // Cada orden oída carga sola el motor que necesita y consulta el manual (lib/niza-order-guide.ts); Niza no tiene que acordarse.
@@ -396,7 +396,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const engines = enginesRef.current;
     const text = order.trim();
     if (uiPausedRef.current && !isStopUiOrder(text) && !resumesWork(text)) return;
-    if (isStopUiOrder(text)) pauseUiControl();
+    if (isStopUiOrder(text)) pauseUiControl("stop_voice");
     else if (text) resumeUiControl();
     if (!engines || !text || preparedOrderRef.current === text) return;
     preparedOrderRef.current = text;
@@ -616,7 +616,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       monitorRef.current?.intent.heard(budgetTurnRef.current,"text",text);
       if (isMobilePhoneBrowser() && mobileDisplayRequestRef.current && showCurrentClinicalReview(text)) window.dispatchEvent(new Event("gd-niza-show-clinical-review"));
       if (!uiPausedRef.current || isStopUiOrder(text) || resumesWork(text)) {
-        if (isStopUiOrder(text)) pauseUiControl();
+        if (isStopUiOrder(text)) pauseUiControl("stop_chat");
         else resumeUiControl();
       }
       if(isBudgetDiscardRequest(text))discardOrderTurnRef.current=budgetTurnRef.current;
@@ -636,7 +636,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const submitChat = () => {
     const text=chatText.trim();
     if (text && chatBusyRef.current && isStopUiOrder(text)) {
-      const { stopped } = pauseUiControl();
+      const { stopped } = pauseUiControl("stop_chat");
       setChatText("");
       setUiStopNotice(stopped ? "Desplazamiento detenido. Las operaciones clínicas ya enviadas pueden seguir en curso." : "Control de pantalla pausado.");
       return;
@@ -1952,16 +1952,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const shownMove = shownMoveRef.current;
               if (shownMove && enqueuedAt >= shownMove.startedAt && enqueuedAt <= shownMove.endedAt && patientAtCall === shownMove.from &&
                 screenRef.current?.patientId === shownMove.to && typeof callArgs.patientId === "number") patientAtCall = shownMove.to;
-              const contextChanged = !budgetByIdentity && (patientAtCall !== screenRef.current?.patientId ||
-                (item.name==="save_budget_draft" ? !turnIsCurrent() :
-                  !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
-                ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision()));
               if (awaitsOrder) {
                 for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(Date.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
                 resumeIfNewOrder();
                 stopLedgerRef.current.release(item.call_id);
               }
+              // La ficha o la edición pueden cambiar mientras termina la orden de voz.
+              const contextChanged = !budgetByIdentity && (patientAtCall !== screenRef.current?.patientId ||
+                (item.name==="save_budget_draft" ? !turnIsCurrent() :
+                  !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
+                ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision()));
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               const stoppedByHuman = !retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name);
@@ -2095,6 +2096,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
                   !displayAllowed&&!internalRecord?"record_display":rutCheck.question||phoneCheck.question?"record_identity":
                   communicationBlocked?"record_communication":"record_task");
+                if (opening && stoppedByHuman && !unavailable && !recordScope.problem) observe(stopLedgerRef.current.stopSource,"blocked");
                 if(!opening&&!rutCheck.question&&!phoneCheck.question)observe(
                   unavailable?"engine_missing":stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
                   !displayAllowed&&!internalRecord?"display_gate":communicationBlocked?"communication_gate":"task_gate","blocked");
@@ -3803,11 +3805,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const onHuman = (event: Event) => {
       const key = (event as KeyboardEvent).key;
       if (event.type === "keydown" && key === "Escape") {
-        if (event.isTrusted && doubleEscape.press(Date.now()) && working()) humanStopRef.current(HUMAN_STOP_NOTICE);
+        if (event.isTrusted && doubleEscape.press(Date.now()) && working()) humanStopRef.current(HUMAN_STOP_NOTICE,"stop_escape");
         return;
       }
       const target = event.target instanceof Element ? event.target : null;
-      if (humanTakesOver({ type: event.type, key, isTrusted: event.isTrusted, repeat: (event as KeyboardEvent).repeat }, working(), !!target?.closest('[data-testid^="gpt-live"], [data-testid^="niza-"]'))) humanStopRef.current(HUMAN_STOP_NOTICE);
+      if (humanTakesOver({ type: event.type, key, isTrusted: event.isTrusted, repeat: (event as KeyboardEvent).repeat }, working(), !!target?.closest('[data-testid^="gpt-live"], [data-testid^="niza-"]'))) humanStopRef.current(HUMAN_STOP_NOTICE,event.type==="wheel"?"stop_wheel":event.type==="pointerdown"?"stop_pointer":"stop_key");
     };
     const types = ["pointerdown", "wheel", "keydown"] as const;
     for (const type of types) window.addEventListener(type, onHuman, { capture: true, passive: true });
@@ -3816,7 +3818,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionOpen, chatOpen]);
   // «Detener» va en su propia capa, por encima de cualquier ventana y de la pantalla del micrófono.
-  useEffect(() => uiWorking ? showStopButton(() => humanStopRef.current(BUTTON_STOP_NOTICE)) : undefined, [uiWorking]);
+  useEffect(() => uiWorking ? showStopButton(() => humanStopRef.current(BUTTON_STOP_NOTICE,"stop_button")) : undefined, [uiWorking]);
   useEffect(()=>{if(!chatOpen&&!sessionOpen){attachedImageRef.current=null;setAttachedImage(null);}},[chatOpen,sessionOpen]);
 
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
