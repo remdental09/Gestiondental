@@ -4254,11 +4254,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         </button>
         </div>
         </NizaHandsFreeControls>
+        {mobileActivity}
         {listening && audioNotice && <button type="button" className="min-h-11 rounded-full bg-[#473a6d] px-4 text-sm font-semibold text-white"
           onClick={() => androidGuard.current?.retry()}>
           {audioNotice === "mic" ? "Reactivar micrófono" : "Reanudar voz de Niza"}
         </button>}
-        {mobileActivity}
         </>}
         {chatPanel}
         {!expandedChat && <>
