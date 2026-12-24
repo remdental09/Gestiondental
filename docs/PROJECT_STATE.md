@@ -2,6 +2,8 @@
 
 ## Centro de Diagnóstico de Niza · 23 de diciembre de 2026
 
+- Apertura de ficha en PC. Si falta el ID, se admite una sola vez la coincidencia única sin aclaraciones del mismo turno, sesión y pantalla durante menos de 15 segundos. Los rechazos de apertura usan etapas cerradas record_* sin datos personales. Las trazas históricas conservan su señal original.
+
 - En Desarrollador, el centro compara búsqueda, evoluciones, odontograma, ingreso de pacientes y documentación en PC, Android e iOS. Incluye voz, modo silencioso y chat del panel de Niza. El historial previo de incidencias sigue separado. No se reconstruyen sesiones anteriores al despliegue.
 - La API privada de operaciones acepta lotes de hasta seis mediciones de los roles con acceso a Niza. La lectura global exige administrador autorizado como desarrollador. La tabla técnica de la migración 0083 conserva 30 días y se depura al recibir datos. La cola local guarda hasta 48 mediciones durante 24 horas y reintenta solo la entrega técnica.
 - Cada llamada lleva un identificador al azar y un recorrido efímero de hasta diez minutos, que cambia al buscar de nuevo, cambiar de ficha o cerrar la sesión. Se registran códigos cerrados, contadores, tiempos, versión de compilación y familia del navegador. Sin argumentos, texto libre, audio, RUT, identificadores de personas ni contenido clínico.

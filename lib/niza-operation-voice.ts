@@ -23,6 +23,17 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  record_input:"Argumentos de apertura ilegibles",record_missing:"Falta el identificador de la ficha",record_id:"Identificador de ficha inválido",
+  record_tab:"Pestaña de ficha desconocida",record_image:"Imagen inválida o incompatible con la vista",record_tooth:"Pieza inválida o incompatible con la vista",
+  record_notes:"Identificadores de evolución inválidos",record_nav:"Navegación no disponible",record_loading:"Las fichas siguen cargando",
+  record_resume:"Falta confirmar la reanudación",record_scope:"El paciente no coincide con el contexto de la sesión",
+  record_stop:"El profesional detuvo la acción",record_pause:"Control de pantalla en pausa",record_changed:"Cambió el paciente durante la orden",
+  record_edit:"Cambió el formulario durante la orden",record_display:"No se solicitó mostrar la ficha en el teléfono",record_engine:"Herramienta de apertura no disponible",
+  record_budget:"Presupuesto en curso sin orden de navegar",record_work:"Edición o ventana pendiente",record_turn:"La orden de voz ya cambió",
+  record_absent:"La ficha no está en la lista cargada",record_access:"El rol no permite abrir esa pestaña",record_no_image:"Imagen ausente de la ficha",
+  record_no_notes:"Evoluciones ausentes de la ficha",record_verify:"No se pudo verificar la ficha abierta",record_verify_tab:"No se pudo verificar la pestaña abierta",
+  record_communication:"Una orden de comunicación impide navegar",record_task:"Paso pendiente de la atención",record_route:"Cambio de vista rechazado",
+  record_identity:"Falta aclarar la identidad del paciente",record_read:"Ficha no disponible para consulta interna",
   agenda_prepare:"Preparar correo de agenda",agenda_apply:"Aplicar confirmación de agenda",
   agenda_config:"Lectura del correo de turno",agenda_changed:"Cambió la configuración del envío",
   agenda_permission:"Permiso para enviar la agenda",agenda_rejected:"Solicitud de agenda rechazada",

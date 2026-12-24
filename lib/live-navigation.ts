@@ -26,6 +26,35 @@ export function parseLiveTooth(value: unknown, numbering?: unknown): number | nu
   return numbering === undefined ? untaggedTooth(token) : null;
 }
 
+type RecordArgs = Record<string,unknown>;
+
+// Solo el resultado inequívoco de la búsqueda actual. Nunca usar la ficha que quedó en pantalla.
+export function uniqueRecordId(data:unknown) {
+  const v=data as RecordArgs | null;
+  if(v?.foundInApp!==true || v.matchCount!==1 || v.needsClarification!==false || v.error ||
+    !Array.isArray(v.matches) || v.matches.length!==1)return;
+  const id=v.matches[0]?.id;
+  return typeof id==="number" && Number.isSafeInteger(id) && id>0 ? id : undefined;
+}
+export function recordArguments(input:RecordArgs,identified?:number):RecordArgs {
+  const args={...input};
+  for(const key of ["imageId","tooth","evolutionIds","tab"])
+    if(args[key]===null || typeof args[key]==="string" && !args[key].trim())delete args[key];
+  if(typeof args.tab==="string" && /^ficha(?: cl[ií]nica)?$/i.test(args.tab.trim()))delete args.tab;
+  if(identified && (args.patientId===undefined || args.patientId===null || args.patientId==="") &&
+     Object.keys(args).every(k=>["patientId","tab","expandAll"].includes(k)))args.patientId=identified;
+  return args;
+}
+export function recordProblem(args:RecordArgs) {
+  const id=args.patientId;
+  if(id===undefined||id===null||id==="")return "record_missing";
+  if(!["string","number"].includes(typeof id)||!/^\d+$/.test(String(id).trim())||!Number.isSafeInteger(Number(id))||Number(id)<=0)return "record_id";
+  if(args.tab!==undefined&&!resolvePatientTab(args.tab))return "record_tab";
+  if(args.imageId!==undefined)return "record_image";
+  if(args.tooth!==undefined)return "record_tooth";
+  return "record_notes";
+}
+
 /** Valida los argumentos que propone el modelo; devuelve null si no corresponden a una pantalla conocida. */
 export function parseLiveNavigation(name: string, args: unknown, today: string = santiagoToday()): LiveNavigation | null {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
@@ -52,6 +81,8 @@ export function parseLiveNavigation(name: string, args: unknown, today: string =
     return Number.isSafeInteger(imageId) && imageId > 0 && (mode === "medico" || mode === "imagen") ? { kind: "received_file", imageId, mode } : null;
   }
   if (name === "open_patient_record") {
+    const raw=value.patientId;
+    if(typeof raw!=="number" && !(typeof raw==="string" && /^\d+$/.test(raw.trim())))return null;
     const patientId = Number(value.patientId);
     const tab = value.tab === undefined || value.tab === null || value.tab === "" ? "evoluciones" : resolvePatientTab(value.tab);
     if (!Number.isSafeInteger(patientId) || patientId <= 0 || !tab) return null;

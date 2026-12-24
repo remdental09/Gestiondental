@@ -141,7 +141,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
-import { liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
+import { recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -163,7 +163,7 @@ const duration = (seconds: number) => {
 type DraftDiagnosis = { code?: string; title?: string; tooth?: number | null; findings?: string; evidence?: string; origin?: string; suggested?: { from?: string } };
 type EvolutionDraft = { args: Record<string,unknown>; body: string; title: string; date: string; report: (message:string) => void; diagnoses?: DraftDiagnosis[]; diagnosesBody?: string };
 
-type NavigationResult = { shown: boolean; message: string };
+type NavigationResult = { shown: boolean; message: string; recordReason?:"record_absent"|"record_access"|"record_no_image"|"record_no_notes" };
 // Tras una acción de pantalla, React necesita un momento para dibujar la sección nueva antes de leer su estado.
 const settle = () => new Promise(resolve => setTimeout(resolve, 300));
 /** Lectura directa de SpeakDent (sin pantalla): la usa select_engine para buscar al paciente mientras carga el motor. */
@@ -1571,6 +1571,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
       };
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       const mobileRecord = new MobileRecordScope();
+      let recentSearch: {id:number;turn:number;scope:number;screen?:number;at:number}|undefined;
       const android = androidHandsFree(navigator.userAgent, floating, startsInChat) ? new AndroidClinicalScope() : undefined;
       const saveConsent = new EvolutionSaveConsent();
         const agendaConfirmation = new AgendaConfirmation();
@@ -1725,8 +1726,25 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               let closeAfterHandoff=false;
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
+              const opening=item.name==="open_patient_record";
+              const rejectRecord=(reason:Parameters<Observe>[0])=>{if(opening)observe(reason,"blocked");};
+              let parsedInput=false;
               let callArgs: Record<string, unknown> = {};
-              try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
+              try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {parsedInput=true;callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
+              if(item.name==="find_patient" || item.name===SELECT_ENGINE && callArgs.patient)recentSearch=undefined;
+              const rememberSearch=(data:unknown)=>{
+                const id=uniqueRecordId(data);
+                if(id && !mobileSession && turnIsCurrent() && budgetTranscriptFinalRef.current && originScope===handoffScope.current && patientAtCall===screenRef.current?.patientId)
+                  recentSearch={id,turn:budgetTurnRef.current,scope:originScope,screen:patientAtCall,at:performance.now()};
+              };
+              if(opening){
+                if(!parsedInput)rejectRecord("record_input");
+                const hit=recentSearch;
+                recentSearch=undefined;
+                callArgs=recordArguments(callArgs,parsedInput && hit && hit.turn===budgetTurnRef.current &&
+                  hit.scope===handoffScope.current && hit.screen===screenRef.current?.patientId &&
+                  turnIsCurrent() && performance.now()-hit.at<15000 ? hit.id : undefined);
+              }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
               // Se conserva el borrador o la ficha que nombró el modelo; la sesión solo completa lo que falte.
               if(recoverBudgetSave||lateRecover)callArgs=editorClickSave?{}:recoveredStatusDraft&&recoveredStatusPatient!==null
@@ -1739,6 +1757,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions";
               if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
+                rejectRecord(recordsMissing?"record_loading":"record_resume");
                 output = JSON.stringify({ blocked: true, message: recordsMissing
                   ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
                   : "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
@@ -1809,6 +1828,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                   clinicalMeasure.step("motor",patientSearch?"ok":"failed",performance.now()-diagnosticStarted);
                   clinicalMeasure.finish(patientSearch ?? {error:true,ok:false});
                 }
+                if(search)rememberSearch(patientSearch);
                 if (android && search) rememberAndroidSearch(patientSearch);
                 output = JSON.stringify(patientSearch ? { ...loaded, patientSearch } : loaded);
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
@@ -1982,6 +2002,10 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                   : isBudgetEmailControl(callArgs.label));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop){
+                rejectRecord(unavailable?"record_engine":recordScope.problem?"record_scope":stoppedByHuman?"record_stop":
+                  uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
+                  !displayAllowed&&!internalRecord?"record_display":rutCheck.question||phoneCheck.question?"record_identity":
+                  communicationBlocked?"record_communication":"record_task");
                 if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");
                 if(item.name==="save_budget_draft"){
                   trace.add(unavailable?"motor":"context","failed");
@@ -2099,6 +2123,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 });
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||channel.readyState!=="open")return;
                 if(routeProblem){
+                  rejectRecord(blockedBudgetNavigation?"record_budget":"record_route");
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
                   return;
                 }
@@ -2656,11 +2681,13 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                   const current = () => sameTurnAtCall() && orchestratorRef.current.isCurrent(operationEpoch) &&
                     channelRef.current === channel && channel.readyState === "open";
                   if (target?.kind !== "patient" || !current()) {
+                    rejectRecord(!target?recordProblem(callArgs):"record_turn");
                     output = JSON.stringify({ok:false,internalAccess:false,message:"Identifica una única ficha con find_patient antes de continuar."});
                   } else {
                     const id = target.patientId;
                     const accessed = (verified: number | undefined, valid: boolean) => {
                       const result = internalRecordResult(id,verified,valid);
+                      if(!result.internalAccess)rejectRecord(valid?"record_verify":"record_turn");
                       if (result.internalAccess) {
                         mobileRecord.accept(id,handoffScope.current);
                         if (android) {
@@ -2674,6 +2701,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     if (launcherRef.current && !hasPendingWork() && navigateRef.current && screenRef.current?.patientId !== id) {
                       const opened = navigateRef.current({kind:"patient",patientId:id,tab:"evoluciones"});
                       if (!opened.shown) {
+                        rejectRecord(opened.recordReason??"record_route");
                         output = JSON.stringify({ok:false,internalAccess:false,message:opened.message});
                         return;
                       }
@@ -2684,6 +2712,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     } else {
                       // Vista visible o edición pendiente: consultar solo la ficha solicitada, sin sustituir la abierta.
                       const record = documentPatientRef.current?.(id);
+                      if(record&&!record.ok)rejectRecord("record_read");
                       output = JSON.stringify(record && !record.ok ? {ok:false,internalAccess:false,message:record.message}
                         : accessed(record?.ok ? record.patient.id : undefined,current() && patientAtCall===screenRef.current?.patientId));
                     }
@@ -2693,8 +2722,11 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 } else if (liveNavigationNames.has(item.name)) {
                   let target: LiveNavigation | null = null;
                   let navArgs: unknown = {};
-                  try { navArgs = android && item.name === "open_patient_record" ? callArgs : JSON.parse(item.arguments || "{}"); target = parseLiveNavigation(item.name, navArgs); } catch { target = null; }
+                  try { navArgs = item.name === "open_patient_record" ? callArgs : JSON.parse(item.arguments || "{}"); target = parseLiveNavigation(item.name, navArgs); } catch { target = null; }
                   const navigate = navigateRef.current;
+                  if (!target)rejectRecord(recordProblem(callArgs));
+                  else if(!navigate)rejectRecord("record_nav");
+                  else if(protectedWork())rejectRecord("record_work");
                   trace.add("context",target&&navigate?"ok":"blocked");
                   // Destino fuera del mapa: se rechaza con la lista válida para que Niza se corrija sola.
                   if(target && navigate && !exitApproved && !protectedWork() && navigationBlocked(document)){
@@ -2707,11 +2739,13 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     ? { shown: false, ...liveNavigationProblem(item.name, navArgs) }
                     : protectedWork() ? {shown:false,message:"Hay una edición o ventana abierta. Conservé su contenido. Revisa el estado y ofrece terminarla por voz."}
                     : navigate ? navigate(target) : { shown: false, message: "La navegación no está disponible en esta pantalla." };
+                  if(!result.shown && result.recordReason)rejectRecord(result.recordReason);
                   if (result.shown) await settleScreen({ minMs: 200 });
                   const screenAfter=screenRef.current;
                   if (result.shown && ((target?.kind==="section" && screenAfter?.section!==target.section) ||
                       (target?.kind==="patient" && (screenAfter?.patientId!==target.patientId || screenAfter.tab!==patientTabLabel(target.tab))))) {
                     trace.add("navigation","failed");
+                    rejectRecord(target.kind==="patient" && screenAfter?.patientId===target.patientId?"record_verify_tab":"record_verify");
                     const message="No pude comprobar el destino solicitado. Consulta la pantalla actual antes de continuar.";
                     setNavigationMessage(message);
                     output=JSON.stringify({shown:false,message,state:screenState()});
@@ -3053,6 +3087,7 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                     if("verified" in data&&data.verified===true)clinicalMeasure?.marks(1,1,1);
                     if("verificationFailed" in data&&data.verificationFailed===true)clinicalMeasure?.step("post_read","failed");
                   }
+                  if(item.name==="find_patient" && reply.status===200)rememberSearch(data);
                   if (android && item.name==="find_patient" && reply.status===200) rememberAndroidSearch(data);
                   if ((item.name === "create_agenda_block" || item.name === "remove_agenda_block") && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && (data as Record<string, unknown>).verified === true) window.dispatchEvent(new Event(AGENDA_CHANGED));
                   // La ficha y la agenda abiertas se releen para que el cambio se vea sin recargar.
