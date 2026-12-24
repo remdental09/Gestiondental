@@ -1,5 +1,7 @@
 "use client";
 
+import {DeveloperVoiceMetricsPanel} from "@/components/developer-voice-metrics";
+import type {DeveloperVoiceMetrics} from "@/lib/developer-voice-metrics";
 import { NizaOperationCenter } from "@/components/niza-operation-center";
 import { useEffect, useState } from "react";
 import { SpeakDentUsageDashboard } from "@/components/speakdent-usage-dashboard";
@@ -10,7 +12,7 @@ import { NizaAllocationPanel } from "@/components/niza-allocation-panel";
 import { NizaVoiceModelsPanel } from "@/components/niza-voice-models-panel";
 
 type Credit = { limitMinutes: number };
-type Summary = { efficiency?:{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}|null; canEditCredit: boolean; credit: Credit | null; officialOrganizationCost: {amountUsd:number;currency:string}|null; officialCostConfigured:boolean };
+type Summary = { accountUsage?:DeveloperVoiceMetrics|null; efficiency?:{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}|null; canEditCredit: boolean; credit: Credit | null; officialOrganizationCost: {amountUsd:number;currency:string}|null; officialCostConfigured:boolean };
 
 export function NizaDeveloperPanel() {
   const [summary,setSummary]=useState<Summary|null>(null);
@@ -33,6 +35,7 @@ export function NizaDeveloperPanel() {
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold text-[#2b2540]">Niza · administración técnica</h2><p className="text-sm text-[#6b6a7c]">Uso global, créditos y diagnóstico. Exclusivo del equipo de desarrollo.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="rounded-lg border border-[#dbd2ca] bg-white px-3 py-2 text-sm">{loading?"Actualizando…":"Actualizar"}</button></div>
     {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
     {summary?.canEditCredit&&<>
+      <DeveloperVoiceMetricsPanel data={summary.accountUsage}/>
       <NizaOperationCenter/>
       <div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-organization-cost">
         <h3 className="font-semibold">Gasto oficial de la organización</h3>

@@ -1,3 +1,4 @@
+import {developerVoiceMetrics} from "@/lib/developer-voice-metrics";
 import { isAllocatedSession, type AllocationDb } from "@/app/niza-allocation-db";
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
@@ -95,6 +96,7 @@ export async function GET(request: Request) {
       session_id: string; created_at: string; finalized_at: string; billable_seconds: number; active_seconds: number; standby_seconds: number; estimated_cost_micros: number; status: string; close_reason: string;
     }>();
 
+    const accountUsage=developerView?await developerVoiceMetrics(db,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS,dateInSantiago(now)).catch(()=>null):undefined;
     const efficiency=developerView?await db.prepare("SELECT COUNT(*) AS measured,SUM(observed_seconds) AS observed,SUM(speech_seconds) AS speech,SUM(work_seconds) AS work,SUM(quiet_seconds) AS quiet,SUM(CASE WHEN (e.fallback_seconds>0 OR u.status='unconfirmed') AND u.status!='final' THEN 1 ELSE 0 END) AS unconfirmed FROM live_session_efficiency e JOIN live_session_usage u ON e.session_id=u.session_id AND e.owner_id=u.owner_id WHERE u.day>=? AND u.day<?").bind(from,to).first<{measured:number;observed:number;speech:number;work:number;quiet:number;unconfirmed:number}>():null;
     const adminKey = (env as unknown as { OPENAI_ADMIN_KEY?: string }).OPENAI_ADMIN_KEY?.trim();
     let official: { amountUsd: number; currency: string } | null = null;
@@ -104,6 +106,7 @@ export async function GET(request: Request) {
       credit,
       efficiency:efficiency?{measured:Number(efficiency.measured)||0,observed:Number(efficiency.observed)||0,speech:Number(efficiency.speech)||0,work:Number(efficiency.work)||0,quiet:Number(efficiency.quiet)||0,unconfirmed:Number(efficiency.unconfirmed)||0}:null,
       canEditCredit: developerView,
+      accountUsage,
       model: GPT_LIVE_MODEL,
       month,
       rates: { activeUsdPerMinute: 0.05, standbyUsdPerMinute: 0.02 },
