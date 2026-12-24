@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Consumo por usuario · 24 de diciembre de 2026
+
+En la vista autorizada del panel de desarrollo se comparan las cuentas, incluidos los desarrolladores y perfiles sin actividad. El total de voz usa segundos facturables y costo estimado de Live. Los tokens se suman por separado, sin duplicar el audio. Los registros sin perfil quedan sin identificar. La vista personal conserva su alcance y no se modifican cuotas ni diagnósticos.
+
 ## Niza · Lecturas móviles · 24 de diciembre de 2026
 
 Las consultas de aranceles usan el catálogo personal paginado en los tres motores. Los precios pendientes se conservan como tales. Incluir prestaciones ocultas requiere pedirlo y no las habilita en un presupuesto. En móvil, una consulta sin intención visual usa lectura directa o el mapa de la sección. Las consultas clínicas validan identidad y vigencia. El diagnóstico distingue lectura, redirección y respuesta sin texto libre. Pendiente validar voz real en iPhone y Android tras publicación autorizada.
