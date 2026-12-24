@@ -1774,8 +1774,12 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
               }
               // La misma transcripción final alimenta voz y chat, antes de confirmar o escribir un RUT.
               if (["fill_new_patient_form","update_patient_contact","find_patient","select_engine","fill_field"].includes(item.name) || typeof callArgs.identityRut === "string") {
-                for (let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
+                const waitStart=performance.now();
+                for (let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50) {
+                  if((waited===0 || waited===200) && waited>=rutGuard.current.transcriptWaitMs(item.name,callArgs,budgetTurnRef.current,utteranceRef.current))break;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
+                }
+                if(item.name==="find_patient" || item.name===SELECT_ENGINE)trace.add("input","ok",performance.now()-waitStart);
               }
               const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && budgetTranscriptFinalRef.current, screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
               callArgs = rutCheck.args;
@@ -1819,13 +1823,15 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 const requested = (callArgs as { engine?: unknown }).engine;
                 const engines = enginesRef.current;
                 // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
-                const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => liveRead(name, androidLookup ? {...readArgs,androidClinical:true} : readArgs)) : null;
+                const engineStart=performance.now();
+                const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => trace.run("http",()=>liveRead(name, androidLookup ? {...readArgs,androidClinical:true} : readArgs),v=>v===null?"failed":"ok")) : null;
                 if(search || (rutCheck.question && callArgs.patient)) clinicalMeasure=monitor.begin("find_patient",mode,enqueuedAt,snapshot);
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+                const engineMs=performance.now()-engineStart;
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
                 if(clinicalMeasure){
-                  clinicalMeasure.step("motor",patientSearch?"ok":"failed",performance.now()-diagnosticStarted);
+                  clinicalMeasure.step("motor",loaded.loaded?"ok":"failed",engineMs);
                   clinicalMeasure.finish(patientSearch ?? {error:true,ok:false});
                 }
                 if(search)rememberSearch(patientSearch);

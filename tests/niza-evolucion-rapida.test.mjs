@@ -32,15 +32,17 @@ async function timed(agent) {
 
 test("dictado de voz: una sola vuelta al modelo en vez de las vueltas del agente", async () => {
   const agent = await timed(true);
-  const voice = await timed(false);
+  const voice = await timed(dictationAgentWanted({voice:true, listed:true, sensitivity:"basic"}));
   assert.equal(agent.calls, 2, "el agente pide herramientas y vuelve a enviar las ~68.000 instrucciones");
   assert.equal(voice.calls, 1);
   assert.match(voice.usedModel, /^openai\/gpt-5\.6-luna$/);
   assert.ok(voice.ms < agent.ms * 0.75, `voz ${Math.round(voice.ms)} ms vs agente ${Math.round(agent.ms)} ms`);
 });
 
-test("agente: la voz usa el mismo motor que la ventana a mano; NIZA_DICTATION_AGENT=0 vuelve a la pasada única", () => {
-  assert.equal(dictationAgentWanted({ voice: true, listed: true }), true);
+test("agente: voz básica en una pasada, revisión completa y dictado manual conservan sus herramientas", () => {
+  assert.equal(dictationAgentWanted({ voice: true, listed: true }), false);
+  assert.equal(dictationAgentWanted({ voice: true, listed: true, sensitivity:"full" }), true);
+  assert.equal(dictationAgentWanted({ voice: true, listed: true, sensitivity:"full", flag:"0" }), false);
   assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "1" }), true);
   assert.equal(dictationAgentWanted({ voice: true, listed: true, flag: "0" }), false);
   assert.equal(dictationAgentWanted({ voice: false, listed: true }), true, "el botón Dictar de la ficha queda igual");
@@ -114,4 +116,29 @@ test("guardar solo la nota por voz relee la ficha una vez antes de escribir, no 
   assert.match(dictation, /saveNoteWithWarnings\(request\.isCurrent, fresh\)/);
   assert.match(dictation, /const fresh = justRead \?\? await reload\(\)/);
   assert.match(dictation, /voiceAmendNowRef\.current \? 50 : 900/);
+});
+
+import {LiveRutGuard} from "../lib/live-rut-guard.ts";
+test("búsqueda directa y junto al motor evitan la espera de RUT para nombres",()=>{
+  const guard=new LiveRutGuard();
+  for(const [tool,key] of [["find_patient","query"],["select_engine","patient"]]){
+    const args={[key]:"Ana Pérez"};
+    assert.equal(guard.transcriptWaitMs(tool,args,1,""),200);
+    assert.equal(guard.transcriptWaitMs(tool,args,1,"Busca a Ana Pérez"),200);
+    for(const heard of ["RUT","RUN","ocho millones","12.345","busca por root"])
+      assert.equal(guard.transcriptWaitMs(tool,args,1,heard),6000,heard);
+    for(const raw of ["8111466-8","ocho millones","RUT",""])
+      assert.equal(guard.transcriptWaitMs(tool,{[key]:raw},1,""),6000,raw);
+    assert.equal(guard.transcriptWaitMs(tool,{...args,identityRut:""},1,""),6000);
+  }
+  assert.equal(guard.transcriptWaitMs("select_engine",{engine:"clinico"},1,""),0);
+  assert.equal(guard.transcriptWaitMs("fill_new_patient_form",{name:"Ana Pérez"},1,""),6000);
+});
+test("la espera de entrada y la búsqueda se miden por separado y se conserva la nomenclatura",()=>{
+  const panel=read("../components/gpt-live-panel.tsx");
+  assert.match(panel,/rutGuard\.current\.transcriptWaitMs/);
+  assert.match(panel,/patientSearchAlongside.*trace\.run\("http"/);
+  const route=read("../app/api/dictation/structure/route.ts");
+  assert.match(route,/\[learned, personalTerms\] = await Promise\.all/);
+  assert.match(route,/dictationWithNumbering\(dictated, numbering\)/);
 });
