@@ -63,9 +63,9 @@ export function NizaOperationCenter(){
     setFlow("");
     setFilter(f=>({...f,[key]:value,...(key==="period"?{day:""}:{}),...(key==="area"?{action:"",step:""}:{})}));
   };
-  const shortcut=(area:"documents"|"intake"|"agenda",status="")=>{
+  const shortcut=(area:"documents"|"intake"|"agenda"|"budgets",status="")=>{
     setFlow("");
-    setFilter(f=>({...initial,area,status,mode:"voice",platform:f.platform,period:f.period,day:f.day}));
+    setFilter(f=>({...initial,area,status,mode:area==="budgets"?"":"voice",platform:f.platform,period:f.period,day:f.day}));
   };
   const select=(label:string,key:keyof ReportFilter,options:Record<string,string>,all="Todos")=>
     <label>{label}<select aria-label={label} value={filter[key]} onChange={e=>change(key,e.target.value)}>
@@ -81,6 +81,8 @@ export function NizaOperationCenter(){
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
     <div className="nd-line nd-shortcuts">
+      <button type="button" onClick={()=>shortcut("budgets")}>Presupuestos</button>
+      <button type="button" onClick={()=>shortcut("budgets","issues")}>Presupuestos por revisar</button>
       <button type="button" onClick={()=>shortcut("intake")}>Ingreso por voz</button>
       <button type="button" onClick={()=>shortcut("agenda")}>Correo de agenda</button>
       <button type="button" onClick={()=>shortcut("documents")}>Documentos por voz</button>
@@ -112,7 +114,7 @@ export function NizaOperationCenter(){
           [percentage(total.verified,total.writes),"Guardados verificados"],[seconds(total.ms),"Tiempo medio"],[total.slow,"De 10 s o más"]] as const)
           .map(([n,label])=><div key={label}><strong>{n}</strong>{label}</div>)}
       </div>
-      <p className="nd-meta">{total.verified} de {total.writes} intentos de escritura con relectura confirmada. Las consultas y preguntas quedan fuera del porcentaje.</p>
+      <p className="nd-meta">{total.verified} de {total.writes} intentos con relectura confirmada. Este porcentaje solo incluye guardados de ingreso, documentos, presupuestos, evoluciones y odontograma con seguimiento de escritura. Excluye consultas y preguntas.</p>
       {!total.n?<p className="nd-none">Sin operaciones recibidas para estos filtros. Aún no hay datos para evaluar esta selección.</p>:<>
         <div className="nd-compare">
           {Object.entries(platforms).filter(([k])=>!filter.platform||k===filter.platform).map(([key,name])=>{

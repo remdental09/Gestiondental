@@ -13,11 +13,11 @@ export const voiceTools={
   document_issue:["documents","Emitir documento"],document_email:["documents","Enviar documento"],
   document_pdf:["documents","Descargar PDF"],document_print:["documents","Imprimir documento"],
   manage_clinical_document:["documents","Modificar documento"],
-  prepare_budget_email:["documents","Preparar correo de presupuesto"],send_budget_email:["documents","Enviar presupuesto"],
-  preview_budget_pdf:["documents","Vista previa del presupuesto"],output_budget_pdf:["documents","Salida del PDF de presupuesto"],
-  print_budget:["documents","Imprimir presupuesto"],
-  make_budget:["documents","Preparar o guardar presupuesto"],
-  save_budget_draft:["documents","Guardar presupuesto"],
+  prepare_budget_email:["budgets","Preparar correo de presupuesto"],send_budget_email:["budgets","Enviar presupuesto"],
+  preview_budget_pdf:["budgets","Vista previa del presupuesto"],output_budget_pdf:["budgets","Salida del PDF de presupuesto"],
+  print_budget:["budgets","Imprimir presupuesto"],
+  make_budget:["budgets","Preparar o guardar presupuesto"],
+  save_budget_draft:["budgets","Guardar presupuesto"],
 } as const;
 export const voiceResults={
   existing:"Ficha ya registrada",correction:"Dato por corregir",continued:"Ingreso en curso",
@@ -26,6 +26,9 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  loading_records:"Fichas en carga",resume_pending:"Reanudación pendiente",human_stop:"Detenida por el profesional",
+  screen_pause:"Pantalla en pausa",context_change:"Cambio de contexto",display_gate:"Vista no solicitada",
+  communication_gate:"Restricción de comunicación",engine_missing:"Motor no disponible",task_gate:"Acción detenida antes de ejecutar",
   record_input:"Argumentos de apertura ilegibles",record_missing:"Falta el identificador de la ficha",record_id:"Identificador de ficha inválido",
   record_tab:"Pestaña de ficha desconocida",record_image:"Imagen inválida o incompatible con la vista",record_tooth:"Pieza inválida o incompatible con la vista",
   record_notes:"Identificadores de evolución inválidos",record_nav:"Navegación no disponible",record_loading:"Las fichas siguen cargando",
@@ -84,8 +87,7 @@ export function voiceContext(tool:Tool,args:Data,step:Observe){
     if(args.resume===true)step("intake_resume","waiting");
     return;
   }
-  if(tool.includes("budget"))step("presupuesto","ok");
-  else if(typeof args.kind==="string"&&args.kind!=="presupuesto"&&Object.hasOwn(kinds,args.kind))step(args.kind as keyof typeof kinds,"ok");
+  if(!tool.includes("budget")&&typeof args.kind==="string"&&args.kind!=="presupuesto"&&Object.hasOwn(kinds,args.kind))step(args.kind as keyof typeof kinds,"ok");
   if(tool==="manage_clinical_document"){
     const op=args.operation;
     if(op==="update"||op==="replace"||op==="annul"||op==="delete")

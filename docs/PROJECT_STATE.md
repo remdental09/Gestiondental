@@ -14,7 +14,9 @@
 
 ## Centro de Diagnóstico de Niza · 24 de diciembre de 2026
 
-- Documentación incluye `make_budget` y `save_budget_draft`. Los rechazos guardan un código cerrado y, cuando corresponde, la fila, cantidad o estado HTTP. El centro reconstruye la causa sin nombres, folios ni texto libre. Si el motivo es nuevo y no se reconoce, muestra el estado HTTP o indica que falta clasificarlo. Una pregunta, una solicitud pendiente y una escritura sin confirmar se distinguen del rechazo. Pruebas en `tests/budget-draft-engine.test.mjs` y `tests/niza-budget-diagnostic-controlled.test.mjs`.
+- Todas las llamadas que llegan al ejecutor de voz y chat tienen registro técnico. Presupuestos tiene filtro propio, incluidas las 22 herramientas del mapa de acceso. Las acciones sin clasificar se agrupan con una clave fija, sin argumentos ni nombres libres. El control de catálogo en `tests/niza-universal.test.mjs` exige identificar cada herramienta nueva. Las redirecciones, los reintentos y los obstáculos visuales son eventos técnicos, no objetivos clínicos independientes. Si se cierra el proceso antes de entregar un evento, o se agota la cola local de 512 registros o su plazo de 24 h, puede faltar evidencia. No se deduce éxito por ausencia de errores.
+
+- Presupuestos incluye `make_budget` y `save_budget_draft`. Los rechazos guardan un código cerrado y, cuando corresponde, la fila, cantidad o estado HTTP. El centro reconstruye la causa sin nombres, folios ni texto libre. Si el motivo es nuevo y no se reconoce, muestra el estado HTTP o indica que falta clasificarlo. Una pregunta, una solicitud pendiente y una escritura sin confirmar se distinguen del rechazo. Pruebas en `tests/budget-draft-engine.test.mjs` y `tests/niza-budget-diagnostic-controlled.test.mjs`.
 
 - Apertura de ficha en PC. Si falta el ID, se admite una sola vez la coincidencia única sin aclaraciones del mismo turno, sesión y pantalla durante menos de 15 segundos. Los rechazos de apertura usan etapas cerradas record_* sin datos personales. Las trazas históricas conservan su señal original.
 

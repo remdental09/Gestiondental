@@ -1,13 +1,15 @@
+import { universalAreas, universalTools } from "./niza-universal-tools.ts";
 import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraStages, type Point } from "./niza-operation-voice.ts";
 import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
 import { validBudgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
-export const areas = { stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
+export const areas = { ...universalAreas, stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
 export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
 export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
 export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };
 export const tools = {
+  ...universalTools,
   ...voiceTools,
   stall_find_ui_element:["stalls","Atasco al buscar un control"],
   stall_scroll_to_element:["stalls","Atasco al ir a un control"],
@@ -29,6 +31,7 @@ export const tools = {
 } as const;
 export const results = {
   ...voiceResults,
+  executed:"Acción ejecutada", redirected:"Acción redirigida", retrying:"Reevaluación solicitada",
   retry_ok:"Paso posterior completado", unresolved:"Sin resolución verificada", rescue_timeout:"Tiempo de rescate agotado",
   running:"En curso", stalled:"Sin cierre recibido", interrupted:"Interrumpida", empty:"Sin coincidencias", ambiguous:"Varias coincidencias",
   identified:"Coincidencia única", selected:"Ficha seleccionada", waiting:"Espera una respuesta",
@@ -38,6 +41,7 @@ export const results = {
 };
 export const signals = {
   ...voiceSignals,
+  permission:"Acceso denegado", conflict:"Conflicto de versión", invalid_response:"Respuesta ilegible",
   ui_missing:"Control no encontrado en la vista activa", ui_many:"Varios controles posibles",
   ui_stale:"La pantalla o la referencia cambió", ui_disabled:"Control desactivado", ui_covered:"Otra ventana cubre el control",
   none:"Sin incidencia técnica", unknown:"Origen indeterminado", validation:"Validación de entrada",
@@ -88,11 +92,35 @@ export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is O
     !(x.checked===null||bounded(x.checked,x.confirmed)))return false;
   return Array.isArray(x.points)&&x.points.length<=32&&x.points.every(p=>p&&typeof p==="object"&&
     (Object.keys(p).length===3 || Object.keys(p).length===4 && Object.hasOwn(p,"budgetDiagnostic") &&
-      (x.tool==="make_budget"||x.tool==="save_budget_draft") && p.stage==="content" && p.code==="blocked" && validBudgetDiagnostic(p.budgetDiagnostic)) &&
+      tools[x.tool][0]==="budgets" && p.stage==="content" && p.code==="blocked" && validBudgetDiagnostic(p.budgetDiagnostic)) &&
     allowed(operationStages,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
 }
 type Row=Record<string,unknown>;
 export function classify(tool:Tool,v:Row,points:Point[]):Result {
+  if(v.blocked===true&&v.cancelled!==true&&v.saved!==true&&v.partial!==true&&v.uncertain!==true)return "blocked";
+  const extended=Object.hasOwn(universalTools,tool);
+  if(extended){
+    if(v.cancelled===true)return "cancelled";
+    if(v.verificationFailed===true||points.some(p=>p.stage==="post_read"&&p.code==="failed"))return "mismatch";
+    if(v.partial===true)return "partial";
+    if(v.stopped===true&&v.done===false&&!v.uncertain)return "interrupted";
+    if(v.uncertain===true||v.verificationUnavailable===true||v.stage==="uncertain")return "unverified";
+    if(v.blocked===true||v.denied===true||v.needsScreen===true)return "blocked";
+    if(v.pending===true||v.question||v.nextQuestion||v.inProgress===true||
+      Object.keys(v).some(k=>/^needs[A-Z]/.test(k)&&v[k]===true))return "waiting";
+    if(v.ok===false||v.done===false||v.valid===false||v.error||v.failed===true||v.loaded===false||
+      v.pressed===false||v.updated===false||v.success===false||v.motorFailed===true||
+      typeof (v.httpStatus??v.status)==="number"&&Number(v.httpStatus??v.status)>=400)return "failed";
+    if(v.verified===true&&v.saved!==false)return "verified";
+    if(v.verified===true&&v.saved===false)return "mismatch";
+    if(v.saved===true||v.verified===false)return "unverified";
+    if(points.some(p=>p.code==="blocked"))return "blocked";
+    if(v.prepared===true||v.ready===true)return "ready";
+    if(tool==="get_screen_state"&&Object.keys(v).length>0)return "read";
+    if(tool==="get_budget_draft"&&typeof v.draftId==="string")return "read";
+    if(v.done===true||v.pressed===true||v.updated===true||v.loaded===true||v.discarded===true||
+       v.success===true||v.ok===true||v.valid===true||v.shown===true)return "executed";
+  }
   const voice=voiceResult(tool,v,points);
   if(voice)return voice;
   const write=writeTools.has(tool);

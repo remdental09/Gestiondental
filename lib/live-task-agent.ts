@@ -25,7 +25,7 @@ export type TaskResult = {
   needsVoiceConfirmation?: true; confirmationId?: string; question?: string; saved?: boolean; verified?: boolean; uncertain?: boolean; stopped?: boolean;
   useInstead?: string; failedStep?: string; pendingSteps?: string[]; view?: string[]; candidates?: string[];
 };
-export type TaskContext = { section?: string; tab?: string; patientId?: number; read?: LiveRead; scope?: string;
+export type TaskContext = { computer?: typeof runLiveComputer; section?: string; tab?: string; patientId?: number; read?: LiveRead; scope?: string;
   memory?: TaskMemory; modules?: ModuleAccess; quiet?: boolean;
   current?: () => boolean; place?: () => string; progress?: (index: number, total: number, label: string) => void };
 
@@ -284,7 +284,7 @@ async function runRows(rows: TaskRow[], args: Record<string, unknown>, approved:
     try {
       result = row.accion === "abrir"
         ? await openTaskModule(destination(row.en, context.patientId)!, context.modules!, active, wait)
-        : await executeTaskRow(row, authorized, runLiveComputer, active, () => settleScreen({ minMs: 180 }));
+        : await executeTaskRow(row, authorized, context.computer ?? runLiveComputer, active, () => settleScreen({ minMs: 180 }));
     } catch {
       result = { done: false, message: "Se interrumpió el paso. Revisa el resultado antes de continuar." };
     }

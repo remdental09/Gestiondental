@@ -174,6 +174,10 @@ try{
   }
   await s.p.evaluate(()=>window.showCenter());
   const center=s.p.getByTestId('niza-operation-center');
+  await center.getByRole('button',{name:'Presupuestos',exact:true}).click();
+  await center.locator('.nd-row').filter({hasText:'Abrir borrador'}).first().waitFor();
+  assert.equal(await center.getByLabel('Área',{exact:true}).inputValue(),'budgets');
+  await center.getByRole('button',{name:'Presupuestos por revisar',exact:true}).click();
   const match=center.locator('.nd-row').filter({hasText:reason}).filter({hasText:voice?/Manos libres|Con pantalla/:/Chat/});
   await match.waitFor();
   await match.locator('..').getByRole('button',{name:/Ver recorrido/}).click();

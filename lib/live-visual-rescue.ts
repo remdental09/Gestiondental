@@ -29,7 +29,7 @@ export function visualObstacle(tool:string,r:Outcome){
     (!emptySearch&&r.done!==false&&r.pressed!==false&&r.found!==false)||typeof r.message!=="string")return false;
   return /^(?:No veo |No encontré ese |La referencia (?:ya no|no coincide)|Hay vari[oa]s (?:botones|controles|opciones|parecidos|destinos)|La opción está desactivada|La pantalla cambió antes de pulsar|«[^»]*» (?:ya no está en pantalla|está (?:desactivado|detrás de la ventana)))/iu.test(r.message);
 }
-function obstacleCode(message:string){
+export function obstacleCode(message:string){
   if(/^Hay vari/iu.test(message))return "ui_many";
   if(/^«[^»]*» está detrás/iu.test(message))return "ui_covered";
   if(/^(?:La opción|«[^»]*») está desactiv/iu.test(message))return "ui_disabled";

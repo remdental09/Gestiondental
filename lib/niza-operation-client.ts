@@ -1,12 +1,13 @@
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
-import { classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
+import { visualObstacle, obstacleCode } from "./live-visual-rescue.ts";
+import { tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
 import type { TracePoint } from "./live-diagnostic-trace.ts";
 import { budgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 declare const __BUILD_TIME__:string;
 const endpoint="/api/live/operations";
 const key="speakdent.operations.v1";
-const maxPending=48;
+const maxPending=512;
 
 // Una entrada por UUID. Un acuse tardío del inicio nunca elimina el desenlace.
 export class ReportQueue {
@@ -154,6 +155,8 @@ export class Measure {
     if(!this.evidence.some(p=>p.stage==="video_on"))this.step("video_off","uncertain");
     this.publish(result,this.obstacle);
   }
+  redirect(){this.publish("redirected","none");}
+  retry(){this.publish("retrying","none");}
   discard(){
     if(this.sentStart)this.publish("cancelled","none");
     clearTimeout(this.timer);
@@ -165,18 +168,29 @@ export class Measure {
     try{
       const data=typeof output==="string"?JSON.parse(output):output;
       const v=data&&typeof data==="object"?data:{};
+      const tool=this.packet.tool;
+      const status=v.httpStatus??v.status;
+      if(typeof status==="number"&&status>=400&&status<600)this.step("http",status>=500?"http_5xx":"http_4xx");
+      if(visualObstacle(tool,v)){
+        this.step("navigation","blocked");
+        this.publish("blocked",obstacleCode(v.message));
+        return;
+      }
       voiceOutcome(this.packet.tool,v,this.points(),(s,c)=>this.step(s,c));
       let result=classify(this.packet.tool,v,this.points());
-      if((this.packet.tool==="make_budget"||this.packet.tool==="save_budget_draft") &&
+      if(tools[tool][0]==="budgets" &&
           (result==="failed"||result==="blocked")){
         // Al final para no perder el motivo cuando la traza supera los 32 puntos.
         this.evidence.push({stage:"content",code:"blocked",ms:0,budgetDiagnostic:budgetDiagnostic(v)});
       }
       const points=this.points();
       if(this.checked!==null&&this.checked<this.confirmed&&result==="verified")result="mismatch";
-      const signal=cause(result,points,typeof navigator==="undefined"||navigator.onLine!==false);
+      const rejected=result==="failed"||result==="blocked";
+      const signal=rejected&&(status===401||status===403||v.reason==="permission")?"permission":
+        rejected&&(status===409||v.reason==="stale_revision"||v.reason==="source_changed")?"conflict":
+        rejected&&v.reason==="timeout"?"timeout":cause(result,points,typeof navigator==="undefined"||navigator.onLine!==false);
       this.publish(result,this.providerError&&signal==="unknown"?"model":signal);
-    }catch{this.publish("unknown","unknown");}
+    }catch{this.publish("unknown","invalid_response");}
   }
   interrupt(why:Signal){if(this.obstacle)return this.endStall("interrupted");this.publish("interrupted",why);}
   abandon(){if(!this.detached)this.interrupt("unknown");}
@@ -190,8 +204,8 @@ export class ClinicalMonitor {
   private emit:(event:Operation)=>void;
   constructor(emit:(event:Operation)=>void=event=>reports().push(event)){this.emit=emit;}
   begin(rawName:string,mode:Operation["mode"],start:number,snapshot:()=>TracePoint[],scope?:unknown,args:Record<string,unknown>={}){
-    const name=actionName(rawName,args);
-    if(!isTool(name))return;
+    const mapped=actionName(rawName,args);
+    const name=isTool(mapped)?mapped:"unknown_tool";
     try{
       const at=Date.now();
       if(name==="find_patient"||name==="fill_new_patient_form"&&args.differentPerson===true||at>=this.expires||scope!=null&&this.scope!=null&&this.scope!==scope){
@@ -205,10 +219,24 @@ export class ClinicalMonitor {
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
       const measure=new Measure(packet,start,snapshot,this.emit,()=>this.open.delete(measure));
+      if(tools[name][0]==="budgets")measure.step("presupuesto","ok");
       voiceContext(name,args,(s,c)=>measure.step(s,c));
       this.open.add(measure);
       return measure;
     }catch{return;}
+  }
+  // Subacciones de una secuencia. La operación solo se invoca una vez.
+  async nested<T>(name:string,mode:Operation["mode"],scope:unknown,run:()=>Promise<T>|T):Promise<T>{
+    const call=this.begin(name,mode,performance.now(),()=>[],scope);
+    try{
+      const output=await run();
+      call?.finish(output);
+      return output;
+    }catch(error){
+      call?.step("result",error instanceof Error&&["TimeoutError","AbortError"].includes(error.name)?"timeout":"network_or_exception");
+      call?.finish({ok:false});
+      throw error;
+    }
   }
   scopeFor(m:Measure,id:number){
     if(!this.open.has(m))return;
