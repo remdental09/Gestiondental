@@ -26,7 +26,8 @@ export async function serveBuildAsset(request: Request, assets: AssetFetcher): P
   }
   const headers = new Headers(response.headers);
   const ok = response.status === 200 || response.status === 304 || response.status === 206;
-  headers.set("Cache-Control", ok ? IMMUTABLE_CACHE : NO_STORE);
+  const latest = new URL(request.url).pathname.endsWith("/speakdent-win/latest.json");
+  headers.set("Cache-Control", ok && !latest ? IMMUTABLE_CACHE : NO_STORE);
   if (!ok) headers.delete("ETag");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

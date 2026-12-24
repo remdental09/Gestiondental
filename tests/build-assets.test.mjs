@@ -51,3 +51,11 @@ test('el arranque de emergencia vuelve a pedir sin caché el archivo que falló 
   const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
   assert.match(layout, /fetch\(u,\{cache:"reload"\}\)\.then\(again,again\)/);
 });
+
+test('Windows revalida la versión al consultar y conserva solo partes con hash', async () => {
+  const base = '/_next/static/speakdent-win/';
+  const manifest = await serveBuildAsset(req(base+'latest.json'), found);
+  assert.equal(manifest.headers.get('Cache-Control'),'no-store');
+  const part = await serveBuildAsset(req(base+'A'.repeat(64)+'/0.bin'), found);
+  assert.equal(part.headers.get('Cache-Control'),IMMUTABLE_CACHE);
+});

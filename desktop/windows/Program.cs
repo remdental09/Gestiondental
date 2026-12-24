@@ -17,11 +17,32 @@ internal sealed class SpeakDent : Form
     bool capturing, ready;
     CoreWebView2 Core => view.CoreWebView2;
 
-    [STAThread]
-    static void Main()
+    static readonly Updates Updater = new(Folder);
+    static readonly CancellationTokenSource Lifetime = new();
+
+    static bool StartUpdate(string path)
     {
+        try {
+            using var app = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) {
+                UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path)!
+            });
+            return app != null;
+        } catch { return false; }
+    }
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (args is ["--verify-package", var expected]) {
+            Environment.ExitCode = Updates.Current.ToString() == expected &&
+                CoreWebView2Environment.GetAvailableBrowserVersionString().Length > 0 ? 0 : 1;
+            return;
+        }
+        if (Updater.Launch(Environment.ProcessPath!, StartUpdate)) return;
+        using var window = Updater.InUse();
         ApplicationConfiguration.Initialize();
-        Application.Run(new SpeakDent());
+        try { Application.Run(new SpeakDent()); }
+        finally { Lifetime.Cancel(); }
     }
 
     static bool Trusted(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u)
@@ -33,7 +54,7 @@ internal sealed class SpeakDent : Form
 
     SpeakDent()
     {
-        Text = "SpeakDent";
+        Text = "SpeakDent · " + Updates.Current.ToString(3);
         WindowState = FormWindowState.Maximized;
         bar.Controls.AddRange([enabled, stop]);
         Controls.Add(view);
@@ -93,6 +114,11 @@ internal sealed class SpeakDent : Form
                     "if(window===top && location.origin==='https://speakdent.cl') Object.defineProperty(window,'speakDentDesktop',{value:1})");
                 enabled.Enabled = true;
                 Core.Navigate(AppOrigin);
+                _ = Task.Run(async () => {
+                    try { Updater.Confirm(Environment.ProcessPath!); }
+                    catch { /* La descarga puede reintentarse incluso si falla la limpieza. */ }
+                    await Updater.MonitorAsync(Lifetime.Token);
+                });
             } catch {
                 MessageBox.Show(this, "No se pudo abrir SpeakDent. Comprueba la instalación de Microsoft Edge WebView2.");
                 Close();
@@ -113,7 +139,7 @@ internal sealed class SpeakDent : Form
         timer.Stop();
         stop.Visible = false;
         bar.BackColor = SystemColors.Control;
-        Text = "SpeakDent";
+        Text = "SpeakDent · " + Updates.Current.ToString(3);
         if (ready) Send(new { id, ended = true });
     }
 
