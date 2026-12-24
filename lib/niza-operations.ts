@@ -1,5 +1,5 @@
 import { uiSignals } from "./niza-ui-diagnosis.ts";
-import { buttonList } from "./niza-verification.ts";
+import { agendaReadResult, buttonList } from "./niza-verification.ts";
 import { universalAreas, universalTools } from "./niza-universal-tools.ts";
 import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraStages, type Point } from "./niza-operation-voice.ts";
 import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
@@ -126,6 +126,8 @@ export function classify(tool:Tool,v:Row,points:Point[]):Result {
     if(v.ok===false||v.done===false||v.valid===false||v.error||v.failed===true||v.loaded===false||
       v.pressed===false||v.updated===false||v.success===false||v.motorFailed===true||
       typeof (v.httpStatus??v.status)==="number"&&Number(v.httpStatus??v.status)>=400)return "failed";
+    if(tool==="list_agenda"||tool==="open_agenda_date"&&v.internalAccess===true)return agendaReadResult(v);
+    if(tool==="send_appointment_email"&&v.sent===false)return "mail_failed";
     if(tool==="list_buttons"){
       if(points.some(p=>p.code==="blocked"))return "blocked";
       return buttonList(v)?"read":"unknown";
