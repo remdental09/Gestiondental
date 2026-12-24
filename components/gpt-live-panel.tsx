@@ -2103,7 +2103,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const budgetEmailButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
                 (controlRef ? !!controlRef.closest("[data-budget-print-dialog]")&&isBudgetEmailControl(controlRef.textContent)
                   : isBudgetEmailControl(callArgs.label));
-              const directCommunication = internalAgenda || mobileSession && agendaRead || item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
+              const directCommunication = item.name===APPOINTMENT_WHATSAPP || internalAgenda || mobileSession && agendaRead || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop){
                 rejectRecord(unavailable?"record_engine":recordScope.problem?"record_scope":stoppedByHuman?"record_stop":
                   uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
