@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "audio-pausado-android", tipo: "vista", motores: "base",
+    orden: ["reanudar voz de niza"], ejemplo: "Reanudar voz de Niza",
+    regla: "En Manos libres de Android, recuperar el audio no autoriza a repetir la última orden.",
+    codigo: { archivo: "lib/android-audio-guard.ts", contiene: "export function androidAudioGuard(" },
+    origen: { fecha: "2026-12-24", motivo: "La sesión puede conectar sin que Chrome reproduzca la voz." },
+    prueba: "tests/android-audio-guard.test.mjs", estado: "vigente",
+  },
+  {
     id: "estilo-dictado-verificado", tipo: "motor", motores: "clinico",
     orden: ["respeta mi forma de dictar"], ejemplo: "Respeta mi forma de dictar",
     regla: "Conserva las expresiones del profesional, su grado de certeza y quién aporta cada dato. Las preferencias de redacción solo orientan la forma. Revisa y guarda con la confirmación del profesional.",
