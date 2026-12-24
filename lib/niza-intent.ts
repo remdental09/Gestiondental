@@ -259,7 +259,7 @@ function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
     if(opposite||c?.checked&&!match(goal,c)){
       item.result="different_action";
       item.signal="intent_other";
-    }else if(!c&&["abandoned","unsupported_claim","unkept"].includes(item.result)){
+    }else if(!c&&item.result==="abandoned"){
       item.result="omitted";
       item.signal="intent_missing";
     }

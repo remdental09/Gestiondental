@@ -54,6 +54,13 @@ test("el teléfono conserva eventos sin acuse exacto y reintenta solo el diagnó
     assert.equal(stored,"[]");
   }finally{queue.stop();}
 });
+test("una afirmación de éxito sin llamada conserva la alerta y la orden omitida",()=>{
+  const f=voice();f.say("Guarda el presupuesto");
+  f.m.intent.reply("Listo, guardé el presupuesto.",true);
+  assert.deepEqual(f.finish(),["unsupported_claim"]);
+  const review=f.events.at(-1);
+  assert.deepEqual(review.points.map(p=>[p.stage,p.code]),[["want_save_budget","failed"],["said_done","uncertain"]]);
+});
 function voice(){
   const events=[],m=new ClinicalMonitor(e=>events.push(e));
   m.intent.voiceSession?.("hands");
