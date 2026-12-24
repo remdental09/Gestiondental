@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Niza · Fidelidad clínica y expresión del profesional · 24 de diciembre de 2026
+
+El revisor compara en memoria el relato recibido, la primera interpretación, las aclaraciones, la última propuesta y la edición del cuerpo. En Live el origen es la transcripción que entrega el asistente antes de agregar la nomenclatura. El aprendizaje comienza con revisiones nuevas de voz o pantalla confirmadas y releídas por ID, autor, ficha, solicitud, fecha, título y cuerpo. Se excluyen ejemplos del revisor, dictado literal de respaldo y ampliaciones de sesiones. No se reprocesan historiales.
+
+La migración 0085 guarda por espacio y autor una señal por evolución vigente. Invalida la señal al modificar o anular la nota. Se consultan hasta 40 revisiones de 30 días y se depuran las vencidas al incorporar otra. Mi glosario permite pausar o borrar el perfil. Tres coincidencias de las últimas cuatro correcciones de forma permiten sugerir redacción. Tres señales sensibles en diez revisiones refuerzan el cotejo con el dictado actual. Son indicadores heurísticos. No sustituyen hechos, generan diagnósticos, autorizan guardados ni entrenan el modelo.
+
+El MCP de diagnóstico añade `expression` con recuentos del espacio autenticado desde cinco revisiones. Para separar revisiones con y sin guía exige cinco por grupo. El análisis local usa indicadores cerrados sin alterar el veredicto de publicación. La tabla de señales y el MCP no reciben texto libre. El historial estructurado preexistente de dictado se mantiene separado.
+
 ## Agenda y correo de cita en manos libres · 24 de diciembre de 2026
 
 Sin petición visual, open_agenda_date consulta el día o la semana en Chile mediante list_agenda sin navegar. La consulta directa no espera autorización de pantalla. Las lecturas de asistencia, tiempos y rechazos corren en paralelo. El Centro de Diagnóstico distingue una lectura estructurada, una fuente parcial, el canal de comunicación y la autorización para mostrar. El correo valida de nuevo la cita, la sesión y el turno antes del envío. Se mantiene la confirmación de reenvíos.

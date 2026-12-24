@@ -17,6 +17,7 @@ import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_D
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { reviewRecovery, reviewDetailMatches } from "@/lib/android-review-chart";
 import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
+import { compareExpression, reviewDigest } from "@/lib/dictation/expression";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { announceEvolutionMic } from "@/lib/live-evolution-mic";
 import { liveDictationBridge, type LiveAmendRequest, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
@@ -267,6 +268,10 @@ export function ClinicalDictation({
   // Tras guardar, el próximo dictado parte en blanco (no arrastra el texto ni la propuesta ya guardada).
   const savedSinceOpen = useRef(false);
   // Lo que propuso el sistema, para registrar después qué corrigió el profesional.
+  // La primera interpretación sobrevive a "Volver a proponer" y a las aclaraciones por voz.
+  const firstReading = useRef<{ patientId:number; source:string; input:string; initial:string; latest:string } | null>(null);
+  const demoReading = useRef(false);
+  const guidanceUsed = useRef(false);
   const originalProposal = useRef<{ text: string; proposal: StructureOutcome["proposal"] } | null>(null);
   // Lo ya guardado en este dictado no se repite si hay que reintentar tras un error.
   const savedOnce = useRef(new Map<string, number>());
@@ -450,6 +455,8 @@ export function ClinicalDictation({
       voiceOriginRef.current = false;
       savedSinceOpen.current = false;
       setTranscript("");
+      firstReading.current = null;
+      demoReading.current = false;
       noteOnlyAttempt.current = false;
       setEvolutionTitle("");
       setEvolutionBody("");
@@ -563,11 +570,22 @@ export function ClinicalDictation({
       });
       onAccepted?.(); // La solicitud al motor ya fue enviada, nunca si salió antes por ocupado.
       const response=await pendingResponse;
-      const data = await response.json() as StructureOutcome & { error?: string };
+      const data = await response.json() as StructureOutcome & { error?: string; expressionGuided?:boolean };
       if (!current()) return null; // La ficha original ya no está disponible: no aplicar una respuesta tardía.
       if (!response.ok) throw new Error(data.error || "No se pudo corregir el dictado.");
       setOutcome(data);
+      const prior = firstReading.current;
+      if (!demoReading.current && !data.aiError && data.model && data.proposal.evolution?.body) {
+        if (!prior?.initial) {
+          const source = prior?.source || text;
+          firstReading.current = { patientId,source,input:text,initial:data.proposal.evolution.body,latest:source };
+        } else if (text !== originalProposal.current?.proposal.corrected?.text) {
+          // Volver a proponer el texto automático sin editarlo no es una corrección del profesional.
+          prior.latest = text === prior.input ? prior.source : text;
+        }
+      }
       originalProposal.current = { text, proposal: data.proposal };
+      guidanceUsed.current = data.expressionGuided === true;
       setEvolutionTitle(data.proposal.evolution?.title ?? "");
       setEvolutionBody(data.proposal.evolution?.body ?? "");
       // Lo que IA y reglas no comparten, o un hallazgo incompleto, parte rechazado. La caries sin profundidad sí se propone.
@@ -676,6 +694,8 @@ export function ClinicalDictation({
       lastRequest.current = request.nonce;
       setOpen(true);
       const text = request.text.trim();
+      firstReading.current = null;
+      demoReading.current = text === EXAMPLE;
       if (text.length >= 3) {
         setTranscript(text);
         setInterim("");
@@ -713,6 +733,30 @@ export function ClinicalDictation({
 
   const [changesAsk, setChangesAsk] = useState<{ cards: ChangeCard[]; resolve: (decision: ChangesDecision) => void } | null>(null);
   const askChanges = (cards: ChangeCard[]) => new Promise<ChangesDecision>((resolve) => setChangesAsk({ cards, resolve: (decision) => { setChangesAsk(null); resolve(decision); } }));
+  // Solo tras confirmar y verificar el guardado. Un fallo del aprendizaje jamás reintenta la operación clínica.
+  const learnReview = async (evolutionId:number | undefined,date:string,title:string,body:string) => {
+    try {
+      const first = firstReading.current;
+      const last = originalProposal.current;
+      const request = requestId.current;
+      if (!first || first.patientId!==patientId || !last?.proposal.evolution || !request || !evolutionId ||
+          !outcome?.model || outcome.aiError || amend || literalFallback || demoReading.current || first.source.trim()===EXAMPLE) return;
+      const proposed = last.proposal.evolution.body;
+      const clinicalChange = proposed !== evolutionBody &&
+        (noteFidelity(proposed,[evolutionBody]).length > 0 || noteFidelity(evolutionBody,[proposed]).length > 0);
+      const signal = compareExpression({
+        source:first.source, initial:first.initial, latest:first.latest,
+        proposed, reviewed:evolutionBody, guided:guidanceUsed.current,
+      }, clinicalChange);
+      if (!signal) return;
+      const digest = await reviewDigest(title,body);
+      await fetch("/api/dictation/expression", {
+        method:"POST", keepalive:true, headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({evolutionId,patientId,date,requestId:request,digest,signal}),
+      });
+    } catch { /* El registro clínico es independiente. */ }
+  };
+
   const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>, androidCurrent?:()=>boolean, onMarks?:VoiceSaveRequest["onMarks"]) => {
     if (!outcome || outcome.aiError || literalFallback || saving || saveInFlightRef.current || result?.ok || noteOnlyAttempt.current || savedSinceOpen.current || structuring) return;
     if (patientBlocked) {
@@ -1128,6 +1172,9 @@ export function ClinicalDictation({
       onApplied(finalRead);
       savedSinceOpen.current = true;
       setResult(check);
+      if (check.ok && savedNote && savedNote.body === finalBody) {
+        void learnReview(exactReviewNote(savedNote,expectedReviewDate,patientId,finalRead.notes),expectedReviewDate,savedNote.title,finalBody);
+      }
       void logFeedback();
       { const shown = originalProposal.current?.proposal.corrected?.text; if (shown && workingText && shown !== workingText) teachPersonalGlossary(shown, workingText, patientName, glossaryScope.current); }
       // Solo lo que de verdad quedó sin guardar. Lo que el profesional rechazó a propósito y las preguntas que ya
@@ -1214,6 +1261,9 @@ export function ClinicalDictation({
     // «Sumar a esta sesión» por voz: la misma atención guardada, el mismo motor y el mismo guardado que la ventana a mano.
     const sessionNote = request.evolutionId === undefined ? undefined : notesRef.current.find(item => item.id === request.evolutionId && item.status !== "anulada");
     if (request.evolutionId !== undefined && !sessionNote) return {prepared:false,shown:false,saved:false,message:"No encontré esa evolución vigente en esta ficha. Busca el ID con list_patient_evolutions; no se procesó el relato."};
+    const source = request.originalTranscript || request.transcript;
+    firstReading.current = { patientId,source,input:request.transcript,initial:"",latest:source };
+    demoReading.current = source.trim()===EXAMPLE;
     voiceReviewOpenRef.current = true;
     voiceOriginRef.current = true;
     androidReview.current = request.androidHandsFree === true;
@@ -1281,6 +1331,7 @@ export function ClinicalDictation({
       onApplied(reread);
       const exactId = exactReviewNote(saved.note ? {...saved.note,title,body} : null,date,patientId,reread.notes);
       if (!exactId) throw new Error("No se pudo confirmar la nota por ID, fecha y texto.");
+      void learnReview(exactId,date,title,body);
       savedSinceOpen.current = true;
       if (reviewId) voiceReceiptRef.current = completeNoteOnlyReceipt(reviewId,exactId);
       setResult({ok:true,messages:["Evolución guardada y releída. No se aplicaron cambios estructurados."]});
@@ -1559,7 +1610,7 @@ export function ClinicalDictation({
             <Button type="button" size="lg" className={`h-16 w-full flex-1 whitespace-normal text-lg font-semibold shadow-md sm:min-w-64 ${listening ? "bg-[#594775] ring-4 ring-[#bcb7d0] hover:bg-[#4b3f5e]" : "bg-[#594775] hover:bg-[#4b3b62]"}`} disabled={transcribing || !!answering} onClick={listening ? stop : () => void start()} aria-pressed={listening} data-testid="dictation-mic">
               {listening ? <><span className="mr-3 size-3 shrink-0 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" /><MicOff className="mr-2 size-6" />Detener · {clock(elapsed)} / {clock(MAX_DICTATION_MS)}</> : <><Mic className="mr-2 size-6" />{transcript.trim() ? "Añadir al dictado" : "Dictar"}</>}
             </Button>
-            <Button type="button" variant="outline" onClick={() => { stopWithoutCorrecting(); setTranscript(EXAMPLE); setInterim(""); resetReview(); }} data-testid="dictation-example">Cargar ejemplo</Button>
+            <Button type="button" variant="outline" onClick={() => { stopWithoutCorrecting(); firstReading.current = null; demoReading.current = true; setTranscript(EXAMPLE); setInterim(""); resetReview(); }} data-testid="dictation-example">Cargar ejemplo</Button>
             <Button type="button" className="bg-[#594775] hover:bg-[#4b3b62]" disabled={transcribing || structuring || listening || transcript.trim().length < 3} onClick={() => void structure(transcript)} data-testid="dictation-structure"><Sparkles className="mr-2 size-4" aria-hidden="true" />{structuring ? "Corrigiendo texto…" : outcome ? "Volver a corregir texto" : "Corregir texto"}</Button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1583,7 +1634,7 @@ export function ClinicalDictation({
               <label htmlFor="dictation-transcript-box" className="text-base font-semibold text-[#38304a]">Transcripción del dictado <span className="text-xs font-normal text-[#646072]">{literalFallback ? "(editable; este es el texto que se guardará)" : "(editable; se usa como referencia y no se incorpora tal cual a la evolución)"}</span></label>
               {listening && <span role="status" className="inline-flex items-center gap-2 rounded-full bg-[#f8f2ed] px-3 py-1 text-xs font-semibold text-[#594775]"><span className="size-2.5 animate-pulse rounded-full bg-[#ef895f]" aria-hidden="true" />Grabando · {previewStatus === "live" ? "texto en vivo" : previewStatus === "unavailable" || !hasLivePreview() ? "texto al detener" : "conectando vista previa"}</span>}
             </div>
-            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" disabled={structuring || saving || noteOnlyAttempt.current || savedSinceOpen.current} lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); setTranscript(event.target.value); setInterim(""); if (literalFallback) { setPatientConfirmed(false); voiceRevisionRef.current.clear(); updateVoiceReceipt("proposal","Dictado literal editado; lee y confirma el texto actualizado."); } else { resetReview(); } setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
+            <Textarea id="dictation-transcript-box" ref={transcriptBoxRef} data-testid="dictation-transcript" disabled={structuring || saving || noteOnlyAttempt.current || savedSinceOpen.current} lang="es-CL" rows={7} className={`min-h-52 sm:min-h-64 max-h-[48vh] w-full min-w-0 max-w-full overflow-y-auto rounded-xl border-2 p-4 text-lg leading-relaxed font-medium text-[#2d243d] shadow-xs md:text-xl ${listening ? "border-[#594775] bg-[#fcf9f7]" : "border-[#dbd3cc] bg-[#fefcfb] focus-visible:border-[#594775] focus-visible:bg-white"}`} autoCapitalize="sentences" autoCorrect="off" spellCheck={false} value={interim ? `${transcript} ${interim}`.trim() : transcript} onChange={(event) => { if (listening || transcribing) stopWithoutCorrecting(); if (!event.target.value.trim()) { firstReading.current = null; demoReading.current = false; } setTranscript(event.target.value); setInterim(""); if (literalFallback) { setPatientConfirmed(false); voiceRevisionRef.current.clear(); updateVoiceReceipt("proposal","Dictado literal editado; lee y confirma el texto actualizado."); } else { resetReview(); } setCommandIgnored(false); }} placeholder={hasLivePreview() ? "Habla o escribe tu dictado aquí: verás tus palabras en letra grande mientras dictas y al detener OpenAI afinará los términos clínicos." : "Habla o escribe tu dictado aquí: al detener aparece el texto con los términos clínicos."} />
           </div>
           {command && onAnnul && !structuring && <VoiceCommandCard key={command.evidence} command={command} notes={notes} patientName={patientName} onConfirm={onAnnul} onDismiss={() => { setCommandIgnored(true); void structure(transcript); }} />}
           {formError && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-950" data-testid="dictation-error">

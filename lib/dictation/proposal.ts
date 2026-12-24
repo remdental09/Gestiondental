@@ -1,3 +1,4 @@
+import { expressionGuidance, type ExpressionGuide } from "./expression.ts";
 import { reconcileRestoration } from "./restoration-review.ts";
 import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
@@ -326,6 +327,7 @@ export type ChartSnapshot = {
 };
 
 export type StructureInput = {
+  expressionHints?: ExpressionGuide[];
   transcript: string;
   chart: { tooth: number; status: string; foundation?: "tooth" | "implant"; extras?: string[] }[];
   /** Sexo y edad (sin identidad) para la concordancia de la nota. */
@@ -3279,7 +3281,7 @@ export function buildModelUserPrompt(input: StructureInput): string {
   const session = input.sessionContext?.trim()
     ? `\n\nEste dictado COMPLEMENTA una atención (sesión) ya registrada; no la reemplaza. Texto ya guardado de esa atención (solo contexto, no lo reescribas ni lo repitas):\n«${input.sessionContext.trim().slice(0, 6000)}»\nRedacta SOLO lo que aporta el dictado nuevo. Si repite algo ya registrado, no lo vuelvas a escribir; si lo precisa o agrega un detalle, escribe solo el detalle nuevo; si parece contradecir lo ya guardado, escríbelo tal como se dictó y no corrijas lo anterior.`
     : "";
-  return `Transcripción literal del dictado:\n«${input.transcript.trim()}»${session}${chart}\n\nNumeración resuelta por la aplicación (en la narrativa conserva el sistema de origen; si mencionas equivalencia FDI, usa EXCLUSIVAMENTE el número con punto indicado aquí y nunca el número chileno como FDI): ${toothContext.join("; ") || "sin piezas identificadas"}.${patientPrompt(input.patient)}\n\n${catalog}${clinicalContext}\n\nDevuelve el JSON.`;
+  return `Transcripción literal del dictado:\n«${input.transcript.trim()}»${session}${chart}\n\nNumeración resuelta por la aplicación (en la narrativa conserva el sistema de origen; si mencionas equivalencia FDI, usa EXCLUSIVAMENTE el número con punto indicado aquí y nunca el número chileno como FDI): ${toothContext.join("; ") || "sin piezas identificadas"}.${patientPrompt(input.patient)}\n\n${catalog}${clinicalContext}${expressionGuidance(input.expressionHints)}\n\nDevuelve el JSON.`;
 }
 
 /** Normaliza para comparar citas: sin tildes, minúsculas y solo letras o números. */
@@ -5205,7 +5207,7 @@ export async function proposeFromTranscript(
   if (!model) return { engine: "reglas-locales", model: null, notice: LOCAL_NOTICE, proposal: withText(localOnly, fixed, lexicon.corrections) };
   const started = Date.now();
   try {
-    const raw = await withTimeout(Promise.resolve(model.complete({ transcript: fixed, chart: input.chart, ...(input.patient ? { patient: input.patient } : {}), ...(input.sessionContext ? { sessionContext: input.sessionContext } : {}) })), options.timeoutMs ?? 50_000);
+    const raw = await withTimeout(Promise.resolve(model.complete({ transcript: fixed, chart: input.chart, ...(input.expressionHints?.length ? { expressionHints: input.expressionHints } : {}), ...(input.patient ? { patient: input.patient } : {}), ...(input.sessionContext ? { sessionContext: input.sessionContext } : {}) })), options.timeoutMs ?? 50_000);
     const usedModel = isModelAnswer(raw) ? raw.usedModel : model.model;
     const aiNote = isModelAnswer(raw) && typeof raw.note === "string" && raw.note ? raw.note : undefined;
     const json = modelOutputToJson(isModelAnswer(raw) ? raw.output : raw);
