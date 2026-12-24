@@ -4,7 +4,37 @@ import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {releaseVerdict} from "../lib/niza-learning.ts";
-import {tools,issues,signals,platforms,modes} from "../lib/niza-operations.ts";
+import {tools,issues,signals,platforms,modes,operationStages,results} from "../lib/niza-operations.ts";
+import {traceCodeLabels} from "../lib/live-diagnostic-trace.ts";
+import {outcome} from "../lib/niza-verification.ts";
+
+// Reconstrucción de evidencia técnica, no de conversaciones ni de fichas.
+// Una ruta agregada nunca acredita una repetición del incidente.
+function observedStages(value){
+  if(!Array.isArray(value)||value.length===0||value.length>32)return null;
+  if(!value.every(entry=>{
+    if(typeof entry!=="string")return false;
+    const [stage,code,...rest]=entry.split(".");
+    return rest.length===0&&Object.hasOwn(operationStages,stage)&&Object.hasOwn(traceCodeLabels,code);
+  }))return null;
+  return value.slice();
+}
+function replayEvidence(pattern,report){
+  const observed=observedStages(pattern.stages);
+  const references=[];
+  if(Array.isArray(report.verified))for(const ref of report.verified.slice(0,20)){
+    if(!ref||ref.tool!==pattern.tool||ref.mode!==pattern.mode||ref.platform!==pattern.platform||
+       ref.signal!=="none"||!Object.hasOwn(results,ref.result)||!Number.isSafeInteger(ref.flows)||ref.flows<1)continue;
+    const stages=observedStages(ref.stages);
+    if(!stages)continue;
+    const points=stages.map(entry=>{const [stage,code]=entry.split(".");return {stage,code};});
+    if(outcome({tool:ref.tool,result:ref.result,signal:ref.signal,points})!=="confirmed")continue;
+    references.push({stages,flows:ref.flows,result:ref.result});
+  }
+  const reference=references.sort((a,b)=>b.flows-a.flows)[0]??null;
+  const status=!observed||!reference||report.truncated!==false||report.excluded!==0?"insufficient":"technical_only";
+  return {status,observed,reference,reproduced:false,mayRepeatClinicalAction:false};
+}
 const suites={
   record:["niza-record-opening","Aislar la validación de ficha y el cambio de contexto. Comprobar el destino antes de navegar."],
   evolution:["niza-evolucion-rapida","Separar el control de contexto del fallo del motor y verificar que una interrupción conserve el borrador."],
@@ -25,7 +55,7 @@ export function proposals(report){
       tools[tool][0]==="budgets"?"budget":tools[tool][0]==="evolution"?"evolution":
       ["mail_failed","mail_unknown"].includes(result)?"mail":tools[tool][0]==="documents"?"document":"generic";
     const [suite,proposal]=suites[kind];
-    plans.push({tool,signal,result,platform,mode,flows,proposal,test:"tests/"+suite+".test.mjs"});
+    plans.push({tool,signal,result,platform,mode,flows,proposal,test:"tests/"+suite+".test.mjs",replay:replayEvidence(p,report)});
   }
   return plans.sort((a,b)=>b.flows-a.flows).slice(0,5);
 }

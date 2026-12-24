@@ -2,7 +2,7 @@
 
 ## Centro de Diagnóstico · 24 de diciembre de 2026
 
-El detalle y el aprendizaje se calculan sobre niza_operations y el catálogo cerrado. Las órdenes conservan la señal técnica cuando hay una única llamada asociada que falló. Las llamadas auxiliares no determinan el origen del fallo. Tres llamadas iguales en un turno sin resolver con un objetivo indican posible ciclo. La reincidencia exige dos recorridos distintos con el mismo patrón en una versión, plataforma y modo. La cobertura incompleta se muestra aparte y no altera el veredicto de publicación. El Centro no repite acciones ni guarda argumentos o transcripciones.
+El detalle y el aprendizaje se calculan sobre niza_operations y el catálogo cerrado. Las órdenes conservan la señal técnica cuando hay una única llamada asociada que falló. Las llamadas auxiliares no determinan el origen del fallo. Tres llamadas iguales en un turno sin resolver con un objetivo indican posible ciclo. La reincidencia exige dos recorridos distintos con el mismo patrón en una versión, plataforma y modo. La cobertura incompleta se muestra aparte y no altera el veredicto de publicación. El Centro no repite acciones ni guarda argumentos o transcripciones. Las propuestas de triage conservan los códigos ordenados del recorrido real observado y una ruta verificada de la misma herramienta, plataforma y modalidad si existe; una ruta agregada no permite reconstruir una conversación ni acredita la reproducción del fallo. No se habilita almacenamiento de sesiones Live ni ejecución de operaciones clínicas desde el triage.
 
 ## Niza · Guardado después de listar por voz · 24 de diciembre de 2026
 
