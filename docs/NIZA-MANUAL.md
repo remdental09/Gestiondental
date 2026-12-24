@@ -177,7 +177,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
-- **rescate-visual-pc**: En PC, usa el video autorizado solo para resolver un obstáculo visual. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.
+- **rescate-visual-pc**: En PC, usa el video autorizado solo para resolver un obstáculo visual. En SpeakDent para Windows, con permiso previo, activa y corta el video automáticamente sin pedir una pestaña. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.
   - Motor: todos. Ejemplo: «No encuentro el botón en esta ventana». Origen: 2026-12-24: Niza se detenía al perder una referencia de pantalla. Prueba: `tests/niza-rescate-visual.test.mjs`.
 - **voz-busqueda-evolucion-agil**: Busca por nombre sin esperar el plazo de un RUT. La evolución básica por voz usa una pasada salvo configuración explícita. Conserva la revisión completa y verifica el guardado.
   - Motor: todos. Ejemplo: «Busca la ficha y prepara una evolución». Origen: 2026-12-23: Búsqueda por nombre y estructuración lentas en manos libres. Prueba: `tests/niza-evolucion-rapida.test.mjs`.
