@@ -3979,9 +3979,9 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
   const rescueControl=wakeDevice==="desktop" && !chatOpen && voiceStatus==="connected" && rescueState!=="off" && (
     <div data-testid="gpt-live-rescue" style={rescueState==="sharing" && floating?{visibility:"visible",position:"fixed",bottom:16,right:16,maxWidth:"min(22rem,90vw)"}:undefined} className={"max-w-sm rounded-xl border px-3 py-2 text-left text-xs "+(rescueState==="sharing"?"border-red-500 bg-red-50 text-red-900":"border-[#d9d5e4] bg-white text-[#473a6d]")}>
-      <p role="status" className="font-semibold">{rescueState==="sharing"?"Enviando video a GPT-Live 1.2 · máximo 12 s":rescueState==="armed"?"Rescate visual listo · sin enviar video":rescueState==="asking"?"Elige esta pestaña de SpeakDent":rescueState==="denied"?"Sin captura. Elige solo esta pestaña.":"Rescate visual automático"}</p>
-      {rescueState==="armed"||rescueState==="sharing"||rescueState==="asking"?
-        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>rescue.disarm()}>Detener y quitar permiso</button>:
+      <p role="status" className="font-semibold">{rescueState==="sharing"?"Enviando video a GPT-Live 1.2 · máximo 12 s":rescueState==="desktopOff"?"Rescate desactivado · habilítalo en la barra de SpeakDent":rescueState==="desktopReady"||rescueState==="armed"?"Rescate visual listo · sin enviar video":rescueState==="asking"?"Elige esta pestaña de SpeakDent":rescueState==="denied"?"Sin captura. Elige solo esta pestaña.":"Rescate visual automático"}</p>
+      {rescueState==="desktopOff"||rescueState==="desktopReady"?null:rescueState==="armed"||rescueState==="sharing"||rescueState==="asking"?
+        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>rescue.disarm()}>Desactivar por esta llamada</button>:
         <><p className="mt-1">Solo si falla un control, GPT-Live verá esta pestaña, incluidos los datos visibles. Permiso por llamada. El video tiene costo adicional.</p>
         <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={e=>{if(e.isTrusted)void rescue.authorize();}}>Autorizar esta pestaña</button></>}
       {rescueState==="sharing" && floating && <button type="button" onClick={finishSession} className="ml-3 min-h-8 font-semibold underline">Colgar</button>}

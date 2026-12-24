@@ -134,3 +134,41 @@ test("rescate con video conserva la causa al vencer el tiempo",async t=>{
   assert.equal(rows[1].points[0].stage,"video_on");
   assert.ok(validOperation(rows[1]));
 });
+
+test("Windows solo inicia con permiso y atasco, sin abrir el selector, y descarta video tardío",async t=>{
+  const x=setup(t),bridge=new EventTarget(),messages=[];
+  const send=data=>bridge.dispatchEvent(new MessageEvent("message",{data}));
+  bridge.postMessage=value=>messages.push(value);
+  Object.assign(window,{speakDentDesktop:1,chrome:{webview:bridge},
+    addEventListener(){},removeEventListener(){}});
+  location.origin="https://speakdent.cl";
+  let stopped=0;
+  const track=()=>Object.assign(new EventTarget(),{stop(){stopped++;},readyState:"live"});
+  x.doc.hasFocus=()=>true;
+  x.doc.createElement=()=>({getContext:()=>({}),captureStream:()=>({getVideoTracks:()=>[track()]})});
+  delete navigator.mediaDevices.getDisplayMedia;
+  x.connect();
+  assert.deepEqual(messages,["niza.status"]);
+  await x.run();
+  assert.equal(messages.length,1);
+  send({nizaEnabled:true});
+  await x.run(1,"click",{done:true});
+  assert.equal(messages.length,1);
+  const first=x.run();
+  assert.match(messages[1],/^niza.start:/);
+  send({nizaEnabled:false});
+  await first;
+  assert.equal(stopped,1);
+  assert.equal(x.state(),"desktopOff");
+  assert.equal(messages[2],messages[1].replace("start","end"));
+  send({nizaEnabled:true});
+  const second=x.run(2);
+  assert.match(messages[3],/^niza.start:/);
+  send({id:messages[1].slice(11),ended:true});
+  assert.equal(x.state(),"sharing");
+  x.rescue.close();
+  await second;
+  assert.equal(stopped,2);
+  assert.ok(x.sent.every(t=>t===null));
+  assert.equal(x.source(),undefined);
+});
