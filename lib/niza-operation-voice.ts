@@ -1,5 +1,6 @@
 import type { TracePoint, TraceCode } from "./live-diagnostic-trace.ts";
 import type { Tool, Result, Signal } from "./niza-operations.ts";
+import type { BudgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 // Las herramientas de documentos comparten nombre. Identificar la acción en memoria,
 // antes de encolar. Nunca enviar argumentos, folios, direcciones ni texto de errores.
@@ -15,6 +16,8 @@ export const voiceTools={
   prepare_budget_email:["documents","Preparar correo de presupuesto"],send_budget_email:["documents","Enviar presupuesto"],
   preview_budget_pdf:["documents","Vista previa del presupuesto"],output_budget_pdf:["documents","Salida del PDF de presupuesto"],
   print_budget:["documents","Imprimir presupuesto"],
+  make_budget:["documents","Preparar o guardar presupuesto"],
+  save_budget_draft:["documents","Guardar presupuesto"],
 } as const;
 export const voiceResults={
   existing:"Ficha ya registrada",correction:"Dato por corregir",continued:"Ingreso en curso",
@@ -54,7 +57,7 @@ export const checkpoints={
 };
 export const extraStages={video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
-export type Point={stage:TracePoint["stage"]|ExtraStage;code:TraceCode;ms:number};
+export type Point={stage:TracePoint["stage"]|ExtraStage;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;
 type Data=Record<string,unknown>;
 export const voiceSignals={...checkpoints,receipt:"Comprobante del envío",duplicate:"Coincidencia en la admisión"};
@@ -107,6 +110,10 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if(v.emitted===true&&v.verified===true)step("issued_check","ok");
   if(v.verificationFailed===true)step("doc_check","failed");
   else if(v.verificationUnavailable===true)step("doc_check","uncertain");
+  if(tool==="make_budget"||tool==="save_budget_draft"){
+    if(v.reason==="stale_revision"||v.reason==="source_changed")step("revision","blocked");
+    return;
+  }
   if(v.saved===false&&v.revision!=null&&!v.nextQuestion&&!points.some(p=>p.stage==="draft"))step("revision","blocked");
   if(v.done===false&&Array.isArray(v.candidates)&&!v.needsVoiceConfirmation)step("select_doc","blocked");
   if(Array.isArray(v.problems)&&v.problems.length)step("content","blocked");
@@ -125,6 +132,16 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
   const has=(stage:Point["stage"],code?:TraceCode)=>points.some(p=>p.stage===stage&&(!code||p.code===code));
   if(v.cancelled===true)return "cancelled";
   if(v.verificationFailed===true)return "mismatch";
+  if(tool==="make_budget"||tool==="save_budget_draft"){
+    if(v.uncertain===true||v.verificationUnavailable===true)return "unverified";
+    if(v.saved===true)return v.verified===true?"verified":"unverified";
+    if(v.pending===true||v.needsPriceDecision===true||v.needsChoice===true||
+       v.needsConfirmation===true||v.needsVoiceConfirmation===true||v.needsClarification===true)return "waiting";
+    if(v.blocked===true)return "blocked";
+    if(v.ok===false||v.updated===false||v.done===false||typeof v.error==="string")return "failed";
+    if(v.question||v.nextQuestion)return "waiting";
+    if(tool==="save_budget_draft"&&v.saved===false)return "failed";
+  }
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){
     if(v.alreadyRegistered===true)return "existing";
     if(Array.isArray(v.problems)&&v.problems.length||has("intake_id","blocked")||has("intake_phone","blocked"))return "correction";
@@ -199,3 +216,4 @@ export function observeDocumentRequest(step:Observe,request:typeof fetch=fetch):
     return res;
   };
 }
+

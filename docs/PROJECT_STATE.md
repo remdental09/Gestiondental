@@ -12,7 +12,9 @@
 - La búsqueda nominal simple espera hasta 200 ms si falta la transcripción final. Los números, el RUT y las aclaraciones de identidad mantienen el margen de seis segundos. En búsqueda junto al motor se miden por separado la espera de entrada, la consulta HTTP y la carga del motor, que puede solaparse con la consulta.
 - Voz básica usa una pasada del motor salvo configuración explícita de NIZA_DICTATION_AGENT. Revisión completa y dictado manual conservan el agente habilitado. Glosario y aprendizaje se leen en paralelo.
 
-## Centro de Diagnóstico de Niza · 23 de diciembre de 2026
+## Centro de Diagnóstico de Niza · 24 de diciembre de 2026
+
+- Documentación incluye `make_budget` y `save_budget_draft`. Los rechazos guardan un código cerrado y, cuando corresponde, la fila, cantidad o estado HTTP. El centro reconstruye la causa sin nombres, folios ni texto libre. Si el motivo es nuevo y no se reconoce, muestra el estado HTTP o indica que falta clasificarlo. Una pregunta, una solicitud pendiente y una escritura sin confirmar se distinguen del rechazo. Pruebas en `tests/budget-draft-engine.test.mjs` y `tests/niza-budget-diagnostic-controlled.test.mjs`.
 
 - Apertura de ficha en PC. Si falta el ID, se admite una sola vez la coincidencia única sin aclaraciones del mismo turno, sesión y pantalla durante menos de 15 segundos. Los rechazos de apertura usan etapas cerradas record_* sin datos personales. Las trazas históricas conservan su señal original.
 

@@ -9,7 +9,7 @@ export const upsert = `INSERT INTO niza_operations
   WHERE niza_operations.result='running' AND excluded.result!='running'
     AND niza_operations.flow=excluded.flow AND niza_operations.tool=excluded.tool AND niza_operations.at_ms=excluded.at_ms`;
 export const bindings=(v:Operation)=>[v.id,v.flow,v.at,chileDay(v.at),v.build,v.platform,v.browser,v.mode,v.tool,
-  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points.map(({stage,code,ms})=>({stage,code,ms})))];
+  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points.map(({stage,code,ms,budgetDiagnostic})=>({stage,code,ms,...(budgetDiagnostic?{budgetDiagnostic}:{})})))];
 
 export async function recordOperations(db:D1Database,batch:Operation[],now=Date.now()){
   const statements=batch.map(v=>db.prepare(upsert).bind(...bindings(v)));
@@ -52,3 +52,4 @@ export async function operationReport(db:D1Database,f:ReportFilter,now=Date.now(
   return {now,totals:summary.results as unknown as Bucket[],recent:decode(latest.results.slice(0,60),now),
     hasMore:latest.results.length>60,builds:versions.results.map(r=>Number(r.build))};
 }
+
