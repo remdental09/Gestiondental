@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Centro de Diagnóstico · 24 de diciembre de 2026
+
+El detalle y el aprendizaje se calculan sobre niza_operations y el catálogo cerrado. Las órdenes conservan la señal técnica cuando hay una única llamada asociada que falló. Las llamadas auxiliares no determinan el origen del fallo. Tres llamadas iguales en un turno sin resolver con un objetivo indican posible ciclo. La reincidencia exige dos recorridos distintos con el mismo patrón en una versión, plataforma y modo. La cobertura incompleta se muestra aparte y no altera el veredicto de publicación. El Centro no repite acciones ni guarda argumentos o transcripciones.
+
 ## Niza · Guardado después de listar por voz · 24 de diciembre de 2026
 
 Sin editor abierto, la lista de un solo borrador conserva su identidad y revisión en el canal. Una orden expresa del turno puede corregir una llamada de estado antes de ejecutarla. El motor vuelve a leer la revisión y exige recibo verificado. Una lista ambigua invalida la selección previa. Las consultas de estado comparten una espera por intervención. El Centro distingue respuestas de lectura estructuradas de resultados sin comprobar en agenda, evoluciones, manual y administración.

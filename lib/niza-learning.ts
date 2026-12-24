@@ -1,3 +1,4 @@
+import {incidentSummary} from "./niza-incident.ts";
 import {outcome} from "./niza-verification.ts";
 import {issues,validOperation,retention,type Operation} from "./niza-operations.ts";
 
@@ -73,7 +74,7 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
   const paths=[...patterns.values()].map(({flows,...p})=>({...p,flows:flows.size}))
     .sort((a,b)=>b.flows-a.flows||b.count-a.count);
   const failures=paths.filter(p=>!p.positive),verified=paths.filter(p=>p.positive);
-  return {voiceOrders:[...orders.values()],beforeBuild:beforeBuild??null,afterBuild:afterBuild??null,truncated,active,blind,
+  return {incidents:incidentSummary(valid.filter(r=>r.build===afterBuild),now),voiceOrders:[...orders.values()],beforeBuild:beforeBuild??null,afterBuild:afterBuild??null,truncated,active,blind,
     excluded:events.length-valid.length,comparisons,failures:failures.slice(0,20),verified:verified.slice(0,20),
     omittedPatterns:Math.max(0,failures.length-20)+Math.max(0,verified.length-20)};
 }

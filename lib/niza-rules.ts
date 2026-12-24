@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"diagnostico-causal-ordenes",tipo:"comportamiento",motores:"base",
+    orden:["revisa el atasco","revisa donde se trabo"],ejemplo:"Revisa dónde se trabó la orden",
+    regla:"Al explicar una traba distingue la orden sin ejecutar, el bloqueo de la herramienta y el resultado sin verificar. Señala cuándo falta evidencia para atribuir la causa.",
+    codigo:{archivo:"lib/niza-incident.ts",contiene:"export function incident("},
+    origen:{fecha:"2026-12-24",motivo:"Distinguir llamadas repetidas, puntos ciegos y rechazos reales dentro del Centro de Diagnóstico."},
+    prueba:"tests/niza-incident.test.mjs",estado:"vigente",
+  },
+  {
     id:"turnos-voz-herramientas",tipo:"comportamiento",motores:"base",
     orden:["revisa mis órdenes de voz"],ejemplo:"Revisa mis órdenes de voz",
     regla:"Al revisar varias órdenes de voz, distingue las herramientas de cada una. Si no entendiste una orden, no la des por cumplida.",

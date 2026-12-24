@@ -4,7 +4,7 @@ import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
 import type {Point} from "./niza-operation-voice.ts";
 
 export const intentStages={
-  voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
+  multiple_attempts:"Varios intentos para la misma orden",multiple_goals:"Turno con varias órdenes",voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
   voice_unclear:"Intención no identificada",voice_overflow:"Lista de herramientas parcial",
   want_history:"Buscar evoluciones por fecha",want_confirmations:"Consultar confirmaciones de agenda",
   want_manual:"Consultar manual de SpeakDent",want_budget_status:"Consultar estado de presupuesto",
@@ -48,6 +48,9 @@ const actions={
   want_save:["save_budget_draft","make_budget","document_save","save_clinical_review","save_reviewed_evolution","save_periodontal_exam"],
   want_send:["document_email","send_budget_email","digest_send","send_appointment_email"]
 } satisfies Partial<Record<keyof typeof intentStages,Tool[]>>;
+export function expectedTools(stage:string):readonly Tool[]{
+  return Object.hasOwn(actions,stage)?actions[stage as keyof typeof actions]:[];
+}
 type SectionGoal=`section:${number}`;
 type Goal=keyof typeof actions|SectionGoal|`tool:${Tool}`;
 type Catalog=Partial<Record<Tool,readonly [string,string]>>;
@@ -72,7 +75,7 @@ function catalogGoal(part:string,catalog:Catalog){
   return labels.get(request);
 }
 type Mode=Operation["mode"];
-type Call={section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
+type Call={signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
 type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
@@ -240,6 +243,30 @@ function assess(t:Turn,reason?:Signal):IntentReport{
   return report("omitted","intent_missing");
 }
 
+// Conservar la señal solo de la llamada vinculada. Nunca inferir la causa por cercanía temporal.
+function explainCall(item:IntentReport,goal:Goal|undefined,matched:Call[]){
+  if(goal&&specific(goal)&&item.points.length<30)
+    item.points.push({stage:`expected_${goal.slice(5) as Tool}`,code:"ok",ms:0});
+  if(matched.length>1&&item.result!=="intent_met"&&item.points.length<30)
+    item.points.push({stage:"multiple_attempts",code:"uncertain",ms:0});
+  const call=matched.length===1?matched[0]:undefined;
+  if(call?.signal&&call.signal!=="none"&&call.signal!=="unknown"&&item.points.length<30&&
+    ["failed","blocked","interrupted","mismatch","unverified","mail_failed","mail_unknown"].includes(call.result??""))
+    item.points.push({stage:`origin_${call.signal}`,code:"blocked",ms:0});
+}
+function chatOrder(t:Turn,reason?:Signal){
+  const item=assess(t,reason);
+  if(t.goals.length!==1||item.result==="intent_met")return item;
+  const calls=t.calls.filter(c=>!c.tool.startsWith("stall_")&&c.result!=="redirected"&&c.result!=="retrying");
+  const matched=calls.filter(c=>match(t.goals[0],c));
+  explainCall(item,t.goals[0],matched);
+  for(const c of calls){
+    if(item.points.length>=31){item.points.push({stage:"voice_overflow",code:"uncertain",ms:0});break;}
+    item.points.push({stage:matched.includes(c)?`link_${c.tool}`:`assist_${c.tool}`,code:c.checked?"ok":"uncertain",ms:0});
+  }
+  return item;
+}
+
 // Reservar primero los efectos comprobados. Una llamada no puede acreditar dos órdenes.
 function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
   const annotate=(item:IntentReport,matched:Call[],others=t.calls)=>{
@@ -285,6 +312,10 @@ function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
       item.result="omitted";
       item.signal="intent_missing";
     }
+    if(t.goals.length>1&&item.points.length<29)item.points.push({stage:"multiple_goals",code:"ok",ms:0});
+    // Las llamadas no reservadas también pueden ser reintentos con otro motivo de fallo.
+    const attempts=[...calls,...[...available].filter(other=>match(goal,other))];
+    explainCall(item,goal,attempts);
     return annotate(item,calls,i===0?[...available]:[]);
   });
   // Mantener la alerta de una escritura adicional no solicitada, sin atribuirla a otra orden.
@@ -338,7 +369,7 @@ export class IntentMonitor {
     if(!t.goals.length&&!t.calls.length&&!(this.voice&&(t.final||t.preview)&&!t.cancelled))return;
     try{
       const individual=this.voice&&t.mode!=="text";
-      const reports=individual?voiceOrders(t,reason):[assess(t,reason)];
+      const reports=individual?voiceOrders(t,reason):[chatOrder(t,reason)];
       const waiting=t.goals.filter((g,i)=>individual?reports[i]?.result==="waiting":reports[0].result==="waiting"&&!t.calls.some(c=>evidence(g,c)));
       if((t.id===this.lastId||t===this.previous)&&waiting.length)this.pending={goals:waiting,until:Date.now()+60000};
       for(const report of reports)this.emit(report);
@@ -399,7 +430,7 @@ export class IntentMonitor {
     this.arm(t,180000);
     return (op:Operation)=>{
       if(t.closed||op.result==="running")return;
-      c.result=op.result;c.flow=op.flow;
+      c.result=op.result;c.flow=op.flow;c.signal=op.signal;
       c.checked=op.signal==="none"&&(op.result==="verified"||op.points.some(p=>p.stage==="effect"&&p.code==="ok"));
       if(t.ending)this.end(t,t.ending==="none"?undefined:t.ending);
       else if(!t.responses?.size&&t.calls.every(v=>v.result))this.arm(t,45000);

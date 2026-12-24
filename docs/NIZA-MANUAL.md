@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **diagnostico-causal-ordenes**: Al explicar una traba distingue la orden sin ejecutar, el bloqueo de la herramienta y el resultado sin verificar. Señala cuándo falta evidencia para atribuir la causa.
+  - Motor: todos. Ejemplo: «Revisa dónde se trabó la orden». Origen: 2026-12-24: Distinguir llamadas repetidas, puntos ciegos y rechazos reales dentro del Centro de Diagnóstico. Prueba: `tests/niza-incident.test.mjs`.
 - **turnos-voz-herramientas**: Al revisar varias órdenes de voz, distingue las herramientas de cada una. Si no entendiste una orden, no la des por cumplida.
   - Motor: todos. Ejemplo: «Revisa mis órdenes de voz». Origen: 2026-12-24: Separar turnos de voz incluso sin transcripción final y vincular llamadas en cola. Prueba: `tests/niza-turnos-voz.test.mjs`.
 - **ordenes-voz-individuales**: Comprueba cada orden de voz por separado. Si una queda pendiente o haces algo distinto, dilo sin repetir la acción.

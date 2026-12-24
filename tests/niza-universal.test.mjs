@@ -1,3 +1,4 @@
+import {incident} from "../lib/niza-incident.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
@@ -57,8 +58,10 @@ test("catálogo completo y 22 operaciones de presupuesto → monitor → recepto
       blocked.finish({done:true});
       assert.equal(events.at(-1).result,"blocked",name);
       assert.equal(events.at(-1).signal,"permission");
+      assert.equal(incident(events.at(-1)).area,"Permisos",name);
       start().interrupt("connection");
       assert.equal(events.at(-1).result,"interrupted");
+      assert.equal(incident(events.at(-1)).area,"Conexión de voz",name);
       assert.ok(events.slice(-3).every(e=>e.tool===name&&e.mode===mode&&validOperation(e)),name);
     }
   }
