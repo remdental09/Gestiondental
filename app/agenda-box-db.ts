@@ -229,12 +229,16 @@ export async function lastPatientVisit(ownerId: string, patientId: number) {
 
 export async function loadBoxAppointments(ownerId: string, from: string, to: string): Promise<BoxAppointment[]> {
   const db = await database();
-  await ensureAttendance(db as never);
+  // La asistencia, los tiempos y las dos fuentes de rechazo son lecturas independientes.
+  const [attendance,times,waDeclined,mailDeclined] = await Promise.all([
+    ensureAttendance(db as never).then(()=>db.prepare("SELECT source, ref_id, status FROM appointment_attendance WHERE owner_id = ?").bind(ownerId).all<{ source: string; ref_id: number; status: string }>()),
+    import("@/app/cycle-db").then(m=>m.loadCycleTimes(ownerId)),
+    import("@/app/whatsapp-answers-db").then(m => m.loadWhatsAppAnswers(ownerId)).then(a => a.declined).catch(() => [] as number[]),
+    import("@/app/appointment-mail-db").then(m => m.declinedEvents(ownerId)).catch(() => [] as number[]),
+  ]);
   const statuses = new Map<string, AttendanceStatus>();
-  for (const row of (await db.prepare("SELECT source, ref_id, status FROM appointment_attendance WHERE owner_id = ?").bind(ownerId).all<{ source: string; ref_id: number; status: string }>()).results)
+  for (const row of attendance.results)
     if (isAttendanceStatus(row.status)) statuses.set(`${row.source}:${row.ref_id}`, row.status);
-  const { loadCycleTimes } = await import("@/app/cycle-db");
-  const times = await loadCycleTimes(ownerId);
   const timesFor = (...keys: string[]) => { for (const key of keys) { const t = times.get(key); if (t) return t; } return { arrivedAt: null, inBoxAt: null, doneAt: null }; };
   type AppRow = { id: number; patient_id: number | null; day: string; time: string; reason: string; minutes: number | null; box_id: number | null; professional: string | null; professional_id: number | null; pro_name: string | null; pro_color: string | null; name: string | null; phone: string | null; cal_id: number | null; cal_status: string | null };
   let linked = true;
@@ -249,10 +253,7 @@ export async function loadBoxAppointments(ownerId: string, from: string, to: str
   }
   const releasedStatuses = new Set(["cancelada", "reagendada"]);
   appRows.sort((a, b) => a.day.localeCompare(b.day) || Number(releasedStatuses.has(statuses.get(`app:${a.id}`) ?? "")) - Number(releasedStatuses.has(statuses.get(`app:${b.id}`) ?? "")) || a.time.localeCompare(b.time));
-  const declined = new Set<number>([
-    ...(await import("@/app/whatsapp-answers-db").then(m => m.loadWhatsAppAnswers(ownerId)).then(a => a.declined).catch(() => [] as number[])),
-    ...(await import("@/app/appointment-mail-db").then(m => m.declinedEvents(ownerId)).catch(() => [] as number[])),
-  ]);
+  const declined = new Set<number>([...waDeclined,...mailDeclined]);
   const out: BoxAppointment[] = [];
   const seen = new Set<string>();
   const seenNativeIds = new Set<number>();

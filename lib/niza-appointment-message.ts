@@ -51,10 +51,14 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
   if (/^(?:(?:niza|nisa|ya|ahora|oye|por favor) )*(?:marca|marcale|marcar|confirma|confirmale|cancela|cancelale|mueve|muevele|reagenda|agenda|agendale|anula|elimina|registra|guarda|dicta|receta|bloquea|desbloquea)\b/.test(clean)
       && !/\b(?:envia|enviar|enviale|manda|mandale|mandar|correo|whatsapp|wasap|guasap)\b/.test(clean)) return null;
   if (/\b(?:olvida|olvidalo|no envies|no la envies|no lo envies|no mandes|no la mandes|no lo mandes|desiste)\b/.test(clean)) return null;
+  if (previous==="whatsapp" && /^(?:no|sin) (?:por )?(?:correo|email|mail)$/.test(clean)) return previous;
+  if (/^(?:niza )?(?:no|espera|detente|cancelalo|dejalo|mejor no)(?: por favor)?$/.test(clean) ||
+      /\b(?:(?:no|sin|nunca|evita) (?:quiero que |quiero |vayas a |le |se lo |se la |la |lo )*(?:envi\w*|mand\w*|reenvi\w*|notific\w*|(?:por )?(?:correo|email|mail))|cancelar el envio|todavia no|mejor no|no lo hagas|no lo hagas todavia)\b/.test(clean)) return null;
   const send = /\b(?:envi[a-z]*|mand[a-z]*|reenvi[a-z]*|remit[a-z]*|recuerd[a-z]*|notific[a-z]*)\b/.test(clean);
-  const appointment = /\b(?:hora|cita|recordatorio|agenda)\b/.test(clean);
+  const appointment = /\b(?:hora|cita|recordatorio|agenda|confirmacion de (?:su |la )?atencion)\b/.test(clean);
   const emailPronoun = /\b(?:enviala|envialo|mandala|mandalo|reenviala|remitela)\b/.test(clean) && /\b(?:correo|email|mail)\b/.test(clean);
-  if (!previous && !(send && appointment) && !emailPronoun) return null;
+  const confirmationMail = /\b(?:correo|email|mail) de (?:confirmacion|recordatorio)\b/.test(clean) && /\b(?:envia|enviale|manda|mandale|reenviar|reenvia|reenviale|enviar|mandar)\b/.test(clean);
+  if (!previous && !(send && appointment) && !emailPronoun && !confirmationMail) return null;
   if (!/\b(?:no|sin) (?:por )?(?:whatsapp|wasap|watsap|guasap|guatsap|wsp|correo|email|mail)\b/.test(clean)) {
     if ((send || /^(?:por |via )?(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)$/.test(clean)) && /\b(?:whatsapp|wasap|watsap|guasap|guatsap|wsp)\b/.test(clean)) return "whatsapp";
     if ((send || /^(?:por |via )?(?:correo|email|mail)(?: electronico)?$/.test(clean)) && /\b(?:correo|email|mail)\b/.test(clean)) return "email";
@@ -73,4 +77,14 @@ export function appointmentCommunicationBlocked(name: string, mode: AppointmentC
   if (mode === "email") return false;
   if (screenControls.has(name) && !["list_buttons", "get_screen_state", "look_at_screen", "scroll_screen", "zoom_screen"].includes(name)) return true;
   return !explicitDisplay && (isNavigation || screenControls.has(name) || name === "show_app");
+}
+
+// En iOS puede haber solo deltas. Nunca basta el silencio, una sugerencia o el canal del turno anterior.
+export function settledAppointmentMail(phrase:string|null, current:string, lastInput:number, now:number){
+  if(!phrase || !lastInput || now-lastInput<1800 || now-lastInput>15000 || normalizeHangUp(current)!==normalizeHangUp(phrase))return false;
+  const order=normalizeHangUp(phrase);
+  return /^(?:(?:niza|nisa|oye|ahora|por favor|porfa|ya|entonces) )*(?:envia|enviale|manda|mandale|reenvia|reenviale)\b/.test(order)
+    && /\b(?:cita|hora|recordatorio|confirmacion)\b/.test(order)
+    && !/\b(?:no|nunca|pero|espera|detente|despues|todavia|mejor|cancelar|whatsapp|wasap|si|cuando|antes|quizas|pendiente|presupuesto|receta)\b/.test(order)
+    && appointmentCommunicationTurn(null,phrase)==="email";
 }

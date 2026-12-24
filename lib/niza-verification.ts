@@ -3,6 +3,13 @@ import type { Point } from "./niza-operation-voice.ts";
 
 type Data=Record<string,unknown>;
 const text=(v:unknown):v is string=>typeof v==="string"&&!!v.trim();
+export function agendaReadResult(v:Data){
+  if(!Array.isArray(v.appointments)||typeof v.count!=="number"||!Number.isSafeInteger(v.count)||v.count<v.appointments.length||
+    !text(v.from)||!text(v.to)||v.from>v.to||v.error||v.readChanged||v.ok===false)return "unknown";
+  if(v.signalsCheck==="partial"||(v.sources as Data|undefined)?.googleCheck==="imported_only")return "partial";
+  if(v.signalsCheck!=="complete"||!v.appointments.every(a=>a&&text(a.day)&&text(a.time)&&a.day>=String(v.from)&&a.day<=String(v.to)))return "unknown";
+  return v.appointments.length?"read":v.count===0?"empty":"unknown";
+}
 export function buttonList(v:Data){
   return Array.isArray(v.buttons)&&v.buttons.every(text)&&Array.isArray(v.fields)&&v.fields.every(text)&&
     Array.isArray(v.selects)&&v.selects.every(s=>s&&text(s.label)&&typeof s.value==="string"&&
@@ -37,6 +44,7 @@ export function checkedEffect(tool:Tool,result:Result,v:Data,points:Point[],writ
   if(!["identified","read","selected","ready","empty","executed"].includes(result))return false;
   if(tool==="find_patient")return result==="identified"&&v.matchCount===1&&v.foundInApp===true||
     result==="empty"&&v.matchCount===0&&v.foundInApp!==true;
+  if(tool==="list_agenda"||tool==="open_agenda_date"&&v.internalAccess===true)return (result==="empty"||result==="read")&&agendaReadResult(v)===result;
   if(tool==="list_buttons")return result==="read"&&buttonList(v);
   if(tool==="open_patient_record")return result==="selected"&&
     (v.internalAccess===true&&v.ok===true&&Number.isSafeInteger(v.patientId)&&Number(v.patientId)>0||

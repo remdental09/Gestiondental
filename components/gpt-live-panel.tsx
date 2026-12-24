@@ -12,7 +12,7 @@ import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
-import { APPOINTMENT_WHATSAPP, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
+import { APPOINTMENT_WHATSAPP, settledAppointmentMail, appointmentCommunicationTurn, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
@@ -144,7 +144,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
-import { recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
+import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
 import { estimateLiveCostMicros, liveUsdFromMicros, normalizeLiveUsage, type LiveUsageSeconds } from "@/lib/live-usage";
 
@@ -1922,7 +1922,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
-              const communicationBlocked = appointmentCommunicationBlocked(item.name,appointmentCommunicationRef.current,mobileDisplayRequestRef.current,utteranceRef.current,liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
+
               const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
@@ -1935,15 +1935,28 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 !uiPausedRef.current && !transcriptFreshRef.current && !textTransportRef.current &&
                 draftEndTurnRef.current === budgetTurnRef.current && isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()) &&
                 settledDraftView(utteranceRef.current, draftSpeechEndRef.current, userVoiceAtRef.current ?? 0, Date.now());
-              if (!statusCall && !budgetTranscriptFinalRef.current && (budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
-                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && waited < (budgetDisplayCall ? 6000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+              const agendaRead=item.name==="list_agenda"||item.name==="agenda_confirmations";
+              const emailAction=item.name===APPOINTMENT_EMAIL;
+              // Una lectura no necesita esperar permiso para mostrar una ventana.
+              if (!agendaRead && !statusCall && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
+                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && waited < (budgetDisplayCall ? 6000 : emailAction ? 3000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
               // La transcripción final puede llegar después de la llamada: lo que decide show_app y la navegación abajo se alinea con la orden ya leída.
               if (mobileSession && displayAllowed) mobileDisplayRequestRef.current = true;
               const internalRecord = mobileSession && item.name === "open_patient_record" && !displayAllowed;
-              const visibleAction = liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
+              const internalAgenda=mobileSession && item.name==="open_agenda_date" && !displayAllowed;
+              const mailTurn=budgetTurnRef.current;
+              const mailCurrent=()=>sameTurnAtCall() && mailTurn===budgetTurnRef.current && !transcriptFreshRef.current;
+              const settledMail=()=>mobileSession && !textTransportRef.current &&
+                settledAppointmentMail(hangUpRef.current.settled(Date.now()),utteranceRef.current,userVoiceAtRef.current??0,Date.now());
+              const mailComplete=()=>mailCurrent() && (budgetTranscriptFinalRef.current || settledMail());
+              const channelMode=emailAction && !budgetTranscriptFinalRef.current
+                ? (settledMail()?"email" as const:null) : appointmentCommunicationRef.current;
+              const mailIncomplete=emailAction&&!mailComplete();
+              const communicationBlocked = mailIncomplete || appointmentCommunicationBlocked(item.name,channelMode,mobileDisplayRequestRef.current,utteranceRef.current,!internalAgenda&&liveNavigationNames.has(item.name),typeof callArgs.confirmationId==="string");
+              const visibleAction = !internalAgenda && liveNavigationNames.has(item.name) || item.name === "show_app" || item.name === "open_payment_receipt_scanner";
               // Un presupuesto con paciente o borrador explícito no depende de la pantalla ni de que el profesional siga dictando:
               // antes, decir la prestación siguiente mientras se anotaba la anterior la rechazaba con «Cambió la ficha».
               const budgetByIdentity = item.name==="make_budget" || budgetDraftTools.has(item.name) && !["save_budget_draft","show_budget_draft","discard_budget_draft"].includes(item.name) &&
@@ -1981,7 +1994,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 ?{ok:false,saved:false,discarded:false,reason:"context_changed",message:"Cambió la lista de borradores. No se modificó nada; indica cuál quieres usar."}
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
-              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??phoneCheck.question??listStop??(communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              const taskStop=retryReasoning||engineCall?undefined:blocked??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pide que diga «envía la cita por correo» para completar la orden."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayAllowed) : undefined;
@@ -2090,7 +2103,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const budgetEmailButton=(item.name==="click"||item.name==="press_button")&&!callArgs.hover&&
                 (controlRef ? !!controlRef.closest("[data-budget-print-dialog]")&&isBudgetEmailControl(controlRef.textContent)
                   : isBudgetEmailControl(callArgs.label));
-              const directCommunication = item.name===APPOINTMENT_WHATSAPP || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
+              const directCommunication = item.name===APPOINTMENT_WHATSAPP || internalAgenda || mobileSession && agendaRead || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(taskStop){
                 rejectRecord(unavailable?"record_engine":recordScope.problem?"record_scope":stoppedByHuman?"record_stop":
                   uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
@@ -2098,8 +2111,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   communicationBlocked?"record_communication":"record_task");
                 if (opening && stoppedByHuman && !unavailable && !recordScope.problem) observe(stopLedgerRef.current.stopSource,"blocked");
                 if(!opening&&!rutCheck.question&&!phoneCheck.question)observe(
-                  unavailable?"engine_missing":stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
-                  !displayAllowed&&!internalRecord?"display_gate":communicationBlocked?"communication_gate":"task_gate","blocked");
+                  unavailable?"engine_missing":recordScope.problem?"record_scope":stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
+                  visibleAction&&!displayAllowed&&!internalRecord?"display_gate":listStop?"task_gate":mailIncomplete?"appointment_voice":
+                  communicationBlocked?(emailAction?"appointment_channel":"communication_gate"):"task_gate","blocked");
                 if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");
                 if(item.name==="save_budget_draft"){
                   trace.add(unavailable?"motor":"context","failed");
@@ -2108,8 +2122,20 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               }
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
-                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                output=JSON.stringify(await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active));
+                const authorizedText=utteranceRef.current;
+                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&
+                  mailComplete() && !uiPausedRef.current && !stopLedgerRef.current.stopped &&
+                  authorizedText===utteranceRef.current && originScope===handoffScope.current;
+                const mailRequest:typeof fetch=async (url,init)=>{
+                  const stage=init?.method==="POST"?"appointment_submit":"appointment_check";
+                  const start=performance.now();
+                  try{
+                    const res=await fetch(url,init);
+                    observe(stage,traceHttp(res.status),performance.now()-start);
+                    return res;
+                  }catch(error){observe(stage,"network_or_exception",performance.now()-start);throw error;}
+                };
+                output=JSON.stringify(await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active,mailRequest));
               }
               else if (!retryReasoning && !engineCall && directCommunication) try {
                 if(item.name===APPOINTMENT_WHATSAPP){
@@ -2127,9 +2153,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   }
 
                 } else {
-                  const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(35000)}),r=>traceHttp(r.status));
-                  const result=await res.json().catch(()=>null);
-                  output=JSON.stringify(result??{error:"No pude verificar la consulta de agenda. Reintenta la lectura."});
+                  const range=internalAgenda?internalAgendaRange(callArgs):null;
+                  if(internalAgenda && (!range||!sameTurnAtCall())){
+                    output=JSON.stringify({error:"Indica la fecha de la agenda que deseas consultar."});
+                  }else{
+                    const name=internalAgenda?"list_agenda":item.name;
+                    const args=range??withoutVoiceConfirmation(callArgs);
+                    const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(35000)}),r=>traceHttp(r.status));
+                    const data=await res.json().catch(()=>null);
+                    const result=data && typeof data==="object" && !Array.isArray(data)?data as Record<string,unknown>:null;
+                    const valid=res.ok && result && !result.error;
+                    output=JSON.stringify(!valid?{error:result?.error||"No pude verificar la consulta de agenda."}:
+                      internalAgenda?{...result,internalAccess:true,retrieved:Array.isArray(result?.appointments),displayed:false}:result);
+                  }
                 }
               } catch {
                 if(item.name===APPOINTMENT_WHATSAPP)setAppointmentWhatsApp(null);
