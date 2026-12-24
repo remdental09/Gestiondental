@@ -86,12 +86,16 @@ export class ReportQueue {
         const batch=this.pending.slice(0,6);
         const ack=await this.send(batch);
         if(!ack)break;
-        for(const item of batch){
-          confirm.get(item)?.(Array.isArray(ack)&&ack.some(v=>v?.id===item.id&&v.result===item.result));
+        const accepted=ack===true?batch:batch.filter(item=>ack.some(v=>v?.id===item.id&&v.result===item.result));
+        for(const item of accepted){
+          confirm.get(item)?.(Array.isArray(ack));
           confirm.delete(item);
         }
-        this.pending=this.pending.filter(v=>!batch.includes(v));
+        this.pending=this.pending.filter(v=>!accepted.includes(v));
+        const missing=batch.filter(v=>!accepted.includes(v)&&this.pending.includes(v));
+        this.pending=[...this.pending.filter(v=>!missing.includes(v)),...missing];
         this.persist();
+        if(missing.length)break;
         this.delay=1500;
       }
     }catch{/* La entrega se reintenta sin ejecutar herramientas clínicas. */}
@@ -114,7 +118,7 @@ function reports(){
     queue=new ReportQueue(async batch=>{
       if(navigator.onLine===false)return false;
       const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",keepalive:true,
-        headers:{"Content-Type":"application/json"},body:JSON.stringify(batch),signal:AbortSignal.timeout(12000)});
+        headers:{"Content-Type":"application/json"},body:JSON.stringify(batch),signal:AbortSignal.timeout?.(12000)});
       if(!response.ok)return false;
       const data=await response.json() as {recorded?:boolean;receipts?:Ack[]};
       return data.recorded===true?(Array.isArray(data.receipts)?data.receipts:[]):false;
@@ -127,7 +131,14 @@ export function connectReports(){
   flush();
   window.addEventListener("online",flush);
   window.addEventListener("pageshow",flush);
-  return ()=>{window.removeEventListener("online",flush);window.removeEventListener("pageshow",flush);};
+  window.addEventListener("pagehide",flush);
+  document.addEventListener("visibilitychange",flush);
+  return ()=>{
+    window.removeEventListener("online",flush);
+    window.removeEventListener("pageshow",flush);
+    window.removeEventListener("pagehide",flush);
+    document.removeEventListener("visibilitychange",flush);
+  };
 }
 
 type Packet=Pick<Operation,"id"|"flow"|"at"|"tool"|"mode"|"build"|"browser"|"platform">;

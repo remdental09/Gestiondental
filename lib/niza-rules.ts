@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"ordenes-voz-individuales",tipo:"comportamiento",motores:"base",
+    orden:["comprueba cada orden"],ejemplo:"Comprueba cada orden",
+    regla:"Comprueba cada orden de voz por separado. Si una queda pendiente o haces algo distinto, dilo sin repetir la acción.",
+    codigo:{archivo:"lib/niza-intent.ts",contiene:"function voiceOrders"},
+    origen:{fecha:"2026-12-24",motivo:"Distinguir órdenes repetidas, omitidas y acciones distintas en manos libres."},
+    prueba:"tests/niza-ordenes-voz.test.mjs",estado:"vigente",
+  },
+  {
     id:"diagnostico-clic-desplazamiento",tipo:"clic-espera",motores:"base",
     orden:["comprueba el clic"],ejemplo:"Comprueba el clic",
     regla:"Si el control se pulsó sin confirmación del resultado, explica qué falta comprobar antes de repetir. Al desplazarte distingue llegar al destino de mover la pantalla.",

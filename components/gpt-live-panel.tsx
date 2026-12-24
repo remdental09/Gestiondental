@@ -3393,7 +3393,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if(!startsInChat){
           const turn=budgetTurnRef.current;
           if(message.type==="session.input_transcript.delta"&&!transcriptFreshRef.current&&utteranceRef.current.trim())
-            monitor.intent.begin(turn,intentMode());
+            monitor.intent.preview(turn,intentMode(),utteranceRef.current);
           if((message.type==="session.input_transcript.done"||message.type==="session.input_transcript.completed")&&budgetTranscriptFinalRef.current)
             monitor.intent.heard(turn,intentMode(),utteranceRef.current);
           if(message.type==="session.output_transcript.delta"&&typeof message.delta==="string"&&nizaSaidRef.current)
@@ -3436,6 +3436,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (timing) setStartupTiming(timing);
           voiceStatusRef.current = "connected";
           setVoiceStatus("connected");
+          if(!startsInChat)monitor.intent.voiceSession(intentMode());
           if (!startsInChat) startSilenceClock(); // solo la conversación de voz tiene reloj de silencio
           // Habla primero para que se note que ya está activa (una sola vez por sesión).
           const greeting = greetingRef.current;

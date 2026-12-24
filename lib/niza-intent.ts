@@ -1,9 +1,10 @@
 // Diagnóstico local. Nunca autoriza, reproduce ni modifica una orden.
+import {SPEAKDENT_SECTIONS} from "./speakdent-map.ts";
 import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
 import type {Point} from "./niza-operation-voice.ts";
 
 export const intentStages={
-  want_up:"Subir pantalla",want_down:"Bajar pantalla",want_settings:"Abrir configuración",
+  want_screen:"Mirar pantalla",want_up:"Subir pantalla",want_down:"Bajar pantalla",want_settings:"Abrir configuración",
   want_action:"Acción del catálogo",want_buttons:"Listar botones",want_plan:"Consultar revisión",
   want_amend:"Corregir revisión",want_engine:"Cambiar motor",want_section:"Abrir sección",want_close:"Cerrar ventana",
   first_call:"Primera herramienta",said_done:"Niza anunció un resultado",said_plan:"Niza ofreció ejecutar",asked_data:"Pregunta de Niza",
@@ -19,7 +20,7 @@ export const intentStages={
   want_payment:"Registrar pago",want_images:"Consultar imágenes",want_scroll:"Desplazar pantalla",want_click:"Pulsar control"
 } as const;
 const actions={
-  want_up:["scroll_screen"],want_down:["scroll_screen"],want_settings:["open_section"],
+  want_screen:["look_at_screen","get_screen_state"],want_up:["scroll_screen"],want_down:["scroll_screen"],want_settings:["open_section"],
   want_buttons:["list_buttons"],want_plan:["get_clinical_review_plan"],want_amend:["amend_clinical_review","revise_current_draft"],
   want_engine:["select_engine"],want_section:["open_section"],want_close:["close_window"],
   want_search:["find_patient"],want_record:["open_patient_record"],want_patient:["fill_new_patient_form"],
@@ -41,7 +42,8 @@ const actions={
   want_save:["save_budget_draft","make_budget","document_save","save_clinical_review","save_reviewed_evolution","save_periodontal_exam"],
   want_send:["document_email","send_budget_email","digest_send","send_appointment_email"]
 } satisfies Partial<Record<keyof typeof intentStages,Tool[]>>;
-type Goal=keyof typeof actions|`tool:${Tool}`;
+type SectionGoal=`section:${number}`;
+type Goal=keyof typeof actions|SectionGoal|`tool:${Tool}`;
 type Catalog=Partial<Record<Tool,readonly [string,string]>>;
 const catalogGoals=new WeakMap<Catalog,Map<string,Goal|null>>();
 function catalogGoal(part:string,catalog:Catalog){
@@ -64,22 +66,36 @@ function catalogGoal(part:string,catalog:Catalog){
   return labels.get(request);
 }
 type Mode=Operation["mode"];
-type Call={target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
+type Call={section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={id:number;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;ending?:Signal};
+type Turn={id:number;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
+function sectionGoal(name:unknown):SectionGoal|undefined{
+  if(typeof name!=="string")return;
+  const normalized=plain(name);
+  const index=sections.findIndex(labels=>labels.includes(normalized));
+  return index<0?undefined:`section:${index}`;
+}
+const isSection=(g:Goal):g is SectionGoal=>g.startsWith("section:");
 const stop=/^(?:niza[, ]+)?(?:no[, ]+)?(?:detente|para|olvidalo|cancela(?:lo| la orden| el guardado| el envio| la operacion)?|no (?:lo |la )?(?:hagas|guardes|envies|mandes|imprimas|registres)|no hagas nada|dejalo)(?: ya)?[.! ]*$/;
 const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
   if(/^[¿ ]*(?:niza[, ]+)?(?:como |que pasa|por que|si |cuando |explica|dime como|quiero saber|se puede|podria yo|no |nunca )/.test(s))return [];
-  const goals=new Set<Goal>();
-  const add=(g:Goal)=>goals.add(g);
+  const goals:Goal[]=[];
+  const add=(g:Goal)=>goals.push(g);
   let kind="";
   for(const part of s.split(/\s+(?:y(?: luego| despues)?|luego|despues|pero)\s+|[,;.]\s+/)){
     if(/^(?:por favor )?(?:no|sin|nunca)\b/.test(part.trim()))continue;
     if(/\b(?:no|sin|nunca)\s+(?:lo |la |me )?(?:guard|envi|mand|elimin|descart|hag|imprim|abr|cancel|registr)/.test(part))continue;
+    if(/\b(?:mira|observa|revisa|lee|describe|que ves en) (?:la |mi |esta )?pantalla\b/.test(part)){add("want_screen");continue;}
     if(/\b(?:lista|listame|muestra|muestrame|dime|lee|enumera|que)\b.*\bbotones\b/.test(part)){add("want_buttons");continue;}
     if(/\b(?:cambia|selecciona|activa|usa)\b.*\bmotor\b/.test(part)){add("want_engine");continue;}
+    const destination=/^(?:niza )?(?:por favor )?(?:abre|abreme|ve a|entra a|muestra|muestrame) (?:la |el )?(?:seccion (?:de )?)?(.+?)(?: por favor)?[.!?]*$/.exec(part.trim());
+    const section=sectionGoal(destination?.[1]);
+    if(section&&(!/agenda|citas/.test(part)||/abre|entra a|ve a/.test(part))){
+      add(section===sectionGoal("ajustes")?"want_settings":section);continue;
+    }
     if(/\b(?:abre|muestra|ve a)\b.*\b(?:configuracion|ajustes|seccion)\b/.test(part)){add(/configuracion|ajustes/.test(part)?"want_settings":"want_section");continue;}
     if(/\bcierra (?:la |esta )?ventana\b/.test(part)){add("want_close");continue;}
     if(/\b(?:corrige|modifica|edita|cambia|actualiza)\b.*\b(?:revision|propuesta|dictado|evolucion|borrador)\b/.test(part)&&!/presupuesto/.test(part)){add("want_amend");continue;}
@@ -118,11 +134,11 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:cancela|anula|elimina)\b.*\b(?:cita|hora)\b/.test(part))add("want_cancel");
     if(/\b(?:registra|ingresa|anota|agrega)\b.*\b(?:abono|pago)\b/.test(part))add("want_payment");
     if(/\b(?:abre|muestrame|busca|revisa)\b.*\b(?:imagenes|radiografias?|imaginologia)\b/.test(part))add("want_images");
-    if(/\b(?:baja|sube|desplaza|haz scroll)\b/.test(part)&&/pantalla|scroll|hasta|pagina/.test(part))
+    if(/\b(?:baja|sube|desplaza(?:te)?|haz scroll)\b/.test(part)&&(/pantalla|scroll|hasta|pagina|arriba|abajo/.test(part)||/^(?:niza )?(?:por favor )?(?:baja|sube)(?: un poco| mas| otra vez| por favor)?[.!?]*$/.test(part.trim())))
       add(/hasta/.test(part)?"want_scroll":/\b(?:baja|abajo)\b/.test(part)?"want_down":/\b(?:sube|arriba)\b/.test(part)?"want_up":"want_scroll");
     if(/\b(?:haz clic|pulsa|presiona)\b/.test(part))add("want_click");
   }
-  if(!goals.size){
+  if(!goals.length){
     const exact=catalogGoal(s,catalog);
     if(exact)add(exact);
   }
@@ -143,10 +159,11 @@ function response(text:string):Reply{
   };
 }
 const specific=(goal:Goal):goal is `tool:${Tool}`=>goal.startsWith("tool:");
-const match=(goal:Goal,c:Call)=>specific(goal)?c.tool===goal.slice(5):(actions[goal] as readonly Tool[]).includes(c.tool);
+const match=(goal:Goal,c:Call)=>isSection(goal)?c.tool==="open_section":specific(goal)?c.tool===goal.slice(5):(actions[goal] as readonly Tool[]).includes(c.tool);
 function evidence(goal:Goal,c:Call){
   if(!match(goal,c)||!c.result)return false;
   if(!c.checked)return false;
+  if(isSection(goal))return c.section===goal;
   if(goal==="want_up")return c.target==="up";
   if(goal==="want_down")return c.target==="down";
   if(goal==="want_settings")return c.target==="settings";
@@ -171,7 +188,7 @@ function assess(t:Turn,reason?:Signal):IntentReport{
     const ok=actual.some(c=>evidence(goal,c));
     if(ok)done++;
     if(hit)attempted++;
-    points.push({stage:specific(goal)?"want_action":goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
+    points.push({stage:isSection(goal)?"want_section":specific(goal)?"want_action":goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
   }
   if(answer?.claim)points.push({stage:"said_done",code:done===goals.length?"ok":"uncertain",ms:0});
   if(answer?.promise)points.push({stage:"said_plan",code:"waiting",ms:0});
@@ -211,8 +228,67 @@ function assess(t:Turn,reason?:Signal):IntentReport{
   return report("omitted","intent_missing");
 }
 
+// Reservar primero los efectos comprobados. Una llamada no puede acreditar dos órdenes.
+function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
+  if(!t.goals.length)return [assess(t,reason)];
+  const available=new Set(t.calls.filter(c=>c.result!=="redirected"&&c.result!=="retrying"&&!c.tool.startsWith("stall_")));
+  const assigned=t.goals.map(()=>[] as Call[]);
+  function reserve(test:(goal:Goal,c:Call)=>boolean){
+    t.goals.forEach((goal,i)=>{
+      if(assigned[i].length)return;
+      for(const c of available)if(test(goal,c)){
+        assigned[i].push(c);
+        available.delete(c);
+        break;
+      }
+    });
+  }
+  reserve((goal,c)=>(isSection(goal)||["want_up","want_down","want_settings"].includes(goal))&&evidence(goal,c));
+  reserve(evidence);
+  reserve(match);
+  const auxiliary=(c:Call)=>["look_at_screen","get_screen_state","get_budget_draft","get_budget_operation_status","find_patient","get_patient_record","select_engine","prepare_budget_email"].includes(c.tool);
+  reserve((_,c)=>!!c.checked&&!auxiliary(c)&&!t.goals.some(g=>match(g,c)));
+  const flow=t.calls.find(c=>c.flow)?.flow??crypto.randomUUID();
+  const reports=t.goals.map((goal,i)=>{
+    const calls=assigned[i],c=calls[0];
+    const item=assess({...t,goals:[goal],calls},reason);
+    item.flow=flow;
+    const opposite=c?.checked&&((goal==="want_down"&&c.target==="up")||(goal==="want_up"&&c.target==="down")||
+      (isSection(goal)&&c.section!==undefined&&c.section!==goal)||
+      (goal==="want_settings"&&c.section!==undefined&&c.target==="other"));
+    if(opposite||c?.checked&&!match(goal,c)){
+      item.result="different_action";
+      item.signal="intent_other";
+    }else if(!c&&["abandoned","unsupported_claim","unkept"].includes(item.result)){
+      item.result="omitted";
+      item.signal="intent_missing";
+    }
+    return item;
+  });
+  // Mantener la alerta de una escritura adicional no solicitada, sin atribuirla a otra orden.
+  if([...available].some(c=>c.result==="verified"&&!auxiliary(c)&&!t.goals.some(g=>match(g,c)))&&
+    assess(t,reason).result==="different_action"&&!reports.some(r=>r.result==="different_action")){
+    const extra=assess(t,reason);
+    extra.flow=flow;
+    extra.points=extra.points.filter(p=>!p.stage.startsWith("want_"));
+    reports.push(extra);
+  }
+  return reports;
+}
+
 // Conserva únicamente códigos y tiempos por turno, incluso si la llamada precede al texto final.
 export class IntentMonitor {
+  private voice=false;
+  voiceSession(mode:Mode){
+    if(this.voice||mode==="text")return;
+    this.voice=true;
+    try{this.emit({mode,at:Date.now(),ms:0,points:[],signal:"none",result:"voice_connected"});}catch{/* Solo diagnóstico. */}
+  }
+  preview(id:number,mode:Mode,text:string){
+    this.begin(id,mode);
+    const t=this.current;
+    if(t&&!t.final)t.goals=goalsOf(plain(text),this.catalog);
+  }
   private current?:Turn;
   private live=new Set<Turn>();
   private lastId?:number;
@@ -237,11 +313,13 @@ export class IntentMonitor {
     clearTimeout(t.timer);
     this.live.delete(t);
     if(this.current===t)this.current=undefined;
-    if(!t.goals.length&&!t.calls.length)return;
+    if(!t.goals.length&&!t.calls.length&&!(this.voice&&t.final&&!t.cancelled))return;
     try{
-      const report=assess(t,reason);
-      if((t.id===this.lastId||t===this.previous)&&report.result==="waiting")this.pending={goals:t.goals.filter(g=>!t.calls.some(c=>evidence(g,c))),until:Date.now()+60000};
-      this.emit(report);
+      const individual=this.voice&&t.mode!=="text";
+      const reports=individual?voiceOrders(t,reason):[assess(t,reason)];
+      const waiting=t.goals.filter((g,i)=>individual?reports[i]?.result==="waiting":reports[0].result==="waiting"&&!t.calls.some(c=>evidence(g,c)));
+      if((t.id===this.lastId||t===this.previous)&&waiting.length)this.pending={goals:waiting,until:Date.now()+60000};
+      for(const report of reports)this.emit(report);
     }catch{/* El diagnóstico no interviene en la sesión. */}
   }
   begin(id:number,mode:Mode){
@@ -268,7 +346,7 @@ export class IntentMonitor {
     t.final=true;
     const pending=this.pending;
     this.pending=undefined;
-    if(cancel)return;
+    if(cancel){t.goals=[];t.cancelled=true;return;}
     t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s,this.catalog);
     this.arm(t,t.calls.some(c=>!c.result)?180000:45000);
   }
@@ -278,7 +356,10 @@ export class IntentMonitor {
     const c:Call={tool,start};
     if(tool==="scroll_screen")c.target=args.direction==="up"||args.direction==="top"?"up":
       args.direction==="down"||args.direction==="bottom"?"down":"other";
-    if(tool==="open_section")c.target=typeof args.section==="string"&&/^(configuracion|ajustes)$/.test(plain(args.section))?"settings":"other";
+    if(tool==="open_section"){
+      c.section=sectionGoal(args.section);
+      c.target=c.section===sectionGoal("ajustes")?"settings":"other";
+    }
     t.calls.push(c);
     this.arm(t,180000);
     return (op:Operation)=>{

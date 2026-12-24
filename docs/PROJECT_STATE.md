@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Niza · Órdenes de voz individuales · 24 de diciembre de 2026
+
+Cada objetivo reconocido en voz recibe una evaluación independiente. Las llamadas comprobadas se asignan una sola vez. Las conexiones de voz se cuentan aparte. El informe agrega 24 horas de actividad por plataforma, modo y versión, incluso fuera de la comparación. No conserva palabras ni argumentos. Las versiones antiguas no ofrecen el marcador de conexión y la ausencia de eventos no demuestra desconexión. Pruebas locales en `tests/niza-ordenes-voz.test.mjs` y `tests/niza-learning.test.mjs`.
+
 ## Niza · Comprobación de operaciones e intención · 24 de diciembre de 2026
 
 - Los casos de PC del 24 de diciembre solo tenían cola y entrada. Su causa sigue indeterminada. El monitor distingue las etapas de destino, movimiento, pulsación, visibilidad y efecto usando códigos cerrados. No conserva etiquetas ni vistas ni reintenta acciones. Un clic sin confirmación queda sin verificar.

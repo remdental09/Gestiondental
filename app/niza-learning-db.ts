@@ -1,5 +1,5 @@
 import {learningReport,releaseVerdict} from "../lib/niza-learning.ts";
-import {retention,type Operation} from "../lib/niza-operations.ts";
+import {modes,platforms,retention,type Operation} from "../lib/niza-operations.ts";
 import {developerEmails} from "../lib/developer-dashboard.ts";
 import {resolveOwnerWithRegistration,type OwnerConfig} from "./access-owners.ts";
 
@@ -25,11 +25,26 @@ async function sample(db:D1Database,now:number,current?:Release){
   });
   return learningReport(events,rows.results.length>2000,now,current?[current.build,current.previous]:undefined);
 }
+// Conteo independiente de la referencia elegible y del límite de la muestra.
+async function activity(db:D1Database,now:number){
+  type Row=Pick<Operation,"mode"|"platform"|"build">&{connections:number;reviews:number;operations:number;lastHour:number};
+  const {results}=await db.prepare(`SELECT platform,mode,build,
+    SUM(CASE WHEN result='voice_connected' THEN 1 ELSE 0 END) AS connections,
+    SUM(CASE WHEN tool='intent_review' AND result!='voice_connected' THEN 1 ELSE 0 END) AS reviews,
+    SUM(CASE WHEN tool!='intent_review' THEN 1 ELSE 0 END) AS operations,
+    CAST(MAX(at_ms)/3600000 AS INTEGER)*3600000 AS lastHour
+    FROM niza_operations WHERE at_ms BETWEEN ? AND ? AND build IN (SELECT build FROM niza_release_metrics WHERE measured BETWEEN ? AND ?)
+    GROUP BY platform,mode,build ORDER BY lastHour DESC,build DESC LIMIT 101`)
+    .bind(now-86400000,now,now-retention,now).all<Row>();
+  const rows=results.filter(r=>Object.hasOwn(platforms,r.platform)&&Object.hasOwn(modes,r.mode)&&
+    [r.build,r.connections,r.reviews,r.operations,r.lastHour].every(n=>Number.isSafeInteger(n)&&n>=0));
+  return {rows:rows.slice(0,100),truncated:results.length>100};
+}
 export async function readLearning(db:D1Database,now=Date.now()){
   const releases=await history(db,now);
   const report=await sample(db,now,releases[0]);
   const linked=releases.some(r=>r.build===releases[0]?.previous)&&releases[0].measured>=now-1800000;
-  return {...report,releases,verdict:linked?releaseVerdict(report):"insufficient"};
+  return {...report,deviceActivity:await activity(db,now),releases,verdict:linked?releaseVerdict(report):"insufficient"};
 }
 
 async function snapshot(db:D1Database,row:Release,now:number){
@@ -65,7 +80,7 @@ export async function measureRelease(db:D1Database,build:number,sha:string,now=D
   await db.prepare("DELETE FROM niza_release_metrics WHERE measured<? AND build<>?").bind(now-retention,build).run();
 }
 
-const tool={name:"read_niza_diagnostics",description:"Compara señales técnicas agregadas de la versión activa y su referencia técnica. Sin fichas, texto libre ni identificadores de recorrido.",
+const tool={name:"read_niza_diagnostics",description:"Incluye actividad por plataforma de las últimas 24 horas y compara señales técnicas agregadas de la versión activa y su referencia técnica. Sin fichas, texto libre ni identificadores de recorrido.",
   inputSchema:{type:"object",properties:{},additionalProperties:false},
   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}};
 type Config=OwnerConfig&{DB?:D1Database;DEVELOPER_EMAILS?:string};

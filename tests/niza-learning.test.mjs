@@ -17,9 +17,25 @@ function database(){
 }
 import {ClinicalMonitor,ReportQueue,withDiagnostic,diagnosticNotice} from "../lib/niza-operation-client.ts";
 import {learningReport} from "../lib/niza-learning.ts";
-import {diagnosticMcp} from "../app/niza-learning-db.ts";
+import {readLearning,diagnosticMcp} from "../app/niza-learning-db.ts";
 
 const build=Date.now()-2000;
+test("actividad móvil de otra versión incluso sin referencia ni herramientas",async()=>{
+  const db=database(),now=Date.now();
+  try{
+    db.prepare("INSERT INTO niza_release_metrics(build,sha,measured) VALUES(?,?,?)").bind(build,"a".repeat(40),now).all();
+    db.prepare("INSERT INTO niza_release_metrics(build,sha,measured) VALUES(?,?,?)").bind(build-100,"b".repeat(40),now).all();
+    const phone=event({build:build-100,at:now,platform:"ios",tool:"intent_review",result:"voice_connected",points:[]});
+    await recordOperations(db,[phone,event({build,at:now,platform:"pc"}),event({build,at:now-86400001})]);
+    const r=await readLearning(db,now);
+    assert.equal(r.beforeBuild,null);
+    assert.ok(r.comparisons.every(c=>c.platform!=="ios"));
+    assert.equal(r.deviceActivity.rows.length,2);
+    assert.deepEqual({...r.deviceActivity.rows.find(x=>x.platform==="ios")},{platform:"ios",mode:"hands",build:build-100,
+      connections:1,reviews:0,operations:0,lastHour:Math.floor(now/3600000)*3600000});
+    assert.ok(!JSON.stringify(r).includes(phone.flow));
+  }finally{db.close();}
+});
 test("la relectura confirma solo el desenlace concreto, no el lote ni un conflicto",async()=>{
   const db=database(),e=event({build,result:"blocked",signal:"context"});
   const ack=await recordOperations(db,[e]);
@@ -93,7 +109,7 @@ test("MCP de desarrollo solo permite consultas SELECT fijas y rechaza identidad 
   assert.equal((await call({},undefined,"other-owner")).status,403);
   assert.ok((await (await call({sql:"SELECT 1"})).json()).error);
   assert.ok((await (await call({},"save_budget_draft")).json()).error);assert.equal(reads,0);
-  const result=await (await call()).json();assert.equal(reads,2);
+  const result=await (await call()).json();assert.equal(reads,3);
   assert.equal(result.result.structuredContent.verified.length,1);
   for(const secret of [e.id,e.flow,"developer-123","dev@example.test"])assert.ok(!JSON.stringify(result).includes(secret));
   db.close();
