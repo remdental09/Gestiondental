@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Propuestas automáticas de Niza · 24 de diciembre de 2026
+
+El clasificador genera una propuesta por ejecución real para patrones reconocidos en dos recorridos independientes y una muestra sin truncamiento ni descartes. El ensayo sintético admite dos. Las plantillas locales cubren la omisión de guardar tras tres consultas de estado y el rechazo por falta de nombre de una prestación. Los demás casos siguen el análisis técnico habitual. Se devuelven un diff y una prueba que debe fallar por la aserción esperada en la base y pasar en la candidata. No se modifica la aplicación desde el clasificador. El resultado del ensayo no sustituye la comparación de versiones en producción.
+
+La tarea diaria requiere read_niza_diagnostics de la cuenta desarrolladora. El cliente de scripts/niza-read-diagnostics.mjs admite una concesión OAuth técnica ya aprovisionada en el entorno de ejecución. No resuelve la falta de consentimiento ni renueva tokens. Si falta acceso, la autoprueba local puede ejecutarse sin consultar datos reales.
+
 ## Centro de Diagnóstico · 24 de diciembre de 2026
 
 El detalle y el aprendizaje se calculan sobre niza_operations y el catálogo cerrado. Las órdenes conservan la señal técnica cuando hay una única llamada asociada que falló. Las llamadas auxiliares no determinan el origen del fallo. Tres llamadas iguales en un turno sin resolver con un objetivo indican posible ciclo. La reincidencia exige dos recorridos distintos con el mismo patrón en una versión, plataforma y modo. La cobertura incompleta se muestra aparte y no altera el veredicto de publicación. El Centro no repite acciones ni guarda argumentos o transcripciones. Las propuestas de triage conservan los códigos ordenados del recorrido real observado y una ruta verificada de la misma herramienta, plataforma y modalidad si existe; una ruta agregada no permite reconstruir una conversación ni acredita la reproducción del fallo. No se habilita almacenamiento de sesiones Live ni ejecución de operaciones clínicas desde el triage.

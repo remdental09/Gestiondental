@@ -3,6 +3,8 @@
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
+import {matchRepair,repairs} from "../lib/niza-repair-plans.ts";
+import {generate,installed} from "./niza-generate-proposal.mjs";
 import {releaseVerdict} from "../lib/niza-learning.ts";
 import {tools,issues,signals,platforms,modes,operationStages,results} from "../lib/niza-operations.ts";
 import {traceCodeLabels} from "../lib/live-diagnostic-trace.ts";
@@ -55,7 +57,9 @@ export function proposals(report){
       tools[tool][0]==="budgets"?"budget":tools[tool][0]==="evolution"?"evolution":
       ["mail_failed","mail_unknown"].includes(result)?"mail":tools[tool][0]==="documents"?"document":"generic";
     const [suite,proposal]=suites[kind];
-    plans.push({tool,signal,result,platform,mode,flows,proposal,test:"tests/"+suite+".test.mjs",replay:replayEvidence(p,report)});
+    const replay=replayEvidence(p,report);
+    const repair=replay.observed&&matchRepair({...p,stages:replay.observed});
+    plans.push({tool,signal,result,platform,mode,flows,proposal,...(repair?{repair,...repairs[repair]}:{}),test:"tests/"+suite+".test.mjs",replay});
   }
   return plans.sort((a,b)=>b.flows-a.flows).slice(0,5);
 }
@@ -79,7 +83,15 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const cases=[...new Set(["tests/niza-learning.test.mjs",...plans.map(p=>p.test)])];
   const run=spawnSync(process.execPath,["--experimental-strip-types","--test",...cases],
     {cwd:fileURLToPath(new URL("../",import.meta.url)),shell:false,timeout:120000,env:{NODE_ENV:"test"}});
-  const outcome=decision(report,run.status===0);
-  console.log(JSON.stringify({plans,cases,...outcome},null,2));
+  const synthetic=process.argv.includes("--synthetic");
+  // Los PR se comprueban fuera del entorno de ensayo, antes de consumir el cupo diario.
+  const pending=new Set(process.argv.slice(2).filter(arg=>arg.startsWith("--open=")).map(arg=>arg.slice(7)));
+  const eligible=plans.filter(p=>p.repair&&!pending.has(p.repair)&&!installed(p.repair)&&(synthetic||p.flows>=2));
+  const ids=[...new Set(eligible.map(p=>p.repair))].slice(0,synthetic?2:1);
+  const generated=run.status===0&&report.truncated===false&&report.excluded===0
+    ?ids.map(id=>generate(id)):[];
+  const outcome=decision(report,run.status===0&&generated.every(g=>g.fixed));
+  if(synthetic){outcome.passed=false;outcome.decision="Ensayo sintético. No promover.";}
+  console.log(JSON.stringify({plans,cases,synthetic,generated,...outcome},null,2));
   if(!outcome.passed)process.exitCode=outcome.testsPassed?2:1;
 }
