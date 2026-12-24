@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"voz-busqueda-evolucion-agil",tipo:"motor",motores:"base",
+    orden:["busca la ficha","prepara una evolución"],ejemplo:"Busca la ficha y prepara una evolución",
+    regla:"Busca por nombre sin esperar el plazo de un RUT. La evolución básica por voz usa una pasada salvo configuración explícita. Conserva la revisión completa y verifica el guardado.",
+    codigo:{archivo:"lib/live-rut-guard.ts",contiene:"transcriptWaitMs"},
+    origen:{fecha:"2026-12-23",motivo:"Búsqueda por nombre y estructuración lentas en manos libres."},
+    prueba:"tests/niza-evolucion-rapida.test.mjs",estado:"vigente",
+  },
+  {
     id:"ficha-apertura-verificada",tipo:"clic-espera",motores:"base",
     orden:["abre la ficha"],ejemplo:"Abre la ficha del paciente que acabo de buscar",
     regla:"En PC, si falta el identificador de apertura, solo se recupera de una búsqueda única del mismo turno y contexto. El diagnóstico distingue los motivos de rechazo sin incluir datos del paciente.",

@@ -83,6 +83,20 @@ export class LiveRutGuard {
   private intakeName?: string;
   clear() { this.evidence = undefined; this.intakeName = undefined; }
 
+  // Solo adelanta lecturas nominales. Reevaluar antes de salir por si llega un RUT parcial.
+  transcriptWaitMs(name:string,args:Args,turn:number,heard:string):number {
+    if(typeof args.identityRut==="string")return 6000;
+    if(name==="select_engine" && args.patient==null)return 0;
+    if(name!=="find_patient" && name!=="select_engine")return 6000;
+    const raw=name==="find_patient"?args.query:args.patient;
+    const pending=this.evidence;
+    if(pending?.scope==="search" && turn-pending.turn>=0 && turn-pending.turn<=1 && (pending.awaiting || pending.body))return 6000;
+    if(typeof raw!=="string" || !/^[\p{L}][\p{L} .’'-]{2,}$/u.test(raw.trim()) ||
+       looksLikeRut(raw) || cue.test(heard) || /\d/u.test(heard) ||
+       numberRuns(fold(raw)).length || numberRuns(fold(heard)).length)return 6000;
+    return 200;
+  }
+
   check(name: string, args: Args, turn: number, transcript: string, final: boolean, screenPatient?: number, voice = false, previous: string[] = []): Result {
     const direct = name === "fill_new_patient_form" || name === "update_patient_contact";
     const search = name === "find_patient" || name === "select_engine";

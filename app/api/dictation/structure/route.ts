@@ -49,19 +49,21 @@ export async function POST(request: Request) {
   try {
     const openAiKey = env.OPENAI_API_KEY?.trim();
     // La nota clínica se redacta primero con OpenAI cuando hay clave; Workers AI queda como respaldo.
-    // Dictado a Niza (origin "voice"): mismo motor y agente que la ventana a mano (20-dic-2026); NIZA_DICTATION_AGENT=0 vuelve a la pasada única.
-    const agent = Boolean(openAiKey) && dictationAgentWanted({ voice: record.origin === "voice", listed: agentEnabledFor(user.email, env.DICTATION_AGENT_EMAILS), flag: (env as unknown as { NIZA_DICTATION_AGENT?: string }).NIZA_DICTATION_AGENT });
+    const sensitivity = parseSensitivity(record.sensitivity);
+    const agent = Boolean(openAiKey) && dictationAgentWanted({ sensitivity, voice: record.origin === "voice", listed: agentEnabledFor(user.email, env.DICTATION_AGENT_EMAILS), flag: (env as unknown as { NIZA_DICTATION_AGENT?: string }).NIZA_DICTATION_AGENT });
     // El agente puede dar varias vueltas: se le da más tiempo total y, si falla, queda la pasada única.
     const model = env.AI || openAiKey ? createWorkersAiModel(env.AI, { openAi: { apiKey: openAiKey, model: env.OPENAI_STRUCTURE_MODEL, onUsage: usage.onUsage }, preferOpenAi: Boolean(openAiKey), agent, ...(agent ? { totalMs: 75_000 } : {}) }) : null;
     // Aprendizaje de este profesional (sus correcciones previas): si falla, se sigue sin él.
     const db = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
-    const learned = db ? await db.prepare("SELECT entries FROM dictation_feedback WHERE owner_id = ? ORDER BY id DESC LIMIT 400").bind(user.userId).all<{ entries: string }>().then((r) => learnFromFeedback(r.results)).catch(() => NOTHING_LEARNED) : NOTHING_LEARNED;
-    // Glosario personal: lo que ESTE usuario corrigió a mano antes (su cuenta, no la clínica). Si falla, se sigue sin él.
-    const personalTerms = db ? await activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => []) : [];
+    // Consultas independientes. Se mantiene el ámbito de cada usuario y el respaldo de cada lectura.
+    const [learned, personalTerms] = await Promise.all([
+      db ? db.prepare("SELECT entries FROM dictation_feedback WHERE owner_id = ? ORDER BY id DESC LIMIT 400").bind(user.userId).all<{ entries: string }>().then((r) => learnFromFeedback(r.results)).catch(() => NOTHING_LEARNED) : NOTHING_LEARNED,
+      db ? activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => []) : [],
+    ]);
     const chart = sanitizeChart(record.chart);
     const target = chart[0];
     const review = record.focused === true && chart.length === 1 && target ? focusedToothReview(transcript, target.tooth) : undefined;
-    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, personalTerms, sensitivity: parseSensitivity(record.sensitivity) });
+    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, personalTerms, sensitivity });
     await trackAi(account, { calls: Math.max(1, usage.total.calls), inputTokens: usage.total.inputTokens, outputTokens: usage.total.outputTokens });
     return Response.json({ ...outcome, review }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {

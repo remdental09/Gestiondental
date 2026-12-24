@@ -177,6 +177,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **voz-busqueda-evolucion-agil**: Busca por nombre sin esperar el plazo de un RUT. La evolución básica por voz usa una pasada salvo configuración explícita. Conserva la revisión completa y verifica el guardado.
+  - Motor: todos. Ejemplo: «Busca la ficha y prepara una evolución». Origen: 2026-12-23: Búsqueda por nombre y estructuración lentas en manos libres. Prueba: `tests/niza-evolucion-rapida.test.mjs`.
 - **voz-cierre-saldo**: Al colgar, distingue el saldo disponible del cierre confirmado. Si falta la confirmación, evita anunciar un consumo definitivo.
   - Motor: todos. Ejemplo: «Niza, cuelga». Origen: 2026-12-23: Luis detectó demora al iniciar y minutos retenidos tras perder la respuesta del cierre. Prueba: `tests/niza-live-cycle.test.mjs`.
 - **finanzas-informe-verificado**: Usa get_finance_report para las cifras y actividad financiera. Indica alcance y fechas, cartera actual, autoría registrada y costos faltantes. Pagina los detalles con nextOffset. No declares utilidad contable, conciliación o liquidación completada sin evidencia.
