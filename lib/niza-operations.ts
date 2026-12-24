@@ -133,6 +133,16 @@ export function classify(tool:Tool,v:Row,points:Point[]):Result {
     if(v.saved===true||v.verified===false)return "unverified";
     if(points.some(p=>p.code==="blocked"))return "blocked";
     if(v.prepared===true||v.ready===true)return "ready";
+    // Consultas con respuestas estructuradas sin ok. HTTP 200 solo no acredita la lectura.
+    if(tool==="find_evolutions_by_date"&&Array.isArray(v.evolutions))return v.evolutions.length?"read":"empty";
+    if(tool==="agenda_confirmations"&&Array.isArray(v.confirmadas)&&v.totals&&typeof v.totals==="object"){
+      if(v.signalsCheck==="partial")return "partial";
+      if(v.signalsCheck==="complete")return "read";
+    }
+    if(tool==="consult_speakdent_manual"&&Array.isArray(v.topics)&&Array.isArray(v.examples))
+      return v.topics.length||v.examples.length||Array.isArray(v.fixes)&&v.fixes.length?"read":"empty";
+    if(tool==="manage_clinic_operations"&&(Array.isArray(v.sections)&&Array.isArray(v.patientTabs)||
+      typeof v.screen==="string"&&Array.isArray(v.tools)||typeof v.area==="string"&&v.data&&typeof v.data==="object"))return "read";
     if(tool==="list_patient_budgets"&&Array.isArray(v.budgets)||tool==="list_budget_drafts"&&Array.isArray(v.drafts)||
       tool==="list_team"&&Array.isArray(v.members)&&Array.isArray(v.professionals)||
       tool==="list_reminders"&&Array.isArray(v.reminders))return "read";

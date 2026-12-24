@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
-import {tools,areas,modes,validOperation} from "../lib/niza-operations.ts";
+import {classify,tools,areas,modes,validOperation} from "../lib/niza-operations.ts";
 import {SECTION_ACCESS} from "../lib/niza-access-map.ts";
 import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {parseBatch} from "../lib/niza-operation-input.ts";
@@ -138,4 +138,21 @@ test("pasos internos, error de tiempo y propagación del resultado sin repetir l
   assert.equal(rows[1].signal,"timeout");
   assert.equal(new Set(rows.map(r=>r.flow)).size,1);
   assert.doesNotMatch(JSON.stringify(rows),/PRIVADO/);
+});
+
+test("Las lecturas estructuradas requieren evidencia y no acreditan escrituras",()=>{
+  for(const [tool,value,result] of [
+    ["agenda_confirmations",{totals:{citas:1},confirmadas:[],signalsCheck:"complete"},"read"],
+    ["agenda_confirmations",{totals:{citas:1},confirmadas:[],signalsCheck:"partial"},"partial"],
+    ["find_evolutions_by_date",{evolutions:[]},"empty"],
+    ["find_evolutions_by_date",{evolutions:[{evolutionId:1}]},"read"],
+    ["consult_speakdent_manual",{topics:[{}],examples:[]},"read"],
+    ["consult_speakdent_manual",{topics:[],examples:[]},"empty"],
+    ["manage_clinic_operations",{sections:[],patientTabs:[]},"read"],
+    ["manage_clinic_operations",{area:"agenda",data:{rows:[]}},"read"],
+  ]){
+    assert.equal(classify(tool,value,[]),result);
+    assert.equal(classify(tool,{httpStatus:200},[]),"unknown");
+    assert.equal(classify(tool,{...value,error:"fallo"},[]),"failed");
+  }
 });

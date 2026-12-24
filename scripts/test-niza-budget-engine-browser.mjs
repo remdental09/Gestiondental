@@ -142,7 +142,7 @@ async function session({width,voice,label}){
    await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'input_audio_buffer.speech_stopped'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else if(voice){
-   await p.evaluate(({item,text,delay})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0});
+   await p.evaluate(({item,text,delay,partial})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});if(partial)mock.emit({type:'session.input_transcript.delta',delta:partial});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0,partial:options.partial});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else{
    call=item;await p.locator('[data-testid="niza-chat"] textarea').fill(text);await p.getByTestId('niza-chat-send').click();
@@ -157,6 +157,7 @@ async function session({width,voice,label}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
+ if(!process.argv.includes("--recovery-only")){
  // La respuesta de Niza y el Centro deben coincidir, incluso después de releer D1.
  for(const [width,voice] of [[1280,false],[390,true]]){
   const s=await session({width,voice});
@@ -406,6 +407,41 @@ try{
  assert.equal(retry.verified,true,JSON.stringify(retry));assert.equal(store.writes,writes+1,'un solo folio');
  ok('I sin duplicados tras corte','folio '+retry.budgetId);
  await s.close();
+ }
+ }
+ {
+  const first=await session({width:390,voice:true});
+  const d=await first.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
+  const edit=await first.run('Agrega resina','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
+  assert.equal(edit.changed,true,JSON.stringify(edit));
+  await first.close();
+  const next=await session({width:390,voice:true});
+  const writes=store.writes;
+  const list=await next.run('Qué borradores tiene','list_budget_drafts',{patientId:2});
+  assert.equal(list.count,1,JSON.stringify(list));
+  await next.run('¿Está guardado?','get_budget_operation_status',{patientId:2});
+  await next.run('Guárdalo','get_budget_operation_status',{patientId:1});
+  assert.equal(store.writes,writes);
+  await next.run('Lee los borradores de la ficha 2','list_budget_drafts',{patientId:2});
+  const saved=await next.run('Guarda el presupuesto','get_budget_operation_status',{patientId:2},{partial:'Guarda',transcriptDelay:350});
+  assert.equal(saved.verified,true,JSON.stringify(saved));
+  assert.equal(saved.draftId,d.draftId);
+  await next.run('¿Está guardado?','get_budget_operation_status',{patientId:2});
+  assert.equal(store.writes,writes+1);
+  const another=await next.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
+  await next.run('Agrega resina','edit_budget_draft',{draftId:another.draftId,revision:another.revision,operation:'add',row:resina});
+  await next.run('Nuevo presupuesto para ficha 1','open_budget_draft',{patientId:1,newDraft:true});
+  await next.run('Lista todos los borradores','list_budget_drafts',{});
+  const choice=await next.run('Guárdalo','save_budget_draft',{});
+  assert.equal(choice.needsChoice,true,JSON.stringify(choice));
+  assert.equal(store.writes,writes+1);
+  await next.run('Lista los de ficha 2','list_budget_drafts',{patientId:2});
+  const direct=await next.run('Guárdalo','save_budget_draft',{});
+  assert.equal(direct.verified,true,JSON.stringify(direct));
+  assert.equal(direct.draftId,another.draftId);
+  assert.equal(store.writes,writes+2);
+  await next.close();
+  ok('Voz sin editor tras recarga, lista única y consulta de estado con orden expresa');
  }
  console.log('\nTodos los escenarios del navegador pasaron:',results.length);
 }finally{await browser.close();await mf.dispose()}

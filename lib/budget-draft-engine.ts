@@ -144,7 +144,7 @@ export function isEmptyDraft(draft: BudgetDraft): boolean {
 /** Versión corta para elegir entre varios borradores. */
 export function draftChoice(draft: BudgetDraft, patientName?: string) {
   const rows = draft.items.filter(item => item.label.trim());
-  return { draftId: draft.id, patientId: draft.patientId, ...(patientName ? { patientName } : {}), title: draft.title, budgetId: draft.sourceBudgetId,
+  return { draftId: draft.id, revision: draft.revision, patientId: draft.patientId, ...(patientName ? { patientName } : {}), title: draft.title, budgetId: draft.sourceBudgetId,
     status: draft.status, statusLabel: STATUS_LABEL[draft.status], items: rows.length, firstItems: rows.slice(0, 3).map(item => item.label),
     total: budgetTotals(rows).total, ...(isEmptyDraft(draft) ? { empty: true } : {}), updatedAt: draft.updatedAt };
 }

@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Niza · Guardado después de listar por voz · 24 de diciembre de 2026
+
+Sin editor abierto, la lista de un solo borrador conserva su identidad y revisión en el canal. Una orden expresa del turno puede corregir una llamada de estado antes de ejecutarla. El motor vuelve a leer la revisión y exige recibo verificado. Una lista ambigua invalida la selección previa. Las consultas de estado comparten una espera por intervención. El Centro distingue respuestas de lectura estructuradas de resultados sin comprobar en agenda, evoluciones, manual y administración.
+
 ## Niza · Órdenes de voz individuales · 24 de diciembre de 2026
 
 El observador de voz separa frases por eventos de voz, identificadores y pausas de audio. Los códigos de las herramientas permiten distinguir una acción asociada de las demás llamadas del turno. El informe incluye frases sin intención identificada y herramientas sin transcripción. La segmentación se prueba con datos sintéticos en `tests/niza-turnos-voz.test.mjs`. No se puede reconstruir la conversación histórica a partir de los agregados.

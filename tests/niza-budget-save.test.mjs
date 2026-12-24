@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveBudgetSave, runBudgetSave, recoverSaveFromBudgetStatus } from "../lib/niza-budget-save.ts";
+import { singleListedBudget, resolveBudgetSave, runBudgetSave, recoverSaveFromBudgetStatus } from "../lib/niza-budget-save.ts";
 import { NizaTrace } from "../lib/live-diagnostic-trace.ts";
 import { diagnosticSample } from "../lib/live-diagnostics.ts";
 import { incidentFromTrace } from "../lib/live-diagnostic-history.ts";
@@ -221,4 +221,19 @@ test("con un editor visible, la llamada de Niza también basta (sin texto) y una
   calls.length=0;
   const denied=await runBudgetSave({...base,text:()=>"No lo guardes"});
   assert.equal(denied.saved,false);assert.ok(!calls.includes("save_budget_draft"));
+});
+
+test("Lista por voz conserva solo una identidad y detiene una revisión modificada",async()=>{
+  const draft={draftId:"d1",patientId:7,revision:"r1",status:"ready",title:"Ejemplo"};
+  const list={ok:true,count:1,drafts:[draft]};
+  const target=singleListedBudget(list,7);
+  assert.deepEqual(target,{draftId:"d1",patientId:7,revision:"r1"});
+  assert.equal(singleListedBudget(list,8),null);
+  for(const invalid of [{...list,count:2,drafts:[draft,draft]},{...list,ok:false},{...list,count:0,drafts:[]},
+      ...[{revision:""},{status:"saved"},{status:"uncertain"},{patientId:null}].map(change=>({...list,drafts:[{...draft,...change}]}))])
+    assert.equal(singleListedBudget(invalid,undefined),null);
+  const result=await runBudgetSave({supplied:target,activePatient:7,text:()=>"Guarda el presupuesto",current:()=>true,
+    confirmed:false,contextualRecovery:true,offerConfirmation:()=>assert.fail(),
+    handler:name=>{assert.equal(name,"get_budget_draft");return {...draft,ok:true,revision:"r2"};}});
+  assert.equal(result.reason,"stale_revision");
 });
