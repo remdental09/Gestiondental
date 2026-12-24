@@ -85,7 +85,8 @@ test("el panel frena la cola: la llamada a stop_ui_actions no espera su turno y 
   assert.match(panel, /\{ blocked: true, stopped: true, executed: false, message: STOPPED_CALL_MESSAGE \}/);
   assert.match(panel, /stopLedgerRef\.current\.finished\(item\.call_id, operationPhase\(JSON\.parse\(output\)\)\)/);
   // Voz y chat escrito pasan por el mismo detector y la misma reanudación.
-  assert.equal((panel.match(/if \(isStopUiOrder\(text\)\) pauseUiControl\(\);\n\s*else (?:if \(text\) )?resumeUiControl\(\);/g) ?? []).length, 2);
+  assert.match(panel, /if \(isStopUiOrder\(text\)\) pauseUiControl\("stop_voice"\);\n\s*else if \(text\) resumeUiControl\(\);/);
+  assert.match(panel, /if \(isStopUiOrder\(text\)\) pauseUiControl\("stop_chat"\);\n\s*else resumeUiControl\(\);/);
 });
 
 test("«baja un poco» mueve un tercio de la vista; sin amount, casi una vista", () => {
