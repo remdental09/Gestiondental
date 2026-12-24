@@ -1,0 +1,60 @@
+import {issues,validOperation,retention,type Operation} from "./niza-operations.ts";
+
+// Los recorridos se cuentan en memoria. Solo se exportan códigos del catálogo y agregados.
+type Group=Pick<Operation,"tool"|"mode"|"platform">;
+function counter(){return {met:0,verified:0,negative:0,neutral:0,totalMs:0,flows:new Set<string>()};}
+function metrics(c:ReturnType<typeof counter>){
+  const {verified,met,negative,neutral,flows}=c,n=verified+met+negative;
+  return {verified,met,negative,neutral,flows:flows.size,meanMs:n?Math.round(c.totalMs/n):null,
+    success:n?Math.round(1000*(verified+met)/n)/10:null};
+}
+function bucket(group:Group){
+  return {...group,before:counter(),after:counter()};
+}
+function pattern({tool,mode,platform,result,signal,points}:Operation){
+  const stages=points.map(p=>p.stage+"."+p.code);
+  const reason=points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic?.kind;
+  return {tool,mode,platform,result,signal,stages,reason};
+}
+export function learningReport(events:(Operation|null)[],truncated=false,now=Date.now()){
+  const valid=events.filter((e):e is Operation=>validOperation(e,now,retention)&&e.build>0&&e.build<=now);
+  const [afterBuild,beforeBuild]=[...new Set(valid.map(e=>e.build))].sort((a,b)=>b-a);
+  const groups=new Map<string,ReturnType<typeof bucket>>();
+  const patterns=new Map<string,ReturnType<typeof pattern>&{count:number;flows:Set<string>;positive:boolean}>();
+  let blind=0,active=0;
+  for(const row of valid){
+    const {tool,mode,platform,build,flow,ms,signal}=row;
+    if(build!==beforeBuild&&build!==afterBuild)continue;
+    if(row.result==="running"&&row.at>now-180000){active++;continue;}
+    const result=row.result==="running"?"stalled":row.result;
+    const key=[tool,mode,platform].join("/");
+    const b=groups.get(key)??bucket({tool,mode,platform});
+    groups.set(key,b);
+    const c=build===afterBuild?b.after:b.before;
+    const positive=result==="verified"&&tool!=="intent_review"&&signal==="none";
+    const met=result==="intent_met"&&tool==="intent_review"&&signal==="none";
+    const negative=(issues.includes(result)||result==="correction")&&signal!=="human_stop"&&signal!=="record_stop";
+    if(!positive&&!negative&&!met){c.neutral++;continue;}
+    if(positive)c.verified++;else if(met)c.met++;else c.negative++;
+    c.totalMs+=ms;c.flows.add(flow);
+    if(build!==afterBuild||met)continue;
+    if(negative&&["none","unknown","context","task_gate"].includes(signal))blind++;
+    const path=pattern({...row,result}),id=JSON.stringify(path);
+    const p=patterns.get(id)??{...path,count:0,flows:new Set<string>(),positive};
+    p.count++;p.flows.add(flow);patterns.set(id,p);
+  }
+  const comparisons=[...groups.values()].map(({before,after,...group})=>{
+    const a=metrics(before),b=metrics(after);
+    const insufficient=truncated||valid.length!==events.length||a.flows<10||b.flows<10;
+    return {...group,before:a,after:b,trend:insufficient||a.success===null||b.success===null||a.meanMs===null||b.meanMs===null?"insufficient":
+      b.success<a.success||b.meanMs>a.meanMs?"regression":
+      b.success>a.success?"candidate":"unchanged"};
+  });
+  const paths=[...patterns.values()].map(({flows,...p})=>({...p,flows:flows.size}))
+    .sort((a,b)=>b.flows-a.flows||b.count-a.count);
+  const failures=paths.filter(p=>!p.positive),verified=paths.filter(p=>p.positive);
+  return {beforeBuild:beforeBuild??null,afterBuild:afterBuild??null,truncated,active,blind,
+    excluded:events.length-valid.length,comparisons,failures:failures.slice(0,20),verified:verified.slice(0,20),
+    omittedPatterns:Math.max(0,failures.length-20)+Math.max(0,verified.length-20)};
+}
+export type LearningReport=ReturnType<typeof learningReport>;

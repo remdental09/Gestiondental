@@ -1,0 +1,40 @@
+// Entrada JSON agregada de read_niza_diagnostics. Sin red, credenciales ni escritura clínica.
+// Los comandos y propuestas proceden del repositorio, nunca del informe.
+import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import {tools,issues,signals,platforms,modes} from "../lib/niza-operations.ts";
+const suites={
+  record:["niza-record-opening","Aislar la validación de ficha y el cambio de contexto. Comprobar el destino antes de navegar."],
+  evolution:["niza-evolucion-rapida","Separar el control de contexto del fallo del motor y verificar que una interrupción conserve el borrador."],
+  intent:["niza-intent","Contrastar la orden con la acción esperada y su evidencia antes de anunciar éxito."],
+  document:["niza-operation-voice","Verificar el cierre de sesión y conservar el borrador sin repetir la emisión."],
+  mail:["niza-operation-voice","Distinguir destinatario ausente, permiso y respuesta del proveedor sin reenviar."],
+  budget:["niza-budget-diagnostic-controlled","Reproducir el rechazo con un borrador ficticio y contrastar el motivo con la relectura."],
+  generic:["niza-universal","Aislar la primera etapa sin evidencia y añadir una prueba específica antes de modificar el procedimiento."]
+};
+export function proposals(report){
+  if(!Array.isArray(report?.failures))throw Error("Falta el informe técnico");
+  const plans=[];
+  for(const p of report.failures.slice(0,20)){
+    if(!p||![[tools,p.tool],[signals,p.signal],[modes,p.mode],[platforms,p.platform]].every(([map,k])=>typeof k==="string"&&Object.hasOwn(map,k))||
+       !(issues.includes(p.result)||p.result==="correction")||!Number.isSafeInteger(p.flows)||p.flows<1)continue;
+    const {tool,signal,result,platform,mode,flows}=p;
+    const kind=tool==="open_patient_record"?"record":tool==="intent_review"?"intent":
+      tools[tool][0]==="budgets"?"budget":tools[tool][0]==="evolution"?"evolution":
+      ["mail_failed","mail_unknown"].includes(result)?"mail":tools[tool][0]==="documents"?"document":"generic";
+    const [suite,proposal]=suites[kind];
+    plans.push({tool,signal,result,platform,mode,flows,proposal,test:"tests/"+suite+".test.mjs"});
+  }
+  return plans.sort((a,b)=>b.flows-a.flows).slice(0,5);
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+  const input=JSON.parse(readFileSync(0,"utf8"));
+  const plans=proposals(input.structuredContent??input);
+  const cases=[...new Set(["tests/niza-learning.test.mjs",...plans.map(p=>p.test)])];
+  const run=spawnSync(process.execPath,["--experimental-strip-types","--test",...cases],
+    {cwd:fileURLToPath(new URL("../",import.meta.url)),shell:false,timeout:120000,env:{NODE_ENV:"test"}});
+  const passed=run.status===0;
+  console.log(JSON.stringify({plans,cases,passed,decision:"Solo propuesta. Se requiere reproducción específica antes, prueba corregida después y revisión."},null,2));
+  if(!passed)process.exitCode=1;
+}

@@ -25,6 +25,7 @@ import * as intakeInvite from '../lib/intake-invite.ts';
 import * as invitePageModule from '../lib/invite-page.ts';
 import * as clinicianProfile from '../lib/clinician-profile.ts';
 
+import * as diagnosticDb from '../app/niza-learning-db.ts';
 const source = readFileSync(new URL('../worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
 const ownerId = 'synthetic-owner-id-00001';
@@ -36,6 +37,7 @@ function worker(options = {}) {
   let forwarded = 0;
   let handlers;
   const imports = {
+    './app/niza-learning-db': diagnosticDb,
     '@cloudflare/workers-oauth-provider': {
       AuthorizationError: class AuthorizationError extends Error {},
       OAuthProvider: class OAuthProviderMock {
@@ -792,4 +794,14 @@ test('Face ID: sin sesión, los pasos de la llave responden 401 (no abren nada) 
   assert.equal(post.status, 401);
   const page = await instance.fetch(new Request('https://example.test/auth/llave'), { ...googleEnv, DB: sqliteDb() }, {});
   assert.equal(page.headers.get('location'), '/');
+});
+
+test("una concesión de diagnóstico nunca se deriva a herramientas clínicas, ni al renovar",async()=>{
+  const server=worker(),scope="niza:diagnostics:read";
+  const req=()=>new Request("https://example.test/mcp",{method:"POST",body:JSON.stringify({id:1,jsonrpc:"2.0",method:"tools/list"})});
+  const send=(scopes,only=true)=>server.mcp(req(),{...env,DEVELOPER_EMAILS:email},{props:only?{diagnosticOwner:ownerId}:{ownerId},auth:{scope:scopes}});
+  const list=await (await send([scope,"offline_access"])).json();
+  assert.deepEqual(list.result.tools.map(t=>t.name),["read_niza_diagnostics"]);
+  for(const res of [await send([]),await send([scope,"dental:access"]),await send([scope],false),await send(["offline_access"],false)])assert.notEqual(res.status,200);
+  assert.equal(server.count(),0);
 });

@@ -14,7 +14,15 @@ export const bindings=(v:Operation)=>[v.id,v.flow,v.at,chileDay(v.at),v.build,v.
 export async function recordOperations(db:D1Database,batch:Operation[],now=Date.now()){
   const statements=batch.map(v=>db.prepare(upsert).bind(...bindings(v)));
   statements.push(db.prepare("DELETE FROM niza_operations WHERE rowid IN (SELECT rowid FROM niza_operations WHERE at_ms<? LIMIT 500)").bind(now-retention));
-  await db.batch(statements);
+  // El acuse acredita el evento concreto, incluso ante un reintento o un inicio tardío.
+  // No basta con que el lote complete sin error: el UPSERT puede no modificar la fila.
+  if(!batch.length)return [];
+  statements.push(db.prepare("SELECT id,flow,at_ms,build,platform,browser,mode,tool,result,signal,ms,requested,confirmed,checked,points FROM niza_operations WHERE id IN ("+batch.map(()=>"?").join(",")+")").bind(...batch.map(e=>e.id)));
+  const read=(await db.batch<Record<string,unknown>>(statements)).at(-1)?.results??[];
+  return batch.filter(v=>read.some(r=>r.id===v.id&&r.flow===v.flow&&r.at_ms===v.at&&r.tool===v.tool&&
+    r.build===v.build&&r.platform===v.platform&&r.browser===v.browser&&r.mode===v.mode&&
+    r.requested===v.requested&&r.confirmed===v.confirmed&&r.checked===v.checked&&r.result===v.result&&r.signal===v.signal&&r.ms===v.ms&&r.points===bindings(v).at(-1)))
+    .map(({id,result})=>({id,result}));
 }
 const fields="id,flow,at_ms AS at,build,platform,browser,mode,tool,result,signal,ms,requested,confirmed,checked,points";
 function decode(items:Record<string,unknown>[],now:number){

@@ -54,7 +54,7 @@ import { evolutionSavedView } from "@/lib/live-evolution-return";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { observeDocumentRequest, type Observe } from "@/lib/niza-operation-voice";
-import { ClinicalMonitor, connectReports } from "@/lib/niza-operation-client";
+import { ClinicalMonitor, connectReports, withDiagnostic, diagnosticNotice } from "@/lib/niza-operation-client";
 import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
@@ -296,6 +296,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const motorTriedRef = useRef<Set<number>>(new Set());
   const orchestratorRef = useRef(new LiveOrchestrator());
   const monitorRef = useRef<ClinicalMonitor | null>(null);
+  const [diagnosticMessage,setDiagnosticMessage]=useState("");
+  const diagnosticSequence=useRef(0);
+  useEffect(()=>{
+    if(!diagnosticMessage)return;
+    const timer=window.setTimeout(()=>setDiagnosticMessage(""),16000);
+    return ()=>clearTimeout(timer);
+  },[diagnosticMessage]);
   useEffect(connectReports, []);
   // Razonamiento según la tarea: nivel de la delegación por sesión y el nivel con que se decidió la respuesta en curso.
   const reasoningRef = useRef<AdaptiveReasoning | null>(null);
@@ -1449,6 +1456,16 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     monitorRef.current?.stop("closed");
     const monitor = new ClinicalMonitor();
     monitorRef.current = monitor;
+    diagnosticSequence.current++;setDiagnosticMessage("");
+    const reportFailure=async (output:string,event?:import("@/lib/niza-operations").Operation)=>{
+      if(!event||monitorRef.current!==monitor)return output;
+      let seq=0;
+      diagnosticNotice(event,message=>{
+        if(!seq)seq=++diagnosticSequence.current;
+        if(monitorRef.current===monitor&&seq===diagnosticSequence.current)setDiagnosticMessage(message);
+      });
+      return withDiagnostic(output,event).catch(()=>output);
+    };
     const intentMode=()=>startsInChat?"text":quiet?"quiet":nizaModeRef.current==="manos"?"hands":"screen";
     if (!startsInChat) setChatHistory([]); chatBusyRef.current=false; setChatBusy(false); liveStartedRef.current=false;
     appointmentCommunicationRef.current=null; setAppointmentWhatsApp(null);
@@ -1795,14 +1812,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 output = JSON.stringify({ blocked: true, message: recordsMissing
                   ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
                   : "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
-                if (channel.readyState === "open") {
+                clinicalMeasure?.finish(output);
+                output=await reportFailure(output,clinicalMeasure?.terminal);
+                if (channelRef.current===channel&&channel.readyState === "open") {
                   channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
                   awaitingToolReplyRef.current = true;
                   responseBusyRef.current = true;
                   continuation.request();
                 }
                 if (mobileStep) setMobileProgress(mobileToolResult(mobileStep, output));
-                clinicalMeasure?.finish(output);
                 releaseOutput();
                 return;
               }
@@ -3266,7 +3284,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if (outputAwaitsAnswer(output)) awaitingAnswerRef.current = true;
               if (quiet && channelRef.current === channel && sameTurnAtCall() && voiceStatusRef.current === "connected")
                 quietQuestions.current?.ask(requiredQuestion(output));
-              if (channel.readyState === "open") {
+              if(!retryReasoning)output=await reportFailure(output,clinicalMeasure?.terminal);
+              if (channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&channel.readyState === "open") {
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 awaitingToolReplyRef.current = true;
                 responseBusyRef.current = true; // esperando la respuesta final tras la función
@@ -3275,9 +3294,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               releaseOutput();
               // La vista de una lectura se abre mientras Niza ya arma la respuesta; la siguiente función espera a que termine (cola).
               if (presentLater && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) await presentLater().catch(() => undefined);
-            }, toolKind(item.name) === "read" || item.name === SELECT_ENGINE).catch(() => { clinicalMeasure?.interrupt("queue"); if (orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) {
-              const output = JSON.stringify({error:"Una operación anterior no terminó de responder. Comprueba su estado por lectura antes de repetir una escritura; continúa las tareas independientes.",uncertain:true});
-              if (channel.readyState === "open") { try { channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}})); continuation.request(); } catch { /* canal cerrado */ } }
+            }, toolKind(item.name) === "read" || item.name === SELECT_ENGINE).catch(async () => { clinicalMeasure?.interrupt("queue"); if (orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) {
+              const uncertainOutput = JSON.stringify({error:"Una operación anterior no terminó de responder. Comprueba su estado por lectura antes de repetir una escritura; continúa las tareas independientes.",uncertain:true});
+              const output = await reportFailure(uncertainOutput,clinicalMeasure?.terminal);
+              if (orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open") { try { channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}})); continuation.request(); } catch { /* canal cerrado */ } }
               if (mobileSession) setMobileProgress(previous => mobileResponseFinished(previous, true));
             } }).finally(() => {
               clinicalMeasure?.abandon();
@@ -3951,6 +3971,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     {attachedImage&&<><span className="break-all">{attachedImage.name}</span><button type="button" onClick={()=>attachImage(null)} className="underline">Quitar</button></>}
   </div>;
   const chatPanel = <div className={expandedChat ? "flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden text-left" : "w-full max-w-sm space-y-2 text-left"} data-testid="niza-chat">
+    {diagnosticMessage&&<p role="status" data-testid="niza-registration" className="shrink-0 break-words rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">{diagnosticMessage}</p>}
     {!chatOpen && whatsappHandoff}
     {!chatOpen && attachmentControl}
     {!expandedChat && <button type="button" disabled={chatBusy || chatConnecting || voiceStatus==="starting" || voiceStatus==="closing" || (!chatOpen && voiceStatus==="connected")} onClick={()=>setChatMode(!chatOpen)} className="min-h-10 w-full rounded-xl border border-[#d9d5e4] bg-white px-3 py-2 text-sm font-semibold text-[#473a6d] disabled:opacity-50" aria-expanded={chatOpen}>{chatOpen ? "Cerrar chat escrito" : "Escribir a Niza"}</button>}

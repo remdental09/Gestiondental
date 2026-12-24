@@ -84,8 +84,8 @@ async function session({width,voice,label}){
    if(r.method()==='POST'){
     const batch=await parseBatch(new Request(url,{method:'POST',headers:{origin:url.origin,'content-type':'application/json'},body:r.postData()}));
     if(!batch)return send({recorded:false},400);
-    await recordOperations(db,batch);
-    return send({recorded:true});
+    const receipts=await recordOperations(db,batch);
+    return send({recorded:true,receipts});
    }
    const flow=url.searchParams.get('flow');
    return send(flow?await flowHistory(db,flow):await operationReport(db,readFilters(url.searchParams),Date.now()));
@@ -166,6 +166,9 @@ try{
   const failed=await s.run('Guárdalo','save_budget_draft',{draftId:d.draftId});
   const reason='Prestación 1: falta el nombre de la prestación.';
   assert.equal(failed.message,reason);
+  assert.equal(failed.nizaDiagnostic?.reason,reason);
+  assert.equal(failed.nizaDiagnostic.registration,"verified");
+  await s.p.getByTestId("niza-registration").filter({hasText:"Registrado en el Centro"}).first().waitFor({state:"attached"});
   assert.equal(store.writes,0);
   const mode=voice?"mode IN ('screen','hands')":"mode='text'";
   for(let n=0;n<50;n++){

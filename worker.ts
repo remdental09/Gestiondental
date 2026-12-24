@@ -38,7 +38,7 @@ type AccessContext = {
   aud?: string;
   getIdentity: () => Promise<AccessIdentity | null>;
 };
-type DentalOAuthProps = { ownerId: string; displayName: string };
+type DentalOAuthProps = { ownerId?: string; displayName?: string; diagnosticOwner?: string };
 type WorkerContext = ExecutionContext & {
   access?: AccessContext;
   props?: DentalOAuthProps;
@@ -70,7 +70,8 @@ const MCP_RESOURCE = "https://gestion-dental-luis-rodriguez.remdental09.workers.
 const OAUTH_ISSUER = "https://gestion-dental-luis-rodriguez.remdental09.workers.dev";
 const SPEAKDENT_MCP_RESOURCE = "https://speakdent.cl/mcp";
 const SPEAKDENT_OAUTH_ISSUER = "https://speakdent.cl";
-const OAUTH_SCOPES = ["dental:access", "offline_access"];
+const DIAGNOSTICS_SCOPE = "niza:diagnostics:read";
+const OAUTH_SCOPES = ["dental:access", "offline_access", DIAGNOSTICS_SCOPE];
 const MCP_RETURN_COOKIE = "sd_mcp_return";
 
 const denied = () => new Response("Acceso privado requerido.", {
@@ -676,6 +677,7 @@ function escapeHtml(value: string) {
 }
 
 function scopeLabel(scope: string) {
+  if (scope === DIAGNOSTICS_SCOPE) return "Solo leer estadísticas técnicas agregadas de Niza. Sin acceso clínico.";
   if (scope === "dental:access") return "Consultar y gestionar las fichas del espacio vinculado a esta cuenta.";
   if (scope === "offline_access") return "Mantener y renovar la conexión de forma segura.";
   return scope;
@@ -705,7 +707,7 @@ ${localWarning}
 <h2>Permisos solicitados</h2><form method="post">
 <input type="hidden" name="handle" value="${escapeHtml(handle)}">
 ${scopes}
-<p>El cliente podrá utilizar las herramientas disponibles para esta cuenta. Las acciones clínicas mantienen sus validaciones y confirmaciones.</p>
+<p>${details.scope.includes(DIAGNOSTICS_SCOPE) ? "La conexión de diagnóstico requiere un permiso separado y no permite consultar ni modificar fichas." : "El cliente podrá utilizar las herramientas disponibles para esta cuenta. Las acciones clínicas mantienen sus validaciones y confirmaciones."}</p>
 <p><button name="decision" value="approve">Autorizar</button>
 <button name="decision" value="deny">Cancelar</button></p>
 </form></main></body></html>`;
@@ -861,12 +863,18 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     const approved = await oauth.approveConsent(request, handle, {
       scope: form.getAll("scope").filter((scope): scope is string => typeof scope === "string"),
     });
+    const diagnosticsOnly = approved.request.scope.includes(DIAGNOSTICS_SCOPE);
+    if (!diagnosticsOnly && !approved.request.scope.includes("dental:access")) return denied();
+    if (diagnosticsOnly && approved.request.scope.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access"))
+      return new Response("Conecta el diagnóstico por separado del acceso clínico.", { status: 400 });
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
       userId: `owner-${encodeURIComponent(identity.owner.ownerId)}`,
       metadata: {},
       scope: approved.request.scope,
-      props: { ownerId: identity.owner.ownerId, displayName: identity.owner.name },
+      // Un Worker anterior tampoco debe interpretar la concesión técnica como una identidad clínica.
+      props: diagnosticsOnly ? { diagnosticOwner: identity.owner.ownerId } :
+        { ownerId: identity.owner.ownerId, displayName: identity.owner.name },
     });
     approved.headers.set("Location", redirectTo);
     approved.headers.set("Cache-Control", "no-store");
@@ -891,8 +899,17 @@ function canonicalGoogleRedirect(request: Request) {
 
 const mcpHandler = {
   async fetch(request: Request, env: OAuthEnv, context: ExecutionContext): Promise<Response> {
-    const ownerId = (context as WorkerContext).props?.ownerId;
+    const {ownerId, diagnosticOwner} = (context as WorkerContext).props ?? {};
+    const scopes = (context as WorkerContext).auth?.scope ?? [];
+    // La concesión técnica no puede convertirse en clínica al renovar o reducir permisos.
+    if (diagnosticOwner || scopes.includes(DIAGNOSTICS_SCOPE)) {
+      if (ownerId || !diagnosticOwner || !scopes.includes(DIAGNOSTICS_SCOPE) ||
+          scopes.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access")) return denied();
+      const { diagnosticMcp } = await import("./app/niza-learning-db");
+      return diagnosticMcp(request, env, diagnosticOwner);
+    }
     if (!ownerId) return denied();
+    if ((context as WorkerContext).auth && !scopes.includes("dental:access")) return denied();
 
     const headers = new Headers(request.headers);
     clearInboundIdentityHeaders(headers);
