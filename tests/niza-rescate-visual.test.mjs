@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { VisualRescue, reserveRescue, visualObstacle } from "../lib/live-visual-rescue.ts";
 
+import { ClinicalMonitor } from "../lib/niza-operation-client.ts";
+import { validOperation } from "../lib/niza-operations.ts";
+import { readFilters, reportScope } from "../lib/niza-operation-report.ts";
+
 const missing={done:false,message:"No veo «Guardar» en esta pantalla."};
 test("rescate solo ante un obstáculo visual y sin acción ejecutada",()=>{
   assert.ok(visualObstacle("click",missing));
@@ -34,7 +38,7 @@ function setup(t){
     }};
   const doc={hidden:false,querySelector:()=>null};
   const win={};win.top=win;
-  const globals={navigator:{mediaDevices:devices},location:{origin},document:doc,window:win,
+  const globals={navigator:{mediaDevices:devices,userAgent:"Chrome/133.0",maxTouchPoints:0},location:{origin},document:doc,window:win,
     RTCRtpSender:{getCapabilities:()=>({codecs:[{mimeType:"video/H264"}]})}};
   for(const [key,value] of Object.entries(globals)){
     const prior=Object.getOwnPropertyDescriptor(globalThis,key);
@@ -91,4 +95,42 @@ test("corte por tiempo sin depender de otra respuesta del modelo",async t=>{
   const x=setup(t);x.connect();await x.rescue.authorize();
   const p=x.run();t.mock.timers.tick(12000);await p;
   assert.equal(x.state(),"armed");assert.equal(x.sent[0].readyState,"ended");assert.equal(x.sent[1],null);
+});
+
+test("el atasco queda documentado sin video, sin texto y sin confundir observación con éxito",async t=>{
+  const x=setup(t), rows=[], monitor=new ClinicalMonitor(row=>rows.push(row));
+  const run=(tool,result)=>x.rescue.outcome(tool,JSON.stringify(result),1,()=>true,reason=>{
+    const m=monitor.begin("stall_"+tool,"hands",performance.now(),()=>[]);
+    m.startStall(reason);
+    return m;
+  });
+  await run("click",{done:false,message:"«Dato privado» está detrás de la ventana «Vista»."});
+  assert.equal(rows[0].signal,"ui_covered");
+  await run("look_at_screen",{done:true});
+  assert.equal(rows.length,1);
+  await run("click",{done:true});
+  assert.equal(rows[1].result,"retry_ok");
+  assert.equal(rows[1].id,rows[0].id);
+  assert.equal(rows[1].points[0].stage,"video_off");
+  await run("find_ui_element",{done:true,total:0,message:"No encontré ese elemento en la vista activa."});
+  await run("click",{done:true});
+  assert.equal(rows.at(-1).result,"unresolved");
+  assert.ok(rows.every(row=>validOperation(row)));
+  assert.ok(!JSON.stringify(rows).includes("Dato privado"));
+  assert.ok(reportScope(readFilters(new URLSearchParams("area=stalls")),Date.now()).values.includes("stall_click"));
+});
+test("rescate con video conserva la causa al vencer el tiempo",async t=>{
+  const x=setup(t), rows=[], monitor=new ClinicalMonitor(row=>rows.push(row));
+  x.connect();await x.rescue.authorize();
+  await x.rescue.outcome("click",JSON.stringify(missing),1,()=>true,reason=>{
+    const m=monitor.begin("stall_click","hands",performance.now(),()=>[]);
+    m.startStall(reason);
+    return m;
+  });
+  x.rescue.stop("rescue_timeout");x.rescue.close();
+  assert.equal(rows.length,2);
+  assert.equal(rows[1].result,"rescue_timeout");
+  assert.equal(rows[1].signal,"ui_missing");
+  assert.equal(rows[1].points[0].stage,"video_on");
+  assert.ok(validOperation(rows[1]));
 });

@@ -1,3 +1,4 @@
+import type { Measure } from "./niza-operation-client.ts";
 import { isLiveVoiceModel, LIVE_MODEL_SPECS } from "./live-models.ts";
 
 // Una pista local deshabilitada mantiene el permiso de la pestaña durante la llamada.
@@ -26,6 +27,13 @@ export function visualObstacle(tool:string,r:Outcome){
     r.needsConfirmation||r.needsClarification||r.question||r.confirmationId||r.error||r.uncertain||r.saved||r.sent||r.appNotice||
     (!emptySearch&&r.done!==false&&r.pressed!==false&&r.found!==false)||typeof r.message!=="string")return false;
   return /^(?:No veo |No encontré ese |La referencia (?:ya no|no coincide)|Hay vari[oa]s (?:botones|controles|opciones|parecidos|destinos)|La opción está desactivada|La pantalla cambió antes de pulsar|«[^»]*» (?:ya no está en pantalla|está (?:desactivado|detrás de la ventana)))/iu.test(r.message);
+}
+function obstacleCode(message:string){
+  if(/^Hay vari/iu.test(message))return "ui_many";
+  if(/^«[^»]*» está detrás/iu.test(message))return "ui_covered";
+  if(/^(?:La opción|«[^»]*») está desactiv/iu.test(message))return "ui_disabled";
+  if(/^(?:La referencia|La pantalla|«[^»]*» ya no)/iu.test(message))return "ui_stale";
+  return "ui_missing";
 }
 const maxMs=12000;
 async function framesSent(sender:RTCRtpSender){
@@ -89,7 +97,11 @@ export class VisualRescue {
       if(epoch===this.epoch){this.disarm();this.set("denied");}
     }
   }
-  stop(){
+  private incident?:{tool:string;turn:number;measure:Measure};
+  stop(status:"unresolved"|"retry_ok"|"rescue_timeout"="unresolved"){
+    const incident=this.incident;
+    this.incident=undefined;
+    incident?.measure.endStall(status);
     const track=this.live;
     if(!track)return;
     this.live=undefined;
@@ -111,23 +123,39 @@ export class VisualRescue {
     this.video=undefined;this.tell=undefined;this.usedTurn=undefined;
     if(this.state!=="off")this.set("off");
   }
-  async outcome(tool:string,output:string,turn:number,current:()=>boolean):Promise<string>{
-    if(!this.source||!this.video)return output;
+  async outcome(tool:string,output:string,turn:number,current:()=>boolean,
+    report?:(reason:ReturnType<typeof obstacleCode>)=>Measure|undefined):Promise<string>{
     try{
       const result=JSON.parse(output) as Outcome;
-      if(!result||!current()||document.hidden||document.querySelector('input[type="password"]:not([hidden])')||
+      if(!result||!current()){this.stop();return output;}
+      const obstacle=visualObstacle(tool,result);
+      const pending=this.incident;
+      if(pending && (pending.turn!==turn||!observations.has(tool)||result.blocked||result.error||result.needsVoiceConfirmation)){
+        // Un paso exitoso de la misma herramienta no demuestra que la tarea clínica haya terminado.
+        const ok=pending.turn===turn&&pending.tool===tool&&!obstacle&&!result.blocked&&!result.error&&!result.partial&&
+          !result.inProgress&&!result.uncertain&&!result.needsConfirmation&&!result.needsVoiceConfirmation&&!result.needsClarification&&
+          (tool==="find_ui_element"?Number(result.total)>0:result.done===true||result.pressed===true);
+        this.stop(ok?"retry_ok":"unresolved");
+        if(!obstacle)return output;
+      }
+      if(obstacle&&report){
+        const measure=report(obstacleCode(String(result.message)));
+        if(measure)this.incident={tool,turn,measure};
+      }
+      if(!this.source||!this.video)return output;
+      if(document.hidden||document.querySelector('input[type="password"]:not([hidden])')||
         !this.valid(this.source)){this.stop();return output;}
       if(this.live){
         if(!observations.has(tool)||result.needsVoiceConfirmation||result.blocked||result.error||turn!==this.usedTurn)this.stop();
         return output;
       }
-      if(turn===this.usedTurn||!visualObstacle(tool,result))return output;
+      if(turn===this.usedTurn||!obstacle)return output;
       this.usedTurn=turn;
       const track=this.source.clone();
       this.live=track;
       this.set("sharing");
       track.addEventListener("ended",()=>{if(this.live===track)this.stop();},{once:true});
-      this.timer=setTimeout(()=>this.stop(),maxMs);
+      this.timer=setTimeout(()=>this.stop("rescue_timeout"),maxMs);
       const sender=this.video.sender;
       // No se envían píxeles durante la conexión ni tras una cancelación tardía.
       const attached=await Promise.race([sender.replaceTrack(track).then(()=>true),new Promise<boolean>(resolve=>setTimeout(()=>resolve(false),1200))]);
@@ -137,6 +165,7 @@ export class VisualRescue {
       if(this.live!==track)return output;
       if(!current()||document.hidden||!this.valid(this.source)){this.stop();return output;}
       track.enabled=true;
+      this.incident?.measure.step("video_on","ok");
       this.tell?.("Se comparte temporalmente la pestaña de SpeakDent. "+hint+" No anuncies este cambio.");
       // Deja pasar los primeros fotogramas antes de continuar la delegación.
       await new Promise(resolve=>setTimeout(resolve,650));

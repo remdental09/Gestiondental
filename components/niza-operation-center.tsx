@@ -21,6 +21,7 @@ function OperationRow({row,now}:{row:Operation;now:number}){
     <div className="nd-line"><strong>{tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
     {row.signal!=="none"&&<div className="nd-note">{signals[row.signal]}</div>}
+    {tools[row.tool][0]==="stalls"&&row.result!=="running"&&<div>{row.points.some(p=>p.stage==="video_on")?"Video activado":"Sin activación de video"}</div>}
     {row.points.some(p=>p.stage==="issued_check"&&p.code==="ok")&&<div>Documento emitido y releído</div>}
     {row.points.some(p=>p.stage==="mail_ack"&&p.code==="ok")&&<div>Envío aceptado · Recepción sin comprobar</div>}
     {row.result==="mail_unknown"&&<div className="nd-note">Comprobar en Enviados antes de repetir.</div>}

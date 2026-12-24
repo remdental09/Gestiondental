@@ -3153,7 +3153,11 @@ export function GptLivePanel({ taskScope = "", recordsReady = true, floating = f
                 else output=await rescue.outcome(item.name,output,budgetTurnRef.current,()=>
                   sameTurnAtCall() && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
                   orchestratorRef.current.isCurrent(operationEpoch) && voiceStatusRef.current==="connected" &&
-                  handoffScope.current===originScope && !chatOpenRef.current);
+                  handoffScope.current===originScope && !chatOpenRef.current, (reason)=>{
+                    const stall=monitor.begin("stall_"+item.name,mode,performance.now(),()=>[],explicitScope??patientAtCall);
+                    stall?.startStall(reason);
+                    return stall;
+                  });
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
               }
               // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.
