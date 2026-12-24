@@ -1,5 +1,6 @@
 import type { TracePoint, TraceCode } from "./live-diagnostic-trace.ts";
 import type { Tool, Result, Signal } from "./niza-operations.ts";
+import type { BudgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 // Las herramientas de documentos comparten nombre. Identificar la acción en memoria,
 // antes de encolar. Nunca enviar argumentos, folios, direcciones ni texto de errores.
@@ -15,6 +16,8 @@ export const voiceTools={
   prepare_budget_email:["documents","Preparar correo de presupuesto"],send_budget_email:["documents","Enviar presupuesto"],
   preview_budget_pdf:["documents","Vista previa del presupuesto"],output_budget_pdf:["documents","Salida del PDF de presupuesto"],
   print_budget:["documents","Imprimir presupuesto"],
+  make_budget:["documents","Preparar o guardar presupuesto"],
+  save_budget_draft:["documents","Guardar presupuesto"],
 } as const;
 export const voiceResults={
   existing:"Ficha ya registrada",correction:"Dato por corregir",continued:"Ingreso en curso",
@@ -54,7 +57,7 @@ export const checkpoints={
 };
 export const extraStages={video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
-export type Point={stage:TracePoint["stage"]|ExtraStage;code:TraceCode;ms:number};
+export type Point={stage:TracePoint["stage"]|ExtraStage;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;
 type Data=Record<string,unknown>;
 export const voiceSignals={...checkpoints,receipt:"Comprobante del envío",duplicate:"Coincidencia en la admisión"};
@@ -199,3 +202,4 @@ export function observeDocumentRequest(step:Observe,request:typeof fetch=fetch):
     return res;
   };
 }
+

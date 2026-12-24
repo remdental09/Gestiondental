@@ -1,6 +1,7 @@
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
 import type { TracePoint } from "./live-diagnostic-trace.ts";
+import { budgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 declare const __BUILD_TIME__:string;
 const endpoint="/api/live/operations";
@@ -164,6 +165,10 @@ export class Measure {
     try{
       const data=typeof output==="string"?JSON.parse(output):output;
       const v=data&&typeof data==="object"?data:{};
+      if(this.packet.tool==="make_budget"||this.packet.tool==="save_budget_draft"){
+        const detail=budgetDiagnostic(v);
+        if(detail)this.evidence.push({stage:"content",code:"blocked",ms:0,budgetDiagnostic:detail});
+      }
       voiceOutcome(this.packet.tool,v,this.points(),(s,c)=>this.step(s,c));
       const points=this.points();
       let result=classify(this.packet.tool,v,points);
@@ -217,3 +222,4 @@ export class ClinicalMonitor {
     this.scope=undefined;this.expires=0;this.flow="";
   }
 }
+

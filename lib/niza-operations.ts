@@ -1,5 +1,6 @@
 import { voiceTools, voiceResults, voiceSignals, voiceCause, voiceResult, extraStages, type Point } from "./niza-operation-voice.ts";
 import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
+import { validBudgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
 export const areas = { stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
@@ -55,7 +56,7 @@ export type Operation = {
   browser:keyof typeof browsers; mode:keyof typeof modes; tool:Tool; result:Result; signal:Signal;
   ms:number; points:Point[]; requested:number; confirmed:number; checked:number|null;
 };
-export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
+export const writeTools = new Set<Tool>(["fill_new_patient_form","document_save","document_issue","manage_clinical_document","save_budget_draft","save_clinical_review","save_reviewed_evolution","revise_existing_evolution",
   "remove_existing_evolution","set_tooth_status","set_tooth_surface","mark_teeth"]);
 export const issues:Result[] = ["unresolved","rescue_timeout","mail_failed","mail_unknown","failed","partial","mismatch","interrupted","blocked","unknown","unverified","stalled"];
 export const isTool = (key:string):key is Tool => Object.hasOwn(tools,key);
@@ -86,7 +87,9 @@ export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is O
     !bounded(x.ms,3600000)||!bounded(x.requested,10000)||!bounded(x.confirmed,x.requested)||
     !(x.checked===null||bounded(x.checked,x.confirmed)))return false;
   return Array.isArray(x.points)&&x.points.length<=32&&x.points.every(p=>p&&typeof p==="object"&&
-    Object.keys(p).length===3&&allowed(operationStages,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
+    (Object.keys(p).length===3 || Object.keys(p).length===4 && Object.hasOwn(p,"budgetDiagnostic") &&
+      (x.tool==="make_budget"||x.tool==="save_budget_draft") && p.stage==="content" && p.code==="blocked" && validBudgetDiagnostic(p.budgetDiagnostic)) &&
+    allowed(operationStages,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
 }
 type Row=Record<string,unknown>;
 export function classify(tool:Tool,v:Row,points:Point[]):Result {
@@ -138,3 +141,4 @@ export function cause(result:Result,points:Point[],online=true):Signal {
   if(point.stage==="post_read"||point.stage==="pre_read")return "readback";
   return "unknown";
 }
+

@@ -5,6 +5,7 @@ import { areas, browsers, issues, modes, platforms, results, signals, tools, ope
 import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
+import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
 
 const endpoint="/api/live/operations";
 const stamp=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -21,6 +22,7 @@ function OperationRow({row,now}:{row:Operation;now:number}){
     <div className="nd-line"><strong>{tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
     {row.signal!=="none"&&<div className="nd-note">{signals[row.signal]}</div>}
+    {row.points.filter(p=>p.budgetDiagnostic).map((p,i)=><div key={i} className="nd-note">{budgetDiagnosticText(p.budgetDiagnostic!)}</div>)}
     {tools[row.tool][0]==="stalls"&&row.result!=="running"&&<div>{row.points.some(p=>p.stage==="video_on")?"Video activado":"Sin activación de video"}</div>}
     {row.points.some(p=>p.stage==="issued_check"&&p.code==="ok")&&<div>Documento emitido y releído</div>}
     {row.points.some(p=>p.stage==="mail_ack"&&p.code==="ok")&&<div>Envío aceptado · Recepción sin comprobar</div>}
@@ -203,3 +205,4 @@ export function NizaOperationCenter(){
     `}</style>
   </section>;
 }
+

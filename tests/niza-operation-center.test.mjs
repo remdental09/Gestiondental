@@ -66,7 +66,7 @@ test("cliente omite argumentos, nombres, cuerpos, fichas y herramientas de otros
   const monitor=new ClinicalMonitor(e=>received.push(e));
   const trace=new NizaTrace("find_patient",4);
   trace.add("http","ok",12);
-  assert.equal(monitor.begin("make_budget","hands",0,()=>[]),undefined);
+  assert.equal(monitor.begin("manage_patient_finance","hands",0,()=>[]),undefined);
   const begin=(name,scope)=>monitor.begin(name,"hands",performance.now(),()=>trace.snapshot(),scope);
   begin("find_patient").finish({matchCount:1,foundInApp:true,matches:[{id:7654321,name:"PRUEBA PRIVADA"}]});
   begin("open_patient_record",7654321).finish({internalAccess:true});
@@ -195,3 +195,4 @@ test("las operaciones largas sin cierre son visibles al filtrar problemas y admi
   assert.equal((await operationReport(db,initial)).recent[0].result,"verified");
   db.close();
 });
+
