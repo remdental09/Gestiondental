@@ -34,8 +34,8 @@ export function NizaDeveloperPanel() {
   return <section className="space-y-4 rounded-xl border border-[#dbd2ca] bg-[#f8f2ec] p-4 md:p-5" data-testid="niza-developer-panel">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-xl font-semibold text-[#2b2540]">Niza · administración técnica</h2><p className="text-sm text-[#6b6a7c]">Uso global, créditos y diagnóstico. Exclusivo del equipo de desarrollo.</p></div><button type="button" onClick={()=>void load()} disabled={loading} className="rounded-lg border border-[#dbd2ca] bg-white px-3 py-2 text-sm">{loading?"Actualizando…":"Actualizar"}</button></div>
     {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
+    {summary?.canEditCredit&&<DeveloperVoiceMetricsPanel data={summary.accountUsage}/>}
     {summary?.canEditCredit&&<>
-      <DeveloperVoiceMetricsPanel data={summary.accountUsage}/>
       <NizaOperationCenter/>
       <div className="rounded-lg border border-[#dbd2ca] bg-white p-4" data-testid="niza-organization-cost">
         <h3 className="font-semibold">Gasto oficial de la organización</h3>
