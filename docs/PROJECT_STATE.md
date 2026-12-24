@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Niza · Diagnóstico y aprendizaje técnico · 24 de diciembre de 2026
+
+- Ante una traba, la respuesta de herramienta lleva el motivo técnico y el estado del registro. La confirmación exige releer ese desenlace en D1. Sin acuse se informa que falta confirmación. Solo se reintenta telemetría.
+- Desarrollador → Centro de Diagnóstico → Aprendizaje técnico. Se comparan las dos últimas compilaciones positivas observadas en los últimos 2.000 eventos de 30 días. Los patrones se agrupan por recorrido, códigos de etapas, resultado, señal y tipo de rechazo. Se muestran hasta 20 por signo. Las acciones verificadas y las órdenes cumplidas con evidencia se cuentan por separado. Las esperas, cancelaciones y paradas voluntarias son neutras. La corrección corresponde a la señal técnica del formulario. Las consultas de aranceles, borradores y presupuestos también se contrastan con sus herramientas.
+- Comparación por herramienta, modalidad y plataforma. Se informa volumen, señales negativas, porcentaje favorable y tiempo medio de los eventos evaluables. Umbral inicial conservador de diez recorridos distintos por grupo y versión, sin truncamiento ni descartes. Una tendencia es descriptiva y no autoriza incorporar código. Los eventos del navegador son indicios, nunca prueba clínica independiente.
+- Para Codex, crear una conexión MCP separada a https://speakdent.cl/mcp con el alcance exclusivo `niza:diagnostics:read` y opcionalmente `offline_access`. Requiere consentimiento OAuth de una cuenta desarrolladora configurada. El permiso técnico ofrece solo `read_niza_diagnostics`, sin parámetros ni acceso a herramientas clínicas. La conexión clínica previa no adquiere ese permiso.
+- El procedimiento en `.agents/skills/niza-diagnostico/SKILL.md` usa `scripts/niza-triage.mjs` con agregados por entrada estándar y pruebas locales. No hay modificaciones automáticas de modelos, fichas, permisos ni despliegues. Sin nueva tabla ni copia de datos personales. Reversión mediante revert del cambio y revocación de concesiones técnicas antes de volver a un Worker sin separación de alcances.
+
 ## Rescate visual en PC · 24 de diciembre de 2026
 
 - Desarrollador → Centro de Diagnóstico de Niza → Área → Atascos de pantalla. En voz de PC se registra cada obstáculo visual reconocido, incluso sin video. El recorrido conserva causa, herramienta, duración y activación de video. «Paso posterior completado» indica éxito de la misma herramienta en el turno, sin certificar el objetivo clínico. Solo se envían códigos, sin imágenes, texto ni argumentos.

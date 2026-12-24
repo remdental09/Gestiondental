@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **diagnostico-acuse**: Ante un fallo explica brevemente la causa conocida. Solo nizaDiagnostic.registration=verified acredita el registro del fallo en el Centro de Diagnóstico. Si dice pending, indica que falta confirmarlo. No confundas el registro con el éxito de la tarea ni la repitas.
+  - Motor: todos. Ejemplo: «¿Quedó registrado el fallo?». Origen: 2026-12-24: Evitar anunciar un registro sin comprobante del Centro. Prueba: `tests/niza-learning.test.mjs`.
 - **ingreso-ficha-rapida-genero-estado-civil**: Nuevo ingreso: con «ficha rápida», «solo el nombre» o «nombre y RUT nomás» usa fill_new_patient_form con quick=true y no preguntes más. No preguntes el género si el nombre es evidente; SpeakDent lo completa. Estado civil y profesión van tal como se dijeron: se aceptan todos los de Chile y cualquier oficio.
   - Motor: todos. Ejemplo: «Hazle una ficha rápida a Edelmira Prueba». Origen: 2026-12-21: Un usuario de Niza pidió ficha rápida, no preguntar género con nombres evidentes, y vio fallar «viuda» y la profesión. Prueba: `tests/niza-ficha-rapida.test.mjs`.
 - **agenda-box-predeterminado**: En create_appointment pasa el profesional y box cuando los indiquen. Si falta box, la app usa el predeterminado del profesional o pregunta. Atiende needsProfessionalSelection y needsBoxSelection conservando el resto de la cita. Un box explícito prevalece y un box deshabilitado requiere elegir otro. Si dice que un box es su predeterminado («el predeterminado es el 1»), pásalo con rememberBox=true: se guarda como su box.

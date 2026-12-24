@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { LearningReport } from "@/lib/niza-learning";
 import { areas, browsers, issues, modes, platforms, results, signals, tools, operationStages, type Operation } from "@/lib/niza-operations";
 import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
@@ -84,6 +85,7 @@ export function NizaOperationCenter(){
       <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
+    <Learning key={refresh}/>
     <div className="nd-line nd-shortcuts">
       <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions"});}}>Órdenes y ejecución</button>
       <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions",status:"issues"});}}>Órdenes por revisar</button>
@@ -215,3 +217,36 @@ export function NizaOperationCenter(){
   </section>;
 }
 
+
+function Learning(){
+  const [data,setData]=useState<LearningReport>();
+  const [status,setStatus]=useState("");
+  async function read(){
+    setStatus("Consultando…");
+    try{
+      const res=await fetch(endpoint+"?learning=1",{cache:"no-store"});
+      if(!res.ok)throw Error();
+      setData(await res.json());setStatus("");
+    }catch{setStatus("No se pudo leer el informe.");}
+  }
+  return <details onToggle={e=>{if(e.currentTarget.open&&!data)void read();}}>
+    <summary>Aprendizaje técnico y comparación de versiones</summary>
+    <p role="status">{status}</p>
+    {data&&<>
+      <p>Últimos 30 días, independiente de los filtros. Hasta 2.000 eventos. {data.truncated&&"Muestra parcial."} {data.blind} señales negativas sin causa precisa en la última versión. {data.active} en curso. {data.excluded} descartados.</p>
+      <p>Antes · {data.beforeBuild?version(data.beforeBuild):"Sin referencia"} / Después · {data.afterBuild?version(data.afterBuild):"Sin datos"}</p>
+      <p>El porcentaje y el tiempo medio consideran solo verificaciones y señales negativas. En órdenes se compara el cumplimiento con evidencia, separado del guardado. Una tendencia requiere 10 recorridos por versión y pruebas antes de publicar.</p>
+      {data.failures.length>0&&<strong>Prioridades por recorridos distintos</strong>}
+      {data.failures.map((p,i)=><p key={i}>{tools[p.tool][1]} · {results[p.result]} · {signals[p.signal]}{p.reason&&" · "+p.reason} · {p.flows} recorridos · {p.count} eventos · {modes[p.mode]} · {platforms[p.platform]}</p>)}
+      {data.verified.length>0&&<details>
+        <summary>Procedimientos con verificación</summary>
+        {data.verified.map((p,i)=><p key={i}>{tools[p.tool][1]} · {modes[p.mode]} · {platforms[p.platform]} · {p.flows} recorridos · {p.count} eventos<br/>
+          {p.stages.map(s=>operationStages[s.split(".")[0] as keyof typeof operationStages]).join(" → ")}</p>)}
+      </details>}
+      {data.comparisons.map(({tool,mode,platform,before,after,trend})=><details key={[tool,mode,platform].join("/")}>
+        <summary>{tools[tool][1]} · {modes[mode]} · {platforms[platform]} · {({insufficient:"Evidencia insuficiente",regression:"Posible retroceso",candidate:"Mejora por verificar",unchanged:"Sin mejora comprobada"})[trend]}</summary>
+        {[before,after].map((m,i)=><p key={i}>{i?"Después":"Antes"} · {m.flows} recorridos evaluables · {tool==="intent_review"?m.met+" cumplidas":m.verified+" verificadas"} · {m.negative} negativas · {m.neutral} neutras · {percentage(m.verified+m.met,m.verified+m.met+m.negative)} · {seconds(m.meanMs)}</p>)}
+      </details>)}
+    </>}
+  </details>;
+}

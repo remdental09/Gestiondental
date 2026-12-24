@@ -1,14 +1,50 @@
 import { IntentMonitor } from "./niza-intent.ts";
 import { actionName, voiceContext, voiceOutcome, type Point } from "./niza-operation-voice.ts";
 import { visualObstacle, obstacleCode } from "./live-visual-rescue.ts";
-import { tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
+import { signals, results, issues, tools, classify, cause, device, isTool, validOperation, type Operation, type Signal } from "./niza-operations.ts";
 import type { TracePoint } from "./live-diagnostic-trace.ts";
-import { budgetDiagnostic } from "./niza-budget-diagnostic.ts";
+import { budgetDiagnostic, budgetDiagnosticText } from "./niza-budget-diagnostic.ts";
 
 declare const __BUILD_TIME__:string;
 const endpoint="/api/live/operations";
 const key="speakdent.operations.v1";
 const maxPending=512;
+type Ack={id:string;result:Operation["result"]};
+type Delivery=boolean|Ack[];
+const receipts=new WeakMap<Operation,Promise<boolean>>();
+const confirm=new WeakMap<Operation,(ok:boolean)=>void>();
+export function technicalFailure(event:Operation){
+  if(!issues.includes(event.result)&&event.result!=="correction")return;
+  if(event.signal==="human_stop"||event.signal==="record_stop")return;
+  const detail=event.points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic;
+  const reason=detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
+    event.signal==="unknown"||event.signal==="none"?"Causa exacta sin determinar":
+    ["context","task_gate","recipient","server","validation"].includes(event.signal)?
+      signals[event.signal]+". Causa exacta sin determinar":signals[event.signal];
+  return {action:tools[event.tool][1],outcome:results[event.result],reason};
+}
+export async function withDiagnostic(output:string,event?:Operation,wait=550){
+  if(!event)return output;
+  const failure=technicalFailure(event);
+  if(!failure)return output;
+  const receipt=receipts.get(event);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const registered=receipt&&await Promise.race([receipt,new Promise<false>(resolve=>{timer=setTimeout(()=>resolve(false),wait)})]);
+  clearTimeout(timer);
+  const diagnostic={...failure,registration:registered?"verified":"pending"};
+  try{
+    const data=JSON.parse(output);
+    if(data&&typeof data==="object"&&!Array.isArray(data))return JSON.stringify({...data,nizaDiagnostic:diagnostic});
+  }catch{/* No cambiar el formato de una respuesta inesperada. */}
+  return output;
+}
+export function diagnosticNotice(event:Operation,show:(message:string)=>void){
+  const f=technicalFailure(event);
+  if(!f)return;
+  const title=f.action+" · "+f.outcome+". "+f.reason;
+  show(title+" · Registro pendiente de confirmación.");
+  void receipts.get(event)?.then(ok=>{if(ok)show(title+" · Registrado en el Centro de Diagnóstico.");});
+}
 
 // Una entrada por UUID. Un acuse tardío del inicio nunca elimina el desenlace.
 export class ReportQueue {
@@ -17,8 +53,8 @@ export class ReportQueue {
   private retry?:ReturnType<typeof setTimeout>;
   private delay=1500;
   private store?:Pick<Storage,"getItem"|"setItem">;
-  private send:(batch:Operation[])=>Promise<boolean>;
-  constructor(send:(batch:Operation[])=>Promise<boolean>,store?:Pick<Storage,"getItem"|"setItem">){
+  private send:(batch:Operation[])=>Promise<Delivery>;
+  constructor(send:(batch:Operation[])=>Promise<Delivery>,store?:Pick<Storage,"getItem"|"setItem">){
     this.send=send;
     this.store=store;
     try {
@@ -32,6 +68,7 @@ export class ReportQueue {
   }
   push(event:Operation){
     if(!validOperation(event))return;
+    if(technicalFailure(event))receipts.set(event,new Promise<boolean>(resolve=>confirm.set(event,resolve)));
     this.pending=[...this.pending.filter(v=>v.id!==event.id),event].slice(-maxPending);
     this.persist();
     void this.flush();
@@ -45,7 +82,12 @@ export class ReportQueue {
     try{
       while(this.pending.length){
         const batch=this.pending.slice(0,6);
-        if(!await this.send(batch))break;
+        const ack=await this.send(batch);
+        if(!ack)break;
+        for(const item of batch){
+          confirm.get(item)?.(Array.isArray(ack)&&ack.some(v=>v?.id===item.id&&v.result===item.result));
+          confirm.delete(item);
+        }
         this.pending=this.pending.filter(v=>!batch.includes(v));
         this.persist();
         this.delay=1500;
@@ -71,7 +113,9 @@ function reports(){
       if(navigator.onLine===false)return false;
       const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",keepalive:true,
         headers:{"Content-Type":"application/json"},body:JSON.stringify(batch),signal:AbortSignal.timeout(12000)});
-      return response.ok && (await response.json() as {recorded?:boolean}).recorded===true;
+      if(!response.ok)return false;
+      const data=await response.json() as {recorded?:boolean;receipts?:Ack[]};
+      return data.recorded===true?(Array.isArray(data.receipts)?data.receipts:[]):false;
     },local);
   }
   return queue;
@@ -87,6 +131,7 @@ export function connectReports(){
 type Packet=Pick<Operation,"id"|"flow"|"at"|"tool"|"mode"|"build"|"browser"|"platform">;
 const bounded=(n:number)=>Math.max(0,Math.min(10000,Math.floor(n)||0));
 export class Measure {
+  terminal?:Operation;
   private packet:Packet;
   private started:number;
   private active=true;
@@ -141,8 +186,10 @@ export class Measure {
     if(result!=="running"){this.active=false;clearTimeout(this.timer);this.forget();}
     try{
       const {requested,confirmed,checked}=this;
-      this.emit({...this.packet,result,signal,ms:Math.min(3600000,Math.max(0,Math.round(performance.now()-this.started))),
-        points:this.points(),requested,confirmed,checked});
+      const event:Operation={...this.packet,result,signal,ms:Math.min(3600000,Math.max(0,Math.round(performance.now()-this.started))),
+        points:this.points(),requested,confirmed,checked};
+      if(result!=="running")this.terminal=event;
+      this.emit(event);
     }catch{/* Un fallo de telemetría no cambia la respuesta de Niza. */}
   }
   private obstacle?:Signal;

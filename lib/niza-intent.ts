@@ -5,6 +5,7 @@ import type {Point} from "./niza-operation-voice.ts";
 export const intentStages={
   first_call:"Primera herramienta",said_done:"Niza anunció un resultado",said_plan:"Niza ofreció ejecutar",asked_data:"Pregunta de Niza",
   want_search:"Buscar paciente",want_record:"Abrir ficha",want_patient:"Ingresar paciente",
+  want_tariff:"Consultar aranceles",want_drafts:"Consultar borradores",want_budgets:"Listar presupuestos",
   want_budget:"Preparar presupuesto",want_edit:"Editar presupuesto",want_save_budget:"Guardar presupuesto",
   want_show:"Mostrar presupuesto",want_discard:"Descartar borrador",want_send_budget:"Enviar presupuesto",
   want_print:"Imprimir",want_save:"Guardar",want_send:"Enviar por correo",
@@ -16,6 +17,7 @@ export const intentStages={
 } as const;
 const actions={
   want_search:["find_patient"],want_record:["open_patient_record"],want_patient:["fill_new_patient_form"],
+  want_tariff:["search_budget_tariffs"],want_drafts:["list_budget_drafts"],want_budgets:["list_patient_budgets"],
   want_budget:["open_budget_draft","make_budget","resume_budget_draft"],
   want_edit:["edit_budget_draft","make_budget","apply_budget_protocol"],
   want_save_budget:["save_budget_draft","make_budget"],want_show:["show_budget_draft","preview_budget_pdf"],
@@ -57,12 +59,14 @@ const goalsOf=(s:string):Goal[]=>{
     if(/\b(?:busca|buscame|encuentra|localiza) (?:a |al |el paciente |la paciente |paciente )/.test(part))add("want_search");
     if(/\b(?:abre|abreme|muestra|muestrame|entra a) (?:la |el )?(?:ficha|registro clinico)\b/.test(part))add("want_record");
     if(/\b(?:crea|ingresa|registra|inscribe|agrega) (?:a |al )?(?:(?:un|el|una|la|nuevo|nueva) )*(?:paciente|ficha nueva)\b/.test(part)&&!kind)add("want_patient");
-    if(kind==="budget"){
+    const list=/\b(?:lista|listame|busca|buscame|consulta|muestrame|muestra) (?:el |los |mis |todos los )?(aranceles|arancel|borradores|presupuestos)\b/.exec(part);
+    if(list)add(list[1]==="presupuestos"?"want_budgets":list[1]==="borradores"?"want_drafts":"want_tariff");
+    if(kind==="budget"&&!list){
       if(/\b(?:haz|hazme|prepara|preparame|crea|creame|genera|arma|abre|retoma|inicia|confecciona)\b/.test(part))add("want_budget");
       if(/\b(?:agrega|anade|incluye|modifica|cambia|edita|quita|asigna)\w*\b/.test(part))add("want_edit");
       if(/\b(?:muestra|muestrame|muestralo|visualiza|ver en pantalla)\b/.test(part))add("want_show");
     }
-    if(!kind&&/\b(?:agrega|anade|cambia|modifica)\b.*\b(?:prestacion|precio|descuento|arancel)\b/.test(part))add("want_edit");
+    if(!kind&&/\b(?:agrega|anade|cambia|modifica)\b.*\b(?:prestacion|precio|descuento|arancel|valor de la prestacion)\b/.test(part))add("want_edit");
     if(/\b(?:descarta(?:lo)?|desecha)\b/.test(part)&&(kind==="budget"||/borrador/.test(part)))add("want_discard");
     if(/\b(?:guarda(?:lo|la|me)?|graba(?:lo|la)?|quiero guardar|puedes guardar)\b/.test(part))
       add(kind==="budget"?"want_save_budget":kind==="evolution"?"want_save_evolution":kind==="document"?"want_save_document":kind==="periodontal"?"want_periodontal":"want_save");
@@ -102,6 +106,7 @@ const match=(goal:Goal,c:Call)=>(actions[goal] as readonly Tool[]).includes(c.to
 function evidence(goal:Goal,c:Call){
   if(!match(goal,c)||!c.result)return false;
   if(goal==="want_record")return c.result==="selected";
+  if(["want_tariff","want_drafts","want_budgets"].includes(goal))return ["read","executed","empty","verified"].includes(c.result);
   if(goal==="want_show")return c.result==="executed"||c.result==="read";
   if(goal==="want_print")return c.result==="printing"||c.result==="executed"||c.result==="verified";
   if(goal==="want_search")return c.result==="identified"||c.result==="read";

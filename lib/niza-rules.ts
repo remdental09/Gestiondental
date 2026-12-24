@@ -60,6 +60,15 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"diagnostico-acuse",tipo:"comportamiento",motores:"base",
+    orden:["quedo registrado"],ejemplo:"¿Quedó registrado el fallo?",
+    regla:"Ante un fallo explica brevemente la causa conocida. Solo nizaDiagnostic.registration=verified acredita el registro del fallo en el Centro de Diagnóstico. Si dice pending, indica que falta confirmarlo. No confundas el registro con el éxito de la tarea ni la repitas.",
+    capaVoz:"Si falla, di la causa conocida y confirma el registro en el Centro de Diagnóstico solo con nizaDiagnostic.registration=verified. Con pending di que falta confirmarlo.",
+    codigo:{archivo:"lib/niza-operation-client.ts",contiene:"withDiagnostic"},
+    origen:{fecha:"2026-12-24",motivo:"Evitar anunciar un registro sin comprobante del Centro."},
+    prueba:"tests/niza-learning.test.mjs",estado:"vigente",
+  },
+  {
     id:"rescate-visual-pc",tipo:"motor",motores:"base",
     orden:["rescate visual","no encuentro el botón"],ejemplo:"No encuentro el botón en esta ventana",
     regla:"En PC, usa el video autorizado solo para resolver un obstáculo visual. En el navegador, solo los desarrolladores pueden autorizar la pestaña y conservarla entre llamadas sin transmitir video al colgar. En SpeakDent para Windows, con permiso previo, activa y corta el video automáticamente sin pedir una pestaña. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.",

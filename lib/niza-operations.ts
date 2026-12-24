@@ -124,6 +124,7 @@ export function classify(tool:Tool,v:Row,points:Point[]):Result {
     if(v.saved===true||v.verified===false)return "unverified";
     if(points.some(p=>p.code==="blocked"))return "blocked";
     if(v.prepared===true||v.ready===true)return "ready";
+    if(tool==="search_budget_tariffs"&&Array.isArray(v.results))return v.results.length?"read":"empty";
     if(tool==="get_screen_state"&&Object.keys(v).length>0)return "read";
     if(tool==="get_budget_draft"&&typeof v.draftId==="string")return "read";
     if(v.done===true||v.pressed===true||v.updated===true||v.loaded===true||v.discarded===true||

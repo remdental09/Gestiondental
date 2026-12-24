@@ -1,6 +1,7 @@
 import {env} from "cloudflare:workers";
 import {getChatGPTUser,managesSpace,spaceRoleOf} from "@/app/chatgpt-auth";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
+import {readLearning} from "@/app/niza-learning-db";
 import {parseBatch} from "@/lib/niza-operation-input";
 import {readFilters} from "@/lib/niza-operation-report";
 import {recordOperations,operationReport,flowHistory} from "@/app/niza-operations-db";
@@ -16,8 +17,8 @@ export async function POST(request:Request){
   if(!batch)return json({recorded:false},400);
   try{
     if(!env.DB)return json({recorded:false},503);
-    await recordOperations(env.DB,batch);
-    return json({recorded:true});
+    const receipts=await recordOperations(env.DB,batch);
+    return json({recorded:true,receipts});
   }catch{return json({recorded:false},503);}
 }
 
@@ -28,6 +29,7 @@ export async function GET(request:Request){
   const params=new URL(request.url).searchParams;
   try{
     if(!env.DB)return json({error:"Diagnóstico no disponible."},503);
+    if(params.get("learning")==="1")return json(await readLearning(env.DB));
     const flow=params.get("flow");
     if(flow!==null){
       if(!/^[0-9a-f-]{36}$/.test(flow))return json({error:"Recorrido inválido."},400);
