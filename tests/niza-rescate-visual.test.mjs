@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { VisualRescue, reserveRescue, visualObstacle } from "../lib/live-visual-rescue.ts";
+
+const missing={done:false,message:"No veo «Guardar» en esta pantalla."};
+test("rescate solo ante un obstáculo visual y sin acción ejecutada",()=>{
+  assert.ok(visualObstacle("click",missing));
+  assert.ok(visualObstacle("find_ui_element",{done:true,total:0,message:"No encontré ese elemento en la vista activa."}));
+  assert.ok(visualObstacle("press_button",{pressed:false,message:"«Guardar» está detrás de la ventana «Vista»."}));
+  assert.ok(visualObstacle("type_text",{done:false,message:"«Nombre» está desactivado: revisa."}));
+  for(const extra of [{pressed:true},{done:true},{needsVoiceConfirmation:true},{partial:true},{uncertain:true},{blocked:true},{message:"No tienes permiso."},{message:"Error de red."}])
+    assert.equal(visualObstacle("click",{...missing,...extra}),false);
+  for(const name of ["send_budget_email","open_patient_record","save_clinical_review","stop_ui_actions","look_at_screen"])
+    assert.equal(visualObstacle(name,missing),false);
+});
+
+function setup(t){
+  let handle,source,choose,now;
+  const sent=[],notes=[];
+  const origin="https://test.invalid";
+  class Track extends EventTarget {
+    enabled=true;readyState="live";
+    stop(){this.readyState="ended";}
+    getSettings(){return {displaySurface:"browser"};}
+    getCaptureHandle(){return {origin,handle};}
+    clone(){return Object.assign(new Track(),{enabled:this.enabled});}
+  }
+  const devices={setCaptureHandleConfig(c){handle=c.handle;},
+    async getDisplayMedia(options){
+      assert.equal(options.audio,false);
+      assert.equal(options.surfaceSwitching,"exclude");
+      source=new Track();choose?.(source);
+      return {getVideoTracks:()=>[source],getTracks:()=>[source]};
+    }};
+  const doc={hidden:false,querySelector:()=>null};
+  const win={};win.top=win;
+  const globals={navigator:{mediaDevices:devices},location:{origin},document:doc,window:win,
+    RTCRtpSender:{getCapabilities:()=>({codecs:[{mimeType:"video/H264"}]})}};
+  for(const [key,value] of Object.entries(globals)){
+    const prior=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>{if(prior)Object.defineProperty(globalThis,key,prior);else delete globalThis[key];});
+  }
+  const sender={async replaceTrack(track){sent.push(track);}};
+  const peer={addTransceiver(type,opts){assert.equal(type,"video");assert.equal(opts.direction,"sendonly");return {sender,currentDirection:"sendonly"};}};
+  const rescue=new VisualRescue(s=>now=s);
+  const connect=(mobile=false,model="gpt-live-1.2")=>{reserveRescue(peer,mobile);rescue.connect(peer,model,s=>notes.push(s));};
+  t.after(()=>rescue.close());
+  return {rescue,connect,source:()=>source,state:()=>now,select:fn=>choose=fn,sent,sender,notes,doc,
+    run:(turn=1,tool="click",result=missing)=>rescue.outcome(tool,JSON.stringify(result),turn,()=>true)};
+}
+test("sin permiso, en móvil o con Live 1.1 nunca se envía video",async t=>{
+  const x=setup(t);
+  x.connect(true);await x.rescue.authorize();assert.equal(x.source(),undefined);
+  x.connect(false,"gpt-live-1.1");await x.rescue.authorize();assert.equal(x.source(),undefined);
+  x.connect();await x.run();assert.equal(x.sent.length,0);
+  for(const choice of [s=>s.getCaptureHandle=()=>({origin:"https://test.invalid",handle:"otra"}),s=>s.getSettings=()=>({displaySurface:"monitor"}),s=>s.getCaptureHandle=()=>null]){
+    x.select(choice);await x.rescue.authorize();assert.equal(x.source().readyState,"ended");assert.equal(x.state(),"denied");
+  }
+  assert.equal(x.sent.length,0);
+});
+test("la sesión mantiene audio, solo adjunta el clon al fallar y se desactiva al resolver",async t=>{
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  assert.equal(x.source().enabled,false);assert.equal(x.sent.length,0);
+  await x.run(1,"click",{done:true});assert.equal(x.sent.length,0);
+  assert.ok(JSON.parse(await x.run()).visualRescue);
+  assert.equal(x.sent[0].enabled,true);assert.notEqual(x.sent[0],x.source());
+  await x.run(1,"look_at_screen",{done:true});assert.equal(x.state(),"sharing");
+  await x.run(1,"click",{done:true});assert.equal(x.state(),"armed");
+  assert.equal(x.sent[0].readyState,"ended");assert.equal(x.sent.at(-1),null);
+  await x.run();assert.equal(x.sent.length,2);
+  const next=x.run(2);x.rescue.disarm();await next;
+  assert.equal(x.source().readyState,"ended");assert.equal(x.sent.at(-1),null);
+});
+test("cambio de pestaña y cierre con conexión en curso no dejan video",async t=>{
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  const p=x.run();x.source().dispatchEvent(new Event("capturehandlechange"));await p;
+  assert.equal(x.state(),"available");assert.equal(x.sent[0].readyState,"ended");
+  await x.rescue.authorize();const q=x.run(2);x.rescue.close();await q;
+  assert.equal(x.state(),"off");assert.equal(x.source().readyState,"ended");
+  assert.equal(x.sent.at(-1),null);
+});
+test("si no salen fotogramas se conserva el fallo original y se desconecta",async t=>{
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  x.sender.getStats=async()=>new Map();
+  assert.deepEqual(JSON.parse(await x.run()),missing);
+  assert.equal(x.state(),"armed");assert.equal(x.sent.at(-1),null);
+});
+test("corte por tiempo sin depender de otra respuesta del modelo",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  const p=x.run();t.mock.timers.tick(12000);await p;
+  assert.equal(x.state(),"armed");assert.equal(x.sent[0].readyState,"ended");assert.equal(x.sent[1],null);
+});

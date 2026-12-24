@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"rescate-visual-pc",tipo:"motor",motores:"base",
+    orden:["rescate visual","no encuentro el botón"],ejemplo:"No encuentro el botón en esta ventana",
+    regla:"En PC, usa el video autorizado solo para resolver un obstáculo visual. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.",
+    codigo:{archivo:"lib/live-visual-rescue.ts",contiene:"visualObstacle"},
+    origen:{fecha:"2026-12-24",motivo:"Niza se detenía al perder una referencia de pantalla."},
+    prueba:"tests/niza-rescate-visual.test.mjs",estado:"vigente",
+  },
+  {
     id:"voz-busqueda-evolucion-agil",tipo:"motor",motores:"base",
     orden:["busca la ficha","prepara una evolución"],ejemplo:"Busca la ficha y prepara una evolución",
     regla:"Busca por nombre sin esperar el plazo de un RUT. La evolución básica por voz usa una pasada salvo configuración explícita. Conserva la revisión completa y verifica el guardado.",

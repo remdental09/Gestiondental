@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Rescate visual en PC · 24 de diciembre de 2026
+
+- En una llamada conectada de GPT-Live 1.2 con video negociado, el profesional puede autorizar la pestaña de SpeakDent una vez. Requiere Capture Handle y H.264. La aplicación comprueba origen e identificador aleatorio y rechaza ventanas, monitores y otras pestañas. El navegador mantiene el indicador de captura mientras el permiso siga activo. La pista local queda deshabilitada entre rescates.
+- Solo ante un obstáculo de interfaz se conecta un clon de video a la sesión. Se desconecta al completar el paso, cambiar de ficha, interrumpir, ocultar o agotar 12 segundos. Una activación por turno. La revocación o cierre libera la fuente. No se guardan imágenes localmente ni en el diagnóstico. Los fotogramas ya enviados pueden seguir en el contexto del proveedor. La vista puede incluir datos clínicos y ocasionar consumo de video.
+
 ## Búsqueda y evolución por voz · 23 de diciembre de 2026
 
 - La búsqueda nominal simple espera hasta 200 ms si falta la transcripción final. Los números, el RUT y las aclaraciones de identidad mantienen el margen de seis segundos. En búsqueda junto al motor se miden por separado la espera de entrada, la consulta HTTP y la carga del motor, que puede solaparse con la consulta.

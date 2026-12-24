@@ -50,7 +50,7 @@ export type LiveModelConfig = {
   speechEagerness: SpeechEagerness | null;
   /** Minutos sin volver a intentar el principal tras un rechazo explícito. */
   cooldownMinutes: number;
-  /** Video/pantalla: siempre apagado hasta revisar privacidad, costos y utilidad. No hay captura en el cliente. */
+  /** La configuración global nunca concede captura. El rescate requiere un gesto y permiso local por llamada. */
   visualEnabled: false;
 };
 
@@ -175,7 +175,7 @@ export function isVoiceModelRejection({ status, code, param }: LiveRejection): b
   return status >= 500 && status <= 599;
 }
 
-/** Costo estimado en microdólares según el modelo efectivo (sin video: el video sigue desactivado). */
+/** Costo estimado en microdólares según el modelo efectivo (el recargo requiere duración de video conocida). */
 export function estimateModelCostMicros(model: unknown, activeSeconds: number, standbySeconds: number, videoSeconds = 0): number {
   const spec = LIVE_MODEL_SPECS[isLiveVoiceModel(model) ? model : DEFAULT_FALLBACK_MODEL];
   const active = Math.max(0, Math.floor(activeSeconds));
