@@ -114,7 +114,7 @@ export function NizaOperationCenter(){
           [percentage(total.verified,total.writes),"Guardados verificados"],[seconds(total.ms),"Tiempo medio"],[total.slow,"De 10 s o más"]] as const)
           .map(([n,label])=><div key={label}><strong>{n}</strong>{label}</div>)}
       </div>
-      <p className="nd-meta">{total.verified} de {total.writes} intentos de escritura con relectura confirmada. Las consultas y preguntas quedan fuera del porcentaje.</p>
+      <p className="nd-meta">{total.verified} de {total.writes} intentos con relectura confirmada. Este porcentaje solo incluye guardados de ingreso, documentos, presupuestos, evoluciones y odontograma con seguimiento de escritura. Excluye consultas y preguntas.</p>
       {!total.n?<p className="nd-none">Sin operaciones recibidas para estos filtros. Aún no hay datos para evaluar esta selección.</p>:<>
         <div className="nd-compare">
           {Object.entries(platforms).filter(([k])=>!filter.platform||k===filter.platform).map(([key,name])=>{
