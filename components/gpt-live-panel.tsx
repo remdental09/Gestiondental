@@ -2940,7 +2940,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const args = (android ? callArgs : JSON.parse(item.arguments || "{}")) as {patientId?:unknown;fullName?:unknown;transcript?:unknown;clinicalDate?:unknown;evolutionId?:unknown};
                   const patientId = Number(args.patientId);
                   // Un número suelto se lee con la nomenclatura de Configuración: el motor de dictado, sin punto, supone la chilena.
-                  const transcript = typeof args.transcript === "string" ? dictationWithNumbering(args.transcript.trim()) : "";
+                  const originalTranscript = typeof args.transcript === "string" ? args.transcript.trim() : "";
+                  const transcript = originalTranscript ? dictationWithNumbering(originalTranscript) : "";
                   const pending = pendingVisit?.scope === originScope && pendingVisit.patientId === patientId ? pendingVisit : undefined;
                   // Sumar a una evolución guardada conserva la fecha de esa atención: no se consulta la agenda.
                   const useVisit = (args.evolutionId === undefined || args.evolutionId === null) &&
@@ -2980,7 +2981,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         mobileRecord.accept(patientId,scope);
                       }
                       const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,DICTATION_HANDOFF_ENABLED&&(!mobileSession||mobileDisplayRequestRef.current)&&pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
-                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,...(android?{androidHandsFree:true}:{}),...(mobileSession&&!mobileDisplayRequestRef.current?{mobileBackground:true}:{}),...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
+                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,originalTranscript,...(android?{androidHandsFree:true}:{}),...(mobileSession&&!mobileDisplayRequestRef.current?{mobileBackground:true}:{}),...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
                       if(handoff.detached){
                         const id=++handoffSequence.current;
                         handoffInProgress.current=true;

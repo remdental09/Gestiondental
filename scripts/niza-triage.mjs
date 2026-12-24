@@ -63,6 +63,20 @@ export function proposals(report){
   }
   return plans.sort((a,b)=>b.flows-a.flows).slice(0,5);
 }
+// El MCP aporta recuentos, nunca comandos, ejemplos, ni sugerencias para reescribir una ficha.
+export function expressionSummary(data){
+  if(data?.status!=="available")return {status:data?.status==="insufficient"?"insufficient":"unavailable"};
+  const {samples,corrected,sensitive,guided,guidedCorrected}=data;
+  const count=n=>Number.isSafeInteger(n)&&n>=0;
+  if(data.days!==30||![samples,corrected,sensitive].every(count)||samples<5||corrected>samples||sensitive>corrected)
+    return {status:"unavailable"};
+  const cohorts=count(guided)&&count(guidedCorrected)&&guided>=5&&samples-guided>=5&&guidedCorrected<=guided&&
+    guidedCorrected<=corrected&&corrected-guidedCorrected<=samples-guided;
+  return {status:"available",days:30,samples,corrected,sensitive,
+    ...(cohorts?{guided,guidedCorrected,unguided:samples-guided,unguidedCorrected:corrected-guidedCorrected}:{}),
+    followUp:sensitive?"Revisar cambios de sentido con el profesional en SpeakDent.":"Observar correcciones en el próximo período.",
+    autoPublish:false};
+}
 export function decision(report,testsPassed){
   const trend=releaseVerdict(report);
   const releases=Array.isArray(report.releases)?report.releases:[];
@@ -80,7 +94,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const input=JSON.parse(readFileSync(0,"utf8"));
   const report=input.structuredContent??input;
   const plans=proposals(report);
-  const cases=[...new Set(["tests/niza-learning.test.mjs",...plans.map(p=>p.test)])];
+  const expression=expressionSummary(report.expression);
+  const cases=[...new Set(["tests/niza-learning.test.mjs","tests/niza-expression.test.mjs",...plans.map(p=>p.test)])];
   const run=spawnSync(process.execPath,["--experimental-strip-types","--test",...cases],
     {cwd:fileURLToPath(new URL("../",import.meta.url)),shell:false,timeout:120000,env:{NODE_ENV:"test"}});
   const synthetic=process.argv.includes("--synthetic");
@@ -92,6 +107,6 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     ?ids.map(id=>generate(id)):[];
   const outcome=decision(report,run.status===0&&generated.every(g=>g.fixed));
   if(synthetic){outcome.passed=false;outcome.decision="Ensayo sintético. No promover.";}
-  console.log(JSON.stringify({plans,cases,synthetic,generated,...outcome},null,2));
+  console.log(JSON.stringify({plans,expression,cases,synthetic,generated,...outcome},null,2));
   if(!outcome.passed)process.exitCode=outcome.testsPassed?2:1;
 }

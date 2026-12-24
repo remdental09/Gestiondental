@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { styleLabels, type ExpressionHint } from "@/lib/dictation/expression";
 import { BookA, Trash2 } from "lucide-react";
 
 type Term = { id: number; heard: string; written: string; hits: number; active: boolean };
-type State = { terms: Term[]; enabled: boolean; activateAt: number };
+type State = { style?: { reinforceFidelity:boolean; samples:number; corrections:number; hints:ExpressionHint[] } | null; terms: Term[]; enabled: boolean; activateAt: number };
 
 /**
  * «Mi glosario»: lo que el dictado de este usuario aprendió de sus propias correcciones. Cada usuario ve y borra solo lo suyo,
@@ -52,6 +53,18 @@ export function PersonalGlossaryPanel() {
         Aprender de mis correcciones
       </label>
       {!state.enabled && <p className="text-xs text-[#6e6b7b]">Apagado: tu dictado no aprende nada nuevo ni aplica lo que ya aprendió. Lo guardado se conserva hasta que lo borres.</p>}
+      <div className="space-y-2 rounded-lg border border-[#dfd8d2] p-3 text-sm text-[#494552]" data-testid="expression-profile">
+        <h4 className="font-semibold text-[#37353e]">Mi forma de dictar</h4>
+        <p>Al confirmar una evolución, SpeakDent compara el dictado, la propuesta y tu revisión. Para aprender tu estilo guarda indicadores sin copiar el texto. Las preferencias son tuyas en este espacio.</p>
+        {!state.enabled ? <p>Aprendizaje y sugerencias en pausa.</p> : !state.style ? <p>No se pudo consultar tu estilo.</p> : <>
+          <p>Últimos 30 días, hasta 40 evoluciones. Revisadas {state.style.samples} · Con correcciones {state.style.corrections}</p>
+          {state.style.reinforceFidelity && <p>Revisión reforzada de cifras, piezas y sentido de lo dictado.</p>}
+          {state.style.hints.length ? <ul className="list-disc pl-5">{state.style.hints.map(h=><li key={h}>{styleLabels[h]}</li>)}</ul>
+            : <p>Una preferencia requiere tres correcciones coincidentes entre las últimas cuatro de redacción.</p>}
+        </>}
+        {(!state.enabled || !!state.style?.samples) && <button type="button" className="min-h-10 rounded-lg border border-[#dfd8d2] px-3 font-medium hover:bg-[#fbf8f5]" disabled={busy}
+          onClick={()=>{ if (window.confirm("¿Olvidar tus preferencias de redacción en este espacio? Se conservan las evoluciones y las palabras del glosario.")) void send("DELETE",{style:true}); }}>Olvidar mi estilo</button>}
+      </div>
       {state.terms.length === 0 ? <p className="rounded-lg border border-dashed border-[#e9e0d8] p-3 text-sm text-[#6e6b7b]">Todavía no ha aprendido ninguna palabra.</p> : <>
         {[["Ya se corrigen solas", active], ["Aprendiendo (corregidas una vez)", learning]].map(([title, list]) => (list as Term[]).length > 0 && <div key={title as string}>
           <p className="text-xs font-semibold uppercase tracking-wide text-[#646072]">{title as string}</p>
@@ -60,7 +73,7 @@ export function PersonalGlossaryPanel() {
             <button type="button" disabled={busy} onClick={() => void send("DELETE", { id: term.id })} aria-label={`Olvidar «${term.written}»`} className="rounded-full p-2 text-[#5b5769] hover:bg-[#f8f2ed]"><Trash2 className="size-4" /></button>
           </li>)}</ul>
         </div>)}
-        <button type="button" disabled={busy} onClick={() => { if (window.confirm("¿Olvidar todas las palabras que aprendió tu dictado?")) void send("DELETE", { all: true }); }} className="min-h-10 rounded-lg border border-[#dfd8d2] px-3 text-sm font-medium text-[#5b5769] hover:bg-[#fbf8f5]" data-testid="personal-glossary-forget-all">Olvidar todo</button>
+        <button type="button" disabled={busy} onClick={() => { if (window.confirm("¿Olvidar todas las palabras que aprendió tu dictado?")) void send("DELETE", { all: true }); }} className="min-h-10 rounded-lg border border-[#dfd8d2] px-3 text-sm font-medium text-[#5b5769] hover:bg-[#fbf8f5]" data-testid="personal-glossary-forget-all">Olvidar todas las palabras</button>
       </>}
     </>}
   </section>;

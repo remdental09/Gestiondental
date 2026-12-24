@@ -1,6 +1,8 @@
 import { parseSensitivity } from "@/lib/dictation/sensitivity";
 import { env } from "cloudflare:workers";
-import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
+import { readExpressionProfile } from "@/lib/dictation/expression-store";
+import { writesClinical } from "@/lib/role-policy";
+import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { usageCollector } from "@/lib/ai-usage";
@@ -56,16 +58,19 @@ export async function POST(request: Request) {
     // Aprendizaje de este profesional (sus correcciones previas): si falla, se sigue sin él.
     const db = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
     // Consultas independientes. Se mantiene el ámbito de cada usuario y el respaldo de cada lectura.
-    const [learned, personalTerms] = await Promise.all([
+    const [learned, personalTerms, style] = await Promise.all([
       db ? db.prepare("SELECT entries FROM dictation_feedback WHERE owner_id = ? ORDER BY id DESC LIMIT 400").bind(user.userId).all<{ entries: string }>().then((r) => learnFromFeedback(r.results)).catch(() => NOTHING_LEARNED) : NOTHING_LEARNED,
       db ? activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => []) : [],
+      db && writesClinical(spaceRoleOf(user)) && !record.sessionContext && !record.focused
+        ? readExpressionProfile(db as unknown as GlossaryDb,user.userId,personalIdOf(user)).catch(()=>null) : null,
     ]);
+    const expressionHints = style?.reinforceFidelity ? [...style.hints, "fidelity" as const] : style?.hints;
     const chart = sanitizeChart(record.chart);
     const target = chart[0];
     const review = record.focused === true && chart.length === 1 && target ? focusedToothReview(transcript, target.tooth) : undefined;
-    const outcome = await proposeFromTranscript({ transcript, chart, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, personalTerms, sensitivity });
+    const outcome = await proposeFromTranscript({ transcript, chart, expressionHints, ...sanitizePatient(record.patient), ...(typeof record.sessionContext === "string" && record.sessionContext.trim() ? { sessionContext: record.sessionContext.slice(0, 6000) } : {}) }, model, undefined, { ...(agent ? { timeoutMs: 80_000 } : {}), learned, personalTerms, sensitivity });
     await trackAi(account, { calls: Math.max(1, usage.total.calls), inputTokens: usage.total.inputTokens, outputTokens: usage.total.outputTokens });
-    return Response.json({ ...outcome, review }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ ...outcome, review, expressionGuided: Boolean(expressionHints?.length && outcome.model && !outcome.aiError) }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {
     const message = cause instanceof Error && cause.message ? cause.message : "No se pudo preparar la propuesta.";
     return error(message);

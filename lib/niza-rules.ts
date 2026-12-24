@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "estilo-dictado-verificado", tipo: "motor", motores: "clinico",
+    orden: ["respeta mi forma de dictar"], ejemplo: "Respeta mi forma de dictar",
+    regla: "Conserva las expresiones del profesional, su grado de certeza y quién aporta cada dato. Las preferencias de redacción solo orientan la forma. Revisa y guarda con la confirmación del profesional.",
+    codigo: { archivo: "lib/dictation/expression.ts", contiene: "export function compareExpression(" },
+    origen: { fecha: "2026-12-24", motivo: "Aprender preferencias personales desde dictados reales revisados y verificados." },
+    prueba: "tests/niza-expression.test.mjs", estado: "vigente",
+  },
+  {
     id:"propuestas-verificadas-presupuesto",tipo:"comportamiento",motores:"base",
     orden:["revisa la propuesta de correccion"],ejemplo:"Revisa la propuesta de corrección",
     regla:"Una propuesta técnica de presupuesto se verifica con datos ficticios. Nunca repitas un guardado real como parte del diagnóstico.",

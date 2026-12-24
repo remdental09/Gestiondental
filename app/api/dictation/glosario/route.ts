@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { json, sameOrigin } from "@/app/followup-http";
 import { ensureGlossaryTables, forgetAll, forgetTerm, glossaryEnabled, learnPairs, listTerms, setGlossaryEnabled, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
+import { forgetExpression, readExpressionProfile } from "@/lib/dictation/expression-store";
 import { ACTIVATE_AT } from "@/lib/dictation/personal-glossary";
 
 export const runtime = "edge";
@@ -15,15 +16,18 @@ async function context(request?: Request) {
   const db = (env as unknown as { DB?: GlossaryDb }).DB;
   if (!db) return { error: json({ error: "Base de datos no disponible." }, 503) };
   await ensureGlossaryTables(db);
-  return { db, owner: personalIdOf(user) };
+  return { db, space:user.userId, owner: personalIdOf(user) };
 }
 
 export async function GET() {
   try {
     const ctx = await context();
     if ("error" in ctx) return ctx.error;
-    const [terms, enabled] = await Promise.all([listTerms(ctx.db, ctx.owner), glossaryEnabled(ctx.db, ctx.owner)]);
-    return json({ terms, enabled, activateAt: ACTIVATE_AT });
+    const [terms, enabled, style] = await Promise.all([
+      listTerms(ctx.db, ctx.owner), glossaryEnabled(ctx.db, ctx.owner),
+      readExpressionProfile(ctx.db, ctx.space, ctx.owner).catch(()=>null),
+    ]);
+    return json({ terms, enabled, style, activateAt: ACTIVATE_AT });
   } catch { return json({ error: "No se pudo leer tu glosario." }, 500); }
 }
 
@@ -52,12 +56,13 @@ export async function PUT(request: Request) {
   } catch { return json({ error: "No se pudo cambiar el ajuste." }, 500); }
 }
 
-/** {id} borra una palabra; {all:true} olvida todo lo aprendido. */
+/** {id} borra una palabra, {all:true} todas las palabras, {style:true} el estilo del espacio actual. */
 export async function DELETE(request: Request) {
   try {
     const ctx = await context(request);
     if ("error" in ctx) return ctx.error;
-    const body = await request.json().catch(() => null) as { id?: unknown; all?: unknown } | null;
+    const body = await request.json().catch(() => null) as { id?: unknown; all?: unknown; style?: unknown } | null;
+    if (body?.style === true) { await forgetExpression(ctx.db,ctx.space,ctx.owner); return json({ok:true}); }
     if (body?.all === true) { await forgetAll(ctx.db, ctx.owner); return json({ ok: true }); }
     const id = Number(body?.id);
     if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "Palabra inválida." }, 400);

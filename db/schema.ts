@@ -818,3 +818,19 @@ export const nizaOperations = sqliteTable("niza_operations", {
   ms: integer("ms").notNull(), requested: integer("requested").notNull(), confirmed: integer("confirmed").notNull(),
   checked: integer("checked"), points: text("points").notNull(),
 }, t => [index("niza_operations_at").on(t.atMs), index("niza_operations_flow").on(t.flow,t.atMs)]);
+
+/** Indicadores de revisión por profesional y espacio. Nunca guarda el relato ni el contenido de la nota. */
+export const nizaExpressionSignals = sqliteTable("niza_expression_signals", {
+  evolutionId: integer("evolution_id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  authorId: text("author_id").notNull(),
+  atMs: integer("at_ms").notNull(),
+  revised: integer("revised").notNull(),
+  edited: integer("edited").notNull(),
+  sensitive: integer("sensitive").notNull(),
+  guided: integer("guided").notNull(),
+  hint: text("hint").notNull(),
+}, t => [
+  index("niza_expression_author").on(t.ownerId, t.authorId, t.atMs),
+  index("niza_expression_time").on(t.atMs),
+]);

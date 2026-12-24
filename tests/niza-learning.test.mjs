@@ -103,13 +103,14 @@ test("compara versiones solo con recorridos independientes, mismo canal y sin mu
 });
 test("MCP de desarrollo solo permite consultas SELECT fijas y rechaza identidad ajena, parámetros y escrituras",async()=>{
   const db=database(),e=event({build});await recordOperations(db,[e]);let reads=0;
-  const env={DB:{prepare(q){reads++;assert.match(q,/^SELECT /);assert.match(q,/FROM niza_(operations|release_metrics) /);return db.prepare(q);}},
+  const env={DB:{prepare(q){reads++;assert.match(q,/^SELECT /);assert.match(q,/FROM niza_(operations|release_metrics|expression_signals) /);return db.prepare(q);}},
     DEVELOPER_EMAILS:"dev@example.test",CLINIC_OWNERS:'{"dev@example.test":"developer-123"}'};
   const call=(args={},name="read_niza_diagnostics",owner="developer-123")=>diagnosticMcp(new Request("https://example.test/mcp",{method:"POST",body:JSON.stringify({id:1,jsonrpc:"2.0",method:"tools/call",params:{name,arguments:args}})}),env,owner);
   assert.equal((await call({},undefined,"other-owner")).status,403);
   assert.ok((await (await call({sql:"SELECT 1"})).json()).error);
   assert.ok((await (await call({},"save_budget_draft")).json()).error);assert.equal(reads,0);
-  const result=await (await call()).json();assert.equal(reads,3);
+  const result=await (await call()).json();assert.equal(reads,4);
+  assert.deepEqual(result.result.structuredContent.expression,{status:"unavailable"});
   assert.equal(result.result.structuredContent.verified.length,1);
   for(const secret of [e.id,e.flow,"developer-123","dev@example.test"])assert.ok(!JSON.stringify(result).includes(secret));
   db.close();

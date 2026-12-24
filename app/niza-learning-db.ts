@@ -1,3 +1,4 @@
+import {expressionMetrics} from "../lib/dictation/expression-store.ts";
 import {learningReport,releaseVerdict} from "../lib/niza-learning.ts";
 import {modes,platforms,retention,type Operation} from "../lib/niza-operations.ts";
 import {developerEmails} from "../lib/developer-dashboard.ts";
@@ -80,7 +81,7 @@ export async function measureRelease(db:D1Database,build:number,sha:string,now=D
   await db.prepare("DELETE FROM niza_release_metrics WHERE measured<? AND build<>?").bind(now-retention,build).run();
 }
 
-const tool={name:"read_niza_diagnostics",description:"Incluye actividad por plataforma de las últimas 24 horas y compara señales técnicas agregadas de la versión activa y su referencia técnica. Sin fichas, texto libre ni identificadores de recorrido.",
+const tool={name:"read_niza_diagnostics",description:"Incluye actividad por plataforma de las últimas 24 horas y compara señales técnicas agregadas de la versión activa y su referencia técnica. Incluye indicadores agregados de revisión de dictados de 30 días. Sin fichas, texto libre ni identificadores de recorrido.",
   inputSchema:{type:"object",properties:{},additionalProperties:false},
   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}};
 type Config=OwnerConfig&{DB?:D1Database;DEVELOPER_EMAILS?:string};
@@ -111,7 +112,11 @@ export async function diagnosticMcp(request:Request,env:Config,ownerId:string){
   const args=params.arguments===undefined?{}:params.arguments;
   if(!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).length)return error(-32602,"No admite parámetros.");
   try{
-    const report=await readLearning(env.DB!);
+    const [technical,expression]=await Promise.all([
+      readLearning(env.DB!),
+      expressionMetrics(env.DB!,ownerId).catch(()=>({status:"unavailable"})),
+    ]);
+    const report={...technical,expression};
     return reply({content:[{type:"text",text:JSON.stringify(report)}],structuredContent:report});
   }catch{return error(-32603,"Diagnóstico no disponible.");}
 }
