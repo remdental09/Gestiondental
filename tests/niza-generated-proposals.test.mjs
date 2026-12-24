@@ -31,7 +31,7 @@ async function fixture(){
     }
     const env={DB:api,DEVELOPER_EMAILS:"dev@example.test",CLINIC_OWNERS:'{"dev@example.test":"developer-123"}'};
     const report=await readDiagnostics("synthetic",async(url,init)=>{
-      assert.equal(url,"https://speakdent.cl/mcp");
+      assert.equal(url,"https://speakdent.cl/niza-mcp");
       assert.equal(init.redirect,"error");
       return diagnosticMcp(new Request(url,init),env,"developer-123");
     });
