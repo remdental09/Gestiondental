@@ -1,3 +1,4 @@
+import {normalizeHangUp} from "./live-hangup.ts";
 import {parseAgendaRef} from "./agenda-ref.ts";
 import {askVoiceConfirmation,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
 import {readEmailAloud} from "./spoken-email.ts";
@@ -8,17 +9,36 @@ export const appointmentEmailFunction={
  parameters:{type:"object",properties:{agendaRef:{type:"string"},patientId:{type:"integer",minimum:1},day:{type:"string"},time:{type:"string"}},required:["agendaRef","patientId","day","time"],additionalProperties:false}
 };
 type Preview={eventId:number;patientId:number;startAt:string;patientName:string;email:string;day:string;time:string;from:string;previousSentAt:string|null};
-export type AppointmentEmailSession={reviews:Map<string,{preview:Preview;expires:number}>;sent:Set<string>};
+type PendingMail={key:string;id:string;askedAt:number};
+export type AppointmentEmailSession={pending?:PendingMail;reviews:Map<string,{preview:Preview;expires:number}>;sent:Set<string>};
 export const newAppointmentEmailSession=():AppointmentEmailSession=>({reviews:new Map(),sent:new Set()});
 export function appointmentMailId(ref:unknown):number|null{
  const parsed=parseAgendaRef(ref);
  return !parsed||parsed.kind==="gcal"?null:parsed.kind==="app"?-parsed.id:parsed.id;
 }
-export async function sendAppointmentEmail(args:Record<string,unknown>,approved:boolean,session:AppointmentEmailSession,active:()=>boolean,request:typeof fetch=fetch){
+const mailKey=(args:Record<string,unknown>)=>JSON.stringify([appointmentMailId(args.agendaRef),args.patientId,args.day,args.time]);
+
+// Un fragmento ambiguo permite preguntar, nunca enviar. El sí debe ser nuevo y de la misma cita.
+export function mobileMailDecision(session:AppointmentEmailSession,args:Record<string,unknown>,words:string,lastInput:number,now:number,final=false){
+ const clean=normalizeHangUp(words);
+ const pending=session.pending;
+ if(!clean||!lastInput||(!final&&now-lastInput<1200)||now-lastInput>30000)return "missing";
+ if(/\b(?:no|nunca|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues)\b/.test(clean)){
+   session.pending=undefined;
+   return "denied";
+ }
+ if(pending&&now-pending.askedAt<=60000&&lastInput>pending.askedAt&&pending.key===mailKey(args)&&
+   (!args.confirmationId||args.confirmationId===pending.id)&&
+   /^(?:(?:niza|ya|ok) )?(?:si|confirmo|autorizo|dale|si confirmo|si envial[oa]|si por favor|si mandal[oa])$/.test(clean))return "confirm";
+ if(/\b(?:correo|mail|email|e mail)\b/.test(clean)&&/\b(?:envi\w*|mand\w*|reenvi\w*|confirmacion|recordatorio|remit\w*)\b/.test(clean))return "review";
+ return "missing";
+}
+
+export async function sendAppointmentEmail(args:Record<string,unknown>,approved:boolean,session:AppointmentEmailSession,active:()=>boolean,request:typeof fetch=fetch,reviewOnly=false){
  const eventId=appointmentMailId(args.agendaRef),patientId=args.patientId;
  if(eventId===null||typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<1||typeof args.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(args.day)||typeof args.time!=="string"||!/^\d{2}:\d{2}$/.test(args.time))
   return {sent:false,message:"Identifica la cita exacta con ficha, fecha, hora y referencia de la agenda de SpeakDent."};
- const key=JSON.stringify([eventId,patientId,args.day,args.time]);
+ const key=mailKey(args);
  if(session.sent.has(key))return {sent:false,uncertain:true,message:"Ya se solicitó este envío. Revisa el registro antes de repetir."};
  try{
   const response=await request("/api/appointment-mail?eventId="+eventId,{cache:"no-store",credentials:"same-origin"});
@@ -33,10 +53,13 @@ export async function sendAppointmentEmail(args:Record<string,unknown>,approved:
   if(!active())return {sent:false,message:"Cambió la sesión. No se envió nada."};
   const review=session.reviews.get(key);
   // Primer envío: la orden expresa del turno ya lo autoriza (appointmentCommunicationBlocked la exige). Reenviar sí pregunta.
-  if((p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
+  if(reviewOnly||(p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
    session.reviews.set(key,{preview:p,expires:Date.now()+VOICE_CONFIRM_TTL_MS});
-   return askVoiceConfirmation(APPOINTMENT_EMAIL,args,`¿${p.previousSentAt?"Reenvío":"Envío"} la cita de ${p.patientName} a ${readEmailAloud(p.email)} para el ${p.day} a las ${p.time}?`);
+   const question=askVoiceConfirmation(APPOINTMENT_EMAIL,args,`¿${p.previousSentAt?"Reenvío":"Envío"} la cita de ${p.patientName} a ${readEmailAloud(p.email)} para el ${p.day} a las ${p.time}?`);
+   session.pending={key,id:question.confirmationId,askedAt:Date.now()};
+   return question;
   }
+  session.pending=undefined;
   session.reviews.delete(key);
   if(session.sent.has(key))return {sent:false,uncertain:true,message:"Ya se solicitó este envío. Revisa el registro."};
   session.sent.add(key);

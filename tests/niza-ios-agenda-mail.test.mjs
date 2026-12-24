@@ -4,7 +4,8 @@ import {readFileSync} from "node:fs";
 import {internalAgendaRange} from "../lib/live-navigation.ts";
 import {displayGate} from "../lib/live-display-gate.ts";
 import {settledAppointmentMail,appointmentCommunicationBlocked,appointmentCommunicationTurn} from "../lib/niza-appointment-message.ts";
-import {newAppointmentEmailSession,sendAppointmentEmail} from "../lib/live-appointment-email.ts";
+import {takeVoiceConfirmation} from "../lib/live-voice-confirm.ts";
+import {mobileMailDecision,newAppointmentEmailSession,sendAppointmentEmail} from "../lib/live-appointment-email.ts";
 import {classify,cause,device} from "../lib/niza-operations.ts";
 import {checkedEffect} from "../lib/niza-verification.ts";
 const day="2031-01-06", args={agendaRef:"app:13",day,time:"10:00",patientId:42};
@@ -82,4 +83,47 @@ test("deltas de iPhone: solo una orden explícita, vigente y ya estable",()=>{
   assert.equal(settledAppointmentMail(phrase,phrase,1000,1200),false);
   assert.equal(settledAppointmentMail(phrase,phrase,1000,20000),false);
   assert.equal(settledAppointmentMail(phrase,"otra orden",1000,3000),false);
+});
+
+test("voz incompleta: pregunta una vez, sí nuevo, misma cita, un solo correo",async()=>{
+ const session=newAppointmentEmailSession(),calls=[];
+ const request=async(_url,opts)=>{
+   calls.push(opts.method??"GET");
+   return Response.json(opts.method==="POST"?{delivery:"gmail_accepted"}:{preview});
+ };
+ assert.equal(mobileMailDecision(session,args,"el correo de confirmación",1000,3000),"review");
+ const first=await sendAppointmentEmail(args,false,session,()=>true,request,true);
+ assert.equal(first.needsVoiceConfirmation,true);
+ assert.deepEqual(calls,["GET"]);
+ const t=session.pending.askedAt;
+ for(const [data,words,when,now] of [
+   [args,"sí",t-1,t+2000],[args,"sí",t+500,t+62000],[args,"sí",t+300,t+350],
+   [{...args,patientId:99},"sí",t+500,t+2100],[{...args,day:"2031-01-07"},"sí",t+500,t+2100],
+   [{...args,confirmationId:"incorrecto"},"sí",t+500,t+2100],[args,"mañana",t+500,t+2100]
+ ])assert.notEqual(mobileMailDecision(session,data,words,when,now),"confirm");
+ assert.equal(mobileMailDecision(session,args,"sí, por favor",t+500,t+2100),"confirm");
+ const confirmed={...args,confirmationId:first.confirmationId};
+ assert(takeVoiceConfirmation(mail,confirmed));
+ assert.equal(takeVoiceConfirmation(mail,confirmed),false);
+ const sent=await sendAppointmentEmail(confirmed,true,session,()=>true,request);
+ assert.equal(sent.verified,true);
+ assert.equal(session.pending,undefined);
+ await sendAppointmentEmail(args,false,session,()=>true,request);
+ assert.deepEqual(calls,["GET","GET","POST"]);
+});
+test("un cambio de correo o una negativa invalidan la recuperación",async()=>{
+ const session=newAppointmentEmailSession();
+ let posts=0;
+ const request=async(_url,opts)=>{
+   if(opts.method==="POST")posts++;
+   return Response.json({preview:{...preview,email:session.pending?"other@example.invalid":preview.email}});
+ };
+ const first=await sendAppointmentEmail(args,false,session,()=>true,request,true);
+ const answer={...args,confirmationId:first.confirmationId};
+ const next=await sendAppointmentEmail(answer,takeVoiceConfirmation(mail,answer),session,()=>true,request);
+ assert.equal(next.needsVoiceConfirmation,true);
+ const t=session.pending.askedAt;
+ assert.equal(mobileMailDecision(session,args,"No, espera",t+100,t+2000),"denied");
+ assert.notEqual(mobileMailDecision(session,args,"sí",t+4000,t+6000),"confirm");
+ assert.equal(posts,0);
 });

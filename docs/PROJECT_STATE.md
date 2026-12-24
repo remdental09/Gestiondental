@@ -8,6 +8,10 @@ La migración 0085 guarda por espacio y autor una señal por evolución vigente.
 
 El MCP de diagnóstico añade `expression` con recuentos del espacio autenticado desde cinco revisiones. Para separar revisiones con y sin guía exige cinco por grupo. El análisis local usa indicadores cerrados sin alterar el veredicto de publicación. La tabla de señales y el MCP no reciben texto libre. El historial estructurado preexistente de dictado se mantiene separado.
 
+## Correo con transcripción parcial en iPhone · 24 de diciembre de 2026
+
+La lectura de agenda funcionó en el teléfono. Dos solicitudes de correo quedaron en appointment_voice antes de contactar al proveedor. El ajuste pendiente de publicación separa una orden expresa de una solicitud incompleta. Para esta última, solo se prepara una pregunta de voz con la cita verificada. La respuesta afirmativa debe ser posterior y corresponder a la misma cita. Se vuelve a validar el destinatario antes de enviar y se conserva la protección contra duplicados.
+
 ## Agenda y correo de cita en manos libres · 24 de diciembre de 2026
 
 Sin petición visual, open_agenda_date consulta el día o la semana en Chile mediante list_agenda sin navegar. La consulta directa no espera autorización de pantalla. Las lecturas de asistencia, tiempos y rechazos corren en paralelo. El Centro de Diagnóstico distingue una lectura estructurada, una fuente parcial, el canal de comunicación y la autorización para mostrar. El correo valida de nuevo la cita, la sesión y el turno antes del envío. Se mantiene la confirmación de reenvíos.
