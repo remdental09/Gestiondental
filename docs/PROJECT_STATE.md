@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Actualización de Windows · 24 de diciembre de 2026
+
+- SpeakDent.exe incorpora el actualizador desde la serie 1.1. El piloto anterior requiere una descarga inicial. El flujo de Windows genera la aplicación autónoma y el manifiesto de distribución para el despliegue web. Descarga en segundo plano cada seis horas y al iniciar, comprueba tamaño y SHA-256 desde HTTPS de SpeakDent y activa en la siguiente apertura sin ventanas previas. Si falla la inicialización del visor, vuelve a la versión anterior al abrir de nuevo. No cambia WebView ni visual-v1. Detalles en desktop/windows/README.md.
+
 ## Rescate visual en PC · 24 de diciembre de 2026
 
 - Desarrollador → Centro de Diagnóstico de Niza → Área → Atascos de pantalla. En voz de PC se registra cada obstáculo visual reconocido, incluso sin video. El recorrido conserva causa, herramienta, duración y activación de video. «Paso posterior completado» indica éxito de la misma herramienta en el turno, sin certificar el objetivo clínico. Solo se envían códigos, sin imágenes, texto ni argumentos.
