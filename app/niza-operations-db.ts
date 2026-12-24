@@ -28,7 +28,9 @@ function decode(items:Record<string,unknown>[],now:number){
 export async function flowHistory(db:D1Database,id:string,now=Date.now()){
   const rows=await db.prepare("SELECT "+fields+" FROM niza_operations WHERE flow=? AND at_ms>=? ORDER BY at_ms LIMIT 101")
     .bind(id,now-retention).all<Record<string,unknown>>();
-  return {events:decode(rows.results.slice(0,100),now),hasMore:rows.results.length>100};
+  const events=decode(rows.results.slice(0,100),now);
+  for(const event of events)if(event.result==="running"&&event.at<=now-180000)event.result="stalled";
+  return {events,hasMore:rows.results.length>100};
 }
 export async function operationReport(db:D1Database,f:ReportFilter,now=Date.now()):Promise<Report>{
   const {where,values}=reportScope(f,now);

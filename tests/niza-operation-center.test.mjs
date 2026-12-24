@@ -61,12 +61,16 @@ test("señales técnicas sin atribuir excepciones ambiguas a la red o al modelo"
   assert.equal(cause("failed",[{stage:"context",code:"blocked"}]),"context");
 });
 
-test("cliente omite argumentos, nombres, cuerpos, fichas y herramientas de otros módulos",()=>{
+test("cliente omite argumentos, nombres, cuerpos, fichas en todos los módulos",()=>{
   const received=[];
   const monitor=new ClinicalMonitor(e=>received.push(e));
   const trace=new NizaTrace("find_patient",4);
   trace.add("http","ok",12);
-  assert.equal(monitor.begin("manage_patient_finance","hands",0,()=>[]),undefined);
+  const finance=monitor.begin("manage_patient_finance","hands",0,()=>[]);
+  finance.finish({ok:true,patientId:7654321});
+  const payment=received.pop();
+  assert.equal(payment.tool,"manage_patient_finance");
+  assert.doesNotMatch(JSON.stringify(payment),/7654321/);
   const begin=(name,scope)=>monitor.begin(name,"hands",performance.now(),()=>trace.snapshot(),scope);
   begin("find_patient").finish({matchCount:1,foundInApp:true,matches:[{id:7654321,name:"PRUEBA PRIVADA"}]});
   begin("open_patient_record",7654321).finish({internalAccess:true});

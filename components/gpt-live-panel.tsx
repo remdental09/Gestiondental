@@ -1741,6 +1741,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 catch { return false; }
               })();
               const item=listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:lateRecover?{...initialItem,name:"save_budget_draft"}:initialItem;
+              if(initialItem.name!==item.name){
+                clinicalMeasure?.redirect();
+                clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,listTarget?.patientId??explicitScope,hints);
+              }
               const listCurrent=()=>!activeDialog()&&sameListedBudgetDrafts(listedAtCall,visibleListedBudgetDrafts(document,screenRef.current?.patientId));
               const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
               if (mobileStep) setMobileProgress(mobileStep);
@@ -1782,6 +1786,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions";
               if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 rejectRecord(recordsMissing?"record_loading":"record_resume");
+                if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
                 output = JSON.stringify({ blocked: true, message: recordsMissing
                   ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
                   : "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
@@ -1841,7 +1846,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Una escritura decidida con el nivel rebajado no se ejecuta: se sube el nivel y el modelo la vuelve a decidir.
               const reasoning = reasoningRef.current;
               const retryReasoning = !!reasoning?.mustRetry(item.name, decidedWith);
-              if (retryReasoning) { clinicalMeasure?.discard(); output = reasoningRetryOutput(); }
+              if (retryReasoning) { clinicalMeasure?.retry(); output = reasoningRetryOutput(); }
               const engineCall = !retryReasoning && item.name === SELECT_ENGINE;
               if (engineCall) {
                 const requested = (callArgs as { engine?: unknown }).engine;
@@ -1849,18 +1854,20 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 // Cargar el motor y buscar al paciente van juntos (una vuelta menos del modelo): la búsqueda es solo lectura.
                 const engineStart=performance.now();
                 const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => trace.run("http",()=>liveRead(name, androidLookup ? {...readArgs,androidClinical:true} : readArgs),v=>v===null?"failed":"ok")) : null;
-                if(search || (rutCheck.question && callArgs.patient)) clinicalMeasure=monitor.begin("find_patient",mode,enqueuedAt,snapshot);
+                const lookup=search || (rutCheck.question && callArgs.patient) ? monitor.begin("find_patient",mode,enqueuedAt,snapshot):undefined;
+                try {
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
                   : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
                 const engineMs=performance.now()-engineStart;
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
-                if(clinicalMeasure){
-                  clinicalMeasure.step("motor",loaded.loaded?"ok":"failed",engineMs);
-                  clinicalMeasure.finish(patientSearch ?? {error:true,ok:false});
-                }
+                clinicalMeasure?.step("motor",loaded.loaded?"ok":"failed",engineMs);
+                clinicalMeasure?.finish({loaded:loaded.loaded});
+                lookup?.step("motor",loaded.loaded?"ok":"failed",engineMs);
+                lookup?.finish(patientSearch ?? {ok:false});
                 if(search)rememberSearch(patientSearch);
                 if (android && search) rememberAndroidSearch(patientSearch);
                 output = JSON.stringify(patientSearch ? { ...loaded, patientSearch } : loaded);
+                } finally {lookup?.abandon();clinicalMeasure?.abandon();}
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
@@ -2014,7 +2021,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const prepared=await budgetActionRef.current?.("prepare_budget_email",{patientId,budgetId});
                   if(!active()||prepared?.prepared!==true||typeof prepared.reviewId!=="string")return prepared??{ok:false,sent:false,message:"No se pudo preparar el correo."};
                   const args={patientId,budgetId,reviewId:prepared.reviewId};
-                  const question=await budgetActionRef.current?.("send_budget_email",args,undefined,false);
+                  const question=await monitor.nested("send_budget_email",mode,patientId,()=>budgetActionRef.current?.("send_budget_email",args,undefined,false));
                   if(!active()||typeof question?.question!=="string")return question??{ok:false,sent:false,message:"No se pudo preparar la confirmación."};
                   return {...askVoiceConfirmation("send_budget_email",args,question.question),prepared:true,sent:false,action:"send_budget_email",arguments:args,
                     message:"El correo está preparado sin abrir la vista previa. Lee la pregunta y espera la confirmación."};
@@ -2036,6 +2043,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
                   !displayAllowed&&!internalRecord?"record_display":rutCheck.question||phoneCheck.question?"record_identity":
                   communicationBlocked?"record_communication":"record_task");
+                if(!opening&&!rutCheck.question&&!phoneCheck.question)observe(
+                  unavailable?"engine_missing":stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
+                  !displayAllowed&&!internalRecord?"display_gate":communicationBlocked?"communication_gate":"task_gate","blocked");
                 if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");
                 if(item.name==="save_budget_draft"){
                   trace.add(unavailable?"motor":"context","failed");
@@ -2253,12 +2263,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 } else if (budgetControl && budgetEmailButton && isBudgetEmailRequest(utteranceRef.current,true) &&
                   screenRef.current?.patientId===budgetControl.patientId) {
                   // El diálogo protege sus botones. El envío usa el folio y el PDF verificados del diálogo.
+                  clinicalMeasure?.redirect();
                   clinicalMeasure=monitor.begin("prepare_budget_email",mode,enqueuedAt,snapshot,budgetControl.patientId);
                   output=JSON.stringify(await offerBudgetEmail(budgetControl.patientId,budgetControl.budgetId));
                 } else if (item.name === "fill_field" && patientRutLabel(callArgs.label) && !callArgs.context &&
                   !activeDialog() && !document.querySelector('[data-patient-rut="true"]') &&
                   typeof patientAtCall === "number" && newPatientRef.current) {
                   // La ficha se pudo crear tras el apellido. Nunca abrir un ingreso desde fill_field.
+                  clinicalMeasure?.redirect();
                   clinicalMeasure=monitor.begin("intake_rut",mode,enqueuedAt,snapshot,patientAtCall);
                   const intake = prepareLivePatientIntake({ rut: callArgs.text, documentType: "rut" }, santiagoToday());
                   const result = await newPatientRef.current({ ...intake, rutTargetId: patientAtCall }, false, observe);
@@ -2268,6 +2280,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const scope = taskScopeRef.current;
                   const result = await runLiveTask(callArgs, voiceApproved, {
                     memory: taskMemory.current,
+                    computer:(name,args,approved)=>monitor.nested(name,mode,patientAtCall,()=>runLiveComputer(name,args,approved)),
                     modules: !mobileSession && nizaModeRef.current === "pantalla" ? {
                       screen: () => screenRef.current, navigate: target => navigateRef.current?.(target),
                       blocked: () => uiPausedRef.current || !!hasPendingWork(),
@@ -2525,10 +2538,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           if(ambiguous){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"El borrador recordado y la ficha abierta son de pacientes distintos. Identifica cuál deseas guardar."};}
                           else result=await runBudgetSave({
                             text:()=>budgetTranscriptFinalRef.current?utteranceRef.current:"",supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
-                            handler:handler?(name,input,approved)=>editorKey
-                              ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
-                                :handler(name,{...input,editorKey},undefined,approved)
-                              :handler(name,input,undefined,approved):undefined,
+                            handler:handler?(name,input,approved)=>{
+                              const run=()=>editorKey
+                                ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
+                                  :handler(name,{...input,editorKey},undefined,approved)
+                                :handler(name,input,undefined,approved);
+                              return name===item.name?run():monitor.nested(name,mode,explicitScope??patientAtCall,run);
+                            }:undefined,
                             current:stillCurrent,confirmed,undefinedAccepted:pricesAnswered,editorControl:!!editorKey||!!listTarget,contextualRecovery:(recoverBudgetSave||lateRecover)&&!editorKey,trustModelCall:true,trace,
                             offerConfirmation:input=>{
                               const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?"¿Confirmas guardar este presupuesto dejando las prestaciones sin precio?":"¿Confirmas guardar este borrador como presupuesto?");
