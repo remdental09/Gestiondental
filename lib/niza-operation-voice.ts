@@ -69,7 +69,10 @@ const stopSources = {
   stop_wheel:"Rueda de desplazamiento", stop_key:"Teclado", stop_queue:"Llamada anterior cancelada",
 } as const;
 export type StopSource = keyof typeof stopSources;
-export const extraStages={background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
+export const extraStages={
+  budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
+  budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",
+  background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
 export type Point={stage:TracePoint["stage"]|ExtraStage|`link_${Tool}`|`assist_${Tool}`|`origin_${Signal}`|`expected_${Tool}`;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;
@@ -124,6 +127,14 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if(v.verificationFailed===true)step("doc_check","failed");
   else if(v.verificationUnavailable===true)step("doc_check","uncertain");
   if(tool==="make_budget"||tool==="save_budget_draft"){
+    if(v.saved!==true && !v.blocked && (v.question||v.nextQuestion||v.needsPriceDecision||v.needsChoice||v.needsClarification)){
+      const missing = v.needsPriceDecision===true || Array.isArray(v.rows) && v.rows.some(row=>row?.amount===null);
+      const problem = Array.isArray(v.notAdded) && v.notAdded.length>0;
+      if(missing)step("budget_price","waiting");
+      if(problem)step("budget_item","waiting");
+      if(v.needsChoice===true)step("budget_choice","waiting");
+      else if(!missing&&!problem&&!v.needsConfirmation&&!v.needsVoiceConfirmation)step("budget_clarify","waiting");
+    }
     if(v.reason==="stale_revision"||v.reason==="source_changed")step("revision","blocked");
     return;
   }
