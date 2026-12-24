@@ -150,6 +150,7 @@ export function classify(tool:Tool,v:Row,points:Point[]):Result {
     if(tool==="list_patient_budgets"&&Array.isArray(v.budgets)||tool==="list_budget_drafts"&&Array.isArray(v.drafts)||
       tool==="list_team"&&Array.isArray(v.members)&&Array.isArray(v.professionals)||
       tool==="list_reminders"&&Array.isArray(v.reminders))return "read";
+    if(tool==="list_budget_protocols"&&Array.isArray(v.protocols))return v.protocols.length?"read":"empty";
     if(tool==="search_budget_tariffs"&&Array.isArray(v.results))return v.results.length?"read":"empty";
     if(tool==="get_screen_state"&&Object.keys(v).length>0)return "read";
     if(tool==="get_budget_draft"&&typeof v.draftId==="string")return "read";

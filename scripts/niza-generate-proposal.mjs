@@ -8,7 +8,7 @@ import {verifyProposal} from "./niza-verify-proposal.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const modules=["niza-budget-status","niza-budget-save","niza-budget-presentation","live-show-phrase","live-hangup",
   "live-diagnostic-trace","live-diagnostics","niza-budget-diagnostic","niza-operations","niza-operation-voice",
-  "niza-intent","niza-verification","niza-ui-diagnosis","niza-universal-tools","speakdent-map"];
+  "niza-intent","niza-background","niza-verification","niza-ui-diagnosis","niza-universal-tools","speakdent-map"];
 
 export function installed(id){
   if(!Object.hasOwn(candidates,id))throw Error("Patrón no admitido");

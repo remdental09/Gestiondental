@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Niza · Lecturas móviles · 24 de diciembre de 2026
+
+Las consultas de aranceles usan el catálogo personal paginado en los tres motores. Los precios pendientes se conservan como tales. Incluir prestaciones ocultas requiere pedirlo y no las habilita en un presupuesto. En móvil, una consulta sin intención visual usa lectura directa o el mapa de la sección. Las consultas clínicas validan identidad y vigencia. El diagnóstico distingue lectura, redirección y respuesta sin texto libre. Pendiente validar voz real en iPhone y Android tras publicación autorizada.
+
 ## Niza · Fidelidad clínica y expresión del profesional · 24 de diciembre de 2026
 
 El revisor compara en memoria el relato recibido, la primera interpretación, las aclaraciones, la última propuesta y la edición del cuerpo. En Live el origen es la transcripción que entrega el asistente antes de agregar la nomenclatura. El aprendizaje comienza con revisiones nuevas de voz o pantalla confirmadas y releídas por ID, autor, ficha, solicitud, fecha, título y cuerpo. Se excluyen ejemplos del revisor, dictado literal de respaldo y ampliaciones de sesiones. No se reprocesan historiales.

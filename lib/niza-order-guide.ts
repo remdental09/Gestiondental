@@ -1,3 +1,4 @@
+import {tariffQuestion} from "./niza-background.ts";
 /**
  * Guía automática por orden (20-dic-2026, Luis: «no podemos depender de que Niza se acuerde»).
  * Antes el motor correcto lo cargaba Niza si se acordaba de llamar select_engine, y el manual solo llegaba si dudaba y llamaba
@@ -31,6 +32,7 @@ export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));
   const clinical = CLINICAL.test(text), management = MANAGEMENT.test(text);
   if (/ (evoluci|dicta|anota )/.test(text) && asksLastVisit(text) && !/ (reagend|cancel|agendar|programar)/.test(text)) return "clinico";
+  if (tariffQuestion(text)||/ protocolos? (?:de presupuesto|de tratamiento)/.test(text)) return "gestion";
   if (clinical && !management) return "clinico";
   if (management && !clinical) return "gestion";
   return null;
