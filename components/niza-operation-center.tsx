@@ -240,6 +240,15 @@ function Learning(){
     {data&&<>
       <p>Últimos 30 días, independiente de los filtros. Hasta 2.000 eventos. {data.truncated&&"Muestra parcial."} {data.blind} señales negativas sin causa precisa en la última versión. {data.active} en curso. {data.excluded} descartados.</p>
       <p>Antes · {data.beforeBuild?version(data.beforeBuild):"Sin referencia"} / Después · {data.afterBuild?version(data.afterBuild):"Sin datos"}</p>
+      {data.deviceActivity&&<details>
+        <summary>Actividad por dispositivo · últimas 24 horas · versiones registradas</summary>
+        <p>Solo eventos recibidos. Las versiones anteriores no registraban la conexión por separado. {data.deviceActivity.truncated&&"Lista parcial."}</p>
+        {data.deviceActivity.rows.map((r,i)=><p key={i}>{platforms[r.platform]} · {modes[r.mode]} · {r.build?version(r.build):"Sin versión"} · {r.connections} conexiones · {r.reviews} evaluaciones · {r.operations} operaciones · última hora con actividad {stamp.format(r.lastHour)}</p>)}
+      </details>}
+      {data.voiceOrders?.length>0&&<details>
+        <summary>Órdenes de voz por resultado · versión actual</summary>
+        {data.voiceOrders.map((r,i)=><p key={i}>{platforms[r.platform]} · {modes[r.mode]} · {operationStages[r.goal]} · {results[r.result]} × {r.count}</p>)}
+      </details>}
       {data.releases?.length>0&&<details>
         <summary>Historial de versiones · {verdictLabel(data.verdict)}</summary>
         {data.releases.map(r=><p key={r.build}>{version(r.build)} · {r.sha.slice(0,8)} · {verdictLabel(r.verdict)} · {r.evaluated} evaluaciones · {r.adverse} negativas · {seconds(r.mean_ms)} · {r.measured?"Medido "+stamp.format(r.measured):"Medición pendiente"}</p>)}

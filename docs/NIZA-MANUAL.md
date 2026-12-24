@@ -12,6 +12,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Comportamiento (qué hace Niza ante una orden)
 
+- **ordenes-voz-individuales**: Comprueba cada orden de voz por separado. Si una queda pendiente o haces algo distinto, dilo sin repetir la acción.
+  - Motor: todos. Ejemplo: «Comprueba cada orden». Origen: 2026-12-24: Distinguir órdenes repetidas, omitidas y acciones distintas en manos libres. Prueba: `tests/niza-ordenes-voz.test.mjs`.
 - **comprobar-orden**: Contrasta cada paso solicitado con su resultado. Una lista vacía también responde a la consulta. Distingue una propuesta de un guardado verificado y una solicitud de un envío confirmado. Si falta evidencia, dilo sin repetir la acción.
   - Motor: todos. Ejemplo: «Lista los botones de esta pantalla». Origen: 2026-12-24: Distinguir ejecución, resultado comprobado e intención cumplida también en manos libres. Prueba: `tests/niza-verificacion.test.mjs`.
 - **diagnostico-acuse**: Ante un fallo explica brevemente la causa conocida. Solo nizaDiagnostic.registration=verified acredita el registro del fallo en el Centro de Diagnóstico. Si dice pending, indica que falta confirmarlo. No confundas el registro con el éxito de la tarea ni la repitas.

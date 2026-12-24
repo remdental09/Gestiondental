@@ -33,7 +33,7 @@ export const tools = {
   set_tooth_status:["chart","Cambiar estado"], set_tooth_surface:["chart","Marcar superficie"],
 } as const;
 export const results = {
-  intent_unclear:"Intención sin evidencia suficiente",intent_met:"Acciones con evidencia", unsupported_claim:"Éxito anunciado sin evidencia suficiente",
+  voice_connected:"Canal de voz conectado",intent_unclear:"Intención sin evidencia suficiente",intent_met:"Acciones con evidencia", unsupported_claim:"Éxito anunciado sin evidencia suficiente",
   unkept:"Promesa sin ejecución observada",repeat_question:"Posible pregunta redundante",different_action:"Acción distinta por revisar",
   omitted:"Sin ejecución observada",abandoned:"Orden sin cierre",
   ...voiceResults,

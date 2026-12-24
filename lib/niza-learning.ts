@@ -21,12 +21,25 @@ function pattern({tool,mode,platform,result,signal,points}:Operation){
 export function learningReport(events:(Operation|null)[],truncated=false,now=Date.now(),pair?:[number,number|null]){
   const valid=events.filter((e):e is Operation=>validOperation(e,now,retention)&&e.build>0&&e.build<=now);
   const [afterBuild,beforeBuild]=pair??[...new Set(valid.map(e=>e.build))].sort((a,b)=>b-a);
+  type Order=Pick<Operation,"platform"|"mode"|"result">&{goal:Operation["points"][number]["stage"];count:number};
+  const orders=new Map<string,Order>();
   const groups=new Map<string,ReturnType<typeof bucket>>();
   const patterns=new Map<string,ReturnType<typeof pattern>&{count:number;flows:Set<string>;positive:boolean}>();
   let blind=0,active=0;
   for(const row of valid){
     const {tool,mode,platform,build,flow,ms,signal}=row;
     if(build!==beforeBuild&&build!==afterBuild)continue;
+    if(row.result==="voice_connected")continue;
+    if(build===afterBuild&&mode!=="text"&&tool==="intent_review"){
+      const goals=row.points.filter(p=>p.stage.startsWith("want_"));
+      if(goals.length===1){
+        const goal=goals[0].stage,result=row.result;
+        const key=[platform,mode,goal,result].join("/");
+        const order=orders.get(key)??{platform,mode,goal,result,count:0};
+        order.count++;
+        orders.set(key,order);
+      }
+    }
     if(row.result==="running"&&row.at>now-180000){active++;continue;}
     const result=row.result==="running"?"stalled":row.result;
     const key=[tool,mode,platform].join("/");
@@ -57,7 +70,7 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
   const paths=[...patterns.values()].map(({flows,...p})=>({...p,flows:flows.size}))
     .sort((a,b)=>b.flows-a.flows||b.count-a.count);
   const failures=paths.filter(p=>!p.positive),verified=paths.filter(p=>p.positive);
-  return {beforeBuild:beforeBuild??null,afterBuild:afterBuild??null,truncated,active,blind,
+  return {voiceOrders:[...orders.values()],beforeBuild:beforeBuild??null,afterBuild:afterBuild??null,truncated,active,blind,
     excluded:events.length-valid.length,comparisons,failures:failures.slice(0,20),verified:verified.slice(0,20),
     omittedPatterns:Math.max(0,failures.length-20)+Math.max(0,verified.length-20)};
 }
