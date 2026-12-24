@@ -97,7 +97,7 @@ export function incident(row:Operation,now=Date.now()){
   if(result==="unsupported_claim")gaps.push("Niza anunció un éxito sin comprobante suficiente.");
   if(origin==="server"||origin==="timeout"||origin==="exception"||detail?.kind==="unclassified")
     gaps.push("No consta la causa de fondo.");
-  return {area,evidence,step:step?operationStages[step.stage]+" · "+traceCodeLabels[step.code]:null,
+  return {area,evidence,step:step?traceCodeLabels[step.code]+(operationStages[step.stage]===evidence?"":" en "+operationStages[step.stage]):null,
     expected:[...expected],calls:[...calls],repetitions,gaps,problem,origin,goal:goals[0]?.stage,reason:detail?.kind};
 }
 
