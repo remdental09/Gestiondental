@@ -62,7 +62,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"rescate-visual-pc",tipo:"motor",motores:"base",
     orden:["rescate visual","no encuentro el botón"],ejemplo:"No encuentro el botón en esta ventana",
-    regla:"En PC, usa el video autorizado solo para resolver un obstáculo visual. En SpeakDent para Windows, con permiso previo, activa y corta el video automáticamente sin pedir una pestaña. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.",
+    regla:"En PC, usa el video autorizado solo para resolver un obstáculo visual. En el navegador, solo los desarrolladores pueden autorizar la pestaña y conservarla entre llamadas sin transmitir video al colgar. En SpeakDent para Windows, con permiso previo, activa y corta el video automáticamente sin pedir una pestaña. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.",
     codigo:{archivo:"lib/live-visual-rescue.ts",contiene:"visualObstacle"},
     origen:{fecha:"2026-12-24",motivo:"Niza se detenía al perder una referencia de pantalla."},
     prueba:"tests/niza-rescate-visual.test.mjs",estado:"vigente",
