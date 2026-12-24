@@ -2,11 +2,21 @@ import {issues,validOperation,retention,type Operation} from "./niza-operations.
 
 // Los recorridos se cuentan en memoria. Solo se exportan códigos del catálogo y agregados.
 type Group=Pick<Operation,"tool"|"mode"|"platform">;
-function counter(){return {met:0,verified:0,negative:0,neutral:0,totalMs:0,flows:new Set<string>()};}
+type Outcome="verified"|"met"|"negative";
+function counter(){
+  return {neutral:0,attempts:0,flows:new Map<string,{at:number;outcome:Outcome;ms:number}>()};
+}
 function metrics(c:ReturnType<typeof counter>){
-  const {verified,met,negative,neutral,flows}=c,n=verified+met+negative;
-  return {verified,met,negative,neutral,flows:flows.size,meanMs:n?Math.round(c.totalMs/n):null,
-    success:n?Math.round(1000*(verified+met)/n)/10:null};
+  const counts={verified:0,met:0,negative:0};
+  let totalMs=0;
+  for(const {outcome,ms} of c.flows.values()){
+    counts[outcome]++;
+    totalMs+=ms;
+  }
+  const n=c.flows.size;
+  return {...counts,neutral:c.neutral,flows:n,attempts:c.attempts,retries:c.attempts-n,
+    meanMs:n?Math.round(totalMs/n):null,
+    success:n?Math.round(1000*(counts.verified+counts.met)/n)/10:null};
 }
 function bucket(group:Group){
   return {...group,before:counter(),after:counter()};
@@ -35,8 +45,16 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     const met=result==="intent_met"&&tool==="intent_review"&&signal==="none";
     const negative=(issues.includes(result)||result==="correction")&&signal!=="human_stop"&&signal!=="record_stop";
     if(!positive&&!negative&&!met){c.neutral++;continue;}
-    if(positive)c.verified++;else if(met)c.met++;else c.negative++;
-    c.totalMs+=ms;c.flows.add(flow);
+    // La consulta llega en orden descendente. En empate conservamos el fallo.
+    // Los patrones siguen contando todos los intentos para investigar bloqueos.
+    c.attempts++;
+    const previous=c.flows.get(flow);
+    const outcome=positive?"verified":met?"met":"negative";
+    if(!previous||row.at>previous.at||
+      (row.at===previous.at&&(negative&&previous.outcome!=="negative"||
+        outcome===previous.outcome&&ms>previous.ms))){
+      c.flows.set(flow,{at:row.at,outcome,ms});
+    }
     if(build!==afterBuild||met)continue;
     if(negative&&["none","unknown","context","task_gate"].includes(signal))blind++;
     const path=pattern({...row,result}),id=JSON.stringify(path);

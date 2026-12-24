@@ -71,7 +71,7 @@ test("detecta órdenes omitidas de consulta sin retener el texto",()=>{
 test("solo evidencia verificada, nunca una espera, un éxito verbal ni una parada voluntaria",()=>{
   const rows=["verified","correction","omitted","waiting","intent_met","blocked","cancelled"].map(result=>event({build,result,signal:result==="blocked"?"human_stop":"none"}));
   const r=learningReport([...rows,event({build,points:[{stage:"PRIVADO",ms:1,code:"ok"}]})]);
-  assert.deepEqual(r.comparisons[0].after,{verified:1,met:0,negative:2,neutral:4,success:33.3,meanMs:1190,flows:3});
+  assert.deepEqual(r.comparisons[0].after,{verified:1,met:0,negative:2,neutral:4,success:33.3,meanMs:1190,flows:3,attempts:3,retries:0});
   assert.equal(r.comparisons[0].trend,"insufficient");
   assert.equal(r.excluded,1);assert.equal(r.verified.length,1);
   assert.doesNotMatch(JSON.stringify(r),/PRIVADO/);
@@ -120,4 +120,41 @@ test("el cumplimiento de una orden se mide aparte y nunca acredita una escritura
   const r=learningReport(["intent_met","omitted"].map(result=>event({build,tool:"intent_review",result})));
   assert.equal(r.comparisons[0].after.success,50);assert.equal(r.comparisons[0].after.met,1);
   assert.equal(r.verified.length,0);assert.equal(r.failures.length,1);
+});
+
+test("cuatro reintentos del mismo bloqueo no convierten 90% en 64,3%",()=>{
+  const at=Date.now()-1000;
+  const rows=Array.from({length:10},(_,i)=>[build-1,build].map(b=>
+    event({at,build:b,tool:"save_budget_draft",...(i===0?{result:"blocked",signal:"permission"}:{})}))).flat();
+  const repeat=Array.from({length:4},(_,i)=>({...rows[1],id:crypto.randomUUID(),at:at+i+1}));
+  const report=learningReport([...rows,...repeat]);
+  const {after,trend}=report.comparisons[0];
+  assert.equal(trend,"unchanged");
+  assert.equal(after.success,90);
+  assert.equal(after.negative,1);
+  assert.equal(after.retries,4);
+  assert.equal(after.attempts,14);
+  assert.equal(report.failures[0].count,5);
+  assert.equal(report.failures[0].flows,1);
+  assert.equal(learningReport([...rows,event({...rows[1],flow:crypto.randomUUID()})]).comparisons[0].trend,"regression");
+});
+
+test("último desenlace por versión, empate conservador y espera neutra sin depender del orden",()=>{
+  const at=Date.now()-1000,flow=crypto.randomUUID();
+  const failed=event({at,build,flow,result:"blocked"});
+  const ok=event({at:at+1,build,flow,ms:300});
+  const rows=[failed,ok,event({build,flow,at:at+2,result:"waiting"}),event({build:build-1,flow,at})];
+  for(const input of [rows,[...rows].reverse()]){
+    const {before,after}=learningReport(input).comparisons[0];
+    assert.equal(before.success,100);
+    assert.equal(after.success,100);
+    assert.equal(after.meanMs,300);
+    assert.equal(after.neutral,1);
+    assert.equal(after.retries,1);
+    for(const delta of [0,1]){
+      const last={...failed,at:ok.at+delta};
+      assert.equal(learningReport([last,ok]).comparisons[0].after.success,0);
+      assert.equal(learningReport([ok,last]).comparisons[0].after.success,0);
+    }
+  }
 });
