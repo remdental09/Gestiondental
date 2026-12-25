@@ -6,7 +6,7 @@ import { describeToothMarks, planToothMarks, spokenTooth } from "../lib/live-cha
 import { parseLiveNavigation } from "../lib/live-navigation.ts";
 import { toothFromLabel } from "../lib/live-tooth-target.ts";
 import { teethFrom, teethInOrder } from "../lib/niza-task-plan.ts";
-import { androidTooth } from "../lib/android-clinical.ts";
+import { mobileTooth } from "../lib/mobile-clinical.ts";
 import { ClinicalContext } from "../lib/live-clinical-context.ts";
 import { EngineSwitch } from "../lib/niza-engines.ts";
 import { structureTranscript } from "../lib/dictation/proposal.ts";
@@ -24,7 +24,7 @@ test("«pieza 14» es la 1.4 con FDI y la 2.6 con la chilena, en todas las funci
     assert.equal(toothFromLabel("la pieza 14"), tooth);
     assert.deepEqual(teethFrom("14"), [tooth]);
     assert.deepEqual(teethInOrder("resina en la pieza 14"), [tooth]);
-    assert.equal(androidTooth("14"), tooth);
+    assert.equal(mobileTooth("14"), tooth);
     const context = new ClinicalContext(); context.focus(1);
     const found = await context.resolve({ patientId: 1, intent: "pieza", tooth: "14" }, { today: "2026-12-23", current: () => true, read: async () => null, budgets: async () => null });
     assert.equal(found.toothFDI, tooth);
@@ -41,7 +41,7 @@ test("lo que nombra su sistema o lleva punto manda sobre la preferencia", () => 
     assert.equal(open({ tooth: "14", numbering: "chile" }), 26);
     assert.deepEqual(teethFrom("chilena 14"), [26]);
     assert.deepEqual(teethFrom("FDI 14"), [14]);
-    assert.equal(androidTooth("universal 19"), 36);
+    assert.equal(mobileTooth("universal 19"), 36);
   }
 });
 

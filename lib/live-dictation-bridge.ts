@@ -10,7 +10,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
 /** evolutionId: sumar a esa atención ya guardada («Sumar a esta sesión»), con el mismo motor de dictado. */
-export type LiveDictationRequest = { originalTranscript?: string; androidHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
+export type LiveDictationRequest = { originalTranscript?: string; mobileHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown>; /** Propuesta de Niza sin guardar que se puede guardar o descartar. */ pending?: () => PendingReview | null; discard?: (reviewId:string) => boolean; resume?: (background:boolean) => void };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
@@ -82,7 +82,7 @@ export class LiveDictationBridge {
   async prepare(request: LiveDictationRequest, pause = () => new Promise<void>(resolve=>setTimeout(resolve,80))): Promise<LiveDictationResult> {
     // La ruta de la ficha puede estar montada antes del componente del dictado.
     // Conservar el mismo relato en memoria y llamar al motor una sola vez.
-    if (request.androidHandsFree || request.waitForReviewer) {
+    if (request.mobileHandsFree || request.waitForReviewer) {
       for (let attempt=0; attempt<75 && this.handler?.patientId !== request.patientId; attempt++) {
         if (!request.isCurrent() || this.busy || this.handler?.isOpen()) break;
         await pause();

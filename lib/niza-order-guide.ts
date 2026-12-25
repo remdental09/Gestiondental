@@ -41,14 +41,17 @@ export function engineForOrder(order: string): NizaEngine | null {
   return null;
 }
 
-/** La cita puede indicar la fecha de la evolución. Ambas rutas de búsqueda de Android
+/** La cita puede indicar la fecha de la evolución. Ambas rutas de búsqueda de voz móvil
  * deben pedir al servidor la misma verificación que exigirá la ficha al abrirse. */
-export function androidClinicalSearch(order: string, previous: string[], engine?: unknown): boolean {
+export function mobileClinicalSearch(order: string, previous: string[], engine?: unknown): boolean {
   const text = plain(order);
   if (evolutionAtLastVisit(text) || continuesEvolution(order, previous)) return true;
   if (engine === "gestion") return false;
-  if (/ evoluci/.test(text) && / citas?\b/.test(text) &&
-      !/ (agend|reagend|cancel|program|mueve|cambia|cobr|pago|presupuest)/.test(text)) return true;
+  // Una receta, una imagen o la fecha de la cita pueden acompañar el trabajo
+  // en la ficha. No confundir el motivo de una reserva con una orden clínica.
+  const recordTask = /\b(?:evolucion\w*|odontograma|periodont\w*|sondaje|anamnesis)\b|\b(?:abr\w*|muestr\w*|ver|consulta\w*|revisa\w*) (?:la |su )?ficha\b/;
+  const administrativeTask = /\b(?:agend\w*|reagend\w*|cancel\w*|program\w*|mueve|cambia la cita|cuanto cuesta|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?)\b/;
+  if (text.split(/\b(?:y|luego|despues)\b/).some(part => recordTask.test(part) && !administrativeTask.test(part))) return true;
   return !/\b(?:agend\w*|citas?|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?|recet\w*|certificados?|consentimiento|periodont\w*|radiograf\w*)\b/i.test(order);
 }
 

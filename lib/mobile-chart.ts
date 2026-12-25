@@ -1,7 +1,7 @@
 import { nizaToothLabel } from "./dental-numbering-preference.ts";
 import { formatFdiTooth, isFdiTooth } from "./tooth-numbering.ts";
 import { hasNoSurfaces, isLesionStatus } from "./tooth-status.ts";
-import { androidTooth } from "./android-clinical.ts";
+import { mobileTooth } from "./mobile-clinical.ts";
 import { planToothMarks, type ToothAction } from "./live-chart.ts";
 
 type Row = Record<string,unknown>;
@@ -32,12 +32,12 @@ export function chartProblem(actions:ToothAction[]) {
   return "";
 }
 
-export function androidMarks(args:Row) {
+export function mobileMarks(args:Row) {
   const changes = Array.isArray(args.changes) ? args.changes : [];
   const canonical = changes.map(change=>{
     const c = row(change);
     const fdi = (value:unknown) => {
-      const tooth = androidTooth(value,c.numbering);
+      const tooth = mobileTooth(value,c.numbering);
       return tooth ? formatFdiTooth(tooth) : "";
     };
     return {...c,numbering:"fdi",tooth:fdi(c.tooth),teeth:Array.isArray(c.teeth) ? c.teeth.map(fdi) : undefined};
@@ -47,7 +47,7 @@ export function androidMarks(args:Row) {
   for (const change of changes) {
     const c = row(change);
     const teeth = Array.isArray(c.teeth) && c.teeth.length ? c.teeth : [c.tooth];
-    if (teeth.length > 52 || teeth.some(t => !androidTooth(t,c.numbering))) {
+    if (teeth.length > 52 || teeth.some(t => !mobileTooth(t,c.numbering))) {
       if (!plan.questions.length) plan.questions.push("Aclara la pieza y la numeración antes de marcar.");
     }
     if ((c.restorationMaterial || c.restorationStage) && c.condition !== "restored")
@@ -56,6 +56,12 @@ export function androidMarks(args:Row) {
   const problem = chartProblem(plan.actions);
   if (!plan.questions.length && problem) plan.questions.push(problem);
   return plan;
+}
+
+/** Entre pregunta y respuesta puede cambiar la numeración de Configuración.
+ * La oferta incluye los destinos FDI reales, incluso para «pieza 12» sin etiqueta. */
+export function mobileMarkConfirmation(args: Row, actions: ToothAction[]): Row {
+  return {...args, resolvedMarks: actions};
 }
 
 function matches(chart:Row, {name,args}:ToothAction) {
@@ -89,7 +95,7 @@ const unavailable = () => ({saved:false,verified:false,uncertain:true, message:"
 
 /** Un solo sí. Tras una respuesta perdida solo se reintenta el destino ausente
  * si la versión de partida sigue intacta. El servidor comprueba esa versión y hace CAS. */
-export async function applyAndroidChart(actions:ToothAction[], io:ChartIO) {
+export async function applyMobileChart(actions:ToothAction[], io:ChartIO) {
   const id = Number(actions[0]?.args.patientId);
   const problem = chartProblem(actions);
   if (!Number.isSafeInteger(id) || id <= 0 || actions.some(a => a.args.patientId !== id) || problem)

@@ -2,33 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { AndroidClinicalScope } from "../lib/android-clinical.ts";
+import { MobileClinicalScope } from "../lib/mobile-clinical.ts";
 import { SELECT_ENGINE, patientSearchAlongside } from "../lib/niza-engines.ts";
 import * as guide from "../lib/niza-order-guide.ts";
 import { lastVisit, visitForDictation } from "../lib/niza-last-visit.ts";
 
 // Ejecutar la decisión que arma la búsqueda en el panel, sin dar por supuesta
-// la marca androidIdentified. Una coincidencia general también dice matchCount=1.
+// la marca mobileIdentified. Una coincidencia general también dice matchCount=1.
 const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
-const decision = panel.match(/const androidLookup = [^;]+;/)[0];
+const decision = panel.match(/const clinicalLookup = [^;]+;/)[0];
 const order = "Quiero hacer una nueva evolución de Alba Ejemplo que corresponde a su última cita, que también fue la primera";
 const patient = { id: 42, name: "Alba Ejemplo", evolutionCount: 0, latestEvolutionDate: null };
 function clinical(text, { previous = [], engine, communication = null, latest = text, current = true } = {}) {
-  return runInNewContext(decision + " androidLookup", {
-    ...guide, SELECT_ENGINE, android: true, item: { name: engine ? SELECT_ENGINE : "find_patient" },
+  return runInNewContext(decision + " clinicalLookup", {
+    ...guide, SELECT_ENGINE, clinicalVoice: true, searchingPatient: true, item: { name: engine ? SELECT_ENGINE : "find_patient" },
     callArgs: { engine }, appointmentCommunicationRef: { current: communication },
     turnAtCall: text, turnIsCurrent: () => current, utteranceRef: { current: latest }, previousUtterances: () => previous,
   });
 }
 
 async function search(text, options = {}) {
-  const androidClinical = clinical(text, options);
+  const mobileClinical = clinical(text, options);
   const read = async () => ({
     matchCount: 1, matches: [patient], foundInApp: true, needsClarification: false,
-    ...(androidClinical ? { androidIdentified: "name" } : {}),
+    ...(mobileClinical ? { mobileIdentified: "name" } : {}),
   });
   const result = options.engine ? await patientSearchAlongside(patient.name, read) : await read();
-  const session = new AndroidClinicalScope();
+  const session = new MobileClinicalScope();
   session.found(result, 1);
   return session;
 }
@@ -73,7 +73,7 @@ test("las consultas administrativas mantienen su búsqueda habitual", () => {
 test("una coincidencia general, ambigua, de otro paciente o vencida no habilita la ficha", async () => {
   const session = await search("Reagenda su última cita");
   assert.ok(session.resolve("open_patient_record", { patientId: 42 }, 1).problem);
-  const verified = { androidIdentified: "name", matchCount: 1, matches: [patient] };
+  const verified = { mobileIdentified: "name", matchCount: 1, matches: [patient] };
   session.found(verified, 1);
   for (const tool of ["open_patient_record", "get_patient_record", "list_patient_evolutions", "structure_clinical_evolution", "save_clinical_review"])
     assert.ok(session.resolve(tool, { patientId: 7 }, 1, 7).problem);
@@ -85,6 +85,6 @@ test("una coincidencia general, ambigua, de otro paciente o vencida no habilita 
 test("regresion-diagnostico-identidad", async () => {
   const session = await search("Consulta la agenda");
   assert.equal(session.resolve("open_patient_record", { patientId: 42 }, 1).recordSignal, "record_identity");
-  session.found({ androidIdentified: "name", matchCount: 1, matches: [patient] }, 1);
+  session.found({ mobileIdentified: "name", matchCount: 1, matches: [patient] }, 1);
   assert.equal(session.resolve("open_patient_record", { patientId: 42 }, 2).recordSignal, "record_changed");
 });

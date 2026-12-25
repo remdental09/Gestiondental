@@ -43,7 +43,7 @@ function setup({ busy = [], blocks = [], calendarStatus = 'ok', refresh = [], go
     '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, agendaMoveTool: { name: 'move_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {}, moveAgendaEvent() {} },
     '@/lib/day-load': { dayLoad: () => ({ summary: 'carga' }) },
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
-    '@/lib/android-patient-choice': {},
+    '@/lib/mobile-patient-choice': {},
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
     '@/lib/tooth-numbering': { isFdiTooth },

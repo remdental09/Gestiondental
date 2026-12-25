@@ -1,8 +1,12 @@
 # Estado del proyecto
 
-## Evolución de la última cita en Manos libres de Android · 25 de diciembre de 2026
+## Lógica clínica de Manos libres en Android e iPhone · 25 de diciembre de 2026
 
-El selector de motor reconocía la orden clínica, pero la palabra «cita» desactivaba la verificación de identidad. Las búsquedas directa y simultánea con la carga del motor piden la misma identificación clínica cuando la cita aporta la fecha de la evolución. Se mantienen la aclaración de homónimos, el control de cambios de ficha y la confirmación de guardado. El diagnóstico distingue entre falta de identificación, cambio de ficha y datos incompatibles. Se reprodujo el bloqueo en Chromium con dos fichas ficticias y transcripción simulada. Prueba en `tests/niza-auto-evolucion-cita.test.mjs`. Pendiente comprobar con voz humana en Android.
+La voz de ambos teléfonos comparte `MobileClinicalScope` por conversación. La plataforma solo determina cómo se controla el audio. El chat y el escritorio conservan sus flujos. Las búsquedas directa y simultánea con la carga del motor verifican la identidad cuando la cita aporta la fecha de la evolución o la orden incluye varias tareas clínicas. Una respuesta ambigua requiere aclaración. El servidor aún admite los campos anteriores para pestañas abiertas.
+
+La ficha de voz, la revisión de la evolución, el examen periodontal y el odontograma usan controles comunes. El cambio de paciente y una negativa invalidan las ofertas clínicas. Una confirmación de voz requiere una respuesta afirmativa posterior a la pregunta y se comprueba contra el contenido ofrecido, incluidas las piezas y caras FDI resueltas. En caso de interrupción se relee el resultado y se informa lo que queda pendiente. El guardado no debe repetirse.
+
+Pruebas en `tests/niza-clinica-movil.test.mjs`, `tests/niza-auto-evolucion-cita.test.mjs`, `tests/niza-android-por-nombre.test.mjs` y `tests/niza-android-clinical.test.mjs`. Se comprobó la diferencia original en Chromium y WebKit con perfiles móviles, fichas ficticias, agenda local y transcripciones simuladas. Queda pendiente la prueba con voz humana en teléfonos físicos.
 
 ## Avisos falsos del Centro de diagnóstico · 25 de diciembre de 2026
 
@@ -219,8 +223,7 @@ Cada objetivo reconocido en voz recibe una evaluación independiente. Las llamad
 - Los resultados conservan el identificador para las operaciones y la verificación. Los mensajes de guardado, envío y confirmación evitan reiterarlo. Pendiente comprobar el comportamiento con voz real.
 
 ## Inicio de voz de Niza · 23 de diciembre de 2026
-- Android, solo Manos libres. La búsqueda verificada acompaña a la evolución y las marcas. Cambiar de ficha invalida las confirmaciones clínicas. El dictado espera al revisor y distingue texto de marcas dentales. El odontograma comprueba la versión y relee el grupo. Solo se reintenta un cambio pendiente con evidencia suficiente. Pruebas en tests/niza-android-clinical.test.mjs. Pendiente voz en un teléfono físico.
-- Android, evolucionar por nombre (25-dic-2026, reporte recibido por Luis): si una sola ficha lleva el nombre dicho, aunque sea abreviado o de dos palabras, find_patient la identifica sin RUT ni fecha. Un nombre solo parecido pregunta «¿Te refieres a…?»; varias fichas se distinguen por nombre y, si no alcanza, por la fecha guardada. El RUT queda como último recurso (`lib/android-patient-choice.ts`, `tests/niza-android-por-nombre.test.mjs`). Pendiente voz real.
+- En Manos libres de Android e iPhone basta un nombre único, incluso abreviado. Si el nombre es parecido se pide confirmación. Para distinguir varias fichas se usa el nombre completo, después la fecha registrada y como último recurso el RUT. Ver `lib/mobile-patient-choice.ts` y `tests/niza-android-por-nombre.test.mjs`.
 - La sesión móvil conserva el identificador verificado para lecturas de la ficha interna aunque haya otra edición debajo. Sin destinatario inequívoco, se detiene la propuesta de odontograma o evolución. Una nueva búsqueda invalida la selección previa.
 - En manos libres móvil «abre la ficha» establece contexto clínico interno. La lectura se realiza por patientId. Mostrar la ficha requiere una petición visual expresa. El escritorio conserva su navegación. Pruebas en tests/niza-mobile-explicit-display.test.mjs.
 - Última atención para dictado (23-dic-2026). Con lastVisit=true, list_patient_evolutions consulta la agenda local por espacio y ficha. Niza no pregunta fecha, hora ni asistencia de la cita, ni si hay otra evolución ese día (Luis, «el dentista solo quiere evolucionar»). Manda la fecha dicha por el profesional; si no, la de la última cita; si no hay, hoy y lo avisa. Si no es hoy, la fecha va en la única pregunta de guardado y se corrige con amend_clinical_review. La evolución se confirma una sola vez (lib/live-evolution-consent.ts): el «sí» vale mientras la propuesta no cambie, y una ya guardada no se vuelve a ofrecer.

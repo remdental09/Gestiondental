@@ -1,3 +1,4 @@
+import { saysYesToSave } from "./live-evolution-consent.ts";
 import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 // Regla de Niza: sin ventanas emergentes; confirmar por voz.
 //
@@ -21,13 +22,73 @@ export const VOICE_CONFIRM_PROPERTY = {
   confirmationId: { type: "string", description: "Solo tras leer en voz alta la pregunta de needsVoiceConfirmation y oír un «sí» del profesional: el confirmationId que devolvió esa misma llamada. Nunca lo inventes." },
 } as const;
 
-type Pending = { key: string; question: string; expires: number };
+type Pending = { key: string; question: string; expires: number; mobileClinicalTurn?: number };
 const pending = new Map<string, Pending>();
 
-/** Cambiar la ficha de voz descarta solo las preguntas clínicas de esta pestaña. */
-export function clearAndroidClinicalOffers() {
+const mobileClinicalWrites = new Set([
+  "mark_teeth", "set_tooth_status", "set_tooth_surface", "save_periodontal_exam",
+  "save_clinical_review", "save_reviewed_evolution", "append_clinical_evolution",
+  "revise_existing_evolution", "remove_existing_evolution",
+]);
+
+/** Cambiar de ficha o rechazar la propuesta invalida también las ofertas anteriores. */
+export function clearMobileClinicalOffers() {
   for (const [id, offer] of pending) {
-    if (/^(?:mark_teeth|set_tooth_status|set_tooth_surface|save_clinical_review|append_clinical_evolution|revise_existing_evolution|remove_existing_evolution):/.test(offer.key)) pending.delete(id);
+    if (mobileClinicalWrites.has(offer.key.split(":", 1)[0])) pending.delete(id);
+  }
+}
+
+/** Registra en qué turno se ofreció la acción. No almacena el dictado ni la respuesta. */
+export function mobileVoiceQuestions(turn: () => number): typeof askVoiceConfirmation {
+  return (name, args, question, now) => {
+    const offer = askVoiceConfirmation(name, args, question, now);
+    const item = pending.get(offer.confirmationId);
+    if (item && mobileClinicalWrites.has(name)) item.mobileClinicalTurn = turn();
+    return offer;
+  };
+}
+
+const replyWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g," ").trim().replace(/^(?:niza |por favor )+/,"");
+export function declinesClinicalWrite(text: string): boolean {
+  const words = replyWords(text);
+  return /^(?:no|no gracias|no por ahora|no todavia|no dejal[ao] asi|mejor no|despues|mas tarde|espera|esperate|alto|detente|cancela|cancelalo|cancelala)$/.test(words) ||
+    /\b(?:todavia no|aun no|ahora no|espera|esperate|detente|dejalo pendiente|dejala pendiente)\b/.test(words) ||
+    /\b(?:no|nunca|jamas) (?:(?:no|la|lo|las|los|me|se|quiero|que|vayas|a|debes|por|favor) )*(?:guard|registr|marq|marc|anot|apli|confirm|anul|elimin|borr|hag|haga|cambi|modifi|corrij)\w*/.test(words) ||
+    /\b(?:guard|registr|marc)\w* (?:despues|luego|mas tarde|manana)\b/.test(words);
+}
+
+function confirmsClinicalWrite(name: string, text: string) {
+  const words = replyWords(text);
+  if (name === "remove_existing_evolution" && /\b(?:guard|registr)\w*/.test(words)) return false;
+  const saveEvolution = name === "save_clinical_review" || name === "save_reviewed_evolution" || name === "revise_existing_evolution";
+  if (!saveEvolution && /\bevolucion\b/.test(words)) return false;
+  if (saysYesToSave(words)) return true;
+  const answer = words.replace(/^(?:si |dale |ok )/,"").replace(/ (?:por favor|porfa|gracias)$/,"");
+  if (/^(?:confirm[ao]|confirmala|confirmalo|adelante|de acuerdo|afirmativo|procede|hazlo|hazlo ahora|esta bien)$/.test(answer)) return true;
+  if (name === "mark_teeth" || name.startsWith("set_tooth_"))
+    return /^(?:marca|marcala|marcalas|marcalo|marcalos|aplica|aplicalos|aplica los cambios)$/.test(answer);
+  if (name === "remove_existing_evolution") return /^(?:anulala|eliminala|quitala)$/.test(answer);
+  if (name === "save_periodontal_exam") return /^(?:guarda|registra)(?:lo| el examen(?: periodontal)?)?$/.test(answer);
+  return saveEvolution && /^(?:guarda|registra)(?:la| la evolucion)?$/.test(answer);
+}
+
+/** Un código de confirmación identifica la pregunta, pero no sustituye la respuesta. */
+export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean) {
+  if (!mobileClinicalWrites.has(name)) return;
+  if (declinesClinicalWrite(text)) {
+    clearMobileClinicalOffers();
+    return {blocked:true,stopped:true,cancelled:true,executed:false,saved:false,
+      message:"El profesional no autorizó este cambio. Conserva lo preparado y espera su instrucción."};
+  }
+  const offer = typeof args.confirmationId === "string" ? pending.get(args.confirmationId) : undefined;
+  if (offer?.mobileClinicalTurn !== undefined && (fresh || turn <= offer.mobileClinicalTurn || !text.trim())) {
+    return {blocked:true,stopped:false,executed:false,saved:false,
+      message:"Todavía no recibí respuesta a esa pregunta. Espera al profesional, sin repetir la acción."};
+  }
+  if (offer?.mobileClinicalTurn !== undefined && !confirmsClinicalWrite(name,text)) {
+    return {blocked:true,stopped:false,executed:false,saved:false,
+      message:"No hubo una confirmación clara. Conserva la propuesta y aclara la respuesta antes de guardar."};
   }
 }
 
