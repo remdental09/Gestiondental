@@ -215,7 +215,7 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   const view = composeView(draft, name, step);
   const done = { ok: true, prepared: true, saved: false, shown: false, added: step.added, updated: step.updated, ...view };
   if (!step.problems.length && body.save === true) {
-    const saved = await runDraftOperation("save", { draftId: draft.id, patientId, allowUndefinedValues: body.allowUndefinedValues }, ctx);
+    const saved = await runDraftOperation("save", { draftId: draft.id, patientId, revision: draft.revision, allowUndefinedValues: body.allowUndefinedValues }, ctx);
     if (saved.saved === true) return { ...view, ...saved, question: undefined };
     return { ...done, ...saved, ok: saved.needsPriceDecision === true, question: saved.needsPriceDecision === true ? view.question : undefined };
   }

@@ -115,7 +115,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
-import { singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, explicitBudgetPriceAnswer } from "@/lib/niza-budget-save";
+import { singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, explicitBudgetPriceAnswer } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { onSpeechStarted, onDelta, onDone, onNoise, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
@@ -2656,18 +2656,23 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           // Igual que save_budget_draft: la llamada basta; solo una negativa explícita deja el borrador sin guardar.
                           for(let waited=0;current()&&turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
                           if(isBudgetSaveDenied(utteranceRef.current))delete input.save;
-                          if(pricesAnswered(input.draftId,input.revision))input.allowUndefinedValues=true;
-                          else delete input.allowUndefinedValues;
                         }
-                        result=!current()?{ok:false,message:"La conversación cambió. No se hizo nada."}
+                        const pendingPrice=budgetPricesAskedRef.current;
+                        const priceReply=turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceReplyRequiresSave(utteranceRef.current,pendingPrice,input.draftId,budgetTurnRef.current);
+                        // La autorización de una revisión pendiente queda reservada al guardado exacto. No la hereda una composición.
+                        if(input.save===true&&!priceReply&&turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&isBudgetUndefinedValueAuthorization(utteranceRef.current))input.allowUndefinedValues=true;
+                        else delete input.allowUndefinedValues;
+                        const composeTurn=budgetTurnRef.current;
+                        result=!current()||args.save===true&&!turnIsCurrent()?{ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden antes de preparar y guardar. No se cambió nada; conserva el borrador identificado y sigue la orden vigente."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"La prestación propuesta añade una indicación no dictada (p. ej., sustitución, implante o retiro). No se cambió nada. Usa el tratamiento literal del profesional; si no está claro, pregunta cuál es. No elijas un parecido."}
+                          :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:input.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await (budgetActionRef.current?.(item.name,input,undefined,input.save===true)??{ok:false,message:"Editor de presupuestos no disponible."});
                         if(input.save===true&&result.needsPriceDecision===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&turnIsCurrent()&&current()){
                           result={...result,...offerBudgetSave({draftId:result.draftId,patientId:result.patientId,revision:result.revision,allowUndefinedValues:true}),saved:false};
                         }
                         if(result.saved===true){
-                          budgetSaveReceiptRef.current={turn:budgetTurnRef.current,result};
-                          if(result.verified===true){lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
+                          budgetSaveReceiptRef.current={turn:composeTurn,result};
+                          if(result.verified===true&&turnIsCurrent()){lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
                         }
                       }else if(item.name==="save_budget_draft"){
                         const saveTurn=turnIsCurrent()?budgetTurnRef.current:budgetTurnAtCall;
@@ -2737,7 +2742,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           spokenList={draft:singleListedBudget(result,args.patientId??patientAtCall)};
                       }
                       if(result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
-                      if(typeof result.draftId==="string"&&typeof result.revision==="string"&&(result.needsPriceDecision===true||typeof result.question==="string"&&Array.isArray(result.rows)&&result.rows.some(row=>(row as {amount?:unknown}).amount===null)))
+                      if(turnIsCurrent()&&typeof result.draftId==="string"&&typeof result.revision==="string"&&result.needsPriceDecision===true)
                         budgetPricesAskedRef.current={draftId:result.draftId,revision:result.revision,turn:budgetTurnRef.current};
                       if(item.name==="discard_budget_draft"){const gone=Array.isArray(result.discardedDraftIds)?result.discardedDraftIds:result.discarded===true?[result.draftId]:[];if(gone.includes(budgetDraftIdRef.current)){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}}
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true){

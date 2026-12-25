@@ -14,6 +14,11 @@ export function budgetPriceAnswerForDraft(text:string, pending:{draftId:string;r
   return isBudgetUndefinedValueAuthorization(text)||!!pending&&pending.draftId===draftId&&pending.revision===revision&&turn>pending.turn&&explicitBudgetPriceAnswer(text);
 }
 
+/** Una confirmación de una revisión existente nunca puede convertirse en una composición de filas nuevas. */
+export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number}|null,draftId:unknown,turn:number):boolean {
+  return !!pending&&pending.draftId===draftId&&turn>pending.turn&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text));
+}
+
 type Args = Record<string, unknown>;
 type Handler = (name:string,args:Args,approved?:boolean) => Args | Promise<Args>;
 type SaveFailure = {error:string;reason:string;details?:Args};

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyOneStep, matchTariff, similarTariffs } from "../lib/budget-one-step.ts";
 import { PRESTACIONES, prestacionLabel } from "../lib/prestaciones-catalog.ts";
 import { effectiveTariffUnit } from "../lib/arancel-smart.ts";
-import { budgetPriceAnswerForDraft, explicitBudgetPriceAnswer, runBudgetSave } from "../lib/niza-budget-save.ts";
+import { budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, explicitBudgetPriceAnswer, runBudgetSave } from "../lib/niza-budget-save.ts";
 import { crownVariantMismatch } from "../lib/niza-budget-fidelity.ts";
 
 const tariffs=PRESTACIONES.map(p=>({key:"catalog:"+p.code,label:prestacionLabel(p.name),original:p.name,group:p.group,price:p.code==="5007024"?123456:null,unit:effectiveTariffUnit(p.name),favorite:p.code==="5007024"}));
@@ -39,6 +39,13 @@ test("una variante inventada por el modelo no llega al compositor, incluso si so
   assert.equal(crownVariantMismatch("Prótesis fija unitaria de sustitución",[item]),false);
   assert.equal(crownVariantMismatch("Sí, esa",[item]),false);
   assert.equal(crownVariantMismatch("La corona cuesta 300 mil",[{...item,index:0,price:"300 mil"}]),false);
+  assert.equal(crownVariantMismatch("Una corona sobre diente natural, no de sustitución",[item]),true);
+  assert.equal(crownVariantMismatch("Una corona de zirconio sobre diente natural",[{treatment:"Corona metal cerámica sobre diente natural"}]),true);
+  assert.equal(crownVariantMismatch("Una corona sobre implante",[{treatment:"Corona sobre diente natural"}]),true);
+  assert.equal(crownVariantMismatch("Una corona sobre diente natural",[{treatment:"Corona"}]),true);
+  assert.equal(crownVariantMismatch("Solo una corona sobre diente natural",[{treatment:"Corona sobre diente natural"},{treatment:"Exodoncia"}]),true);
+  assert.equal(crownVariantMismatch("Una corona de zirconio sobre diente natural en 1.1 y una corona sobre implante en 2.1",[{treatment:"Corona sobre implante",where:"1.1"}]),true);
+  assert.equal(crownVariantMismatch("Una corona de zirconio sobre diente natural en 1.1 y una corona sobre implante en 2.1",[{treatment:"Corona de circonio sobre diente natural",where:"1.1"},{treatment:"Corona sobre implante",where:"2.1"}]),false);
 });
 
 test("una espera de precio ofrece una decisión ligada al borrador y revisión; el sí confirmado guarda una sola vez",async()=>{
@@ -71,5 +78,11 @@ test("un turno nuevo, ruido o una observación no autoriza valores sin definir; 
     assert.equal(budgetPriceAnswerForDraft(text,pending,"otro","7",4),false);
     assert.equal(budgetPriceAnswerForDraft(text,pending,"ficticio","8",4),false);
     assert.equal(budgetPriceAnswerForDraft(text,pending,"ficticio","7",3),false);
+    assert.equal(budgetPriceReplyRequiresSave(text,pending,"ficticio",4),true);
+    assert.equal(budgetPriceReplyRequiresSave(text,pending,"ficticio",3),false);
   }
+  assert.equal(budgetPriceReplyRequiresSave("Sí",pending,"ficticio",4),true,"solo guardado exacto, nunca una composición nueva");
+  assert.equal(budgetPriceReplyRequiresSave("Agrega otra corona",pending,"ficticio",4),false);
+  assert.equal(explicitBudgetPriceAnswer("Déjalo por definir y guárdalo"),true);
+  assert.equal(explicitBudgetPriceAnswer("No lo dejes por definir y guárdalo"),false);
 });
