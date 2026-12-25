@@ -1,0 +1,55 @@
+name: Niza - laboratorio de presupuesto con proveedor real
+on:
+  pull_request:
+    branches: [codex/niza-regresiones-1208-p2]
+    paths:
+      - '.github/workflows/niza-budget-live-lab.yml'
+      - 'scripts/test-live-webrtc-close.mjs'
+      - 'scripts/test-niza-budget-engine-browser.mjs'
+permissions:
+  contents: read
+jobs:
+  real-provider-budget:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/pr1211-voice-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias y navegador de prueba
+        run: |
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/niza-voice-lab" --no-save --package-lock=false playwright@1.56.1 ws@8.18.3
+          node "$RUNNER_TEMP/niza-voice-lab/node_modules/playwright/cli.js" install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng
+      - name: Compilar aplicación aislada
+        run: CLOUDFLARE_DEPLOY=1 pnpm build
+      - name: Transcribir audio ficticio con proveedor real
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_LIVE_TEST_API_KEY" ]; then
+            echo 'NO EJECUTADO: falta OPENAI_LIVE_TEST_API_KEY en los secretos de GitHub Actions.' >&2
+            exit 2
+          fi
+          espeak-ng -v es-419 -s 135 -w "$RUNNER_TEMP/budget-yes.wav" 'Sí, guárdalo.'
+          export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright/index.mjs"
+          export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/ws/wrapper.mjs"
+          export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/budget-yes.wav"
+          export LIVE_BUDGET_CAPTURE_PATH="$RUNNER_TEMP/budget-input-events.json"
+          node --experimental-strip-types scripts/test-live-webrtc-close.mjs
+      - name: Aplicar eventos reales al presupuesto ficticio
+        run: |
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright"
+          export CHROMIUM="$(node -e 'process.stdout.write(require(process.env.PLAYWRIGHT_PATH).chromium.executablePath())')"
+          export LIVE_BUDGET_CAPTURE_PATH="$RUNNER_TEMP/budget-input-events.json"
+          node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs
+      - name: Retirar captura temporal
+        if: always()
+        run: rm -f "$RUNNER_TEMP/budget-input-events.json" "$RUNNER_TEMP/budget-yes.wav"

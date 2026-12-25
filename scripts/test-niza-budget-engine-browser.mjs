@@ -43,6 +43,9 @@ await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boo
 const operations=readFileSync(new URL('../drizzle/0083_niza_operations.sql',import.meta.url),'utf8');
 await db.batch(operations.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
+// Solo eventos obtenidos de una frase sintética en la prueba Live aislada.
+const providerInput=process.env.LIVE_BUDGET_CAPTURE_PATH?JSON.parse(readFileSync(process.env.LIVE_BUDGET_CAPTURE_PATH,'utf8')):null;
+if(providerInput&&!Array.isArray(providerInput))throw new Error('Invalid real-provider event capture');
 const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));
 const tariffs=PRESTACIONES.map(p=>({key:'catalog:'+p.code,label:prestacionLabel(p.name),original:p.name,group:p.group,price:p.code==='5003001'?40000:null,unit:effectiveTariffUnit(p.name),favorite:false}));
 let diagnostics=true;
@@ -370,8 +373,9 @@ try{
   }
   const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
   assert.equal(wrongCompose.reason,'price_reply_save_only',JSON.stringify(wrongCompose));assert.equal(wrongCompose.arguments.draftId,fidelityPrepared.draftId);assert.equal(wrongCompose.arguments.patientId,1);assert.equal(store.writes,writesFidelity);
-  const fidelityAccepted=await s.run('Sí, guárdalo','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
+  const fidelityAccepted=await s.run('Sí, guárdalo','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId},voice&&width===1280&&providerInput?{fragments:providerInput}:{});
   assert.equal(fidelityAccepted.verified,true,JSON.stringify(fidelityAccepted));assert.equal(store.writes,writesFidelity+1);
+  if(voice&&width===1280&&providerInput)console.log('PASS: real-provider input events authorized one verified fictional budget save');
   if(voice){
    const beforeChangedTurn=store.writes;
    const changed=await s.p.evaluate(async()=>{
