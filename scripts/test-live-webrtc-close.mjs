@@ -58,7 +58,7 @@ try{
  },syntheticAudio);
  const response=await fetch('https://api.openai.com/v1/live/sessions',{
   method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-  body:JSON.stringify({session:{model:process.env.LIVE_TEST_MODEL||'gpt-live-1.1',store:false,instructions:'Synthetic transport test; remain silent, do not reply or delegate.',delegation:{type:'client'},...(syntheticAudio?{wake_policy:{type:'speech',vad_threshold:0.2},idle_timeout_s:5,client:{data_channel:{allowed_server_events:'all'}}}:{})},transport:{type:'webrtc',sdp:offer}}),
+  body:JSON.stringify({session:{model:process.env.LIVE_TEST_MODEL||'gpt-live-1.1',store:false,instructions:'Synthetic transport test; remain silent, do not reply or delegate.',delegation:{type:'client'},...(syntheticAudio?{wake_policy:process.env.LIVE_BUDGET_CAPTURE_PATH?{type:'speech'}:{type:'speech',vad_threshold:0.2},...(process.env.LIVE_BUDGET_CAPTURE_PATH?{}:{idle_timeout_s:5}),client:{data_channel:{allowed_server_events:'all'}}}:{})},transport:{type:'webrtc',sdp:offer}}),
   signal:AbortSignal.timeout(20000)
  });
  if(!response.ok){
