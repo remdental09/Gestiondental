@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Coordinación de Niza y pantalla · 24 de diciembre de 2026
+
+El filtro central distingue lecturas generales, lecturas con patientId explícito al encolar, acciones directas de cita identificada y acciones ligadas a la pantalla. La búsqueda, agenda, catálogos y otras lecturas generales autorizadas no esperan la carga de todas las fichas ni se bloquean por un cambio visual. Las consultas de ficha sin identidad explícita conservan el filtro del contexto; los datos de un paciente nunca se deducen de una pantalla posterior. La preparación de una cita o su correo solo se independiza de la pantalla con identidad y fecha/hora explícitas, orden final vigente y ruta directa existente. No cambia permisos, envío, confirmación, validación del destinatario, pausa humana ni verificación. Una lectura independiente no vuelve a mover la vista si cambió antes de presentarla. En teléfono se mantiene la consulta interna sin mostrar salvo petición expresa. Se prueba con datos sintéticos; pendiente voz real y comparación por compilación.
+
+
 ## Audio móvil · 24 de diciembre de 2026
 
 Manos libres de Android supervisa las pistas, disponibilidad de reproducción y avance de RTP, sin inferir una avería por silencio natural. Web Audio vuelve a la salida directa si se suspende. El diagnóstico registra códigos de transporte, eventos parciales/finales recibidos y respuesta del proveedor; no guarda texto, identificadores RTP ni valores de energía. Los eventos de audio se separan de las operaciones clínicas. El supervisor intenta recuperar la ruta existente y, ante 30 segundos de interrupción persistente, cierra únicamente si no hay trabajo protegido. No se repite una escritura ni se vuelve a enviar una orden. El mínimo contable de 15 segundos sigue vigente; el tiempo observado no equivale al consumo facturable del proveedor. Pendiente prueba física en Chrome Android, cápsula, Bluetooth y llamadas.

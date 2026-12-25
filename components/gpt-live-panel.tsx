@@ -146,6 +146,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
+import {accountRead, coordinationScope, detachedRead, screenChangeBlocks} from "@/lib/niza-coordination";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -1755,10 +1756,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             const snapshot=()=>operationTrace?.snapshot() ?? [];
             // Separar la ficha explícita ya al encolar. Nunca se envían argumentos ni identificadores clínicos.
             let explicitScope:number|undefined;
+            let accountReadAtCall=false;
             let hints:Record<string,unknown>={};
             try {
               const input=JSON.parse(item.arguments||"{}");
               const id=input?.patientId;
+              accountReadAtCall=!!input && typeof input==="object" && !Array.isArray(input) && accountRead(item.name,input);
               if(input && clinicOperationsNames.has(item.name) && clinicOperations.current.leavesScreenAlone(input)) hints.agendaMail=true;
               // Se conservan únicamente los indicadores de la acción durante esta llamada.
               if(input)hints={...hints,direction:input.direction,section:input.section,kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
@@ -1773,7 +1776,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             let referenceShown = false;
             let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
-              if (!recordsReadyRef.current && initialItem.name !== "stop_ui_actions" && !independentCatalog(initialItem.name)) {
+              if (!recordsReadyRef.current && initialItem.name !== "stop_ui_actions" && !independentCatalog(initialItem.name) && !accountReadAtCall) {
                 for (let waited=0;!recordsReadyRef.current&&channel.readyState==="open"&&waited<16000;waited+=50)
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 // La carga puede abrir la ficha del enlace: la orden parte desde esa pantalla.
@@ -1827,7 +1830,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               let parsedInput=false;
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {parsedInput=true;callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
-              const background=mobileSession && (!!recoveredRead || readOnlyCall(item.name,callArgs));
+              const background=mobileSession && (!!recoveredRead || readOnlyCall(item.name,callArgs) || accountReadAtCall);
               if(readOnlyCall(item.name,callArgs)||recoveredRead)observe("background_read","ok");
               if(recoveredRead)observe("read_redirect","ok");
               if(item.name==="find_patient" || item.name===SELECT_ENGINE && callArgs.patient)recentSearch=undefined;
@@ -1861,7 +1864,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(listOrder)callArgs=listTarget?{draftId:listTarget.draftId,patientId:listTarget.patientId}:{patientId:patientAtCall};
               const newKind=item.name==="fill_clinical_document"?explicitNewDocumentKind(utteranceRef.current):undefined;
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
-              const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions" && !independentCatalog(item.name);
+              const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions" && !independentCatalog(item.name) && !accountReadAtCall;
               if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
                 rejectRecord(recordsMissing?"record_loading":"record_resume");
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
@@ -2012,10 +2015,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 stopLedgerRef.current.release(item.call_id);
               }
               // La ficha o la edición pueden cambiar mientras termina la orden de voz.
-              const contextChanged = !budgetByIdentity && !independentCatalog(item.name) && (patientAtCall !== screenRef.current?.patientId ||
-                (item.name==="save_budget_draft" ? !turnIsCurrent() :
-                  !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))) ||
-                ((liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision()));
+              const callScope=parsedInput?coordinationScope({name:item.name,args:callArgs,explicitPatient:explicitScope,
+                finalOrder:sameTurnAtCall()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current,
+                internalAgendaRead:internalAgenda&&!!internalAgendaRange(callArgs)}):"screen";
+              const independentRead=detachedRead(callScope);
+              const directAgendaAction=callScope==="direct-agenda";
+              const originalView=()=>patientAtCall===screenRef.current?.patientId&&originSection===screenRef.current?.section&&editAtCall===navigationRevision();
+              const contextChanged = !budgetByIdentity && !independentCatalog(item.name) && screenChangeBlocks(callScope,{
+                patientChanged:patientAtCall !== screenRef.current?.patientId,
+                sensitiveTurnChanged:item.name==="save_budget_draft" ? !turnIsCurrent() :
+                  !sameTurnAtCall() && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name)),
+                editChanged:(liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision(),
+              });
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               const stoppedByHuman = !retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name);
@@ -2027,7 +2038,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
                 : visibleAction && !displayAllowed && !internalRecord
-                ? {blocked:true,displayNotRequested:true,message:"Usa la vía directa. Si necesitas abrir una vista, explica cuál y pide que la abran."}
+                ? {blocked:true,displayNotRequested:true,message:"Sin petición visual, usa la herramienta directa de consulta o gestión correspondiente. Recupera el contexto identificado sin pedir que el profesional abra una pantalla. Si no existe una vía directa, explica el motivo y pregunta solo si desea verla."}
                 : undefined);
               const listStop=listConflict?{ok:false,saved:false,needsChoice:true,reason:"draft_identity_required",
                 message:"La lista no identifica un único borrador para esta ficha. Pregunta cuál guardar antes de continuar."}:listOrder?(!listCurrent()
@@ -2055,7 +2066,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 ? stepFor(item.name, callArgs, screenActivity(item.name, callArgs, screenRef.current)?.label) : null;
               if (step) { stepId = ++stepSequence.current; setSteps(previous => addStep(previous, { id: stepId, ...step, state: "working" })); }
               // En modo con pantalla se muestra el objetivo y se abre la vista (consultas) o el resultado (cambios).
-              if (displayAllowed && nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current)) {
+              if (displayAllowed && nizaModeRef.current === "pantalla" && !taskStop && !retryReasoning && !engineCall && !mobileSession && (!appointmentCommunicationRef.current || mobileDisplayRequestRef.current) && (!independentRead || originalView())) {
                 // Lo que escribe se muestra apenas hay recibo, sin demorar la respuesta (22-dic-2026, Luis: ver en el PC lo que va haciendo).
                 const showAfterWrite = ["write", "clinical"].includes(toolKind(item.name)) || budgetDraftTools.has(item.name) && toolKind(item.name) !== "read";
                 const activity = uiPausedRef.current || blockedBudgetNavigation || budgetConversation&&["find_patient","get_patient_record"].includes(item.name)&&!patientNavigationRequested
@@ -2104,7 +2115,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const documents = document.querySelector('[data-testid="documentation-panel"]');
                         if (documents) await revealUiElement(documents);
                       }
-                    } : () => present(true);
+                    } : async () => { if (!independentRead || originalView()) await present(true); };
                   } else await present();
                 }
               }
@@ -2165,7 +2176,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 const authorizedText=utteranceRef.current;
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&
                   mailComplete() && !uiPausedRef.current && !stopLedgerRef.current.stopped &&
-                  authorizedText===utteranceRef.current && originScope===handoffScope.current;
+                  authorizedText===utteranceRef.current && (directAgendaAction || originScope===handoffScope.current);
                 const mailRequest:typeof fetch=async (url,init)=>{
                   const stage=init?.method==="POST"?"appointment_submit":"appointment_check";
                   const start=performance.now();
@@ -3279,7 +3290,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     if(response.ok&&body===null)throw new Error("Respuesta incompleta");
                     return {status:response.status,body};
                   },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
-                    (item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
+                    (independentRead || item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
                   const data=reply.body;
                   if(individualMark&&approved&&data&&typeof data==="object"){

@@ -1,0 +1,56 @@
+// La identidad de una operación no es necesariamente la ficha que está a la vista.
+// Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
+// No usar la clasificación general de "read" del modelo para autorizar una acción.
+type Args = Record<string, unknown>;
+const accountReads = new Set([
+  "find_patient","find_evolutions_by_date","list_agenda","agenda_confirmations","list_app_appointments",
+  "get_appointment_availability","search_agenda_availability","list_agenda_blocks",
+  "list_received_imaging","list_received_medical","search_budget_tariffs","list_budget_protocols",
+  "list_call_lists","list_reminders","list_team","get_cash_status","get_finance_report",
+  "list_consent_templates","consult_clinical_catalog","consult_dental_knowledge",
+]);
+// Estas lecturas tienen una ruta de servidor que recibe un patientId explícito y comprueba el propietario.
+// No incluir aquí revisores, formularios, archivos con OCR, acciones de pantalla ni gestores mixtos.
+const identifiedReads = new Set([
+  "get_patient_record","list_patient_evolutions","get_evolution","get_dental_chart",
+  "list_patient_images","list_patient_payments","list_budget_treatments","list_clinical_documents",
+]);
+const id = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+export function accountRead(name: string, args: Args): boolean {
+  return accountReads.has(name) || name === "manage_clinic_operations" &&
+    (args.action === "list" || args.action === "capabilities");
+}
+
+export type CoordinationScope = "account-read" | "identified-read" | "direct-agenda" | "screen";
+type CoordinationInput = {
+  name: string;
+  args: Args;
+  // Se capturó al encolar. Un ID inferido de la ficha posterior nunca habilita esta excepción.
+  explicitPatient?: number;
+  finalOrder: boolean;
+  internalAgendaRead?: boolean;
+};
+export function coordinationScope({name,args,explicitPatient,finalOrder,internalAgendaRead}: CoordinationInput): CoordinationScope {
+  if (accountRead(name,args) || name === "open_agenda_date" && internalAgendaRead && finalOrder) return "account-read";
+  if (!id(explicitPatient) || args.patientId !== explicitPatient) return "screen";
+  if (identifiedReads.has(name)) return "identified-read";
+  const dateTime = typeof args.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.day) &&
+    typeof args.time === "string" && /^\d{2}:\d{2}$/.test(args.time);
+  // Datos expresamente fijados para una sola cita. Esto solo desvincula la pantalla:
+  // los canales, el turno, la confirmación, la revisión del destinatario y los permisos
+  // siguen en el ejecutor y en la API. Nunca reenvía ni aprueba una escritura.
+  if (finalOrder && dateTime && (name === "create_appointment" ||
+      (name === "send_appointment_email" || name === "prepare_appointment_whatsapp") &&
+        typeof args.agendaRef === "string" && !!args.agendaRef.trim())) return "direct-agenda";
+  return "screen";
+}
+
+export function detachedRead(scope: CoordinationScope): boolean {
+  return scope === "account-read" || scope === "identified-read";
+}
+
+type ScreenChange = {patientChanged: boolean; sensitiveTurnChanged: boolean; editChanged: boolean};
+export function screenChangeBlocks(scope: CoordinationScope, changes: ScreenChange): boolean {
+  return scope === "screen" && (changes.patientChanged || changes.sensitiveTurnChanged || changes.editChanged);
+}

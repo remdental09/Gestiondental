@@ -193,6 +193,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **coordinacion-consultas-sin-pantalla**: Una lectura general o de ficha con identidad explícita usa la ruta directa aunque cambie la pantalla. Si una cita tiene destinatario, fecha y hora inequívocos y una orden vigente, conserva esos datos. Solo pregunta lo que realmente falte. No confundas navegar con ejecutar; en teléfono muestra solo si se pide. Mantén los permisos, las confirmaciones, la pausa humana y la relectura; no repitas escrituras ni envíos inciertos.
+  - Motor: todos. Ejemplo: «Consulta sin depender de la pantalla». Origen: 2026-12-24: Auditoría técnica: una búsqueda de paciente se bloqueó por cambio de ficha; el mismo filtro rechazaba lecturas directas de agenda. Prueba: `tests/niza-coordination.test.mjs`.
 - **audio-transporte-verificado**: Si se interrumpe el audio en Manos libres, conserva la tarea y recupera la ruta de voz. Nunca repitas una escritura o envío para comprobar el audio. Si la sesión se cerró, solicita una nueva orden o confirmación según corresponda.
   - Motor: todos. Ejemplo: «Recupera el audio de Android». Origen: 2026-12-24: La conexión por sí sola no acredita entrada, salida ni reproducción en Android. Prueba: `tests/niza-audio-health.test.mjs`.
 - **estilo-dictado-verificado**: Conserva las expresiones del profesional, su grado de certeza y quién aporta cada dato. Las preferencias de redacción solo orientan la forma. Revisa y guarda con la confirmación del profesional.
