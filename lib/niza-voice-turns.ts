@@ -63,7 +63,8 @@ export class VoiceTurns{
         return;
       }
       if(!/^(session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|done|completed)$/.test(m.type))return;
-      const eventId=key(m.event_id),item=key(m.item_id);
+      const id=key(m.event_id),item=key(m.item_id);
+      const eventId=id?m.type+":"+id:"";
       if(eventId&&this.events.has(eventId))return;
       remember(this.events,eventId,this.seq);
       const done=!m.type.endsWith(".delta");
@@ -71,7 +72,10 @@ export class VoiceTurns{
       const text=typeof value==="string"?value:"";
       const words=/[\p{L}\p{N}]/u.test(text);
       const known=this.items.get(item);
-      if(known!==undefined&&(known!==this.seq||this.final))return;
+      if(known!==undefined&&(known!==this.seq||this.final)){
+        if(done&&words&&known!==this.seq)this.intent.observedFinal(known,text);
+        return;
+      }
       if(!words&&(!this.spoken||this.fresh||this.final))return;
       const now=performance.now();
       const gap=typeof m.start_ms==="number"&&this.endMs!==undefined?
@@ -113,3 +117,4 @@ export class VoiceTurns{
     this.items.clear();this.events.clear();this.replies.clear();
   }
 }
+

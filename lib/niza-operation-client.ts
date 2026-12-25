@@ -1,3 +1,4 @@
+import type {AudioStage,AudioCode} from "./android-audio-guard.ts";
 import { uiDiagnosis } from "./niza-ui-diagnosis.ts";
 import { checkedEffect } from "./niza-verification.ts";
 import { VoiceTurns } from "./niza-voice-turns.ts";
@@ -272,6 +273,22 @@ export class ClinicalMonitor {
   private emit:(event:Operation)=>void;
   readonly intent:IntentMonitor;
   readonly voice:VoiceTurns;
+  private audioFlow?:string;
+  private audioSeen=new Set<string>();
+  audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode){
+    if(mode==="text"||mode==="quiet")return;
+    const key=stage+":"+code;
+    if(this.audioSeen.has(key))return;
+    this.audioSeen.add(key);
+    try{
+      this.audioFlow??=crypto.randomUUID();
+      this.emit({id:crypto.randomUUID(),flow:this.audioFlow,at:Date.now(),
+        build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
+        ...device(navigator.userAgent,navigator.maxTouchPoints),mode,tool:"audio_route_check",
+        result:code==="failed"?"failed":code==="ok"?"read":"waiting",signal:code==="failed"?(stage==="audio_connection"?"connection":"audio"):"none",
+        ms:0,points:[{stage,code,ms:0}],requested:0,confirmed:0,checked:null});
+    }catch{/* solo diagnóstico */}
+  }
   constructor(emit:(event:Operation)=>void=event=>reports().push(event)){
     this.emit=emit;
     this.intent=new IntentMonitor(report=>{
@@ -332,4 +349,5 @@ export class ClinicalMonitor {
     this.scope=undefined;this.expires=0;this.flow="";
   }
 }
+
 

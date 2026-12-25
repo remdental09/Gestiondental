@@ -405,6 +405,15 @@ export class IntentMonitor {
     t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s,this.catalog);
     this.arm(t,t.responses?.size||t.calls.some(c=>!c.result)?180000:45000);
   }
+  // Un cierre tardío del proveedor pertenece al turno identificado, nunca confirma ni vuelve a lanzar acciones.
+  observedFinal(id:number,text:string){
+    const t=[...this.live].find(turn=>turn.id===id&&!turn.closed);
+    if(!t||t.final)return;
+    const value=plain(text);
+    if(!value.trim()||!t.preview)return;
+    t.final=true;
+    // No reasignar herramientas, confirmaciones ni intenciones de un turno que ya cambió.
+  }
   active(id:number){return this.current?.id===id;}
   response(id:number,key:string,open:boolean){
     const t=[...this.live].find(turn=>turn.id===id);
@@ -451,3 +460,4 @@ export class IntentMonitor {
     this.previous=undefined;
   }
 }
+

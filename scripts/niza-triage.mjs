@@ -38,6 +38,7 @@ function replayEvidence(pattern,report){
   return {status,observed,reference,reproduced:false,mayRepeatClinicalAction:false};
 }
 const suites={
+  audio:["niza-audio-health","Reproducir la interrupción de entrada, transporte o salida y comprobar recuperación sin repetir la orden."],
   record:["niza-record-opening","Aislar la validación de ficha y el cambio de contexto. Comprobar el destino antes de navegar."],
   evolution:["niza-evolucion-rapida","Separar el control de contexto del fallo del motor y verificar que una interrupción conserve el borrador."],
   intent:["niza-intent","Contrastar la orden con la acción esperada y su evidencia antes de anunciar éxito."],
@@ -53,7 +54,7 @@ export function proposals(report){
     if(!p||![[tools,p.tool],[signals,p.signal],[modes,p.mode],[platforms,p.platform]].every(([map,k])=>typeof k==="string"&&Object.hasOwn(map,k))||
        !(issues.includes(p.result)||p.result==="correction")||!Number.isSafeInteger(p.flows)||p.flows<1)continue;
     const {tool,signal,result,platform,mode,flows}=p;
-    const kind=tool==="open_patient_record"?"record":tool==="intent_review"?"intent":
+    const kind=tool==="audio_route_check"?"audio":tool==="open_patient_record"?"record":tool==="intent_review"?"intent":
       tools[tool][0]==="budgets"?"budget":tools[tool][0]==="evolution"?"evolution":
       ["mail_failed","mail_unknown"].includes(result)?"mail":tools[tool][0]==="documents"?"document":"generic";
     const [suite,proposal]=suites[kind];
@@ -110,3 +111,4 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   console.log(JSON.stringify({plans,expression,cases,synthetic,generated,...outcome},null,2));
   if(!outcome.passed)process.exitCode=outcome.testsPassed?2:1;
 }
+

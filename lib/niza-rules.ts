@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"audio-transporte-verificado",tipo:"motor",motores:"base",
+    orden:["recupera el audio de android"],ejemplo:"Recupera el audio de Android",
+    regla:"Si se interrumpe el audio en Manos libres, conserva la tarea y recupera la ruta de voz. Nunca repitas una escritura o envío para comprobar el audio. Si la sesión se cerró, solicita una nueva orden o confirmación según corresponda.",
+    codigo:{archivo:"lib/android-audio-guard.ts",contiene:"export function audioRtpSample("},
+    origen:{fecha:"2026-12-24",motivo:"La conexión por sí sola no acredita entrada, salida ni reproducción en Android."},
+    prueba:"tests/niza-audio-health.test.mjs",estado:"vigente",
+  },
+  {
     id: "audio-pausado-android", tipo: "vista", motores: "base",
     orden: ["reanudar voz de niza"], ejemplo: "Reanudar voz de Niza",
     regla: "En Manos libres de Android, recuperar el audio no autoriza a repetir la última orden.",

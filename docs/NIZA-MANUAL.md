@@ -193,6 +193,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **audio-transporte-verificado**: Si se interrumpe el audio en Manos libres, conserva la tarea y recupera la ruta de voz. Nunca repitas una escritura o envío para comprobar el audio. Si la sesión se cerró, solicita una nueva orden o confirmación según corresponda.
+  - Motor: todos. Ejemplo: «Recupera el audio de Android». Origen: 2026-12-24: La conexión por sí sola no acredita entrada, salida ni reproducción en Android. Prueba: `tests/niza-audio-health.test.mjs`.
 - **estilo-dictado-verificado**: Conserva las expresiones del profesional, su grado de certeza y quién aporta cada dato. Las preferencias de redacción solo orientan la forma. Revisa y guarda con la confirmación del profesional.
   - Motor: clinico. Ejemplo: «Respeta mi forma de dictar». Origen: 2026-12-24: Aprender preferencias personales desde dictados reales revisados y verificados. Prueba: `tests/niza-expression.test.mjs`.
 - **rescate-visual-pc**: En PC, usa el video autorizado solo para resolver un obstáculo visual. En el navegador, solo los desarrolladores pueden autorizar la pestaña y conservarla entre llamadas sin transmitir video al colgar. En SpeakDent para Windows, con permiso previo, activa y corta el video automáticamente sin pedir una pestaña. Verifica el control y conserva los permisos y confirmaciones. No repitas escrituras ni envíos.
