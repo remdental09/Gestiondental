@@ -115,7 +115,8 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
-import { singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
+import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
+import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
@@ -344,6 +345,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const budgetSaveReceiptRef=useRef<{turn:number;screenPatient:number|null;editorKey?:string;result:Record<string,unknown>}|null>(null);
   /** Borrador por cuyos valores faltantes ya se preguntó: la respuesta («déjalos por definir») autoriza guardarlo así. */
   const budgetPricesAskedRef=useRef<{draftId:string;patientId:number;revision:string;turn:number;redirectTurn?:number;screenPatient:number|null}|null>(null);
+  const priceAudio=useRef<ReturnType<typeof watchBudgetAnswer>|null>(null);
   const budgetSaveConfirmationRef=useRef<{turn:number;id:string;speech:number;finalSeq:number;finalItem:string|null}|null>(null);
   const speechCountRef=useRef(0);
   const finalTranscriptSeqRef=useRef(0);
@@ -929,6 +931,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     else { closingChannel?.close(); closingPeer?.close(); }
     channelRef.current = null;
     peerRef.current = null;
+    priceAudio.current?.cancel();priceAudio.current=null;
     releaseMicStream(streamRef.current);
     // Al terminar la conversación el micrófono se apaga de inmediato (no queda 2 min «en reserva»): con la captura viva el
     // teléfono sigue en modo llamada y la música o la radio no reanudan (reporte de Luis y Alejandro, 13-dic-2026).
@@ -2699,9 +2702,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       const pricesAnswered=(draftId:unknown,revision:unknown)=>turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&
                         budgetPriceAnswerForDraft(utteranceRef.current,pendingBudgetPrice(),draftId,revision,budgetTurnRef.current);
                       const offerBudgetSave=(input:Record<string,unknown>)=>{
-                        const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?"Hay prestaciones sin precio. ¿Confirmas guardar el presupuesto con esos valores por definir?":"¿Confirmas guardar este borrador como presupuesto?");
+                        const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?priceQuestion:"¿Confirmas guardar este borrador como presupuesto?");
                         budgetSaveConfirmationRef.current={id:question.confirmationId,turn:budgetTurnRef.current,speech:speechCountRef.current,finalSeq:finalTranscriptSeqRef.current,finalItem:finalTranscriptItemRef.current};
-                        return {...question,action:"save_budget_draft",arguments:input,message:"Haz solo esta pregunta. Espera la respuesta del profesional; con su sí, llama save_budget_draft con arguments y confirmationId. Si indica un valor, modifica su fila. No repitas make_budget sin nuevos datos."};
+                        priceAudio.current?.cancel();priceAudio.current=null;
+                        const mic=streamRef.current,remote=audioRef.current?.srcObject;
+                        if(input.allowUndefinedValues===true&&!chatOpenRef.current&&mic&&remote instanceof MediaStream){
+                          try{
+                            priceAudio.current=watchBudgetAnswer(mic,remote,()=>current()&&!chatOpenRef.current&&
+                              streamRef.current===mic&&audioRef.current?.srcObject===remote&&originScope===handoffScope.current&&
+                              budgetSaveConfirmationRef.current?.id===question.confirmationId);
+                          }catch{/* Sin captura independiente se exige el final correlacionado original. */}
+                        }
+                        return {...question,action:"save_budget_draft",arguments:input,message:"Haz solo esta pregunta, literalmente. Espera la respuesta del profesional; con su sí, llama save_budget_draft con arguments y confirmationId. Si indica un valor, modifica su fila. No repitas make_budget sin nuevos datos."};
                       };
                       const repeatPriceQuestion=(pending:{patientId:number;draftId:string;revision:string})=>{
                         if(!current()||!turnIsCurrent())return {ok:false,saved:false,reason:"save_context_changed",message:"Cambió la conversación. El borrador sigue intacto."};
@@ -2715,7 +2727,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           budgetSaveConfirmationRef.current={...budgetSaveConfirmationRef.current,finalItem:previous.finalItem};
                         return {...next,ok:false,saved:false,reason:"price_confirmation_invalid",message:"No pude vincular la respuesta. Lee solo la pregunta de valores pendientes y espera una respuesta nueva."};
                       };
-                      if(item.name==="make_budget"){
+                      const redirectPrice=redirectPendingPrice(item.name,callArgs,budgetSaveConfirmationRef.current,pendingBudgetPrice(),chatOpenRef.current||budgetTranscriptFinalRef.current);
+                      if(redirectPrice)result=redirectPrice;
+                      else if(item.name==="make_budget"){
                         const input:Record<string,unknown>={...args};
                         if(input.target==="en_curso"&&typeof input.draftId!=="string"&&input.budgetId===undefined&&budgetDraftIdRef.current&&budgetDraftPatientRef.current===input.patientId)input.draftId=budgetDraftIdRef.current;
                         const variantConflict=()=>turnIsCurrent()&&!transcriptFreshRef.current&&crownVariantMismatch(utteranceRef.current,input.items,getNizaNumbering());
@@ -2767,27 +2781,48 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         // Diagnóstico: si la transcripción llegó a tiempo para comprobar una negativa explícita (la llamada de Niza basta para guardar, como en la receta).
                         trace.add("input",budgetTranscriptFinalRef.current?"ok":"timeout",performance.now()-waitStartedAt);
                         const newFinal=budgetPriceFinalAfterOffer(ticket,finalTranscriptSeqRef.current,budgetTurnRef.current,finalTranscriptOriginRef.current,chatOpenRef.current);
-                        const hasNewFinal=budgetPriceFinalAuthorized(budgetTranscriptFinalRef.current?utteranceRef.current:"",newFinal,chatOpenRef.current,ticket?.finalItem??null,finalTranscriptItemRef.current);
+                        const nativeFinal=budgetPriceFinalAuthorized(budgetTranscriptFinalRef.current?utteranceRef.current:"",newFinal,chatOpenRef.current,ticket?.finalItem??null,finalTranscriptItemRef.current);
                         const matchingTicket=ticket!==null&&ticket.id===callArgs.confirmationId&&
                           (budgetTurnAtCall>ticket.turn||speechCountRef.current>ticket.speech);
-                        const ticketMatches=matchingTicket&&(!deferredBudgetPriceConfirmation||hasNewFinal);
+                        const audioPending=pendingBudgetPrice();
+                        const audioContextCurrent=()=>baseCurrent()&&ticket===budgetSaveConfirmationRef.current&&
+                          audioPending===pendingBudgetPrice()&&!!audioPending&&
+                          (rememberedPatient==null||rememberedPatient===audioPending.patientId)&&
+                          (rememberedDraft==null||rememberedDraft===audioPending.draftId)&&
+                          (visible==null||visible===audioPending.patientId)&&!chatOpenRef.current;
+                        const partial=utteranceRef.current;
+                        const exactAudioCall=!nativeFinal&&!budgetTranscriptFinalRef.current&&audioContextCurrent()&&
+                          isExactPendingPriceConfirmation(callArgs,ticket,audioPending);
+                        const clip=exactAudioCall?await priceAudio.current?.take():"";
+                        const refused=exactAudioCall&&audioContextCurrent()&&(priceAudio.current||!transcriptFreshRef.current&&partial.trim()||isBudgetSaveDenied(partial))
+                          ?budgetClipFailure(clip,isBudgetSaveDenied(partial)||isBudgetSaveDenied(utteranceRef.current)):null;
+                        const audioText=!refused&&clip&&audioContextCurrent()&&partial===utteranceRef.current?clip:"";
+                        const hasNewFinal=nativeFinal||!!audioText;
+                        const complete=!!audioText||budgetTranscriptFinalRef.current;
+                        const ticketMatches=!!audioText||matchingTicket&&(!deferredBudgetPriceConfirmation||hasNewFinal);
                         const saveTurn=turnIsCurrent()?budgetTurnRef.current:budgetTurnAtCall;
                         budgetSaveAttemptTurnRef.current=saveTurn;
                         const prior=budgetSaveReceiptRef.current;
-                        const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
+                        const finalText=audioText||(complete?utteranceRef.current:"");
                         const pendingPrice=pendingBudgetPrice();
-                        const uncorrelatedPending=budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceDecisionUncorrelated(finalText,pendingPrice,hasNewFinal);
+                        const uncorrelatedPending=complete&&!transcriptFreshRef.current&&budgetPriceDecisionUncorrelated(finalText,pendingPrice,hasNewFinal);
                         const uncorrelatedNewFinal=uncorrelatedPending&&!!ticket&&finalTranscriptSeqRef.current>ticket.finalSeq;
                         const answerTurn=budgetPriceAnswerTurn(pendingPrice,budgetTurnRef.current,hasNewFinal);
                         const answerToPriorQuestion=prior?.result.needsPriceDecision===true&&prior.result.needsVoiceConfirmation===true&&
                           prior.screenPatient===visible&&(prior.editorKey??null)===(editorKeyAtCall??null)&&
                           prior.result.draftId===pendingPrice?.draftId&&prior.result.patientId===pendingPrice?.patientId&&prior.result.revision===pendingPrice?.revision&&
-                          deferredBudgetPriceConfirmation&&budgetTranscriptFinalRef.current&&
+                          deferredBudgetPriceConfirmation&&complete&&
                           budgetPriceConfirmation(finalText,pendingPrice,args,answerTurn,ticketMatches);
-                        const waitingForPriceFinal=deferredBudgetPriceConfirmation&&matchingTicket&&!budgetTranscriptFinalRef.current&&
+                        const waitingForPriceFinal=deferredBudgetPriceConfirmation&&matchingTicket&&!complete&&
                           !!pendingPrice&&pendingPrice.draftId===args.draftId&&pendingPrice.patientId===args.patientId&&pendingPrice.revision===args.revision;
                         if(!baseCurrent()||rememberedDraft!==budgetDraftIdRef.current||rememberedPatient!==budgetDraftPatientRef.current){
                           result={ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden, la ficha o el borrador. Verifica el destino antes de guardar."};
+                        }else if(refused){
+                          priceAudio.current?.cancel();priceAudio.current=null;
+                          budgetSaveConfirmationRef.current=null;
+                          budgetPricesAskedRef.current=null;
+                          if(prior?.result.needsPriceDecision===true)budgetSaveReceiptRef.current=null;
+                          result={ok:false,saved:false,executed:false,...refused};
                         }else if(prior?.turn===saveTurn && (prior.result.saved===true||prior.result.uncertain===true||prior.result.needsPriceDecision===true&&prior.result.needsVoiceConfirmation===true&&!answerToPriorQuestion&&!waitingForPriceFinal&&!uncorrelatedPending)){
                           const same=prior.screenPatient===visible&&(prior.editorKey??null)===(editorKeyAtCall??null)
                             &&(!rememberedDraft||rememberedDraft===prior.result.draftId)&&(rememberedPatient==null||rememberedPatient===prior.result.patientId)&&(args.draftId==null||args.draftId===prior.result.draftId)&&(args.patientId==null||args.patientId===prior.result.patientId);
@@ -2795,15 +2830,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         }else{
                           const priceTicket=args.allowUndefinedValues===true&&typeof callArgs.confirmationId==="string";
                           const confirmed=deferredBudgetPriceConfirmation
-                            ? takeBudgetPriceConfirmation(finalText,budgetTranscriptFinalRef.current,pendingPrice,args,answerTurn,ticketMatches,()=>takeVoiceConfirmation(item.name,callArgs))
+                            ? takeBudgetPriceConfirmation(finalText,complete,pendingPrice,args,answerTurn,ticketMatches,()=>takeVoiceConfirmation(item.name,callArgs))
                             : voiceApproved&&ticketMatches;
                           if(confirmed)budgetSaveConfirmationRef.current=null;
-                          const priceReply=turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceReplyRequiresSave(finalText,pendingPrice,budgetTurnRef.current);
+                          const priceReply=turnIsCurrent()&&complete&&!transcriptFreshRef.current&&budgetPriceReplyRequiresSave(finalText,pendingPrice,budgetTurnRef.current);
                           const priceTargetMismatch=priceReply&&pendingPrice&&(args.draftId!=null&&args.draftId!==pendingPrice.draftId||args.patientId!=null&&args.patientId!==pendingPrice.patientId||args.revision!=null&&args.revision!==pendingPrice.revision);
                           // Con un editor visible, se guarda ese borrador (su identidad manda sobre el recordado); la llamada de Niza basta, como en la receta.
                           const editorKey=budgetEditorSaveKey(editorKeyAtCall,true,finalText);
-                          const stillCurrent=()=>baseCurrent()&&rememberedDraft===budgetDraftIdRef.current&&rememberedPatient===budgetDraftPatientRef.current&&(!listOrder||listCurrent())&&(!editorKey||activeDialog()?.getAttribute("data-niza-budget-editor")===editorKey);
-                          const partialConflict=!budgetTranscriptFinalRef.current&&!listTarget&&(
+                          const stillCurrent=()=>baseCurrent()&&(!audioText||partial===utteranceRef.current&&!chatOpenRef.current&&budgetSaveConfirmationRef.current===null&&pendingPrice===pendingBudgetPrice())&&rememberedDraft===budgetDraftIdRef.current&&rememberedPatient===budgetDraftPatientRef.current&&(!listOrder||listCurrent())&&(!editorKey||activeDialog()?.getAttribute("data-niza-budget-editor")===editorKey);
+                          const partialConflict=!complete&&!listTarget&&(
                             rememberedDraft!=null&&args.draftId!=null&&rememberedDraft!==args.draftId||
                             rememberedPatient!=null&&args.patientId!=null&&rememberedPatient!==args.patientId);
                           const ambiguous=!editorKey&&(partialConflict||typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient);
@@ -2811,12 +2846,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           const effectiveArgs=priceReply&&pendingPrice?{...args,draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision}:editorKey?(confirmed&&args.allowUndefinedValues===true?args:{}):useRemembered?{...args,draftId:rememberedDraft}:args;
                           if(uncorrelatedNewFinal&&pendingPrice){trace.add("context","waiting");result=repeatPriceQuestion(pendingPrice);}
                           else if(uncorrelatedPending){trace.add("context","waiting");result={ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."};}
-                          else if(priceTicket&&!confirmed&&!budgetTranscriptFinalRef.current&&matchingTicket){trace.add("context","waiting");result={ok:false,saved:false,executed:false,reason:"price_transcript_pending",message:"La respuesta todavía no se transcribió completa. Espera el texto final antes de volver a comprobar esta confirmación; no guardes ni prepares otro borrador."};}
+                          else if(priceTicket&&!confirmed&&!complete&&matchingTicket){trace.add("context","waiting");result={ok:false,saved:false,executed:false,reason:"price_transcript_pending",message:"La respuesta todavía no se transcribió completa. Espera el texto final antes de volver a comprobar esta confirmación; no guardes ni prepares otro borrador."};}
                           else if(priceTicket&&!confirmed){trace.add("context","failed");result={ok:false,saved:false,reason:"price_confirmation_invalid",message:"No pude vincular la respuesta a esa pregunta. El borrador sigue intacto; revisa la conexión antes de volver a confirmar."};}
                           else if(priceTargetMismatch){trace.add("context","failed");result={ok:false,saved:false,reason:"price_reply_target_mismatch",message:"La decisión de precio estaba vinculada a otro borrador o revisión. No se guardó nada. Usa únicamente el borrador de la pregunta pendiente.",arguments:{draftId:pendingPrice!.draftId,patientId:pendingPrice!.patientId,revision:pendingPrice!.revision,allowUndefinedValues:true}};}
                           else if(ambiguous&&!priceReply){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"Las referencias del presupuesto no coinciden. Identifica el borrador y su paciente."};}
                           else result=await runBudgetSave({
-                            text:()=>budgetTranscriptFinalRef.current?utteranceRef.current:"",denied:()=>!transcriptFreshRef.current&&isBudgetSaveDenied(utteranceRef.current),supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
+                            text:()=>audioText||(budgetTranscriptFinalRef.current?utteranceRef.current:""),denied:()=>!transcriptFreshRef.current&&isBudgetSaveDenied(utteranceRef.current),supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
                             handler:handler?(name,input,approved)=>{
                               const run=()=>editorKey
                                 ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
@@ -3650,6 +3685,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if (!chatOpenRef.current) listenForHangUp(message);
         if (message.type==="session.input_transcript.delta" && typeof message.delta==="string" && !chatOpenRef.current) appendChat("user",message.delta,"voice",true);
         if (message.type==="session.output_transcript.delta" && typeof message.delta==="string") {
+          priceAudio.current?.output(message.delta);
           if (!startupResponseSeenRef.current && startupTimingRef.current) {
             startupResponseSeenRef.current = true;
             setStartupTiming(startupTimingRef.current.mark("response"));

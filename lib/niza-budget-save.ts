@@ -41,6 +41,15 @@ export function isExactPendingPriceConfirmation(args:Record<string,unknown>,tick
     args.patientId===pending.patientId&&args.draftId===pending.draftId&&args.revision===pending.revision;
 }
 
+/** Con solo fragmentos, la respuesta de precio no puede convertirse en otra escritura. */
+export function redirectPendingPrice(name:string,args:Record<string,unknown>,ticket:{id:string}|null,pending:{patientId:number;draftId:string;revision:string}|null,complete:boolean){
+  if(complete||!ticket||!pending||!["make_budget","save_budget_draft"].includes(name))return null;
+  if(name==="save_budget_draft"&&isExactPendingPriceConfirmation(args,ticket,pending))return null;
+  const {patientId,draftId,revision}=pending;
+  return {ok:false,saved:false,executed:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{patientId,draftId,revision,allowUndefinedValues:true},confirmationId:ticket.id,
+    message:"No se cambió nada. Solo si el profesional confirmó, usa save_budget_draft con los argumentos y confirmationId de la pregunta pendiente. No recompongas ni cambies de paciente."};
+}
+
 /** El audio debe comenzar después de ofrecer la pregunta, no solo terminar después. */
 export function budgetPriceFinalAfterOffer(ticket:{turn:number;speech:number;finalSeq:number}|null,finalSeq:number,turn:number,speechOrigin:number|null,textChannel:boolean):boolean {
   return !!ticket&&finalSeq>ticket.finalSeq&&(textChannel?turn>ticket.turn:speechOrigin!==null&&speechOrigin>ticket.speech);
