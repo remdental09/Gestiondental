@@ -428,6 +428,22 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-evolucion-sin-trabas.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-recupera-corte", tipo: "vista", motores: "clinico",
+    orden: ["evoluciona", "dicta la evolucion"], ejemplo: "Dicta la evolución otra vez, que se cortó",
+    regla: "Si la conversación se corta mientras el motor ordena una evolución, la app vuelve a preparar sola el mismo relato en la misma revisión, sin guardarlo. No pidas repetir el dictado: resuélvelo con pendingReview.",
+    codigo: { archivo: "components/clinical-dictation.tsx", contiene: "se vuelve a preparar el mismo relato" },
+    origen: { fecha: "2026-12-25", motivo: "Tras un corte, la revisión quedaba «procesando» sin salida y bloqueaba las evoluciones siguientes." },
+    prueba: "tests/niza-evolucion-sin-trabas.test.mjs", estado: "vigente",
+  },
+  {
+    id: "evolucion-espera-silencio", tipo: "clic-espera", motores: "clinico",
+    orden: ["evoluciona", "dicta la evolucion"], ejemplo: "Evoluciona a Ana Prueba, pieza 36",
+    regla: "Los pasos de la evolución avanzan tras una pausa breve, aunque no llegue el cierre de la transcripción. El silencio no autoriza guardar ni completa un RUT a medio dictar.",
+    codigo: { archivo: "lib/live-evolution-flow.ts", contiene: "export function settledSpeech" },
+    origen: { fecha: "2026-12-25", motivo: "El cierre de la transcripción no llegaba y cada paso agotaba su espera completa." },
+    prueba: "tests/niza-evolucion-sin-trabas.test.mjs", estado: "vigente",
+  },
+  {
     id: "android-odontograma-final", tipo: "vista", motores: "clinico",
     orden: ["marca el odontograma"], ejemplo: "Marca el odontograma en Android",
     regla: "En Manos libres Android usa FDI con punto o numeración chilena. Aclara contradicciones antes de marcar. Informa las piezas y caras pendientes según la relectura. No repitas todo el grupo tras un corte.",

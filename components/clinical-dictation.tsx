@@ -302,6 +302,8 @@ export function ClinicalDictation({
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
+  /** Atención guardada a la que Niza está sumando, o null si es una evolución nueva. */
+  const voiceTargetRef = useRef<typeof amend>(null);
   const androidReview = useRef(false);
   const voiceReceiptRef = useRef<ReviewReceipt | null>(null);
   const voiceRevisionRef = useRef(new ReviewRevision());
@@ -441,7 +443,8 @@ export function ClinicalDictation({
 
   const close = () => {
     if (saveInFlightRef.current) return;
-    setAmend(null);
+    // Una propuesta de Niza sin guardar conserva la atención a la que se suma: al retomarla no puede volverse una evolución aparte.
+    if (!voiceOriginRef.current || savedSinceOpen.current || !transcript.trim()) setAmend(null);
     spokenBefore.current.clear();
     autoPending.current = false;
     if (stopFallback.current) { clearTimeout(stopFallback.current); stopFallback.current = null; }
@@ -1274,7 +1277,8 @@ export function ClinicalDictation({
     voiceRevisionRef.current.clear();
     const reviewId = crypto.randomUUID();
     voiceReceiptRef.current = {reviewId,stage:"processing",saved:false,verified:false,message:"El motor está preparando la revisión."};
-    setAmend(sessionNote ? { id: sessionNote.id, title: sessionNote.title, body: sessionNote.body, clinicalDate: sessionNote.clinicalDate, label: sessionLabel(sessionNote) } : null);
+    voiceTargetRef.current = sessionNote ? { id: sessionNote.id, title: sessionNote.title, body: sessionNote.body, clinicalDate: sessionNote.clinicalDate, label: sessionLabel(sessionNote) } : null;
+    setAmend(voiceTargetRef.current);
     setTranscript(request.transcript);
     // Al sumar, la fecha es la de esa atención (así la relectura compara la misma fecha).
     setAttentionDate((sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? "");
@@ -1454,6 +1458,7 @@ export function ClinicalDictation({
   const voiceResumeRef = useRef<(background:boolean)=>void>(()=>undefined);
   voiceResumeRef.current=background=>{
     if (open || !voicePendingRef.current()) return;
+    setAmend(voiceTargetRef.current);
     setVoiceBackground(background);
     setOpen(true);
   };

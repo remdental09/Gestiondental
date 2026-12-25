@@ -95,6 +95,9 @@ test("el panel y el revisor usan estas reglas", () => {
   assert.match(panel, /evolutionStep\(item\.name\) && speechSettled\(STEP_QUIET_MS\)/);
   assert.match(panel, /mobileSession\?\{waitForReviewer:true\}/);
   assert.match(panel, /asksToDiscard\(utteranceRef\.current\)/);
+  // Al retomar una suma a una atención guardada se conserva su destino (no crea otra evolución).
+  assert.match(review, /if \(!voiceOriginRef\.current \|\| savedSinceOpen\.current \|\| !transcript\.trim\(\)\) setAmend\(null\)/);
+  assert.match(review, /setAmend\(voiceTargetRef\.current\);\n    setVoiceBackground\(background\);\n    setOpen\(true\)/);
   assert.match(review, /!current\(\) && voiceReceiptRef\.current\?\.stage === "processing"/);
   assert.match(review, /savedSinceOpen\.current \|\| noteOnlyAttempt\.current\) return null;\n    return \{patientId,reviewId/);
 });
