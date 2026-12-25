@@ -1,0 +1,59 @@
+name: Niza - laboratorio de presupuesto con proveedor real
+on:
+  pull_request:
+    branches: [codex/niza-regresiones-1208-p2]
+    paths:
+      - 'lib/niza-budget-audio.ts'
+      - 'components/gpt-live-panel.tsx'
+      - 'scripts/test-budget-clip-browser.mjs'
+      - '.github/workflows/niza-budget-live-lab.yml'
+      - 'scripts/test-live-webrtc-close.mjs'
+      - 'scripts/test-niza-budget-engine-browser.mjs'
+      - 'scripts/test-budget-confirm-audio.mjs'
+permissions:
+  contents: read
+jobs:
+  real-provider-budget:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/pr1211-voice-lab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependencias y navegador de prueba
+        run: |
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/niza-voice-lab" --no-save --package-lock=false playwright@1.56.1 ws@8.18.3
+          node "$RUNNER_TEMP/niza-voice-lab/node_modules/playwright/cli.js" install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng
+      - name: Compilar aplicación aislada
+        run: CLOUDFLARE_DEPLOY=1 pnpm build
+      - name: Evaluar transcripción completa de confirmación ficticia
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+        run: |
+          espeak-ng -v es-419 -s 135 -w "$RUNNER_TEMP/budget-yes.wav" 'Sí, guárdalo.'
+          espeak-ng -v es-419 -s 135 -w "$RUNNER_TEMP/budget-no.wav" 'No, no guardes el presupuesto.'
+          export BUDGET_LAB_YES_WAV="$RUNNER_TEMP/budget-yes.wav"
+          export BUDGET_LAB_NO_WAV="$RUNNER_TEMP/budget-no.wav"
+          node --experimental-strip-types scripts/test-budget-confirm-audio.mjs
+          export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright/index.mjs"
+          node --experimental-strip-types scripts/test-budget-clip-browser.mjs
+      - name: Panel con audio sintético, transcripción real y D1 local
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+        run: |
+          export BUDGET_LAB_YES_WAV="$RUNNER_TEMP/budget-yes.wav"
+          export BUDGET_LAB_NO_WAV="$RUNNER_TEMP/budget-no.wav"
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright"
+          export CHROMIUM="$(node -e 'process.stdout.write(require(process.env.PLAYWRIGHT_PATH).chromium.executablePath())')"
+          node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs --price-audio
+      - name: Retirar captura temporal
+        if: always()
+        run: rm -f "$RUNNER_TEMP/budget-input-events.json" "$RUNNER_TEMP/budget-yes.wav" "$RUNNER_TEMP/budget-no.wav"

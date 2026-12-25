@@ -1,7 +1,7 @@
 // Explicit, isolated paid smoke test: at most one synthetic WebRTC session. No PHI.
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 const standbyWav=process.env.LIVE_TEST_STANDBY_WAV;
 const syntheticAudio=standbyWav?readFileSync(standbyWav).toString('base64'):null;
 import {closeLiveSideband} from '../lib/live-sideband.ts';
@@ -50,15 +50,15 @@ try{
   const peer=new RTCPeerConnection();
   peer.addTrack(stream.getAudioTracks()[0],stream);
   const channel=peer.createDataChannel('oai-events');
-  const result={started:false,terminal:null,resumed:0,paused:0,events:[]};
+  const result={started:false,terminal:null,resumed:0,paused:0,events:[],inputEvents:[],eventShapes:[]};
   window.syntheticLive={peer,stream,channel,result,async play(){if(!audio||!clip||!destination)throw Error('synthetic audio missing');await audio.resume();const source=audio.createBufferSource();source.buffer=clip;const gain=audio.createGain();const samples=clip.getChannelData(0);let peak=0;for(const sample of samples)peak=Math.max(peak,Math.abs(sample));if(peak<0.01)throw Error('silent clip');gain.gain.value=Math.min(4,0.85/peak);source.connect(gain);gain.connect(destination);source.start();return {duration:Math.round(clip.duration*10)/10,state:audio.state,peak:Math.round(peak*100)/100};},async stats(){const reports=await peer.getStats();let packets=0,bytes=0,energy=0;for(const r of reports.values()){if(r.type==='outbound-rtp'&&r.kind==='audio'){packets+=r.packetsSent||0;bytes+=r.bytesSent||0;}if(r.type==='media-source'&&r.kind==='audio')energy+=r.totalAudioEnergy||0;}return {packets,bytes,energy:Math.round(energy*10000)/10000,connection:peer.connectionState};}};
-  channel.addEventListener('message',e=>{try{const msg=JSON.parse(e.data);if(['session.started','session.resumed','session.paused','session.input_transcript.delta','session.input_transcript.done','session.output_transcript.delta','session.closed','error'].includes(msg.type)&&result.events.length<80)result.events.push(msg.type);if(msg.type==='session.started')result.started=true;if(msg.type==='session.resumed')result.resumed++;if(msg.type==='session.paused')result.paused++;if(msg.type==='session.closed')result.terminal={reason:msg.reason,seconds:msg.usage?.seconds,id:msg.session?.id};}catch{}});
+  channel.addEventListener('message',e=>{try{const msg=JSON.parse(e.data);const m=msg.type==='response.event'&&msg.event&&typeof msg.event==='object'?msg.event:msg;if(typeof msg.type==='string'&&/^[a-z0-9_.]+$/.test(msg.type)&&result.eventShapes.length<100)result.eventShapes.push({type:msg.type,...(m!==msg&&typeof m.type==='string'&&/^[a-z0-9_.]+$/.test(m.type)?{nested:m.type}:{}),hasItemId:typeof m.item_id==='string'&&!!m.item_id,hasEventId:typeof m.event_id==='string'&&!!m.event_id});if(['input_audio_buffer.speech_started','input_audio_buffer.speech_stopped','session.input_transcript.delta','session.input_transcript.done','session.input_transcript.completed','conversation.item.input_audio_transcription.delta','conversation.item.input_audio_transcription.completed'].includes(m.type)&&result.inputEvents.length<100){const safe={type:m.type};for(const k of ['item_id','event_id','delta','transcript','text'])if(typeof m[k]==='string')safe[k]=m[k];result.inputEvents.push(safe)}if(['session.started','session.resumed','session.paused','session.input_transcript.delta','session.input_transcript.done','session.output_transcript.delta','session.closed','error'].includes(msg.type)&&result.events.length<80)result.events.push(msg.type);if(msg.type==='session.started')result.started=true;if(msg.type==='session.resumed')result.resumed++;if(msg.type==='session.paused')result.paused++;if(msg.type==='session.closed')result.terminal={reason:msg.reason,seconds:msg.usage?.seconds,id:msg.session?.id};}catch{}});
   await peer.setLocalDescription(await peer.createOffer());
   return peer.localDescription.sdp;
  },syntheticAudio);
  const response=await fetch('https://api.openai.com/v1/live/sessions',{
   method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-  body:JSON.stringify({session:{model:process.env.LIVE_TEST_MODEL||'gpt-live-1.1',store:false,instructions:'Synthetic transport test; remain silent, do not reply or delegate.',delegation:{type:'client'},...(syntheticAudio?{wake_policy:{type:'speech',vad_threshold:0.2},idle_timeout_s:5,client:{data_channel:{allowed_server_events:'all'}}}:{})},transport:{type:'webrtc',sdp:offer}}),
+  body:JSON.stringify({session:{model:process.env.LIVE_TEST_MODEL||'gpt-live-1.1',store:false,instructions:process.env.LIVE_BUDGET_CAPTURE_PATH?'Prueba ficticia. Responde brevemente en español.': 'Synthetic transport test; remain silent, do not reply or delegate.',delegation:process.env.LIVE_BUDGET_CAPTURE_PATH?{type:'responses',responses:{model:'gpt-6-luna',reasoning:{effort:'medium'},parallel_tool_calls:false,instructions:'Prueba ficticia, responde brevemente sin realizar acciones.',tools:[]}}:{type:'client'},...(process.env.LIVE_BUDGET_CAPTURE_PATH?{audio:{output:{voice:'marin'}}}:{}),...(syntheticAudio?{wake_policy:process.env.LIVE_BUDGET_CAPTURE_PATH?{type:'speech'}:{type:'speech',vad_threshold:0.2},...(process.env.LIVE_BUDGET_CAPTURE_PATH?{}:{idle_timeout_s:5}),client:{data_channel:{allowed_server_events:'all'}}}:{})},transport:{type:'webrtc',sdp:offer}}),
   signal:AbortSignal.timeout(20000)
  });
  if(!response.ok){
@@ -92,6 +92,14 @@ try{
   assert.ok(after.packets>baseline.packets,'no outgoing RTP');
   await page.waitForFunction(n=>window.syntheticLive.result.events.slice(n).some(e=>e.startsWith('session.input_transcript.')),initialBrowserCount,{timeout:12000});
   console.log('PASS: first synthetic speech transcribed by OpenAI.');
+  if(process.env.LIVE_BUDGET_CAPTURE_PATH){
+   phase='budget_capture';
+   await page.waitForFunction(()=>window.syntheticLive.result.inputEvents.some(e=>/^(session\.input_transcript\.(done|completed)|conversation\.item\.input_audio_transcription\.completed)$/.test(e.type)),{},{timeout:20000});
+   const events=await page.evaluate(()=>window.syntheticLive.result.inputEvents);
+   assert.ok(events.some(e=>e.type==='input_audio_buffer.speech_started'),'provider did not deliver speech start');
+   writeFileSync(process.env.LIVE_BUDGET_CAPTURE_PATH,JSON.stringify(events),{mode:0o600});
+   console.log('PASS: captured input events from the real provider for fictional budget replay.');
+  }else{
   phase='idle_pause';
   const paused=await waitEvent('session.paused',start,20000);
   console.log('PASS: pause observed on sideband.');
@@ -105,6 +113,7 @@ try{
   await page.waitForFunction(n=>window.syntheticLive.result.events.slice(n).some(e=>e.startsWith('session.input_transcript.')),before,{timeout:12000});
   console.log('PASS: real standby pause and post-pause wake with new input transcription in the same session.');
   observer.close();observer=null;
+  }
  }
  phase='terminal_close';
  const final=await closeLiveSideband(sessionId,key,sidebandFetch,15000);
@@ -119,7 +128,7 @@ try{
  if(syntheticAudio){assert.ok(final.usage.paused_seconds>0,'no standby duration reported');console.log('USAGE active='+final.usage.active_seconds+' paused='+final.usage.paused_seconds+' total='+final.usage.seconds);}
 }catch(e){
  // Never print raw SDK errors, event objects, credentials, session IDs or SDP.
- if(syntheticAudio){try{console.log('DIAGNOSTIC phase='+phase+' sideband='+JSON.stringify(observed.filter(e=>!e.includes('transcript')))+' browser='+JSON.stringify(await page?.evaluate(()=>window.syntheticLive?.result.events||[])));}catch{}}
+ if(syntheticAudio){try{console.log('DIAGNOSTIC phase='+phase+' sideband='+JSON.stringify(observed.filter(e=>!e.includes('transcript')))+' browser='+JSON.stringify(await page?.evaluate(()=>window.syntheticLive?.result.events||[])));if(process.env.LIVE_BUDGET_CAPTURE_PATH)console.log('EVENT SHAPES '+JSON.stringify(await page?.evaluate(()=>window.syntheticLive?.result.eventShapes||[])));}catch{}}
  console.error('FAIL: real WebRTC test not verified at '+phase+' ('+(e?.name==='AssertionError'?'assertion':e?.name==='TimeoutError'?'timeout':String(e?.message||'').startsWith('OpenAI create failed: HTTP ')?e.message:'transport')+').');
  process.exitCode=1;
 }finally{

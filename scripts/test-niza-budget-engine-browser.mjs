@@ -43,6 +43,9 @@ await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boo
 const operations=readFileSync(new URL('../drizzle/0083_niza_operations.sql',import.meta.url),'utf8');
 await db.batch(operations.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
+// Solo eventos obtenidos de una frase sintética en la prueba Live aislada.
+const providerInput=process.env.LIVE_BUDGET_CAPTURE_PATH?JSON.parse(readFileSync(process.env.LIVE_BUDGET_CAPTURE_PATH,'utf8')):null;
+if(providerInput&&!Array.isArray(providerInput))throw new Error('Invalid real-provider event capture');
 const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));
 const tariffs=PRESTACIONES.map(p=>({key:'catalog:'+p.code,label:prestacionLabel(p.name),original:p.name,group:p.group,price:p.code==='5003001'?40000:null,unit:effectiveTariffUnit(p.name),favorite:false}));
 let diagnostics=true;
@@ -67,7 +70,7 @@ const draftCtx=()=>({tariffs:async()=>tariffs,db,owner:{space:diagnostics?'diagn
 
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/opt/pw-browsers/chromium',args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
 const results=[];
-async function session({width,voice,label}){
+async function session({width,voice,label,clip=false}){
  const p=await browser.newPage({viewport:{width,height:850},isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
  p.setDefaultTimeout(15000);
  const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,600))});
@@ -81,6 +84,13 @@ async function session({width,voice,label}){
   if(url.host==='127.0.0.1:18763'){ // SpeakDent Print local, simulado
    if(path==='/printers')return send({ok:true,printers:[{name:'Impresora ficticia',default:true}]});
    store.prints++;return send({ok:true,state:'submitted',jobId:'job-1',printer:'Impresora ficticia'});
+  }
+  if(clip&&path==='/api/audio-transcription'&&r.method()==='POST'){
+   const form=await new Response(r.postDataBuffer(),{headers:{'Content-Type':r.headers()['content-type']}}).formData();
+   const {transcribeDentalAudio}=await import('../lib/dictation/openai-transcription.ts');
+   const result=await transcribeDentalAudio(form.get('audio'),process.env.OPENAI_LIVE_TEST_API_KEY,{vocabulary:'base'});
+   store.clips=(store.clips||0)+1;
+   return send({text:result.text});
   }
   if(path==='/api/live/operations'){
    if(r.method()==='POST'){
@@ -123,6 +133,7 @@ async function session({width,voice,label}){
  await p.evaluate(()=>{
   try{sessionStorage.setItem('gd-print-session-key','b'.repeat(64))}catch{}
   window.RTCPeerConnection=class extends EventTarget{
+   constructor(){super();window.labPeer=this}
    iceGatheringState='complete';addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}} close(){}
    createOffer(){return {sdp:'v=0'}}setLocalDescription(d){this.localDescription=d}
    createDataChannel(){const c=window.mock=new EventTarget();c.readyState='open';c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)}));c.send=s=>{
@@ -133,10 +144,20 @@ async function session({width,voice,label}){
    setRemoteDescription(){mock.dispatchEvent(new Event('open'));mock.emit({type:'session.started'});window.live=true}
   };
  });
+ if(clip)await p.evaluate(()=>{
+  window.ac=new AudioContext();
+  window.mic=ac.createMediaStreamDestination();
+  window.speaker=ac.createMediaStreamDestination();
+  navigator.mediaDevices.getUserMedia=async()=>mic.stream;
+ });
  await p.addScriptTag({content:app.text});
  await p.getByText('Escribir a Niza',{exact:true}).first().waitFor();
  if(voice){await p.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();await p.waitForFunction(()=>window.live)}
  else await p.getByText('Escribir a Niza',{exact:true}).first().click();
+ if(clip)await p.evaluate(async()=>{
+  await ac.resume();
+  labPeer.ontrack({track:speaker.stream.getAudioTracks()[0],streams:[speaker.stream]});
+ });
  async function run(text,name,args={},options={}){
   const item={type:'function_call',name,arguments:JSON.stringify(args),call_id:'t'+(++seq)};
   if(voice&&options.fragments){
@@ -170,7 +191,39 @@ async function session({width,voice,label}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
- if(!process.argv.includes("--recovery-only")){
+ if(process.argv.includes('--price-audio')){
+  for(const yes of [false,true]){
+   const s=await session({width:1280,voice:true,clip:true});
+   const count=store.writes,uploads=store.clips||0;
+   const made=await s.run('Una corona fija unitaria sobre diente natural','make_budget',{patientId:yes?1:2,target:'nuevo',items:[{treatment:'Prótesis fija unitaria sobre diente natural',where:'1.1'}]});
+   const ask=await s.run('Guárdalo','save_budget_draft',{draftId:made.draftId});
+   assert.ok(ask.needsPriceDecision&&ask.confirmationId,JSON.stringify(ask));
+   const wav=readFileSync(process.env[yes?'BUDGET_LAB_YES_WAV':'BUDGET_LAB_NO_WAV']).toString('base64');
+   await s.p.evaluate(async({wav,question})=>{
+    const src=ac.createBufferSource();src.buffer=await ac.decodeAudioData(Uint8Array.from(atob(wav),c=>c.charCodeAt(0)).buffer);src.connect(mic);
+    const tone=ac.createOscillator();tone.connect(speaker);tone.start();tone.stop(ac.currentTime+0.5);
+    mock.emit({type:'session.output_transcript.delta',delta:question});
+    await new Promise(r=>setTimeout(r,1200));
+    await new Promise(r=>{src.onended=r;src.start()});
+   },{wav,question:ask.question});
+   const args={...ask.arguments,confirmationId:ask.confirmationId};
+   const fragments=[{type:'session.input_transcript.delta',delta:'Sí, guárdalo'}];
+   const wrong=await s.run('','make_budget',{patientId:yes?2:1,target:'nuevo',save:true,items:[{treatment:'Exodoncia simple',where:'2.8',price:'65 mil'}]},{fragments});
+   assert.notEqual(wrong.saved,true);assert.equal(store.writes,count);
+   assert.equal(wrong.reason,'price_reply_save_only',JSON.stringify(wrong));
+   assert.equal(wrong.arguments.patientId,args.patientId);
+   const result=await s.run('','save_budget_draft',args,{fragments:[]});
+   console.log('PANEL synthetic',yes,'uploads',store.clips,'writes',store.writes-count,'reason',result.reason);
+   assert.equal(store.clips,uploads+1,JSON.stringify(result));
+   assert.equal(result.verified===true,yes,JSON.stringify(result));
+   if(yes)assert.equal(store.budgets.at(-1).patientId,1);
+   else assert.equal(result.reason,"price_not_authorized");
+   await s.run('','save_budget_draft',args,{fragments:[]});
+   assert.equal(store.writes,count+Number(yes));
+   await s.close();
+  }
+  console.log('PASS panel + D1: negative overrides misleading delta, positive saves once');
+ }else if(!process.argv.includes("--recovery-only")){
  // La respuesta de Niza y el Centro deben coincidir, incluso después de releer D1.
  for(const [width,voice] of [[1280,false],[390,true]]){
   const s=await session({width,voice});
@@ -370,8 +423,9 @@ try{
   }
   const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
   assert.equal(wrongCompose.reason,'price_reply_save_only',JSON.stringify(wrongCompose));assert.equal(wrongCompose.arguments.draftId,fidelityPrepared.draftId);assert.equal(wrongCompose.arguments.patientId,1);assert.equal(store.writes,writesFidelity);
-  const fidelityAccepted=await s.run('Sí, guárdalo','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
+  const fidelityAccepted=await s.run('Sí, guárdalo','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId},voice&&width===1280&&providerInput?{fragments:providerInput}:{});
   assert.equal(fidelityAccepted.verified,true,JSON.stringify(fidelityAccepted));assert.equal(store.writes,writesFidelity+1);
+  if(voice&&width===1280&&providerInput)console.log('PASS: real-provider input events authorized one verified fictional budget save');
   if(voice){
    const beforeChangedTurn=store.writes;
    const changed=await s.p.evaluate(async()=>{
@@ -520,6 +574,7 @@ try{
  await s.close();
  }
  }
+ if(!process.argv.includes("--price-audio")){
  {
   const first=await session({width:390,voice:true});
   const d=await first.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
@@ -621,6 +676,7 @@ try{
   assert.equal(store.writes,before+1);
   await early.close();
   ok('Audio anterior a la pregunta no autoriza precios pendientes');
+ }
  }
  console.log('\nTodos los escenarios del navegador pasaron:',results.length);
 }finally{await browser.close();await mf.dispose()}

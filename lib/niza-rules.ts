@@ -92,6 +92,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-budget-p2-regression.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-respuesta-audio", tipo: "motor", motores: "base",
+    orden: ["presupuesto", "guarda", "precio"], ejemplo: "Sí, guarda el presupuesto sin precio",
+    regla: "Si Live solo entrega fragmentos, verifica la respuesta de audio completa tras la pregunta de valores pendientes. Un sí inequívoco solo confirma esa revisión del borrador y ese paciente. Ante una negativa o captura fallida conserva el borrador sin reintentar.",
+    codigo: { archivo: "lib/niza-budget-audio.ts", contiene: "watchBudgetAnswer" },
+    origen: { fecha: "2026-12-25", motivo: "Live puede entregar fragmentos sin una transcripción final vinculada." },
+    prueba: "tests/niza-budget-audio.test.mjs", estado: "vigente",
+  },
+  {
     id: "coordinacion-consultas-sin-pantalla", tipo: "motor", motores: "base",
     orden: ["consulta sin depender de la pantalla"], ejemplo: "Consulta sin depender de la pantalla",
     regla: "Una lectura general o de ficha con identidad explícita usa la ruta directa aunque cambie la pantalla. Si una cita tiene destinatario, fecha y hora inequívocos y una orden vigente, conserva esos datos. Solo pregunta lo que realmente falte. No confundas navegar con ejecutar; en teléfono muestra solo si se pide. Mantén los permisos, las confirmaciones, la pausa humana y la relectura; no repitas escrituras ni envíos inciertos.",
