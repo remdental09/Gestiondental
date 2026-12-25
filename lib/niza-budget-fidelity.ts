@@ -1,6 +1,6 @@
 const plain=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9 ,;.!?]+/g," ");
 const crown=/\b(?:coronas?|pfu|protesis fijas? unitarias?)\b/;
-export const crownVariants=[/\bsustitu\w*/,/\bimplantes?\b/,/\b(?:provisori|provisional)\w*/,/\bmaryland\b/,/\bretiro\b/,/\bremocion\b/,/\breparacion\b/,/\brecementacion\b/,/\bcontrol\b/,/\bprueba\b/];
+export const crownVariants=[/\bsustitu\w*/,/\bimplantes?\b/,/\b(?:provisori|provisional)\w*/,/\bmaryland\b/,/\bretiro\b/,/\bremocion\b/,/\breparacion\b/,/\brecementacion\b/,/\bcontrol (?:de (?:la |una )?)?(?:coronas?|pfu|protesis fija unitaria)\b/,/\bprueba (?:de (?:la |una )?)?(?:coronas?|pfu|protesis fija unitaria)\b/];
 export const crownMaterials=[/\b(?:zirconi|circoni)\w*\b/,/\bdisilicato\b/,/\bmetal\s+(?:ceramic\w*|porcelana)\b/,/\bceromero\b/,/\bresina hibrid\w*\b/,/\bacero\b/,/\b(?:libre de metal|sin metal)\b/,/(?<!metal\s)\bporcelana\b/];
 const natural=/\b(?:dientes? natural(?:es)?|soporte dentario|dentosoportad\w*|(?:corona(?: fija)?(?: unitaria)?|pfu|protesis fija unitaria) natural)\b/;
 export const isCrownTreatment=(s:string)=>crown.test(plain(s));

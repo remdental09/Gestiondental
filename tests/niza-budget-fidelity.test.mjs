@@ -49,6 +49,7 @@ test("una variante inventada por el modelo no llega al compositor, incluso si so
   assert.equal(crownVariantMismatch("Una corona de zirconio sobre diente natural en 1.1 y una corona sobre implante en 2.1",[{treatment:"Corona de circonio sobre diente natural",where:"1.1"},{treatment:"Corona sobre implante",where:"2.1"}]),false);
   assert.equal(crownVariantMismatch("Una corona de zirconio en 1.1 y un implante en 2.1",[{treatment:"Corona de zirconio",where:"1.1"},{treatment:"Implante",where:"2.1"}]),false);
   assert.equal(crownVariantMismatch("Una corona de zirconio y un control",[{treatment:"Corona de zirconio"},{treatment:"Control"}]),false);
+  assert.equal(crownVariantMismatch("Hazle un presupuesto a la ficha de prueba 1: corona de zirconio en la 3.6 y exodoncia de la 4.8, y guárdalo",[{treatment:"Corona de zirconio",where:"3.6"},{treatment:"Exodoncia simple",where:"4.8"}]),false);
   assert.equal(crownVariantMismatch("Corona natural y un implante en otra pieza",[{treatment:"Corona sobre implante"}]),true);
 });
 
@@ -87,6 +88,7 @@ test("un turno nuevo, ruido o una observación no autoriza valores sin definir; 
   }
   assert.equal(budgetPriceReplyRequiresSave("Sí",pending,4),true,"solo guardado exacto, nunca una composición nueva");
   assert.equal(budgetPriceReplyRequiresSave("Sí",pending,5),false,"un sí tras otra orden no reabre el ticket");
+  assert.equal(budgetPriceReplyRequiresSave("Guárdalo sin precio",pending,5),false,"una autorización referencial posterior no recupera un borrador anterior");
   assert.equal(budgetPriceReplyRequiresSave("Déjalo por definir y guárdalo",pending,4),true,"la detección no depende de un ID que el modelo puede omitir o inventar");
   assert.equal(budgetPriceReplyRequiresSave("Agrega otra corona",pending,4),false);
   assert.equal(explicitBudgetPriceAnswer("Déjalo por definir y guárdalo"),true);

@@ -11,12 +11,12 @@ export function explicitBudgetPriceAnswer(text:string):boolean {
 
 /** La decisión pendiente pertenece a una revisión y a un turno posterior; otro dictado no es aceptación. */
 export function budgetPriceAnswerForDraft(text:string, pending:{draftId:string;revision:string;turn:number}|null, draftId:unknown, revision:unknown, turn:number):boolean {
-  return isBudgetUndefinedValueAuthorization(text)||!!pending&&pending.draftId===draftId&&pending.revision===revision&&turn>pending.turn&&explicitBudgetPriceAnswer(text);
+  return isBudgetUndefinedValueAuthorization(text)||!!pending&&pending.draftId===draftId&&pending.revision===revision&&turn===pending.turn+1&&explicitBudgetPriceAnswer(text);
 }
 
 /** Una confirmación de una revisión existente nunca puede convertirse en una composición de filas nuevas. */
 export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number}|null,turn:number):boolean {
-  return !!pending&&turn>pending.turn&&(explicitBudgetPriceAnswer(text)||turn===pending.turn+1&&isBudgetSaveAffirmation(text));
+  return !!pending&&turn===pending.turn+1&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text));
 }
 
 type Args = Record<string, unknown>;

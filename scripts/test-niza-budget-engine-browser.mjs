@@ -330,6 +330,9 @@ try{
   }
   const denied=await s.run('Hazle un presupuesto con exodoncia de la 1.8, no lo guardes todavía','make_budget',{patientId:1,target:'nuevo',save:true,items:[{treatment:'exodoncia simple',where:'1.8'}]});
   assert.equal(denied.saved,false,JSON.stringify(denied));
+  const beforeOldTicket=store.writes;
+  const oldTicket=await s.run('Sí','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
+  assert.equal(oldTicket.saved,false,JSON.stringify(oldTicket));assert.equal(store.writes,beforeOldTicket);
   await s.run('Descártalo','discard_budget_draft',{draftId:denied.draftId}).then(async a=>{if(a.needsVoiceConfirmation)await s.run('Sí','discard_budget_draft',{...a.arguments,confirmationId:a.confirmationId})});
   ok('Un paso '+tag,'folio '+priced.budgetId);
   if(voice){
