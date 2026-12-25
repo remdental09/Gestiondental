@@ -365,6 +365,7 @@ try{
     return window.receipt;
    },{args:fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
    assert.notEqual(noiseResult?.saved,true,JSON.stringify(noiseResult));
+   assert.equal(noiseResult?.reason,'price_response_pending',JSON.stringify(noiseResult));
    assert.equal(store.writes,writesFidelity,'ruido no confirma precios pendientes');
   }
   const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
