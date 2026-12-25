@@ -2061,6 +2061,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const staleEffect=(policy.kind==="effect"||policy.kind==="draft")&&responseOutdated()||
                 policy.kind==="effect"&&(!turnIsCurrent()||
                 !directAgendaAction&&originScope!==handoffScope.current&&patientAtCall===screenRef.current?.patientId);
+              const budgetNotSaved=item.name==="save_budget_draft"||item.name==="make_budget"?{saved:false}:undefined;
               const coordinationStop=patientConflict||staleEffect?{blocked:true,executed:false,reason:patientConflict?"patient_mismatch":"stale_turn",
                 message:patientConflict?"La ficha resuelta no coincide con la solicitada. No ejecuté la acción.":"Cambió la orden o la ficha antes de ejecutar. Comprueba el destino."}:undefined;
               const taskStop=retryReasoning||engineCall?undefined:blocked??coordinationStop??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
@@ -2185,7 +2186,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || internalAgenda || mobileSession && agendaRead || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
               if(duplicate){
                 observe(duplicate.reason==="stale_turn"?"stale_turn":"same_turn_retry","blocked");
-                output=JSON.stringify(duplicate);
+                output=JSON.stringify({...duplicate,...budgetNotSaved});
               }else if(taskStop){
                 if(taskStop===coordinationStop)observe(patientConflict?"patient_mismatch":"stale_turn","blocked");
                 rejectRecord(unavailable?"record_engine":recordScope.problem?"record_scope":stoppedByHuman?"record_stop":
@@ -2201,7 +2202,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(item.name==="save_budget_draft"){
                   trace.add(unavailable?"motor":"context","failed");
                   output=JSON.stringify({...taskStop,ok:false,saved:false,reason:contextChanged?"save_context_changed":unavailable?"engine_unavailable":listStop?.reason??"save_context_blocked"});
-                }else output=JSON.stringify(taskStop);
+                }else output=JSON.stringify({...taskStop,...budgetNotSaved});
               }
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
@@ -2342,7 +2343,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(policy.kind==="effect"&&(!turnIsCurrent()||responseOutdated()||
                   callArgs.patientId==null&&!directAgendaAction&&originScope!==handoffScope.current)){
                   observe("stale_turn","blocked");
-                  output=JSON.stringify({blocked:true,executed:false,reason:"stale_turn",message:"Cambió el contexto durante la preparación. No se ejecutó la acción."});
+                  output=JSON.stringify({...budgetNotSaved,blocked:true,executed:false,reason:"stale_turn",message:"Cambió el contexto durante la preparación. No se ejecutó la acción."});
                   return;
                 }
                 if(routeProblem){
