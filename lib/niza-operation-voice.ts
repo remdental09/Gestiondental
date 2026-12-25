@@ -29,6 +29,11 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  engine_timeout:"No llegó a tiempo la confirmación de las herramientas",
+  engine_size:"La configuración supera el tamaño admitido por el canal de voz",
+  engine_incomplete:"Las herramientas o las instrucciones confirmadas no coinciden",
+  engine_rejected:"El servicio rechazó la actualización de herramientas",
+  engine_transport:"No se pudo enviar la actualización por el canal de voz",
   same_turn_retry:"Reintento idéntico sin nueva ejecución",stale_turn:"Cambió el turno antes de actuar",
   patient_mismatch:"Identidad de ficha incompatible",
   loading_records:"Fichas en carga",resume_pending:"Reanudación pendiente",human_stop:"Detenida por el profesional",
@@ -73,6 +78,7 @@ const stopSources = {
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  engine_split:"Instrucciones y herramientas confirmadas por separado",
   ...audioStages,
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",

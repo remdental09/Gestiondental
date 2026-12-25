@@ -1643,6 +1643,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       });
       // Distinguish pending tool outputs from deferred screen rendering.
       let pendingOutputs = 0;
+      const loadingNotice = "GPT-Live informó un error. Comprobando las herramientas…";
+      let selectingTools = false;
+      let loadingWarning = false;
       const flushContinuation = () => {
         if (channelRef.current !== channel || !orchestratorRef.current.isCurrent(operationEpoch)) return;
         continuation.flush(activeResponseIdsRef.current.size, pendingOutputs);
@@ -1973,23 +1976,30 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 const search = isEngine(requested) && !rutCheck.question ? patientSearchAlongside(callArgs.patient, (name, readArgs) => trace.run("http",()=>liveRead(name, clinicalLookup ? {...readArgs,mobileClinical:true} : readArgs),v=>v===null?"failed":"ok")) : null;
                 const lookup=search || (rutCheck.question && callArgs.patient) ? monitor.begin("find_patient",mode,enqueuedAt,snapshot,undefined,{},diagnosticTurn):undefined;
                 try {
+                selectingTools = true;
+                loadingWarning = false;
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
-                  : engines ? await engines.select(requested) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+                  : engines ? await engines.select(requested,observe) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+                selectingTools = false;
+                if (loadingWarning && channelRef.current === channel && orchestratorRef.current.isCurrent(operationEpoch)) {
+                  setError(previous => previous !== loadingNotice ? previous : loaded.loaded ? "" : "GPT-Live no confirmó las herramientas. Revisa lo pendiente antes de repetir.");
+                }
                 const engineMs=performance.now()-engineStart;
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
                 clinicalMeasure?.step("motor",loaded.loaded?"ok":"failed",engineMs);
-                clinicalMeasure?.finish({loaded:loaded.loaded,engineMatched:isEngine(requested)&&engines?.engine===requested});
+                clinicalMeasure?.finish({loaded:loaded.loaded,engineMatched:isEngine(requested)&&(engines?.engine===requested||engines?.engine==="todos")});
                 lookup?.step("motor",loaded.loaded?"ok":"failed",engineMs);
                 lookup?.finish(patientSearch ?? {ok:false});
                 if(search)rememberSearch(patientSearch);
                 if (search) rememberClinicalSearch(patientSearch);
-                output = JSON.stringify(patientSearch ? { ...loaded, patientSearch } : loaded);
-                } finally {lookup?.abandon();clinicalMeasure?.abandon();}
+                output = JSON.stringify({ ...loaded, ...(patientSearch ? {patientSearch} : {}), ...(loadingWarning && loaded.loaded ? {toolsRecovered:true} : {}) });
+                } finally {selectingTools=false;lookup?.abandon();clinicalMeasure?.abandon();}
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
 
-              const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name) : undefined;
+              const redirectedBy = recoveredRead?.name === item.name ? requestedItem?.name : undefined;
+              const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name,redirectedBy,observe) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
               // Teléfono: solo una petición expresa abre vistas; computador: siempre pudo (lib/live-display-gate.ts).
@@ -3809,6 +3819,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             try { recordLiveFailure({ tool: "error_gpt_live", screen: describeScreen(screenRef.current), message: safeDetail, names: screenRef.current?.patient ? [screenRef.current.patient] : [], technical: true }); } catch { /* el diagnóstico nunca interrumpe la sesión */ }
             if (source !== "motor" && source !== "razonamiento" && source !== "saludo") completeChat(true);
             if (source === "contexto") setError("No se pudo recuperar todo el contexto anterior. Verifica la tarea antes de continuar.");
+            else if (selectingTools && enginesRef.current?.updating && mobileSession && !startsInChat &&
+                     !source && !detail.code && !detail.param && !detail.event_id && !detail.client_event_id &&
+                     !message.client_event_id && taskRef.current?.kind !== "agenda") {
+              // Sin identificador no se puede atribuir el aviso a una llamada ni darla por fallida.
+              // Conservar el registro y cualquier otro error que tenga su propio motivo.
+              loadingWarning = true;
+              setError(previous => previous || loadingNotice);
+            }
             else if (source !== "motor" && source !== "razonamiento" && source !== "saludo") setError("GPT-Live informó un error." + (code ? " (" + code + ")" : "") + (param ? " Campo: " + param + "." : "") + (taskRef.current?.kind === "agenda" ? " Revisa el resultado en la agenda antes de repetir la operación." : ""));
           }
         }
@@ -3940,6 +3958,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
       enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
+      enginesRef.current?.useChannelLimit(() => voicePeer.sctp?.maxMessageSize);
       callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
       // Servidores anteriores pueden no sembrar el saludo. El respaldo siempre es breve.
       if (!data.startupSeeded) {

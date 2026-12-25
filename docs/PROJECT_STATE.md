@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Recuperación de herramientas de voz · 25 de diciembre de 2026
+
+La versión de las 15:51 registró una consulta de agenda redirigida y bloqueada y dos cargas sin confirmar al cabo de seis segundos. La búsqueda respondió. El registro no identifica el motivo de la primera falta de confirmación de GPT-Live. En laboratorio, el respaldo completo con 141 herramientas superó los 262.144 bytes del canal de prueba.
+
+Una lectura autorizada por `manage_clinic_operations` usa su manejador ya registrado sin cambiar de motor. Se conservan los controles de sesión, identidad, rol y servidor. El cambio de herramientas mide los bytes antes de enviar. Si el respaldo completo no cabe, se recupera el motor solicitado con dos actualizaciones confirmadas por separado. Un cambio parcial no habilita escrituras. El Centro distingue espera agotada, rechazo, transporte, tamaño e información incompleta, sin guardar argumentos ni texto del proveedor.
+
+Regresión en `tests/niza-motores-movil.test.mjs`. Los ensayos de pérdida de confirmación son simulados. Queda pendiente la comprobación con voz y servicio reales.
+
 ## Lógica clínica de Manos libres en Android e iPhone · 25 de diciembre de 2026
 
 La voz de ambos teléfonos comparte `MobileClinicalScope` por conversación. La plataforma solo determina cómo se controla el audio. El chat y el escritorio conservan sus flujos. Las búsquedas directa y simultánea con la carga del motor verifican la identidad cuando la cita aporta la fecha de la evolución o la orden incluye varias tareas clínicas. Si el profesional pide ver una imagen de un paciente, se verifica la ficha antes de consultar las imágenes y abrir el archivo elegido. Una respuesta ambigua requiere aclaración. El servidor aún admite los campos anteriores para pestañas abiertas.
