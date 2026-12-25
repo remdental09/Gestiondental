@@ -62,10 +62,23 @@ export class LiveInputTurns {
   private events=new Set<string>();
   private order=0;
   private responses=new Map<string,number>();
-  staleResponse(raw:Wire){
+  // Respuesta creada después de una frontera o del inicio de audio, pero antes de recibir
+  // palabras. No es autorización; permite esperar únicamente una confirmación exacta.
+  private earlyResponses=new Map<string,number>();
+  private responseId(raw:Wire){
     const inner=raw.event as Wire|undefined;
-    const owner=this.responses.get(key(inner?.response_id??raw.response_id));
-    return owner!==undefined&&owner!==this.order;
+    return key(inner?.response_id??raw.response_id);
+  }
+  awaitingVoice(raw:Wire){
+    const origin=this.earlyResponses.get(this.responseId(raw));
+    return origin!==undefined && (this.order===origin || this.order===origin+1);
+  }
+  staleResponse(raw:Wire){
+    const id=this.responseId(raw);
+    const owner=this.responses.get(id);
+    if(owner!==undefined)return owner!==this.order;
+    const early=this.earlyResponses.get(id);
+    return early!==undefined && this.order>early+1;
   }
   private retired=new Set<string>();
   private item="";
@@ -95,11 +108,16 @@ export class LiveInputTurns {
     const stop=type==="input_audio_buffer.speech_stopped";
     const match=/^(?:session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|completed|done)$/.exec(type);
     if (!match && !start && !stop) {
-      if(type==="response.created" && this.spoken && !this.started && !this.boundary){
+      if(type==="response.created"){
         const response=key((m.response as Wire|undefined)?.id??m.response_id);
-        if(response&&!this.responses.has(response)){
-          this.responses.set(response,this.order);
-          if(this.responses.size>256)this.responses.delete(this.responses.keys().next().value!);
+        if(response && !this.responses.has(response) && !this.earlyResponses.has(response)){
+          if(this.started || this.spoken && this.boundary){
+            this.earlyResponses.set(response,this.order);
+            if(this.earlyResponses.size>256)this.earlyResponses.delete(this.earlyResponses.keys().next().value!);
+          }else if(this.spoken){
+            this.responses.set(response,this.order);
+            if(this.responses.size>256)this.responses.delete(this.responses.keys().next().value!);
+          }
         }
       }
       if (this.spoken && (/^(session\.output_transcript|response\.(audio_transcript|output_audio_transcript))\./.test(type) || type==="response.done" || type==="session.output_audio.delta")) this.boundary=true;

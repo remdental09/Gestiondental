@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Coordinador de confirmaciones de voz · 25 de diciembre de 2026
+
+La compilación d4c6df0 (#1219) registró guardado de evolución bloqueado por stale_turn y task_gate, sin recorrido que identifique el evento acústico exacto. La clasificación no permite reproducir la conversación real. En laboratorio se reproduce que una respuesta del proveedor y su llamada de confirmación llegan antes del primer fragmento de la respuesta del profesional: el ejecutor captura el turno anterior y luego rechaza el guardado. También se reproduce que el saveOffer anidado no protegía la espera.
+
+El coordinador espera hasta 2,5 s solo si la respuesta del proveedor llegó antes de las palabras y existe el permiso exacto de la última pregunta de la misma conexión y contexto. Se reasocia al siguiente turno únicamente con respuesta final afirmativa, sin cambiar argumentos; no se consume el permiso en el coordinador. Se mantienen controles de identidad, negación, revisión, cancelación y recibo, y se rechazan respuestas viejas. Si no llega el cierre de transcripción se conserva la propuesta y se informa, sin inferir confirmaciones. Los tres controles centrales del ejecutor distinguen turno, respuesta y cambio de contexto; el Centro recibe etiquetas cerradas. Una evolución preparada protege la sesión con el plazo acotado de una tarea pendiente, no reanuda ni guarda al reconectar.
+
+Pruebas: tests/niza-confirmacion-tardia.test.mjs y scripts/test-niza-confirmacion-tardia-browser.mjs. En Chromium con perfiles Android e iPhone, el panel anterior bloqueó una confirmación que llegó después de la llamada; el candidato produjo una sola escritura simulada ante el sí final y cero ante el no o un parcial sin cierre. Repetir el permiso consumido no volvió a guardar. Tipos, 4.849 pruebas del gate y compilación local aprobados. No se probaron teléfonos físicos, WebKit ni el servicio GPT-Live real; pendiente contrastar sus registros.
+
 ## Recuperación de herramientas de voz · 25 de diciembre de 2026
 
 La versión de las 15:51 registró una consulta de agenda redirigida y bloqueada y dos cargas sin confirmar al cabo de seis segundos. La búsqueda respondió. El registro no identifica el motivo de la primera falta de confirmación de GPT-Live. En laboratorio, el respaldo completo con 141 herramientas superó los 262.144 bytes del canal de prueba.

@@ -8,7 +8,7 @@ export const LIVE_TASK_IDLE_SECONDS = 15;
 export const LIVE_TASK_TTL_MS = 10 * 60 * 1000;
 export const TASK_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_TASK_IDLE_SECONDS + " segundos de silencio. Al activarla de nuevo, retoma donde quedaron.";
 
-export type LiveTaskKind = "ingreso" | "formulario" | "documento" | "agenda" | "presupuesto" | "verificacion";
+export type LiveTaskKind = "ingreso" | "formulario" | "documento" | "agenda" | "presupuesto" | "verificacion" | "evolucion";
 
 export const AGENDA_WRITE_TOOLS = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "move_agenda_event", "cancel_agenda_event", "create_agenda_block", "remove_agenda_block", "set_appointment_status"]);
 
@@ -36,6 +36,11 @@ export function liveTaskUpdate(name: string, output: string, args: Record<string
     if (value.uncertain === true || value.saved === true && value.verified !== true) return { kind: "verificacion", action: "start" };
     if (value.verified === true && value.saved === true) return { action: "clear" };
     if (name === "complete_task" && (value.needsVoiceConfirmation === true || value.inProgress === true)) return { kind: "formulario", action: "start" };
+  }
+  if (["structure_clinical_evolution","get_clinical_review_plan","amend_clinical_review","get_clinical_review_status","save_clinical_review"].includes(name)) {
+    if(value.discarded===true || value.saved===true&&value.verified===true)return {action:"clear"};
+    if(value.saved!==true && (typeof value.reviewId==="string" && (value.prepared===true||value.ready===true||value.inProgress===true||value.updated===true) ||
+      value.reason==="transcript_pending"||value.needsVoiceConfirmation===true))return {kind:"evolucion",action:"start"};
   }
   if (name === "discard_budget_draft" && value.discarded === true) return { action: "clear" };
   if (/^(?:make_budget|(?:open|resume|edit|show|validate|get|save)_budget_draft|apply_budget_protocol)$/.test(name)) {
@@ -80,6 +85,7 @@ export const taskIsActive = (task: LiveTask | null | undefined, now = Date.now()
 /** Qué le dice Niza al retomar tras un corte: la tarea sigue abierta en pantalla; se lee de ahí, no de memoria. */
 export function resumeInstruction(task: LiveTask | null | undefined, now = Date.now()): string {
   if (!taskIsActive(task, now)) return "";
+  if (task.kind === "evolucion") return "RETOMAR: si el profesional pide continuar, identifica de nuevo la ficha, lee el borrador de evolución existente y su estado. Si no hay una revisión inequívoca, pregunta cuál. No vuelvas a estructurar ni guardar automáticamente; conserva lo preparado y pide autorización de la misma revisión.";
   if (task.kind === "verificacion") return "RETOMAR: quedó una escritura sin verificar. Si pide retomar, identifica la ficha y consulta el resultado antes de cualquier acción. No repitas el guardado.";
   if (task.kind === "presupuesto") return "RETOMAR: si pide continuar, identifica al paciente y consulta list_budget_drafts. Si hay varios, pregunta cuál. Relee el borrador elegido con get_budget_draft sin crear, guardar, enviar ni mostrar nada por iniciativa propia.";
   if (task.kind === "agenda") return "RETOMAR: había una gestión de agenda pendiente. Si el profesional pide retomarla, revisa primero la agenda y el contexto disponible. Si existe la cita o el cambio solicitado, informa el resultado; no lo repitas. Si falta contexto, pide únicamente lo necesario. Nunca crees, muevas ni canceles una cita automáticamente al saludar ni repitas una escritura incierta sin verificarla y contar con autorización.";
@@ -95,7 +101,7 @@ const store = (): Store | null => { try { return typeof sessionStorage === "unde
 export function readLiveTask(storage: Store | null = store(), scope = ""): LiveTask | null {
   try {
     const parsed = JSON.parse(storage?.getItem(scope ? LIVE_TASK_KEY + ":" + scope : LIVE_TASK_KEY) || "null") as Partial<LiveTask> | null;
-    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario" || parsed.kind === "documento" || parsed.kind === "agenda" || parsed.kind === "presupuesto" || parsed.kind === "verificacion") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
+    return parsed && (parsed.kind === "ingreso" || parsed.kind === "formulario" || parsed.kind === "documento" || parsed.kind === "agenda" || parsed.kind === "presupuesto" || parsed.kind === "verificacion" || parsed.kind === "evolucion") && typeof parsed.at === "number" ? { kind: parsed.kind, at: parsed.at } : null;
   } catch { return null; }
 }
 export function writeLiveTask(task: LiveTask | null, storage: Store | null = store(), scope = "") {

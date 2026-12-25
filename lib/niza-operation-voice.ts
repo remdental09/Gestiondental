@@ -34,6 +34,7 @@ export const checkpoints={
   engine_incomplete:"Las herramientas o las instrucciones confirmadas no coinciden",
   engine_rejected:"El servicio rechazó la actualización de herramientas",
   engine_transport:"No se pudo enviar la actualización por el canal de voz",
+  confirmation_late:"Confirmación tardía de la misma operación: completa, pendiente o incompatible",
   same_turn_retry:"Reintento idéntico sin nueva ejecución",stale_turn:"Cambió el turno antes de actuar",
   patient_mismatch:"Identidad de ficha incompatible",
   loading_records:"Fichas en carga",resume_pending:"Reanudación pendiente",human_stop:"Detenida por el profesional",
@@ -79,6 +80,7 @@ const stopSources = {
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
   engine_split:"Instrucciones y herramientas confirmadas por separado",
+  turn_sequence:"Cambió la secuencia de la orden",response_origin:"Respuesta de otra orden",handoff_revision:"Cambió la revisión del contexto",
   ...audioStages,
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",

@@ -40,7 +40,7 @@ export class LiveDictationBridge {
   async saveReview(request:VoiceSaveRequest): Promise<Record<string,unknown>> {
     const handler=this.handler;
     const plan=this.inspect(request.patientId,request.reviewId);
-    if (!request.isCurrent() || !handler?.save || this.busy || !plan.ready || plan.revision!==request.revision) return {saved:false,message:"Revisión no disponible, ocupada o modificada; vuelve a leer la propuesta. No se inició otra escritura."};
+    if (!request.isCurrent() || request.canCommit?.()===false || !handler?.save || this.busy || !plan.ready || plan.revision!==request.revision) return {saved:false,message:"Revisión no disponible, ocupada o modificada; vuelve a leer la propuesta. No se inició otra escritura."};
     this.busy=true;
     try {
       const result=await handler.save(request);

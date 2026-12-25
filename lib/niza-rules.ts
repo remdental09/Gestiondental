@@ -68,6 +68,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-execution.test.mjs", estado: "vigente",
   },
   {
+    id: "confirmacion-tardia-coordinador", tipo: "motor", motores: "base",
+    orden: ["respuesta de voz no llego completa", "confirmacion tardia"], ejemplo: "La respuesta de voz no llegó completa",
+    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía solo continúa la misma operación si coincide el permiso, el destino y el turno confirmado. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "VoiceConfirmationTurns" },
+    origen: { fecha: "2026-12-25", motivo: "Guardado bloqueado antes de actuar con transcripciones parciales en el Centro de Diagnóstico; laboratorio reproduce la llegada tardía de una confirmación y la espera no reconocida del saveOffer." },
+    prueba: "tests/niza-confirmacion-tardia.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-turnos-voz", tipo: "motor", motores: "base",
     orden: ["presupuest", "guardar", "guardalo"], ejemplo: "Prepara otro presupuesto. Guárdalo.",
     regla: "Distingue una orden nueva de un reintento. Comprueba paciente y borrador antes de guardar. Nunca atribuyas el recibo anterior a otro presupuesto ni interpretes una respuesta parcial como aceptación de precios pendientes.",

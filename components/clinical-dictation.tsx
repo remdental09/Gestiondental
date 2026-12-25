@@ -1424,7 +1424,7 @@ export function ClinicalDictation({
   };
   voiceSaveRef.current=async request=>{
     const current=voicePlanRef.current();
-    if (!request.isCurrent()||request.patientId!==patientId||current.reviewId!==request.reviewId||!current.ready||current.revision!==request.revision) return {saved:false,message:"Cambió la propuesta o la ficha. Léela y vuelve a confirmar."};
+    if (!request.isCurrent()||request.canCommit?.()===false||request.patientId!==patientId||current.reviewId!==request.reviewId||!current.ready||current.revision!==request.revision) return {saved:false,message:"Cambió la propuesta o la ficha. Léela y vuelve a confirmar."};
     // Releer antes de escribir, además de la relectura final. No se pisan cambios recientes del odontograma.
     const before=chartReviewState(odontogram);
     let fresh:Reload;
@@ -1432,6 +1432,7 @@ export function ClinicalDictation({
     const latest=voicePlanRef.current();
     const freshPatient=fresh.patients.find(row=>row.id===patientId);
     if (!request.isCurrent()||!latest.ready||latest.reviewId!==request.reviewId||latest.revision!==request.revision||!freshPatient||chartReviewState(fresh.toothStatuses[patientId])!==before||freshPatient.history!==(patient?.history??"")||freshPatient.allergies!==(patient?.allergies??"")) return {saved:false,message:"La ficha o la revisión cambió. Actualiza y vuelve a confirmar antes de guardar."};
+    if(request.canCommit?.()===false)return {saved:false,blocked:true,reason:"stale_turn",message:"Cambió la orden antes de guardar. La propuesta sigue intacta."};
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
     if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);

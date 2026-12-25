@@ -120,6 +120,20 @@ export function askVoiceConfirmation(name: string, args: Record<string, unknown>
   };
 }
 
+/** Consulta sin consumir. Una confirmación tardía siempre debe pasar después por takeVoiceConfirmation. */
+export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>,now=Date.now()):boolean {
+  const offer=typeof args.confirmationId==="string"?pending.get(args.confirmationId):undefined;
+  return !!offer && offer.expires>now && offer.key===voiceActionKey(name,args);
+}
+
+/** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */
+export function lateVoiceAffirmation(name:string,text:string):boolean {
+  if(declinesClinicalWrite(text))return false;
+  if(mobileClinicalWrites.has(name))return confirmsClinicalWrite(name,text);
+  const words=replyWords(text).replace(/ (?:por favor|porfa|gracias)$/,"");
+  return /^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay)$/.test(words);
+}
+
 /** true solo si el confirmationId existe, no venció y es de esta misma acción con los mismos datos. Se usa una vez. */
 export function takeVoiceConfirmation(name: string, args: Record<string, unknown>, now = Date.now()): boolean {
   const id = typeof args?.confirmationId === "string" ? args.confirmationId : "";
