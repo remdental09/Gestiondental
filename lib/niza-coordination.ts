@@ -1,3 +1,4 @@
+import { lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
 // No usar la clasificación general de "read" del modelo para autorizar una acción.
@@ -54,4 +55,53 @@ export function detachedRead(scope: CoordinationScope): boolean {
 type ScreenChange = {patientChanged: boolean; sensitiveTurnChanged: boolean; editChanged: boolean};
 export function screenChangeBlocks(scope: CoordinationScope, changes: ScreenChange): boolean {
   return scope === "screen" && (changes.patientChanged || changes.sensitiveTurnChanged || changes.editChanged);
+}
+
+
+/** Misma decisión en los tres puntos del ejecutor (cola, reserva y envío).
+ * La etapa indica por separado si cambió la orden, la respuesta del proveedor
+ * o el contexto; los límites de pantalla y agenda siguen en cada ruta. */
+export function executionContextProblem(input:{
+  kind:string;turnCurrent:boolean;responseStale:boolean;scopeChanged:boolean;
+}):"turn_sequence"|"response_origin"|"handoff_revision"|undefined {
+  if(input.kind!=="effect" && input.kind!=="draft")return;
+  if(input.responseStale)return "response_origin";
+  if(input.kind!=="effect")return;
+  if(!input.turnCurrent)return "turn_sequence";
+  if(input.scopeChanged)return "handoff_revision";
+}
+
+// La cola y el turno acústico no son lo mismo. La única reasociación admitida es una
+// pregunta exacta de ESTA conexión, emitida en el turno anterior, con respuesta final
+// afirmativa. La clase no consume el permiso ni ejecuta la operación.
+type VoiceTicket={id:string;key:string;turn:number;scope:number};
+type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
+export class VoiceConfirmationTurns {
+  private latest?:VoiceTicket;
+  private question:typeof askVoiceConfirmation;
+  private turn:()=>number;
+  private scope:()=>number;
+  constructor(question:typeof askVoiceConfirmation,turn:()=>number,scope:()=>number){
+    this.question=question;this.turn=turn;this.scope=scope;
+  }
+  ask:typeof askVoiceConfirmation=(name,args,question,now)=>{
+    const offer=this.question(name,args,question,now);
+    this.latest={id:offer.confirmationId,key:voiceActionKey(name,args),turn:this.turn(),scope:this.scope()};
+    return offer;
+  };
+  candidate(name:string,args:Args,turn:number,scope:number,early:boolean,unfinished=false):VoiceTicket|undefined{
+    const offer=this.latest;
+    if(!offer || !(early && offer.turn===turn || (early || unfinished) && offer.turn+1===turn) || offer.scope!==scope || args.confirmationId!==offer.id ||
+      args.answer!==undefined || offer.key!==voiceActionKey(name,args) || !pendingVoiceConfirmation(name,args))return;
+    return offer;
+  }
+  resolve(ticket:VoiceTicket,reply:VoiceReply,name:string,args:Args):"wait"|"confirmed"|"rejected"{
+    if(this.latest!==ticket || reply.scope!==ticket.scope || reply.stale || reply.turn<ticket.turn ||
+      reply.turn>ticket.turn+1 || args.confirmationId!==ticket.id || args.answer!==undefined ||
+      voiceActionKey(name,args)!==ticket.key || !pendingVoiceConfirmation(name,args))return "rejected";
+    if(reply.turn===ticket.turn)return "wait";
+    if(declinesClinicalWrite(reply.text))return "rejected";
+    if(reply.fresh || !reply.final)return "wait";
+    return lateVoiceAffirmation(name,reply.text)?"confirmed":"rejected";
+  }
 }

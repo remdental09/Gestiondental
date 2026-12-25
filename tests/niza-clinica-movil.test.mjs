@@ -105,14 +105,14 @@ test("el código de la pregunta no autoriza la misma intervención, el silencio 
     const args = {patientId:42,revision:"r1"};
     const offer = ask(tool,args,"¿Confirmas?");
     const answer = {...args,confirmationId:offer.confirmationId};
-    assert.equal(mobileClinicalStop(tool,answer,7,"Sí",false).executed,false);
-    assert.equal(mobileClinicalStop(tool,answer,8,"",true).executed,false);
-    assert.equal(mobileClinicalStop(tool,answer,8,"Sí, pero cambia la pieza",false).executed,false);
-    assert.equal(mobileClinicalStop(tool,answer,8,"¿Qué día fue?",false).executed,false);
-    assert.equal(mobileClinicalStop(tool,answer,8,"No, no la guardes",false).cancelled,true);
+    assert.equal(mobileClinicalStop(tool,answer,7,"Sí",false,true).executed,false);
+    assert.equal(mobileClinicalStop(tool,answer,8,"",true,false).executed,false);
+    assert.equal(mobileClinicalStop(tool,answer,8,"Sí, pero cambia la pieza",false,true).executed,false);
+    assert.equal(mobileClinicalStop(tool,answer,8,"¿Qué día fue?",false,true).executed,false);
+    assert.equal(mobileClinicalStop(tool,answer,8,"No, no la guardes",false,true).cancelled,true);
     assert.equal(takeVoiceConfirmation(tool,answer),false);
     const next = {...args,confirmationId:ask(tool,args,"¿Confirmas?").confirmationId};
-    assert.equal(mobileClinicalStop(tool,next,8,"Sí, confirma",false),undefined);
+    assert.equal(mobileClinicalStop(tool,next,8,"Sí, confirma",false,true),undefined);
     assert.equal(takeVoiceConfirmation(tool,next),true);
   }
   for (const words of ["no","no por ahora","no todavía","No, déjalo así","Niza, no lo guardes","no quiero que la marques","todavía no","espera","sí, pero no guardes","guárdala después"])
@@ -120,9 +120,9 @@ test("el código de la pregunta no autoriza la misma intervención, el silencio 
   for (const words of ["no hay cambios","no hay dolor","sin molestias","no presenta sangrado","sí, guárdala","dale"])
     assert.equal(declinesClinicalWrite(words),false,words);
   const removal = ask("remove_existing_evolution",{patientId:42},"¿Quitar?");
-  assert.equal(mobileClinicalStop("remove_existing_evolution",removal,8,"Sí, guárdala",false).executed,false);
-  assert.equal(mobileClinicalStop("structure_clinical_evolution",{},8,"No",false),undefined);
-  assert.equal(mobileClinicalStop("find_patient",{},8,"Espera",false),undefined);
+  assert.equal(mobileClinicalStop("remove_existing_evolution",removal,8,"Sí, guárdala",false,true).executed,false);
+  assert.equal(mobileClinicalStop("structure_clinical_evolution",{},8,"No",false,true),undefined);
+  assert.equal(mobileClinicalStop("find_patient",{},8,"Espera",false,true),undefined);
 });
 
 test("el sí que especifica otra tarea no autoriza una escritura clínica diferente", async () => {
@@ -136,8 +136,8 @@ test("el sí que especifica otra tarea no autoriza una escritura clínica difere
   ]) {
     const args = {patientId:42};
     const answer = {...args,confirmationId:ask(tool,args,"¿Confirmas?").confirmationId};
-    assert.equal(mobileClinicalStop(tool,answer,2,other,false)?.executed,false,tool);
-    assert.equal(mobileClinicalStop(tool,answer,3,yes,false),undefined,tool);
+    assert.equal(mobileClinicalStop(tool,answer,2,other,false,true)?.executed,false,tool);
+    assert.equal(mobileClinicalStop(tool,answer,3,yes,false,true),undefined,tool);
     assert.equal(takeVoiceConfirmation(tool,answer),true);
   }
 });

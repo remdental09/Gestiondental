@@ -113,7 +113,9 @@ export function outputAwaitsAnswer(output: unknown): boolean {
     const value: unknown = JSON.parse(output);
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const v = value as Record<string, unknown>;
+    const saveOffer=v.saveOffer && typeof v.saveOffer==="object" && !Array.isArray(v.saveOffer) ? v.saveOffer as Record<string,unknown> : undefined;
     return v.alreadyRegistered === true || v.reason === "transcript_pending" ||
+      v.saved!==true && saveOffer?.needsVoiceConfirmation===true && typeof saveOffer.confirmationId==="string" ||
       v.needsVoiceConfirmation === true || v.needsOverlapConfirmation === true || typeof v.nextQuestion === "string" && v.nextQuestion.trim() !== "";
   } catch { return false; }
 }

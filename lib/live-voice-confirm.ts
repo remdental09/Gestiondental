@@ -74,7 +74,7 @@ function confirmsClinicalWrite(name: string, text: string) {
 }
 
 /** Un código de confirmación identifica la pregunta, pero no sustituye la respuesta. */
-export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean) {
+export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean, final: boolean) {
   if (!mobileClinicalWrites.has(name)) return;
   if (declinesClinicalWrite(text)) {
     clearMobileClinicalOffers();
@@ -82,7 +82,7 @@ export function mobileClinicalStop(name: string, args: Record<string,unknown>, t
       message:"El profesional no autorizó este cambio. Conserva lo preparado y espera su instrucción."};
   }
   const offer = typeof args.confirmationId === "string" ? pending.get(args.confirmationId) : undefined;
-  if (offer?.mobileClinicalTurn !== undefined && (fresh || turn <= offer.mobileClinicalTurn || !text.trim())) {
+  if (offer?.mobileClinicalTurn !== undefined && (fresh || !final || turn <= offer.mobileClinicalTurn || !text.trim())) {
     return {blocked:true,stopped:false,executed:false,saved:false,
       message:"Todavía no recibí respuesta a esa pregunta. Espera al profesional, sin repetir la acción."};
   }
@@ -118,6 +118,20 @@ export function askVoiceConfirmation(name: string, args: Record<string, unknown>
     needsVoiceConfirmation: true, done: false, ...(name === "press_button" ? { pressed: false as const } : {}), confirmationId: id, question: text,
     message: "Todavía no lo hice. Pregunta en voz alta: «" + text + "» Si dice que sí, repite la misma llamada con confirmationId=" + id + ". Si dice que no, no lo hagas.",
   };
+}
+
+/** Consulta sin consumir. Una confirmación tardía siempre debe pasar después por takeVoiceConfirmation. */
+export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>,now=Date.now()):boolean {
+  const offer=typeof args.confirmationId==="string"?pending.get(args.confirmationId):undefined;
+  return !!offer && offer.expires>now && offer.key===voiceActionKey(name,args);
+}
+
+/** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */
+export function lateVoiceAffirmation(name:string,text:string):boolean {
+  if(declinesClinicalWrite(text))return false;
+  if(mobileClinicalWrites.has(name))return confirmsClinicalWrite(name,text);
+  const words=replyWords(text).replace(/ (?:por favor|porfa|gracias)$/,"");
+  return /^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay)$/.test(words);
 }
 
 /** true solo si el confirmationId existe, no venció y es de esta misma acción con los mismos datos. Se usa una vez. */
