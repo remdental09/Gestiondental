@@ -2074,6 +2074,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if (activity) {
                   // deferred: la actividad ya se mostró al empezar; no se reemplaza (conserva las coincidencias del catálogo ya mostradas).
                   const present = async (deferred = false, afterWrite = false) => {
+                  if (independentRead && !originalView()) return;
                   if (!deferred) {
                     activityToken = ++activitySequence.current;
                     if (activityTimer.current) clearTimeout(activityTimer.current);
@@ -2115,7 +2116,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const documents = document.querySelector('[data-testid="documentation-panel"]');
                         if (documents) await revealUiElement(documents);
                       }
-                    } : async () => { if (!independentRead || originalView()) await present(true); };
+                    } : () => present(true);
                   } else await present();
                 }
               }

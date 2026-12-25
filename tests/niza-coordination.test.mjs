@@ -38,6 +38,7 @@ test("una lectura sin pantalla no espera la carga de fichas, ni cambia un formul
   assert.match(panel,/!recordsReadyRef\.current[^\n]+!accountReadAtCall\)/);
   assert.match(panel,/const recordsMissing = !recordsReadyRef\.current[^\n]+!accountReadAtCall;/);
   assert.match(panel,/\(!independentRead \|\| originalView\(\)\)/);
+  assert.match(panel,/const present = async[^\n]+\n\s*if \(independentRead && !originalView\(\)\) return;/);
 });
 test("una apertura de agenda interna con fecha y orden final es lectura; mostrar sigue ligado a pantalla",()=>{
   assert.equal(scope("open_agenda_date",{}, {internalAgendaRead:true}),"account-read");
@@ -104,4 +105,11 @@ test("el permiso de mostrar no se transforma en una condición de escritura o le
   assert.match(panel,/visibleAction && !displayAllowed && !internalRecord/);
   assert.match(panel,/const blocked = unavailable \?\? recordScope\.problem \?\? \(stoppedByHuman/);
   assert.match(panel,/voiceApproved = !taskStop/);
+});
+
+test("el instructivo distingue explícitamente abrir y consultar en el teléfono",()=>{
+  const instructions=readFileSync(new URL("../lib/niza-instructions.ts",import.meta.url),"utf8");
+  assert.match(instructions,/En escritorio, cuando el profesional pida ver, abrir o mostrar/);
+  assert.match(instructions,/En teléfono, abrir o consultar no autoriza mostrar: usa acceso interno y lecturas directas/);
+  assert.doesNotMatch(instructions,/Cuando el profesional pida ver, abrir o mostrar una sección o algo de una ficha[^.]+muéstralo en pantalla/);
 });
