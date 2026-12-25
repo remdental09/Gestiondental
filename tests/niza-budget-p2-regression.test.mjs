@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { crownVariantMismatch } from "../lib/niza-budget-fidelity.ts";
+import { budgetPriceReplyRequiresSave, budgetPriceConfirmation, takeBudgetPriceConfirmation, runBudgetSave } from "../lib/niza-budget-save.ts";
+import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
+
+test("prestaciones separadas no transfieren calificadores a la corona",()=>{
+  const text="Una corona de zirconio en 1.1 y retiro de perno en 2.1";
+  const items=[{treatment:"Corona de zirconio",where:"1.1"},{treatment:"Retiro de perno",where:"2.1"}];
+  assert.equal(crownVariantMismatch(text,items),false);
+  assert.equal(crownVariantMismatch(text,[items[0],{...items[1],where:"4.8"}]),true);
+  assert.equal(crownVariantMismatch(text,[...items,{...items[1],where:"4.8"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno",where:"2.1 y 4.8"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno",where:"2.1 a 2.3"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno",where:"2.1 y 48"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno",where:"2.1 y cuarenta y ocho"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno",where:"2.1",quantity:3}]),true);
+  for(const where of ["2.1 y boca completa","2.1 y arcada inferior"])
+    assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno",where}]),true);
+  for(const where of ["4.8","2.1 y boca completa"])
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno",[items[0],{treatment:"Retiro de perno",where}]),true);
+  assert.equal(crownVariantMismatch(text,[{...items[0],treatment:"Retiro de corona de zirconio"},items[1]]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Retiro de perno de fibra",where:"2.1"}]),false);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1"}]),false);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1"},{treatment:"Remoción de perno",where:"4.8"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1 y 4.8"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1 y 48"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1 y cuarenta y ocho"}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1",quantity:3}]),true);
+  assert.equal(crownVariantMismatch(text,[items[0],{treatment:"Remoción de perno",where:"2.1 y boca completa"}]),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en pieza 1.1 y retiro de perno en pieza 2.1",[items[0],{treatment:"Remoción de perno",where:"2.1"}]),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1, retiro de perno en 2.1",[items[0],{treatment:"Remoción de perno",where:"2.1"}]),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y provisoria en 2.1",[items[0],{treatment:"Limpieza",where:"2.1"}]),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y provisoria para la 2.1",[items[0],{treatment:"Limpieza para adulto",where:"2.1"}]),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y provisoria dental en 2.1",[items[0],{treatment:"Limpieza dental",where:"2.1"}]),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y provisoria acrílica en 2.1",[items[0],{treatment:"Férula acrílica",where:"2.1"}]),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de poste en 2.1",[items[0],{treatment:"Remoción de perno",where:"2.1"}]),true);
+  for(const treatment of ["Provisoria","Sustitución","Provisoria acrílica"])
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y "+treatment+" en 2.1",[items[0],{treatment,where:"2.1"}]),true);
+  for(const treatment of ["Libre de metal","Sobre implante"])
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y "+treatment+" en 2.1",[items[0],{treatment,where:"2.1"}]),true);
+  for(const treatment of ["Provisoria fija","Sustitución total","Sobre implante temporal","Libre de metal total"])
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y "+treatment+" en 2.1",[items[0],{treatment,where:"2.1"}]),true);
+  for(const treatment of ["Retiro de sutura","Retiro de tornillo","Reparación de prótesis","Recementación de puente"])
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y "+treatment+" en 2.1",[items[0],{treatment,where:"2.1"}]),false);
+});
+
+test("el token de precios espera la transcripción final y solo se consume una vez",()=>{
+  const pending={patientId:7,draftId:"ficticio",revision:"7",turn:3};
+  const args={patientId:7,draftId:"ficticio",revision:"7",allowUndefinedValues:true};
+  const question=askVoiceConfirmation("save_budget_draft",args,"¿Confirmas guardar con valores por definir?");
+  const call={...args,confirmationId:question.confirmationId};
+  const consume=(text,final)=>takeBudgetPriceConfirmation(text,final,pending,args,4,true,()=>takeVoiceConfirmation("save_budget_draft",call));
+  assert.equal(consume("",false),false);
+  assert.equal(consume("No, no guardes",true),false);
+  assert.equal(consume("Sí, guárdalo",true),true);
+  assert.equal(consume("Sí, guárdalo",true),false);
+});
+
+test("la confirmación conserva paciente, borrador, revisión y token aprobado",async()=>{
+  const pending={patientId:7,draftId:"ficticio",revision:"7",turn:3};
+  const args={patientId:7,draftId:"ficticio",revision:"7",allowUndefinedValues:true};
+  assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,args,4,true),true);
+  for(const changed of [{patientId:8},{draftId:"otro"},{revision:"8"}])
+    assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,{...args,...changed},4,true),false);
+  assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,args,4,false),false);
+  assert.equal(budgetPriceConfirmation("No, no guardes",pending,args,4,true),false);
+  assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,args,5,true),false);
+  let writes=0;
+  const handler=async(name,input)=>name==="get_budget_draft"
+    ?{ok:true,patientId:7,draftId:"ficticio",revision:"7"}
+    :(writes++,{ok:true,saved:true,verified:true,budgetId:123});
+  const result=await runBudgetSave({text:()=>"Sí, guárdalo",supplied:args,activePatient:7,handler,current:()=>true,
+    confirmed:budgetPriceConfirmation("Sí, guárdalo",pending,args,4,true),offerConfirmation:()=>{throw Error("confirmación duplicada");}});
+  assert.equal(result.verified,true);assert.equal(writes,1);
+  const stale=await runBudgetSave({text:()=>"Sí, guárdalo",supplied:{...args,revision:"8"},activePatient:7,handler,current:()=>true,confirmed:true,offerConfirmation:()=>({})});
+  assert.equal(stale.saved,false);assert.equal(stale.reason,"stale_revision");assert.equal(writes,1);
+});
+
+test("una orden de guardar confirma la pregunta de precio solo en el turno siguiente",()=>{
+  const pending={draftId:"ficticio",revision:"7",turn:3};
+  for(const text of ["Sí, guárdalo","Sí, guarda el presupuesto"]) {
+    assert.equal(budgetPriceReplyRequiresSave(text,pending,4),true,text);
+    assert.equal(budgetPriceReplyRequiresSave(text,pending,5),false,text);
+  }
+  for(const text of ["No, guárdalo después","¿Guardo el presupuesto?","si guarda el presupuesto, avísame"])
+    assert.equal(budgetPriceReplyRequiresSave(text,pending,4),false,text);
+});
