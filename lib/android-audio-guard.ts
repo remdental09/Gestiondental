@@ -64,9 +64,9 @@ export function androidAudioGuard(env: {
     reported.add(k);env.report?.(stage,code);
   };
   const play=()=>{
-    env.restoreOutput?.(issue);
+    try{env.restoreOutput?.(issue);}catch{/* Una API de audio ausente no debe interrumpir la sesión. */}
     const audio=env.audio();
-    if(audio?.srcObject&&audio.paused)void audio.play().catch(()=>undefined);
+    if(audio?.srcObject&&audio.paused){try{void audio.play().catch(()=>undefined);}catch{/* Se conserva la falla visible. */}}
   };
   const replace=()=>{
     if(replacing)return;

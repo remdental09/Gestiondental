@@ -93,3 +93,8 @@ test("late final stays with its original turn, and output completion does not de
  assert.equal(expectedVoiceEvent({type:"session.output_transcript.done"}),"end");
  assert.equal(expectedVoiceEvent({type:"response.event",event:{type:"response.done"}}),"end");
 });
+test("unavailable remote receiver API does not throw or interrupt other tools",()=>{
+ const mic={readyState:"live",enabled:true,muted:false};
+ const guard=androidAudioGuard({active:()=>true,mic:()=>mic,audio:()=>null,replace:async()=>false,notify:()=>{},restoreOutput:()=>{throw TypeError("No receivers API")}});
+ assert.doesNotThrow(()=>{for(let i=0;i<9;i++)guard.check();});guard.stop();
+});

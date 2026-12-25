@@ -4046,7 +4046,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       expectedOutput:()=>expectedVoiceAt.current>0&&Date.now()-expectedVoiceAt.current<4500,
       connection:()=>peer?.connectionState,
       sample:async()=>{
-        if(!peer||peer!==peerRef.current)return {};
+        if(!peer||peer!==peerRef.current||typeof peer.getStats!=="function")return {};
         const stats=await peer.getStats();
         const rows:Record<string,unknown>[]=[];
         stats.forEach(row=>rows.push(row));
@@ -4060,7 +4060,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if(!audio)return;
         let remote=remoteStreamRef.current;
         if(!remote||!remote.getAudioTracks().some(t=>t.readyState==="live")){
-          const tracks=peer?.getReceivers().map(r=>r.track).filter(t=>t.kind==="audio"&&t.readyState==="live")??[];
+          const tracks=peer?.getReceivers?.().map(r=>r.track).filter(t=>t.kind==="audio"&&t.readyState==="live")??[];
           if(tracks.length){remote=new MediaStream(tracks);remoteStreamRef.current=remote;}
         }
         if(!remote)return;
