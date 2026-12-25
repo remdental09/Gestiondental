@@ -6,6 +6,7 @@ on:
       - '.github/workflows/niza-budget-live-lab.yml'
       - 'scripts/test-live-webrtc-close.mjs'
       - 'scripts/test-niza-budget-engine-browser.mjs'
+      - 'scripts/test-budget-confirm-audio.mjs'
 permissions:
   contents: read
 jobs:
@@ -30,6 +31,15 @@ jobs:
           sudo apt-get install -y espeak-ng
       - name: Compilar aplicación aislada
         run: CLOUDFLARE_DEPLOY=1 pnpm build
+      - name: Evaluar transcripción completa de confirmación ficticia
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+        run: |
+          espeak-ng -v es-419 -s 135 -w "$RUNNER_TEMP/budget-yes.wav" 'Sí, guárdalo.'
+          espeak-ng -v es-419 -s 135 -w "$RUNNER_TEMP/budget-no.wav" 'No, no guardes el presupuesto.'
+          export BUDGET_LAB_YES_WAV="$RUNNER_TEMP/budget-yes.wav"
+          export BUDGET_LAB_NO_WAV="$RUNNER_TEMP/budget-no.wav"
+          node --experimental-strip-types scripts/test-budget-confirm-audio.mjs
       - name: Transcribir audio ficticio con proveedor real
         env:
           OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
@@ -53,4 +63,4 @@ jobs:
           node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs
       - name: Retirar captura temporal
         if: always()
-        run: rm -f "$RUNNER_TEMP/budget-input-events.json" "$RUNNER_TEMP/budget-yes.wav"
+        run: rm -f "$RUNNER_TEMP/budget-input-events.json" "$RUNNER_TEMP/budget-yes.wav" "$RUNNER_TEMP/budget-no.wav"
