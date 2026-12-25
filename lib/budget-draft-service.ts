@@ -258,6 +258,13 @@ async function discardOperation(ctx: DraftServiceContext, body: Record<string, u
     if ("error" in found) return { ...found.error, discarded: false, ...(many ? { draftId, message: String(found.error.message ?? "") + " No se descartó ninguno de los indicados." } : {}) };
     drafts.push(found.draft); name = name || found.name;
   }
+  // Comprobar el grupo completo antes de descartar el primero. La escritura de cada
+  // borrador también compara su revisión en D1 por si cambia después de esta lectura.
+  if (body.contentNeedsConfirmation === true && body.confirmed === true &&
+      body.expectedDiscardVersions !== JSON.stringify(drafts.map(d => [d.id, d.revision]))) {
+    return { ok: false, discarded: false, conflict: true, reason: "draft_changed",
+      message: "No se pudo confirmar la versión de los borradores. Vuelve a leerlos antes de pedir otro descarte." };
+  }
   const needsYes = body.contentNeedsConfirmation === true && body.confirmed !== true;
   const open = drafts.filter(d => d.status !== "saved" && d.status !== "discarded");
   const pending = needsYes ? open.filter(d => !isEmptyDraft(d)) : [];

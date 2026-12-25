@@ -1686,7 +1686,7 @@ export default function Home(){
     }
     if(name==="save_budget_draft"&&!approved)return {ok:true,saved:false,question:"¿Guardo el presupuesto?"};
     const body:Record<string,unknown>={...target,channel:"niza"};
-    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
+    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","expectedDiscardVersions","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
     if(op==="edit"&&tariff)body.tariff=tariff;
     if(op==="edit"||op==="compose")body.numbering=voiceNumbering;
     const saves=op==="save"||op==="compose"&&args.save===true;

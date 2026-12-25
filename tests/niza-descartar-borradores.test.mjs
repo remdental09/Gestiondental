@@ -88,7 +88,8 @@ test("caso de la captura: con la orden se van los vacíos; el de contenido pide 
     assert.equal(takeVoiceConfirmation("discard_budget_draft", { patientId: ANA, confirmationId: again.confirmationId }), false, "ni para una llamada sin los draftId exactos");
     const third = askVoiceConfirmation("discard_budget_draft", exact, first.question);
     assert.equal(takeVoiceConfirmation("discard_budget_draft", { ...exact, confirmationId: third.confirmationId }), true);
-    const second = await runDraftOperation("discard", { ...exact, contentNeedsConfirmation: true, confirmed: true }, ctx);
+    const expectedDiscardVersions = JSON.stringify(first.pendingConfirmation.map(d => [d.draftId, d.revision]));
+    const second = await runDraftOperation("discard", { ...exact, contentNeedsConfirmation: true, confirmed: true, expectedDiscardVersions }, ctx);
     assert.equal(second.ok, true, JSON.stringify(second));
     assert.equal(second.discarded, true);
     assert.deepEqual(second.discardedDraftIds, [otro]);
@@ -156,7 +157,27 @@ test("Niza recibe las reglas: descartar en el turno de la orden y confirmar la f
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /budgetDiscardAuthorization\(\{text:utteranceRef\.current,approved:voiceApproved/);
   assert.match(panel, /contentNeedsConfirmation:true,confirmed:voiceApproved/);
-  assert.match(panel, /askVoiceConfirmation\(item\.name,exact,result\.question\)/, "el sí se ata a los borradores resueltos");
+  assert.match(panel, /askVoiceConfirmation\(item\.name,exact,result\.question,undefined,result\.pendingConfirmation\)/, "el sí se ata a los borradores resueltos");
   // Un presupuesto empezado a mano puede ocupar el borrador vacío reutilizado (no es un conflicto).
   assert.match(readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8"), /created\.resumed===true&&created\.reusedEmpty!==true/);
+});
+
+test("si otra pantalla editó un borrador después de preguntar, no descarta ninguno de los confirmados", async () => {
+  const { mf, db, ctx } = await setup();
+  try {
+    const { full } = await fichaDeLaCaptura(db, ctx);
+    const args = { patientId: ANA, draftIds: full, contentNeedsConfirmation: true };
+    const offer = await runDraftOperation("discard", args, ctx);
+    const expectedDiscardVersions = JSON.stringify(offer.pendingConfirmation.map(d => [d.draftId, d.revision]));
+    const missing = await runDraftOperation("discard", { ...args, confirmed: true }, ctx);
+    assert.equal(missing.discarded, false);
+    const last = offer.pendingConfirmation.at(-1);
+    const edit = await runDraftOperation("edit", { draftId: last.draftId, revision: last.revision, operation: "add", row: implante, numbering: "fdi" }, ctx);
+    assert.equal(edit.ok, true);
+    const stale = await runDraftOperation("discard", { ...args, confirmed: true, expectedDiscardVersions }, ctx);
+    assert.equal(stale.discarded, false);
+    assert.equal(stale.reason, "draft_changed");
+    const current = await openIds(ctx, ANA);
+    assert.ok(full.every(id => current.includes(id)));
+  } finally { await mf.dispose(); }
 });

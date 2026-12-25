@@ -1672,7 +1672,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
       const inputTurns=new LiveInputTurns();
-      const askVoiceConfirmation:typeof voiceConfirmations.ask = startsInChat ? standardVoiceQuestion : (name,args,question,now,pendingDrafts)=>{
+      const askVoiceConfirmation:typeof voiceConfirmations.ask = (name,args,question,now,pendingDrafts)=>{
+        if(startsInChat&&name!=="discard_budget_draft")return standardVoiceQuestion(name,args,question,now);
         const previous=voiceConfirmations.active();
         const offer=voiceConfirmations.ask(name,args,question,now,pendingDrafts);
         if(previous?.id!==offer.confirmationId){
@@ -2362,6 +2363,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Para precios pendientes la autorización se consume solo tras recibir
               // la transcripción final y comprobar su borrador y revisión.
               const deferredBudgetPriceConfirmation=item.name==="save_budget_draft"&&callArgs.allowUndefinedValues===true&&typeof callArgs.confirmationId==="string";
+              const discardOffer=item.name==="discard_budget_draft"?voiceConfirmations.active():undefined;
+              const discardVersions=discardOffer?.name==="discard_budget_draft"&&discardOffer.id===callArgs.confirmationId?discardOffer.versions:undefined;
               const voiceApproved = !taskStop && !duplicate && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (deferredBudgetPriceConfirmation||liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs)));
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
@@ -3101,7 +3104,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         }
                       }else if(item.name==="discard_budget_draft"){
                         // Una sola confirmación, vinculada a estos borradores y esta ficha: el confirmationId solo sirve para la misma llamada.
-                        result=await (budgetActionRef.current?.(item.name,{...args,contentNeedsConfirmation:true,confirmed:voiceApproved},undefined,voiceApproved)??{ok:false,discarded:false,message:"Editor de presupuestos no disponible."});
+                        result=await (budgetActionRef.current?.(item.name,{...args,contentNeedsConfirmation:true,confirmed:voiceApproved,expectedDiscardVersions:voiceApproved?discardVersions:undefined},undefined,voiceApproved)??{ok:false,discarded:false,message:"Editor de presupuestos no disponible."});
                         // El «sí» queda atado a los borradores ya resueltos (no a un draftId omitido que luego podría apuntar a otro).
                         const pendingIds=Array.isArray(result.pendingConfirmation)?(result.pendingConfirmation as Array<{draftId?:unknown}>).map(d=>d.draftId).filter((id):id is string=>typeof id==="string"):[];
                         if(result.needsConfirmation===true&&typeof result.question==="string"&&!voiceApproved&&pendingIds.length&&typeof result.patientId==="number"){

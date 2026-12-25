@@ -82,7 +82,7 @@ function discardVersions(args:Args,rows:unknown){
      !Array.isArray(rows)||rows.length!==ids.length)return;
   if(!rows.every((d,i)=>typeof ids[i]==="string"&&ids[i]&&d?.draftId===ids[i]&&
       d.patientId===args.patientId&&typeof d.revision==="string"&&d.revision))return;
-  return JSON.stringify(rows.map(d=>d.revision));
+  return JSON.stringify(rows.map(d=>[d.draftId,d.revision]));
 }
 type VoiceTicket={versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
