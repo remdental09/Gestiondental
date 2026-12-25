@@ -93,6 +93,14 @@ test("late final stays with its original turn, and output completion does not de
  assert.equal(expectedVoiceEvent({type:"session.output_transcript.done"}),"end");
  assert.equal(expectedVoiceEvent({type:"response.event",event:{type:"response.done"}}),"end");
 });
+test("cada rescate registra su propio recorrido y duración sin ocultar un segundo HTTP 429",()=>{
+ const events=[],m=new ClinicalMonitor(e=>events.push(e));const first=crypto.randomUUID(),second=crypto.randomUUID();
+ for(const id of [first,second]){
+  m.audioObservation("hands","audio_recovery_requested","uncertain",{id,ms:0});
+  m.audioObservation("hands","audio_recovery_busy","failed",{id,ms:270});
+ }
+ assert.equal(events.length,4);assert.equal(events[0].flow,events[1].flow);assert.notEqual(events[1].flow,events[2].flow);assert.equal(events[1].ms,270);assert.ok(events.every(e=>validOperation(e)));
+});
 test("unavailable remote receiver API does not throw or interrupt other tools",()=>{
  const mic={readyState:"live",enabled:true,muted:false};
  const guard=androidAudioGuard({active:()=>true,mic:()=>mic,audio:()=>null,replace:async()=>false,notify:()=>{},restoreOutput:()=>{throw TypeError("No receivers API")}});

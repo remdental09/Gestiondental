@@ -275,18 +275,18 @@ export class ClinicalMonitor {
   readonly voice:VoiceTurns;
   private audioFlow?:string;
   private audioSeen=new Set<string>();
-  audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode){
+  audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode,recovery?:{id:string;ms:number}){
     if(mode==="text"||mode==="quiet"&&!stage.startsWith("audio_recovery_"))return;
     const key=stage+":"+code;
-    if(this.audioSeen.has(key))return;
-    this.audioSeen.add(key);
+    if(!recovery){if(this.audioSeen.has(key))return;this.audioSeen.add(key);}
     try{
       this.audioFlow??=crypto.randomUUID();
-      this.emit({id:crypto.randomUUID(),flow:this.audioFlow,at:Date.now(),
+      const ms=recovery?Math.max(0,Math.min(60_000,Math.round(recovery.ms))):0;
+      this.emit({id:crypto.randomUUID(),flow:recovery?.id??this.audioFlow,at:Date.now(),
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints),mode,tool:"audio_route_check",
         result:code==="failed"?"failed":code==="ok"?"read":"waiting",signal:code==="failed"?(stage==="audio_connection"?"connection":"audio"):"none",
-        ms:0,points:[{stage,code,ms:0}],requested:0,confirmed:0,checked:null});
+        ms,points:[{stage,code,ms}],requested:0,confirmed:0,checked:null});
     }catch{/* solo diagnóstico */}
   }
   constructor(emit:(event:Operation)=>void=event=>reports().push(event)){

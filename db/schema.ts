@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text, uniqueIndex, index, real } from "drizzle-orm/sqlite-core";
 
+/** Marcas efímeras de cancelación; no guardan audio, texto ni identidad clínica. */
+export const audioRecoveryCancellations=sqliteTable("audio_recovery_cancellations",{
+  ownerId:text("owner_id").notNull(),token:text("token").notNull(),expiresAt:integer("expires_at").notNull(),
+}, t=>[primaryKey({columns:[t.ownerId,t.token]}),index("audio_recovery_cancellations_expiry").on(t.expiresAt)]);
+
 export const patients = sqliteTable("patients", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerId: text("owner_id").notNull(),

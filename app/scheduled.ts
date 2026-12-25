@@ -46,6 +46,8 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
   }
   if (cron === BACKUP_CRON || cron === HOURLY_BACKUP_CRON) {
     if (cron === HOURLY_BACKUP_CRON) {
+      const {purgeAudioRecoveryCancellations}=await import("@/lib/dictation/audio-lease");
+      await job("audio-recovery-cleanup",()=>purgeAudioRecoveryCancellations(env.DB as unknown as Parameters<typeof purgeAudioRecoveryCancellations>[0]));
       const { sweepReceiptDrafts } = await import("@/lib/payment-receipt-cleanup");
       await job("payment-receipt-drafts",()=>sweepReceiptDrafts(env as unknown as Parameters<typeof sweepReceiptDrafts>[0]));
     }

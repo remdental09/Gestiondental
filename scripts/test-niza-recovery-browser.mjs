@@ -31,7 +31,7 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))for(const [answer,scenario] of [["Sí","recover"],["Sí, no guardes","recover"],["Sí","native"],["Sí","switch"],["Sí","conflict"],["Sí","local-new"],["Sí","patient"]].filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
+ for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))for(const [answer,scenario] of [["Sí","recover"],["Sí, no guardes","recover"],["Sí","native"],["Sí","switch"],["Sí","conflict"],["Sí","local-new"],["Sí","patient"],["Sí","busy"],["Sí","quota"]].filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
   let uploads=0;
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(10000);
@@ -41,9 +41,12 @@ try{
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
    const args=request.postData()?.startsWith("{")?request.postDataJSON():{};
    if(path==="/api/audio-transcription"){
+     if(request.method()==="DELETE")return route.fulfill({json:{cancelled:true}});
      uploads++;
      const body=request.postDataBuffer();
      assert.ok(body.includes(Buffer.from("RIFF"))&&body.includes(Buffer.from("WAVE")),"audio WAV del mismo tramo");
+     if(scenario==="busy"&&uploads===1)return route.fulfill({status:429,json:{code:"audio_busy"}});
+     if(scenario==="quota")return route.fulfill({status:429,json:{limiteIa:true}});
      if(scenario==="switch"||scenario==="patient")await new Promise(r=>setTimeout(r,1000));
      return route.fulfill({json:{text:answer}});
    }
@@ -139,9 +142,9 @@ try{
    await page.waitForFunction(()=>!!window.receipt,{},{timeout:15000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   assert.equal(writes,answer==="Sí"&&(scenario==="recover"||scenario==="native")?1:0,JSON.stringify(result));
+   assert.equal(writes,answer==="Sí"&&["recover","native","busy"].includes(scenario)?1:0,JSON.stringify(result));
    if(scenario==="native")assert.equal(uploads,0);
-   else assert.equal(uploads,1,"una sola subida de audio");
+   else assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
    if(writes){
      await page.evaluate(({args})=>{
        mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"again",name:"save_clinical_review",arguments:JSON.stringify(args)}}});

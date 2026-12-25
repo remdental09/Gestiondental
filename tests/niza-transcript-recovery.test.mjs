@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {TranscriptRecovery,compatibleRecovery,recoveryWave} from "../lib/niza-transcript-recovery.ts";
+import {TranscriptRecovery,compatibleRecovery,recoveryWave,transcribeRecovery} from "../lib/niza-transcript-recovery.ts";
 import {LiveInputTurns} from "../lib/live-transcript-turn.ts";
 const rig=()=>{
  let now=100,scope="ficha-101:rev1",valid=true,stamp=null,resolve,requests=0,accepted=[],events=[],activeSignal;
@@ -88,4 +88,23 @@ test("la excepción especializada de precios exige el ticket, paciente, borrador
  for(const altered of [{confirmationId:undefined},{patientId:102},{draftId:"other"},{revision:"new"},{allowUndefinedValues:false}]){
   assert.equal(isExactPendingPriceConfirmation({...args,...altered},ticket,pending),false);
  }
+});
+
+test("solo un HTTP 429 de reserva activa permite un reintento de la misma transcripción",async t=>{
+ let calls=0,retries=0;const bodies=[];
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{bodies.push(init.body);return ++calls===1?Response.json({code:"audio_busy"},{status:429}):Response.json({text:"Sí, guárdalo"});});
+ const wav=recoveryWave([new Int16Array([100,-100])],2);
+ assert.equal(await transcribeRecovery(wav,500,new AbortController().signal,()=>retries++),"Sí, guárdalo");
+ assert.equal(calls,2);assert.equal(retries,1);assert.equal(bodies[0].get("purpose"),"niza_recovery");
+ assert.equal(bodies[1].get("durationMs"),bodies[0].get("durationMs"));assert.deepEqual(await bodies[0].get("audio").arrayBuffer(),await bodies[1].get("audio").arrayBuffer());
+});
+test("límite real, error HTTP, respuesta ilegible y transcripción cancelada no reintentan ni autorizan escrituras",async t=>{
+ let calls=0,cancellations=0;let response;
+ t.mock.method(globalThis,"fetch",async(_url,init)=>{if(init.method==="DELETE"){cancellations++;assert.equal(init.keepalive,true);return Response.json({cancelled:true});}calls++;return response;});
+ const wav=recoveryWave([new Int16Array([100,-100])],2);
+ for(const [status,body,reason] of [[429,{limiteIa:true},"quota"],[429,{},"http"],[502,{},"provider"],[408,{},"timeout"],[200,{},"format"],[403,{},"auth"]]){
+  response=Response.json(body,{status});const before=calls;await assert.rejects(transcribeRecovery(wav,500,new AbortController().signal),e=>e.reason===reason);assert.equal(calls,before+1);
+ }
+ response=Response.json({code:"audio_busy"},{status:429});const c=new AbortController(),before=calls;
+ await assert.rejects(transcribeRecovery(wav,500,c.signal,()=>c.abort()),e=>e.reason==="cancelled");assert.equal(calls,before+1);assert.equal(cancellations,1);
 });
