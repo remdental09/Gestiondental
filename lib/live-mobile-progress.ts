@@ -20,6 +20,10 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
   let value: Record<string, unknown>;
   try { value = JSON.parse(output); if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(); }
   catch { return { ...current, phase: "error", status: "No se pudo comprobar el resultado" }; }
+  if (current.label === extra.select_engine && value.loaded === false)
+    return { ...current, phase:"error", status:"No se confirmó la carga de herramientas. Revisa lo pendiente antes de repetir." };
+  if (current.label === extra.select_engine && value.loaded === true && value.toolsRecovered === true)
+    return { ...current, phase:"finished", status:"Herramientas disponibles tras el aviso de GPT-Live." };
   if (current.label === "Guardar presupuesto" && value.saved === false) {
     const reason=String(value.reason??"");
     if (value.needsVoiceConfirmation===true || value.needsConfirmation===true)

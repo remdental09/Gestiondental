@@ -1,3 +1,4 @@
+import { sharedReads } from "./niza-background.ts";
 import { liveCommandMatches } from "./live-startup.ts";
 
 /** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
@@ -96,12 +97,25 @@ export function confirmedEngine(event: unknown, eventId: string): boolean {
 
 type Send = (event: unknown) => boolean;
 
-/** Motor cargado en la delegación. Si OpenAI no confirma un cambio, se intenta cargar todas las funciones (igual que antes de esta mejora);
- * solo se deja de cambiar cuando esa carga completa se confirma. Si tampoco se confirma, el estado queda «desconocido» y se puede reintentar.
- */
+type EngineScope = NizaEngine | "todos";
+type EngineIssue = "engine_timeout" | "engine_size" | "engine_incomplete" | "engine_rejected" | "engine_transport";
+type Report = (stage: EngineIssue | "engine_split", code: "failed" | "ok" | "waiting") => void;
+type EnginePatch = { tools?: readonly Named[]; instructions?: string };
+const defaultLimit = 256 * 1024;
+const byteLength = (value:unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** La disponibilidad solo se publica al confirmar el cambio completo. Una actualización
+ * de sesión modifica la configuración, nunca repite una operación del profesional. */
 export class EngineSwitch {
-  private current: NizaEngine | "todos" | "desconocido";
-  private pending: { tools: readonly Named[]; id: string; done: (ok: boolean) => void } | null = null;
+  private current: EngineScope | "desconocido";
+  private pending: { expected: EnginePatch; id: string; done: (issue?: EngineIssue) => void } | null = null;
+  private channelLimit?: () => number | undefined;
+  private separate = false;
+  useChannelLimit(read: () => number | undefined) { this.channelLimit = read; }
+  private limit() {
+    const negotiated = this.channelLimit?.();
+    return negotiated && negotiated > 0 ? Math.min(negotiated, defaultLimit) : defaultLimit;
+  }
   private on = true;
   private seq = 0;
   private readonly send: Send;
@@ -132,33 +146,76 @@ export class EngineSwitch {
   }
   get engine() { return this.current; }
   get enabled() { return this.on; }
+  get updating() { return !!this.pending; }
   handle(message: Record<string, unknown>): void {
     const p = this.pending;
     if (!p) return;
     if (confirmedEngine(message, p.id)) {
-      // Si Live incluye el catálogo efectivo, un acuse con herramientas faltantes no habilita escrituras.
-      const session = message.session as {delegation?:{responses?:{tools?:unknown}}} | undefined;
-      const actual = session?.delegation?.responses?.tools;
-      if (actual === undefined) { p.done(true); return; }
-      if (!Array.isArray(actual)) { p.done(false); return; }
-      const names = new Set(actual.map(tool => tool?.name));
-      p.done(p.tools.every(tool => names.has(tool.name)));
-      return;
-    }
-    if (message.type === "error") {
-      if (liveCommandMatches(message, p.id)) p.done(false);
-    }
+      const session = message.session as {delegation?:{responses?:{tools?:unknown; instructions?:unknown}}} | undefined;
+      const actual = session?.delegation?.responses;
+      if (actual?.tools !== undefined && p.expected.tools) {
+        if (!Array.isArray(actual.tools)) return p.done("engine_incomplete");
+        const names = new Set(actual.tools.map(tool => tool?.name));
+        if (!p.expected.tools.every(tool => names.has(tool.name))) return p.done("engine_incomplete");
+      }
+      if (p.expected.instructions !== undefined && actual?.instructions !== undefined &&
+          actual.instructions !== p.expected.instructions) return p.done("engine_incomplete");
+      p.done();
+    } else if (message.type === "error" && liveCommandMatches(message,p.id)) p.done("engine_rejected");
   }
-  private request(tools: readonly Named[], scope: NizaEngine | "todos"): Promise<boolean> {
-    const id = "speakdent_engine_" + (++this.seq);
+  private patch(tools: readonly Named[], scope: EngineScope): EnginePatch {
+    const base = this.instructions[scope];
+    return {tools, ...(base ? {instructions: this.guideText ? base + "\n" + this.guideText : base} : {})};
+  }
+  private event(responses: EnginePatch, seq: number) {
+    const id="speakdent_engine_"+seq;
+    return responses.tools ? engineUpdate(responses.tools,id,responses.instructions) :
+      {type:"session.update",event_id:id,session:{delegation:{type:"responses",responses}}};
+  }
+  private fits(patch: EnginePatch, offset=1) {
+    return byteLength(this.event(patch,this.seq+offset)) <= this.limit();
+  }
+  private sendPatch(patch: EnginePatch, expected: EnginePatch, report?: Report): Promise<boolean> {
+    const event = this.event(patch,++this.seq);
+    if (byteLength(event)>this.limit()) { report?.("engine_size","failed"); return Promise.resolve(false); }
+    const id = event.event_id;
     return new Promise<boolean>(resolve => {
-      const timer = setTimeout(() => finish(false), this.timeoutMs);
-      const finish = (value: boolean) => { clearTimeout(timer); if (this.pending?.id === id) this.pending = null; resolve(value); };
-      this.pending = { id, tools, done: finish };
-      let sent = false;
-      const base = this.instructions[scope];
-      try { sent = this.send(engineUpdate(tools, id, base === undefined ? undefined : this.guideText ? base + "\n" + this.guideText : base)); } catch { sent = false; }
-      if (!sent) finish(false);
+      const timer = setTimeout(() => finish("engine_timeout"), this.timeoutMs);
+      const finish = (issue?: EngineIssue) => {
+        if (this.pending?.id !== id) return;
+        clearTimeout(timer);
+        this.pending = null;
+        if (issue) report?.(issue,"failed");
+        resolve(!issue);
+      };
+      this.pending = { id, expected, done: finish };
+      try { if (!this.send(event)) finish("engine_transport"); }
+      catch { finish("engine_transport"); }
+    });
+  }
+  /** Nunca partir JSON ni truncar los esquemas. Son dos actualizaciones independientes
+   * del mismo motor. Comprobar ambos tamaños antes de cambiar la sesión. */
+  private async split(patch: EnginePatch, scope: EngineScope, report?: Report) {
+    const {instructions,tools}=patch;
+    if (!instructions || !this.fits({instructions}) || !this.fits({tools},2)) {
+      report?.("engine_size","failed");
+      return false;
+    }
+    this.current="desconocido";
+    this.on=true;
+    if (!await this.sendPatch({instructions},{instructions},report)) return false;
+    if (!await this.sendPatch({tools},patch,report)) return false;
+    this.current=scope;
+    this.separate=true;
+    report?.("engine_split","ok");
+    return true;
+  }
+  private request(tools: readonly Named[], scope: EngineScope) {
+    const patch=this.patch(tools,scope);
+    if ((this.separate && patch.instructions) || !this.fits(patch)) return this.split(patch,scope);
+    return this.sendPatch(patch,patch).then(ok=>{
+      if (ok || !patch.instructions || scope==="todos" || this.fits(this.patch(this.all,"todos"))) return ok;
+      return this.split(patch,scope);
     });
   }
   describe(names: readonly string[]) {
@@ -169,12 +226,17 @@ export class EngineSwitch {
     });
   }
   /** La cola de LiveOrchestrator serializa las llamadas de ambos canales. */
-  async ensure(name: string) {
+  async ensure(name: string, redirectedBy?: string, report?: Report) {
     if (!this.all.some(tool => tool.name === name)) return {
       blocked: true, reason: "unregistered", message: "La sesión no registró esa herramienta. Comprueba el catálogo y usa una alternativa autorizada. No se ejecutó."
     };
+    // La consulta ya llegó por una herramienta activa. Cambiar el catálogo del modelo
+    // no es necesario para despachar esa lectura. La acción y sus permisos siguen en el servidor.
+    if (redirectedBy === "manage_clinic_operations" && sharedReads.has(name) &&
+        this.all.some(tool=>tool.name===redirectedBy)) return;
+    if (this.current==="desconocido" && this.waiting) await this.lock;
     if (this.current === "todos" || (isEngine(this.current) && inEngine(name, this.current))) return;
-    const result = await this.select(engineHomes(name)[0] ?? "directo");
+    const result = await this.select(engineHomes(name)[0] ?? "directo",report);
     if (!result.loaded) return { blocked: true, reason: "engine_unavailable", message: result.message };
   }
   /** Una carga a la vez: la que dispara el panel con cada orden y la que pide el modelo no se pisan. */
@@ -188,8 +250,8 @@ export class EngineSwitch {
   }
   /**
    * Prepara la sesión para una orden sin depender de que el modelo se acuerde (20-dic-2026, Luis): carga el motor que la orden
-   * necesita (si se conoce) y deja la guía del manual al final del instructivo, en un solo session.update.
-   * Devuelve true si la sesión quedó lista; si no, nada cambia para el modelo (sigue pudiendo llamar select_engine).
+   * necesita (si se conoce) y deja la guía del manual al final del instructivo.
+   * Una actualización parcial sin confirmar deja el motor sin verificar.
    */
   prepare(wanted: NizaEngine | null, guide: string): Promise<boolean> {
     return this.exclusive(async () => {
@@ -207,16 +269,35 @@ export class EngineSwitch {
     });
   }
   /** Carga un motor y devuelve el resultado para el modelo. */
-  select(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
-    return this.exclusive(() => this.selectNow(engine));
+  select(engine: NizaEngine, report?: Report): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+    return this.exclusive(async () => {
+      const attempts: Parameters<Report>[]=[];
+      const result=await this.selectNow(engine,(stage,code)=>attempts.push([stage,code]));
+      // El reintento intermedio no invalida un acuse final correcto.
+      attempts.forEach(([stage,code],index)=>report?.(stage,
+        code==="failed" && (result.loaded || index<attempts.length-1) ? "waiting" : code));
+      return result;
+    });
   }
-  private async selectNow(engine: NizaEngine): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+  private async selectNow(engine: NizaEngine, report?: Report): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
     if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
-    if (await this.request(engineTools(this.all, engine), engine)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
-    // Sin confirmación no se sabe qué funciones quedaron: se piden todas.
-    if (await this.request(this.all, "todos")) { this.on = false; this.current = "todos"; return { loaded: true, engine: "todos", message: "Se cargaron todas las funciones de SpeakDent." }; }
+    const target = this.patch(engineTools(this.all,engine),engine);
+    const split = (this.separate && !!target.instructions) || !this.fits(target);
+    const loaded = split ? await this.split(target,engine,report) : await this.sendPatch(target,target,report);
+    if (loaded) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
+    if (!split) {
+      const backup = this.patch(this.all,"todos");
+      if (this.fits(backup)) {
+        if (await this.sendPatch(backup,backup,report)) {
+          this.on=false; this.current="todos";
+          return { loaded:true, engine:"todos", message:"Se cargaron todas las funciones de SpeakDent." };
+        }
+      } else if (await this.split(target,engine,report)) {
+        return { loaded:true, engine, message:"Motor recuperado. Continúa la tarea sin repetir acciones ya ejecutadas." };
+      }
+    }
     this.current = "desconocido";
-    return { loaded: false, engine, message: "No se pudieron cargar esas funciones. Reintenta select_engine una vez; si vuelve a fallar, dile al profesional que no se hizo y que cierre y vuelva a abrir Niza." };
+    return { loaded: false, engine, message: "No se confirmó la carga de herramientas. Conserva lo preparado. No repitas acciones ni anuncies un guardado. Informa qué queda pendiente." };
   }
 }

@@ -5,7 +5,7 @@ import {tariffQuestion} from "./niza-background.ts";
  * consult_speakdent_manual. Ahora el panel, apenas oye la orden, hace las dos cosas por ella:
  * - elige el motor que la orden necesita (engineForOrder),
  * - consulta el manual con la frase tal como se oyó y entrega las reglas y ejemplos pertinentes (orderGuide),
- * y ambas cosas viajan en un solo session.update (EngineSwitch.prepare). Todo se resuelve en el navegador, sin red.
+ * y ambas se preparan en el navegador. EngineSwitch confirma el cambio por el canal de voz.
  */
 import type { NizaEngine } from "./niza-engines.ts";
 import { consultNizaManual } from "./niza-manual.ts";
