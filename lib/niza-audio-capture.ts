@@ -42,6 +42,18 @@ class Segment{
     else this.silence+=frame.length;
     if(this.silence>=11200)this.ended=Date.now();
   }
+  // Solo se une el tramo nuevo cuando Live lo atribuye al mismo turno. Conservar
+  // al final las últimas palabras de una rectificación, incluso al alcanzar el límite.
+  prepend(previous:Segment){
+    this.frames=[...previous.frames,...this.frames];
+    this.n+=previous.n;this.voiced+=previous.voiced;
+    while(this.n>35*16000){
+      const first=this.frames[0],trim=Math.min(first.length,this.n-35*16000);
+      if(trim===first.length)this.frames.shift();else this.frames[0]=first.slice(trim);
+      this.n-=trim;
+    }
+    this.voiced=Math.min(this.n,this.voiced);
+  }
   wave(){return this.voiced>=1920?recoveryWave(this.frames,this.n):undefined;}
 }
 type Question={id:string;offer:string;said:string;audio?:Segment;order?:Segment;origin:string;turn:number};
@@ -66,7 +78,11 @@ export class IncidentCapture{
   private turns=new Map<number,Utterance>();
   private mic?:Segment;
   private pending?:Question;
-  private alarms=new Map<string,ReturnType<typeof setTimeout>>();
+  private alarms=new Map<string,{turn:number;timer:ReturnType<typeof setTimeout>}>();
+  private waiting(turn:number){
+    for(const alarm of this.alarms.values())if(alarm.turn===turn)return true;
+    return false;
+  }
   private activeQuestion?:string;
   private skipped=new Set<number>();
   private context="";
@@ -87,13 +103,13 @@ export class IncidentCapture{
     if(this.context!==context){this.clear();this.context=context;}
     if(this.pending&&this.pending.id!==this.question())this.pending=undefined;
     const now=Date.now();
-    for(const [turn,u] of this.turns)if(now-u.audio.created>200000)this.turns.delete(turn);
+    for(const [turn,u] of this.turns)if(now-u.audio.created>200000&&!this.waiting(turn))this.turns.delete(turn);
     if(this.pending?.order&&now-this.pending.order.created>200000)this.pending=undefined;
     return true;
   }
   clear(){
     this.turns.clear();this.pending=undefined;this.mic=undefined;this.skipped.clear();this.targets.clear();
-    for(const alarm of this.alarms.values())clearTimeout(alarm);
+    for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
   }
   stop(){
@@ -137,7 +153,16 @@ export class IncidentCapture{
       this.pending=undefined;
       u={turn,audio,live:"",reference:"",final:false,question:question&&question.turn+1===turn?question:undefined};
       this.turns.set(turn,u);
-      if(this.turns.size>3)this.turns.delete(this.turns.keys().next().value!);
+      if(this.turns.size>3){
+        const free=[...this.turns.keys()].find(id=>id!==turn&&!this.waiting(id));
+        if(free!==undefined)this.turns.delete(free);
+        else if(this.turns.size>6)this.turns.delete(this.turns.keys().next().value!);
+      }
+    }else if(!recovered&&!u.final&&!u.reference&&!this.pending&&!this.activeQuestion&&
+       this.mic&&this.mic!==u.audio&&text!==u.live&&[...this.turns.values()].at(-1)===u&&
+       ![...this.turns.values()].some(t=>t.audio===this.mic)){
+      this.mic.prepend(u.audio);
+      u.audio=this.mic;
     }
     if(recovered)u.reference=text.slice(0,4000);
     else {u.live=text.slice(0,4000);u.final=final;}
@@ -163,12 +188,14 @@ export class IncidentCapture{
   }
   observe(e:Operation,turn?:number){
     if(!this.valid()||turn===undefined||this.skipped.has(turn))return;
-    clearTimeout(this.alarms.get(e.id));this.alarms.delete(e.id);
+    clearTimeout(this.alarms.get(e.id)?.timer);this.alarms.delete(e.id);
     if(e.result==="running"&&this.turns.has(turn)){
-      this.alarms.set(e.id,setTimeout(()=>{
-        this.alarms.delete(e.id);
-        this.store({...e,result:"stalled"},turn,e);
-      },Math.max(0,e.at+180000-Date.now())));
+      // El plazo de tres minutos comienza al llamar la herramienta, no al comenzar el dictado.
+      const timer=setTimeout(()=>{
+        try{this.store({...e,result:"stalled"},turn,e);}
+        finally{this.alarms.delete(e.id);}
+      },Math.max(0,e.at+180000-Date.now()));
+      this.alarms.set(e.id,{turn,timer});
       return;
     }
     this.store(e,turn,e);

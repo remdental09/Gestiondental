@@ -132,3 +132,44 @@ test("una respuesta con otro destino no se adjunta a la pregunta pendiente",t=>{
   say(2,"sí");cap.target(2,2);cap.observe(event(),2);
   assert.equal(sent.length,0);
 });
+test("tras una pausa el audio conserva la rectificación del mismo turno y excluye la voz siguiente",async t=>{
+  const {cap,sent,say}=harness(t);
+  say(1,"Sí",false);
+  cap.frame(new Int16Array(11200),false,true);
+  cap.frame(new Int16Array(3200).fill(-450),true,true);
+  cap.words(1,"Sí, no guardes",true);
+  cap.frame(new Int16Array(3200).fill(800),true,true);cap.words(2,"otra orden",true);
+  cap.observe(event(),1);
+  const {info,clips}=readRecording(await toBytes(sent[0]));
+  const samples=new Int16Array(await clips.order.arrayBuffer(),44);
+  assert.equal(info.live,"Sí, no guardes");
+  assert.equal(samples[0],400);assert.equal(samples.at(-1),-450);assert.ok(!samples.includes(800));
+});
+test("varias pausas respetan 35 s y mantienen la última palabra",async t=>{
+  const {cap,sent}=harness(t);
+  for(let i=1;i<=4;i++){
+    cap.frame(new Int16Array(160000).fill(i),true,true);
+    cap.words(1,"fragmento "+i,i===4);
+    cap.frame(new Int16Array(11200),false,true);
+  }
+  cap.observe(event(),1);
+  const {clips}=readRecording(await toBytes(sent[0]));
+  assert.equal(clips.order.size,44+35*32000);
+  assert.equal(new Int16Array(await clips.order.arrayBuffer(),44).at(-1),4);
+});
+test("un dictado de 25 s conserva su evidencia hasta los tres minutos de la operación aunque entren otros turnos",async t=>{
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+  const sent=[];
+  const cap=new IncidentCapture(Date.now()+consentWindow,()=>"A",()=>undefined,async(e,body)=>{sent.push(body);return true;},()=>{});
+  try{
+    cap.frame(frame,true,true);cap.words(1,"orden larga",false);
+    t.mock.timers.tick(25000);cap.words(1,"orden larga completa",true);
+    const call=event({result:"running"});
+    cap.observe(call,1);
+    for(let turn=2;turn<=5;turn++){cap.frame(frame,true,true);cap.words(turn,"otra orden",true);}
+    t.mock.timers.tick(179999);assert.equal(sent.length,0);
+    t.mock.timers.tick(1);assert.equal(sent.length,1);
+    const {info}=readRecording(await toBytes(sent[0]));
+    assert.equal(info.event.result,"stalled");assert.equal(info.event.id,call.id);assert.equal(info.live,"orden larga completa");
+  }finally{cap.stop();t.mock.timers.reset();}
+});
