@@ -38,6 +38,7 @@ export function onDone(s: TurnState, said: string): TurnState {
 }
 
 type Wire = Record<string,unknown>;
+const comparable=(text:string)=>text.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
 const key = (value:unknown) => typeof value==="string" && value.length<=160 ? value : "";
 function remember(set:Set<string>, id:string) {
   if (!id) return;
@@ -55,9 +56,20 @@ export class LiveInputTurns {
   private spoken=false;
   private ended=false;
   private boundary=false;
+  // Solo en memoria del canal. El proveedor puede omitir tanto item_id como event_id.
+  private fragment="";
+  private previous="";
   private toolAt:number|undefined;
 
-  read(raw:Wire, now=performance.now()):{message:Wire;begin?:boolean}|null {
+  noise() {
+    if (!this.started) return;
+    remember(this.retired,this.pending);
+    this.pending="";
+    this.started=false;
+    this.boundary=true;
+  }
+
+  read(raw:Wire, now=performance.now(), veto?:(text:string)=>boolean):{message:Wire;begin?:boolean}|null {
     const m=raw.type==="response.event" && raw.event && typeof raw.event==="object" ? raw.event as Wire : raw;
     const type=key(m.type);
     const pass={message:raw};
@@ -82,7 +94,7 @@ export class LiveInputTurns {
     }
     if (stop) {
       if (item && this.pending && item!==this.pending) return null;
-      this.boundary=true;
+      // El detector de silencio suele adelantarse a las últimas palabras.
       return {message:m};
     }
     const done=match![1]!=="delta";
@@ -93,10 +105,7 @@ export class LiveInputTurns {
     const same=!!id && this.item===id;
     if (same && (this.ended || this.started)) return null;
     if (!words && done && this.started) {
-      remember(this.retired,this.pending);
-      this.pending="";
-      this.started=false;
-      this.boundary=true;
+      this.noise();
       return {message:{type:"session.input_transcript.done",transcript:""}};
     }
     if (!words && (done || !this.spoken || this.pending || this.ended || id && !same)) return null;
@@ -104,10 +113,19 @@ export class LiveInputTurns {
     const begin=words && !same && (this.started || !this.spoken || !!(id && this.item) ||
       !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
     if (words) {
+      const part=comparable(value.slice(-600));
+      // Sin ID, un final repetido del segmento anterior no puede sustituir las palabras nuevas.
+      if (done && !item && !begin) {
+        if (this.ended && part===this.fragment) return null;
+        if (!this.ended && this.previous && part.startsWith(this.previous) && !part.startsWith(this.fragment) && !veto?.(value)) return null;
+      }
       if (begin || this.ended) {
+        this.previous=this.fragment;
+        this.fragment="";
         remember(this.retired,this.item);
         this.item="";
       }
+      this.fragment=done?part:(this.fragment+part).slice(-600);
       if (id) this.item=id;
       this.pending="";
       this.started=false;

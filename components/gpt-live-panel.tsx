@@ -1666,7 +1666,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           else if(voiceEvent==="end")expectedVoiceAt.current=0;
           monitor.voice.event(message,intentMode());
         }
-        const inputEvent=startsInChat?{message,begin:false}:inputTurns.read(message);
+        const inputEvent=startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied);
         if(!inputEvent)return;
         message=inputEvent.message;
         reasoningRef.current?.handle(message);
@@ -3579,7 +3579,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!transcriptFreshRef.current && !budgetTranscriptFinalRef.current) prepareOrder(utteranceRef.current);
           // Un ruido o el eco de Niza puede abrir voz sin que llegue ninguna transcripción: no deja la orden vigente en suspenso para siempre.
           clearNoiseTimer();
-          if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; applyTranscriptTurn(onNoise); }, 4000);
+          if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; inputTurns.noise(); applyTranscriptTurn(onNoise); }, 4000);
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); }
         else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
