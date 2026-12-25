@@ -31,8 +31,109 @@ export function onDelta(s: TurnState, delta: string): TurnState {
 /** `done` marca la frase completa; si el turno no traía palabras (ruido), se ignora y la orden anterior sigue vigente. */
 export function onDone(s: TurnState, said: string): TurnState {
   // Un final sin palabras (ruido) nunca borra la orden vigente ni abre turno.
-  if (!hasWords(said)) return s.fresh ? { ...s, fresh: false } : { ...s, final: true };
+  if (!hasWords(said)) return onNoise(s);
   if (!s.fresh && s.final && said.trim() && said.slice(-600) === s.text) return s; // el mismo final repetido
   const base = begin(s);
   return { ...base, final: true, text: said.trim() ? said.slice(-600) : base.text };
+}
+
+type Wire = Record<string,unknown>;
+const comparable=(text:string)=>text.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+const key = (value:unknown) => typeof value==="string" && value.length<=160 ? value : "";
+function remember(set:Set<string>, id:string) {
+  if (!id) return;
+  set.add(id);
+  if (set.size>256) set.delete(set.values().next().value!);
+}
+
+/** Estado privado del canal. Una respuesta marca una frontera posible, nunca una autorización. */
+export class LiveInputTurns {
+  private events=new Set<string>();
+  private retired=new Set<string>();
+  private item="";
+  private pending="";
+  private started=false;
+  private spoken=false;
+  private ended=false;
+  private boundary=false;
+  // Solo en memoria del canal. El proveedor puede omitir tanto item_id como event_id.
+  private fragment="";
+  private previous="";
+  private toolAt:number|undefined;
+
+  noise() {
+    if (!this.started) return;
+    remember(this.retired,this.pending);
+    this.pending="";
+    this.started=false;
+    this.boundary=true;
+  }
+
+  read(raw:Wire, now=performance.now(), veto?:(text:string)=>boolean):{message:Wire;begin?:boolean}|null {
+    const m=raw.type==="response.event" && raw.event && typeof raw.event==="object" ? raw.event as Wire : raw;
+    const type=key(m.type);
+    const pass={message:raw};
+    const start=type==="input_audio_buffer.speech_started";
+    const stop=type==="input_audio_buffer.speech_stopped";
+    const match=/^(?:session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|completed|done)$/.exec(type);
+    if (!match && !start && !stop) {
+      if (this.spoken && (/^(session\.output_transcript|response\.(audio_transcript|output_audio_transcript))\./.test(type) || type==="response.done" || type==="session.output_audio.delta")) this.boundary=true;
+      if (type==="response.output_item.done" && (m.item as Wire|undefined)?.type==="function_call") this.toolAt=now;
+      return pass;
+    }
+    const item=key(m.item_id);
+    const event=key(m.event_id)||key(raw.event_id);
+    if (this.retired.has(item)||this.events.has(event)) return null;
+    remember(this.events,event);
+    if (start) {
+      if (item && (item===this.pending || item===this.item)) return null;
+      if (this.pending && item && this.pending!==item) remember(this.retired,this.pending);
+      this.started=true;
+      this.pending=item;
+      return {message:m};
+    }
+    if (stop) {
+      if (item && this.pending && item!==this.pending) return null;
+      // El detector de silencio suele adelantarse a las últimas palabras.
+      return {message:m};
+    }
+    const done=match![1]!=="delta";
+    const value=done?m.transcript??m.text:m.delta;
+    const words=typeof value==="string" && hasWords(value);
+    const id=item||this.pending;
+    if (item && this.pending && this.pending!==item) return null;
+    const same=!!id && this.item===id;
+    if (same && (this.ended || this.started)) return null;
+    if (!words && done && this.started) {
+      this.noise();
+      return {message:{type:"session.input_transcript.done",transcript:""}};
+    }
+    if (!words && (done || !this.spoken || this.pending || this.ended || id && !same)) return null;
+    // Un final tardío puede cerrar el fragmento actual. Nunca se corta solo por tiempo.
+    const begin=words && !same && (this.started || !this.spoken || !!(id && this.item) ||
+      !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
+    if (words) {
+      const part=comparable(value.slice(-600));
+      // Sin ID, un final repetido del segmento anterior no puede sustituir las palabras nuevas.
+      if (done && !item && !begin) {
+        if (this.ended && part===this.fragment) return null;
+        if (!this.ended && this.previous && part.startsWith(this.previous) && !part.startsWith(this.fragment) && !veto?.(value)) return null;
+      }
+      if (begin || this.ended) {
+        this.previous=this.fragment;
+        this.fragment="";
+        remember(this.retired,this.item);
+        this.item="";
+      }
+      this.fragment=done?part:(this.fragment+part).slice(-600);
+      if (id) this.item=id;
+      this.pending="";
+      this.started=false;
+      this.spoken=true;
+      this.ended=done;
+      this.boundary=false;
+      this.toolAt=undefined;
+    }
+    return {message:{...m,type:done?"session.input_transcript.done":"session.input_transcript.delta"},begin};
+  }
 }

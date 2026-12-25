@@ -195,6 +195,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **presupuesto-turnos-voz**: Distingue una orden nueva de un reintento. Comprueba paciente y borrador antes de guardar. Nunca atribuyas el recibo anterior a otro presupuesto ni interpretes una respuesta parcial como aceptación de precios pendientes.
+  - Motor: todos. Ejemplo: «Prepara otro presupuesto. Guárdalo.». Origen: 2026-12-24: Varias órdenes sin transcripción final quedaron reunidas en un turno y bloquearon el siguiente guardado. Prueba: `tests/niza-live-input-turns.test.mjs`.
 - **presupuesto-fidelidad-prestacion**: Conserva la indicación literal: una PFU natural no equivale a una de sustitución, implante ni provisoria. Si no hay coincidencia inequívoca del arancel, conserva el tratamiento dicho y su precio por definir, sin inventar código ni material.
   - Motor: todos. Ejemplo: «Agrega una corona fija unitaria sobre diente natural». Origen: 2026-12-24: Se reprodujo la asignación de 5007024 a una PFU genérica durante una investigación de errores en presupuestos por voz. Prueba: `tests/niza-budget-fidelity.test.mjs`.
 - **coordinacion-consultas-sin-pantalla**: Una lectura general o de ficha con identidad explícita usa la ruta directa aunque cambie la pantalla. Si una cita tiene destinatario, fecha y hora inequívocos y una orden vigente, conserva esos datos. Solo pregunta lo que realmente falte. No confundas navegar con ejecutar; en teléfono muestra solo si se pide. Mantén los permisos, las confirmaciones, la pausa humana y la relectura; no repitas escrituras ni envíos inciertos.

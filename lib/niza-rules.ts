@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "presupuesto-turnos-voz", tipo: "motor", motores: "base",
+    orden: ["presupuest", "guardar", "guardalo"], ejemplo: "Prepara otro presupuesto. Guárdalo.",
+    regla: "Distingue una orden nueva de un reintento. Comprueba paciente y borrador antes de guardar. Nunca atribuyas el recibo anterior a otro presupuesto ni interpretes una respuesta parcial como aceptación de precios pendientes.",
+    codigo: { archivo: "lib/live-transcript-turn.ts", contiene: "LiveInputTurns" },
+    origen: { fecha: "2026-12-24", motivo: "Varias órdenes sin transcripción final quedaron reunidas en un turno y bloquearon el siguiente guardado." },
+    prueba: "tests/niza-live-input-turns.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-fidelidad-prestacion", tipo: "motor", motores: "base",
     orden: ["presupuest", "corona", "protesis", "pfu"], ejemplo: "Agrega una corona fija unitaria sobre diente natural",
     regla: "Conserva la indicación literal: una PFU natural no equivale a una de sustitución, implante ni provisoria. Si no hay coincidencia inequívoca del arancel, conserva el tratamiento dicho y su precio por definir, sin inventar código ni material.",
