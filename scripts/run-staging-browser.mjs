@@ -57,7 +57,7 @@ try{
    }
    if(url.pathname==="/api/dictation/structure"){if(holdDictation)await holdDictation;return localFailure?respond(200,localFailure):respond(503,{error:"Motor sintético no disponible"});}
    if(url.pathname==="/api/clinical"){
-    if(route.request().method()==="GET")return respond(200,{patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
+    if(route.request().method()==="GET")return respond(200,{viewer:{budgetCreationScope:"a".repeat(64)},patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
     if(body.action!=="addNote"||body.patientId!==1)return respond(403,{error:"Acción ajena a la prueba"});
     const note={id:syntheticNotes.length+1,patientId:1,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:"vigente"};
     syntheticNotes.push(note);return respond(200,{note});
@@ -168,7 +168,7 @@ try{
  await page.getByText("Guardado y releído.",{exact:true}).waitFor();
  assert.equal(syntheticNotes.length,2);assert.equal(syntheticNotes[1].body,corrected);
  const clinicalWrites=requests.filter(r=>r.path==="/api/clinical"&&r.body);
- assert.equal(clinicalWrites.length,2);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
+ assert.equal(clinicalWrites.length,2);assert.equal(clinicalWrites[0].body.expectedBudgetScope,"a".repeat(64));assert.equal(clinicalWrites[0].body.chartHandled,true);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
  pass("Fallo IA con propuesta local: una sola caja editable y dos guardados de nota sin cambios estructurados");
  // Motor real del componente, respuesta sintética lenta, epoch de voz simulado. No abre OpenAI.
  await page.reload();await page.getByTestId("dictation-open").waitFor();

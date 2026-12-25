@@ -64,7 +64,7 @@ async function mount(){
   root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><DocumentationPanel patients={[patient]} embeddedPatientId={1} budgetCounts={{}} onOpenBudgets={()=>{}}/></main>);
  }else{
   const {ClinicalDictation}=await import("../../../components/clinical-dictation");
-  root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><ClinicalDictation prominent patientId={1} patientName={patient.name} odontogram={odontogram} latestNote={null} persist={persist} onApplied={()=>{}}/></main>);
+  root.render(<main className="mx-auto max-w-5xl p-3"><p>ENTORNO SINTÉTICO · NO ES UNA FICHA REAL</p><ClinicalDictation prominent professionalScope={"a".repeat(64)} patientId={1} patientName={patient.name} odontogram={odontogram} latestNote={null} persist={persist} onApplied={()=>{}}/></main>);
  }
 }
 void mount().catch(error=>{console.error("Error de montaje sintético",error instanceof Error ? error.stack : String(error));throw error;});

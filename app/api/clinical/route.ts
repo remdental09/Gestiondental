@@ -458,7 +458,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
   const action = input.action, patientId = Number(input.patientId);
   try {
     // The browser's immutable origin must agree with the authenticated space, even if another tab switched it during save.
-    if(action==="readQuickEvolution"||((action==="addNote"||action==="updatePatient"||input.sourceEvolutionId!==undefined)&&input.expectedBudgetScope!==undefined)||action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"||( (action==="addPayment"||action==="setBudgetItemDone")&&input.expectedBudgetScope!==undefined)){
+    if(input.expectedBudgetScope!==undefined||action==="readQuickEvolution"||action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"){
       const actualScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(actor)])));
       if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen no coincide. Actualiza la ficha antes de guardar.",409);
     }
@@ -908,7 +908,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if (requestId) {
         const [existing] = await db.select().from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId)));
         if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
-        if (existing && input.chartHandled === true && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
+        if (existing && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
         if (existing && (existing.title !== title || existing.body !== body || existing.clinicalDate !== clinicalDate))
           return error("La operación anterior ya guardó otra versión. Revisa la evolución antes de continuar.", 409);
         if (existing) return Response.json({ note: { id: existing.id, patientId: existing.patientId, date: displayDate(existing.clinicalDate), clinicalDate: existing.clinicalDate, recordedAt: existing.recordedAt, title: existing.title, body: existing.body, backupStatus: existing.backupStatus } });
@@ -1070,6 +1070,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if ("error" in parsed) return error(parsed.error);
       const [note] = await db.select().from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
+      if (note.status === "anulada") return error(ANNULLED_REQUEST, 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       const t = now();
       const remove = db.delete(evolutionDiagnoses).where(and(eq(evolutionDiagnoses.evolutionId, evolutionId), eq(evolutionDiagnoses.ownerId, ownerId)));

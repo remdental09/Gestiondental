@@ -74,7 +74,7 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
       parameters:{type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"}},required:["patientId","reviewId"],additionalProperties:false},
     },{
       type:"function",name:"save_clinical_review",strict:false,
-      description:"Guarda directamente la propuesta clínica exacta tras leer get_clinical_review_plan y confirmar por voz. Repite con confirmationId solo tras el sí. No abre otro borrador ni aprueba cambios dudosos. Devuelve el comprobante de relectura; no reintentes automáticamente.",
+      description:"Usa la propuesta lista y su saveOffer. Tras el sí llama una sola vez con patientId, reviewId, revision y confirmationId, sin volver a consultar el plan. No abre otro borrador ni aprueba cambios dudosos. Devuelve el comprobante de relectura; no reintentes automáticamente.",
       parameters:{type:"object",properties:{patientId:{type:"integer",minimum:1},reviewId:{type:"string"},revision:{type:"string"}},required:["patientId","reviewId","revision"],additionalProperties:false},
     },{
       type: "function", name: "get_clinical_review_status", strict: false,
@@ -121,7 +121,7 @@ function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const asks = !direct && (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment" && !DIRECT_WRITES.has(fn.name)) || fn.name === "delete_reminder" || fn.name === "mark_teeth" || fn.name === "save_clinical_review";
   return {
     ...fn,
-    description: fn.name === "create_appointment" ? fn.description + " Para voz y chat pide paciente, día, hora, duración y motivo. Pasa box y profesional si se dijeron. Si falta box, el servidor usa el predeterminado del profesional o devuelve needsBoxSelection; si falta identificar al profesional devuelve needsProfessionalSelection. Lee nextQuestion y conserva los demás datos. Verifica la cita en SpeakDent y comunica Google pendiente si corresponde." : direct ? fn.description + " La orden expresa ya lo autoriza: llama de inmediato, sin preguntar antes, y di en una frase cómo quedó. Solo si devuelve needsVoiceConfirmation o needsOverlapConfirmation, lee esa pregunta y espera el «sí»." : asks ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
+    description: fn.name === "create_appointment" ? fn.description + " Para voz y chat pide paciente, día, hora, duración y motivo. Pasa box y profesional si se dijeron. Si falta box, el servidor usa el predeterminado del profesional o devuelve needsBoxSelection; si falta identificar al profesional devuelve needsProfessionalSelection. Lee nextQuestion y conserva los demás datos. Verifica la cita en SpeakDent y comunica Google pendiente si corresponde." : direct ? fn.description + " La orden expresa ya lo autoriza: llama de inmediato, sin preguntar antes, y di en una frase cómo quedó. Solo si devuelve needsVoiceConfirmation o needsOverlapConfirmation, lee esa pregunta y espera el «sí»." : asks && fn.name!=="save_clinical_review" ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
     parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY } },
   };
 }

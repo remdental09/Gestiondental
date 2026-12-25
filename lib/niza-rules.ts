@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "confirmacion-propuesta-estable", tipo: "confirmacion", motores: "clinico",
+    orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
+    regla: "Una propuesta lista conserva su pregunta al releerla. Con el sí, usa su saveOffer una vez. Si falta audio, conserva el dictado y pide solo la confirmación. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "bindReview" },
+    origen: { fecha: "2026-12-25", motivo: "Al releer una evolución sin cambios se reemplazaba la confirmación. Live entrega fragmentos sin fin de turno garantizado." },
+    prueba: "tests/niza-propuesta-estable.test.mjs", estado: "vigente",
+  },
+  {
     id: "reserva-transcripcion-cancelada", tipo: "motor", motores: "base",
     orden: ["transcripcion cancelada", "transcriptor ocupado", "rescate bloqueado"], ejemplo: "Transcriptor ocupado después de cancelar la orden",
     regla: "Cancelar un rescate libera exclusivamente su reserva de audio; no cancela ni reinicia la propuesta clínica. Si el servidor confirma que otra transcripción aún ocupa la reserva, se permite un único reintento breve del mismo audio y turno vigente, nunca de la escritura. Los demás rechazos quedan registrados con su motivo técnico. No repitas el guardado ni deduzcas la confirmación; conserva lo preparado y pide aclaración si falta evidencia.",
@@ -683,7 +691,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmar-descartar-borradores-una-vez", tipo: "confirmacion", motores: "gestion",
     orden: ["descart", "elimin", "borra", "los otros", "borrador"], ejemplo: "Elimina los otros 3 borradores",
-    regla: "Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha. Si la lista de la ficha abierta tiene un único borrador, «descártalo» usa ese draftId y la única confirmación hablada. No pulses el botón para abrir un cuadro del navegador.",
+    regla: "Descartar borradores de presupuesto: con la orden («elimina los otros 3») llama discard_budget_draft en ese turno con los draftId exactos de esa ficha, sin preguntar tú antes. Los vacíos se van sin preguntar; para los que tienen prestaciones la herramienta hace la única pregunta y con el «sí» repites la misma llamada con confirmationId. Nunca el que pidió conservar ni uno de otra ficha. Si la lista de la ficha abierta tiene un único borrador, «descártalo» usa ese draftId y la única confirmación hablada. No pulses el botón para abrir un cuadro del navegador. La pregunta conserva su permiso solo para la misma ficha, borradores y versiones. Si cambiaron, se requiere una nueva confirmación.",
     ancla: { texto: "llama discard_budget_draft en ese mismo turno, sin preguntar tú antes", motores: "gestion" },
     codigo: { archivo: "lib/niza-budget-presentation.ts", contiene: "export function budgetDiscardAuthorization" },
     origen: { fecha: "2026-12-20", motivo: "Luis en el chat: «Elimina los otros 3» + «Sí» y Niza respondió «No se descartó ninguno… la herramienta no permitió completar el descarte»." },

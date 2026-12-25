@@ -1,4 +1,4 @@
-import { lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import { revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
 // No usar la clasificación general de "read" del modelo para autorizar una acción.
@@ -74,7 +74,17 @@ export function executionContextProblem(input:{
 // La cola y el turno acústico no son lo mismo. La única reasociación admitida es una
 // pregunta exacta de ESTA conexión, emitida en el turno anterior, con respuesta final
 // afirmativa. La clase no consume el permiso ni ejecuta la operación.
-type VoiceTicket={id:string;key:string;turn:number;scope:number};
+// El servidor devuelve las revisiones por separado. No confiar en una versión
+// suministrada por el modelo ni cambiar los argumentos que debe confirmar.
+function discardVersions(args:Args,rows:unknown){
+  const ids=args.draftIds;
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||
+     !Array.isArray(rows)||rows.length!==ids.length)return;
+  if(!rows.every((d,i)=>typeof ids[i]==="string"&&ids[i]&&d?.draftId===ids[i]&&
+      d.patientId===args.patientId&&typeof d.revision==="string"&&d.revision))return;
+  return JSON.stringify(rows.map(d=>[d.draftId,d.revision]));
+}
+type VoiceTicket={versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
 export class VoiceConfirmationTurns {
   private latest?:VoiceTicket;
@@ -84,11 +94,50 @@ export class VoiceConfirmationTurns {
   constructor(question:typeof askVoiceConfirmation,turn:()=>number,scope:()=>number){
     this.question=question;this.turn=turn;this.scope=scope;
   }
-  ask:typeof askVoiceConfirmation=(name,args,question,now)=>{
+  /** Una lectura no renueva el plazo ni mueve la pregunta al turno de la respuesta.
+   * Reutilizar solo operaciones con identidad y versión explícitas. */
+  ask=(name:string,args:Args,question:string,now?:number,pendingDrafts?:unknown):VoiceQuestion=>{
+    const prior=this.latest;
+    const key=voiceActionKey(name,args);
+    const discard=name==="discard_budget_draft";
+    const versions=discard?discardVersions(args,pendingDrafts):undefined;
+    const versioned=discard?!!versions&&prior?.versions===versions:typeof args.revision==="string"&&!!args.revision;
+    if(prior&&id(args.patientId)&&versioned&&
+       prior.scope===this.scope()&&prior.key===key&&prior.offer.question===question.replace(/\s+/g," ").trim().slice(0,400)&&
+       pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now))return prior.offer;
+    this.revoke();
     const offer=this.question(name,args,question,now);
-    this.latest={id:offer.confirmationId,key:voiceActionKey(name,args),turn:this.turn(),scope:this.scope()};
+    this.latest={versions,id:offer.confirmationId,key,turn:this.turn(),scope:this.scope(),offer,name,args:{...args,confirmationId:offer.confirmationId},misses:0};
     return offer;
   };
+  revoke(){
+    if(this.latest)revokeVoiceQuestion(this.latest.id);
+    this.latest=undefined;
+  }
+  active(){
+    const o=this.latest;
+    return o&&o.scope===this.scope()&&pendingVoiceConfirmation(o.name,o.args)?o:undefined;
+  }
+  /** El modelo no decide el destino. Solo el coordinador puede reponer un ID omitido,
+   * nunca sustituir uno incorrecto, y solamente para la misma versión completa. */
+  bindReview(args:Args){
+    const o=this.active();
+    if(!o||o.name!=="save_clinical_review"||!id(args.patientId)||typeof args.reviewId!=="string"||
+       !args.reviewId||typeof args.revision!=="string"||!args.revision||args.answer!==undefined||
+       o.key!==voiceActionKey(o.name,args)||args.confirmationId!==undefined&&args.confirmationId!==o.id)return;
+    return o.id;
+  }
+  /** Un nuevo intento exige voz NUEVA tras una aclaración explícita. No crea una segunda
+   * autorización ni prolonga el plazo. El mismo evento duplicado no cuenta dos veces. */
+  retryReply(args:Args,clip?:number){
+    const o=this.active(),turn=this.turn();
+    if(!o||this.bindReview(args)!==o.id||turn<o.turn||turn>o.turn+1)return;
+    const newClip=clip!==undefined&&clip>(o.lastClip??0);
+    if(newClip||turn>o.turn&&o.lastMiss!==turn){
+      this.latest={...o,turn,lastMiss:turn,lastClip:clip??o.lastClip,misses:o.misses+1};
+    }
+    return this.latest!.misses;
+  }
   candidate(name:string,args:Args,turn:number,scope:number,early:boolean,unfinished=false):VoiceTicket|undefined{
     const offer=this.latest;
     if(!offer || !(early && offer.turn===turn || (early || unfinished) && offer.turn+1===turn) || offer.scope!==scope || args.confirmationId!==offer.id ||

@@ -16,6 +16,7 @@ import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } fr
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { reviewRecovery, reviewDetailMatches } from "@/lib/mobile-review-chart";
+import { writeReviewNote } from "@/lib/niza-review-write";
 import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
 import { compareExpression, reviewDigest } from "@/lib/dictation/expression";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
@@ -221,12 +222,13 @@ const AUTO_CLOSE_MS = 2500;
 const VOICE_SAVED_CLOSE_MS = 1200;
 
 export function ClinicalDictation({
+  professionalScope,
   patientId,
   patientName,
   odontogram,
   latestNote,
   patient,
-  persist,
+  persist: persistClinical,
   onApplied,
   onPriorEndo,
   budgetOptions = [],
@@ -237,6 +239,7 @@ export function ClinicalDictation({
   onAnnul,
   prominent = false,
 }: {
+  professionalScope?: string;
   patientId: number;
   patientName: string;
   odontogram: OdontogramData;
@@ -302,6 +305,16 @@ export function ClinicalDictation({
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
+  // El servidor compara este identificador opaco con propietario y profesional autenticados.
+  const voiceCommitContext=useRef<(()=>boolean)|undefined>(undefined);
+  const persist:typeof persistClinical=input=>{
+    if(voiceCommitContext.current&&!voiceCommitContext.current())
+      throw new Error("La propuesta ya no pertenece a esta sesión. Comprueba la ficha antes de continuar.");
+    if(!voiceOriginRef.current)return persistClinical(input);
+    if(!professionalScope||!/^[a-f0-9]{64}$/.test(professionalScope)||input.patientId!==patientId)
+      throw new Error("La ficha o el espacio cambiaron. Vuelve a verificar la propuesta.");
+    return persistClinical({...input,expectedBudgetScope:professionalScope});
+  };
   /** Atención guardada a la que Niza está sumando, o null si es una evolución nueva. */
   const voiceTargetRef = useRef<typeof amend>(null);
   const mobileVoiceReview = useRef(false);
@@ -732,7 +745,9 @@ export function ClinicalDictation({
 
   const reload = async () => {
     const response = await fetch("/api/clinical", { cache: "no-store" });
-    const data = await response.json() as Reload & { error?: string };
+    const data = await response.json() as Reload & { error?: string; viewer?:{budgetCreationScope?:string} };
+    if(voiceOriginRef.current&&(!professionalScope||data.viewer?.budgetCreationScope!==professionalScope))
+      throw new Error("Cambió el profesional o el espacio. Verifica la ficha de origen.");
     if (!response.ok) throw new Error(data.error || "No se pudo releer la ficha.");
     return data;
   };
@@ -996,7 +1011,7 @@ export function ClinicalDictation({
         if (amend) {
           // Rectificar la misma sesión: lo dictado se suma al texto ya guardado (nunca lo reemplaza); el servidor guarda el texto anterior en su historial.
           const merged = mergeIntoSession(amend.body, finalBody);
-          await persist({ action: "updateEvolution", patientId, evolutionId: amend.id, title: amend.title, body: merged });
+          await persist({ action: "updateEvolution", patientId, evolutionId: amend.id, title: amend.title, body: merged, expectedBody:amend.body });
           savedNote = { id: amend.id, title: amend.title, body: merged, clinicalDate: amend.clinicalDate };
           if (dxTags.length) {
             // «setEvolutionDiagnoses» reemplaza las etiquetas: se conservan las que la atención ya tenía y se suman las nuevas.
@@ -1007,7 +1022,10 @@ export function ClinicalDictation({
             await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: amend.id, tags });
           }
         } else {
-          const saved = await persist({ action: "addNote", patientId, title: evolutionTitle.trim() || "Evolución dictada", body: finalBody, requestId: requestId.current, ...(attentionDate ? { clinicalDate: attentionDate } : {}) });
+          const title=evolutionTitle.trim()||"Evolución dictada";
+          const saved = voiceOriginRef.current
+            ? await writeReviewNote({patientId,title,body:finalBody,requestId:requestId.current,clinicalDate:expectedReviewDate},professionalScope??"",persist)
+            : await persist({action:"addNote",patientId,title,body:finalBody,requestId:requestId.current,...(attentionDate?{clinicalDate:attentionDate}:{})});
           savedNote = { id: saved.note?.id, title: evolutionTitle.trim() || "Evolución dictada", body: saved.note?.body ?? finalBody, clinicalDate: saved.note?.clinicalDate };
           if (saved.note?.id && dxTags.length) await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: saved.note.id, tags: dxTags });
         }
@@ -1113,6 +1131,7 @@ export function ClinicalDictation({
         controlId = await once(`control:${control.dueOn}:${control.reason}`, async () => (await saveControl({ patientId, dueOn: control.dueOn, reason: control.reason, note: control.note, evolutionId: savedNote?.id ?? null })).id);
       }
       if (acceptedPriorEndo.length && onPriorEndo) {
+        if(voiceCommitContext.current&&!voiceCommitContext.current())throw new Error("Cambió la ficha antes de registrar la endodoncia previa.");
         await once(`endo-previa:${acceptedPriorEndo.map((item) => `${item.tooth}/${item.year.trim()}`).join(",")}`, async () => { await onPriorEndo(acceptedPriorEndo.map((item) => ({ tooth: item.tooth, year: item.year.trim() }))); return undefined; });
       }
       if (savePerio) {
@@ -1332,7 +1351,8 @@ export function ClinicalDictation({
       attempted = true;
       updateVoiceReceipt("saving", "Guardando únicamente la evolución.");
       const saved = amend
-        ? (await persist({action:"updateEvolution",patientId,evolutionId:amend.id,title,body}), {note:{id:amend.id}})
+        ? (await persist({action:"updateEvolution",patientId,evolutionId:amend.id,title,body,expectedBody:amend.body}), {note:{id:amend.id}})
+        : reviewId ? await writeReviewNote({patientId,title,body,clinicalDate:date,requestId:requestId.current,noteOnly:true},professionalScope??"",persist)
         : await persist({action:"addNote",patientId,title,body,clinicalDate:date,requestId:requestId.current});
       const reread = await reload();
       onApplied(reread);
@@ -1362,7 +1382,7 @@ export function ClinicalDictation({
       if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
       if (!transcript.trim()) blockedReasons.push("El dictado está vacío.");
       const clinicalDate=amend?.clinicalDate||attentionDate||chileTodayIso(), title=amend?.title||"Evolución dictada", body=transcript.trim(), warnings=[literalWarning];
-      const revision=voiceRevisionRef.current.issue({reviewId:receipt.reviewId,patientId,clinicalDate,title,body,warnings,blockedReasons,patientConfirmed,literalFallback:true});
+      const revision=voiceRevisionRef.current.issue({professionalScope,reviewId:receipt.reviewId,patientId,clinicalDate,title,body,warnings,blockedReasons,patientConfirmed,literalFallback:true});
       return {found:true,ready:blockedReasons.length===0,reviewId:receipt.reviewId,revision,patientName,clinicalDate,...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body,changes:{noteOnly:true},noteOnly:true,warnings,blockedReasons,message:blockedReasons.length ? blockedReasons.join(" ") : "Ofrece reintentar o guardar el dictado literal; pide confirmación. No se aplican campos estructurados."};
     }
     if (!outcome) return {found:true,ready:false,inProgress:structureBusyRef.current,reviewId:receipt.reviewId,transcript:transcript.trim(),message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
@@ -1399,7 +1419,7 @@ export function ClinicalDictation({
     const changes={odontogram:cards,...(reviewRestorations.length?{restorations:reviewRestorations,budgetReadOnly:true}:{}),diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
     const clinicalDate=amend?.clinicalDate||attentionDate||chileTodayIso();
     const title=amend?.title||evolutionTitle.trim()||"Evolución dictada";
-    const snapshot={reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
+    const snapshot={professionalScope,reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
     const noteOnly = hardBlockCount === 0 && (warnings.length > 0 || blockedReasons.length > 0);
     const allWarnings = noteOnly ? [...new Set([...warnings,...blockedReasons])] : warnings;
     const revision=voiceRevisionRef.current.issue({...snapshot,noteOnly,allWarnings});
@@ -1435,8 +1455,11 @@ export function ClinicalDictation({
     if(request.canCommit?.()===false)return {saved:false,blocked:true,reason:"stale_turn",message:"Cambió la orden antes de guardar. La propuesta sigue intacta."};
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
-    if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);
-    else await confirm(false,approvedIds,undefined,mobileVoiceReview.current?request.isCurrent:undefined,request.onMarks);
+    voiceCommitContext.current=request.isCurrent;
+    try{
+      if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);
+      else await confirm(false,approvedIds,undefined,mobileVoiceReview.current?request.isCurrent:undefined,request.onMarks);
+    }finally{voiceCommitContext.current=undefined;}
     const receipt=voiceReceiptRef.current;
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
     const output=reviewStatusOutput(receipt);

@@ -34,7 +34,7 @@ test("la ficha abre «Sumar a esta sesión» con lo guardado como contexto y lo 
   assert.match(dictation, /structure\(request\.transcript, true, current, request\.onAccepted, sessionNote\?\.body\)/);
   assert.match(dictation, /sessionBody \? \{ sessionContext: sessionBody\.slice\(0, 6000\) \}/);
   // La nota sola (con avisos o motor caído) también se suma a la misma evolución, sin crear otra.
-  assert.match(dictation, /persist\(\{action:"updateEvolution",patientId,evolutionId:amend\.id,title,body\}\)/);
+  assert.match(dictation, /persist\(\{action:"updateEvolution",patientId,evolutionId:amend\.id,title,body,expectedBody:amend\.body\}\)/);
   assert.match(dictation, /mergeIntoSession\(amend\.body, reviewedBody\)/);
   // Ya no se bloquea el plan de voz por ser «Sumar a esta sesión».
   assert.doesNotMatch(dictation, /amend\) blockedReasons\.push/);

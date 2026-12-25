@@ -211,7 +211,7 @@ function assess(t:Turn,reason?:Signal):IntentReport{
     if(hit)attempted++;
     points.push({stage:isSection(goal)?"want_section":specific(goal)?"want_action":goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
   }
-  if(answer?.claim)points.push({stage:"said_done",code:done===goals.length?"ok":"uncertain",ms:0});
+  if(answer?.claim)points.push({stage:"said_done",code:goals.length>0&&done===goals.length?"ok":"uncertain",ms:0});
   if(answer?.promise)points.push({stage:"said_plan",code:"waiting",ms:0});
   if(answer?.question)points.push({stage:"asked_data",code:"waiting",ms:0});
   const report=(result:Result,signal:Signal):IntentReport=>({result,signal,mode:t.mode,at:t.at,
@@ -231,6 +231,9 @@ function assess(t:Turn,reason?:Signal):IntentReport{
   if(outcome==="cancelled")return report("cancelled","none");
   if(answer?.claim&&(!done||answer.all))return report("unsupported_claim","intent_receipt");
   if(outcome&&["waiting","ambiguous","correction","empty"].includes(outcome))return report("waiting","none");
+  // Una aclaración posterior no borra el rechazo de una escritura ya intentada.
+  if(outcome==="blocked"&&actual.some(c=>c.result==="blocked"&&goals.some(g=>match(g,c))))
+    return report("blocked","intent_obstacle");
   if(answer?.question){
     if(answer.repeat&&!actual.length&&goals.every(g=>["want_search","want_record","want_schedule","want_show","want_scroll","want_images"].includes(g)))
       return report("repeat_question","intent_question");
