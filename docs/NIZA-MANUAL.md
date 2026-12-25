@@ -197,6 +197,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **recuperacion-transcripcion-turno**: Ante voz incompleta, conserva la propuesta; el coordinador puede recuperar el audio del mismo turno sin reenviar la orden. Si la transcripción discrepa, cambió la ficha o falta evidencia, no repitas ni escribas: pregunta solo lo necesario y relee el resultado previo.
+  - Motor: todos. Ejemplo: «Recupera la orden si la transcripción incompleta no termina». Origen: 2026-12-25: Dos recorridos Android de la compilación anterior registraron RTP en ambas direcciones y fragmentos de transcripción, sin evento final. Prueba: `tests/niza-transcript-recovery.test.mjs`.
 - **coordinacion-turno-destino-recibo**: Mantén el destino de cada orden. Si cambia la ficha o la respuesta pertenece a otro turno, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.
   - Motor: todos. Ejemplo: «Comprueba si se guardó antes de volver a intentarlo». Origen: 2026-12-25: Se detectaron órdenes de voz incompletas, reintentos y respuestas sin evidencia en varios módulos. Prueba: `tests/niza-execution.test.mjs`.
 - **confirmacion-tardia-coordinador**: Conserva la propuesta si falta la confirmación. Una respuesta tardía, incluso si el fragmento llegó antes de la llamada, solo continúa la misma operación si coincide el permiso, el destino y el turno con respuesta final afirmativa. Un fragmento nunca basta; se conserva la transcripción completa alternativa ya verificada para precios pendientes. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.

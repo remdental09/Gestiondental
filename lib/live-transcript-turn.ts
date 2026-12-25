@@ -91,6 +91,25 @@ export class LiveInputTurns {
   private fragment="";
   private previous="";
   private toolAt:number|undefined;
+  private recovered=false;
+  private localBoundary=false;
+  private idlessAfterRecovery=false;
+  /** Un final recuperado pertenece a la intervención que ya tiene palabras, no crea otra. */
+  recoverFinal(expected:string,text:string):{message:Wire;begin:false}|null {
+    if(!this.spoken||this.started||this.ended||!hasWords(text)||comparable(expected)!==this.fragment)return null;
+    this.fragment=comparable(text.slice(-600));this.ended=true;this.recovered=true;this.localBoundary=false;this.idlessAfterRecovery=false;
+    return {message:{type:"session.input_transcript.done",transcript:text,...(this.item?{item_id:this.item}:{})},begin:false};
+  }
+  localVoiceBoundary(){if(this.recovered)this.localBoundary=true;return this.recovered;}
+  /** El final tardío contradictorio revoca la autoridad; nunca se convierte en otra orden. */
+  recoveredConflict(raw:Wire){
+    if(!this.recovered)return false;
+    const m=raw.type==="response.event"&&raw.event&&typeof raw.event==="object"?raw.event as Wire:raw;
+    if(!/^(session\.input_transcript|conversation\.item\.input_audio_transcription)\.(completed|done)$/.test(key(m.type)))return false;
+    const id=key(m.item_id),text=m.transcript??m.text;
+    return (!id||id===this.item)&&typeof text==="string"&&hasWords(text)&&comparable(text.slice(-600))!==this.fragment;
+  }
+
 
   noise() {
     if (!this.started) return;
@@ -143,6 +162,16 @@ export class LiveInputTurns {
       return {message:m};
     }
     const done=match![1]!=="delta";
+    // Un final sin identidad tras el rescate de un turno previo no puede
+    // corroborar una nueva intervención sin ID. Exigir su propio audio.
+    if(this.idlessAfterRecovery&&done&&!(item&&(item===this.item||this.started&&item===this.pending)))return null;
+    // Tras un rescate, los eventos retrasados sin identificador no pueden abrir un turno
+    // nuevo por sí solos. Se necesita otra voz local o un inicio de audio inequívoco.
+    if(this.recovered){
+      if(item&&item===this.item)return null;
+      if(!this.localBoundary&&!(item&&this.started&&this.pending===item))return null;
+      if(done&&!item)return null;
+    }
     const value=done?m.transcript??m.text:m.delta;
     const words=typeof value==="string" && hasWords(value);
     const id=item||this.pending||(!this.started&&!this.ended?this.item:"");
@@ -155,7 +184,7 @@ export class LiveInputTurns {
     }
     if (!words && (done || !this.spoken || this.pending || this.ended || id && !same)) return null;
     // Un final tardío puede cerrar el fragmento actual. Nunca se corta solo por tiempo.
-    const begin=words && !same && (this.started || !this.spoken || !!(id && this.item) ||
+    const begin=words && !same && (this.started || !this.spoken || this.recovered&&this.localBoundary || !!(id && this.item) ||
       !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
     if (words) {
       const part=comparable(value.slice(-600));
@@ -165,6 +194,9 @@ export class LiveInputTurns {
         if (!this.ended && this.previous && part.startsWith(this.previous) && !part.startsWith(this.fragment) && !veto?.(value)) return null;
       }
       if (begin || this.ended) {
+        if(this.recovered)this.idlessAfterRecovery=!id;
+        else if(id)this.idlessAfterRecovery=false;
+        this.recovered=false;this.localBoundary=false;
         this.order++;
         this.previous=this.fragment;
         this.fragment="";

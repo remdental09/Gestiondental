@@ -95,6 +95,11 @@ export class VoiceConfirmationTurns {
       args.answer!==undefined || offer.key!==voiceActionKey(name,args) || !pendingVoiceConfirmation(name,args))return;
     return offer;
   }
+  /** El rescate tampoco puede aprobar un permiso viejo que el modelo presente después de recibir el final. */
+  matchesRecovered(name:string,args:Args,reply:VoiceReply){
+    const offer=this.latest;
+    return !!offer&&reply.turn===offer.turn+1&&this.resolve(offer,reply,name,args)==="confirmed";
+  }
   resolve(ticket:VoiceTicket,reply:VoiceReply,name:string,args:Args):"wait"|"confirmed"|"rejected"{
     if(this.latest!==ticket || reply.scope!==ticket.scope || reply.stale || reply.turn<ticket.turn ||
       reply.turn>ticket.turn+1 || args.confirmationId!==ticket.id || args.answer!==undefined ||
