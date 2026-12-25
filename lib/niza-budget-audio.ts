@@ -1,7 +1,12 @@
 const plain=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 export const priceQuestion="Hay prestaciones sin precio. ¿Confirmas guardar el presupuesto con esos valores por definir?";
 export function acceptsBudgetClip(text:string){
-  return /^(?:niza[, ]+)?(?:si[, ]+)?guarda(?:lo)?(?:[, ]+por favor)?[.!]?$/.test(plain(text));
+  return /^(?:niza[, ]+)?(?:si|(?:si[, ]+)?guarda(?:lo)?)(?:[, ]+por favor)?[.!]?$/.test(plain(text));
+}
+export function budgetClipFailure(clip:string|null|undefined,denied:boolean){
+  if(denied||clip===null)return {reason:"price_not_authorized",message:"No se confirmó el guardado. El borrador se conserva. No reintentes sin una nueva orden."};
+  if(!clip)return {reason:"price_audio_unavailable",message:"No pude comprobar la respuesta completa. El borrador sigue intacto. No reintentes esta confirmación. Si el profesional vuelve a pedir guardar, solicita una nueva confirmación."};
+  return null;
 }
 export function heardPriceQuestion(text:string){
   return /(?:^|[.¡!\s])¿?confirmas guardar el presupuesto con esos valores por definir\?$/.test(plain(text));

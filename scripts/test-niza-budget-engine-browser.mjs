@@ -207,7 +207,12 @@ try{
     await new Promise(r=>{src.onended=r;src.start()});
    },{wav,question:ask.question});
    const args={...ask.arguments,confirmationId:ask.confirmationId};
-   const result=await s.run('','save_budget_draft',args,{fragments:[{type:'session.input_transcript.delta',delta:'Sí, guárdalo'}]});
+   const fragments=[{type:'session.input_transcript.delta',delta:'Sí, guárdalo'}];
+   const wrong=await s.run('','make_budget',{patientId:yes?2:1,target:'nuevo',save:true,items:[{treatment:'Exodoncia simple',where:'2.8',price:'65 mil'}]},{fragments});
+   assert.notEqual(wrong.saved,true);assert.equal(store.writes,count);
+   assert.equal(wrong.reason,'price_reply_save_only',JSON.stringify(wrong));
+   assert.equal(wrong.arguments.patientId,args.patientId);
+   const result=await s.run('','save_budget_draft',args,{fragments:[]});
    console.log('PANEL synthetic',yes,'uploads',store.clips,'writes',store.writes-count,'reason',result.reason);
    assert.equal(store.clips,uploads+1,JSON.stringify(result));
    assert.equal(result.verified===true,yes,JSON.stringify(result));
