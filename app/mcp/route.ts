@@ -8,6 +8,7 @@ import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } 
 import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
 import { dayLoad } from "@/lib/day-load";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
+import { androidNameMatches, androidPatientQuestion, saysPatientName } from "@/lib/android-patient-choice";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { budgetTreatmentsTool, listBudgetTreatments } from "@/app/mcp-budget-treatments";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
@@ -430,11 +431,7 @@ async function findPatient(ownerId: string, queryInput: unknown, androidClinical
     const normalizedTerm = normalizePatientName(term);
     const bestMatches = bestStoredNameMatches(term, namedPatients);
     matches = (bestMatches.length ? bestMatches : namedPatients.filter(patient => normalizePatientName(patient.name).includes(normalizedTerm))).slice(0, 10);
-    if (androidClinical && normalizedTerm.split(" ").length === 2) {
-      // Una ficha abreviada no debe ocultar otra más completa que comparte ese nombre.
-      const compatible = namedPatients.filter(row => storedNameMatchScore(row.name, term) > 0);
-      if (compatible.length) matches = compatible.slice(0,10);
-    }
+    if (androidClinical) matches = androidNameMatches(term, namedPatients, matches).slice(0, 10);
     patientCount = namedPatients.length;
     if (!matches.length) {
       // Un solo nombre o apellido, nombres del medio omitidos, tildes o mal oído: búsqueda tolerante.
@@ -445,18 +442,13 @@ async function findPatient(ownerId: string, queryInput: unknown, androidClinical
   }
   if (!matches.length) return { foundInApp: false, matchCount: 0, matches: [], patientsSearched: patientCount, didYouMean, nextStep: didYouMean.length ? "No hay una coincidencia exacta, pero hay nombres parecidos en didYouMean: pregunta cuál es antes de decir que no existe. También prueba solo con el apellido o con el RUT." : "Prueba con solo el apellido o con el RUT. Si tampoco aparece, busca el nombre o RUT en Google Drive antes de crear una ficha nueva." };
   const single = matches.length === 1 ? matches[0] : undefined;
-  const exactName = single && normalizePatientName(query) === normalizePatientName(single.name);
-  const byBirth = !!(birth && single && single.birthDate === birth[1] && validDate(birth[1]) &&
-    (storedNameMatchScore(single.name, query) || storedNameMatchScore(query, single.name)));
+  // Con el nombre basta si hay una sola ficha que lo lleva; la pregunta de guardado dice el nombre registrado.
   const androidIdentified = !androidClinical || !single ? undefined :
-    rutLike && !birth && cleanRut(query) === single.rut ? "rut" :
-    byBirth ? "birth" :
-    !birth && exactName && normalizePatientName(single.name).split(" ").length >= 3 ? "name" : undefined;
+    rutLike && !birth ? "rut" : birth ? "birth" :
+    passportLike(query) || saysPatientName(query, single.name) ? "name" : undefined;
   if (androidClinical && !androidIdentified) return {
-    foundInApp:true, matchCount:matches.length, needsClarification:true,
-    matches:matches.map(({name})=>({name})),
-    nextQuestion:"Confirma el RUT o la fecha de nacimiento del paciente.",
-    message:"No selecciones por la pantalla. Repite find_patient con el RUT indicado o con el nombre y la fecha dictada en formato nombre | AAAA-MM-DD."
+    foundInApp: true, matchCount: matches.length, needsClarification: true,
+    matches: matches.map(({ name }) => ({ name })), ...androidPatientQuestion(matches),
   };
   const ids = matches.map(patient => patient.id);
   const history = await db.select({ patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), inArray(evolutions.patientId, ids), ne(evolutions.status, "anulada"))).orderBy(desc(evolutions.clinicalDate));

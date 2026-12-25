@@ -18,7 +18,7 @@ Este repositorio contiene el código del sitio clínico privado. Usar `.openai/h
 - Usar las skills de `.agents/skills/` para admisión, evolución, publicación y conciliación de respaldo. Para despliegues, combinar `publicar-ficha` con la skill oficial de Sites.
 - Preservar la política de acceso privada y las vinculaciones D1/R2 del manifiesto. No enviar credenciales a archivos, argumentos de shell, logs ni respuestas.
 - Ante cambios de esquema, generar una nueva migración Drizzle; no reescribir migraciones ya aplicadas. Comprobar tipos, compilar y probar el flujo afectado en el sitio publicado.
-- Para asociar una operación a una ficha antigua con nombre incompleto, comparar los componentes del nombre dictado en orden y priorizar la coincidencia más completa; mostrar el nombre guardado, resolver empates con RUT/fecha de nacimiento y exigir identificador adicional si solo hay dos componentes. No inferir nombres ni datos clínicos.
+- Para asociar una operación a una ficha antigua con nombre incompleto, comparar los componentes del nombre dictado en orden y priorizar la coincidencia más completa; mostrar el nombre guardado y resolver empates con RUT/fecha de nacimiento. Si una sola ficha lleva ese nombre, basta el nombre (Luis, 25-dic-2026: Niza trababa la evolución pidiendo RUT). No inferir nombres ni datos clínicos.
 - Antes de afirmar que una operación clínica se guardó, leer de nuevo la ficha y verificar los campos estructurados, la evolución y el odontograma que correspondan.
 
 ## Principios de diseño: comodidad del profesional

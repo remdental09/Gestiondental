@@ -73,13 +73,13 @@ export class AndroidClinicalScope {
   arrived(id: number, scope: number, name?: string) {
     if (this.selected?.id === id && (!name || normalizePatientName(this.selected.name) === normalizePatientName(name))) {
       this.selected.scope = scope;
-    } else if (!this.searched && name && normalizePatientName(name).split(" ").length >= 3) {
+    } else if (!this.searched && name && normalizePatientName(name)) {
       this.selected = {id,name,scope};
     } else this.reset();
   }
   resolve(name: string, args: Args, scope: number, visibleId?: number): Decision {
     const block = (message: string): Decision => ({args,problem:{blocked:true,message}});
-    const identify = "Identifica una sola ficha con find_patient. Si hay dudas pide RUT o fecha de nacimiento. Conserva el relato.";
+    const identify = "Identifica la ficha con find_patient usando el nombre que dijo el profesional. No le pidas RUT ni fecha de nacimiento por tu cuenta: solo haz la pregunta que devuelva find_patient. Conserva el relato.";
     if (!this.handles(name)) return {args};
     if (this.selected && this.selected.scope !== scope) {
       this.reset();
