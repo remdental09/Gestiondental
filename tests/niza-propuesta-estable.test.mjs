@@ -108,3 +108,16 @@ test("el guardado solo texto evita inferencias de odontograma y rechaza notas an
  const write=async data=>{assert.equal(data.chartHandled,true);return {note:{...note,id:42,status:"anulada"}}};
  await assert.rejects(writeReviewNote({...note,noteOnly:true},scope,write,async()=>new Response(null,{status:409})));
 });
+test("el descarte sin código no consume el permiso de los mismos borradores y una nueva revisión lo revoca",()=>{
+ const a=create(),op="discard_budget_draft",target={patientId:101,draftIds:["uno","dos"]};
+ const rows=target.draftIds.map(draftId=>({patientId:101,draftId,revision:"1"}));
+ const ask=(data)=>a.c.ask(op,target,"¿Descarto estos borradores?",undefined,data).confirmationId;
+ const first=ask(rows);a.next();
+ assert.equal(takeVoiceConfirmation(op,target),false);
+ assert.equal(ask(rows),first);
+ const changed=ask([rows[0],{...rows[1],revision:"2"}]);
+ assert.notEqual(changed,first);assert.equal(takeVoiceConfirmation(op,{...target,confirmationId:first}),false);
+ assert.ok(takeVoiceConfirmation(op,{...target,confirmationId:changed}));
+ assert.equal(takeVoiceConfirmation(op,{...target,confirmationId:changed}),false);
+ for(const bad of [null,rows.slice(1),[rows[0],{...rows[1],patientId:202}],rows.slice().reverse()])assert.notEqual(ask(bad),ask(bad));
+});

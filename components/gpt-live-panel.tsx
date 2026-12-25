@@ -1672,9 +1672,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
       const inputTurns=new LiveInputTurns();
-      const askVoiceConfirmation:typeof standardVoiceQuestion = startsInChat ? standardVoiceQuestion : (name,args,question,now)=>{
+      const askVoiceConfirmation:typeof voiceConfirmations.ask = startsInChat ? standardVoiceQuestion : (name,args,question,now,pendingDrafts)=>{
         const previous=voiceConfirmations.active();
-        const offer=voiceConfirmations.ask(name,args,question,now);
+        const offer=voiceConfirmations.ask(name,args,question,now,pendingDrafts);
         if(previous?.id!==offer.confirmationId){
           inputTurns.asked();
           setManualReview(null);
@@ -3106,7 +3106,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const pendingIds=Array.isArray(result.pendingConfirmation)?(result.pendingConfirmation as Array<{draftId?:unknown}>).map(d=>d.draftId).filter((id):id is string=>typeof id==="string"):[];
                         if(result.needsConfirmation===true&&typeof result.question==="string"&&!voiceApproved&&pendingIds.length&&typeof result.patientId==="number"){
                           const exact={patientId:result.patientId,draftIds:pendingIds};
-                          const asked=askVoiceConfirmation(item.name,exact,result.question);
+                          const asked=askVoiceConfirmation(item.name,exact,result.question,undefined,result.pendingConfirmation);
                           result={...result,...asked,discarded:false,arguments:exact,message:String(result.message??"")+" Lee solo esa pregunta; con el «sí» llama discard_budget_draft con patientId="+exact.patientId+", draftIds="+JSON.stringify(pendingIds)+" y confirmationId="+asked.confirmationId+"."};
                         }
                         if(result.discarded===true||voiceApproved)discardOrderTurnRef.current=null;

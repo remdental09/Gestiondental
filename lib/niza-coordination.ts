@@ -74,7 +74,17 @@ export function executionContextProblem(input:{
 // La cola y el turno acústico no son lo mismo. La única reasociación admitida es una
 // pregunta exacta de ESTA conexión, emitida en el turno anterior, con respuesta final
 // afirmativa. La clase no consume el permiso ni ejecuta la operación.
-type VoiceTicket={id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
+// El servidor devuelve las revisiones por separado. No confiar en una versión
+// suministrada por el modelo ni cambiar los argumentos que debe confirmar.
+function discardVersions(args:Args,rows:unknown){
+  const ids=args.draftIds;
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||
+     !Array.isArray(rows)||rows.length!==ids.length)return;
+  if(!rows.every((d,i)=>typeof ids[i]==="string"&&ids[i]&&d?.draftId===ids[i]&&
+      d.patientId===args.patientId&&typeof d.revision==="string"&&d.revision))return;
+  return JSON.stringify(rows.map(d=>d.revision));
+}
+type VoiceTicket={versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
 export class VoiceConfirmationTurns {
   private latest?:VoiceTicket;
@@ -86,15 +96,18 @@ export class VoiceConfirmationTurns {
   }
   /** Una lectura no renueva el plazo ni mueve la pregunta al turno de la respuesta.
    * Reutilizar solo operaciones con identidad y versión explícitas. */
-  ask:typeof askVoiceConfirmation=(name,args,question,now)=>{
+  ask=(name:string,args:Args,question:string,now?:number,pendingDrafts?:unknown):VoiceQuestion=>{
     const prior=this.latest;
     const key=voiceActionKey(name,args);
-    if(prior&&id(args.patientId)&&typeof args.revision==="string"&&args.revision&&
+    const discard=name==="discard_budget_draft";
+    const versions=discard?discardVersions(args,pendingDrafts):undefined;
+    const versioned=discard?!!versions&&prior?.versions===versions:typeof args.revision==="string"&&!!args.revision;
+    if(prior&&id(args.patientId)&&versioned&&
        prior.scope===this.scope()&&prior.key===key&&prior.offer.question===question.replace(/\s+/g," ").trim().slice(0,400)&&
        pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now))return prior.offer;
     this.revoke();
     const offer=this.question(name,args,question,now);
-    this.latest={id:offer.confirmationId,key,turn:this.turn(),scope:this.scope(),offer,name,args:{...args,confirmationId:offer.confirmationId},misses:0};
+    this.latest={versions,id:offer.confirmationId,key,turn:this.turn(),scope:this.scope(),offer,name,args:{...args,confirmationId:offer.confirmationId},misses:0};
     return offer;
   };
   revoke(){
