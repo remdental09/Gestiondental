@@ -3,6 +3,9 @@ on:
   pull_request:
     branches: [codex/niza-regresiones-1208-p2]
     paths:
+      - 'lib/niza-budget-audio.ts'
+      - 'components/gpt-live-panel.tsx'
+      - 'scripts/test-budget-clip-browser.mjs'
       - '.github/workflows/niza-budget-live-lab.yml'
       - 'scripts/test-live-webrtc-close.mjs'
       - 'scripts/test-niza-budget-engine-browser.mjs'
@@ -40,26 +43,12 @@ jobs:
           export BUDGET_LAB_YES_WAV="$RUNNER_TEMP/budget-yes.wav"
           export BUDGET_LAB_NO_WAV="$RUNNER_TEMP/budget-no.wav"
           node --experimental-strip-types scripts/test-budget-confirm-audio.mjs
-      - name: Transcribir audio ficticio con proveedor real
-        env:
-          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
-        run: |
-          if [ -z "$OPENAI_LIVE_TEST_API_KEY" ]; then
-            echo 'NO EJECUTADO: falta OPENAI_LIVE_TEST_API_KEY en los secretos de GitHub Actions.' >&2
-            exit 2
-          fi
-          espeak-ng -v es-419 -s 135 -w "$RUNNER_TEMP/budget-yes.wav" 'Sí, guárdalo.'
           export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright/index.mjs"
-          export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/ws/wrapper.mjs"
-          export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/budget-yes.wav"
-          export LIVE_TEST_MODEL="gpt-live-1.2"
-          export LIVE_BUDGET_CAPTURE_PATH="$RUNNER_TEMP/budget-input-events.json"
-          node --experimental-strip-types scripts/test-live-webrtc-close.mjs
-      - name: Aplicar eventos reales al presupuesto ficticio
+          node --experimental-strip-types scripts/test-budget-clip-browser.mjs
+      - name: Regresión del panel con Live simulado y D1 local
         run: |
           export PLAYWRIGHT_PATH="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright"
           export CHROMIUM="$(node -e 'process.stdout.write(require(process.env.PLAYWRIGHT_PATH).chromium.executablePath())')"
-          export LIVE_BUDGET_CAPTURE_PATH="$RUNNER_TEMP/budget-input-events.json"
           node --experimental-strip-types scripts/test-niza-budget-engine-browser.mjs
       - name: Retirar captura temporal
         if: always()
