@@ -1,5 +1,6 @@
 import { env, waitUntil } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
+import { budgetPdfDigest } from "@/lib/budget-document-proof";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { AUDIO_BODY_TIMEOUT_MS, recordingSeconds } from "@/lib/dictation/audio-policy";
 import { AudioLeaseError, withAudioLease, cancelAudioRecovery, validRecoveryRequestId, recoveryLeaseToken, NIZA_RECOVERY_LEASE_MS, NIZA_RECOVERY_SERVER_TIMEOUT_MS } from "@/lib/dictation/audio-lease";
@@ -86,6 +87,8 @@ export async function POST(request: Request) {
     try { seconds = recordingSeconds(form.get("durationMs"), audio.size); }
     catch { return json({ error: "Duración de grabación inválida. Vuelve a dictar." }, 400); }
     const purpose = form.get("purpose");
+    if(purpose==="niza_comparison"&&form.get("scope")!==await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([user.userId,personalIdOf(user)]))))
+      return json({error:"Cambió la sesión."},403);
     const recovery=purpose==="niza_recovery";
     const id=form.get("recoveryId");
     if(recovery&&!validRecoveryRequestId(id))return json({error:"Identificador de rescate inválido.",code:"audio_invalid"},400);

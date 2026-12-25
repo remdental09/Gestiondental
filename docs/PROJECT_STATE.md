@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Incidentes de voz de Niza · 25 de diciembre de 2026
+
+Diagnóstico de voz y comprensión está en el Centro de Diagnóstico y en Configuración de Niza. Se activa expresamente para una sesión iniciada con el botón en la misma pestaña, máximo 30 minutos. Ocultar la pestaña, detener la captura o cerrar la sesión descarta lo pendiente. No se recuperan audios anteriores. No usar en presencia de personas que no autoricen la captura.
+
+El observador conserva en memoria tramos aislados de hasta 35 s y vincula el primer atasco por turno al acuse técnico exacto. Mantiene separadas la transcripción de Live, la recuperación y la segunda lectura solicitada al revisar, que consume cuota de dictado. Solo los códigos técnicos alimentan los patrones y pruebas de regresión. La revisión exige acceso del mismo profesional en el mismo espacio y bloqueo de voz entre pestañas. No ejecuta herramientas.
+
+R2 privado, prefijo niza-incidents/v1/, sin tabla clínica ni adjuntos. Cifrado AES-GCM con clave por espacio y profesional derivada de NIZA_INCIDENT_SECRET, en su defecto SESSION_SECRET o GOOGLE_DRIVE_CLIENT_SECRET. Si no hay secreto apto se deshabilita la función. Rotarlo impide abrir audios anteriores. Acceso durante siete días desde el incidente, limpieza en el cron de cada minuto y eliminación individual anticipada. Verificar en producción tras autorización de publicación. Pendiente voz humana en equipos físicos.
+
 ## Autorización de la propuesta de Niza · 25 de diciembre de 2026
 
 En iOS el recorrido técnico 646a24bf alcanzó la preparación y se detuvo cuatro veces antes de escribir. GPT-Live 1.2 entrega fragmentos con tiempos sin garantizar un ID de frase ni un evento de fin de turno. Consultar la misma revisión llegó a sustituir la pregunta y su permiso.

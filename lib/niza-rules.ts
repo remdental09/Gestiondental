@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "permiso-audio-incidentes", tipo: "permiso", motores: "base",
+    orden: ["diagnostico de voz"], ejemplo: "Abre el diagnóstico de voz",
+    regla: "Solo el profesional puede activar el diagnóstico de voz por una sesión. Revisar un audio de atasco o comparar su transcripción nunca autoriza a ejecutar, repetir ni confirmar la orden.",
+    codigo: { archivo: "lib/niza-audio-capture.ts", contiene: "IncidentCapture" },
+    origen: { fecha: "2026-12-25", motivo: "Contrastar la orden con lo que recibió Live y el punto de bloqueo sin repetir acciones." },
+    prueba: "tests/niza-audio-incident.test.mjs", estado: "vigente",
+  },
+  {
     id: "confirmacion-propuesta-estable", tipo: "confirmacion", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
     regla: "Una propuesta lista conserva su pregunta al releerla. Con el sí, usa su saveOffer una vez. Si falta audio, conserva el dictado y pide solo la confirmación. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",

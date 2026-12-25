@@ -1,0 +1,82 @@
+import {isLiveVoiceModel} from "./live-models.ts";
+import { issues, validOperation, type Operation } from "./niza-operations.ts";
+
+export const audioRetention=7*86400000;
+export const consentWindow=30*60000;
+export const maxIncidentBytes=3_500_000;
+export const clipKinds=["order","question","reply"] as const;
+export type ClipKind=typeof clipKinds[number];
+export type Evidence={
+  event:Operation; model:string; live:string; final:boolean; reference:string;
+  origin:string; question:string; offer:string; sizes:[number,number,number];
+};
+export type Recording={info:Evidence;clips:Partial<Record<ClipKind,Blob>>};
+export type Entry={id:string;at:number};
+export const evidenceId=(s:unknown):s is string=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
+
+export function needsEvidence(e:Operation){
+  if(e.mode==="text"||e.signal==="human_stop"||e.signal==="record_stop"||e.signal==="closed"||
+     e.tool==="audio_route_check"||e.result==="running"||e.result==="cancelled"||e.result==="verified"||e.result==="intent_met")return false;
+  if(e.result==="intent_unclear")return e.points.some(p=>p.stage==="voice_partial")&&
+    !e.points.some(p=>p.stage==="asked_data"||p.stage==="first_call"||p.stage.startsWith("assist_")||p.stage.startsWith("link_"));
+  return issues.includes(e.result)||e.points.some(p=>
+    (p.stage==="confirmation_incomplete"||p.stage==="confirmation_mismatch")&&p.code==="blocked");
+}
+
+// El único formato de reproducción permitido es WAV PCM mono de 16 kHz generado por el capturador.
+function pcm(bytes:Uint8Array){
+  if(bytes.length<44+3200||bytes.length>44+35*32000||bytes.length%2)return false;
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  return v.getUint32(0)===0x52494646&&v.getUint32(4,true)===bytes.length-8&&v.getUint32(8)===0x57415645&&
+    v.getUint32(12)===0x666d7420&&v.getUint32(16,true)===16&&v.getUint16(20,true)===1&&
+    v.getUint16(22,true)===1&&v.getUint32(24,true)===16000&&v.getUint32(28,true)===32000&&
+    v.getUint16(32,true)===2&&v.getUint16(34,true)===16&&v.getUint32(36)===0x64617461&&v.getUint32(40,true)===bytes.length-44;
+}
+export function packRecording(info:Omit<Evidence,"sizes">,clips:Recording["clips"]){
+  const parts=clipKinds.map(k=>clips[k]??new Blob());
+  const header=new TextEncoder().encode(JSON.stringify({...info,sizes:parts.map(p=>p.size)}));
+  const prefix=new Uint8Array(4);
+  new DataView(prefix.buffer).setUint32(0,header.length);
+  return new Blob([prefix,header,...parts],{type:"application/octet-stream"});
+}
+export function readRecording(bytes:Uint8Array,now=Date.now()):Recording|null{
+  try{
+    if(bytes.length<4||bytes.length>maxIncidentBytes)return null;
+    const n=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
+    if(n>100000||4+n>=bytes.length)return null;
+    const info:Evidence=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(4,n+4)));
+    const keys=["event","model","live","final","reference","origin","question","offer","sizes"];
+    if(!info||Object.keys(info).length!==keys.length||keys.some(k=>!Object.hasOwn(info,k))||
+       !validOperation(info.event,now,audioRetention)||!needsEvidence(info.event)||info.event.at<=now-audioRetention||
+       ![info.live,info.reference,info.origin,info.question,info.offer].every(t=>typeof t==="string"&&t.length<=4000)||
+       info.model!==""&&!isLiveVoiceModel(info.model)||typeof info.final!=="boolean"||
+       !Array.isArray(info.sizes)||info.sizes.length!==3||!info.sizes[0]&&!info.sizes[2]||
+       (info.sizes[1]||info.question||info.offer||info.origin)&&!info.sizes[2])return null;
+    const clips:Recording["clips"]={};
+    let offset=n+4;
+    for(const [i,len] of info.sizes.entries()){
+      if(!Number.isSafeInteger(len)||len<0||offset+len>bytes.length)return null;
+      if(!len)continue;
+      const part=bytes.subarray(offset,offset+len);
+      if(!pcm(part))return null;
+      clips[clipKinds[i]]=new Blob([new Uint8Array(part)],{type:"audio/wav"});
+      offset+=len;
+    }
+    return offset===bytes.length?{info,clips}:null;
+  }catch{return null;}
+}
+
+const words=(s:string)=>s.normalize("NFC").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+export function compareIncident(info:Evidence,reference=info.reference){
+  const e=info.event;
+  const mismatch=!!words(reference)&&!!words(info.live)&&words(reference)!==words(info.live);
+  const summary=!info.live?"Live no entregó palabras para este tramo.":
+    !reference?"Falta la segunda transcripción.":mismatch?"Las transcripciones difieren. Escucha el audio para decidir cuál es fiel.":
+    "Las dos transcripciones coinciden en las palabras.";
+  const where=e.points.some(p=>p.stage==="confirmation_incomplete"||p.stage==="confirmation_mismatch")?
+    "Revisa la confirmación y si correspondía a la propuesta vigente.":
+    e.result==="mismatch"||e.result==="unverified"||e.result==="partial"?"Revisa el comprobante antes de repetir la operación.":
+    e.result==="different_action"||e.result==="omitted"||e.tool==="intent_review"?"Contrasta la orden con las herramientas solicitadas.":
+    e.points.some(p=>p.stage==="http"&&p.code!=="ok")?"Revisa la respuesta del servidor.":"Revisa las etapas de la operación.";
+  return {summary,where,mismatch};
+}

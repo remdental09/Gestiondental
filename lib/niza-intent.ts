@@ -356,9 +356,9 @@ export class IntentMonitor {
   private lastId?:number;
   private previous?:Turn;
   private pending?:{goals:Goal[];until:number};
-  private emit:(report:IntentReport)=>void;
+  private emit:(report:IntentReport,turn?:number)=>void;
   private catalog:Catalog;
-  constructor(emit:(report:IntentReport)=>void,catalog:Catalog={}){this.emit=emit;this.catalog=catalog;}
+  constructor(emit:(report:IntentReport,turn?:number)=>void,catalog:Catalog={}){this.emit=emit;this.catalog=catalog;}
   private arm(t:Turn,delay:number){
     clearTimeout(t.timer);
     if(t.closed)return;
@@ -381,7 +381,7 @@ export class IntentMonitor {
       const reports=individual?voiceOrders(t,reason):[chatOrder(t,reason)];
       const waiting=t.goals.filter((g,i)=>individual?reports[i]?.result==="waiting":reports[0].result==="waiting"&&!t.calls.some(c=>evidence(g,c)));
       if((t.id===this.lastId||t===this.previous)&&waiting.length)this.pending={goals:waiting,until:Date.now()+60000};
-      for(const report of reports)this.emit(report);
+      for(const report of reports)this.emit(report,t.id);
     }catch{/* El diagnóstico no interviene en la sesión. */}
   }
   begin(id:number,mode:Mode){

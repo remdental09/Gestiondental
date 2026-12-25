@@ -200,13 +200,21 @@ export class TranscriptRecovery {
   }
 }
 
+function monoFrame(input:AudioBuffer){
+  const data=input.getChannelData(0),factor=input.sampleRate/RATE,n=Math.floor(data.length/factor);
+  const pcm=new Int16Array(n);let power=0;
+  for(let i=0;i<n;i++){const a=Math.floor(i*factor),b=Math.min(data.length,Math.max(a+1,Math.floor((i+1)*factor)));let x=0;for(let j=a;j<b;j++)x+=data[j];x/=(b-a);power+=x*x;pcm[i]=Math.round(Math.max(-1,Math.min(1,x))*32767);}
+  return {pcm,voice:power/n>0.0001};
+}
+
 /** Captura mono efímera desde la misma pista ya autorizada para Live. Salida siempre muda. */
-export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean},recovery:TranscriptRecovery){
+export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">){
   let source:MediaStreamAudioSourceNode|undefined,remoteSource:MediaStreamAudioSourceNode|undefined;
   let processor:ScriptProcessorNode|undefined,mute:GainNode|undefined,mic:MediaStream|null=null,remote:MediaStream|null=null,analyser:AnalyserNode|undefined;
   let remoteSamples:Float32Array<ArrayBuffer>|undefined;
   let closed=false;
-  const disconnect=()=>{source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
+  let output:ScriptProcessorNode|undefined;
+  const disconnect=()=>{if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
   const sync=()=>{
     if(closed)return;
@@ -220,6 +228,18 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
         mute=ctx.createGain();mute.gain.value=0;
         processor.connect(mute);mute.connect(ctx.destination);source.connect(processor);
         if(remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=1024;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
+        if(review&&remoteSource)try{
+          output=ctx.createScriptProcessor(2048,1,1);
+          remoteSource.connect(output);output.connect(mute);
+          output.onaudioprocess=e=>{
+            try{
+              const current=read();
+              if(!current.valid||current.remote!==remote||!activeTrack(remote))return;
+              const {pcm,voice}=monoFrame(e.inputBuffer);
+              review.remote(pcm,voice);
+            }catch{/* Un fallo de diagnóstico no interrumpe Live. */}
+          };
+        }catch{/* La salida de Niza no está disponible. */}
         processor.onaudioprocess=e=>{
           const current=read();
           if(!current.valid||!activeTrack(current.mic)||current.mic!==mic||current.remote!==remote){recovery.interrupt();return;}
@@ -229,11 +249,9 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
             analyser.getFloatTimeDomainData(remoteSamples);let sum=0;for(const x of remoteSamples)sum+=x*x;
             isolated=sum/remoteSamples.length<0.00006;
           }
-          const data=e.inputBuffer.getChannelData(0),factor=e.inputBuffer.sampleRate/RATE,n=Math.floor(data.length/factor);
-          if(!n)return;
-          const pcm=new Int16Array(n);let power=0;
-          for(let i=0;i<n;i++){const a=Math.floor(i*factor),b=Math.min(data.length,Math.max(a+1,Math.floor((i+1)*factor)));let x=0;for(let j=a;j<b;j++)x+=data[j];x/=(b-a);power+=x*x;pcm[i]=Math.round(Math.max(-1,Math.min(1,x))*32767);}
-          recovery.frame(pcm,power/n>0.0001,isolated);
+          const {pcm,voice}=monoFrame(e.inputBuffer);
+          recovery.frame(pcm,voice,isolated);
+          try{review?.frame(pcm,voice,isolated);}catch{/* Solo observación. */}
         };
       }catch{disconnect();}
     }

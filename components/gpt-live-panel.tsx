@@ -62,6 +62,10 @@ import { ClinicalMonitor, connectReports, withDiagnostic, diagnosticNotice } fro
 import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
+import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
+import { isLiveVoiceModel } from "@/lib/live-models";
+import { IncidentCapture, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
+import { operationReceipt } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
@@ -350,6 +354,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   /** Borrador por cuyos valores faltantes ya se preguntó: la respuesta («déjalos por definir») autoriza guardarlo así. */
   const budgetPricesAskedRef=useRef<{draftId:string;patientId:number;revision:string;turn:number;redirectTurn?:number;screenPatient:number|null}|null>(null);
   const priceAudio=useRef<ReturnType<typeof watchBudgetAnswer>|null>(null);
+  const recording=useRef<IncidentCapture|null>(null);
+  const releaseVoiceLock=useRef<(()=>void)|undefined>(undefined);
+  const [captureStatus,setCaptureStatus]=useState<"off"|"on"|"saved"|"missing">("off");
   const recoveryClose=useRef<(()=>void)|null>(null);
   const budgetSaveConfirmationRef=useRef<{turn:number;id:string;speech:number;finalSeq:number;finalItem:string|null}|null>(null);
   const speechCountRef=useRef(0);
@@ -940,6 +947,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     peerRef.current = null;
     priceAudio.current?.cancel();priceAudio.current=null;
     recoveryClose.current?.();recoveryClose.current=null;
+    recording.current?.stop();recording.current=null;
+    releaseVoiceLock.current?.();releaseVoiceLock.current=undefined;
     releaseMicStream(streamRef.current);
     // Al terminar la conversación el micrófono se apaga de inmediato (no queda 2 min «en reserva»): con la captura viva el
     // teléfono sigue en modo llamada y la música o la radio no reanudan (reporte de Luis y Alejandro, 13-dic-2026).
@@ -1644,6 +1653,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           });
         };
       }
+      // Conservar el gesto de Safari hasta iniciar micrófono y salida. Aún no se ha enviado la oferta.
+      if(!startsInChat){
+        const release=await voiceLock("shared");
+        if(!orchestratorRef.current.isCurrent(operationEpoch)){release?.();return;}
+        if(!release)throw Error("Cierra la revisión de audio antes de hablar con Niza.");
+        releaseVoiceLock.current=release;
+      }
       let spokenList:{draft:ReturnType<typeof singleListedBudget>}|null=null;
       let waitedForSpeech=-1;
       let statusReader=createBudgetStatusReader();
@@ -1671,8 +1687,24 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
+      let review:IncidentCapture|undefined;
+      const grant=directTap&&recoveryContext?pendingConsent(taskScope,true):undefined;
+      if(grant){
+        review=new IncidentCapture(grant.until,
+          ()=>taskScopeRef.current===grant.scope&&!document.hidden&&!chatOpenRef.current&&monitorRef.current===monitor?
+            JSON.stringify([handoffScope.current,screenRef.current?.patientId??null]):"",
+          ()=>voiceConfirmations.active()?.id,
+          (event,body,signal)=>uploadIncident(grant,operationReceipt(event),body,signal),setCaptureStatus);
+        const observer=review;
+        recording.current=review;
+        monitor.observer=(event,turn)=>observer.observe(event,turn);
+        const revoke=()=>observer.stop();
+        document.addEventListener("visibilitychange",revoke,{once:true});
+        channel.addEventListener("close",()=>{document.removeEventListener("visibilitychange",revoke);revoke();});
+        setCaptureStatus("on");
+      }
       const inputTurns=new LiveInputTurns();
-      const askVoiceConfirmation:typeof voiceConfirmations.ask = (name,args,question,now,pendingDrafts)=>{
+      const createVoiceConfirmation:typeof voiceConfirmations.ask = (name,args,question,now,pendingDrafts)=>{
         if(startsInChat&&name!=="discard_budget_draft")return standardVoiceQuestion(name,args,question,now);
         const previous=voiceConfirmations.active();
         const offer=voiceConfirmations.ask(name,args,question,now,pendingDrafts);
@@ -1761,11 +1793,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           const voiceEvent=expectedVoiceEvent(message);
           if(voiceEvent==="begin")expectedVoiceAt.current=Date.now();
           else if(voiceEvent==="end")expectedVoiceAt.current=0;
-          if(inputEvent)monitor.voice.event(message,intentMode(),inputEvent.begin??false);
+          if(inputEvent){
+            const accepted=monitor.voice.event(message,intentMode(),inputEvent.begin??false);
+            try{if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered);}catch{/* Solo diagnóstico. */}
+          }
           else if(message.item_id || (message.event as {item_id?:unknown}|undefined)?.item_id)monitor.voice.event(message,intentMode());
         }
         if(!inputEvent)return;
         message=inputEvent.message;
+        if(review)try{
+          if(message.type==="session.output_transcript.delta")review.output(message.delta,false);
+          if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed")
+            review.output(message.transcript??message.text,true);
+        }catch{/* Solo diagnóstico. */}
         if(!recovered&&message.type==="session.input_transcript.done")transcriptRecovery?.nativeFinal();
         reasoningRef.current?.handle(message);
         enginesRef.current?.handle(message);
@@ -1877,6 +1917,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
             const responseOutdated=()=>!startsInChat&&inputTurns.staleResponse(message);
             const diagnosticTurn=monitor.voice.bind(message,mode);
+            try{review?.target(diagnosticTurn,explicitScope);}catch{/* Solo diagnóstico. */}
+            const askVoiceConfirmation:typeof voiceConfirmations.ask=(...args)=>{
+              const offer=createVoiceConfirmation(...args);
+              try{review?.ask(offer.confirmationId,offer.question,diagnosticTurn);}catch{/* Solo diagnóstico. */}
+              return offer;
+            };
             let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints,diagnosticTurn);
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
             const docRequest=observeDocumentRequest(observe);
@@ -1994,6 +2040,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     message:decision==="wait"
                       ?"La respuesta de voz no llegó completa. Lo preparado sigue intacto; espera una confirmación clara sin repetir la acción."
                       :"La respuesta o el destino cambió. No ejecuté la acción; conserva lo preparado y sigue la orden vigente."};
+                  if(decision==="wait")try{review?.unanswered(lateTicket.id,diagnosticTurn);}catch{/* Solo diagnóstico. */}
                   observe(decision==="wait"?"confirmation_incomplete":"confirmation_mismatch","blocked",performance.now()-started);
                 }
               }
@@ -3802,7 +3849,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   sameTurnAtCall() && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
                   orchestratorRef.current.isCurrent(operationEpoch) && voiceStatusRef.current==="connected" &&
                   handoffScope.current===originScope && !chatOpenRef.current, (reason)=>{
-                    const stall=monitor.begin("stall_"+item.name,mode,performance.now(),()=>[],explicitScope??patientAtCall);
+                    const stall=monitor.begin("stall_"+item.name,mode,performance.now(),()=>[],explicitScope??patientAtCall,{},diagnosticTurn);
                     stall?.startStall(reason);
                     return stall;
                   });
@@ -4093,7 +4140,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if(recoveryContext&&transcriptRecovery){
         const stopCapture=attachTranscriptRecovery(recoveryContext,()=>({
           mic:streamRef.current,remote:remoteStreamRef.current,valid:recoveryValid(),quiet,
-        }),transcriptRecovery);
+        }),transcriptRecovery,review);
         recoveryClose.current=stopCapture;
         channel.addEventListener("close",stopCapture);
       }
@@ -4209,6 +4256,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           : data.greeting || "";
       }
       if (resumesMobileCall) callResumePendingRef.current = false;
+      if(review&&isLiveVoiceModel(data.model))review.model=data.model;
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
       if(!mobileSession && peerRef.current===peer && orchestratorRef.current.isCurrent(operationEpoch) && !finalizedRef.current){
         rescue.connect(peer,data.model,content=>{
@@ -4661,7 +4709,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     </label>
     {attachedImage&&<><span className="break-all">{attachedImage.name}</span><button type="button" onClick={()=>attachImage(null)} className="underline">Quitar</button></>}
   </div>;
+  const captureControl=captureStatus!=="off"&&<button type="button" onClick={()=>recording.current?.stop()} className="rounded-lg bg-amber-50 px-2 py-2 text-xs font-semibold text-amber-950">
+    {captureStatus==="missing"?"No se guardó el último audio":captureStatus==="saved"?"Audio de atasco guardado":"Diagnóstico de voz activo"} · Detener captura
+  </button>;
   const chatPanel = <div className={expandedChat ? "flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden text-left" : "w-full max-w-sm space-y-2 text-left"} data-testid="niza-chat">
+    {captureControl}
     {diagnosticMessage&&<p role="status" data-testid="niza-registration" className="shrink-0 break-words rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">{diagnosticMessage}</p>}
     {!chatOpen && whatsappHandoff}
     {!chatOpen && attachmentControl}
@@ -4819,6 +4871,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     return (
       <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
         {wakeControl()}
+        {captureControl}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
         <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
@@ -4888,6 +4941,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         <p className="text-xs text-[#6b6a7c]">Al agotarse los minutos, Niza se corta sola y no se activa hasta que se renueven; avisa a los 5 minutos y a 1 minuto del corte.</p>
       </div>
 
+      <NizaVoiceIncidents key={taskScope} active={captureStatus!=="off"} />
       <NizaDiagnostics />
       </>}
 

@@ -1,0 +1,189 @@
+import {needsEvidence,packRecording,type Recording} from "./niza-audio-incident.ts";
+import type {Operation} from "./niza-operations.ts";
+import {recoveryWave} from "./niza-transcript-recovery.ts";
+
+export const incidentEndpoint="/api/live/voice-incidents?action=";
+const grantKey="speakdent.voice.review.v1";
+export type Grant={scope:string;grant:string;until:number};
+export function pendingConsent(scope:string,consume=false):Grant|undefined{
+  try{
+    const item:Grant|null=JSON.parse(sessionStorage.getItem(grantKey)||"null");
+    if(consume||item&&item.until<=Date.now())sessionStorage.removeItem(grantKey);
+    if(item&&scope&&item.scope===scope&&item.until>Date.now()&&item.grant)return item;
+  }catch{/* El modo privado no debe activar una grabación. */}
+}
+export function setConsent(value?:Grant){
+  if(value)sessionStorage.setItem(grantKey,JSON.stringify(value));
+  else sessionStorage.removeItem(grantKey);
+}
+
+// Todas las sesiones de voz comparten el bloqueo. Escuchar un clip exige uso exclusivo,
+// también respecto de otras pestañas del mismo navegador.
+export function voiceLock(mode:"shared"|"exclusive"):Promise<(()=>void)|undefined>{
+  if(!navigator.locks)return Promise.resolve(mode==="shared"?()=>{}:undefined);
+  return new Promise(resolve=>{
+    void navigator.locks.request("speakdent-niza-voice",{mode,ifAvailable:true},lock=>{
+      if(!lock){resolve(undefined);return;}
+      return new Promise<void>(release=>resolve(release));
+    }).catch(()=>resolve(mode==="shared"?()=>{}:undefined));
+  });
+}
+
+class Segment{
+  frames:Int16Array[]=[];
+  n=0;voiced=0;silence=0;
+  ended=0;
+  created=Date.now();
+  add(frame:Int16Array,voice:boolean){
+    if(this.ended)return;
+    if(this.n+frame.length>35*16000){this.ended=Date.now();return;}
+    this.frames.push(frame);this.n+=frame.length;
+    if(voice){this.voiced+=frame.length;this.silence=0;}
+    else this.silence+=frame.length;
+    if(this.silence>=11200)this.ended=Date.now();
+  }
+  wave(){return this.voiced>=1920?recoveryWave(this.frames,this.n):undefined;}
+}
+type Question={id:string;offer:string;said:string;audio?:Segment;order?:Segment;origin:string;turn:number};
+type Utterance={turn:number;live:string;final:boolean;reference:string;audio:Segment;question?:Question;sent?:boolean};
+type Delivery=(e:Operation,body:Blob,signal:AbortSignal)=>Promise<boolean>;
+
+export async function uploadIncident(grant:Grant,receipt:Promise<boolean>|undefined,body:Blob,signal:AbortSignal){
+  if(!receipt||signal.aborted)return false;
+  let timeout:ReturnType<typeof setTimeout>|undefined;
+  try{
+    if(!await Promise.race([receipt,new Promise<false>(resolve=>{timeout=setTimeout(()=>resolve(false),15000);})])||
+       signal.aborted||Date.now()>=grant.until)return false;
+  }finally{clearTimeout(timeout);}
+  const res=await fetch(incidentEndpoint+"store",{method:"POST",body,cache:"no-store",signal,redirect:"error",
+    headers:{"x-niza-grant":grant.grant}});
+  return res.ok&&(await res.json() as {ok?:boolean}).ok===true;
+}
+
+// Observador pasivo. Nunca accede a herramientas ni entrega texto al coordinador.
+export class IncidentCapture{
+  model="";
+  private turns=new Map<number,Utterance>();
+  private mic?:Segment;
+  private pending?:Question;
+  private alarms=new Map<string,ReturnType<typeof setTimeout>>();
+  private activeQuestion?:string;
+  private skipped=new Set<number>();
+  private context="";
+  private cancel=new AbortController();
+  private expires:ReturnType<typeof setTimeout>;
+  private current:()=>string;
+  private question:()=>string|undefined;
+  private send:Delivery;
+  private notice:(state:"off"|"saved"|"missing")=>void;
+  constructor(until:number,scope:()=>string,question:()=>string|undefined,send:Delivery,notice:IncidentCapture["notice"]){
+    this.current=scope;this.question=question;this.send=send;this.notice=notice;
+    this.expires=setTimeout(()=>this.stop(),Math.max(0,until-Date.now()));
+  }
+  private valid(){
+    if(this.cancel.signal.aborted)return false;
+    const context=this.current();
+    if(!context){this.stop();return false;}
+    if(this.context!==context){this.clear();this.context=context;}
+    if(this.pending&&this.pending.id!==this.question())this.pending=undefined;
+    const now=Date.now();
+    for(const [turn,u] of this.turns)if(now-u.audio.created>200000)this.turns.delete(turn);
+    if(this.pending?.order&&now-this.pending.order.created>200000)this.pending=undefined;
+    return true;
+  }
+  clear(){
+    this.turns.clear();this.pending=undefined;this.mic=undefined;this.skipped.clear();this.targets.clear();
+    for(const alarm of this.alarms.values())clearTimeout(alarm);
+    this.alarms.clear();
+  }
+  stop(){
+    if(this.cancel.signal.aborted)return;
+    this.cancel.abort();clearTimeout(this.expires);this.clear();this.notice("off");
+  }
+  frame(samples:Int16Array,voice:boolean,isolated:boolean){
+    if(!this.valid())return;
+    if(!isolated){if(this.mic)this.mic.ended||=Date.now();return;}
+    if(voice&&(!this.mic||this.mic.ended)){
+      this.mic=new Segment();this.activeQuestion=this.pending?.id;
+      if(this.pending?.audio)this.pending.audio.ended||=Date.now();
+    }
+    this.mic?.add(samples,voice);
+    if(this.mic?.ended&&Date.now()-this.mic.ended>10000)this.mic=undefined;
+  }
+  remote(samples:Int16Array,voice:boolean){
+    if(!this.valid()||!this.pending)return;
+    if(voice&&!this.pending.audio)this.pending.audio=new Segment();
+    this.pending.audio?.add(samples,voice);
+  }
+  ask(id:string,offer:string,turn:number|undefined){
+    if(!this.valid()||!id||id!==this.question()||this.pending?.id===id)return;
+    const u=[...this.turns.values()].at(-1);
+    if(turn===undefined||this.skipped.has(turn)||u&&u.turn>turn)return;
+    const order=u?.turn===turn?u:undefined;
+    if(order)order.audio.ended||=Date.now();
+    this.pending={id,offer:offer.slice(0,4000),said:"",order:order?.audio,origin:order?.live??"",turn};
+  }
+  output(delta:unknown,done:boolean){
+    if(this.valid()&&this.pending&&typeof delta==="string"&&delta)
+      this.pending.said=(done?delta:this.pending.said+delta).slice(0,4000);
+  }
+  words(turn:number,text:string,final:boolean,recovered=false){
+    if(!this.valid()||this.skipped.has(turn))return;
+    let u=this.turns.get(turn);
+    if(!u){
+      const audio=this.mic;
+      if(!audio||audio.ended&&Date.now()-audio.ended>10000||[...this.turns.values()].some(t=>t.audio===audio))return;
+      const question=this.activeQuestion===this.pending?.id?this.pending:undefined;
+      this.pending=undefined;
+      u={turn,audio,live:"",reference:"",final:false,question:question&&question.turn+1===turn?question:undefined};
+      this.turns.set(turn,u);
+      if(this.turns.size>3)this.turns.delete(this.turns.keys().next().value!);
+    }
+    if(recovered)u.reference=text.slice(0,4000);
+    else {u.live=text.slice(0,4000);u.final=final;}
+    if(final)u.audio.ended||=Date.now();
+  }
+  private targets=new Map<number,number>();
+  target(turn:number|undefined,id?:number){
+    if(!this.valid()||turn===undefined||!id)return;
+    const prior=this.targets.get(turn);
+    const parent=this.turns.get(turn)?.question?.turn??this.pending?.turn;
+    const inherited=parent===turn-1?this.targets.get(parent):undefined;
+    if(prior!==undefined&&prior!==id||inherited!==undefined&&inherited!==id){
+      this.skipped.add(turn);this.turns.delete(turn);this.pending=undefined;
+    }
+    this.targets.set(turn,id);
+    if(this.targets.size>64)this.targets.delete(this.targets.keys().next().value!);
+  }
+  // Una llamada sin texto solo puede señalar el audio nuevo de su propia pregunta.
+  unanswered(id:string,turn?:number){
+    if(!this.valid()||!this.pending||id!==this.pending.id||id!==this.activeQuestion||
+       turn!==this.pending.turn+1||this.turns.has(turn))return;
+    this.words(turn,"",false);
+  }
+  observe(e:Operation,turn?:number){
+    if(!this.valid()||turn===undefined||this.skipped.has(turn))return;
+    clearTimeout(this.alarms.get(e.id));this.alarms.delete(e.id);
+    if(e.result==="running"&&this.turns.has(turn)){
+      this.alarms.set(e.id,setTimeout(()=>{
+        this.alarms.delete(e.id);
+        this.store({...e,result:"stalled"},turn,e);
+      },Math.max(0,e.at+180000-Date.now())));
+      return;
+    }
+    this.store(e,turn,e);
+  }
+  private store(e:Operation,turn:number,receipt:Operation){
+    if(!this.valid()||!needsEvidence(e)||this.skipped.has(turn))return;
+    const u=this.turns.get(turn);
+    if(!u||u.sent)return;
+    const q=u.question,clip=u.audio.wave();
+    if(!clip){this.notice("missing");return;}
+    const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:{order:clip};
+    const body=packRecording({event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
+      origin:q?.origin??"",question:q?.said??"",offer:q?.offer??""},clips);
+    u.sent=true;
+    const signal=this.cancel.signal;
+    void this.send(receipt,body,signal).catch(()=>false).then(ok=>{if(!signal.aborted)this.notice(ok?"saved":"missing");});
+  }
+}

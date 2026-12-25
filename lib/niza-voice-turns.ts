@@ -96,6 +96,7 @@ export class VoiceTurns{
       this.clear=setTimeout(()=>{this.buffer="";},45000);
       if(done)this.intent.heard(this.seq,mode,this.buffer);
       else this.intent.preview(this.seq,mode,this.buffer);
+      return {turn:this.seq,text:this.buffer,final:done};
     }catch{/* Un evento incompleto no interrumpe la voz. */}
   }
   // Fijar el turno al recibir la llamada, antes de esperar la cola o una subacción.
