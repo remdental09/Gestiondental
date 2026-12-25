@@ -46,8 +46,8 @@ export function budgetPriceDecisionUncorrelated(text:string,pending:unknown,corr
 }
 
 /** Una respuesta no vinculada no autoriza guardar; permite una respuesta vinculada posterior. */
-export function budgetPriceAfterUncorrelated<T extends {redirectTurn?:number}>(pending:T,turn:number):T {
-  return {...pending,redirectTurn:turn};
+export function budgetPriceAfterUncorrelated<T extends {redirectTurn?:number}>(pending:T,turn:number,current=true):T {
+  return current?{...pending,redirectTurn:turn}:pending;
 }
 
 /** Nunca consumir el token antes de validar texto final, contexto y respuesta. */

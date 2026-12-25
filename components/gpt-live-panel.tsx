@@ -2699,6 +2699,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         return {...question,action:"save_budget_draft",arguments:input,message:"Haz solo esta pregunta. Espera la respuesta del profesional; con su sí, llama save_budget_draft con arguments y confirmationId. Si indica un valor, modifica su fila. No repitas make_budget sin nuevos datos."};
                       };
                       const repeatPriceQuestion=(pending:{patientId:number;draftId:string;revision:string})=>{
+                        if(!current()||!turnIsCurrent())return {ok:false,saved:false,reason:"save_context_changed",message:"Cambió la conversación. El borrador sigue intacto."};
+                        const active=pendingBudgetPrice();
+                        if(!active||active.patientId!==pending.patientId||active.draftId!==pending.draftId||active.revision!==pending.revision)
+                          return {ok:false,saved:false,reason:"save_context_changed",message:"Cambió el borrador. Identifica el vigente antes de confirmar."};
+                        budgetPricesAskedRef.current=budgetPriceAfterUncorrelated(active,budgetTurnRef.current);
                         const previous=budgetSaveConfirmationRef.current;
                         const next=offerBudgetSave({patientId:pending.patientId,draftId:pending.draftId,revision:pending.revision,allowUndefinedValues:true});
                         if(previous&&!finalTranscriptItemRef.current&&budgetSaveConfirmationRef.current)
@@ -2722,14 +2727,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const priceTicket=budgetSaveConfirmationRef.current;
                         const priceFinal=budgetPriceFinalAfterOffer(priceTicket,finalTranscriptSeqRef.current,budgetTurnRef.current,finalTranscriptOriginRef.current,chatOpenRef.current);
                         const priceCorrelated=budgetPriceFinalAuthorized(utteranceRef.current,priceFinal,chatOpenRef.current,priceTicket?.finalItem??null,finalTranscriptItemRef.current);
-                        const uncorrelatedDecision=budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceDecisionUncorrelated(utteranceRef.current,pendingPrice,priceCorrelated);
-                        if(uncorrelatedDecision&&pendingPrice)budgetPricesAskedRef.current=budgetPriceAfterUncorrelated(pendingPrice,budgetTurnRef.current);
+                        const uncorrelatedDecision=turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceDecisionUncorrelated(utteranceRef.current,pendingPrice,priceCorrelated);
+                        const uncorrelatedNewFinal=uncorrelatedDecision&&!!priceTicket&&finalTranscriptSeqRef.current>priceTicket.finalSeq;
                         // La autorización de una revisión pendiente queda reservada al guardado exacto. No la hereda una composición.
                         if(input.save===true&&!pendingPrice&&!priceReply&&turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&isBudgetUndefinedValueAuthorization(utteranceRef.current))input.allowUndefinedValues=true;
                         else delete input.allowUndefinedValues;
                         const composeTurn=budgetTurnRef.current;
                         result=!current()||args.save===true&&!turnIsCurrent()?{ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden antes de preparar y guardar. No se cambió nada; conserva el borrador identificado y sigue la orden vigente."}
-                          :uncorrelatedDecision&&pendingPrice?repeatPriceQuestion(pendingPrice)
+                          :uncorrelatedNewFinal&&pendingPrice?repeatPriceQuestion(pendingPrice)
+                          :uncorrelatedDecision?{ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await (budgetActionRef.current?.(item.name,input,undefined,input.save===true)??{ok:false,message:"Editor de presupuestos no disponible."});
@@ -2766,7 +2772,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const finalText=budgetTranscriptFinalRef.current?utteranceRef.current:"";
                         const pendingPrice=pendingBudgetPrice();
                         const uncorrelatedPending=budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceDecisionUncorrelated(finalText,pendingPrice,hasNewFinal);
-                        if(uncorrelatedPending&&pendingPrice)budgetPricesAskedRef.current=budgetPriceAfterUncorrelated(pendingPrice,budgetTurnRef.current);
+                        const uncorrelatedNewFinal=uncorrelatedPending&&!!ticket&&finalTranscriptSeqRef.current>ticket.finalSeq;
                         const answerTurn=budgetPriceAnswerTurn(pendingPrice,budgetTurnRef.current,hasNewFinal);
                         const answerToPriorQuestion=prior?.result.needsPriceDecision===true&&prior.result.needsVoiceConfirmation===true&&
                           prior.screenPatient===visible&&(prior.editorKey??null)===(editorKeyAtCall??null)&&
@@ -2775,8 +2781,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           budgetPriceConfirmation(finalText,pendingPrice,args,answerTurn,ticketMatches);
                         const waitingForPriceFinal=deferredBudgetPriceConfirmation&&matchingTicket&&!budgetTranscriptFinalRef.current&&
                           !!pendingPrice&&pendingPrice.draftId===args.draftId&&pendingPrice.patientId===args.patientId&&pendingPrice.revision===args.revision;
-                        const debug=(window as unknown as {__nizaPriceDebug?:Array<Record<string,unknown>>}).__nizaPriceDebug;
-                        debug?.push({final:budgetTranscriptFinalRef.current,hasNewFinal,matchingTicket,ticketMatches,newFinal,answerToPriorQuestion,waitingForPriceFinal,uncorrelatedPending,sameTurn:prior?.turn===saveTurn,priorWaiting:prior?.result.needsPriceDecision===true,priorScreen:prior?.screenPatient===visible,priorEditor:(prior?.editorKey??null)===(editorKeyAtCall??null),priorDraft:prior?.result.draftId===pendingPrice?.draftId,priorPatient:prior?.result.patientId===pendingPrice?.patientId,priorRevision:prior?.result.revision===pendingPrice?.revision,hasPending:!!pendingPrice,turn:budgetTurnRef.current,pendingTurn:pendingPrice?.turn,redirectTurn:pendingPrice?.redirectTurn,answerTurn,speech:speechCountRef.current,ticketSpeech:ticket?.speech,origin:finalTranscriptOriginRef.current,seq:finalTranscriptSeqRef.current,ticketSeq:ticket?.finalSeq,hasPreviousItem:!!ticket?.finalItem,hasCurrentItem:!!finalTranscriptItemRef.current,sameItem:ticket?.finalItem===finalTranscriptItemRef.current});
                         if(!baseCurrent()||rememberedDraft!==budgetDraftIdRef.current||rememberedPatient!==budgetDraftPatientRef.current){
                           result={ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden, la ficha o el borrador. Verifica el destino antes de guardar."};
                         }else if(prior?.turn===saveTurn && (prior.result.saved===true||prior.result.uncertain===true||prior.result.needsPriceDecision===true&&prior.result.needsVoiceConfirmation===true&&!answerToPriorQuestion&&!waitingForPriceFinal&&!uncorrelatedPending)){
@@ -2800,7 +2804,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           const ambiguous=!editorKey&&(partialConflict||typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient);
                           const useRemembered=rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
                           const effectiveArgs=priceReply&&pendingPrice?{...args,draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision}:editorKey?(confirmed&&args.allowUndefinedValues===true?args:{}):useRemembered?{...args,draftId:rememberedDraft}:args;
-                          if(uncorrelatedPending&&pendingPrice){trace.add("context","waiting");result=repeatPriceQuestion(pendingPrice);}
+                          if(uncorrelatedNewFinal&&pendingPrice){trace.add("context","waiting");result=repeatPriceQuestion(pendingPrice);}
+                          else if(uncorrelatedPending){trace.add("context","waiting");result={ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."};}
                           else if(priceTicket&&!confirmed&&!budgetTranscriptFinalRef.current&&matchingTicket){trace.add("context","waiting");result={ok:false,saved:false,executed:false,reason:"price_transcript_pending",message:"La respuesta todavía no se transcribió completa. Espera el texto final antes de volver a comprobar esta confirmación; no guardes ni prepares otro borrador."};}
                           else if(priceTicket&&!confirmed){trace.add("context","failed");result={ok:false,saved:false,reason:"price_confirmation_invalid",message:"No pude vincular la respuesta a esa pregunta. El borrador sigue intacto; revisa la conexión antes de volver a confirmar."};}
                           else if(priceTargetMismatch){trace.add("context","failed");result={ok:false,saved:false,reason:"price_reply_target_mismatch",message:"La decisión de precio estaba vinculada a otro borrador o revisión. No se guardó nada. Usa únicamente el borrador de la pregunta pendiente.",arguments:{draftId:pendingPrice!.draftId,patientId:pendingPrice!.patientId,revision:pendingPrice!.revision,allowUndefinedValues:true}};}

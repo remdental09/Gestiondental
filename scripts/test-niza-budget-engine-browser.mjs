@@ -118,7 +118,6 @@ async function session({width,voice,label}){
   if(path==='/api/live/session')return send({sessionId:'simulada',sdp:'v=0',startupSeeded:true});
   return send({});
  });
- await p.addInitScript(()=>{window.__nizaPriceDebug=[]});
  await p.goto('http://localhost/');
  await p.addStyleTag({content:style});
  await p.evaluate(()=>{
@@ -371,7 +370,6 @@ try{
   const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
   assert.equal(wrongCompose.reason,'price_reply_save_only',JSON.stringify(wrongCompose));assert.equal(wrongCompose.arguments.draftId,fidelityPrepared.draftId);assert.equal(wrongCompose.arguments.patientId,1);assert.equal(store.writes,writesFidelity);
   const fidelityAccepted=await s.run('Sí, guárdalo','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
-  if(!fidelityAccepted.verified)console.log('PRICE_DEBUG',JSON.stringify((await s.p.evaluate(()=>window.__nizaPriceDebug)).slice(-8)));
   assert.equal(fidelityAccepted.verified,true,JSON.stringify(fidelityAccepted));assert.equal(store.writes,writesFidelity+1);
   if(voice){
    const beforeChangedTurn=store.writes;

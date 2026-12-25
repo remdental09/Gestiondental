@@ -123,6 +123,7 @@ test("la confirmación conserva paciente, borrador, revisión y token aprobado",
   assert.equal(budgetPriceConfirmation("Sí",redirected,args,5,true),true);
   assert.equal(budgetPriceConfirmation("Sí",redirected,args,6,true),false);
   const afterBlocked=budgetPriceAfterUncorrelated(pending,4);
+  assert.equal(budgetPriceAfterUncorrelated(pending,4,false),pending);
   assert.equal(budgetPriceConfirmation("Sí",afterBlocked,args,5,true),true);
   assert.equal(budgetPriceConfirmation("Sí",afterBlocked,{...args,patientId:8},5,true),false);
   assert.equal(budgetPriceAnswerTurn(pending,3,true),4);
