@@ -1,3 +1,4 @@
+import {audioStages} from "./android-audio-guard.ts";
 import {uiStages} from "./niza-ui-diagnosis.ts";
 import {intentStages} from "./niza-intent.ts";
 import type { TracePoint, TraceCode } from "./live-diagnostic-trace.ts";
@@ -70,6 +71,7 @@ const stopSources = {
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  ...audioStages,
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",
   background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
@@ -240,4 +242,5 @@ export function observeDocumentRequest(step:Observe,request:typeof fetch=fetch):
     return res;
   };
 }
+
 

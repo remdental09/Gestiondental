@@ -27,7 +27,7 @@ export function incident(row:Operation,now=Date.now()){
   const gaps:string[]=[];
   if(order&&row.mode!=="text"&&result!=="voice_connected"){
     if(has("voice_missing"))gaps.push("Falta la transcripción de voz.");
-    else if(has("voice_partial"))gaps.push("Solo llegaron fragmentos de voz.");
+    else if(has("voice_partial"))gaps.push("El diagnóstico consolidó fragmentos de voz; no consta un final asociado al turno.");
     else if(!has("voice_final"))gaps.push("No consta si llegó la frase completa.");
   }
   if(has("multiple_attempts"))gaps.push("Hubo varios intentos. Revisa cada resultado en el recorrido antes de atribuir una causa.");
@@ -122,3 +122,4 @@ export function incidentSummary(rows:Operation[],now:number){
     .sort((a,b)=>b.flows-a.flows||b.count-a.count);
   return {gaps,loops,recurring:recurring.slice(0,20),omitted:Math.max(0,recurring.length-20)};
 }
+

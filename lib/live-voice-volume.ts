@@ -42,13 +42,15 @@ export type VoiceAudioContext = {
   state: string;
   destination: unknown;
   resume: () => Promise<void>;
+  addEventListener?: (type: "statechange", listener: () => void) => void;
+  removeEventListener?: (type: "statechange", listener: () => void) => void;
   close: () => Promise<void>;
   createGain: () => GainLike;
   createMediaStreamSource: (stream: MediaStream) => SourceLike;
 };
 type AudioLike = { muted: boolean; srcObject: unknown };
 
-type Graph = { ctx: VoiceAudioContext; source: SourceLike; gain: GainLike; stream: MediaStream };
+type Graph = { ctx: VoiceAudioContext; source: SourceLike; gain: GainLike; stream: MediaStream; stateChanged?:()=>void };
 let percent: number = VOICE_VOLUME_NORMAL;
 let confirmedPercent: number = VOICE_VOLUME_NORMAL;
 let graph: Graph | null = null;
@@ -64,7 +66,8 @@ let makeContext: () => VoiceAudioContext | null = () => {
 
 export const voiceVolume = () => percent;
 // El <audio> directo se silencia siempre que la cadena de Web Audio esté sonando (también al 100 % mientras se arrastra la barra).
-const boosted = () => graph?.ctx.state === "running";
+export const voiceOutputAmplified = () => graph?.ctx.state === "running";
+const boosted = voiceOutputAmplified;
 
 function teardown() {
   graphEpoch++;
@@ -72,6 +75,7 @@ function teardown() {
   const old = graph;
   graph = null;
   if (!old) return;
+  if(old.stateChanged)old.ctx.removeEventListener?.("statechange",old.stateChanged);
   try { old.source.disconnect(); old.gain.disconnect(); } catch { /* ya desconectado */ }
   void old.ctx.close().catch(() => undefined);
 }
@@ -95,7 +99,17 @@ async function ensureGraph(): Promise<boolean> {
     gain.connect(ctx.destination);
     if (ctx.state !== "running") await ctx.resume().catch(() => undefined);
     if (ctx.state !== "running" || epoch !== graphEpoch || target !== stream) { void ctx.close().catch(() => undefined); return false; }
-    graph = { ctx, source, gain, stream: target };
+    const stateChanged=()=>{
+      if(graph?.ctx!==ctx)return;
+      // Si el navegador suspende Web Audio, conservar inmediatamente la salida directa.
+      if(ctx.state!=="running"){
+        ++volumeRevision;
+        percent=confirmedPercent=VOICE_VOLUME_NORMAL;
+        teardown();syncElement();announce();
+      }else syncElement();
+    };
+    graph = { ctx, source, gain, stream: target, stateChanged };
+    ctx.addEventListener?.("statechange",stateChanged);
     return true;
   } catch {
     if (ctx) void ctx.close().catch(() => undefined);
@@ -105,6 +119,13 @@ async function ensureGraph(): Promise<boolean> {
   const job = build();
   creating = job;
   try { return await job; } finally { if (creating === job) creating = null; }
+}
+
+export function syncVoiceOutput() {
+  if(graph&&graph.ctx.state!=="running"){
+    ++volumeRevision;percent=confirmedPercent=VOICE_VOLUME_NORMAL;teardown();announce();
+  }
+  syncElement();
 }
 
 function syncElement() {
@@ -182,3 +203,4 @@ export function resetVoiceVolumeForTests(factory?: () => VoiceAudioContext | nul
   stream = null;
   if (factory) makeContext = factory;
 }
+

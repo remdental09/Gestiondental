@@ -6,12 +6,13 @@ import { stageLabels, traceCodeLabels } from "./live-diagnostic-trace.ts";
 import { validBudgetDiagnostic } from "./niza-budget-diagnostic.ts";
 
 // Diccionario cerrado compartido por el navegador, el receptor y el panel.
-export const areas = { intentions:"Órdenes y ejecución", ...universalAreas, stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
+export const areas = { intentions:"Órdenes y ejecución", audio_health:"Audio y transporte", ...universalAreas, stalls:"Atascos de pantalla", agenda:"Correo de agenda", search:"Búsqueda", evolution:"Evolución", chart:"Odontograma", intake:"Ingreso", documents:"Documentación" };
 export const platforms = { pc:"PC", android:"Android", ios:"iOS" };
 export const browsers = { chrome:"Chrome", edge:"Edge", safari:"Safari", firefox:"Firefox", samsung:"Samsung Internet", webview:"WebView", other:"Otro" };
 export const modes = { hands:"Manos libres", screen:"Con pantalla", quiet:"Silencioso", text:"Chat" };
 export const tools = {
   intent_review:["intentions","Evaluar orden"],
+  audio_route_check:["audio_health","Comprobar audio de Niza"],
   ...universalTools,
   ...voiceTools,
   stall_find_ui_element:["stalls","Atasco al buscar un control"],
@@ -207,4 +208,5 @@ export function cause(result:Result,points:Point[],online=true):Signal {
   if(point.stage==="post_read"||point.stage==="pre_read")return "readback";
   return "unknown";
 }
+
 

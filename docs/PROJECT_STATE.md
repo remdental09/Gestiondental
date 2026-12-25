@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Audio móvil · 24 de diciembre de 2026
+
+Manos libres de Android supervisa las pistas, disponibilidad de reproducción y avance de RTP, sin inferir una avería por silencio natural. Web Audio vuelve a la salida directa si se suspende. El diagnóstico registra códigos de transporte, eventos parciales/finales recibidos y respuesta del proveedor; no guarda texto, identificadores RTP ni valores de energía. Los eventos de audio se separan de las operaciones clínicas. El supervisor intenta recuperar la ruta existente y, ante 30 segundos de interrupción persistente, cierra únicamente si no hay trabajo protegido. No se repite una escritura ni se vuelve a enviar una orden. El mínimo contable de 15 segundos sigue vigente; el tiempo observado no equivale al consumo facturable del proveedor. Pendiente prueba física en Chrome Android, cápsula, Bluetooth y llamadas.
+
 ## Arancel personal · 24 de diciembre de 2026
 
 Configuración → Aranceles permite usar solo las prestaciones creadas o importadas por el profesional. La preferencia se guarda por identidad personal en tariff_preferences (scope:custom-only). Es reversible y conserva el catálogo, sus precios y los planes anteriores. Rige incluso con lista vacía y al consultar ocultas. Diagnóstico distingue las esperas por valor, prestación, elección o aclaración sin guardar el texto.

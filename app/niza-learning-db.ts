@@ -32,7 +32,7 @@ async function activity(db:D1Database,now:number){
   const {results}=await db.prepare(`SELECT platform,mode,build,
     SUM(CASE WHEN result='voice_connected' THEN 1 ELSE 0 END) AS connections,
     SUM(CASE WHEN tool='intent_review' AND result!='voice_connected' THEN 1 ELSE 0 END) AS reviews,
-    SUM(CASE WHEN tool!='intent_review' THEN 1 ELSE 0 END) AS operations,
+    SUM(CASE WHEN tool NOT IN ('intent_review','audio_route_check') THEN 1 ELSE 0 END) AS operations,
     CAST(MAX(at_ms)/3600000 AS INTEGER)*3600000 AS lastHour
     FROM niza_operations WHERE at_ms BETWEEN ? AND ? AND build IN (SELECT build FROM niza_release_metrics WHERE measured BETWEEN ? AND ?)
     GROUP BY platform,mode,build ORDER BY lastHour DESC,build DESC LIMIT 101`)
@@ -120,3 +120,4 @@ export async function diagnosticMcp(request:Request,env:Config,ownerId:string){
     return reply({content:[{type:"text",text:JSON.stringify(report)}],structuredContent:report});
   }catch{return error(-32603,"Diagnóstico no disponible.");}
 }
+
