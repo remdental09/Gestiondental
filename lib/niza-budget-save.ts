@@ -15,8 +15,8 @@ export function budgetPriceAnswerForDraft(text:string, pending:{draftId:string;r
 }
 
 /** Una confirmación de una revisión existente nunca puede convertirse en una composición de filas nuevas. */
-export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number}|null,draftId:unknown,turn:number):boolean {
-  return !!pending&&pending.draftId===draftId&&turn>pending.turn&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text));
+export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number}|null,turn:number):boolean {
+  return !!pending&&turn>pending.turn&&(explicitBudgetPriceAnswer(text)||turn===pending.turn+1&&isBudgetSaveAffirmation(text));
 }
 
 type Args = Record<string, unknown>;

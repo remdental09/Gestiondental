@@ -314,6 +314,8 @@ try{
   assert.match(fidelityPrepared.rows[0].treatment,/diente natural/i);
   const fidelityAsk=await s.run('Guárdalo','save_budget_draft',{draftId:fidelityPrepared.draftId});
   assert.equal(fidelityAsk.needsPriceDecision,true,JSON.stringify(fidelityAsk));assert.equal(fidelityAsk.needsVoiceConfirmation,true);assert.equal(store.writes,writesFidelity);
+  const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
+  assert.equal(wrongCompose.reason,'price_reply_save_only',JSON.stringify(wrongCompose));assert.equal(wrongCompose.arguments.draftId,fidelityPrepared.draftId);assert.equal(wrongCompose.arguments.patientId,1);assert.equal(store.writes,writesFidelity);
   const fidelityAccepted=await s.run('Sí','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
   assert.equal(fidelityAccepted.verified,true,JSON.stringify(fidelityAccepted));assert.equal(store.writes,writesFidelity+1);
   if(voice){
