@@ -276,7 +276,7 @@ export class ClinicalMonitor {
   private audioFlow?:string;
   private audioSeen=new Set<string>();
   audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode){
-    if(mode==="text"||mode==="quiet")return;
+    if(mode==="text"||mode==="quiet"&&!stage.startsWith("audio_recovery_"))return;
     const key=stage+":"+code;
     if(this.audioSeen.has(key))return;
     this.audioSeen.add(key);

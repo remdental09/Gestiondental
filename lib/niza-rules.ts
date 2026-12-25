@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "recuperacion-transcripcion-turno", tipo: "motor", motores: "base",
+    orden: ["transcripcion incompleta", "recupera la orden"], ejemplo: "Recupera la orden si la transcripción incompleta no termina",
+    regla: "Ante voz incompleta, conserva la propuesta; el coordinador puede recuperar el audio del mismo turno sin reenviar la orden. Si la transcripción discrepa, cambió la ficha o falta evidencia, no repitas ni escribas: pregunta solo lo necesario y relee el resultado previo.",
+    codigo: { archivo: "lib/niza-transcript-recovery.ts", contiene: "TranscriptRecovery" },
+    origen: { fecha: "2026-12-25", motivo: "Dos recorridos Android de la compilación anterior registraron RTP en ambas direcciones y fragmentos de transcripción, sin evento final." },
+    prueba: "tests/niza-transcript-recovery.test.mjs", estado: "vigente",
+  },
+  {
     id: "coordinacion-turno-destino-recibo", tipo: "motor", motores: "base",
     orden: ["comprueba si se guardo", "antes de volver a intentarlo", "repetir", "reintentar", "ya se guardo"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
     regla: "Mantén el destino de cada orden. Si cambia la ficha o la respuesta pertenece a otro turno, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",

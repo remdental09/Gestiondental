@@ -19,6 +19,9 @@ export const audioStages = {
   audio_output_packets:"Se observó transporte RTP de salida",
   audio_input_delta:"Fragmento de transcripción recibido",
   audio_input_final:"Evento final de transcripción recibido",
+  audio_recovery_requested:"Rescate de transcripción del turno solicitado",
+  audio_recovery_completed:"Transcripción completa recuperada del audio",
+  audio_recovery_unresolved:"Rescate de transcripción sin evidencia suficiente",
   audio_output_generated:"Evento de respuesta de voz recibido",
   audio_stats_unavailable:"Estadísticas de audio no disponibles",
 } as const;
