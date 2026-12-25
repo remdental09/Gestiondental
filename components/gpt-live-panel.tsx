@@ -2713,7 +2713,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                               budgetSaveConfirmationRef.current?.id===question.confirmationId);
                           }catch{/* Sin captura independiente se exige el final correlacionado original. */}
                         }
-                        return {...question,action:"save_budget_draft",arguments:input,message:"Haz solo esta pregunta. Espera la respuesta del profesional; con su sí, llama save_budget_draft con arguments y confirmationId. Si indica un valor, modifica su fila. No repitas make_budget sin nuevos datos."};
+                        return {...question,action:"save_budget_draft",arguments:input,message:"Haz solo esta pregunta, literalmente. Espera la respuesta del profesional; con su sí, llama save_budget_draft con arguments y confirmationId. Si indica un valor, modifica su fila. No repitas make_budget sin nuevos datos."};
                       };
                       const repeatPriceQuestion=(pending:{patientId:number;draftId:string;revision:string})=>{
                         if(!current()||!turnIsCurrent())return {ok:false,saved:false,reason:"save_context_changed",message:"Cambió la conversación. El borrador sigue intacto."};

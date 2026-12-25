@@ -32,10 +32,11 @@ export function watchBudgetAnswer(mic:MediaStream,remote:MediaStream,valid:()=>b
     const now=performance.now();
     if(!valid()||document.hidden||now-started>20000||!mic.active||!remote.active)return cancel();
     if(ctx.state!=="running")return;
+    if(!recorder&&input())return cancel();
     if(output()){lastOutput=now;if(recorder)cancel();return;}
     if(!recorder){
       if(!lastOutput||now-lastOutput<200||!heardPriceQuestion(question))return;
-      if(input())return cancel();
+
       try{
         recorder=new MediaRecorder(mic);
         recorder.ondataavailable=e=>{if(!controller.signal.aborted&&e.data.size)chunks.push(e.data);};
