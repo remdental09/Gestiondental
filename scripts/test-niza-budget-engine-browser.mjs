@@ -139,7 +139,14 @@ async function session({width,voice,label}){
  else await p.getByText('Escribir a Niza',{exact:true}).first().click();
  async function run(text,name,args={},options={}){
   const item={type:'function_call',name,arguments:JSON.stringify(args),call_id:'t'+(++seq)};
-  if(voice&&options.noTranscript){
+  if(voice&&options.fragments){
+   await p.evaluate(({item,events})=>{
+    window.receipt=null;
+    for(const event of events)mock.emit(event);
+    mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});
+   },{item,events:options.fragments});
+   await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
+  }else if(voice&&options.noTranscript){
    // La transcripción de la orden nunca llega (solo speech_started y la llamada).
    await p.evaluate(({item})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
@@ -272,6 +279,35 @@ try{
   assert.equal(again.budgetId,folio);assert.equal(store.writes,before+1);
   ok('A/B guardar '+tag,'folio '+folio);
   if(voice){
+   if(width===390){
+    const writes=store.writes;
+    const partial=(text,name,args={},extra=[])=>s.run('',name,args,{fragments:text?[
+     {type:'session.output_transcript.delta',delta:'Listo.'},
+     {type:'session.input_transcript.delta',delta:text},...extra]:[]});
+    const ids=new Set();
+    for(const patientId of [1,2]){
+     const made=await partial('Prepara otro presupuesto de exodoncia para la ficha de prueba '+patientId,'make_budget',
+      {patientId,target:'nuevo',items:[{treatment:'Exodoncia simple',where:patientId===1?'2.7':'2.6',price:'65 mil'}]});
+     assert.ok(made.draftId,JSON.stringify(made));
+     const target={patientId,draftId:made.draftId};
+     if(patientId===2){
+      const conflict=await partial('Guárdalo','save_budget_draft',{patientId:1,draftId:created.draftId});
+      assert.notEqual(conflict.saved,true,JSON.stringify(conflict));
+      assert.equal(store.writes,writes+1);
+     }
+     const done=await partial('Guárdalo','save_budget_draft',target);
+     assert.equal(done.verified,true,JSON.stringify(done));
+     assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.patientId,patientId);
+     ids.add(done.budgetId);
+     const retry=await partial('','save_budget_draft',target);
+     assert.equal(retry.budgetId,done.budgetId,JSON.stringify(retry));
+     const wrong=await partial('','save_budget_draft',{patientId:3-patientId});
+     assert.notEqual(wrong.saved,true,JSON.stringify(wrong));
+     assert.equal(store.writes,writes+patientId);
+    }
+    assert.equal(ids.size,2);
+    ok('Turnos sin final, dos pacientes y reintentos '+tag,'dos escrituras');
+   }
    // J: un ruido sin transcripción tras «Guárdalo» no deja el guardado pendiente (8:37 del 20-dic).
    const noisy=await s.run('Hazme un presupuesto nuevo para la ficha de prueba 1','open_budget_draft',{patientId:1,newDraft:true});
    assert.equal(noisy.created,true,JSON.stringify(noisy));

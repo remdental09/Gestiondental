@@ -81,6 +81,8 @@ type SaveRun = {
   transcriptMissing?:boolean;
   /** Como la receta: la llamada de Niza a guardar basta (voz o chat); solo una negativa explícita la frena. Sin preguntas ni texto previo. */
   trustModelCall?:boolean;
+  /** La voz parcial puede vetar, nunca autorizar. */
+  denied?:()=>boolean;
   editorControl?:boolean;
   /** ¿El profesional ya respondió, para este borrador, que lo guarda con valores por definir? */
   undefinedAccepted?:(draftId:unknown,revision:unknown)=>boolean;
@@ -98,7 +100,7 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const auth=()=>options.trustModelCall?(isBudgetSaveDenied(options.text())?"none":"direct"):options.editorControl?(editorOrder()?"direct":"none"):options.contextualRecovery?(isActiveBudgetSaveRequest(options.text())||isBudgetUndefinedValueAuthorization(options.text())?"direct":"none"):
     isBudgetSaveRequest(options.text())?"direct":isBudgetSaveAffirmation(options.text())?(confirmed?"confirmed":"offer"):"none";
   // Sin transcripción no hay texto que autorice: el «sí» hablado, con su confirmationId atado al borrador y a su revisión, hace de orden.
-  const authorize=():"direct"|"confirmed"|"offer"|"none"=>{const a=auth();return a==="none"&&options.transcriptMissing&&!options.editorControl?(confirmed?"confirmed":"offer"):a;};
+  const authorize=():"direct"|"confirmed"|"offer"|"none"=>{if(options.denied?.())return "none";const a=auth();return a==="none"&&options.transcriptMissing&&!options.editorControl?(confirmed?"confirmed":"offer"):a;};
   const first=authorize();
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
   if (first==="none") {

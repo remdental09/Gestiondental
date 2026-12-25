@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Turnos de voz y guardado · 24 de diciembre de 2026
+
+Separamos órdenes con palabras nuevas tras respuesta o cambio de segmento, incluso sin final. Los parciales pueden vetar un guardado. La confirmación de valores pendientes exige la respuesta final del turno correspondiente. Se comprueba el contexto antes de escribir o reutilizar un recibo. Pruebas con dos fichas ficticias y reintentos.
+
 ## Fidelidad del presupuesto de Niza · 24 de diciembre de 2026
 
 La coincidencia aproximada de una PFU podía resolver al código 5007024 (sustitución), incluso sin indicación expresa. El compositor exige una correspondencia inequívoca por nombre para coronas/PFU; filtra variantes incompatibles en las sugerencias y conserva la prestación literal si no hay coincidencia. El panel contrasta negaciones, soporte y material con el dictado disponible, y vincula calificadores a piezas explícitas cuando las frases lo permiten. Al intentar guardar con precios pendientes, devuelve una decisión vinculada al paciente, borrador y revisión; otro turno no es autorización para omitir precios. La respuesta sobre precios pendientes solo reanuda un guardado exacto, no autoriza agregar filas; el guardado de una composición verifica su revisión. Si el turno cambia antes de enviar un guardado, no se escribe. No se presume la transcripción final a partir de fragmentos ni se modifican presupuestos previos. Pendiente gate completo y prueba con voz real móvil; el recorrido observado no contenía finales suficientes para establecer el dictado exacto.
