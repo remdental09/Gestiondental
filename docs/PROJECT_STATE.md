@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Evolución de la última cita en Manos libres de Android · 25 de diciembre de 2026
+
+El selector de motor reconocía la orden clínica, pero la palabra «cita» desactivaba la verificación de identidad. Las búsquedas directa y simultánea con la carga del motor piden la misma identificación clínica cuando la cita aporta la fecha de la evolución. Se mantienen la aclaración de homónimos, el control de cambios de ficha y la confirmación de guardado. El diagnóstico distingue entre falta de identificación, cambio de ficha y datos incompatibles. Se reprodujo el bloqueo en Chromium con dos fichas ficticias y transcripción simulada. Prueba en `tests/niza-auto-evolucion-cita.test.mjs`. Pendiente comprobar con voz humana en Android.
+
 ## Avisos falsos del Centro de diagnóstico · 25 de diciembre de 2026
 
 Revisión pedida por el profesional de las 551 operaciones registradas entre el 23 y el 25 de diciembre. El Centro clasificaba «quiero hacer una evolución … que hoy …» como búsqueda de evoluciones por fecha; ahora la reconoce como preparación. Un fármaco que no está en el vademécum se informa como consulta sin resultados y solo es fallo si el vademécum no carga. Se reconocen las lecturas de bloqueos de agenda y de la última cita. Es solo clasificación: no cambia lo que Niza ejecuta ni autoriza. Límite conocido: sin cierre de transcripción, un envío puede quedar atribuido al fragmento siguiente y la orden original aparecer sin acción. Pruebas en `tests/niza-centro-avisos.test.mjs`, con frases ficticias.
