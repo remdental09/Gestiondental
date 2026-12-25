@@ -93,7 +93,7 @@ export const NIZA_RULES: NizaRule[] = [
   },
   {
     id: "presupuesto-respuesta-audio", tipo: "motor", motores: "base",
-    orden: ["presupuesto", "guardar", "precio"], ejemplo: "Sí, guárdalo",
+    orden: ["presupuesto", "guarda", "precio"], ejemplo: "Sí, guarda el presupuesto sin precio",
     regla: "Si Live solo entrega fragmentos, verifica la respuesta de audio completa tras la pregunta de valores pendientes. Un sí inequívoco solo confirma esa revisión del borrador y ese paciente. Ante una negativa o captura fallida conserva el borrador sin reintentar.",
     codigo: { archivo: "lib/niza-budget-audio.ts", contiene: "watchBudgetAnswer" },
     origen: { fecha: "2026-12-25", motivo: "Live puede entregar fragmentos sin una transcripción final vinculada." },
