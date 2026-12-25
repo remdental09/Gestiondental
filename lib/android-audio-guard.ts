@@ -1,3 +1,7 @@
+export function androidHandsFree(ua: string, floating: boolean, chat: boolean) {
+  return floating && !chat && /Android/i.test(ua);
+}
+
 // Supervisor de la sesión existente. Los contadores RTP acreditan transporte, no que se oyó el altavoz.
 export type AudioNotice = "mic" | "voice" | "connection" | null;
 export const audioStages = {

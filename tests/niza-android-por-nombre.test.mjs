@@ -5,9 +5,9 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as identity from '../app/patient-identity.ts';
 import * as fuzzy from '../lib/patient-fuzzy.ts';
-import * as choice from '../lib/android-patient-choice.ts';
+import * as choice from '../lib/mobile-patient-choice.ts';
 import * as intake from '../lib/live-patient-intake.ts';
-import { AndroidClinicalScope } from '../lib/android-clinical.ts';
+import { MobileClinicalScope } from '../lib/mobile-clinical.ts';
 
 // 25-dic-2026: «estoy intentando evolucionar un paciente con su nombre y Niza me dice que SpeakDent le pide RUT o fecha de nacimiento».
 // Corre el find_patient real sobre fichas ficticias y entrega su respuesta al mismo control que usa Manos libres.
@@ -24,11 +24,11 @@ const db = { select: fields => {
 const tool = {};
 const modules = {
   'drizzle-orm': { eq: (column, value) => row => row[column.key] === value, and: (...parts) => row => parts.every(part => part(row)), ne: () => () => true, inArray: () => () => true, desc: value => value },
-  '@/app/patient-identity': identity, '@/lib/patient-fuzzy': fuzzy, '@/lib/android-patient-choice': choice, '@/lib/live-patient-intake': intake,
+  '@/app/patient-identity': identity, '@/lib/patient-fuzzy': fuzzy, '@/lib/mobile-patient-choice': choice, '@/lib/live-patient-intake': intake,
   '@/db': { getDb: () => db }, '@/db/schema': { patients, evolutions },
   '@/lib/report-reading': { MEDICAL_KINDS_SQL: '' },
 };
-const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8') + '\nexport { findPatient };';
+const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8') + '\nexport { findPatient, callTool };';
 const exports = {};
 runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
   exports, crypto, TextEncoder, Intl, Date, console,
@@ -36,7 +36,7 @@ runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.Modul
 });
 const find = async (query, list) => { rows = list; return JSON.parse(JSON.stringify(await exports.findPatient('owner', query, true))); };
 const evolve = found => {
-  const scope = new AndroidClinicalScope();
+  const scope = new MobileClinicalScope();
   scope.found(found, 1);
   return scope.resolve('structure_clinical_evolution', { transcript: 'Relato ficticio' }, 1);
 };
@@ -88,7 +88,7 @@ test('muchas fichas no se leen una por una', async () => {
 });
 
 test('abrir la ficha de una cita con nombre de dos palabras deja evolucionar', () => {
-  const scope = new AndroidClinicalScope();
+  const scope = new MobileClinicalScope();
   scope.arrived(1, 1, 'Ana Prueba');
   assert.equal(scope.resolve('structure_clinical_evolution', {}, 1, 1).args.patientId, 1);
 });
@@ -98,5 +98,24 @@ test('otro orden de nombres o una fecha con otro nombre no identifican la ficha:
     const found = await find(said, [{ id: 1, name: stored, birthDate: '1980-03-05' }]);
     assert.equal(found.nextQuestion, `¿Te refieres a ${stored}?`);
     assert.ok(evolve(found).problem);
+  }
+});
+
+test('las pestañas anteriores y las nuevas reciben la misma identificación sin alterar el conector general', async () => {
+  rows = [ana, otro];
+  const search = options => exports.callTool('owner', 'find_patient', {query: ana.name, ...options});
+  const legacy = await search({androidClinical:true});
+  const mobile = await search({mobileClinical:true});
+  const general = await search({});
+  assert.equal(legacy.androidIdentified, 'name');
+  assert.equal(mobile.mobileIdentified, 'name');
+  assert.deepEqual(legacy.matches, mobile.matches);
+  assert.equal(general.mobileIdentified, undefined);
+  assert.equal(general.androidIdentified, undefined);
+  rows = [ana, {...ana,id:9}];
+  for (const options of [{androidClinical:true},{mobileClinical:true}]) {
+    const result = await search(options);
+    assert.equal(result.needsClarification, true);
+    assert.ok(result.matches.every(row => !row.id));
   }
 });

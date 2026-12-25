@@ -1,7 +1,7 @@
 import { normalizePatientName } from "../app/patient-identity.ts";
 import { phoneticKey } from "./patient-fuzzy.ts";
 
-// Manos libres Android: con el nombre basta cuando hay una sola ficha (25-dic-2026). El RUT o la fecha de nacimiento
+// Manos libres en el teléfono: con el nombre basta cuando hay una sola ficha (25-dic-2026). El RUT o la fecha de nacimiento
 // solo se piden si el nombre no distingue dos fichas; el profesional no los sabe de memoria.
 type Named = { name: string; birthDate?: string | null };
 const words = (value: string) => normalizePatientName(value).split(" ").filter(Boolean);
@@ -16,7 +16,7 @@ export function saysPatientName(said: string, stored: string): boolean {
 }
 
 /** El nombre completo exacto manda. Uno abreviado no debe ocultar otras fichas que también lo llevan. */
-export function androidNameMatches<T extends Named>(said: string, patients: T[], found: T[]): T[] {
+export function mobileNameMatches<T extends Named>(said: string, patients: T[], found: T[]): T[] {
   const exact = patients.filter(row => normalizePatientName(row.name) === normalizePatientName(said));
   if (exact.length && words(said).length >= 3) return exact;
   const sure = patients.filter(row => saysPatientName(said, row.name));
@@ -26,7 +26,7 @@ export function androidNameMatches<T extends Named>(said: string, patients: T[],
 const spokenDate = (value: string) => value.split("-").reverse().join("/");
 
 /** Pregunta corta para elegir la ficha: por nombre si alcanza, si no por fecha de nacimiento ya guardada. */
-export function androidPatientQuestion(matches: Named[]): { nextQuestion: string; message: string } {
+export function mobilePatientQuestion(matches: Named[]): { nextQuestion: string; message: string } {
   const byName = "Con la respuesta repite find_patient con ese nombre tal como figura. No pidas RUT ni fecha de nacimiento, no elijas por la pantalla y conserva el relato.";
   if (matches.length === 1) return { nextQuestion: `¿Te refieres a ${matches[0].name}?`, message: byName };
   // Repetir el nombre debe dejar una sola ficha; si no, la pregunta se repetiría sin salida.

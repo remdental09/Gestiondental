@@ -8,7 +8,7 @@ import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } 
 import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
 import { dayLoad } from "@/lib/day-load";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
-import { androidNameMatches, androidPatientQuestion, saysPatientName } from "@/lib/android-patient-choice";
+import { mobileNameMatches, mobilePatientQuestion, saysPatientName } from "@/lib/mobile-patient-choice";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
 import { budgetTreatmentsTool, listBudgetTreatments } from "@/app/mcp-budget-treatments";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
@@ -399,9 +399,9 @@ const documentArg = (value: unknown, type: unknown) => {
   return type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw);
 };
 
-async function findPatient(ownerId: string, queryInput: unknown, androidClinical = false) {
+async function findPatient(ownerId: string, queryInput: unknown, mobileClinical = false) {
   // La fecha solo filtra la búsqueda explícita de Manos libres. Nunca se toma de la pantalla.
-  const birth = androidClinical && typeof queryInput === "string" ? /\s*\|\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(queryInput) : null;
+  const birth = mobileClinical && typeof queryInput === "string" ? /\s*\|\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(queryInput) : null;
   if (birth && typeof queryInput === "string") queryInput = queryInput.slice(0,birth.index);
   // Un RUT dictado («8.111.466 raya 8», en palabras, «… guion ka») se busca ya convertido.
   const query = spokenRutText(string(queryInput, 120));
@@ -431,7 +431,7 @@ async function findPatient(ownerId: string, queryInput: unknown, androidClinical
     const normalizedTerm = normalizePatientName(term);
     const bestMatches = bestStoredNameMatches(term, namedPatients);
     matches = (bestMatches.length ? bestMatches : namedPatients.filter(patient => normalizePatientName(patient.name).includes(normalizedTerm))).slice(0, 10);
-    if (androidClinical) matches = androidNameMatches(term, namedPatients, matches).slice(0, 10);
+    if (mobileClinical) matches = mobileNameMatches(term, namedPatients, matches).slice(0, 10);
     patientCount = namedPatients.length;
     if (!matches.length) {
       // Un solo nombre o apellido, nombres del medio omitidos, tildes o mal oído: búsqueda tolerante.
@@ -443,13 +443,13 @@ async function findPatient(ownerId: string, queryInput: unknown, androidClinical
   if (!matches.length) return { foundInApp: false, matchCount: 0, matches: [], patientsSearched: patientCount, didYouMean, nextStep: didYouMean.length ? "No hay una coincidencia exacta, pero hay nombres parecidos en didYouMean: pregunta cuál es antes de decir que no existe. También prueba solo con el apellido o con el RUT." : "Prueba con solo el apellido o con el RUT. Si tampoco aparece, busca el nombre o RUT en Google Drive antes de crear una ficha nueva." };
   const single = matches.length === 1 ? matches[0] : undefined;
   // Con el nombre basta si hay una sola ficha que lo lleva; la pregunta de guardado dice el nombre registrado.
-  const androidIdentified = !androidClinical || !single ? undefined :
+  const mobileIdentified = !mobileClinical || !single ? undefined :
     rutLike && !birth ? "rut" :
     birth && (saysPatientName(query, single.name) || storedNameMatchScore(query, single.name)) ? "birth" :
     !birth && (passportLike(query) || saysPatientName(query, single.name)) ? "name" : undefined;
-  if (androidClinical && !androidIdentified) return {
+  if (mobileClinical && !mobileIdentified) return {
     foundInApp: true, matchCount: matches.length, needsClarification: true,
-    matches: matches.map(({ name }) => ({ name })), ...androidPatientQuestion(matches),
+    matches: matches.map(({ name }) => ({ name })), ...mobilePatientQuestion(matches),
   };
   const ids = matches.map(patient => patient.id);
   const history = await db.select({ patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), inArray(evolutions.patientId, ids), ne(evolutions.status, "anulada"))).orderBy(desc(evolutions.clinicalDate));
@@ -463,7 +463,7 @@ async function findPatient(ownerId: string, queryInput: unknown, androidClinical
   return {
     foundInApp: true,
     patientsSearched: patientCount,
-    ...(androidIdentified ? {androidIdentified} : {}),
+    ...(mobileIdentified ? {mobileIdentified} : {}),
     matchCount: matches.length,
     needsClarification: matches.length > 1,
     matches: matches.map(patient => ({ ...patient, rut: patient.rut || "", evolutionCount: historyByPatient.get(patient.id)?.count ?? 0, latestEvolutionDate: historyByPatient.get(patient.id)?.latestDate ?? null })),
@@ -948,7 +948,16 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       .orderBy(evolutions.id).limit(11);
     return {evolutions:rows.slice(0,10).map(row => ({ ...row, body: cleanStoredNoteBody(row.body) })),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
   }
-  if (name === "find_patient") return findPatient(ownerId, input.query, input.androidClinical === true);
+  if (name === "find_patient") {
+    // Una pestaña anterior a la unificación puede seguir en plena conversación.
+    const legacy = input.androidClinical === true && input.mobileClinical !== true;
+    const found = await findPatient(ownerId, input.query, input.mobileClinical === true || legacy);
+    if (legacy && "mobileIdentified" in found) {
+      const { mobileIdentified, ...result } = found;
+      return { ...result, androidIdentified: mobileIdentified };
+    }
+    return found;
+  }
   if (name === "list_agenda") return listAgenda(ownerId, input);
   if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);

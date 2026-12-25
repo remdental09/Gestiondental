@@ -91,12 +91,12 @@ const clip = (text: string, max: number) => text.length > max ? text.slice(0, ma
 /** La única pregunta para guardar una evolución dictada, y nada más (15-dic-2026, Luis: «eliminemos tantas advertencias de las
  * evoluciones, que no las hable, solo que transcriba bien y deje guardar»). Antes llevaba dentro hasta tres avisos del motor
  * («Ojo: …»), la fecha y el alcance; ahora los avisos quedan solo en la pantalla de la ficha y nunca se dicen ni frenan el guardado. */
-export function evolutionSaveQuestion(plan: SaveOfferPlan, android = false): string {
+export function evolutionSaveQuestion(plan: SaveOfferPlan, mobileHandsFree = false): string {
   const who = plan.patientName ? ` de ${clip(plan.patientName.replace(/\s+/g, " ").trim(), 80)}` : "";
   // La fecha se dice solo si no es hoy: reemplaza a las preguntas previas sobre la cita (Luis, 23-dic-2026).
   const when = plan.atDate && !plan.addsToSession ? ` del ${plan.atDate}` : "";
   const changes=plan.changes as {restorations?:unknown;odontogram?:unknown}|undefined;
-  if (android) {
+  if (mobileHandsFree) {
     const target = plan.addsToSession ? "Sumo a la atención del " + clip(plan.addsToSession.trim(),40) + who : "Guardo la evolución" + who + when;
     if (plan.noteOnly) return "¿" + target + " solo como texto, sin modificar el odontograma?";
     if (Array.isArray(changes?.odontogram) && changes.odontogram.length)
