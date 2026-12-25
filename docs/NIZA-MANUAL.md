@@ -195,6 +195,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **coordinacion-turno-destino-recibo**: Mantén el destino de cada orden. Si cambia la ficha o la respuesta pertenece a otro turno, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.
+  - Motor: todos. Ejemplo: «Comprueba si se guardó antes de volver a intentarlo». Origen: 2026-12-25: Se detectaron órdenes de voz incompletas, reintentos y respuestas sin evidencia en varios módulos. Prueba: `tests/niza-execution.test.mjs`.
 - **presupuesto-turnos-voz**: Distingue una orden nueva de un reintento. Comprueba paciente y borrador antes de guardar. Nunca atribuyas el recibo anterior a otro presupuesto ni interpretes una respuesta parcial como aceptación de precios pendientes.
   - Motor: todos. Ejemplo: «Prepara otro presupuesto. Guárdalo.». Origen: 2026-12-24: Varias órdenes sin transcripción final quedaron reunidas en un turno y bloquearon el siguiente guardado. Prueba: `tests/niza-live-input-turns.test.mjs`.
 - **presupuesto-fidelidad-prestacion**: Conserva la indicación literal: una PFU natural no equivale a una de sustitución, implante ni provisoria. Si no hay coincidencia inequívoca del arancel, conserva el tratamiento dicho y su precio por definir, sin inventar código ni material.

@@ -289,6 +289,9 @@ try{
      const made=await partial('Prepara otro presupuesto de exodoncia para la ficha de prueba '+patientId,'make_budget',
       {patientId,target:'nuevo',items:[{treatment:'Exodoncia simple',where:patientId===1?'2.7':'2.6',price:'65 mil'}]});
      assert.ok(made.draftId,JSON.stringify(made));
+     const repeated=await partial('','make_budget',{items:[{price:'65 mil',treatment:'Exodoncia simple',where:patientId===1?'2.7':'2.6'}],target:'nuevo',patientId});
+     assert.equal(repeated.reason,'same_turn_retry',JSON.stringify(repeated));
+     assert.equal(repeated.executed,false);
      const target={patientId,draftId:made.draftId};
      if(patientId===2){
       const conflict=await partial('Guárdalo','save_budget_draft',{patientId:1,draftId:created.draftId});
@@ -299,6 +302,7 @@ try{
      assert.equal(done.verified,true,JSON.stringify(done));
      assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.patientId,patientId);
      ids.add(done.budgetId);
+     assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.items.length,1);
      const retry=await partial('','save_budget_draft',target);
      assert.equal(retry.budgetId,done.budgetId,JSON.stringify(retry));
      const wrong=await partial('','save_budget_draft',{patientId:3-patientId});

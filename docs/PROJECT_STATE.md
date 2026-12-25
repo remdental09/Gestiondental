@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Coordinación de Niza por turno y destino · 25 de diciembre de 2026
+
+Se distingue observación, lectura, navegación, borrador y efecto en el catálogo del Centro. En el canal de Niza se comprueban los turnos de respuesta, el paciente y los comprobantes. Los reintentos idénticos en un turno se frenan antes de consumir otra confirmación. El guardado de presupuestos mantiene su control de revisión y recibo. La protección del canal no reemplaza la idempotencia del servidor. Pruebas sintéticas de catálogo, cola y navegador.
+
 ## Turnos de voz y guardado · 24 de diciembre de 2026
 
 Separamos órdenes con palabras nuevas tras respuesta o cambio de segmento, incluso sin final. Los parciales pueden vetar un guardado. La confirmación de valores pendientes exige la respuesta final del turno correspondiente. Se comprueba el contexto antes de escribir o reutilizar un recibo. Pruebas con dos fichas ficticias y reintentos.

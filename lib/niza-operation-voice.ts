@@ -29,6 +29,8 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  same_turn_retry:"Reintento idéntico sin nueva ejecución",stale_turn:"Cambió el turno antes de actuar",
+  patient_mismatch:"Identidad de ficha incompatible",
   loading_records:"Fichas en carga",resume_pending:"Reanudación pendiente",human_stop:"Detenida por el profesional",
   screen_pause:"Pantalla en pausa",context_change:"Cambio de contexto",display_gate:"Vista no solicitada",
   appointment_channel:"Falta una orden de correo de cita o se eligió otro canal",

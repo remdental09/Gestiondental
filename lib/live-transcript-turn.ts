@@ -49,6 +49,13 @@ function remember(set:Set<string>, id:string) {
 /** Estado privado del canal. Una respuesta marca una frontera posible, nunca una autorización. */
 export class LiveInputTurns {
   private events=new Set<string>();
+  private order=0;
+  private responses=new Map<string,number>();
+  staleResponse(raw:Wire){
+    const inner=raw.event as Wire|undefined;
+    const owner=this.responses.get(key(inner?.response_id??raw.response_id));
+    return owner!==undefined&&owner!==this.order;
+  }
   private retired=new Set<string>();
   private item="";
   private pending="";
@@ -77,12 +84,21 @@ export class LiveInputTurns {
     const stop=type==="input_audio_buffer.speech_stopped";
     const match=/^(?:session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|completed|done)$/.exec(type);
     if (!match && !start && !stop) {
+      if(type==="response.created" && this.spoken && !this.started && !this.boundary){
+        const response=key((m.response as Wire|undefined)?.id??m.response_id);
+        if(response&&!this.responses.has(response)){
+          this.responses.set(response,this.order);
+          if(this.responses.size>256)this.responses.delete(this.responses.keys().next().value!);
+        }
+      }
       if (this.spoken && (/^(session\.output_transcript|response\.(audio_transcript|output_audio_transcript))\./.test(type) || type==="response.done" || type==="session.output_audio.delta")) this.boundary=true;
       if (type==="response.output_item.done" && (m.item as Wire|undefined)?.type==="function_call") this.toolAt=now;
       return pass;
     }
     const item=key(m.item_id);
-    const event=key(m.event_id)||key(raw.event_id);
+    const wireId=key(m.event_id)||key(raw.event_id);
+    // Algunos canales reutilizan event_id al terminar el mismo segmento.
+    const event=wireId?type+":"+wireId:"";
     if (this.retired.has(item)||this.events.has(event)) return null;
     remember(this.events,event);
     if (start) {
@@ -120,6 +136,7 @@ export class LiveInputTurns {
         if (!this.ended && this.previous && part.startsWith(this.previous) && !part.startsWith(this.fragment) && !veto?.(value)) return null;
       }
       if (begin || this.ended) {
+        this.order++;
         this.previous=this.fragment;
         this.fragment="";
         remember(this.retired,this.item);

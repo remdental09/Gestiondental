@@ -37,7 +37,7 @@ export class VoiceTurns{
     this.spoken=this.fresh=this.stopped=this.final=this.replied=this.hasCall=false;
     this.intent.begin(this.seq,mode);
   }
-  event(raw:Message,mode:Mode){
+  event(raw:Message,mode:Mode,boundary?:boolean){
     try{
       if(mode==="text")return;
       const m=raw.type==="response.event"?raw.event as Message:raw;
@@ -82,8 +82,9 @@ export class VoiceTurns{
         m.start_ms-this.endMs>HANGUP_GAP_MS:now-this.lastAt>HANGUP_GAP_MS;
       const distinct=!!(item&&this.item&&item!==this.item);
       if(done&&this.final&&!this.fresh&&!distinct&&!this.replied&&!gap&&text.trim()===this.buffer.trim())return;
+      // El ejecutor conoce el límite aceptado. El observador nunca concede autorización.
       if(!this.seq||!this.intent.active(this.seq)||this.fresh||this.spoken&&(distinct||this.final||
-        !done&&known===undefined&&(this.stopped||this.replied||gap)))this.next(mode);
+        known===undefined&&(boundary??(!done&&(this.stopped||this.replied||gap)))))this.next(mode);
       this.fresh=this.stopped=this.replied=false;
       if(item){this.item=item;remember(this.items,item,this.seq);}
       this.lastAt=now;
