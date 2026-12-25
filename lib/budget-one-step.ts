@@ -8,6 +8,7 @@ import { chargedPerTooth, quickCodeFor, whereFromSpeech } from "./quick-budget.t
 import { formatFdiTooth, type ToothNumbering } from "./tooth-numbering.ts";
 import { zoneLabel, zoneTeeth } from "./treatment-zones.ts";
 import type { BudgetItem } from "./budget-plans.ts";
+import { assertedCrownTerm, crownVariants, crownMaterials, isCrownTreatment } from "./niza-budget-fidelity.ts";
 
 export type CatalogTariff = VoiceTariff & { group: string; original: string };
 type Option = { label: string; price: number | null; tariffKey: string };
@@ -21,11 +22,29 @@ const words = (text: string) => [...new Set(plain(text).split(" ").filter((w) =>
 const priced = (t: VoiceTariff) => (t.price ?? 0) > 0;
 const better = (a: CatalogTariff, b: CatalogTariff) => Number(b.favorite) - Number(a.favorite) || Number(priced(b)) - Number(priced(a)) || a.label.length - b.label.length;
 
+// La similitud léxica de una PFU no identifica su indicación. Una sustitución, una corona sobre
+// implante, una provisoria y un retiro son prestaciones distintas, aunque compartan casi todo el nombre.
+const crownName = (s: string) => plain(s).replace(/\b(?:protesis fija unitaria|corona fija unitaria|pfu)\b/g, "corona unitaria")
+  .replace(/\b(?:sobre|en|de) (?:un |el )?diente natural\b/g, "sobre diente natural").replace(/\bcirconio\b/g, "zirconio");
+function compatibleCrownTariff(query: string, tariff: CatalogTariff): boolean {
+  const said = plain(query);
+  if (!isCrownTreatment(said)) return true;
+  const label = plain(tariff.label), original = plain(tariff.original);
+  if (!isCrownTreatment(label) && !isCrownTreatment(original)) return false;
+  for (const variant of crownVariants) {
+    // El código original también cuenta: renombrar una prestación no cambia su indicación.
+    if (assertedCrownTerm(query,variant) !== (assertedCrownTerm(tariff.label,variant) || assertedCrownTerm(tariff.original,variant))) return false;
+  }
+  const material = crownMaterials.filter(m => assertedCrownTerm(query,m));
+  const candidates = crownMaterials.filter(m => assertedCrownTerm(tariff.label,m) || assertedCrownTerm(tariff.original,m));
+  return !material.length || !candidates.length || material.some(m => candidates.includes(m));
+}
+
 /** Aranceles parecidos a lo dicho, del más cercano al menos; tolera conectores, plurales y palabras de más. */
 export function similarTariffs<T extends CatalogTariff>(query: string, tariffs: readonly T[], limit = 12): T[] {
   const said = words(query);
   if (!said.length) return [];
-  return tariffs.flatMap((tariff) => {
+  return tariffs.filter(t => compatibleCrownTariff(query, t)).flatMap((tariff) => {
     const has = words(`${tariff.label} ${tariff.original} ${tariff.group} ${tariff.key}`);
     const hits = said.filter((w) => has.some((h) => h === w || w.length > 3 && h.startsWith(w))).length;
     return hits ? [{ tariff, hits }] : [];
@@ -39,6 +58,14 @@ export function similarTariffs<T extends CatalogTariff>(query: string, tariffs: 
  */
 export function matchTariff(treatment: string, tooth: number | null, faces: number, tariffs: readonly CatalogTariff[]): CatalogTariff | null {
   const name = plain(treatment);
+  if (isCrownTreatment(name)) {
+    // Solo una correspondencia inequívoca de nombre (incluidos los sinónimos de PFU).
+    // No usar el código rápido ni un resultado aproximado: ambos pueden incorporar un acto/material no dicho.
+    const candidates = tariffs.filter(t => compatibleCrownTariff(treatment, t) &&
+      crownName(t.label) === crownName(treatment) &&
+      !crownMaterials.some(m => assertedCrownTerm(t.original,m) && !assertedCrownTerm(treatment,m)));
+    return candidates.length === 1 ? candidates[0] : null;
+  }
   const exact = tariffs.filter((t) => plain(t.label) === name || plain(t.original) === name).sort(better);
   if (exact.length) return exact[0];
   const code = tariffs.some(t => t.key.startsWith("catalog:")) ? quickCodeFor(treatment, tooth, faces) : null;

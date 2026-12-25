@@ -30,8 +30,7 @@ const saveAfter=`  const result=await (trace?trace.run("write",write,stageResult
       recovery:{field:"label",item:detail.item,retry:false,
         question:"¿Cómo se llama la prestación "+detail.item+"?"},
       guidance:"Pregunta el nombre de esa prestación. Conserva el borrador y el rechazo. Espera la respuesta y una orden de guardado. No repitas el intento."};
-  }
-  return result;`;
+  }`;
 
 export const candidates={
   "budget-status-loop":{
@@ -85,7 +84,7 @@ test("consulta normal, negación y guardado previo no autorizan ni bloquean cons
   "budget-missing-name":{
     target:"lib/niza-budget-save.ts",
     edits:[["import { isBudgetSaveDenied",'import {budgetDiagnostic} from "./niza-budget-diagnostic.ts";\nimport { isBudgetSaveDenied'],
-      ['  return trace?trace.run("write",write,stageResult):write();',saveAfter]],
+      ['  const result=await (trace?trace.run("write",write,stageResult):write());',saveAfter]],
     test:header+`import {runBudgetSave} from "../lib/niza-budget-save.ts";
 import {classify} from "../lib/niza-operations.ts";
 async function save(reply){
@@ -113,3 +112,4 @@ test("éxito, falta de precio, rechazo distinto y resultado incierto quedan inta
 });
 `}
 };
+

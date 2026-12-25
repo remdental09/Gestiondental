@@ -306,8 +306,33 @@ try{
   assert.match(open1.question,/valor/);
   const later=await s.run('Déjalo por definir y guárdalo','save_budget_draft',{draftId:open1.draftId,allowUndefinedValues:true});
   assert.equal(later.verified,true,JSON.stringify(later));
+  // Regresión de PFU natural: una indicación contraria en la propuesta no crea ninguna fila.
+  const writesFidelity=store.writes;
+  const wrong=await s.run('Una corona fija unitaria sobre diente natural, no de sustitución','make_budget',{patientId:1,target:'nuevo',save:true,items:[{treatment:'Prótesis fija unitaria de sustitución',where:'1.1',price:'350 mil'}]});
+  assert.equal(wrong.reason,'tariff_intent_mismatch',JSON.stringify(wrong));assert.equal(store.writes,writesFidelity);
+  const fidelityPrepared=await s.run('Una corona fija unitaria sobre diente natural','make_budget',{patientId:1,target:'nuevo',items:[{treatment:'Prótesis fija unitaria sobre diente natural',where:'1.1'}]});
+  assert.match(fidelityPrepared.rows[0].treatment,/diente natural/i);
+  const fidelityAsk=await s.run('Guárdalo','save_budget_draft',{draftId:fidelityPrepared.draftId});
+  assert.equal(fidelityAsk.needsPriceDecision,true,JSON.stringify(fidelityAsk));assert.equal(fidelityAsk.needsVoiceConfirmation,true);assert.equal(store.writes,writesFidelity);
+  const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
+  assert.equal(wrongCompose.reason,'price_reply_save_only',JSON.stringify(wrongCompose));assert.equal(wrongCompose.arguments.draftId,fidelityPrepared.draftId);assert.equal(wrongCompose.arguments.patientId,1);assert.equal(store.writes,writesFidelity);
+  const fidelityAccepted=await s.run('Sí','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
+  assert.equal(fidelityAccepted.verified,true,JSON.stringify(fidelityAccepted));assert.equal(store.writes,writesFidelity+1);
+  if(voice){
+   const beforeChangedTurn=store.writes;
+   const changed=await s.p.evaluate(async()=>{
+    window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.delta',delta:'Haz un presupuesto de exodoncia y guárdalo'});
+    mock.emit({type:'response.event',event:{type:'response.output_item.done',item:{type:'function_call',name:'make_budget',call_id:'stale-save',arguments:JSON.stringify({patientId:1,target:'nuevo',save:true,items:[{treatment:'exodoncia simple',where:'1.8'}]})}}});
+    setTimeout(()=>{mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:'No lo guardes'});},100);
+    for(let n=0;n<200&&!window.receipt;n++)await new Promise(r=>setTimeout(r,50));return window.receipt;
+   });
+   assert.equal(changed.saved,false,JSON.stringify(changed));assert.equal(store.writes,beforeChangedTurn);
+  }
   const denied=await s.run('Hazle un presupuesto con exodoncia de la 1.8, no lo guardes todavía','make_budget',{patientId:1,target:'nuevo',save:true,items:[{treatment:'exodoncia simple',where:'1.8'}]});
   assert.equal(denied.saved,false,JSON.stringify(denied));
+  const beforeOldTicket=store.writes;
+  const oldTicket=await s.run('Sí','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
+  assert.equal(oldTicket.saved,false,JSON.stringify(oldTicket));assert.equal(store.writes,beforeOldTicket);
   await s.run('Descártalo','discard_budget_draft',{draftId:denied.draftId}).then(async a=>{if(a.needsVoiceConfirmation)await s.run('Sí','discard_budget_draft',{...a.arguments,confirmationId:a.confirmationId})});
   ok('Un paso '+tag,'folio '+priced.budgetId);
   if(voice){

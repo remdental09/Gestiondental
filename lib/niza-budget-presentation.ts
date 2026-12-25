@@ -49,8 +49,10 @@ const saveCommandWords = (text: string) => saveWords(text).replace(/ y (?:envial
 const budgetTarget = /^(?:(?:el|este|ese|la|esta|esa|mi|un|una) )?(?:presupuesto|borrador|cotizacion)\b/;
 const saveStart = /^(?:(?:puedes|podrias|quiero|necesito|quiero que|necesito que|te pido que|me gustaria que) )?(guarda(?:me|lo|la|melo|mela)?|guardar(?:me|lo|la|melo|mela)?|guarde(?:lo|la)?|guardes|termina(?:r|lo|la|me)?|finaliza(?:r|lo|la)?|confirma(?:r|me)?|dejalo listo|dejala lista)(?: (.*))?$/;
 const priceClause = /^(?:sin (?:los )?(?:precios?|valores?)|sin definir (?:los )?(?:precios?|valores?)|aunque falten (?:los )?(?:precios?|valores?)|dejando (?:las )?prestaciones sin (?:precio|valor))$/;
+const deferAndSave=(text:string)=>!/[¿?]/.test(text)&&/^deja(?:lo|la|los|las)? (?:los (?:precios|valores) )?(?:por definir|sin definir|sin (?:precio|valor|precios|valores)) y guarda(?:lo|la|me|melo|mela)?(?: (?:el |este )?(?:presupuesto|borrador))?$/.test(saveWords(text));
 
 export function isBudgetSaveRequest(text: string): boolean {
+  if(deferAndSave(text))return true;
   const t = saveCommandWords(text);
   if (/\b(no|nunca|como|espera|todavia|cuando|despues|para guardar|sin guardar|antes|se puede guardar|puedo guardar|es posible guardar|quiero saber|si|pero|primero|luego|hasta|por que|que pasa|es necesario|es obligatorio|es correcto|es recomendable|funciona|falla|problema|sirve|significa|implica|revisa|dime|comprueba|verifica|al terminar|una vez|en cuanto|mas tarde|en borrador|sin finalizar|sin confirmar|sin emitir)\b/.test(t)) return false;
   if (/\b(?:receta|evolucion|documento|odontograma|periodontograma|cita|agenda|certificado|pago|abono)\b/.test(t) && !/\b(?:presupuesto|borrador|cotizacion)\b/.test(t)) return false;
@@ -76,6 +78,7 @@ export function isActiveBudgetSaveRequest(text:string):boolean {
 
 /** La mención de un precio ausente no equivale a aceptar guardarlo sin precio. */
 export function isBudgetUndefinedValueAuthorization(text:string):boolean {
+  if(deferAndSave(text))return true;
   if(!isBudgetSaveRequest(text))return false;
   const match=saveStart.exec(saveCommandWords(text));
   if(!match)return false;

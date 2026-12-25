@@ -60,6 +60,22 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "presupuesto-fidelidad-prestacion", tipo: "motor", motores: "base",
+    orden: ["presupuest", "corona", "protesis", "pfu"], ejemplo: "Agrega una corona fija unitaria sobre diente natural",
+    regla: "Conserva la indicación literal: una PFU natural no equivale a una de sustitución, implante ni provisoria. Si no hay coincidencia inequívoca del arancel, conserva el tratamiento dicho y su precio por definir, sin inventar código ni material.",
+    codigo: { archivo: "lib/budget-one-step.ts", contiene: "compatibleCrownTariff" },
+    origen: { fecha: "2026-12-24", motivo: "Se reprodujo la asignación de 5007024 a una PFU genérica durante una investigación de errores en presupuestos por voz." },
+    prueba: "tests/niza-budget-fidelity.test.mjs", estado: "vigente",
+  },
+  {
+    id: "presupuesto-decision-precio-exacta", tipo: "confirmacion", motores: "base",
+    orden: ["presupuest", "guarda", "precio", "valor"], ejemplo: "Guarda el presupuesto aunque falten precios",
+    regla: "Si el guardado devuelve needsPriceDecision y confirmationId, pregunta una sola vez si guarda con valores por definir. Con el sí usa save_budget_draft con arguments y confirmationId; no vuelvas a componer ni a consultar en bucle. Un turno nuevo no equivale a aceptar dejar precios pendientes.",
+    codigo: { archivo: "lib/niza-budget-save.ts", contiene: "budgetPriceAnswerForDraft" },
+    origen: { fecha: "2026-12-24", motivo: "El recorrido de manos libres registró cuatro composiciones y un guardado en espera por precio, sin comprobación de persistencia." },
+    prueba: "tests/niza-budget-fidelity.test.mjs", estado: "vigente",
+  },
+  {
     id: "coordinacion-consultas-sin-pantalla", tipo: "motor", motores: "base",
     orden: ["consulta sin depender de la pantalla"], ejemplo: "Consulta sin depender de la pantalla",
     regla: "Una lectura general o de ficha con identidad explícita usa la ruta directa aunque cambie la pantalla. Si una cita tiene destinatario, fecha y hora inequívocos y una orden vigente, conserva esos datos. Solo pregunta lo que realmente falte. No confundas navegar con ejecutar; en teléfono muestra solo si se pide. Mantén los permisos, las confirmaciones, la pausa humana y la relectura; no repitas escrituras ni envíos inciertos.",
