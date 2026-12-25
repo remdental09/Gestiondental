@@ -42,6 +42,7 @@ jobs:
           export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/playwright/index.mjs"
           export LIVE_TEST_WS_MODULE="$RUNNER_TEMP/niza-voice-lab/node_modules/ws/wrapper.mjs"
           export LIVE_TEST_STANDBY_WAV="$RUNNER_TEMP/budget-yes.wav"
+          export LIVE_TEST_MODEL="gpt-live-1.2"
           export LIVE_BUDGET_CAPTURE_PATH="$RUNNER_TEMP/budget-input-events.json"
           node --experimental-strip-types scripts/test-live-webrtc-close.mjs
       - name: Aplicar eventos reales al presupuesto ficticio
