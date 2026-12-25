@@ -2789,10 +2789,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           (rememberedDraft==null||rememberedDraft===audioPending.draftId)&&
                           (visible==null||visible===audioPending.patientId)&&!chatOpenRef.current;
                         const partial=utteranceRef.current;
-                        const clip=!nativeFinal&&!budgetTranscriptFinalRef.current&&audioContextCurrent()&&
-                          isExactPendingPriceConfirmation(callArgs,ticket,audioPending)&&!isBudgetSaveDenied(partial)
-                          ?await priceAudio.current?.take():"";
-                        const audioText=clip&&audioContextCurrent()&&partial===utteranceRef.current?clip:"";
+                        const exactAudioCall=!nativeFinal&&!budgetTranscriptFinalRef.current&&audioContextCurrent()&&
+                          isExactPendingPriceConfirmation(callArgs,ticket,audioPending);
+                        const clip=exactAudioCall?await priceAudio.current?.take():"";
+                        const refused=exactAudioCall&&audioContextCurrent()&&(clip===null||isBudgetSaveDenied(partial));
+                        const audioText=!refused&&clip&&audioContextCurrent()&&partial===utteranceRef.current?clip:"";
                         const hasNewFinal=nativeFinal||!!audioText;
                         const complete=!!audioText||budgetTranscriptFinalRef.current;
                         const ticketMatches=!!audioText||matchingTicket&&(!deferredBudgetPriceConfirmation||hasNewFinal);
@@ -2813,6 +2814,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           !!pendingPrice&&pendingPrice.draftId===args.draftId&&pendingPrice.patientId===args.patientId&&pendingPrice.revision===args.revision;
                         if(!baseCurrent()||rememberedDraft!==budgetDraftIdRef.current||rememberedPatient!==budgetDraftPatientRef.current){
                           result={ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden, la ficha o el borrador. Verifica el destino antes de guardar."};
+                        }else if(refused){
+                          priceAudio.current?.cancel();priceAudio.current=null;
+                          budgetSaveConfirmationRef.current=null;
+                          budgetPricesAskedRef.current=null;
+                          if(prior?.result.needsPriceDecision===true)budgetSaveReceiptRef.current=null;
+                          result={ok:false,saved:false,executed:false,reason:"price_not_authorized",message:"No se confirmó el guardado. El borrador se conserva. No reintentes sin una nueva orden."};
                         }else if(prior?.turn===saveTurn && (prior.result.saved===true||prior.result.uncertain===true||prior.result.needsPriceDecision===true&&prior.result.needsVoiceConfirmation===true&&!answerToPriorQuestion&&!waitingForPriceFinal&&!uncorrelatedPending)){
                           const same=prior.screenPatient===visible&&(prior.editorKey??null)===(editorKeyAtCall??null)
                             &&(!rememberedDraft||rememberedDraft===prior.result.draftId)&&(rememberedPatient==null||rememberedPatient===prior.result.patientId)&&(args.draftId==null||args.draftId===prior.result.draftId)&&(args.patientId==null||args.patientId===prior.result.patientId);

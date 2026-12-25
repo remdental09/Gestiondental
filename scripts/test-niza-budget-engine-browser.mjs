@@ -212,6 +212,7 @@ try{
    assert.equal(store.clips,uploads+1,JSON.stringify(result));
    assert.equal(result.verified===true,yes,JSON.stringify(result));
    if(yes)assert.equal(store.budgets.at(-1).patientId,1);
+   else assert.equal(result.reason,"price_not_authorized");
    await s.run('','save_budget_draft',args,{fragments:[]});
    assert.equal(store.writes,count+Number(yes));
    await s.close();

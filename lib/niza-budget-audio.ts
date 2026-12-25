@@ -69,7 +69,9 @@ export function watchBudgetAnswer(mic:MediaStream,remote:MediaStream,valid:()=>b
       form.set("durationMs",String(Math.round(performance.now()-begin)));
       const res=await fetch("/api/audio-transcription",{method:"POST",body:form,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
       const text=res.ok?(await res.json() as {text?:unknown}).text:null;
-      return valid()&&!controller.signal.aborted&&typeof text==="string"&&acceptsBudgetClip(text)?text:"";
+      if(!valid()||controller.signal.aborted||typeof text!=="string")return "";
+      // null distingue una respuesta terminada sin autorización de una captura que no llegó.
+      return acceptsBudgetClip(text)?text:null;
     }catch{return "";}finally{cancel();}
   }};
 }
