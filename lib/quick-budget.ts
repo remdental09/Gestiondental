@@ -40,7 +40,7 @@ const ARCHES: number[][] = [
 ];
 
 /** «tres seis» → «36», «treinta» → «30» (chilena): solo los números que pueden ser una pieza; cantidades («tres conductos») quedan como palabras. */
-function spokenToDigits(text: string, numbering: ToothNumbering): string {
+export function spokenToDigits(text: string, numbering: ToothNumbering): string {
   const runs = numberRuns(text).filter((run) => run.spoken);
   let out = "";
   let at = 0;
@@ -279,6 +279,18 @@ export function quickRowToItem(row: QuickRow, amount: number): BudgetItem {
 }
 
 export const QUICK_BUDGET_EXAMPLE = "36 exodoncia. 14 15 resina dos caras. 2.6 endodoncia. Cuadrante 2 pulido radicular. Boca completa destartraje";
+
+/** Resuelve la nomenclatura por fila y detecta referencias ambiguas en órdenes mixtas. */
+export function orderNumbering(wheres: readonly string[], preference: ToothNumbering | null | undefined): Array<ToothNumbering | null> {
+  const first = preference ?? "chile", other: ToothNumbering = first === "chile" ? "fdi" : "chile";
+  const read = wheres.map((w) => ({ own: whereFromSpeech(w, first), alt: whereFromSpeech(w, other) }));
+  const switched = read.some(({ own, alt }) => own.problems.length > 0 && !alt.problems.length);
+  return read.map(({ own, alt }) => {
+    if (!switched || own.problems.length && alt.problems.length) return first;
+    if (own.teeth.some((t) => !alt.teeth.includes(t))) return null;
+    return own.problems.length ? other : first;
+  });
+}
 
 /** «Dónde» dicho por el profesional («3.6 y 3.7», «del 14 al 16», «cuadrante 2», «boca completa») → piezas FDI y zonas. */
 export function whereFromSpeech(raw: string, fallback: ToothNumbering): { teeth: number[]; zones: string[]; problems: string[] } {

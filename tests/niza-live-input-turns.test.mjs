@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LiveInputTurns,onDelta,onDone,onSpeechStarted} from '../lib/live-transcript-turn.ts';
+import {LiveInputTurns,VoiceItemOrigins,onDelta,onDone,onSpeechStarted} from '../lib/live-transcript-turn.ts';
 import {isBudgetSaveDenied} from '../lib/niza-budget-presentation.ts';
-import {runBudgetSave} from '../lib/niza-budget-save.ts';
+import {budgetPriceFinalAfterOffer,runBudgetSave} from '../lib/niza-budget-save.ts';
 
 function session(){
  const input=new LiveInputTurns();
@@ -20,6 +20,30 @@ function session(){
 const delta=(delta,item_id,event_id)=>({type:'session.input_transcript.delta',delta,item_id,event_id});
 const final=(transcript,item_id)=>({type:'session.input_transcript.done',transcript,item_id});
 const reply={type:'session.output_transcript.delta',delta:'Listo'};
+test('un inicio repetido no cambia la generación original del mismo audio',()=>{
+ const origins=new VoiceItemOrigins();
+ origins.record('audio-b',2);
+ origins.record('audio-b',4);
+ assert.equal(origins.get('audio-b'),2);
+ assert.equal(budgetPriceFinalAfterOffer({turn:2,speech:2,finalSeq:1},2,4,origins.get('audio-b'),false),false);
+ assert.equal(origins.get('no-observado'),null);
+});
+test('el final conserva el identificador conocido en el inicio de voz',()=>{
+ const input=new LiveInputTurns();
+ assert.ok(input.read({type:'input_audio_buffer.speech_started',item_id:'audio-1'},0));
+ const result=input.read({type:'session.input_transcript.done',transcript:'Sí'},1);
+ assert.equal(result.message.item_id,'audio-1');
+ assert.equal(input.read({type:'session.input_transcript.done',item_id:'audio-1',transcript:'Sí'},2),null);
+});
+test('un delta y un final sin id conservan el segmento identificado y no reutilizan uno retirado',()=>{
+ const input=new LiveInputTurns();
+ input.read({type:'input_audio_buffer.speech_started',item_id:'audio-1'},0);
+ assert.equal(input.read({type:'session.input_transcript.delta',delta:'Sí'},1).message.item_id,'audio-1');
+ assert.equal(input.read({type:'session.input_transcript.done',transcript:'Sí'},2).message.item_id,'audio-1');
+ input.read({type:'input_audio_buffer.speech_started'},3);
+ const anonymous=input.read({type:'session.input_transcript.done',transcript:'No'},4);
+ assert.equal(anonymous.message.item_id,undefined);
+});
 test('cuatro órdenes sin inicio ni final y sin identificadores',()=>{
  const feed=session();
  for(const [i,text] of ['Prepara el presupuesto','Guárdalo','Prepara otro','Guárdalo'].entries()){

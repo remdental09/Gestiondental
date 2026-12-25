@@ -15,8 +15,59 @@ export function budgetPriceAnswerForDraft(text:string, pending:{draftId:string;r
 }
 
 /** Una confirmación de una revisión existente nunca puede convertirse en una composición de filas nuevas. */
-export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number}|null,turn:number):boolean {
-  return !!pending&&turn===pending.turn+1&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text));
+export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number;redirectTurn?:number}|null,turn:number):boolean {
+  return !!pending&&(turn===pending.turn+1||pending.redirectTurn!==undefined&&turn===pending.redirectTurn+1)&&!isBudgetSaveDenied(text)&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text)||isActiveBudgetSaveRequest(text));
+}
+
+/** La decisión solo vale con el token aprobado y la identidad exacta que se preguntó. */
+export function budgetPriceConfirmation(text:string,pending:{patientId:number;draftId:string;revision:string;turn:number;redirectTurn?:number}|null,args:Record<string,unknown>,turn:number,approved:boolean):boolean {
+  return approved&&!!pending&&pending.patientId===args.patientId&&pending.draftId===args.draftId&&pending.revision===args.revision&&budgetPriceReplyRequiresSave(text,pending,turn);
+}
+
+/** Una nueva intervención de voz puede compartir turno técnico con la pregunta. */
+export function budgetPriceAnswerTurn(pending:{turn:number}|null,turn:number,newSpeech:boolean):number {
+  return pending&&newSpeech&&turn<=pending.turn?pending.turn+1:turn;
+}
+
+/** Un final anónimo no demuestra por sí solo que el sí se dijo después de la pregunta. */
+export function budgetPriceFinalAuthorized(text:string,newFinal:boolean,textChannel:boolean,previousItem:string|null,currentItem:string|null):boolean {
+  if(!newFinal)return false;
+  return textChannel||!!previousItem&&!!currentItem&&previousItem!==currentItem;
+}
+
+/** Solo el ticket exacto de la pregunta de precios prevalece sobre una lista visible. */
+export function isExactPendingPriceConfirmation(args:Record<string,unknown>,ticket:{id:string}|null,pending:{patientId:number;draftId:string;revision:string}|null):boolean {
+  return !!ticket&&!!pending&&args.allowUndefinedValues===true&&args.confirmationId===ticket.id&&
+    args.patientId===pending.patientId&&args.draftId===pending.draftId&&args.revision===pending.revision;
+}
+
+/** Con solo fragmentos, la respuesta de precio no puede convertirse en otra escritura. */
+export function redirectPendingPrice(name:string,args:Record<string,unknown>,ticket:{id:string}|null,pending:{patientId:number;draftId:string;revision:string}|null,complete:boolean){
+  if(complete||!ticket||!pending||!["make_budget","save_budget_draft"].includes(name))return null;
+  if(name==="save_budget_draft"&&isExactPendingPriceConfirmation(args,ticket,pending))return null;
+  const {patientId,draftId,revision}=pending;
+  return {ok:false,saved:false,executed:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{patientId,draftId,revision,allowUndefinedValues:true},confirmationId:ticket.id,
+    message:"No se cambió nada. Solo si el profesional confirmó, usa save_budget_draft con los argumentos y confirmationId de la pregunta pendiente. No recompongas ni cambies de paciente."};
+}
+
+/** El audio debe comenzar después de ofrecer la pregunta, no solo terminar después. */
+export function budgetPriceFinalAfterOffer(ticket:{turn:number;speech:number;finalSeq:number}|null,finalSeq:number,turn:number,speechOrigin:number|null,textChannel:boolean):boolean {
+  return !!ticket&&finalSeq>ticket.finalSeq&&(textChannel?turn>ticket.turn:speechOrigin!==null&&speechOrigin>ticket.speech);
+}
+
+/** Una decisión para la pregunta pendiente requiere el mismo vínculo con el turno aunque no traiga token. */
+export function budgetPriceDecisionUncorrelated(text:string,pending:unknown,correlated:boolean):boolean {
+  return !!pending&&!correlated&&!isBudgetSaveDenied(text)&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text)||isActiveBudgetSaveRequest(text));
+}
+
+/** Una respuesta no vinculada no autoriza guardar; permite una respuesta vinculada posterior. */
+export function budgetPriceAfterUncorrelated<T extends {redirectTurn?:number}>(pending:T,turn:number,current=true):T {
+  return current?{...pending,redirectTurn:turn}:pending;
+}
+
+/** Nunca consumir el token antes de validar texto final, contexto y respuesta. */
+export function takeBudgetPriceConfirmation(text:string,final:boolean,pending:{patientId:number;draftId:string;revision:string;turn:number;redirectTurn?:number}|null,args:Record<string,unknown>,turn:number,ticketMatches:boolean,take:()=>boolean):boolean {
+  return final&&budgetPriceConfirmation(text,pending,args,turn,ticketMatches)&&take();
 }
 
 type Args = Record<string, unknown>;
