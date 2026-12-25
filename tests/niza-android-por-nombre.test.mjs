@@ -92,3 +92,11 @@ test('abrir la ficha de una cita con nombre de dos palabras deja evolucionar', (
   scope.arrived(1, 1, 'Ana Prueba');
   assert.equal(scope.resolve('structure_clinical_evolution', {}, 1, 1).args.patientId, 1);
 });
+
+test('otro orden de nombres o una fecha con otro nombre no identifican la ficha: se pregunta', async () => {
+  for (const [said, stored] of [['Juan Carlos Demo', 'Carlos Juan Demo'], ['María Ejemplo | 1980-03-05', 'Mario Ejemplo Falso']]) {
+    const found = await find(said, [{ id: 1, name: stored, birthDate: '1980-03-05' }]);
+    assert.equal(found.nextQuestion, `¿Te refieres a ${stored}?`);
+    assert.ok(evolve(found).problem);
+  }
+});

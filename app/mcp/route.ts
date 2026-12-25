@@ -444,8 +444,9 @@ async function findPatient(ownerId: string, queryInput: unknown, androidClinical
   const single = matches.length === 1 ? matches[0] : undefined;
   // Con el nombre basta si hay una sola ficha que lo lleva; la pregunta de guardado dice el nombre registrado.
   const androidIdentified = !androidClinical || !single ? undefined :
-    rutLike && !birth ? "rut" : birth ? "birth" :
-    passportLike(query) || saysPatientName(query, single.name) ? "name" : undefined;
+    rutLike && !birth ? "rut" :
+    birth && (saysPatientName(query, single.name) || storedNameMatchScore(query, single.name)) ? "birth" :
+    !birth && (passportLike(query) || saysPatientName(query, single.name)) ? "name" : undefined;
   if (androidClinical && !androidIdentified) return {
     foundInApp: true, matchCount: matches.length, needsClarification: true,
     matches: matches.map(({ name }) => ({ name })), ...androidPatientQuestion(matches),

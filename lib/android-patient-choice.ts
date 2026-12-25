@@ -7,15 +7,12 @@ type Named = { name: string; birthDate?: string | null };
 const words = (value: string) => normalizePatientName(value).split(" ").filter(Boolean);
 const sound = (value: string) => words(value).map(phoneticKey).join(" ");
 
-/** Cada palabra dicha está en el nombre guardado, igual o con el mismo sonido (Pérez/Peres, no Mario/María). */
+/** Las palabras dichas están en el nombre guardado, en el mismo orden, iguales o con el mismo sonido (Pérez/Peres, no Mario/María). */
 export function saysPatientName(said: string, stored: string): boolean {
-  const free = words(stored).map(phoneticKey), spoken = words(said).map(phoneticKey);
-  return spoken.length > 0 && spoken.every(word => {
-    const at = free.indexOf(word);
-    if (at < 0) return false;
-    free.splice(at, 1);
-    return true;
-  });
+  const spoken = words(said).map(phoneticKey);
+  let next = 0;
+  for (const word of words(stored).map(phoneticKey)) if (word === spoken[next]) next++;
+  return spoken.length > 0 && next === spoken.length;
 }
 
 /** El nombre completo exacto manda. Uno abreviado no debe ocultar otras fichas que también lo llevan. */
