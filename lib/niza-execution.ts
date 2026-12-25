@@ -5,9 +5,9 @@ import {readOnlyCall} from "./niza-background.ts";
 
 type Args=Record<string,unknown>;
 const probes=new Set(["intent_review","audio_route_check","unknown_tool"]);
-const reads=new Set(["get_budget_operation_status","validate_budget_draft","preview_agenda_block","get_screen_state",
+const reads=new Set(["resolve_clinical_context","assess_reviewed_regimen","get_budget_operation_status","validate_budget_draft","preview_agenda_block","get_screen_state",
  "list_buttons","look_at_screen","find_ui_element","list_local_printers","get_current_evolution_draft","consult_reviewed_regimen"]);
-const navigation=new Set(["close_budget_preview","show_budget_draft","open_patient_record","open_agenda_date","open_section",
+const navigation=new Set(["review_patient_image","close_budget_preview","show_budget_draft","open_patient_record","open_agenda_date","open_section",
  "shift_agenda","open_received_file","show_app","show_microphone","scroll_screen","scroll_to_element","close_window","zoom_screen",
  "stop_ui_actions","voice_volume","select_engine","adjust_image","open_payment_receipt_scanner","preview_budget_pdf"]);
 const drafts=new Set(["structure_document_dictation","structure_clinical_evolution","structure_patient_anamnesis",
@@ -17,8 +17,11 @@ const drafts=new Set(["structure_document_dictation","structure_clinical_evoluti
 export function executionPolicy(name:string,args:Args){
  const mapped=actionName(name,args);
  const tool:Tool=Object.hasOwn(tools,mapped)?mapped as Tool:"unknown_tool";
+ const scopedQuery=(tool==="track_patient_tasks"||tool==="coordinate_clinical_visit")&&args.action==="status"||
+   tool==="clinical_preferences"&&args.action==="list"||
+   tool==="read_clinical_file"&&args.ocr!==true&&(args.source==="patient"||args.source==="attachment");
  const kind=probes.has(tool)||tool.startsWith("stall_")?"observation":
-   accountRead(tool,args)||readOnlyCall(tool,args)||reads.has(tool)?"read":
+   scopedQuery||accountRead(tool,args)||readOnlyCall(tool,args)||reads.has(tool)?"read":
    navigation.has(tool)?"navigation":
    drafts.has(tool)||tool==="make_budget"&&args.save!==true||tool==="fill_clinical_document"?"draft":"effect";
  return {tool,kind};
@@ -34,13 +37,17 @@ export function checkReceipt(output:string,expected:unknown){
  let v:Args;
  try {v=JSON.parse(output);}catch{return output;}
  if(!v||typeof v!=="object"||Array.isArray(v))return output;
- if(valid(expected)&&v.patientId!=null&&v.patientId!==expected&&!v.needsChoice)
-   return JSON.stringify({ok:false,verificationFailed:true,uncertain:true,reason:"patient_mismatch",
-     message:"La respuesta pertenece a otra ficha. Comprueba el estado sin repetir la acción."});
+ const checked=checkedReceiptData(v,expected);
+ return checked===v?output:JSON.stringify(checked);
+}
+export function checkedReceiptData(v:Args,expected:unknown):Args{
+ if(valid(expected)&&v.patientId!=null&&v.patientId!==expected)
+   return {ok:false,verificationFailed:true,uncertain:true,reason:"patient_mismatch",
+     message:"La respuesta pertenece a otra ficha. Comprueba el estado sin repetir la acción."};
  if(v.verified===true&&(v.uncertain===true||v.verificationFailed===true||v.verificationUnavailable===true||
-   v.ok===false||v.error||v.partial===true||v.success===false||v.failed===true||v.blocked===true))
-   return JSON.stringify({...v,verified:false,verificationFailed:true,uncertain:true,message:"Resultado contradictorio. Comprueba el estado antes de continuar."});
- return output;
+   v.ok===false||v.error||v.partial===true||v.success===false||v.failed===true||v.blocked===true||v.done===false||v.pending===true||v.inProgress===true))
+   return {...v,verified:false,verificationFailed:true,uncertain:true,message:"Resultado contradictorio. Comprueba el estado antes de continuar."};
+ return v;
 }
 
 // Comparación efímera por canal y por turno. No se registran argumentos ni se devuelve una respuesta clínica anterior.
@@ -61,6 +68,7 @@ export class TurnEffects {
   if(turn!==this.turn){this.turn=turn;this.seen.clear();}
   const input={...args};
   delete input.confirmationId;
+  if(valid(patient)&&input.patientId===patient)delete input.patientId;
   const key=JSON.stringify([tool,patient??null,canonical(input)]);
   const prior=this.seen.get(key);
   if(prior)return {blocked:true,reason:"same_turn_retry",executed:false,message:prior==="done"?

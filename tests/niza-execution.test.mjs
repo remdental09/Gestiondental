@@ -96,3 +96,26 @@ test("la respuesta siguiente puede comenzar antes del primer fragmento sin speec
  assert.equal(input.staleResponse(event("response.output_item.done","r2")),false);
  assert.equal(input.staleResponse(event("response.output_item.done","r1")),true);
 });
+
+test("lecturas contextuales no se deduplican como escrituras ni autorizan OCR",()=>{
+ for(const [tool,args] of [["track_patient_tasks",{action:"status"}],["clinical_preferences",{action:"list"}],
+ ["resolve_clinical_context",{}],["assess_reviewed_regimen",{}],["read_clinical_file",{source:"patient",ocr:false}]]){
+  assert.equal(executionPolicy(tool,args).kind,"read",tool);
+  assert.equal(accountRead(tool,args),false,tool);
+ }
+ assert.equal(executionPolicy("read_clinical_file",{source:"patient",ocr:true}).kind,"effect");
+ assert.equal(executionPolicy("clinical_preferences",{action:"save"}).kind,"effect");
+ assert.equal(executionPolicy("review_patient_image",{}).kind,"navigation");
+});
+test("una elección no expone un recibo ajeno ni un resultado parcial confirma",()=>{
+ const reply=checkReceipt(JSON.stringify({patientId:2,needsChoice:true,patientName:"FICTICIO"}),1);
+ assert.ok(!reply.includes("FICTICIO"));assert.equal(JSON.parse(reply).reason,"patient_mismatch");
+ assert.equal(checkedEffect("save_budget_draft","verified",{partial:true,verified:true},[],true),false);
+});
+
+test("el mismo destino implícito o explícito conserva la protección contra reintentos",()=>{
+ const ledger=new TurnEffects();
+ ledger.reserve(4,"save_clinical_review",{patientId:1,reviewId:"demo"},1).finish('{"verified":true,"saved":true}');
+ assert.equal(ledger.reserve(4,"save_clinical_review",{reviewId:"demo"},1).executed,false);
+ assert.ok(ledger.reserve(4,"save_clinical_review",{reviewId:"demo"},2).finish);
+});

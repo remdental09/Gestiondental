@@ -34,7 +34,7 @@ const persistent=new Set<Tool>([
 
 // Un acuse de ejecución no basta para validar un cambio persistente.
 export function checkedEffect(tool:Tool,result:Result,v:Data,points:Point[],write:boolean){
-  if(tool==="unknown_tool"||tool==="intent_review"||v.cancelled||v.blocked||v.error||v.uncertain||
+  if(tool==="unknown_tool"||tool==="intent_review"||v.cancelled||v.blocked||v.error||v.uncertain||v.partial===true||
       v.verificationFailed||v.verificationUnavailable||v.inProgress||v.pending||v.ok===false||
       v.success===false||v.done===false||v.failed===true||v.verified===false||
       points.some(p=>["failed","timeout","network_or_exception","http_4xx","http_5xx","blocked"].includes(p.code)))return false;

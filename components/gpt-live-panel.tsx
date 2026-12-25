@@ -147,7 +147,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
-import {executionPolicy, TurnEffects, checkReceipt, conflictingPatient} from "@/lib/niza-execution";
+import {executionPolicy, TurnEffects, checkReceipt, checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
 import {accountRead, coordinationScope, detachedRead, screenChangeBlocks} from "@/lib/niza-coordination";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -2151,7 +2151,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 callArgs=clinicOperations.current.confirmationArgs(callArgs);
               } else agendaConfirmation.clear();
               // Reservar solo tras los controles y antes de consumir confirmaciones. La cola serializa las llamadas del canal.
-              const effectPatient=callArgs.patientId??(budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:null)??patientAtCall;
+              const effectPatient=callArgs.patientId??(budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
+              const receiptPatient=callArgs.patientId??(policy.kind==="effect"&&item.name!=="fill_new_patient_form"&&!editorKeyAtCall?effectPatient:undefined);
               const changedBeforeDispatch=policy.kind==="effect"&&(!turnIsCurrent()||responseOutdated()||
                 !directAgendaAction&&originScope!==handoffScope.current);
               const reservation=!taskStop&&!retryReasoning&&!engineCall?changedBeforeDispatch?
@@ -2338,6 +2339,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   wait:()=>new Promise<void>(resolve=>setTimeout(resolve,100)),
                 });
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||channel.readyState!=="open")return;
+                if(policy.kind==="effect"&&(!turnIsCurrent()||responseOutdated()||
+                  callArgs.patientId==null&&!directAgendaAction&&originScope!==handoffScope.current)){
+                  observe("stale_turn","blocked");
+                  output=JSON.stringify({blocked:true,executed:false,reason:"stale_turn",message:"Cambió el contexto durante la preparación. No se ejecutó la acción."});
+                  return;
+                }
                 if(routeProblem){
                   rejectRecord(blockedBudgetNavigation?"record_budget":"record_route");
                   output=JSON.stringify({ok:false,blocked:true,message:routeProblem,state:screenState()});
@@ -2702,6 +2709,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"La prestación propuesta añade una indicación no dictada (p. ej., sustitución, implante o retiro). No se cambió nada. Usa el tratamiento literal del profesional; si no está claro, pregunta cuál es. No elijas un parecido."}
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await (budgetActionRef.current?.(item.name,input,undefined,input.save===true)??{ok:false,message:"Editor de presupuestos no disponible."});
+                        result=checkedReceiptData(result,input.patientId);
                         if(input.save===true&&result.needsPriceDecision===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&turnIsCurrent()&&current()){
                           result={...result,...offerBudgetSave({draftId:result.draftId,patientId:result.patientId,revision:result.revision,allowUndefinedValues:true}),saved:false};
                         }
@@ -2763,6 +2771,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                             current:stillCurrent,confirmed,undefinedAccepted:pricesAnswered,editorControl:!!editorKey||!!listTarget,contextualRecovery:(recoverBudgetSave||lateRecover)&&!editorKey,trustModelCall:!lateRecover,trace,
                             offerConfirmation:offerBudgetSave,
                           });
+                          result=checkedReceiptData(result,receiptPatient);
                           if(result.saved===true||result.uncertain===true||result.needsPriceDecision===true&&result.needsVoiceConfirmation===true)budgetSaveReceiptRef.current={turn:saveTurn,screenPatient:patientAtCall??null,editorKey:editorKey??undefined,result};
                         }
                       }else if(item.name==="discard_budget_draft"){
@@ -2782,7 +2791,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           patient:args.patientId,visible:screenRef.current?.patientId,attempted},
                           async()=>await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."}));
                       }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
-                      if(item.name==="list_budget_drafts"&&current()){
+                      result=checkedReceiptData(result,receiptPatient);
+                      if(item.name==="list_budget_drafts"&&current()&&turnIsCurrent()&&originScope===handoffScope.current){
                         // Una lista vacía o ambigua también invalida el borrador anterior.
                         budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
                         if(patientAtCall===screenRef.current?.patientId&&turnIsCurrent())
@@ -2790,7 +2800,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       }
                       if(turnIsCurrent()&&originScope===handoffScope.current&&result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
                       const previousPrice=budgetPricesAskedRef.current;
-                      if(previousPrice&&(item.name==="list_budget_drafts"||result.discarded===true||result.ok===true&&typeof result.draftId==="string"&&(result.draftId!==previousPrice.draftId||typeof result.revision==="string"&&previousPrice.revision!==result.revision))){
+                      if(turnIsCurrent()&&originScope===handoffScope.current&&previousPrice&&(item.name==="list_budget_drafts"||result.discarded===true||result.ok===true&&typeof result.draftId==="string"&&(result.draftId!==previousPrice.draftId||typeof result.revision==="string"&&previousPrice.revision!==result.revision))){
                         budgetPricesAskedRef.current=null;
                         if(result.needsVoiceConfirmation!==true)budgetSaveConfirmationRef.current=null;
                       }
@@ -3397,7 +3407,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               if(!taskStop&&!retryReasoning&&!engineCall&&!duplicate){
-                output=checkReceipt(output,callArgs.patientId);
+                output=checkReceipt(output,receiptPatient);
                 if(reservation&&"finish" in reservation)reservation.finish(output);
               }
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
