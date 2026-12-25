@@ -46,6 +46,11 @@ export function checkedEffect(tool:Tool,result:Result,v:Data,points:Point[],writ
     result==="empty"&&v.matchCount===0&&v.foundInApp!==true;
   if(tool==="list_agenda"||tool==="open_agenda_date"&&v.internalAccess===true)return (result==="empty"||result==="read")&&agendaReadResult(v)===result;
   if(tool==="list_buttons")return result==="read"&&buttonList(v);
+  if(tool==="find_evolutions_by_date")return Array.isArray(v.evolutions)&&result===(v.evolutions.length?"read":"empty");
+  if(tool==="agenda_confirmations")return result==="read"&&v.signalsCheck==="complete"&&Array.isArray(v.confirmadas)&&
+    !!v.totals&&typeof v.totals==="object"&&!Array.isArray(v.totals);
+  if(tool==="consult_speakdent_manual")return Array.isArray(v.topics)&&Array.isArray(v.examples)&&
+    result===(v.topics.length||v.examples.length||Array.isArray(v.fixes)&&v.fixes.length?"read":"empty");
   if(tool==="open_patient_record")return result==="selected"&&
     (v.internalAccess===true&&v.ok===true&&Number.isSafeInteger(v.patientId)&&Number(v.patientId)>0||
       v.shown===true&&points.some(p=>p.stage==="navigation"&&p.code==="ok"));

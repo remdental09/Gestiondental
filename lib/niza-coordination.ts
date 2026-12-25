@@ -6,6 +6,7 @@ const accountReads = new Set([
   "find_patient","find_evolutions_by_date","list_agenda","agenda_confirmations","list_app_appointments",
   "get_appointment_availability","search_agenda_availability","list_agenda_blocks",
   "list_received_imaging","list_received_medical","search_budget_tariffs","list_budget_protocols",
+  "consult_speakdent_manual","list_local_printers","get_evolution_guide",
   "list_call_lists","list_reminders","list_team","get_cash_status","get_finance_report",
   "list_consent_templates","consult_clinical_catalog","consult_dental_knowledge",
 ]);

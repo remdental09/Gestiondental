@@ -1,0 +1,86 @@
+import {tools,type Tool} from "./niza-operations.ts";
+import {actionName} from "./niza-operation-voice.ts";
+import {accountRead} from "./niza-coordination.ts";
+import {readOnlyCall} from "./niza-background.ts";
+
+type Args=Record<string,unknown>;
+const probes=new Set(["intent_review","audio_route_check","unknown_tool"]);
+const reads=new Set(["get_budget_operation_status","validate_budget_draft","preview_agenda_block","get_screen_state",
+ "list_buttons","look_at_screen","find_ui_element","list_local_printers","get_current_evolution_draft","consult_reviewed_regimen"]);
+const navigation=new Set(["close_budget_preview","show_budget_draft","open_patient_record","open_agenda_date","open_section",
+ "shift_agenda","open_received_file","show_app","show_microphone","scroll_screen","scroll_to_element","close_window","zoom_screen",
+ "stop_ui_actions","voice_volume","select_engine","adjust_image","open_payment_receipt_scanner","preview_budget_pdf"]);
+const drafts=new Set(["structure_document_dictation","structure_clinical_evolution","structure_patient_anamnesis",
+ "amend_clinical_review","revise_current_draft","prepare_budget_email","prepare_budget_payment","prepare_appointment_whatsapp",
+ "fill_field","fill_form","choose_option","select_option","type_text","intake_rut","open_budget_draft","resume_budget_draft",
+ "apply_budget_protocol","edit_budget_draft"]);
+export function executionPolicy(name:string,args:Args){
+ const mapped=actionName(name,args);
+ const tool:Tool=Object.hasOwn(tools,mapped)?mapped as Tool:"unknown_tool";
+ const kind=probes.has(tool)||tool.startsWith("stall_")?"observation":
+   accountRead(tool,args)||readOnlyCall(tool,args)||reads.has(tool)?"read":
+   navigation.has(tool)?"navigation":
+   drafts.has(tool)||tool==="make_budget"&&args.save!==true||tool==="fill_clinical_document"?"draft":"effect";
+ return {tool,kind};
+}
+
+const valid=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0;
+export function conflictingPatient(explicit:number|undefined,resolved:unknown){
+ return explicit!==undefined&&resolved!=null&&resolved!==explicit;
+}
+
+// No se acepta como comprobante la respuesta de otra ficha. No exponer su contenido al asistente.
+export function checkReceipt(output:string,expected:unknown){
+ let v:Args;
+ try {v=JSON.parse(output);}catch{return output;}
+ if(!v||typeof v!=="object"||Array.isArray(v))return output;
+ if(valid(expected)&&v.patientId!=null&&v.patientId!==expected&&!v.needsChoice)
+   return JSON.stringify({ok:false,verificationFailed:true,uncertain:true,reason:"patient_mismatch",
+     message:"La respuesta pertenece a otra ficha. Comprueba el estado sin repetir la acción."});
+ if(v.verified===true&&(v.uncertain===true||v.verificationFailed===true||v.verificationUnavailable===true||
+   v.ok===false||v.error||v.partial===true||v.success===false||v.failed===true||v.blocked===true))
+   return JSON.stringify({...v,verified:false,verificationFailed:true,uncertain:true,message:"Resultado contradictorio. Comprueba el estado antes de continuar."});
+ return output;
+}
+
+// Comparación efímera por canal y por turno. No se registran argumentos ni se devuelve una respuesta clínica anterior.
+function canonical(value:unknown):unknown {
+ if(Array.isArray(value))return value.map(canonical);
+ if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>[k,canonical(v)]));
+ return value;
+}
+type Reservation={finish:(output:string)=>void};
+export class TurnEffects {
+ private turn=-1;
+ private seen=new Map<string,"pending"|"done"|"uncertain">();
+ reserve(turn:number,name:string,args:Args,patient:unknown):Reservation|{blocked:true;reason:string;message:string;executed:false}|undefined{
+  const {tool,kind}=executionPolicy(name,args);
+  // El motor de presupuestos conserva su recibo exacto, incluida la revisión y el editor visible.
+  if(kind==="read"||kind==="navigation"||kind==="observation"||tool==="save_budget_draft")return;
+  if(turn<this.turn)return {blocked:true,reason:"stale_turn",executed:false,message:"La orden cambió. No se repitió la acción."};
+  if(turn!==this.turn){this.turn=turn;this.seen.clear();}
+  const input={...args};
+  delete input.confirmationId;
+  const key=JSON.stringify([tool,patient??null,canonical(input)]);
+  const prior=this.seen.get(key);
+  if(prior)return {blocked:true,reason:"same_turn_retry",executed:false,message:prior==="done"?
+   "La misma acción ya se ejecutó en este turno. Consulta su resultado sin repetirla.":
+   "Hay una acción igual sin resultado comprobado. Verifica por lectura antes de continuar."};
+  this.seen.set(key,"pending");
+  return {finish:(output:string)=>{
+   if(turn!==this.turn)return;
+   let v:Args;
+   try{v=JSON.parse(output);}catch{this.seen.set(key,"uncertain");return;}
+   if(!v||typeof v!=="object"||v.uncertain||v.partial||v.verificationUnavailable||v.verificationFailed||v.verified===false){
+    this.seen.set(key,"uncertain");return;
+   }
+   if(v.saved===true||v.sent===true||v.emitted===true||v.emailed===true||v.deleted===true||v.updated===true||
+      v.verified===true||v.pressed===true||v.discarded===true||v.applied===true||Number(v.applied)>0){
+    this.seen.set(key,"done");return;
+   }
+   if(v.needsVoiceConfirmation||v.needsConfirmation||v.question||v.nextQuestion||v.needsChoice||v.blocked||v.cancelled||
+      v.needsPriceDecision||v.executed===false||v.retryWithHigherReasoning){this.seen.delete(key);return;}
+   this.seen.set(key,v.ready===true||v.done===true||v.prepared===true||v.ok===true?"done":"uncertain");
+  }};
+ }
+}
