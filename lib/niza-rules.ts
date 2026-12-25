@@ -61,7 +61,7 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 export const NIZA_RULES: NizaRule[] = [
   {
     id: "coordinacion-turno-destino-recibo", tipo: "motor", motores: "base",
-    orden: ["guardar", "enviar", "crear", "registrar", "repetir"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
+    orden: ["comprueba si se guardo", "antes de volver a intentarlo", "repetir", "reintentar", "ya se guardo"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
     regla: "Mantén el destino de cada orden. Si cambia la ficha o la respuesta pertenece a otro turno, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",
     codigo: { archivo: "lib/niza-execution.ts", contiene: "TurnEffects" },
     origen: { fecha: "2026-12-25", motivo: "Se detectaron órdenes de voz incompletas, reintentos y respuestas sin evidencia en varios módulos." },
