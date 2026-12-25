@@ -35,6 +35,12 @@ export function budgetPriceFinalAuthorized(text:string,newFinal:boolean,textChan
   return textChannel||!!previousItem&&!!currentItem&&previousItem!==currentItem;
 }
 
+/** Solo el ticket exacto de la pregunta de precios prevalece sobre una lista visible. */
+export function isExactPendingPriceConfirmation(args:Record<string,unknown>,ticket:{id:string}|null,pending:{patientId:number;draftId:string;revision:string}|null):boolean {
+  return !!ticket&&!!pending&&args.allowUndefinedValues===true&&args.confirmationId===ticket.id&&
+    args.patientId===pending.patientId&&args.draftId===pending.draftId&&args.revision===pending.revision;
+}
+
 /** El audio debe comenzar después de ofrecer la pregunta, no solo terminar después. */
 export function budgetPriceFinalAfterOffer(ticket:{turn:number;speech:number;finalSeq:number}|null,finalSeq:number,turn:number,speechOrigin:number|null,textChannel:boolean):boolean {
   return !!ticket&&finalSeq>ticket.finalSeq&&(textChannel?turn>ticket.turn:speechOrigin!==null&&speechOrigin>ticket.speech);

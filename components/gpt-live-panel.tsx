@@ -115,7 +115,7 @@ import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/ni
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
-import { singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
+import { singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
@@ -1816,7 +1816,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 await new Promise(resolve=>window.setTimeout(resolve,50));
               const attempted=budgetSaveAttemptTurnRef.current===budgetTurnRef.current;
               const currentOrder=turnIsCurrent()&&budgetTranscriptFinalRef.current;
-              const listOrder=currentOrder&&(!statusCall||!attempted&&(!explicitScope||explicitScope===patientAtCall))&&
+              // Una confirmación ya identifica borrador y revisión. La lista visible no
+              // debe reemplazar esos argumentos ni eliminar su confirmationId.
+              const explicitBudgetConfirmation=requestedItem?.name==="save_budget_draft"&&(()=>{
+                try{return isExactPendingPriceConfirmation(JSON.parse(requestedItem.arguments||"{}"),budgetSaveConfirmationRef.current,budgetPricesAskedRef.current);}catch{return false;}
+              })();
+              const listOrder=currentOrder&&!explicitBudgetConfirmation&&(!statusCall||!attempted&&(!explicitScope||explicitScope===patientAtCall))&&
                 (!priorList||!statusCall&&requestedItem?.name!=="save_budget_draft")
                 ?listedBudgetOrder(utteranceRef.current,listedAtCall):null;
               const listTarget=listOrder?.drafts.length===1?listOrder.drafts[0]:null;

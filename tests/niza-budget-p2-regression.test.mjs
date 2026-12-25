@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { crownVariantMismatch } from "../lib/niza-budget-fidelity.ts";
-import { budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, takeBudgetPriceConfirmation, runBudgetSave } from "../lib/niza-budget-save.ts";
+import { budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation, runBudgetSave } from "../lib/niza-budget-save.ts";
 import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
 import { isNewFinalTranscript, onDone, onNoise, onSpeechStarted } from "../lib/live-transcript-turn.ts";
 
@@ -72,6 +72,11 @@ test("respeta numeración configurada y listas completas de piezas",()=>{
 test("el token de precios espera la transcripción final y solo se consume una vez",()=>{
   const pending={patientId:7,draftId:"ficticio",revision:"7",turn:3};
   const args={patientId:7,draftId:"ficticio",revision:"7",allowUndefinedValues:true};
+  const ticket={id:"ticket-ficticio"};
+  assert.equal(isExactPendingPriceConfirmation({...args,confirmationId:ticket.id},ticket,pending),true);
+  for(const change of [{confirmationId:"falso"},{patientId:8},{draftId:"otro"},{revision:"8"},{allowUndefinedValues:false}])
+    assert.equal(isExactPendingPriceConfirmation({...args,confirmationId:ticket.id,...change},ticket,pending),false);
+  assert.equal(isExactPendingPriceConfirmation({...args,confirmationId:"falso"},null,null),false);
   const question=askVoiceConfirmation("save_budget_draft",args,"¿Confirmas guardar con valores por definir?");
   const call={...args,confirmationId:question.confirmationId};
   const consume=(text,final)=>takeBudgetPriceConfirmation(text,final,pending,args,4,true,()=>takeVoiceConfirmation("save_budget_draft",call));
