@@ -398,9 +398,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "android-paciente-verificado", tipo: "vista", motores: "clinico",
     orden: ["busca al paciente"], ejemplo: "Busca al paciente por RUT en Android",
-    regla: "Manos libres Android. Usa find_patient y conserva la ficha identificada. Aclara con el RUT dictado o con nombre | AAAA-MM-DD de nacimiento. Al cambiar de paciente descarta confirmaciones anteriores.",
+    regla: "Manos libres Android. Usa find_patient y conserva la ficha identificada. Con el nombre basta: si hay una sola ficha, sigue sin pedir RUT ni fecha de nacimiento. Si find_patient devuelve nextQuestion, haz solo esa pregunta. Al cambiar de paciente descarta confirmaciones anteriores.",
     codigo: { archivo: "lib/android-clinical.ts", contiene: "class AndroidClinicalScope" },
-    origen: { fecha: "2026-12-23", motivo: "La búsqueda perdía la selección y subsistían confirmaciones de otra ficha." },
+    origen: { fecha: "2026-12-23", motivo: "La búsqueda perdía la selección y subsistían confirmaciones de otra ficha. 25-dic-2026: exigía RUT o fecha de nacimiento aunque el nombre dicho correspondiera a una sola ficha." },
     prueba: "tests/niza-android-clinical.test.mjs", estado: "vigente",
   },
   {
