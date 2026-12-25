@@ -47,6 +47,27 @@ test("prestaciones separadas no transfieren calificadores a la corona",()=>{
     assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y "+treatment+" en 2.1",[items[0],{treatment,where:"2.1"}]),false);
 });
 
+test("respeta numeración configurada y listas completas de piezas",()=>{
+  const crown={treatment:"Corona de zirconio",where:"1.1"};
+  const cleaning={treatment:"Limpieza profunda",where:"pieza 12"};
+  for(const numbering of ["fdi","chile"]){
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y limpieza profunda en pieza 12",[crown,cleaning],numbering),false,numbering);
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y limpieza profunda en pieza 12",[crown,{...cleaning,where:"pieza 13"}],numbering),true,numbering);
+  }
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y limpieza profunda en 2.1 y 2.2",[crown,{...cleaning,where:"2.1 y 2.2"}],"fdi"),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y limpieza profunda en 2.1 y 2.2",[crown,{...cleaning,where:"2.1 y 2.2 y 2.3"}],"fdi"),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en pieza 48",[crown,{treatment:"Remoción de perno",where:"pieza 48"}],"chile"),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en 1.1",[crown,{treatment:"Remoción de perno",where:"1.1"}],"fdi"),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en dos punto uno",[crown,{treatment:"Retiro de perno",where:"2.1"}],"fdi"),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en 2.1 y cuatro punto ocho",[crown,{treatment:"Retiro de perno",where:"2.1 y 4.8"}],"fdi"),false);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en 2.1 con 48 minutos",[crown,{treatment:"Retiro de perno",where:"2.1 y 4.8"}],"fdi"),true);
+  for(const unit of ["dólares","semanas","ncm"])
+    assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en 2.1 por 48 "+unit,[crown,{treatment:"Retiro de perno",where:"2.1 y 4.8"}],"fdi"),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en 2.1 y $48",[crown,{treatment:"Retiro de perno",where:"2.1 y 4.8"}],"fdi"),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en 2.1, no tres retiros",[crown,{treatment:"Retiro de perno",where:"2.1",quantity:3}],"fdi"),true);
+  assert.equal(crownVariantMismatch("Corona de zirconio en 1.1 y retiro de perno en pieza 12",[crown,{treatment:"Retiro de perno",where:"1.2"}],null),true);
+});
+
 test("el token de precios espera la transcripción final y solo se consume una vez",()=>{
   const pending={patientId:7,draftId:"ficticio",revision:"7",turn:3};
   const args={patientId:7,draftId:"ficticio",revision:"7",allowUndefinedValues:true};
@@ -68,6 +89,10 @@ test("la confirmación conserva paciente, borrador, revisión y token aprobado",
   assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,args,4,false),false);
   assert.equal(budgetPriceConfirmation("No, no guardes",pending,args,4,true),false);
   assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,args,5,true),false);
+  const redirected={...pending,redirectTurn:4};
+  assert.equal(budgetPriceConfirmation("Sí, guárdalo",redirected,args,4,true),true);
+  assert.equal(budgetPriceConfirmation("Sí",redirected,args,5,true),true);
+  assert.equal(budgetPriceConfirmation("Sí",redirected,args,6,true),false);
   let writes=0;
   const handler=async(name,input)=>name==="get_budget_draft"
     ?{ok:true,patientId:7,draftId:"ficticio",revision:"7"}

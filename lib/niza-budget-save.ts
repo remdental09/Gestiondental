@@ -15,17 +15,17 @@ export function budgetPriceAnswerForDraft(text:string, pending:{draftId:string;r
 }
 
 /** Una confirmación de una revisión existente nunca puede convertirse en una composición de filas nuevas. */
-export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number}|null,turn:number):boolean {
-  return !!pending&&turn===pending.turn+1&&!isBudgetSaveDenied(text)&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text)||isActiveBudgetSaveRequest(text));
+export function budgetPriceReplyRequiresSave(text:string,pending:{draftId:string;revision:string;turn:number;redirectTurn?:number}|null,turn:number):boolean {
+  return !!pending&&(turn===pending.turn+1||pending.redirectTurn!==undefined&&turn===pending.redirectTurn+1)&&!isBudgetSaveDenied(text)&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text)||isActiveBudgetSaveRequest(text));
 }
 
 /** La decisión solo vale con el token aprobado y la identidad exacta que se preguntó. */
-export function budgetPriceConfirmation(text:string,pending:{patientId:number;draftId:string;revision:string;turn:number}|null,args:Record<string,unknown>,turn:number,approved:boolean):boolean {
+export function budgetPriceConfirmation(text:string,pending:{patientId:number;draftId:string;revision:string;turn:number;redirectTurn?:number}|null,args:Record<string,unknown>,turn:number,approved:boolean):boolean {
   return approved&&!!pending&&pending.patientId===args.patientId&&pending.draftId===args.draftId&&pending.revision===args.revision&&budgetPriceReplyRequiresSave(text,pending,turn);
 }
 
 /** Nunca consumir el token antes de validar texto final, contexto y respuesta. */
-export function takeBudgetPriceConfirmation(text:string,final:boolean,pending:{patientId:number;draftId:string;revision:string;turn:number}|null,args:Record<string,unknown>,turn:number,ticketMatches:boolean,take:()=>boolean):boolean {
+export function takeBudgetPriceConfirmation(text:string,final:boolean,pending:{patientId:number;draftId:string;revision:string;turn:number;redirectTurn?:number}|null,args:Record<string,unknown>,turn:number,ticketMatches:boolean,take:()=>boolean):boolean {
   return final&&budgetPriceConfirmation(text,pending,args,turn,ticketMatches)&&take();
 }
 

@@ -4,7 +4,8 @@
  * Nada se rechaza en bloque: lo que se entiende queda en el borrador y lo que falta vuelve como una sola pregunta.
  */
 import { budgetSurfaces, editVoiceBudget, spokenPesos, type VoiceTariff } from "./live-budget.ts";
-import { chargedPerTooth, quickCodeFor, whereFromSpeech } from "./quick-budget.ts";
+import { chargedPerTooth, quickCodeFor, whereFromSpeech, orderNumbering } from "./quick-budget.ts";
+export { orderNumbering } from "./quick-budget.ts";
 import { formatFdiTooth, type ToothNumbering } from "./tooth-numbering.ts";
 import { zoneLabel, zoneTeeth } from "./treatment-zones.ts";
 import type { BudgetItem } from "./budget-plans.ts";
@@ -74,22 +75,6 @@ export function matchTariff(treatment: string, tooth: number | null, faces: numb
   const said = words(treatment);
   const close = tariffs.filter((t) => { const has = words(t.label); return said.length > 0 && said.every((w) => has.includes(w)) && said.length / has.length > 0.6; });
   return close.length === 1 ? close[0] : null;
-}
-
-/**
- * Numeración de cada referencia. Manda la preferencia del profesional; si una pieza no existe en ella y sí en la otra
- * («36» con numeración chilena), se lee en la otra. Entonces un número sin etiqueta que vale en las dos y apunta a piezas
- * distintas («12» en la misma orden) quedó ambiguo: null = se pregunta, nunca se reinterpreta en silencio.
- */
-export function orderNumbering(wheres: readonly string[], preference: ToothNumbering | null | undefined): Array<ToothNumbering | null> {
-  const first = preference ?? "chile", other: ToothNumbering = first === "chile" ? "fdi" : "chile";
-  const read = wheres.map((w) => ({ own: whereFromSpeech(w, first), alt: whereFromSpeech(w, other) }));
-  const switched = read.some(({ own, alt }) => own.problems.length > 0 && !alt.problems.length);
-  return read.map(({ own, alt }) => {
-    if (!switched || own.problems.length && alt.problems.length) return first;
-    if (own.teeth.some((t) => !alt.teeth.includes(t))) return null;
-    return own.problems.length ? other : first;
-  });
 }
 
 const itemKey = (item: BudgetItem) => [item.code ?? item.customTariffId ?? plain(item.label), (item.teeth ?? []).join(","), item.zone ?? "", (item.surfaces ?? []).join("")].join("|");

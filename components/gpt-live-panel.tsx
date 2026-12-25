@@ -343,7 +343,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const budgetSaveAttemptTurnRef=useRef(-1);
   const budgetSaveReceiptRef=useRef<{turn:number;screenPatient:number|null;editorKey?:string;result:Record<string,unknown>}|null>(null);
   /** Borrador por cuyos valores faltantes ya se preguntó: la respuesta («déjalos por definir») autoriza guardarlo así. */
-  const budgetPricesAskedRef=useRef<{draftId:string;patientId:number;revision:string;turn:number;screenPatient:number|null}|null>(null);
+  const budgetPricesAskedRef=useRef<{draftId:string;patientId:number;revision:string;turn:number;redirectTurn?:number;screenPatient:number|null}|null>(null);
   const budgetSaveConfirmationRef=useRef<{turn:number;id:string;speech:number}|null>(null);
   const speechCountRef=useRef(0);
   // Tres motores: el orquestador (select_engine) carga las funciones del motor que pide Niza.
@@ -2694,7 +2694,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       if(item.name==="make_budget"){
                         const input:Record<string,unknown>={...args};
                         if(input.target==="en_curso"&&typeof input.draftId!=="string"&&input.budgetId===undefined&&budgetDraftIdRef.current&&budgetDraftPatientRef.current===input.patientId)input.draftId=budgetDraftIdRef.current;
-                        const variantConflict=()=>turnIsCurrent()&&!transcriptFreshRef.current&&crownVariantMismatch(utteranceRef.current,input.items);
+                        const variantConflict=()=>turnIsCurrent()&&!transcriptFreshRef.current&&crownVariantMismatch(utteranceRef.current,input.items,getNizaNumbering());
                         const conflictAtCall=variantConflict();
                         // Si el modelo añadió una indicación al nombre, espera brevemente el resto de la voz antes de rechazar esa composición.
                         for(let waited=0;current()&&variantConflict()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
@@ -2714,6 +2714,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await (budgetActionRef.current?.(item.name,input,undefined,input.save===true)??{ok:false,message:"Editor de presupuestos no disponible."});
                         result=checkedReceiptData(result,input.patientId);
+                        if(priceReply&&pendingPrice&&result.reason==="price_reply_save_only"&&current()&&turnIsCurrent())
+                          budgetPricesAskedRef.current={...pendingPrice,redirectTurn:composeTurn};
                         if(input.save===true&&result.needsPriceDecision===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&turnIsCurrent()&&current()){
                           result={...result,...offerBudgetSave({draftId:result.draftId,patientId:result.patientId,revision:result.revision,allowUndefinedValues:true}),saved:false};
                         }
