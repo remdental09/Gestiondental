@@ -121,11 +121,13 @@ export const evolutionGuideFunction = {
 
 export const amendClinicalReviewFunction = {
   type: "function" as const, name: "amend_clinical_review", strict: false,
-  description: "Corrige el relato de la revisión de evolución abierta en la ficha (la que creó structure_clinical_evolution) antes de guardarla: reemplaza su transcript por el íntegro (todo lo dictado + lo que agregó o corrigió, nunca solo lo nuevo) y el motor la vuelve a ordenar entera en la misma revisión. Usa el transcript de get_clinical_review_plan y cambia o agrega solo lo que dijo el profesional. No guarda ni abre otra revisión; después lee get_clinical_review_plan del mismo reviewId.",
+  description: "Corrige el relato de la revisión de evolución abierta en la ficha (la que creó structure_clinical_evolution) antes de guardarla: reemplaza su transcript por el íntegro (todo lo dictado + lo que agregó o corrigió, nunca solo lo nuevo) y el motor la vuelve a ordenar entera en la misma revisión. Usa el transcript de get_clinical_review_plan y cambia o agrega solo lo que dijo el profesional. No guarda ni abre otra revisión; después lee get_clinical_review_plan del mismo reviewId. Con discard=true descarta esa propuesta sin guardarla: solo si el profesional lo pide.",
   parameters: { type: "object", properties: {
     patientId: { type: "integer", minimum: 1 },
     reviewId: { type: "string" },
     transcript: { type: "string", description: "Relato literal íntegro ya corregido; si solo cambia la fecha, el mismo relato" },
     clinicalDate: { type: "string", description: "Solo si el profesional corrige la fecha de la atención: YYYY-MM-DD, nunca futura" },
-  }, required: ["patientId", "reviewId", "transcript"], additionalProperties: false },
+    discard: { type: "boolean", description: "true solo si pide descartar la propuesta sin guardarla; no lleva transcript" },
+    confirmationId: { type: "string", description: "Solo al descartar, si la función pidió confirmarlo y dijo que sí" },
+  }, required: ["patientId", "reviewId"], additionalProperties: false },
 };

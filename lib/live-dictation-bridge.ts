@@ -1,4 +1,5 @@
 import type { VoiceReviewPlan, VoiceSaveRequest } from "./live-review-revision.ts";
+import { pendingReviewBlock, type PendingReview } from "./live-evolution-flow.ts";
 import { reviewStatusOutput, type ReviewReceipt } from "./live-review-receipt.ts";
 
 /** Puente local entre el orquestador y el único revisor clínico de la ficha. No guarda ni llama a IA por su cuenta. */
@@ -9,9 +10,9 @@ export function validClinicalDictationDate(value: unknown, today: string): value
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
 /** evolutionId: sumar a esa atención ya guardada («Sumar a esta sesión»), con el mismo motor de dictado. */
-export type LiveDictationRequest = { originalTranscript?: string; androidHandsFree?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
+export type LiveDictationRequest = { originalTranscript?: string; androidHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
-export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown> };
+export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown>; /** Propuesta de Niza sin guardar que se puede guardar o descartar. */ pending?: () => PendingReview | null; discard?: (reviewId:string) => boolean; resume?: (background:boolean) => void };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
 export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string; clinicalDate?: string };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
@@ -55,13 +56,33 @@ export class LiveDictationBridge {
     if (this.busy) return {updated:false,message:"La revisión está ocupada; espera y vuelve a leer get_clinical_review_plan."};
     return handler.amend({...request,transcript});
   }
+  /** Propuesta sin guardar que hoy ocupa el revisor, aunque su ventana esté oculta tras el micrófono. */
+  pendingReview(): PendingReview | null {
+    return this.busy ? null : this.handler?.pending?.() ?? null;
+  }
+  /** La misma, dejándola disponible para guardarla si habían cerrado su ventana. */
+  holdPending(background: boolean): PendingReview | null {
+    const pending = this.pendingReview();
+    if (pending) this.handler?.resume?.(background);
+    return pending;
+  }
+  /** Descarta solo esa propuesta exacta, nunca una guardada, en curso o de escritura incierta. */
+  async discardReview(patientId: number, reviewId: string, pause = () => new Promise<void>(resolve=>setTimeout(resolve,50))): Promise<Record<string,unknown>> {
+    const handler=this.handler, pending=this.pendingReview();
+    if (!handler?.discard || !pending || pending.patientId!==patientId || pending.reviewId!==reviewId)
+      return {discarded:false,updated:false,message:"No hay una propuesta sin guardar con ese identificador; no se descartó nada."};
+    if (!handler.discard(reviewId)) return {discarded:false,updated:false,message:"La revisión está ocupada o ya se guardó; no se descartó nada."};
+    // El siguiente relato se acepta cuando la ventana ya quedó vacía.
+    for (let attempt=0; attempt<40 && this.handler===handler && handler.isOpen(); attempt++) await pause();
+    return {discarded:true,saved:false,reviewId,message:"Propuesta descartada. No se guardó nada en la ficha. Si hay un relato nuevo, prepáralo ahora."};
+  }
   isSaving(patientId?: number): boolean {
     return patientId !== undefined && this.handler?.patientId === patientId && this.handler.receipt?.()?.stage === "saving";
   }
   async prepare(request: LiveDictationRequest, pause = () => new Promise<void>(resolve=>setTimeout(resolve,80))): Promise<LiveDictationResult> {
     // La ruta de la ficha puede estar montada antes del componente del dictado.
     // Conservar el mismo relato en memoria y llamar al motor una sola vez.
-    if (request.androidHandsFree) {
+    if (request.androidHandsFree || request.waitForReviewer) {
       for (let attempt=0; attempt<75 && this.handler?.patientId !== request.patientId; attempt++) {
         if (!request.isCurrent() || this.busy || this.handler?.isOpen()) break;
         await pause();
@@ -70,6 +91,8 @@ export class LiveDictationBridge {
     const handler = this.handler;
     if (!request.isCurrent()) return blocked("La sesión o ficha cambió; no se inició el dictado.");
     if (!handler || handler.patientId !== request.patientId) return blocked("El revisor de esa ficha aún no está disponible. Abre la ficha correcta y vuelve a pedirlo. No se procesó ni guardó nada.");
+    const pending = this.holdPending(request.mobileBackground === true);
+    if (pending) return {shown:false, ...pendingReviewBlock(pending)};
     if (this.busy || handler.isOpen()) return blocked("Hay una revisión clínica abierta. Termínala o ciérrala antes de preparar otra; no se volvió a procesar.");
     this.busy = true;
     try {

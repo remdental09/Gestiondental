@@ -97,6 +97,12 @@ export class LiveRutGuard {
     return 200;
   }
 
+  /** Búsqueda por nombre en la que las cifras oídas son del relato («pieza 36»), no de un RUT: basta que la frase se asiente. */
+  namedWithNumbers(name:string,args:Args,turn:number,heard:string):boolean {
+    return this.transcriptWaitMs(name,args,turn,heard)===6000 && this.transcriptWaitMs(name,args,turn,"")===200 &&
+      !cue.test(heard) && sourceRut(heard).status==="unclear" && !/\d[\d.,\s-]{3,}\d/u.test(heard) && !/\bmill(?:on|ones)\b|\bmil\b/u.test(fold(heard));
+  }
+
   check(name: string, args: Args, turn: number, transcript: string, final: boolean, screenPatient?: number, voice = false, previous: string[] = []): Result {
     const direct = name === "fill_new_patient_form" || name === "update_patient_contact";
     const search = name === "find_patient" || name === "select_engine";

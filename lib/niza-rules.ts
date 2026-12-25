@@ -406,9 +406,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "android-evolucion-revisor", tipo: "vista", motores: "clinico",
     orden: ["dicta la evolucion"], ejemplo: "Dicta la evolución en Android",
-    regla: "En Manos libres Android espera al revisor. Conserva el relato y lee la pregunta exacta de guardado, incluido si es solo texto o con odontograma. No repitas la nota ya guardada.",
-    codigo: { archivo: "lib/live-dictation-bridge.ts", contiene: "request.androidHandsFree" },
-    origen: { fecha: "2026-12-23", motivo: "La orden llegaba antes de cargar el revisor y se cerraba el dictado activo." },
+    regla: "En el teléfono (Android e iPhone) la app espera al revisor. En Manos libres Android conserva el relato y lee la pregunta exacta de guardado, incluido si es solo texto o con odontograma. No repitas la nota ya guardada.",
+    codigo: { archivo: "lib/live-dictation-bridge.ts", contiene: "request.androidHandsFree || request.waitForReviewer" },
+    origen: { fecha: "2026-12-23", motivo: "La orden llegaba antes de cargar el revisor y se cerraba el dictado activo. 25-dic-2026: iPhone no esperaba al revisor." },
     prueba: "tests/niza-android-clinical.test.mjs", estado: "vigente",
   },
   {
@@ -418,6 +418,14 @@ export const NIZA_RULES: NizaRule[] = [
     codigo: { archivo: "components/clinical-dictation.tsx", contiene: "open && !voiceBackground" },
     origen: { fecha: "2026-12-23", motivo: "El revisor aparecía sin que el profesional solicitara verlo." },
     prueba: "tests/niza-mobile-evolution-background.test.mjs", estado: "vigente",
+  },
+  {
+    id: "movil-evolucion-pendiente", tipo: "vista", motores: "clinico",
+    orden: ["evoluciona", "dicta la evolucion", "descarta"], ejemplo: "Descarta esa evolución y anota esta otra",
+    regla: "Si una función devuelve pendingReview, quedó sin guardar una evolución anterior aunque no se vea. Haz solo su nextQuestion (¿la guardo o la descarto?). Descartar = amend_clinical_review con su patientId, reviewId y discard=true. Conserva el relato nuevo y prepáralo después sin pedirlo otra vez.",
+    codigo: { archivo: "lib/live-evolution-flow.ts", contiene: "export function pendingReviewBlock" },
+    origen: { fecha: "2026-12-25", motivo: "Una propuesta sin guardar, oculta tras el micrófono, impedía todas las evoluciones siguientes y no había forma de cerrarla por voz." },
+    prueba: "tests/niza-evolucion-sin-trabas.test.mjs", estado: "vigente",
   },
   {
     id: "android-odontograma-final", tipo: "vista", motores: "clinico",
