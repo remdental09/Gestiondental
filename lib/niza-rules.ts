@@ -70,7 +70,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmacion-tardia-coordinador", tipo: "motor", motores: "base",
     orden: ["respuesta de voz no llego completa", "confirmacion tardia"], ejemplo: "La respuesta de voz no llegó completa",
-    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía solo continúa la misma operación si coincide el permiso, el destino y el turno confirmado. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
+    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía, incluso si el fragmento llegó antes de la llamada, solo continúa la misma operación si coincide el permiso, el destino y el turno con respuesta final afirmativa. Un fragmento nunca basta; se conserva la transcripción completa alternativa ya verificada para precios pendientes. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "VoiceConfirmationTurns" },
     origen: { fecha: "2026-12-25", motivo: "Guardado bloqueado antes de actuar con transcripciones parciales en el Centro de Diagnóstico; laboratorio reproduce la llegada tardía de una confirmación y la espera no reconocida del saveOffer." },
     prueba: "tests/niza-confirmacion-tardia.test.mjs", estado: "vigente",

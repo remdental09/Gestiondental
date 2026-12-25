@@ -89,9 +89,9 @@ export class VoiceConfirmationTurns {
     this.latest={id:offer.confirmationId,key:voiceActionKey(name,args),turn:this.turn(),scope:this.scope()};
     return offer;
   };
-  candidate(name:string,args:Args,turn:number,scope:number,early:boolean):VoiceTicket|undefined{
+  candidate(name:string,args:Args,turn:number,scope:number,early:boolean,unfinished=false):VoiceTicket|undefined{
     const offer=this.latest;
-    if(!early || !offer || offer.turn!==turn || offer.scope!==scope || args.confirmationId!==offer.id ||
+    if(!offer || !(early && offer.turn===turn || (early || unfinished) && offer.turn+1===turn) || offer.scope!==scope || args.confirmationId!==offer.id ||
       args.answer!==undefined || offer.key!==voiceActionKey(name,args) || !pendingVoiceConfirmation(name,args))return;
     return offer;
   }

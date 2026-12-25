@@ -74,7 +74,7 @@ function confirmsClinicalWrite(name: string, text: string) {
 }
 
 /** Un código de confirmación identifica la pregunta, pero no sustituye la respuesta. */
-export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean) {
+export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean, final: boolean) {
   if (!mobileClinicalWrites.has(name)) return;
   if (declinesClinicalWrite(text)) {
     clearMobileClinicalOffers();
@@ -82,7 +82,7 @@ export function mobileClinicalStop(name: string, args: Record<string,unknown>, t
       message:"El profesional no autorizó este cambio. Conserva lo preparado y espera su instrucción."};
   }
   const offer = typeof args.confirmationId === "string" ? pending.get(args.confirmationId) : undefined;
-  if (offer?.mobileClinicalTurn !== undefined && (fresh || turn <= offer.mobileClinicalTurn || !text.trim())) {
+  if (offer?.mobileClinicalTurn !== undefined && (fresh || !final || turn <= offer.mobileClinicalTurn || !text.trim())) {
     return {blocked:true,stopped:false,executed:false,saved:false,
       message:"Todavía no recibí respuesta a esa pregunta. Espera al profesional, sin repetir la acción."};
   }

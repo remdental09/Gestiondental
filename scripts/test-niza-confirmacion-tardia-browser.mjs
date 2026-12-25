@@ -29,7 +29,7 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- for(const [profile,userAgent] of profiles)for(const [answer,partialOnly] of [["Sí",false],["No, no guardes",false],["Sí",true]]){
+ for(const [profile,userAgent] of profiles)for(const [answer,partialOnly,earlyPartial] of [["Sí",false,false],["No, no guardes",false,false],["Sí",true,false],["Sí",true,true],["Sí",false,true],["No, no guardes",false,true]]){
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(10000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
@@ -65,10 +65,12 @@ try{
     window.receipt=null;
     const received=()=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
     const words=()=>{mock.emit({type:"session.input_transcript.delta",delta:text});if(!options.partialOnly)mock.emit({type:"session.input_transcript.done",transcript:text});};
-    if(!options.late)words();
+    if(options.earlyPartial)mock.emit({type:"session.input_transcript.delta",delta:"Sí"});
+    else if(!options.late)words();
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     received();
-    if(options.late)setTimeout(words,200);
+    if(options.earlyPartial&&!options.partialOnly)setTimeout(()=>mock.emit({type:"session.input_transcript.done",transcript:text}),200);
+    else if(options.late&&!options.earlyPartial)setTimeout(words,200);
    },{id,item,text,options});
    await page.waitForFunction(()=>!!window.receipt);
    const result=await page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
@@ -79,7 +81,7 @@ try{
    assert.equal(found.matchCount,1,JSON.stringify(found));
    const plan=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Revisa la evolución");
    assert.ok(plan.saveOffer?.confirmationId,JSON.stringify(plan));
-   const result=await call("save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId},answer,{late:true,partialOnly});
+   const result=await call("save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId},answer,{late:true,partialOnly,earlyPartial});
    const writes=await page.evaluate(()=>window.savedWrites);
    assert.equal(writes,answer==="Sí"&&!partialOnly?1:0,JSON.stringify(result));
    if(answer==="Sí"&&!partialOnly){
@@ -89,7 +91,7 @@ try{
    }else assert.notEqual(result.saved,true);
    if(partialOnly)assert.equal(result.reason,"transcript_pending",JSON.stringify(result));
    assert.deepEqual(errors,[]);
-   console.log("OK panel real / perfil",profile,"/ respuesta",answer,partialOnly?"(parcial)":"(final)","/ escrituras simuladas",writes);
+   console.log("OK panel real / perfil",profile,"/ respuesta",answer,partialOnly?"(parcial)":"(final)",earlyPartial?"delta antes de llamada":"llamada antes del delta","/ escrituras simuladas",writes);
   }finally{await page.close()}
  }
 }finally{await browser.close()}

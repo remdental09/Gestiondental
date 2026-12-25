@@ -86,7 +86,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -1872,8 +1872,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // La excepción es central y solo se permite para el permiso exacto de esta
               // conexión; una respuesta antigua, otro destino o un parcial no lo autorizan.
               let lateConfirmationStop: {blocked:true;executed:false;saved:false;reason:"transcript_pending"|"confirmation_changed";message:string}|undefined;
-              const lateTicket=!startsInChat&&!textTransportRef.current&&!speechPendingAtCall&&parsedInput
-                ? voiceConfirmations.candidate(item.name,callArgs,budgetTurnAtCall,originScope,inputTurns.awaitingVoice(message))
+              // El presupuesto sin valor conserva su propia verificación de audio completo vinculada a la revisión.
+              const priceAudioConfirmation=item.name==="save_budget_draft"&&callArgs.allowUndefinedValues===true;
+              const voiceInput=!startsInChat&&!textTransportRef.current;
+              const lateTicket=voiceInput&&!priceAudioConfirmation&&parsedInput&&!responseOutdated()
+                ? voiceConfirmations.candidate(item.name,callArgs,budgetTurnAtCall,originScope,inputTurns.awaitingVoice(message),!budgetTranscriptFinalRef.current)
                 : undefined;
               if(lateTicket){
                 const started=performance.now();
@@ -1901,6 +1904,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       :"La respuesta o el destino cambió. No ejecuté la acción; conserva lo preparado y sigue la orden vigente."};
                   observe("confirmation_late",decision==="wait"?"timeout":"blocked",performance.now()-started);
                 }
+              }
+              // Incluso si el fragmento llegó antes de la llamada, un permiso no sustituye la frase final.
+              // Sin el permiso exacto tampoco se autoriza un guardado de evolución por texto parcial.
+              if(!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&
+                (item.name==="save_clinical_review"||pendingVoiceConfirmation(item.name,callArgs))){
+                lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
+                  message:"La respuesta de voz todavía no llegó completa. Conserva lo preparado y espera la confirmación final."};
+                observe("confirmation_late","timeout");
               }
               const background=mobileSession && (!!recoveredRead || policy.kind==="read" || accountReadAtCall);
               if(readOnlyCall(item.name,callArgs)||recoveredRead)observe("background_read","ok");
@@ -2115,10 +2126,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               const clinicalStop = clinicalVoice && sameTurnAtCall() && !retryReasoning && !engineCall
-                ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current) : undefined;
+                ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,budgetTranscriptFinalRef.current) : undefined;
               const stoppedByHuman = clinicalStop?.stopped || (!retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name));
               if (stoppedByHuman) stopLedgerRef.current.skipped(item.call_id); else stopLedgerRef.current.started(item.call_id);
-              const blocked = unavailable ?? recordScope.problem ?? clinicalStop ?? lateConfirmationStop ?? (stoppedByHuman
+              const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? clinicalStop) ?? (stoppedByHuman
                 ? { blocked: true, stopped: true, executed: false, message: STOPPED_CALL_MESSAGE }
                 : uiPaused
                 ? { blocked: true, message: "El profesional pausó el control de pantalla. Espera una nueva orden." }
@@ -3390,12 +3401,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     else if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
                     else if (!plan.ready||!plan.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista; vuelve a leerla antes de confirmar."}));
                     // Un solo «sí»: vale aunque venciera el confirmationId o cambiara el número de revisión, si la propuesta es idéntica a la ofrecida.
-                    else if (!saveConsent.allows({plan,revision:callArgs.revision,approved:voiceApproved,text:turnAtCall,turn:budgetTurnAtCall+(speechPendingAtCall?1:0),allowText:!clinicalVoice})) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
+                    else if (!saveConsent.allows({plan,revision:callArgs.revision,approved:voiceApproved,text:turnAtCall,turn:budgetTurnAtCall+(!lateConfirmationBound&&speechPendingAtCall?1:0),allowText:!clinicalVoice})) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
                       const revision=plan.revision;
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision,
                         onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),
-                         canCommit:()=>!contextGate("effect",originScope!==handoffScope.current)&&!transcriptFreshRef.current,
+                         canCommit:()=>!contextGate("effect",originScope!==handoffScope.current)&&!transcriptFreshRef.current&&budgetTranscriptFinalRef.current,
                          isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
                       // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).

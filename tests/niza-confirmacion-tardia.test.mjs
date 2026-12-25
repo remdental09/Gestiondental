@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LiveInputTurns, onSpeechStarted, onDelta, onDone } from "../lib/live-transcript-turn.ts";
 import * as coordination from "../lib/niza-coordination.ts";
-import { mobileVoiceQuestions, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
+import { mobileVoiceQuestions, mobileClinicalStop, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
 import { TurnEffects } from "../lib/niza-execution.ts";
 import { outputAwaitsAnswer, silenceVerdict } from "../lib/live-idle.ts";
 
 const event=(type,id)=>({type:"response.event",event:{type,response:{id},response_id:id}});
 const args={patientId:101,reviewId:"fixture",revision:"r1"};
 // Simula la cola del panel, no el proveedor de voz ni una ficha real.
-function fixture({tool="save_clinical_review", inputArgs=args, late=true}={}){
+function fixture({tool="save_clinical_review", inputArgs=args, late=true, partialBefore=false}={}){
  const input=new LiveInputTurns();
  let state={turn:0,fresh:false,final:false,text:""},scope=1;
  function feed(raw){
@@ -28,11 +28,12 @@ function fixture({tool="save_clinical_review", inputArgs=args, late=true}={}){
  const coordinator=coordination.VoiceConfirmationTurns?new coordination.VoiceConfirmationTurns(ask,()=>state.turn,()=>scope):null;
  const question=coordinator?coordinator.ask(tool,inputArgs,"¿Confirmas?"):ask(tool,inputArgs,"¿Confirmas?");
  feed(event("response.done","old"));
+ if(partialBefore)feed({type:"session.input_transcript.delta",delta:"Sí"});
  if(late)feed(event("response.created","next"));
  const response=event("response.output_item.done",late?"next":"old");
  const captured=state.turn;
  const call={...inputArgs,confirmationId:question.confirmationId};
- const lateCheck=()=>coordinator?.candidate(tool,call,captured,scope,input.awaitingVoice?.(response)===true);
+ const lateCheck=()=>coordinator?.candidate(tool,call,captured,scope,input.awaitingVoice?.(response)===true,!state.final);
  const ticket=lateCheck();
  const verdict=(actual=call)=>ticket?coordinator.resolve(ticket,{...state,scope,stale:input.staleResponse(response)},tool,actual):state.turn===captured&&!input.staleResponse(response)?"current":"rejected";
  return {feed,say,call,question,tool,inputArgs,verdict,changeScope:()=>++scope};
@@ -49,6 +50,22 @@ for(const profile of ["iPhone","Android","escritorio"])test(profile+": llamada l
  reservation.finish('{"saved":true,"verified":true}');
  assert.equal(ledger.reserve(2,f.tool,f.call,101).executed,false);
  assert.notEqual(f.verdict(),"confirmed","el permiso consumido no revive");
+});
+test("delta parcial anterior a la llamada necesita cierre afirmativo del mismo turno",()=>{
+ const f=fixture({partialBefore:true});
+ assert.equal(f.verdict(),"wait");
+ f.say("Sí");
+ assert.equal(f.verdict(),"confirmed");
+ const no=fixture({partialBefore:true});no.say("No, no guardes");
+ assert.equal(no.verdict(),"rejected");
+});
+test("una oferta clínica no se consume con un sí parcial aunque tenga palabras y turno nuevo",()=>{
+ const ask=mobileVoiceQuestions(()=>7);
+ const offer=ask("save_clinical_review",args,"¿Guardar?");
+ const call={...args,confirmationId:offer.confirmationId};
+ assert.equal(mobileClinicalStop("save_clinical_review",call,8,"Sí",false,false)?.executed,false);
+ assert.equal(mobileClinicalStop("save_clinical_review",call,8,"Sí",false,true),undefined);
+ assert.ok(takeVoiceConfirmation("save_clinical_review",call));
 });
 for(const text of ["No, no guardes","Sí, pero cambia la pieza","Abre otra ficha"])test("respuesta incompatible: "+text,()=>{
  const f=fixture(); f.say(text); assert.equal(f.verdict(),"rejected");
