@@ -1,5 +1,15 @@
 # Estado del proyecto
 
+## Autorización de la propuesta de Niza · 25 de diciembre de 2026
+
+En iOS el recorrido técnico 646a24bf alcanzó la preparación y se detuvo cuatro veces antes de escribir. GPT-Live 1.2 entrega fragmentos con tiempos sin garantizar un ID de frase ni un evento de fin de turno. Consultar la misma revisión llegó a sustituir la pregunta y su permiso.
+
+La autorización pertenece a la conexión, al profesional, a la ficha y a la versión exacta de la propuesta. Releerla conserva la pregunta pendiente sin renovar su caducidad. Una rectificación, una negativa o cambiar de ficha impiden usar la autorización anterior. Los fragmentos y el silencio por sí solos nunca aprueban una operación. Para guardar una evolución sin fragmentos de entrada se exige además haber observado la pregunta exacta reciente de Niza, un tramo aislado del mismo micrófono, su transcripción independiente inequívoca y la solicitud para esa misma revisión. No se inicia ninguna acción solo por transcribir. Tras dos confirmaciones incompletas se puede repetir solo la respuesta o confirmar personalmente desde el micrófono mediante el botón. El botón no acepta clics programáticos, comparte el permiso y usa el mismo revisor clínico.
+
+En caso de perder el acuse de una evolución nueva, comprobar la clave única existente con readQuickEvolution antes de continuar. El guardado relee la ficha y distingue nota verificada, cambios parciales y resultado incierto. No se reenvía la escritura. El Centro de Diagnóstico separa audio insuficiente, confirmación incompatible y acción manual. Ninguna clave, nombre, orden, texto de ficha o grabación pasa al diagnóstico.
+
+Regresión en tests/niza-propuesta-estable.test.mjs y scripts/test-niza-recovery-browser.mjs con navegador Chromium en perfiles Android e iPhone, audio sintético, transcripción y proveedor simulados. El despliegue se autorizó tras los controles automáticos. Queda la validación posterior en teléfonos físicos con voz humana y GPT-Live 1.2.
+
 ## Reserva de transcripción cancelada · 25 de diciembre de 2026
 
 El recorrido 235478a1 (iOS Safari, compilación de las 17:55:14) preparó una evolución a las 17:58:52, pero canceló el guardado a las 17:59:19 por falta de confirmación final. El recorrido 6d490365 registró rescate solicitado y no resuelto. Cloudflare confirmó un POST cancelado a las 17:58:29 y dos HTTP 429 a las 17:58:54 y 17:59:00. La reserva D1 creada por la solicitud cancelada vencía a las 18:00:29; ninguna cuenta alcanzó sus topes diarios de IA. Se comprobó solo metadata técnica, sin fichas ni texto de voz.

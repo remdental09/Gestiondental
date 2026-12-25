@@ -152,3 +152,9 @@ test("la consulta interna del borrador no oculta un bloqueo del guardado",()=>{
   save.finish({ok:false,saved:false});
   assert.equal(f.finish().result,"blocked");
 });
+test("una pregunta posterior no oculta un intento de guardado bloqueado",()=>{
+ const f=fixture();
+ f.say(1,"Guarda la evolución");
+ f.run("save_clinical_review",{saved:false,blocked:true,executed:false,reason:"transcript_pending"});
+ assert.equal(f.finish("¿Confirmas que la guarde?").result,"blocked");
+});

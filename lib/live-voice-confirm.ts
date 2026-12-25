@@ -32,6 +32,8 @@ const mobileClinicalWrites = new Set([
 ]);
 
 /** Cambiar de ficha o rechazar la propuesta invalida también las ofertas anteriores. */
+export function revokeVoiceQuestion(id:string){ pending.delete(id); }
+
 export function clearMobileClinicalOffers() {
   for (const [id, offer] of pending) {
     if (mobileClinicalWrites.has(offer.key.split(":", 1)[0])) pending.delete(id);

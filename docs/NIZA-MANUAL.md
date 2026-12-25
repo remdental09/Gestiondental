@@ -150,6 +150,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Confirmaciones por voz
 
+- **confirmacion-propuesta-estable**: Una propuesta lista conserva su pregunta al releerla. Con el sí, usa su saveOffer una vez. Si falta audio, conserva el dictado y pide solo la confirmación. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.
+  - Motor: clinico. Ejemplo: «Guarda la evolución que preparaste». Origen: 2026-12-25: Al releer una evolución sin cambios se reemplazaba la confirmación. Live entrega fragmentos sin fin de turno garantizado. Prueba: `tests/niza-propuesta-estable.test.mjs`.
 - **presupuesto-decision-precio-exacta**: Si el guardado devuelve needsPriceDecision y confirmationId, pregunta una sola vez si guarda con valores por definir. Con el sí o una orden afirmativa de guardar usa save_budget_draft con arguments y confirmationId exactos; no vuelvas a componer ni a consultar en bucle. Un turno nuevo no equivale a aceptar dejar precios pendientes.
   - Motor: todos. Ejemplo: «Guarda el presupuesto aunque falten precios». Origen: 2026-12-25: Una orden afirmativa de guardar rechazaba la confirmación vinculada a precios pendientes. Prueba: `tests/niza-budget-p2-regression.test.mjs`.
 - **confirmar-por-voz-sin-ventanas**: Sin ventanas emergentes: si una función devuelve needsVoiceConfirmation, todavía no se hizo nada; lee su pregunta y solo con un «sí» claro repite con confirmationId. Nunca pidas tocar la pantalla para aprobar.

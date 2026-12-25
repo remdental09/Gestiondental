@@ -1,6 +1,7 @@
 import { saveSpecialtyIfUnchanged } from "@/app/specialty-conditional-db";
 import { and, eq, inArray } from "drizzle-orm";
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { budgetPdfDigest } from "@/lib/budget-document-proof";
+import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { getDb } from "@/db";
 import { clinicalImages, patients } from "@/db/schema";
 import { endoVersionDays, loadAllEndo, loadEndo, loadEndoAt, saveEndo } from "@/app/endodontics-db";
@@ -40,12 +41,15 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  const ownerId = (await getChatGPTUser())?.userId;
-  if (!ownerId) return fail("Inicia sesión.", 401);
+  const viewer=await getChatGPTUser();
+  const ownerId=viewer?.userId;
+  if (!ownerId||!viewer) return fail("Inicia sesión.", 401);
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
   try {
-    const body = await request.json() as { patientId?: unknown; data?: unknown; expectedSnapshot?: unknown; finished?: unknown };
+    const body = await request.json() as { patientId?: unknown; data?: unknown; expectedBudgetScope?: unknown; expectedSnapshot?: unknown; finished?: unknown };
+    if(body.expectedBudgetScope!==undefined&&body.expectedBudgetScope!==await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(viewer)]))))
+      return fail("Cambió el espacio de origen de la evolución.",409);
     const patientId = Number(body.patientId);
     if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("Paciente inválido.");
     const db = getDb();

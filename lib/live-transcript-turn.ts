@@ -60,6 +60,29 @@ function remember(set:Set<string>, id:string) {
 /** Estado privado del canal. Una respuesta marca una frontera posible, nunca una autorización. */
 export class LiveInputTurns {
   private events=new Set<string>();
+  private timelineEnd=0;
+  private questionFloor=0;
+  private spokenQuestion="";
+  private spokenAt=0;
+  private staleReply=false;
+  // La frontera pertenece a la propuesta, no a cada lectura. Un fragmento anterior
+  // puede llegar tarde. Conserva la conversación pero nunca lo uses para aprobar.
+  asked(){this.questionFloor=this.timelineEnd;this.staleReply=false;this.spokenQuestion="";this.spokenAt=0;}
+  // Sin fragmentos del profesional, exigir la pregunta exacta que acaba de pronunciar Niza.
+  heardQuestion(question:string,now:number){
+    const target=comparable(question);
+    return this.boundary&&!this.started&&this.spokenAt>0&&now>=this.spokenAt&&now-this.spokenAt<15000&&
+      target.length>=12&&comparable(this.spokenQuestion).endsWith(target);
+  }
+  recoverAnswer(question:string,text:string,now:number){
+    if(!this.heardQuestion(question,now)||!hasWords(text))return null;
+    this.order++;remember(this.retired,this.item);this.item="";this.pending="";
+    this.previous=this.fragment;this.fragment=comparable(text);this.spoken=true;this.ended=true;
+    this.recovered=true;this.localBoundary=false;this.idlessAfterRecovery=true;
+    this.boundary=false;this.spokenQuestion="";this.staleReply=false;this.toolAt=undefined;
+    return {message:{type:"session.input_transcript.done",transcript:text},begin:true as const};
+  }
+  replyInWindow(){return !this.staleReply;}
   private order=0;
   private responses=new Map<string,number>();
   // Respuesta creada después de una frontera o del inicio de audio, pero antes de recibir
@@ -105,9 +128,11 @@ export class LiveInputTurns {
   recoveredConflict(raw:Wire){
     if(!this.recovered)return false;
     const m=raw.type==="response.event"&&raw.event&&typeof raw.event==="object"?raw.event as Wire:raw;
+    if(!this.localBoundary&&m.type==="session.input_transcript.delta"&&typeof m.delta==="string"&&hasWords(m.delta)&&
+       !this.fragment.startsWith(comparable(m.delta)))return true;
     if(!/^(session\.input_transcript|conversation\.item\.input_audio_transcription)\.(completed|done)$/.test(key(m.type)))return false;
     const id=key(m.item_id),text=m.transcript??m.text;
-    return (!id||id===this.item)&&typeof text==="string"&&hasWords(text)&&comparable(text.slice(-600))!==this.fragment;
+    return (!id||id===this.item||!this.item&&!this.localBoundary&&!this.retired.has(id))&&typeof text==="string"&&hasWords(text)&&comparable(text.slice(-600))!==this.fragment;
   }
 
 
@@ -123,6 +148,12 @@ export class LiveInputTurns {
     const m=raw.type==="response.event" && raw.event && typeof raw.event==="object" ? raw.event as Wire : raw;
     const type=key(m.type);
     const pass={message:raw};
+    if(typeof m.end_ms==="number"&&Number.isFinite(m.end_ms)&&m.end_ms>=0&&
+        (type==="session.input_transcript.delta"||type==="session.output_transcript.delta"))
+      this.timelineEnd=Math.max(this.timelineEnd,m.end_ms);
+    if(type==="session.output_transcript.delta"&&typeof m.delta==="string"&&typeof m.start_ms==="number"&&m.start_ms>=this.questionFloor){
+      this.spokenQuestion=(this.spokenQuestion+m.delta).slice(-600);this.spokenAt=now;
+    }
     const start=type==="input_audio_buffer.speech_started";
     const stop=type==="input_audio_buffer.speech_stopped";
     const match=/^(?:session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|completed|done)$/.exec(type);
@@ -187,6 +218,9 @@ export class LiveInputTurns {
     const begin=words && !same && (this.started || !this.spoken || this.recovered&&this.localBoundary || !!(id && this.item) ||
       !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
     if (words) {
+      this.spokenQuestion="";this.spokenAt=0;
+      if(begin||this.ended)this.staleReply=false;
+      if(typeof m.start_ms==="number"&&m.start_ms<this.questionFloor)this.staleReply=true;
       const part=comparable(value.slice(-600));
       // Sin ID, un final repetido del segmento anterior no puede sustituir las palabras nuevas.
       if (done && !item && !begin) {

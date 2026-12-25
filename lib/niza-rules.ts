@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "confirmacion-propuesta-estable", tipo: "confirmacion", motores: "clinico",
+    orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
+    regla: "Una propuesta lista conserva su pregunta al releerla. Con el sí, usa su saveOffer una vez. Si falta audio, conserva el dictado y pide solo la confirmación. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "bindReview" },
+    origen: { fecha: "2026-12-25", motivo: "Al releer una evolución sin cambios se reemplazaba la confirmación. Live entrega fragmentos sin fin de turno garantizado." },
+    prueba: "tests/niza-propuesta-estable.test.mjs", estado: "vigente",
+  },
+  {
     id: "reserva-transcripcion-cancelada", tipo: "motor", motores: "base",
     orden: ["transcripcion cancelada", "transcriptor ocupado", "rescate bloqueado"], ejemplo: "Transcriptor ocupado después de cancelar la orden",
     regla: "Cancelar un rescate libera exclusivamente su reserva de audio; no cancela ni reinicia la propuesta clínica. Si el servidor confirma que otra transcripción aún ocupa la reserva, se permite un único reintento breve del mismo audio y turno vigente, nunca de la escritura. Los demás rechazos quedan registrados con su motivo técnico. No repitas el guardado ni deduzcas la confirmación; conserva lo preparado y pide aclaración si falta evidencia.",

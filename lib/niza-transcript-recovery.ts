@@ -3,8 +3,8 @@
  * El audio permanece en RAM, se corta por voz/silencio y nunca se sube si llegó el final nativo.
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
-export type RecoveryStamp={turn:number;scope:string;partial:string};
-type Clip={scope:string;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
+export type RecoveryStamp={turn:number;scope:string;partial:string;question?:string};
+type Clip={scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
 export const recoveryDeadlineMs=8500;
@@ -29,6 +29,9 @@ export function recoveryWave(frames:readonly Int16Array[],samples:number):Blob{
 }
 type RecoveryEnv={
   stamp:()=>RecoveryStamp|null;
+  // Solo una pregunta activa. Un segmento iniciado antes de ofrecerla nunca puede contestarla.
+  question?:()=>string|undefined;
+  isolatedAnswer?:()=>RecoveryStamp|null;
   scope:()=>string;
   now:()=>number;
   valid:()=>boolean;
@@ -41,6 +44,10 @@ type RecoveryEnv={
 /** Un solo segmento candidato, sin cola, sin almacenamiento y una sola solicitud por segmento. */
 export class TranscriptRecovery {
   private clip?:Clip;
+  private answerSequence=0;
+  private lastClip?:{question:string;sequence:number};
+  answerAttempt(question:string){return this.lastClip?.question===question?this.lastClip.sequence:undefined;}
+  private early?:{stamp:RecoveryStamp;at:number};
   private pre:Int16Array[]=[];
   private preSamples=0;
   private quietSamples=0;
@@ -60,7 +67,7 @@ export class TranscriptRecovery {
   private erase(){
     if(this.clip?.attempt&&this.pending&&!this.finished)this.observe(this.clip,"discarded","cancelled");
     this.pending?.abort();this.pending=undefined;
-    this.clip=undefined;this.pre=[];this.preSamples=0;this.lastPartial=0;this.requested=false;
+    this.clip=undefined;this.early=undefined;this.pre=[];this.preSamples=0;this.lastPartial=0;this.requested=false;
     this.finished=false;
   }
   cancel(){this.erase();this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
@@ -79,7 +86,7 @@ export class TranscriptRecovery {
       if(voice)this.interrupt();else if(!this.clip?.ended)this.cancel();else this.tick();
       return;
     }
-    if(this.clip&&this.clip.scope!==scope)this.cancel();
+    if(this.clip&&(this.clip.scope!==scope||this.clip.question&&this.clip.question!==this.env.question?.()))this.cancel();
     if(!voice){
       this.quietSamples+=samples.length;
       if(this.blocked&&this.quietSamples>=PRE)this.blocked=false;
@@ -92,7 +99,11 @@ export class TranscriptRecovery {
         this.erase();
       }
       this.env.newVoice();
-      this.clip={scope,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
+      const question=this.env.question?.();
+      this.clip={scope,question,isolatedAnswer:question&&!this.ambiguous?this.env.isolatedAnswer?.()??undefined:undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
+      const early=this.early;this.early=undefined;
+      if(question&&early?.stamp.question===question&&now-early.at<=300&&early.stamp.scope===scope)
+        this.partial(early.stamp,true);
       this.pre=[];this.preSamples=0;
     }
     if(voice)this.quietSamples=0;
@@ -104,6 +115,7 @@ export class TranscriptRecovery {
       if(c.samples-c.lastVoice>=QUIET){
         if(c.voiced<MIN_VOICE){this.cancel();return;}
         c.ended=now;
+        if(c.question&&(c.stamp||c.isolatedAnswer))this.lastClip={question:c.question,sequence:++this.answerSequence};
       }
     }else if(!voice){
       this.pre.push(samples);this.preSamples+=samples.length;
@@ -114,7 +126,11 @@ export class TranscriptRecovery {
   /** Solo se vincula después de que el coordinador acepte palabras reales del proveedor. */
   partial(stamp:RecoveryStamp,newTurn=false){
     const c=this.clip,now=this.env.now();
-    if(!c||!this.env.valid()||c.scope!==stamp.scope||!normalized(stamp.partial)||c.ended&&now-c.ended>maxAge)return;
+    // El navegador puede entregar el primer delta antes del primer bloque de Web Audio.
+    if(!c&&stamp.question&&!this.blocked&&this.env.valid()&&stamp.question===this.env.question?.()){
+      this.early={stamp:{...stamp},at:now};return;
+    }
+    if(!c||c.question!==stamp.question||!this.env.valid()||c.scope!==stamp.scope||!normalized(stamp.partial)||c.ended&&now-c.ended>maxAge)return;
     if(this.ambiguous){
       if(!newTurn||this.priorTurn===undefined||this.priorTurn===stamp.turn){this.cancel();return;}
       this.ambiguous=false;this.priorTurn=undefined;
@@ -128,9 +144,10 @@ export class TranscriptRecovery {
     c.deadline??=now+recoveryDeadlineMs;c.stamp={...stamp};this.lastPartial=now;this.tick();
   }
   private same(c:Clip,stamp:RecoveryStamp){
-    const current=this.env.stamp();
+    const current=stamp.partial?this.env.stamp():this.env.isolatedAnswer?.();
     return this.clip===c&&this.env.valid()&&this.env.scope()===stamp.scope&&
-      current?.turn===stamp.turn&&current.scope===stamp.scope&&current.partial===stamp.partial;
+      current?.turn===stamp.turn&&current.scope===stamp.scope&&current.partial===stamp.partial&&
+      c.question===current.question&&(!c.question||c.question===this.env.question?.());
   }
   tick(){
     const c=this.clip,now=this.env.now();
@@ -139,7 +156,11 @@ export class TranscriptRecovery {
     if(c.deadline&&now>=c.deadline&&!this.finished){this.observe(c,"failed","timeout");this.finished=true;this.cancel();return;}
     if(!c.ended||this.requested)return;
     if(now-c.ended>maxAge){this.cancel();return;}
-    if(!c.stamp||now-Math.max(c.ended,this.lastPartial)<nativeGrace)return;
+    if(now-Math.max(c.ended,this.lastPartial)<nativeGrace)return;
+    if(!c.stamp&&c.isolatedAnswer&&c.samples<=RATE*8){
+      c.stamp=c.isolatedAnswer;c.deadline=now+recoveryDeadlineMs;
+    }
+    if(!c.stamp)return;
     const stamp=c.stamp;
     if(!this.same(c,stamp)){this.cancel();return;}
     this.requested=true;
@@ -152,7 +173,11 @@ export class TranscriptRecovery {
       try{
         const text=await this.env.transcribe(wave,Math.round(c.samples/RATE*1000),controller.signal,()=>{if(this.same(c,stamp)&&!controller.signal.aborted)this.observe(c,"retry","busy");});
         if(controller.signal.aborted||!this.same(c,stamp))return;
-        if(!compatibleRecovery(stamp.partial,text)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
+        // Live puede dividir incluso el primer «sí». Solo se admite esa división para
+        // una respuesta aislada vinculada al permiso desde el primer fotograma de audio.
+        const splitYes=!!stamp.question&&normalized(stamp.partial)==="s"&&/^si(?: |$)/.test(normalized(text))&&text.length<=600;
+        const isolated=stamp===c.isolatedAnswer&&!stamp.partial&&!!stamp.question&&text.trim().length>0&&text.length<=120;
+        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
         this.observe(c,"recovered");
       }catch(error){if(this.clip===c&&!this.finished)this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");}
       finally{
@@ -162,6 +187,9 @@ export class TranscriptRecovery {
     })();
   }
   /** Compartida por herramientas de todos los motores; no relanza ninguna llamada. */
+  receiving(question:string){
+    return !!this.clip&&this.clip.question===question&&!!this.clip.isolatedAnswer&&!this.finished&&this.env.valid();
+  }
   has(turn:number){return !!this.clip?.stamp&&this.clip.stamp.turn===turn&&!this.finished&&!!this.clip.deadline&&this.env.now()<this.clip.deadline&&this.env.valid();}
   async wait(turn:number,stillCurrent:()=>boolean){
     const clip=this.clip;

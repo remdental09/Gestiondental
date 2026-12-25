@@ -86,7 +86,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -424,6 +424,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     void engines.prepare(engine, guide).catch(() => false);
   };
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
+  const [manualReview,setManualReview]=useState<{scope:number;question:string;run:()=>Promise<void>}|null>(null);
   const handoffSequence=useRef(0);
   const handoffInProgress=useRef(false);
   const handoffScope=useRef(0);
@@ -894,6 +895,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     quietQuestions.current = null;
     if (startupTimerRef.current !== null) window.clearTimeout(startupTimerRef.current);
     startupTimerRef.current = null;
+    setManualReview(null);
     const closingId=sessionIdRef.current;
     sessionIdRef.current="";
     const waitForServer=Boolean(closingId&&personalCreditRef.current&&!personalCloseRequestedRef.current);
@@ -1669,7 +1671,16 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
-      const askVoiceConfirmation = startsInChat ? standardVoiceQuestion : voiceConfirmations.ask;
+      const inputTurns=new LiveInputTurns();
+      const askVoiceConfirmation:typeof standardVoiceQuestion = startsInChat ? standardVoiceQuestion : (name,args,question,now)=>{
+        const previous=voiceConfirmations.active();
+        const offer=voiceConfirmations.ask(name,args,question,now);
+        if(previous?.id!==offer.confirmationId){
+          inputTurns.asked();
+          setManualReview(null);
+        }
+        return offer;
+      };
       const saveConsent = new EvolutionSaveConsent();
         const agendaConfirmation = new AgendaConfirmation();
       const evolutionSaveQuestion = (plan: VoiceReviewPlan) => {
@@ -1677,7 +1688,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday())},!!clinicalVoice);
       };
       let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
-      const inputTurns=new LiveInputTurns();
       const speechItems=new VoiceItemOrigins();
       const effects=new TurnEffects();
       const recoveryScope=()=>JSON.stringify([handoffScope.current,screenRef.current?.patientId??null,navigationRevision()]);
@@ -1686,8 +1696,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         !textTransportRef.current&&!document.hidden&&!uiPausedRef.current&&!callResumeConfirmationPendingRef.current&&
         !quietQuestions.current?.speaking&&!priceAudio.current&&recoveryContext?.state==="running"&&
         !!streamRef.current?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
+      let localSpeechSequence=0;
       const recoveryStamp=():RecoveryStamp|null=>!budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&utteranceRef.current.trim()
-        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current}:null;
+        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,question:voiceConfirmations.active()?.id}:null;
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
       let recoveryRevoked=false;
@@ -1701,12 +1712,30 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         recentUtterancesRef.current=recentUtterancesRef.current.filter(entry=>entry.turn!==budgetTurnRef.current-1);
       };
       const transcriptRecovery:TranscriptRecovery|null=recoveryContext?new TranscriptRecovery({
-        stamp:recoveryStamp,scope:recoveryScope,now:()=>performance.now(),valid:recoveryValid,transcribe:transcribeRecovery,
-        newVoice:()=>{if(inputTurns.localVoiceBoundary())invalidateRecoveredAuthority();},suspendAuthority:invalidateRecoveredAuthority,
+        isolatedAnswer:()=>{
+          const ticket=voiceConfirmations.active();
+          if(ticket?.name!=="save_clinical_review"||budgetTurnRef.current!==ticket.turn||
+             ticket.args.patientId!==screenRef.current?.patientId||!inputTurns.heardQuestion(ticket.offer.question,performance.now()))return null;
+          return {turn:ticket.turn,scope:recoveryScope(),partial:"",question:ticket.id};
+        },
+        stamp:recoveryStamp,question:()=>voiceConfirmations.active()?.id,scope:recoveryScope,now:()=>performance.now(),valid:recoveryValid,transcribe:transcribeRecovery,
+        newVoice:()=>{localSpeechSequence++;setManualReview(null);if(inputTurns.localVoiceBoundary())invalidateRecoveredAuthority();},suspendAuthority:invalidateRecoveredAuthority,
         observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
         accept:(stamp,text)=>{
-          if(!recoveryValid()||budgetTurnRef.current!==stamp.turn||recoveryScope()!==stamp.scope||
-            budgetTranscriptFinalRef.current||transcriptFreshRef.current||utteranceRef.current!==stamp.partial)return false;
+          if(!recoveryValid()||budgetTurnRef.current!==stamp.turn||recoveryScope()!==stamp.scope||transcriptFreshRef.current)return false;
+          if(!stamp.partial){
+            const ticket=voiceConfirmations.active();
+            if(!ticket||ticket.id!==stamp.question||ticket.name!=="save_clinical_review"||ticket.turn!==stamp.turn||
+               !lateVoiceAffirmation(ticket.name,text)&&!declinesClinicalWrite(text))return false;
+            const answer=inputTurns.recoverAnswer(ticket.offer.question,text,performance.now());
+            if(!answer)return false;
+            handleMessage(answer.message,answer);
+            if(budgetTurnRef.current!==stamp.turn+1||!budgetTranscriptFinalRef.current)return false;
+            recoveredAuthorityTurn=budgetTurnRef.current;recoveredAuthorityScope=stamp.scope;
+            return true;
+          }
+          if(budgetTranscriptFinalRef.current||utteranceRef.current!==stamp.partial)return false;
+          if(stamp.question&&(!inputTurns.replyInWindow()||stamp.question!==voiceConfirmations.active()?.id))return false;
           const event=inputTurns.recoverFinal(stamp.partial,text);
           if(!event)return false;
           handleMessage(event.message,event);
@@ -1715,7 +1744,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           return true;
         },
       }):null;
-      const handleMessage=(message:Record<string,unknown>,recovered?:{message:Record<string,unknown>;begin:false})=>{
+      const handleMessage=(message:Record<string,unknown>,recovered?:{message:Record<string,unknown>;begin:boolean})=>{
         if(channelRef.current!==channel)return;
         if(recoveredAuthorityTurn!==null&&recoveredAuthorityScope!==recoveryScope())invalidateRecoveredAuthority();
         if(!recovered&&inputTurns.recoveredConflict(message)){
@@ -1934,6 +1963,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // El presupuesto sin valor conserva su propia verificación de audio completo vinculada a la revisión.
               const priceAudioConfirmation=item.name==="save_budget_draft"&&isExactPendingPriceConfirmation(callArgs,budgetSaveConfirmationRef.current,budgetPricesAskedRef.current);
               const voiceInput=!startsInChat&&!textTransportRef.current;
+              const voiceReview=voiceInput&&item.name==="save_clinical_review";
+              const boundReview=voiceReview&&parsedInput?voiceConfirmations.bindReview(callArgs):undefined;
+              if(boundReview&&callArgs.confirmationId===undefined)callArgs={...callArgs,confirmationId:boundReview};
               const lateTicket=voiceInput&&!priceAudioConfirmation&&parsedInput&&!responseOutdated()
                 ? voiceConfirmations.candidate(item.name,callArgs,budgetTurnAtCall,originScope,inputTurns.awaitingVoice(message),!budgetTranscriptFinalRef.current)
                 : undefined;
@@ -1944,7 +1976,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
                 },item.name,callArgs);
                 let decision=decide();
-                for(let waited=0;decision==="wait"&&waited<(transcriptRecovery?.has(budgetTurnRef.current)?recoveryDeadlineMs:2500);waited+=50){
+                for(let waited=0;decision==="wait"&&waited<(transcriptRecovery?.has(budgetTurnRef.current)||transcriptRecovery?.receiving(lateTicket.id)?recoveryDeadlineMs:2500);waited+=50){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                   decision=decide();
@@ -1961,7 +1993,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     message:decision==="wait"
                       ?"La respuesta de voz no llegó completa. Lo preparado sigue intacto; espera una confirmación clara sin repetir la acción."
                       :"La respuesta o el destino cambió. No ejecuté la acción; conserva lo preparado y sigue la orden vigente."};
-                  observe("confirmation_late",decision==="wait"?"timeout":"blocked",performance.now()-started);
+                  observe(decision==="wait"?"confirmation_incomplete":"confirmation_mismatch","blocked",performance.now()-started);
                 }
               }
               // Incluso si el fragmento llegó antes de la llamada, un permiso no sustituye la frase final.
@@ -1970,7 +2002,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 (item.name==="save_clinical_review"||pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect")){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
                   message:"La respuesta de voz todavía no llegó completa. Conserva lo preparado y espera la confirmación final."};
-                observe("confirmation_late","timeout");
+                observe("confirmation_incomplete","blocked");
               }
               if(!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current&&
                 (recoveredAuthorityScope!==recoveryScope()||
@@ -1981,7 +2013,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   }))){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
                   message:"La respuesta recuperada no confirma esta misma operación y destino con un permiso exacto. Conserva lo preparado. Pide una orden nueva explícita o la confirmación de la propuesta exacta; no repitas la escritura."};
-                observe("confirmation_late","blocked");
+                observe("confirmation_mismatch","blocked");
+              }
+              // Ni un texto de chat, ni una pregunta ajena, ni un identificador por sí solo
+              // autorizan guardar por voz. La misma regla se aplica al escritorio.
+              if(voiceReview&&!lateConfirmationStop&&(!boundReview||!inputTurns.replyInWindow()||
+                !voiceConfirmations.matchesRecovered(item.name,callArgs,{
+                  turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),
+                  text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
+                }))){
+                lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
+                  message:"Comprueba el estado de esta revisión. Si sigue pendiente, pide solo su confirmación. No vuelvas a dictar ni guardar automáticamente."};
+                observe("confirmation_mismatch","blocked");
               }
               const background=mobileSession && (!!recoveredRead || policy.kind==="read" || accountReadAtCall);
               if(readOnlyCall(item.name,callArgs)||recoveredRead)observe("background_read","ok");
@@ -2343,6 +2386,49 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 (controlRef ? !!controlRef.closest("[data-budget-print-dialog]")&&isBudgetEmailControl(controlRef.textContent)
                   : isBudgetEmailControl(callArgs.label));
               const directCommunication = item.name===APPOINTMENT_WHATSAPP || internalAgenda || mobileSession && agendaRead || (!!appointmentCommunicationRef.current && ["list_agenda","find_patient","agenda_confirmations"].includes(item.name));
+              if(voiceReview&&boundReview&&lateConfirmationStop?.reason==="transcript_pending"&&taskStop===lateConfirmationStop&&
+                 !duplicate&&!coordinationStop&&!stoppedByHuman&&!uiPaused&&!contextChanged&&inputTurns.replyInWindow()&&
+                 !declinesClinicalWrite(utteranceRef.current)&&patientAtCall===callArgs.patientId&&originScope===handoffScope.current){
+                const patientId=patientAtCall, reviewId=callArgs.reviewId, revision=callArgs.revision;
+                if(patientId&&typeof reviewId==="string"&&typeof revision==="string"){
+                  const plan=liveDictationBridge.inspect(patientId,reviewId);
+                  const misses=plan.ready&&plan.revision===revision?voiceConfirmations.retryReply(callArgs,transcriptRecovery?.answerAttempt(boundReview)):undefined;
+                  if(misses){
+                    inputTurns.asked();
+                    const question=voiceConfirmations.active()!.offer.question;
+                    lateConfirmationStop.message="La evolución sigue preparada. Pide únicamente que repita la confirmación. "+question;
+                    if(misses>=2){
+                      const missedTurn=budgetTurnRef.current,missedSpeech=speechCountRef.current,missedMic=localSpeechSequence;
+                      const active=()=>panelMounted.current&&channelRef.current===channel&&channel.readyState==="open"&&
+                        orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId&&
+                        handoffScope.current===originScope&&voiceStatusRef.current==="connected"&&!document.hidden&&
+                        !uiPausedRef.current&&!stopLedgerRef.current.stopped&&!callResumeConfirmationPendingRef.current&&
+                        !textTransportRef.current&&!chatOpenRef.current;
+                      const current=()=>active()&&budgetTurnRef.current===missedTurn&&speechCountRef.current===missedSpeech&&localSpeechSequence===missedMic&&!transcriptFreshRef.current&&!declinesClinicalWrite(utteranceRef.current);
+                      setManualReview({scope:originScope,question,run:async()=>{
+                        const latest=liveDictationBridge.inspect(patientId,reviewId);
+                        if(!current()||!latest.ready||latest.revision!==revision||voiceConfirmations.bindReview(callArgs)!==boundReview||
+                           pendingCallsRef.current>0||!takeVoiceConfirmation(item.name,callArgs)){
+                          setDiagnosticMessage("Revisa la propuesta vigente antes de guardar.");return;
+                        }
+                        setManualReview(null);
+                        const measure=monitor.begin("save_clinical_review",mode,performance.now(),()=>[],patientId,{},missedTurn);
+                        measure?.step("confirmation_manual","ok");
+                        try{
+                          const result=await liveDictationBridge.saveReview({patientId,reviewId,revision,isCurrent:active,canCommit:current,
+                            onMarks:(count,checked)=>measure?.marks(count,count,checked)});
+                          measure?.step("write",result.saved===true?"ok":"uncertain");
+                          if(result.saved===true)measure?.step("post_read",result.verified===true?"ok":"uncertain");
+                          measure?.finish(result);
+                          if(active())setDiagnosticMessage(result.saved===true&&result.verified===true?"Evolución guardada y verificada.":
+                            result.saved===true&&result.partial===true?"Evolución releída con cambios pendientes. Revisa la ficha sin repetir el guardado.":
+                            "No pude verificar el resultado. Revisa la ficha antes de volver a guardar.");
+                        }catch{measure?.finish({saved:false,verificationFailed:true});if(active())setDiagnosticMessage("No pude verificar el guardado. Revisa la ficha antes de repetirlo.");}
+                      }});
+                    }
+                  }
+                }
+              }
               if(duplicate){
                 observe(duplicate.reason==="stale_turn"?"stale_turn":"same_turn_retry","blocked");
                 if(changedBeforeDispatch)observe(changedBeforeDispatch,"blocked");
@@ -3471,9 +3557,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     else if (item.name==="get_clinical_review_plan") output=JSON.stringify(quietEvolutionForVoice(plan.ready&&plan.revision ? {...plan,saveOffer:askVoiceConfirmation("save_clinical_review",{patientId,reviewId,revision:plan.revision},evolutionSaveQuestion(plan)),message:EVOLUTION_SAVE_OFFER_MESSAGE} : plan));
                     else if (!plan.ready||!plan.revision) output=JSON.stringify(quietEvolutionForVoice({saved:false,...plan,message:"No hay revisión lista; vuelve a leerla antes de confirmar."}));
                     // Un solo «sí»: vale aunque venciera el confirmationId o cambiara el número de revisión, si la propuesta es idéntica a la ofrecida.
-                    else if (!saveConsent.allows({plan,revision:callArgs.revision,approved:voiceApproved,text:turnAtCall,turn:budgetTurnAtCall+(!lateConfirmationBound&&speechPendingAtCall?1:0),allowText:!clinicalVoice})) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
+                    else if (voiceInput&&(!voiceApproved||!boundReview||plan.revision!==callArgs.revision)){
+                      output=JSON.stringify({blocked:true,saved:false,message:"La propuesta o el permiso cambió. Lee la revisión vigente y pregunta solo por ella."});
+                    }
+                    else if (!saveConsent.allows({plan,revision:callArgs.revision,approved:voiceApproved,text:turnAtCall,turn:budgetTurnAtCall+(!lateConfirmationBound&&speechPendingAtCall?1:0),allowText:!clinicalVoice&&!voiceInput})) output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,evolutionSaveQuestion(plan)));
                     else {
                       const revision=plan.revision;
+                      setManualReview(null);
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision,
                         onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),
                          canCommit:()=>!contextGate("effect",originScope!==handoffScope.current)&&!transcriptFreshRef.current&&budgetTranscriptFinalRef.current,
@@ -3489,6 +3579,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   output = JSON.stringify(evolutionGuide());
                 } else if (item.name === "amend_clinical_review") {
                   const patientId=Number(callArgs.patientId);
+                  if(voiceInput&&voiceConfirmations.active()?.name==="save_clinical_review"){
+                    voiceConfirmations.revoke();setManualReview(null);
+                  }
                   if (callArgs.discard===true) {
                     const pending=liveDictationBridge.pendingReview();
                     output = JSON.stringify(!pending||pending.patientId!==patientId||pending.reviewId!==callArgs.reviewId
@@ -3879,8 +3972,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); const stamp=recoveryStamp();if(stamp)transcriptRecovery?.partial(stamp,inputEvent.begin===true); }
         else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (isNewFinalTranscript({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current},said)){finalTranscriptSeqRef.current++;finalTranscriptItemRef.current=typeof message.item_id==="string"&&message.item_id?message.item_id:null;finalTranscriptOriginRef.current=finalTranscriptItemRef.current?speechItems.get(finalTranscriptItemRef.current)??null:null;} if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if(budgetTranscriptFinalRef.current&&said.trim())recoveryRevoked=false; if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); appointmentCommunicationRef.current=appointmentCommunicationTurn(appointmentCommunicationRef.current,said); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         // Un «no» también retira la oferta cuando el modelo no invoca la herramienta.
-        if (clinicalVoice && (message.type==="session.input_transcript.done" || message.type==="session.input_transcript.delta") &&
-            declinesClinicalWrite(utteranceRef.current)) clearMobileClinicalOffers();
+        if(message.type==="input_audio_buffer.speech_started")setManualReview(null);
+        if(!startsInChat&&(message.type==="session.input_transcript.done"||message.type==="session.input_transcript.delta")){
+          if(inputEvent.begin)setManualReview(null);
+          if(declinesClinicalWrite(utteranceRef.current)){
+            voiceConfirmations.revoke();setManualReview(null);
+            if(clinicalVoice)clearMobileClinicalOffers();
+          }
+        }
         if(!startsInChat){
           if(message.type==="session.output_transcript.delta"&&typeof message.delta==="string"&&nizaSaidRef.current)
             monitor.intent.reply(nizaSaidRef.current.slice(-600));
@@ -4295,6 +4394,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   // navegador corta el micrófono y no la oiría.
   useKeepAwake(sessionOpen || (phoneWake && anyWakeArmed && handsFreeScreen && pageVisible));
   // El aviso del dictado permanece en pantalla.
+  const reviewFallback=manualReview&&manualReview.scope===handoffScope.current&&voiceStatus==="connected"&&!chatOpen&&
+    <div className="rounded-lg border border-[#d7cfe6] bg-white p-3 text-sm text-[#392e50]" data-testid="niza-confirmacion-manual">
+      <p>Conservé el dictado. Puedes confirmar por voz o aquí.</p>
+      <p className="my-2 break-words">{manualReview.question}</p>
+      <button type="button" className="min-h-11 rounded-lg bg-[#584579] px-4 py-2 font-semibold text-white" onClick={event=>{
+        if(event.isTrusted)void manualReview.run();
+      }}>Guardar esta evolución</button>
+    </div>;
   const handoffStatus=handoffNotice&&<div role="status" aria-live="polite" data-testid="niza-dictation-handoff" className="rounded-lg border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d]"><p>{HANDOFF_TEXT[handoffNotice.phase]}</p>{handoffNotice.phase!=="processing"&&<button type="button" className="mt-1 underline" onClick={()=>setHandoffNotice(null)}>Cerrar aviso</button>}</div>;
   // Si el <audio> se reemplaza (otra pantalla del panel), se le vuelve a conectar la voz de Niza.
   useEffect(() => {
@@ -4690,7 +4797,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         
         {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        {handoffStatus}
+        {reviewFallback}{handoffStatus}
         {rescueControl}
         {!chatOpen && startupDetails}
         {!chatOpen && creditBar && <div className="w-full max-w-sm text-left">{creditBar}</div>}
@@ -4724,7 +4831,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   if (floating && !sessionOpen && !draft && !error && !chatOpen) {
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
-        {handoffStatus}
+        {reviewFallback}{handoffStatus}
         {wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
           <NizaDesktopTask start={() => { quietRequested.current = true; void startSession(); }} />}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
@@ -4823,7 +4930,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         </div>}
         </>}
       </div>}
-      {handoffStatus}
+      {reviewFallback}{handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {!chatOpen && startupDetails}
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}

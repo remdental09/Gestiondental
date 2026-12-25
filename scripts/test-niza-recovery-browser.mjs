@@ -1,4 +1,5 @@
 // Panel real, señal acústica sintética, GPT-Live y transcriptor simulados. Sin datos ni escrituras reales.
+import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 const require=createRequire(import.meta.url);
@@ -12,7 +13,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  window.savedWrites=0;
  liveDictationBridge.register({patientId:101,isOpen:()=>false,
    prepare:async()=>({prepared:true,shown:false,saved:false,message:'Propuesta'}),
-   plan:()=>({...plan,ready:window.savedWrites===0}),
+   plan:()=>({...plan,revision:window.rev??plan.revision,ready:window.savedWrites===0}),
    save:async request=>{
      if(!request.isCurrent()||request.canCommit?.()===false)throw Error('guardia');
      if(window.savedWrites)throw Error('duplicado');
@@ -31,7 +32,7 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))for(const [answer,scenario] of [["Sí","recover"],["Sí, no guardes","recover"],["Sí","native"],["Sí","switch"],["Sí","conflict"],["Sí","local-new"],["Sí","patient"],["Sí","busy"],["Sí","quota"]].filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
+ for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))for(const [answer,scenario] of [["Sí","recover"],["Sí, no guardes","recover"],["Sí","native"],["Sí","switch"],["Sí","conflict"],["Sí","local-new"],["Sí","patient"],["Sí","busy"],["Sí","quota"],["Sí","independent"],["No, no guardes","independent"],...["manual","manual-change","retry","reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])].filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
   let uploads=0;
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(10000);
@@ -80,6 +81,7 @@ try{
     setRemoteDescription(){this.ontrack?.({streams:[testRemote],track:testRemote.getAudioTracks()[0]});mock.dispatchEvent(new Event("open"));mock.emit({type:"session.started"});window.live=true}
    };
   });
+  if(process.env.PANEL_CSS)await page.addStyleTag({content:readFileSync(process.env.PANEL_CSS,"utf8")});
   await page.addScriptTag({content:app.text});
   await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
   try{await page.waitForFunction(()=>window.live);}catch(e){console.log("Startup",await page.locator("body").innerText(),errors);throw e;}
@@ -89,13 +91,11 @@ try{
    await page.evaluate(({id,item,text,options})=>{
     window.receipt=null;
     const received=()=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
-    const words=()=>{mock.emit({type:"session.input_transcript.delta",delta:text});if(!options.partialOnly)mock.emit({type:"session.input_transcript.done",transcript:text});};
-    if(options.earlyPartial)mock.emit({type:"session.input_transcript.delta",delta:"Sí"});
-    else if(!options.late)words();
+    const words=()=>{if(!options.silent)mock.emit({type:"session.input_transcript.delta",delta:text,event_id:"evt-"+id,start_ms:options.start??(id==="response-1"?150:1700),end_ms:options.end??(id==="response-1"?900:2600)});};
+    words();
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     received();
-    if(options.earlyPartial&&!options.partialOnly)setTimeout(()=>mock.emit({type:"session.input_transcript.done",transcript:text}),200);
-    else if(options.late&&!options.earlyPartial)setTimeout(words,200);
+
    },{id,item,text,options});
    await page.waitForFunction(()=>!!window.receipt);
    const result=await page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
@@ -104,13 +104,49 @@ try{
   try{
    const found=await call("find_patient",{fullName:"Ficha Ficticia"},"Evoluciona a Ficha Ficticia");
    assert.equal(found.matchCount,1,JSON.stringify(found));
+   await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"Encontrada.",event_id:"o1",start_ms:1100,end_ms:1500}));
    const plan=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Revisa la evolución");
    assert.ok(plan.saveOffer?.confirmationId,JSON.stringify(plan));
+   await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,event_id:"o2",start_ms:2900,end_ms:4700}),plan.saveOffer.question);
    await page.waitForTimeout(600);
    const args={patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId};
+   if(["manual","manual-change","retry"].includes(scenario)){
+     const miss=await call("save_clinical_review",args,"Sí",{start:5300,end:5600});
+     assert.equal(miss.reason,"transcript_pending",JSON.stringify(miss));
+     assert.equal(await page.evaluate(()=>window.savedWrites),0);
+     await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Confirmas?",event_id:"o3",start_ms:5900,end_ms:6600}));
+     if(scenario!=="retry"){
+       const second=await call("save_clinical_review",args,"Sí",{start:7000,end:7450});
+       assert.equal(second.reason,"transcript_pending",JSON.stringify(second));
+       const button=page.getByRole("button",{name:"Guardar esta evolución"}).first();
+       await button.waitFor({timeout:4000});
+       await button.evaluate(b=>b.click());
+       assert.equal(await page.evaluate(()=>window.savedWrites),0,"un clic programático no es confirmación");
+       if(scenario==="manual-change")await page.evaluate(()=>window.rev="rev2");
+       await button.scrollIntoViewIfNeeded();
+       if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+"/"+profile+"-manual.png"});
+       await button.click({clickCount:2});
+       await page.waitForTimeout(350);
+       assert.equal(await page.evaluate(()=>window.savedWrites),scenario==="manual"?1:0);
+       assert.deepEqual(errors,[]);
+       console.log("OK perfil",profile,"/ caso",scenario);
+       continue;
+     }
+   }
+   const delta=()=>page.evaluate(scenario=>mock.emit({type:"session.input_transcript.delta",delta:scenario==="split"?"S":"Sí",event_id:"d3",
+     start_ms:scenario==="old-delta"?450:scenario==="retry"?7000:5300,end_ms:scenario==="old-delta"?900:scenario==="retry"?7450:5600,
+     ...(["native","conflict"].includes(scenario)?{item_id:"answer"}:{})}),scenario);
+   if(scenario==="early")await delta();
    await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(280);
-   await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:"Sí",item_id:"answer"}));
+   if(scenario!=="early"&&scenario!=="independent")await delta();
    await page.waitForTimeout(170);await page.evaluate(()=>{voiceGain.gain.value=0});
+   if(scenario==="idless")delete args.confirmationId;
+   if(["change","reread","late-reread"].includes(scenario)){
+     if(scenario==="late-reread")await page.waitForTimeout(1900);
+     if(scenario==="change")await page.evaluate(()=>window.rev="rev2");
+     const read=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"",{silent:true});
+     assert.equal(read.saveOffer?.confirmationId===args.confirmationId,scenario!=="change");
+   }
    if(scenario==="native"){
      await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Sí",item_id:"answer"}));
      await page.waitForTimeout(1300);
@@ -142,14 +178,14 @@ try{
    await page.waitForFunction(()=>!!window.receipt,{},{timeout:15000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   assert.equal(writes,answer==="Sí"&&["recover","native","busy"].includes(scenario)?1:0,JSON.stringify(result));
+   assert.equal(writes,answer==="Sí"&&["recover","native","busy","independent","retry","reread","late-reread","split","idless","early"].includes(scenario)?1:0,JSON.stringify(result));
    if(scenario==="native")assert.equal(uploads,0);
-   else assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
+   else if(!["change","old-delta"].includes(scenario))assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
    if(writes){
      await page.evaluate(({args})=>{
-       mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"again",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
+       window.receipt=null;mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"again",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
      },{args});
-     await page.waitForTimeout(500);
+     await page.waitForFunction(()=>!!window.receipt);
      assert.equal(await page.evaluate(()=>window.savedWrites),1);
    }
    assert.deepEqual(errors,[]);
