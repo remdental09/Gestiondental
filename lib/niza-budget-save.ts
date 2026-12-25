@@ -1,6 +1,19 @@
 import { isBudgetSaveDenied, isBudgetEditorSaveOrder, isActiveBudgetSaveRequest, isBudgetSaveAffirmation, isBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "./niza-budget-presentation.ts";
 import { traceHttp, type NizaTrace, type TraceCode } from "./live-diagnostic-trace.ts";
 
+/** Respuesta inequívoca a la pregunta de valores, no una observación de que falta el precio. */
+export function explicitBudgetPriceAnswer(text:string):boolean {
+  if(isBudgetUndefinedValueAuthorization(text))return true;
+  if(/[¿?]/.test(text))return false;
+  const normalized=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z ]/g," ").replace(/ +/g," ").trim().replace(/^(?:(?:niza|si|ok|dale|ya) )+/,"").replace(/ por favor$/,"");
+  return /^(?:deja(?:lo|la|los|las)? (?:los precios |los valores )?(?:por definir|sin definir|sin (?:precio|valor))|(?:por definir|sin (?:precio|valor|precios|valores))(?: por ahora)?)$/.test(normalized);
+}
+
+/** La decisión pendiente pertenece a una revisión y a un turno posterior; otro dictado no es aceptación. */
+export function budgetPriceAnswerForDraft(text:string, pending:{draftId:string;revision:string;turn:number}|null, draftId:unknown, revision:unknown, turn:number):boolean {
+  return isBudgetUndefinedValueAuthorization(text)||!!pending&&pending.draftId===draftId&&pending.revision===revision&&turn>pending.turn&&explicitBudgetPriceAnswer(text);
+}
+
 type Args = Record<string, unknown>;
 type Handler = (name:string,args:Args,approved?:boolean) => Args | Promise<Args>;
 type SaveFailure = {error:string;reason:string;details?:Args};
@@ -65,7 +78,7 @@ type SaveRun = {
   trustModelCall?:boolean;
   editorControl?:boolean;
   /** ¿El profesional ya respondió, para este borrador, que lo guarda con valores por definir? */
-  undefinedAccepted?:(draftId:unknown)=>boolean;
+  undefinedAccepted?:(draftId:unknown,revision:unknown)=>boolean;
   offerConfirmation:(args:Args)=>Args;
   trace?:NizaTrace;
 };
@@ -104,12 +117,18 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   // La orden de guardar no autoriza por sí sola dejar prestaciones sin precio.
   // Un token exacto incluye esa decisión; si no existe, exigir que el turno la exprese.
   const writeArgs={...resolved.args};
-  const acceptsUndefined=isBudgetUndefinedValueAuthorization(options.text());
+  const acceptsUndefined=isBudgetUndefinedValueAuthorization(options.text())||options.undefinedAccepted?.(writeArgs.draftId,writeArgs.revision)===true;
   if(acceptsUndefined)writeArgs.allowUndefinedValues=true;
-  else if(writeArgs.allowUndefinedValues===true&&!confirmed&&!options.undefinedAccepted?.(writeArgs.draftId))delete writeArgs.allowUndefinedValues;
+  else if(writeArgs.allowUndefinedValues===true&&!confirmed)delete writeArgs.allowUndefinedValues;
   // No existe un camino alternativo de guardado que salte la lectura o la autorización.
   const write=async()=>await handler!("save_budget_draft",writeArgs,true);
-  return trace?trace.run("write",write,stageResult):write();
+  const result=await (trace?trace.run("write",write,stageResult):write());
+  // No volver a componer las mismas prestaciones ni preguntar indefinidamente. La respuesta afirmativa
+  // tiene una única ruta: autorización ligada a este borrador y revisión, y luego el mismo guardado.
+  if(result.needsPriceDecision===true&&current()&&result.draftId===writeArgs.draftId&&result.revision===writeArgs.revision&&writeArgs.allowUndefinedValues!==true){
+    return {...result,patientId:writeArgs.patientId,...offerConfirmation({...writeArgs,allowUndefinedValues:true}),saved:false};
+  }
+  return result;
 }
 
 /** Recuperación limitada: si ante una orden de guardar el modelo pide solo estado del borrador
@@ -129,3 +148,4 @@ export function singleListedBudget(result:Args,scope:unknown) {
      !["draft","editing","ready","error"].includes(d.status)||defined(scope)&&scope!==d.patientId)return null;
   return {patientId:d.patientId as number,draftId:d.draftId as string,revision:d.revision as string};
 }
+

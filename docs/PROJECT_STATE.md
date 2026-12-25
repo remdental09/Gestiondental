@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Fidelidad del presupuesto de Niza · 24 de diciembre de 2026
+
+La coincidencia aproximada de una PFU podía resolver al código 5007024 (sustitución), incluso sin indicación expresa. El compositor exige una correspondencia inequívoca por nombre para coronas/PFU; filtra variantes incompatibles en las sugerencias y conserva la prestación literal si no hay coincidencia. El panel también señala variantes agregadas que contradicen el dictado disponible. Al intentar guardar con precios pendientes, devuelve una decisión vinculada al paciente, borrador y revisión; otro turno no es autorización para omitir precios. No se presume la transcripción final a partir de fragmentos ni se modifican presupuestos previos. Pendiente gate completo y prueba con voz real móvil; el recorrido observado no contenía finales suficientes para establecer el dictado exacto.
+
 ## Coordinación de Niza y pantalla · 24 de diciembre de 2026
 
 El filtro central distingue lecturas generales, lecturas con patientId explícito al encolar, acciones directas de cita identificada y acciones ligadas a la pantalla. La búsqueda, agenda, catálogos y otras lecturas generales autorizadas no esperan la carga de todas las fichas ni se bloquean por un cambio visual. Las consultas de ficha sin identidad explícita conservan el filtro del contexto; los datos de un paciente nunca se deducen de una pantalla posterior. La preparación de una cita o su correo solo se independiza de la pantalla con identidad y fecha/hora explícitas, orden final vigente y ruta directa existente. No cambia permisos, envío, confirmación, validación del destinatario, pausa humana ni verificación. Una lectura independiente no vuelve a mover la vista si cambió antes de presentarla. En teléfono se mantiene la consulta interna sin mostrar salvo petición expresa. Se prueba con datos sintéticos; pendiente voz real y comparación por compilación.
