@@ -118,6 +118,9 @@
   "arranque-espera-fichas",
   "operaciones-directas-reversibles",
   "agenda-correo-de-turno",
+  "movil-evolucion-pendiente",
+  "evolucion-recupera-corte",
+  "evolucion-espera-silencio",
   "movil-evolucion-segundo-plano",
   "agenda-aplicar-respuesta",
   "nomenclatura-dental-configurada"

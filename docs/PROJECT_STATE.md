@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Evolución sin trabas en Android e iPhone · 25 de diciembre de 2026
+
+Revisión pedida por el profesional con el registro de operaciones del panel de diagnóstico. En las órdenes de voz registradas no llegó ningún cierre de transcripción, por lo que cada paso esperaba su plazo completo. Los pasos de evolución avanzan ahora tras 600 ms sin voz nueva, y la búsqueda por nombre cuyo relato trae piezas («pieza 36») tras 1200 ms. Un RUT en curso conserva la espera larga. El silencio solo acorta esperas: no convierte la frase en final ni autoriza guardar.
+
+Una propuesta de Niza sin guardar, oculta o cerrada, bloqueaba las evoluciones siguientes. Ahora se informa `pendingReview` y se ofrece guardarla o descartarla (`amend_clinical_review` con `discard=true`, sin escritura en la ficha). Si la conversación se corta mientras trabaja el motor, el relato se vuelve a preparar en la misma revisión. iPhone también espera a que cargue el revisor. Prueba: `tests/niza-evolucion-sin-trabas.test.mjs`. Sin probar con voz real.
+
 ## Coordinación de Niza por turno y destino · 25 de diciembre de 2026
 
 Se distingue observación, lectura, navegación, borrador y efecto en el catálogo del Centro. En el canal de Niza se comprueban los turnos de respuesta, el paciente y los comprobantes. Los reintentos idénticos en un turno se frenan antes de consumir otra confirmación. El guardado de presupuestos mantiene su control de revisión y recibo. La protección del canal no reemplaza la idempotencia del servidor. Pruebas sintéticas de catálogo, cola y navegador.

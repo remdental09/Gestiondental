@@ -21,6 +21,7 @@ import { compareExpression, reviewDigest } from "@/lib/dictation/expression";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { announceEvolutionMic } from "@/lib/live-evolution-mic";
 import { liveDictationBridge, type LiveAmendRequest, type LiveDictationRequest, type LiveDictationResult } from "@/lib/live-dictation-bridge";
+import type { PendingReview } from "@/lib/live-evolution-flow";
 import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
 import { VoiceCommandCard, type AnnulHandler } from "@/components/evolution-annul";
@@ -301,6 +302,8 @@ export function ClinicalDictation({
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
   const voiceOriginRef = useRef(false);
+  /** Atención guardada a la que Niza está sumando, o null si es una evolución nueva. */
+  const voiceTargetRef = useRef<typeof amend>(null);
   const androidReview = useRef(false);
   const voiceReceiptRef = useRef<ReviewReceipt | null>(null);
   const voiceRevisionRef = useRef(new ReviewRevision());
@@ -440,7 +443,8 @@ export function ClinicalDictation({
 
   const close = () => {
     if (saveInFlightRef.current) return;
-    setAmend(null);
+    // Una propuesta de Niza sin guardar conserva la atención a la que se suma: al retomarla no puede volverse una evolución aparte.
+    if (!voiceOriginRef.current || savedSinceOpen.current || !transcript.trim()) setAmend(null);
     spokenBefore.current.clear();
     autoPending.current = false;
     if (stopFallback.current) { clearTimeout(stopFallback.current); stopFallback.current = null; }
@@ -652,6 +656,8 @@ export function ClinicalDictation({
     } finally {
       structureBusyRef.current = false;
       setStructuring(false);
+      // La llamada se cortó mientras el motor trabajaba: el relato queda y se vuelve a ordenar solo, en vez de quedar «procesando» para siempre.
+      if (!current() && voiceReceiptRef.current?.stage === "processing") updateVoiceReceipt("awaiting_review", "La conversación se cortó; se vuelve a preparar el mismo relato.");
     }
   };
 
@@ -1271,7 +1277,8 @@ export function ClinicalDictation({
     voiceRevisionRef.current.clear();
     const reviewId = crypto.randomUUID();
     voiceReceiptRef.current = {reviewId,stage:"processing",saved:false,verified:false,message:"El motor está preparando la revisión."};
-    setAmend(sessionNote ? { id: sessionNote.id, title: sessionNote.title, body: sessionNote.body, clinicalDate: sessionNote.clinicalDate, label: sessionLabel(sessionNote) } : null);
+    voiceTargetRef.current = sessionNote ? { id: sessionNote.id, title: sessionNote.title, body: sessionNote.body, clinicalDate: sessionNote.clinicalDate, label: sessionLabel(sessionNote) } : null;
+    setAmend(voiceTargetRef.current);
     setTranscript(request.transcript);
     // Al sumar, la fecha es la de esa atención (así la relectura compara la misma fecha).
     setAttentionDate((sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? "");
@@ -1439,9 +1446,34 @@ export function ClinicalDictation({
     setTimeout(()=>closeRef.current(), VOICE_SAVED_CLOSE_MS);
     return {...output,windowClosed:true};
   };
+  // Propuesta de Niza sin guardar: aunque su ventana esté oculta o cerrada, su relato ocupa el revisor.
+  const voicePendingRef = useRef<()=>PendingReview|null>(()=>null);
+  voicePendingRef.current=()=>{
+    const receipt=voiceReceiptRef.current;
+    if (!voiceOriginRef.current || !receipt || !voiceReviewOpenRef.current || !["proposal","awaiting_review"].includes(receipt.stage) || saving || structuring || listening || transcribing || answering ||
+        saveInFlightRef.current || structureBusyRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
+    return {patientId,reviewId:receipt.reviewId,patientName};
+  };
+  // Si cerraron la ventana sin guardar, el relato sigue ahí: se retoma la misma revisión, oculta en el teléfono, para poder guardarla.
+  const voiceResumeRef = useRef<(background:boolean)=>void>(()=>undefined);
+  voiceResumeRef.current=background=>{
+    if (open || !voicePendingRef.current()) return;
+    setAmend(voiceTargetRef.current);
+    setVoiceBackground(background);
+    setOpen(true);
+  };
+  const voiceDiscardRef = useRef<(reviewId:string)=>boolean>(()=>false);
+  voiceDiscardRef.current=reviewId=>{
+    if (voicePendingRef.current()?.reviewId!==reviewId) return false;
+    // Mismo vaciado que al cerrar una revisión terminada.
+    savedSinceOpen.current=true;
+    close();
+    voiceReceiptRef.current=null;
+    return true;
+  };
   useEffect(() => {
     if (!prominent) return;
-    return liveDictationBridge.register({patientId, isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current,plan:()=>voicePlanRef.current(),save:request=>voiceSaveRef.current(request),amend:request=>voiceAmendRef.current(request)});
+    return liveDictationBridge.register({patientId, pending:()=>voicePendingRef.current(),discard:reviewId=>voiceDiscardRef.current(reviewId),resume:background=>voiceResumeRef.current(background),isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current,plan:()=>voicePlanRef.current(),save:request=>voiceSaveRef.current(request),amend:request=>voiceAmendRef.current(request)});
   }, [prominent, patientId]);
   // Guardado limpio (releído y sin avisos): la hoja se cierra sola tras unos segundos; así el profesional no tiene que pulsar «Cerrar»
   // (principio de diseño 2). Si quedó algo que revisar, la hoja sigue abierta. Cerrar a mano sigue funcionando igual.
