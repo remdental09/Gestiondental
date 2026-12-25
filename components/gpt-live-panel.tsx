@@ -2794,7 +2794,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const exactAudioCall=!nativeFinal&&!budgetTranscriptFinalRef.current&&audioContextCurrent()&&
                           isExactPendingPriceConfirmation(callArgs,ticket,audioPending);
                         const clip=exactAudioCall?await priceAudio.current?.take():"";
-                        const refused=exactAudioCall&&audioContextCurrent()&&(priceAudio.current||isBudgetSaveDenied(partial))
+                        const refused=exactAudioCall&&audioContextCurrent()&&(priceAudio.current||!transcriptFreshRef.current&&partial.trim()||isBudgetSaveDenied(partial))
                           ?budgetClipFailure(clip,isBudgetSaveDenied(partial)||isBudgetSaveDenied(utteranceRef.current)):null;
                         const audioText=!refused&&clip&&audioContextCurrent()&&partial===utteranceRef.current?clip:"";
                         const hasNewFinal=nativeFinal||!!audioText;
