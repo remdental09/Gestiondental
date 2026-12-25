@@ -40,7 +40,7 @@ export const checkpoints={
   record_input:"Argumentos de apertura ilegibles",record_missing:"Falta el identificador de la ficha",record_id:"Identificador de ficha inválido",
   record_tab:"Pestaña de ficha desconocida",record_image:"Imagen inválida o incompatible con la vista",record_tooth:"Pieza inválida o incompatible con la vista",
   record_notes:"Identificadores de evolución inválidos",record_nav:"Navegación no disponible",record_loading:"Las fichas siguen cargando",
-  record_resume:"Falta confirmar la reanudación",record_scope:"El paciente no coincide con el contexto de la sesión",
+  record_resume:"Falta confirmar la reanudación",record_scope:"No pude confirmar que sea la ficha solicitada. Verifica el nombre del paciente",
   record_stop:"El profesional detuvo la acción",record_pause:"Control de pantalla en pausa",record_changed:"Cambió el paciente durante la orden",
   record_edit:"Cambió el formulario durante la orden",record_display:"No se solicitó mostrar la ficha en el teléfono",record_engine:"Herramienta de apertura no disponible",
   record_budget:"Presupuesto en curso sin orden de navegar",record_work:"Edición o ventana pendiente",record_turn:"La orden de voz ya cambió",

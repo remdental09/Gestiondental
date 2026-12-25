@@ -5,7 +5,7 @@ import { clearAndroidClinicalOffers } from "./live-voice-confirm.ts";
 
 type Args = Record<string, unknown>;
 type Patient = { id: number; name: string; scope: number; identityRut?: string; identityBirthDate?: string };
-type Decision = { args: Args; problem?: { blocked: true; message: string }; directId?: number };
+type Decision = { args: Args; problem?: { blocked: true; message: string }; directId?: number; recordSignal?: "record_identity" | "record_changed" };
 const reads = new Set(["get_patient_record","get_evolution","list_patient_evolutions","get_dental_chart","read_patient_anamnesis"]);
 const review = new Set(["structure_clinical_evolution","get_clinical_review_plan","amend_clinical_review","save_clinical_review",
   "get_clinical_review_status","get_current_evolution_draft","revise_current_draft","save_reviewed_evolution","append_clinical_evolution","revise_existing_evolution","remove_existing_evolution"]);
@@ -78,16 +78,17 @@ export class AndroidClinicalScope {
     } else this.reset();
   }
   resolve(name: string, args: Args, scope: number, visibleId?: number): Decision {
-    const block = (message: string): Decision => ({args,problem:{blocked:true,message}});
+    const block = (message: string, recordSignal?: Decision["recordSignal"]): Decision =>
+      ({args,problem:{blocked:true,message},recordSignal});
     const identify = "Identifica la ficha con find_patient usando el nombre que dijo el profesional. No le pidas RUT ni fecha de nacimiento por tu cuenta: solo haz la pregunta que devuelva find_patient. Conserva el relato.";
     if (!this.handles(name)) return {args};
     if (this.selected && this.selected.scope !== scope) {
       this.reset();
-      return block(identify);
+      return block(identify, "record_changed");
     }
     const patient = this.selected;
     const open = name === "open_patient_record";
-    if (!patient && (!open || this.searched)) return block(identify);
+    if (!patient && (!open || this.searched)) return block(identify, "record_identity");
     const missing = args.patientId == null || args.patientId === "";
     if (patient && !missing && patient.id !== args.patientId)
       return block("El identificador no corresponde al paciente consultado. Para cambiar de paciente usa find_patient.");

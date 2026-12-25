@@ -92,7 +92,7 @@ import { androidMarks, applyAndroidChart, chartProblem } from "@/lib/android-cha
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
 import { liveFailureMessage, recordLiveFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
-import { continuesEvolution, engineForOrder, orderGuide } from "@/lib/niza-order-guide";
+import { androidClinicalSearch, continuesEvolution, engineForOrder, orderGuide } from "@/lib/niza-order-guide";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
@@ -1939,10 +1939,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 ? android.resolve(item.name,callArgs,handoffScope.current,screenRef.current?.patientId)
                 : mobileRecord.resolve(item.name,callArgs,handoffScope.current,screenRef.current?.patientId);
               callArgs = recordScope.args;
-              // No cambiar la búsqueda auxiliar de citas, cobros, presupuestos ni documentos.
+              // Durante la espera del RUT puede completarse el dictado. Nunca mezclar dos órdenes.
               const androidLookup = android && !appointmentCommunicationRef.current &&
-                !(item.name===SELECT_ENGINE && callArgs.engine==="gestion") &&
-                !/\b(?:agend\w*|citas?|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?|recet\w*|certificados?|consentimiento|periodont\w*|radiograf\w*)\b/i.test(turnAtCall);
+                (item.name === "find_patient" || item.name === SELECT_ENGINE) &&
+                androidClinicalSearch(turnIsCurrent() ? utteranceRef.current || turnAtCall : turnAtCall,
+                  turnIsCurrent() ? previousUtterances() : [], item.name === SELECT_ENGINE ? callArgs.engine : undefined);
               if (androidLookup && item.name === "find_patient") callArgs = {...callArgs,androidClinical:true};
               if (android && ["save_reviewed_evolution","revise_current_draft","get_current_evolution_draft"].includes(item.name) &&
                   draftRef.current && draftRef.current.args.patientId !== callArgs.patientId)
@@ -2214,13 +2215,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 output=JSON.stringify({...duplicate,...budgetNotSaved});
               }else if(taskStop){
                 if(taskStop===coordinationStop)observe(patientConflict?"patient_mismatch":"stale_turn","blocked");
-                rejectRecord(unavailable?"record_engine":recordScope.problem?"record_scope":stoppedByHuman?"record_stop":
+                const recordSignal = "recordSignal" in recordScope && recordScope.recordSignal || "record_scope";
+                rejectRecord(unavailable?"record_engine":recordScope.problem?recordSignal:stoppedByHuman?"record_stop":
                   uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
                   !displayAllowed&&!internalRecord?"record_display":rutCheck.question||phoneCheck.question?"record_identity":
                   communicationBlocked?"record_communication":"record_task");
                 if (opening && stoppedByHuman && !unavailable && !recordScope.problem) observe(stopLedgerRef.current.stopSource,"blocked");
                 if(!opening&&!rutCheck.question&&!phoneCheck.question)observe(
-                  unavailable?"engine_missing":recordScope.problem?"record_scope":stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
+                  unavailable?"engine_missing":recordScope.problem?recordSignal:stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
                   visibleAction&&!displayAllowed&&!internalRecord?"display_gate":listStop?"task_gate":mailIncomplete?"appointment_voice":
                   communicationBlocked?(emailAction?"appointment_channel":"communication_gate"):"task_gate","blocked");
                 if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");

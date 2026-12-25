@@ -19,6 +19,9 @@ const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replac
 const CLINICAL = / (evoluci|dicta|dictado|anota |hoy le hice|odontograma|periodont|sondaje|pieza|diente|molar|caries|corona|obturaci|resina|endodonci|exodonci|implante|radiograf|tomograf|imagen|foto|anamnesis|receta|recet|certificado|consentimiento|farmac|dosis|medicamento|antibiotic|alergi|diagnostic|tratamiento|limpieza|higiene|ortodonci|cad cam)/;
 const MANAGEMENT = / (agenda|agend|cita|reagend|disponibilidad|horas? libres?|presupuest|cotiz|pagos?|pagad|pagu|abono|cobr|caja|saldo|deud|moros|me deben|me debe |deben en total|por cobrar|boleta|recordator|recuerdame|avisame|anotame|rut |run |telefono|celular|correo|mail |direccion|bloque|confirmacion|lista de llamadas|nuevo ingreso|nuevo paciente)/;
 
+const evolutionAtLastVisit = (text: string) =>
+  / (evoluci|dicta|anota )/.test(text) && asksLastVisit(text) && !/ (reagend|cancel|agendar|programar)/.test(text);
+
 /** Una referencia al día de la cita puede completar la orden clínica del turno anterior. */
 export function continuesEvolution(order: string, previous: string[]) {
   const text = plain(order);
@@ -31,11 +34,22 @@ export function continuesEvolution(order: string, previous: string[]) {
 export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));
   const clinical = CLINICAL.test(text), management = MANAGEMENT.test(text);
-  if (/ (evoluci|dicta|anota )/.test(text) && asksLastVisit(text) && !/ (reagend|cancel|agendar|programar)/.test(text)) return "clinico";
+  if (evolutionAtLastVisit(text)) return "clinico";
   if (tariffQuestion(text)||/ protocolos? (?:de presupuesto|de tratamiento)/.test(text)) return "gestion";
   if (clinical && !management) return "clinico";
   if (management && !clinical) return "gestion";
   return null;
+}
+
+/** La cita puede indicar la fecha de la evolución. Ambas rutas de búsqueda de Android
+ * deben pedir al servidor la misma verificación que exigirá la ficha al abrirse. */
+export function androidClinicalSearch(order: string, previous: string[], engine?: unknown): boolean {
+  const text = plain(order);
+  if (evolutionAtLastVisit(text) || continuesEvolution(order, previous)) return true;
+  if (engine === "gestion") return false;
+  if (/ evoluci/.test(text) && / citas?\b/.test(text) &&
+      !/ (agend|reagend|cancel|program|mueve|cambia|cobr|pago|presupuest)/.test(text)) return true;
+  return !/\b(?:agend\w*|citas?|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?|recet\w*|certificados?|consentimiento|periodont\w*|radiograf\w*)\b/i.test(order);
 }
 
 const MAX_GUIDE = 3200;

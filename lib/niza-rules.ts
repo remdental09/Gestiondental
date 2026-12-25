@@ -412,6 +412,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-android-clinical.test.mjs", estado: "vigente",
   },
   {
+    id: "android-evolucion-cita", tipo: "motor", motores: "clinico",
+    orden: ["ultima cita", "unica cita", "primera cita"], ejemplo: "Quiero hacer una nueva evolución de su última cita, que también fue la primera",
+    regla: "En Android, si la cita indica cuándo fue la atención, mantén la ficha verificada para evolucionar. Si es la primera atención puede no haber evoluciones previas. Pide el relato si falta y confirma antes de guardar.",
+    codigo: { archivo: "lib/niza-order-guide.ts", contiene: "export function androidClinicalSearch" },
+    origen: { fecha: "2026-12-25", motivo: "Mencionar la cita omitía la identificación clínica tanto en la búsqueda directa como al cargar el motor y bloqueaba abrir la ficha." },
+    prueba: "tests/niza-auto-evolucion-cita.test.mjs", estado: "vigente",
+  },
+  {
     id: "android-evolucion-revisor", tipo: "vista", motores: "clinico",
     orden: ["dicta la evolucion"], ejemplo: "Dicta la evolución en Android",
     regla: "En el teléfono (Android e iPhone) la app espera al revisor. En Manos libres Android conserva el relato y lee la pregunta exacta de guardado, incluido si es solo texto o con odontograma. No repitas la nota ya guardada.",
