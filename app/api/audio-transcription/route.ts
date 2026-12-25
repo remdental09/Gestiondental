@@ -1,8 +1,8 @@
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { AUDIO_BODY_TIMEOUT_MS, recordingSeconds } from "@/lib/dictation/audio-policy";
-import { acquireAudioLease, releaseAudioLease } from "@/lib/dictation/audio-lease";
+import { AudioLeaseError, withAudioLease, cancelAudioRecovery, validRecoveryRequestId, recoveryLeaseToken, NIZA_RECOVERY_LEASE_MS, NIZA_RECOVERY_SERVER_TIMEOUT_MS } from "@/lib/dictation/audio-lease";
 import { parseTranscriptionVocabulary } from "@/lib/dictation/dental-lexicon";
 import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
 import { AUDIO_TRANSCRIPTION_MODEL, AUDIO_COMPATIBILITY_MODEL, MAX_AUDIO_BYTES, MAX_RECORDING_MS, transcribeDentalAudio } from "@/lib/dictation/openai-transcription";
@@ -31,6 +31,20 @@ export async function GET(request: Request) {
   return json({ available, provider: "openai", model, maxRecordingMs: MAX_RECORDING_MS, ...(modelAccess ? { modelAccess } : {}) });
 }
 
+/** A separate, authenticated cancellation survives a browser's aborted audio upload.
+ * It cannot cancel another account, a normal dictation, or a different recovery ID. */
+export async function DELETE(request:Request){
+  const user=await getChatGPTUser();
+  if(!user)return json({code:"audio_auth"},401);
+  if(request.headers.get("origin")!==new URL(request.url).origin)return json({code:"audio_auth"},403);
+  const db=env.DB;if(!db)return json({code:"audio_unavailable"},503);
+  const id=new URL(request.url).searchParams.get("recoveryId");
+  if(!validRecoveryRequestId(id))return json({code:"audio_invalid"},400);
+  const job=Promise.resolve().then(()=>cancelAudioRecovery(db,personalIdOf(user),recoveryLeaseToken(id)));
+  waitUntil(job.catch(()=>undefined));
+  try{await job;return json({cancelled:true});}catch{return json({code:"audio_unavailable"},503);}
+}
+
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return json({ error: "Inicia sesión para transcribir audio." }, 401);
@@ -42,8 +56,6 @@ export async function POST(request: Request) {
   if (limited) return limited;
   const db = env.DB;
   if (!db) return json({ error: "El servicio de dictado no está disponible. Reintenta en unos momentos." }, 503);
-  const token = crypto.randomUUID();
-  let leased = false;
   try {
     // Límite real del cuerpo, incluso si no hay Content-Length.
     const limit = MAX_AUDIO_BYTES + 64 * 1024;
@@ -73,21 +85,31 @@ export async function POST(request: Request) {
     let seconds: number;
     try { seconds = recordingSeconds(form.get("durationMs"), audio.size); }
     catch { return json({ error: "Duración de grabación inválida. Vuelve a dictar." }, 400); }
-    try { leased = await acquireAudioLease(db, owner, token); }
-    catch { return json({ error: "El servicio de dictado no está disponible. Reintenta en unos momentos." }, 503); }
-    if (!leased) return json({ error: "Ya hay una transcripción en curso. Espera que termine." }, 429);
-    // Recheck after acquisition: a previous request may have just consumed the quota.
-    const limitedAfterLease = await aiLimitResponse(user.userId, "audio");
-    if (limitedAfterLease) return limitedAfterLease;
     const purpose = form.get("purpose");
-    // Palabras que este usuario enseñó a su dictado (solo el dictado general; si falla, se sigue sin ellas).
-    const personalKeywords = purpose === "perio" || purpose === "tooth_command" ? [] : (await activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => [])).map((term) => term.written);
-    const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY.trim(), { model: env.OPENAI_TRANSCRIPTION_MODEL, signal: request.signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined, vocabulary: parseTranscriptionVocabulary(env.DICTATION_VOCABULARY?.trim()), personalKeywords });
-    await trackAi(user.userId, { calls: 1, audioSeconds: seconds });
-    return json({ ...result, provider: "openai" });
+    const recovery=purpose==="niza_recovery";
+    const id=form.get("recoveryId");
+    if(recovery&&!validRecoveryRequestId(id))return json({error:"Identificador de rescate inválido.",code:"audio_invalid"},400);
+    const token=recovery&&validRecoveryRequestId(id)?recoveryLeaseToken(id):crypto.randomUUID();
+    if(recovery&&seconds>35)return json({error:"El tramo de rescate excede su duración.",code:"audio_invalid"},400);
+    const signal=recovery?AbortSignal.any([request.signal,AbortSignal.timeout(NIZA_RECOVERY_SERVER_TIMEOUT_MS)]):request.signal;
+    return await withAudioLease({db,owner,token,signal,retain:waitUntil,leaseMs:recovery?NIZA_RECOVERY_LEASE_MS:undefined,recovery,work:async signal=>{
+      // Recheck after acquisition: a previous request may have just consumed the quota.
+      const limitedAfterLease = await aiLimitResponse(user.userId, "audio");
+      if (limitedAfterLease) return limitedAfterLease;
+      signal.throwIfAborted();
+      // Palabras que este usuario enseñó a su dictado (solo el dictado general; si falla, se sigue sin ellas).
+      const personalKeywords = purpose === "perio" || purpose === "tooth_command" ? [] : (await activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => [])).map((term) => term.written);
+      signal.throwIfAborted();
+      const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY!.trim(), { model: env.OPENAI_TRANSCRIPTION_MODEL, signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined, vocabulary: parseTranscriptionVocabulary(env.DICTATION_VOCABULARY?.trim()), personalKeywords });
+      await trackAi(user.userId, { calls: 1, audioSeconds: seconds });
+      return json({ ...result, provider: "openai" });
+    }});
   } catch (cause) {
+    if(cause instanceof AudioLeaseError)return cause.kind==="cancelled"?json({code:"audio_cancelled"},499):cause.kind==="busy"
+      ?json({error:"Ya hay una transcripción en curso. Espera que termine.",code:"audio_busy"},429)
+      :json({error:"El servicio de dictado no está disponible. Reintenta en unos momentos.",code:"audio_unavailable"},503);
+    if(request.signal.aborted)return json({error:"La transcripción se canceló.",code:"audio_cancelled"},499);
+    if(cause instanceof Error&&cause.name==="TimeoutError")return json({error:"La transcripción tardó demasiado. Reintenta la grabación.",code:"audio_timeout"},408);
     return json({ error: cause instanceof Error && cause.name !== "AbortError" && cause.name !== "TimeoutError" ? cause.message : "La transcripción tardó demasiado. Reintenta la grabación." }, 502);
-  } finally {
-    if (leased) await releaseAudioLease(db, owner, token).catch(() => { /* lease expires automatically */ });
   }
 }

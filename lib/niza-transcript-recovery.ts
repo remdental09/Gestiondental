@@ -4,10 +4,14 @@
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
 export type RecoveryStamp={turn:number;scope:string;partial:string};
-type Clip={scope:string;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number};
+type Clip={scope:string;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
 export const recoveryDeadlineMs=8500;
+export type RecoveryReason="busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
+export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded";
+export type RecoveryDetail={id:string;ms:number;reason?:RecoveryReason};
+export class RecoveryError extends Error {readonly reason:RecoveryReason;constructor(reason:RecoveryReason){super(reason);this.reason=reason;}}
 const normalized=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 /** El transcriptor no puede contradecir ni omitir las palabras que sí llegaron. */
 export function compatibleRecovery(partial:string,full:string){
@@ -28,9 +32,9 @@ type RecoveryEnv={
   scope:()=>string;
   now:()=>number;
   valid:()=>boolean;
-  transcribe:(wav:Blob,ms:number,signal:AbortSignal)=>Promise<string>;
+  transcribe:(wav:Blob,ms:number,signal:AbortSignal,onBusy?:()=>void)=>Promise<string>;
   accept:(stamp:RecoveryStamp,text:string)=>boolean;
-  observe:(state:"requested"|"recovered"|"failed"|"discarded")=>void;
+  observe:(state:RecoveryState,detail?:RecoveryDetail)=>void;
   newVoice:()=>void;
   suspendAuthority:()=>void;
 };
@@ -49,7 +53,12 @@ export class TranscriptRecovery {
   private ambiguous=false;
   private env:RecoveryEnv;
   constructor(env:RecoveryEnv){this.env=env;}
+  private observe(c:Clip,state:RecoveryState,reason?:RecoveryReason){
+    const attempt=c.attempt;if(!attempt)return;
+    this.env.observe(state,{id:attempt.id,ms:Math.max(0,Math.round(this.env.now()-attempt.started)),reason});
+  }
   private erase(){
+    if(this.clip?.attempt&&this.pending&&!this.finished)this.observe(this.clip,"discarded","cancelled");
     this.pending?.abort();this.pending=undefined;
     this.clip=undefined;this.pre=[];this.preSamples=0;this.lastPartial=0;this.requested=false;
     this.finished=false;
@@ -127,7 +136,7 @@ export class TranscriptRecovery {
     const c=this.clip,now=this.env.now();
     if(!this.env.valid()||c&&c.scope!==this.env.scope()){this.interrupt();return;}
     if(!c)return;
-    if(c.deadline&&now>=c.deadline&&!this.finished){this.cancel();return;}
+    if(c.deadline&&now>=c.deadline&&!this.finished){this.observe(c,"failed","timeout");this.finished=true;this.cancel();return;}
     if(!c.ended||this.requested)return;
     if(now-c.ended>maxAge){this.cancel();return;}
     if(!c.stamp||now-Math.max(c.ended,this.lastPartial)<nativeGrace)return;
@@ -135,16 +144,17 @@ export class TranscriptRecovery {
     if(!this.same(c,stamp)){this.cancel();return;}
     this.requested=true;
     const controller=new AbortController();this.pending=controller;
+    c.attempt={id:crypto.randomUUID(),started:now};
     const wave=recoveryWave(c.frames,c.samples);c.frames=[];this.pre=[];this.preSamples=0;
-    this.env.observe("requested");
+    this.observe(c,"requested");
     const timeout=setTimeout(()=>controller.abort(),Math.max(1,(c.deadline??now)-now));
     void (async()=>{
       try{
-        const text=await this.env.transcribe(wave,Math.round(c.samples/RATE*1000),controller.signal);
+        const text=await this.env.transcribe(wave,Math.round(c.samples/RATE*1000),controller.signal,()=>{if(this.same(c,stamp)&&!controller.signal.aborted)this.observe(c,"retry","busy");});
         if(controller.signal.aborted||!this.same(c,stamp))return;
-        if(!compatibleRecovery(stamp.partial,text)||!this.env.accept(stamp,text)){this.env.observe("discarded");return;}
-        this.env.observe("recovered");
-      }catch{if(this.clip===c&&!this.finished)this.env.observe("failed");}
+        if(!compatibleRecovery(stamp.partial,text)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
+        this.observe(c,"recovered");
+      }catch(error){if(this.clip===c&&!this.finished)this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");}
       finally{
         clearTimeout(timeout);
         if(this.clip===c){this.finished=true;this.pending=undefined;c.frames=[];}
@@ -207,11 +217,42 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   return ()=>{if(closed)return;closed=true;clearInterval(timer);document.removeEventListener("visibilitychange",visibility);disconnect();if(ctx.state!=="closed")void ctx.close();};
 }
 
-export async function transcribeRecovery(wav:Blob,ms:number,signal:AbortSignal){
-  const form=new FormData();form.set("audio",wav,"turno.wav");form.set("durationMs",String(ms));
-  const res=await fetch("/api/audio-transcription",{method:"POST",body:form,signal});
-  if(!res.ok)throw Error("transcription");
-  const result=await res.json() as {text?:unknown};
-  if(typeof result.text!=="string")throw Error("transcription");
-  return result.text;
+export async function transcribeRecovery(wav:Blob,ms:number,signal:AbortSignal,onBusy?:()=>void){
+  const requestId=crypto.randomUUID();let sent=false;
+  const cancel=()=>{
+    if(!sent)return;
+    // Do not use the aborted upload signal for cancellation. This request carries only an opaque ID.
+    void fetch(`/api/audio-transcription?recoveryId=${requestId}`,{method:"DELETE",keepalive:true}).catch(()=>undefined);
+  };
+  const alive=()=>{if(signal.aborted)throw new RecoveryError("cancelled");};
+  const briefWait=()=>new Promise<void>((resolve,reject)=>{
+    if(signal.aborted){reject(new RecoveryError("cancelled"));return;}
+    const abort=()=>{clearTimeout(timer);reject(new RecoveryError("cancelled"));};
+    const timer=setTimeout(()=>{signal.removeEventListener("abort",abort);resolve();},300);
+    signal.addEventListener("abort",abort,{once:true});
+  });
+  // Only an explicitly unacquired lease may be retried. Never retry a timeout, an unknown HTTP
+  // failure, a quota rejection or a transcription that may already have reached the provider.
+  signal.addEventListener("abort",cancel,{once:true});
+  try{for(let attempt=0;attempt<2;attempt++){
+    alive();
+    const form=new FormData();form.set("audio",wav,"turno.wav");form.set("durationMs",String(ms));form.set("purpose","niza_recovery");form.set("recoveryId",requestId);
+    let res:Response;
+    try{sent=true;res=await fetch("/api/audio-transcription",{method:"POST",body:form,signal});}
+    catch{throw new RecoveryError(signal.aborted?"cancelled":"network");}
+    alive();
+    let result:{text?:unknown;code?:unknown;limiteIa?:unknown};
+    try{const parsed=await res.json();result=parsed&&typeof parsed==="object"?parsed:{};}
+    catch{result={};}
+    alive();
+    if(res.ok){if(typeof result.text!=="string"||!result.text.trim())throw new RecoveryError("format");return result.text;}
+    if(res.status===429&&result.code==="audio_busy"){
+      if(attempt===0){onBusy?.();await briefWait();continue;}
+      throw new RecoveryError("busy");
+    }
+    throw new RecoveryError(res.status===429&&result.limiteIa===true?"quota":res.status===408?"timeout":res.status===499?"cancelled":
+      res.status===401||res.status===403?"auth":[400,413,415].includes(res.status)?"invalid":res.status===502?"provider":res.status===503?"service":"http");
+  }
+  throw new RecoveryError("busy");
+  }finally{signal.removeEventListener("abort",cancel);}
 }

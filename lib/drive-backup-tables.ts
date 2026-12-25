@@ -155,7 +155,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   niza_incident_daily: "contadores técnicos globales sin datos clínicos; no pertenecen a una ficha",
   live_session_guard: "reserva técnica de voz por cuenta; no pertenece a una ficha y no debe restaurarse desde Drive",
   live_session_efficiency: "métricas técnicas de voz por cuenta, sin datos clínicos; no pertenecen a una ficha",
-  _gd_migrations: SYSTEM, live_session_usage: SYSTEM, account_events: SYSTEM, ai_usage: SYSTEM, audio_transcription_leases: SYSTEM, app_users: CREDENTIALS, auth_rate_limits: CREDENTIALS, auth_sessions: CREDENTIALS, auth_passkeys: CREDENTIALS, auth_passkey_challenges: CREDENTIALS,
+  _gd_migrations: SYSTEM, live_session_usage: SYSTEM, account_events: SYSTEM, ai_usage: SYSTEM, audio_transcription_leases: SYSTEM, audio_recovery_cancellations: SYSTEM, app_users: CREDENTIALS, auth_rate_limits: CREDENTIALS, auth_sessions: CREDENTIALS, auth_passkeys: CREDENTIALS, auth_passkey_challenges: CREDENTIALS,
   contact_messages: "mensajes del formulario de contacto", cron_health: SYSTEM, cron_rotation: SYSTEM, dictation_health_daily: SYSTEM,
   google_calendar_connections: CREDENTIALS, google_drive_connections: CREDENTIALS, google_drive_mirrors: CREDENTIALS, mail_senders: CREDENTIALS,
 };

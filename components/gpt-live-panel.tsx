@@ -1703,7 +1703,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const transcriptRecovery:TranscriptRecovery|null=recoveryContext?new TranscriptRecovery({
         stamp:recoveryStamp,scope:recoveryScope,now:()=>performance.now(),valid:recoveryValid,transcribe:transcribeRecovery,
         newVoice:()=>{if(inputTurns.localVoiceBoundary())invalidateRecoveredAuthority();},suspendAuthority:invalidateRecoveredAuthority,
-        observe:state=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":"audio_recovery_unresolved",state==="requested"?"uncertain":state==="recovered"?"ok":state==="failed"?"failed":"uncertain"),
+        observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
         accept:(stamp,text)=>{
           if(!recoveryValid()||budgetTurnRef.current!==stamp.turn||recoveryScope()!==stamp.scope||
             budgetTranscriptFinalRef.current||transcriptFreshRef.current||utteranceRef.current!==stamp.partial)return false;

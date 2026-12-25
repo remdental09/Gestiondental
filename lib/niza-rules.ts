@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "reserva-transcripcion-cancelada", tipo: "motor", motores: "base",
+    orden: ["transcripcion cancelada", "transcriptor ocupado", "rescate bloqueado"], ejemplo: "Transcriptor ocupado después de cancelar la orden",
+    regla: "Cancelar un rescate libera exclusivamente su reserva de audio; no cancela ni reinicia la propuesta clínica. Si el servidor confirma que otra transcripción aún ocupa la reserva, se permite un único reintento breve del mismo audio y turno vigente, nunca de la escritura. Los demás rechazos quedan registrados con su motivo técnico. No repitas el guardado ni deduzcas la confirmación; conserva lo preparado y pide aclaración si falta evidencia.",
+    codigo: { archivo: "lib/dictation/audio-lease.ts", contiene: "withAudioLease" },
+    origen: { fecha: "2026-12-25", motivo: "La cancelación del rescate iOS de las 17:58:29 dejó una reserva de 120 s; los dos POST siguientes recibieron HTTP 429 y el guardado quedó cancelado." },
+    prueba: "tests/audio-lease.test.mjs", estado: "vigente",
+  },
+  {
     id: "recuperacion-transcripcion-turno", tipo: "motor", motores: "base",
     orden: ["transcripcion incompleta", "recupera la orden"], ejemplo: "Recupera la orden si la transcripción incompleta no termina",
     regla: "Ante voz incompleta, conserva la propuesta; el coordinador puede recuperar el audio del mismo turno sin reenviar la orden. Si la transcripción discrepa, cambió la ficha o falta evidencia, no repitas ni escribas: pregunta solo lo necesario y relee el resultado previo.",
