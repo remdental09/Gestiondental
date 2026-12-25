@@ -10,6 +10,7 @@ import {tariffQuestion} from "./niza-background.ts";
 import type { NizaEngine } from "./niza-engines.ts";
 import { consultNizaManual } from "./niza-manual.ts";
 import { asksLastVisit } from "./niza-last-visit.ts";
+import { explicitMobileDisplay } from "./live-show-phrase.ts";
 import { rulesForOrder } from "./niza-rules.ts";
 import { formGuideForOrder } from "./niza-form-map.ts";
 
@@ -51,7 +52,11 @@ export function mobileClinicalSearch(order: string, previous: string[], engine?:
   // en la ficha. No confundir el motivo de una reserva con una orden clínica.
   const recordTask = /\b(?:evolucion\w*|odontograma|periodont\w*|sondaje|anamnesis)\b|\b(?:abr\w*|muestr\w*|ver|consulta\w*|revisa\w*) (?:la |su )?ficha\b/;
   const administrativeTask = /\b(?:agend\w*|reagend\w*|cancel\w*|program\w*|mueve|cambia la cita|cuanto cuesta|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?)\b/;
-  if (text.split(/\b(?:y|luego|despues)\b/).some(part => recordTask.test(part) && !administrativeTask.test(part))) return true;
+  // El visor también abre la ficha. Verificar antes de listar imágenes, incluso
+  // si solo se pidió ver una radiografía y no se dijo la palabra «ficha».
+  const image = /\b(?:radiograf\w*|tomograf\w*|imagen(?:es)?|fotos?|fotograf\w*|panoramic[ao]s?|periapical(?:es)?|rx|cbct|examen(?:es)?|pases?)\b/;
+  if (text.split(/\b(?:y|luego|despues)\b/).some(part => !administrativeTask.test(part) &&
+      (recordTask.test(part) || (image.test(part) && explicitMobileDisplay(part))))) return true;
   return !/\b(?:agend\w*|citas?|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?|recet\w*|certificados?|consentimiento|periodont\w*|radiograf\w*)\b/i.test(order);
 }
 

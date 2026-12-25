@@ -405,10 +405,10 @@ export const NIZA_RULES: NizaRule[] = [
   },
   {
     id: "voz-clinica-movil", tipo: "motor", motores: "clinico",
-    orden: ["abre la ficha", "evoluciona", "odontograma"], ejemplo: "Abre la ficha y evoluciona la última cita",
-    regla: "En Android e iPhone identifica la ficha también en órdenes combinadas. Para guardar una evolución o un examen periodontal por voz espera un sí posterior a la pregunta y usa el confirmationId de esa revisión y esa ficha. Ante una negativa conserva la propuesta sin guardar.",
+    orden: ["abre la ficha", "evoluciona", "odontograma", "muestrame la radiografia"], ejemplo: "Abre la ficha y evoluciona la última cita",
+    regla: "En Android e iPhone identifica la ficha también en órdenes combinadas y al pedir ver una imagen de un paciente. Para guardar una evolución o un examen periodontal por voz espera un sí posterior a la pregunta y usa el confirmationId de esa revisión y esa ficha. Ante una negativa conserva la propuesta sin guardar.",
     codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "createMobileClinicalScope(mobileSession, floating, startsInChat)" },
-    origen: { fecha: "2026-12-25", motivo: "El profesional pidió unificar ambos teléfonos. En la simulación una llamada con código vigente podía ignorar una negativa." },
+    origen: { fecha: "2026-12-25", motivo: "El profesional pidió unificar ambos teléfonos. Una llamada simulada podía ignorar una negativa y al pedir solo una radiografía se perdía la identificación. Ver también tests/niza-android-por-nombre.test.mjs." },
     prueba: "tests/niza-clinica-movil.test.mjs", estado: "vigente",
   },
   {

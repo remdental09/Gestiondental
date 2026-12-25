@@ -2,7 +2,7 @@
 
 ## Lógica clínica de Manos libres en Android e iPhone · 25 de diciembre de 2026
 
-La voz de ambos teléfonos comparte `MobileClinicalScope` por conversación. La plataforma solo determina cómo se controla el audio. El chat y el escritorio conservan sus flujos. Las búsquedas directa y simultánea con la carga del motor verifican la identidad cuando la cita aporta la fecha de la evolución o la orden incluye varias tareas clínicas. Una respuesta ambigua requiere aclaración. El servidor aún admite los campos anteriores para pestañas abiertas.
+La voz de ambos teléfonos comparte `MobileClinicalScope` por conversación. La plataforma solo determina cómo se controla el audio. El chat y el escritorio conservan sus flujos. Las búsquedas directa y simultánea con la carga del motor verifican la identidad cuando la cita aporta la fecha de la evolución o la orden incluye varias tareas clínicas. Si el profesional pide ver una imagen de un paciente, se verifica la ficha antes de consultar las imágenes y abrir el archivo elegido. Una respuesta ambigua requiere aclaración. El servidor aún admite los campos anteriores para pestañas abiertas.
 
 La ficha de voz, la revisión de la evolución, el examen periodontal y el odontograma usan controles comunes. El cambio de paciente y una negativa invalidan las ofertas clínicas. Una confirmación de voz requiere una respuesta afirmativa posterior a la pregunta y se comprueba contra el contenido ofrecido, incluidas las piezas y caras FDI resueltas. En caso de interrupción se relee el resultado y se informa lo que queda pendiente. El guardado no debe repetirse.
 

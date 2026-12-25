@@ -8,6 +8,8 @@ import * as fuzzy from '../lib/patient-fuzzy.ts';
 import * as choice from '../lib/mobile-patient-choice.ts';
 import * as intake from '../lib/live-patient-intake.ts';
 import { MobileClinicalScope } from '../lib/mobile-clinical.ts';
+import { mobileClinicalSearch } from '../lib/niza-order-guide.ts';
+import { patientSearchAlongside } from '../lib/niza-engines.ts';
 
 // 25-dic-2026: «estoy intentando evolucionar un paciente con su nombre y Niza me dice que SpeakDent le pide RUT o fecha de nacimiento».
 // Corre el find_patient real sobre fichas ficticias y entrega su respuesta al mismo control que usa Manos libres.
@@ -41,6 +43,35 @@ const evolve = found => {
   return scope.resolve('structure_clinical_evolution', { transcript: 'Relato ficticio' }, 1);
 };
 const ana = { id: 1, name: 'Ana Prueba' }, luz = { id: 2, name: 'Luz María Demo Ficticia', birthDate: '1980-03-05' }, otro = { id: 3, name: 'Mario Ejemplo Falso' };
+
+for (const engine of [undefined, 'clinico']) {
+  test('la imagen pedida conserva la identidad en la búsqueda ' + (engine ? 'con motor' : 'directa'), async () => {
+    const session = new MobileClinicalScope();
+    const image = { patientId: ana.id, tab: 'imagenes', imageId: 27 };
+    const lookup = async order => {
+      const mobileClinical = mobileClinicalSearch(order, [], engine);
+      const read = (name, args) => exports.callTool('owner', name, { ...args, mobileClinical });
+      return engine ? patientSearchAlongside(ana.name, read) : read('find_patient', { query: ana.name });
+    };
+    rows = [ana, otro];
+    for (const order of ['Muéstrame la radiografía de Ana Prueba', 'Abre la tomografía de Ana Prueba de su última cita',
+      'Quiero ver las fotos de Ana Prueba de la primera cita', 'Enséñame las imágenes de la última cita de Ana Prueba']) {
+      session.found(await lookup(order), 1);
+      const result = session.resolve('open_patient_record', image, 1);
+      assert.equal(result.directId, ana.id, order);
+      assert.deepEqual(result.args, image);
+      assert.ok(session.resolve('open_patient_record', { ...image, patientId: otro.id }, 1).problem);
+    }
+    rows = [ana, { ...ana, id: 9 }];
+    const ambiguous = await lookup('Muéstrame la radiografía de Ana Prueba');
+    assert.ok(ambiguous.needsClarification && ambiguous.matches.every(row => !row.id));
+    session.found(ambiguous, 1);
+    assert.equal(session.resolve('open_patient_record', image, 1).recordSignal, 'record_identity');
+    for (const order of ['Agenda una cita para una radiografía', 'Muéstrame la agenda de radiografías',
+      'No me muestres la radiografía', 'Muéstrame el presupuesto de la radiografía', 'Lee la radiografía'])
+      assert.equal(mobileClinicalSearch(order, [], engine), false, order);
+  });
+}
 
 test('con el nombre basta: una sola ficha se evoluciona sin RUT ni fecha de nacimiento', async () => {
   for (const [said, id] of [['Ana Prueba', 1], ['Luz Demo', 2], ['luz maría demo', 2], ['Lus Demo Ficticia', 2], ['Prueba', 1], ['Luz María Demo Ficticia', 2]]) {
