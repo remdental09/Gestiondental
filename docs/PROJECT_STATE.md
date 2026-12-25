@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Avisos falsos del Centro de diagnóstico · 25 de diciembre de 2026
+
+Revisión pedida por el profesional de las 551 operaciones registradas entre el 23 y el 25 de diciembre. El Centro clasificaba «quiero hacer una evolución … que hoy …» como búsqueda de evoluciones por fecha; ahora la reconoce como preparación. Un fármaco que no está en el vademécum se informa como consulta sin resultados y solo es fallo si el vademécum no carga. Se reconocen las lecturas de bloqueos de agenda y de la última cita. Es solo clasificación: no cambia lo que Niza ejecuta ni autoriza. Límite conocido: sin cierre de transcripción, un envío puede quedar atribuido al fragmento siguiente y la orden original aparecer sin acción. Pruebas en `tests/niza-centro-avisos.test.mjs`, con frases ficticias.
+
 ## Evolución sin trabas en Android e iPhone · 25 de diciembre de 2026
 
 Revisión pedida por el profesional con el registro de operaciones del panel de diagnóstico. En las órdenes de voz registradas no llegó ningún cierre de transcripción, por lo que cada paso esperaba su plazo completo. Los pasos de evolución avanzan ahora tras 600 ms sin voz nueva, y la búsqueda por nombre cuyo relato trae piezas («pieza 36») tras 1200 ms. Un RUT en curso conserva la espera larga. El silencio solo acorta esperas: no convierte la frase en final ni autoriza guardar.

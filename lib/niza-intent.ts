@@ -90,6 +90,8 @@ function sectionGoal(name:unknown):SectionGoal|undefined{
 }
 const isSection=(g:Goal):g is SectionGoal=>g.startsWith("section:");
 const stop=/^(?:niza[, ]+)?(?:no[, ]+)?(?:detente|para|olvidalo|cancela(?:lo| la orden| el guardado| el envio| la operacion)?|no (?:lo |la )?(?:hagas|guardes|envies|mandes|imprimas|registres)|no hagas nada|dejalo)(?: ya)?[.! ]*$/;
+const readVerb=/\b(?:consulta|busca|lee|revisa|muestra|muestrame|dime|lista|cuantas|cuales)\b/;
+const newEvolution=/\bevolucionar\b|\b(?:haz|hazme|hacer|hacerle|haga|hagas|hagamos|dicta|dictar|anota|anotar|prepara|preparar|redacta|redactar|crea|crear|registra|registrar|escribe|escribir)\b.*\bevolucion\b/;
 const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
   if(/^[¿ ]*(?:niza[, ]+)?(?:como |que pasa|por que|si |cuando |explica|dime como|quiero saber|se puede|podria yo|no |nunca )/.test(s))return [];
   const goals:Goal[]=[];
@@ -101,8 +103,10 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:mira|observa|revisa|lee|describe|que ves en) (?:la |mi |esta )?pantalla\b/.test(part)){add("want_screen");continue;}
     if(/\b(?:lista|listame|muestra|muestrame|dime|lee|enumera|que)\b.*\bbotones\b/.test(part)){add("want_buttons");continue;}
     if(/\b(?:cambia|selecciona|activa|usa)\b.*\bmotor\b/.test(part)){add("want_engine");continue;}
-    if(/\b(?:consulta|busca|lee|revisa|muestra|muestrame|dime|lista|que|cuantas|cuales)\b/.test(part)){
-      if(/\bevolucion(?:es)?\b/.test(part)&&/\b(?:fecha|ayer|hoy|semana|mes|dia|del \d+)\b/.test(part)){add("want_history");continue;}
+    // «Quiero hacer la evolución de Ana, que hoy…» pide redactar. «Que» solo indica consulta en «qué evoluciones».
+    const writesEvolution=newEvolution.test(part)&&!readVerb.test(part);
+    if(!writesEvolution&&/\b(?:consulta|busca|lee|revisa|muestra|muestrame|dime|lista|que|cuantas|cuales)\b/.test(part)){
+      if((readVerb.test(part)||/\bque evolucion(?:es)?\b/.test(part))&&/\bevolucion(?:es)?\b/.test(part)&&/\b(?:fecha|ayer|hoy|semana|mes|dia|del \d+)\b/.test(part)){add("want_history");continue;}
       if(/\b(?:confirmaciones|citas confirmadas|horas confirmadas)\b/.test(part)){add("want_confirmations");continue;}
       if(/\bmanual\b/.test(part)){add("want_manual");continue;}
       if(/\bestado\b.*\bpresupuesto\b/.test(part)){add("want_budget_status");continue;}
@@ -141,7 +145,7 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:reenvia|envia|manda)(?:lo|la|me|le|selo|sela)?\b/.test(part)&&!/whatsapp/.test(part))
       add(kind==="budget"?"want_send_budget":kind==="agenda"?"want_digest":kind==="document"?"want_send_document":"want_send");
     if(/\bimprime(?:lo|la|me)?\b/.test(part))add("want_print");
-    if(/\bevoluciona\b/.test(part)||kind==="evolution"&&/\b(?:dicta|anota|prepara|redacta|crea|registra|escribe|haz)\b/.test(part))add("want_evolution");
+    if(writesEvolution||/\bevoluciona\b/.test(part)||kind==="evolution"&&/\b(?:dicta|anota|prepara|redacta|crea|registra|escribe|haz)\b/.test(part))add("want_evolution");
     if(/\b(?:marca|pinta|registra)\b.*\b(?:pieza|diente|odontograma|caries)\b/.test(part))add("want_chart");
     if(kind==="document"&&/\b(?:prepara|redacta|crea|genera|hazme|haz)\b/.test(part))add("want_document");
     if(kind==="document"&&/\bemite(?:la|lo)?\b/.test(part))add("want_issue");
