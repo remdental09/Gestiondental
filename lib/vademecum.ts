@@ -109,7 +109,7 @@ export type VademecumOptions = {
 };
 
 export type VademecumAnswer =
-  | { found: false; message: string }
+  | { found: false; message: string; unavailable?: true }
   | {
       found: true;
       farmaco: string;
@@ -539,6 +539,6 @@ export async function consultVademecum(
   try {
     return consultVademecumData(query, await loadVademecum(fetcher), options);
   } catch {
-    return { found: false, message: "El vademécum no está disponible ahora. No inventes la dosis: pídele al cirujano dentista que la dicte." };
+    return { found: false, unavailable: true, message: "El vademécum no está disponible ahora. No inventes la dosis: pídele al cirujano dentista que la dicte." };
   }
 }

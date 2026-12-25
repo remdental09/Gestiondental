@@ -70,7 +70,9 @@ export function checkedEffect(tool:Tool,result:Result,v:Data,points:Point[],writ
   if(tool==="list_budget_drafts")return Array.isArray(v.drafts);
   if(tool==="scroll_screen")return v.done===true&&v.moved===true;
   if(tool==="list_clinical_documents")return Array.isArray(v.documents);
-  if(tool==="list_patient_evolutions")return Array.isArray(v.evolutions);
+  if(tool==="list_patient_evolutions")return Array.isArray(v.evolutions)||typeof v.patientId==="number"&&Array.isArray(v.evolutionIds);
+  if(tool==="list_agenda_blocks")return Array.isArray(v.blocks)&&typeof v.total==="number";
+  if(tool==="consult_vademecum"&&result==="empty")return v.found===false&&v.unavailable!==true;
   if(tool==="get_current_evolution_draft")return v.found===true&&text(v.body);
   if(tool==="get_screen_state")return text(v.section)||Array.isArray(v.buttons)||Array.isArray(v.fields);
   if(tool.startsWith("send_")||tool.startsWith("print_"))return false;

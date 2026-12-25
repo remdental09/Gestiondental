@@ -183,6 +183,12 @@ export function classify(tool:Tool,v:Row,points:Point[]):Result {
   if(tool==="revise_existing_evolution"&&v.updated===true&&points.some(p=>p.stage==="post_read"&&p.code==="ok"))return "verified";
   if(tool==="remove_existing_evolution"&&v.evolutionVerified===true)return "unverified";
   if(v.updated===true||v.deleted===true)return write?(v.verified===true?"verified":"unverified"):"ready";
+  // El vademécum respondió que no tiene ese dato. No es un fallo, salvo que no haya podido cargarse.
+  if(tool==="consult_vademecum"&&v.found===false&&v.unavailable!==true&&
+    typeof v.message==="string"&&!points.some(p=>p.code==="failed"||p.code.startsWith("http_")||p.code==="timeout"||p.code==="network_or_exception"))return "empty";
+  if(tool==="list_agenda_blocks"&&Array.isArray(v.blocks)&&typeof v.total==="number")return v.blocks.length?"read":v.total===0?"empty":"unknown";
+  // Con lastVisit la consulta devuelve la fecha y los identificadores, no la lista de textos.
+  if(tool==="list_patient_evolutions"&&typeof v.patientId==="number"&&Array.isArray(v.evolutionIds))return v.clinicalDate?"read":"empty";
   if(v.saved===false&&write||v.ok===false||v.internalAccess===false||v.updated===false||v.shown===false||
      v.prepared===false||v.retrieved===false||v.found===false||v.done===false)return "failed";
   if(tool==="list_patient_evolutions" && Array.isArray(v.evolutions))return "read";
