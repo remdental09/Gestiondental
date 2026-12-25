@@ -14,6 +14,17 @@ export function settledDraftView(text: string, endedAt: number, lastInput: numbe
 }
 
 const hasWords = (value: string) => /[\p{L}\p{N}]/u.test(value);
+/** Solo un final nuevo con palabras puede responder una pregunta posterior. */
+export function isNewFinalTranscript(s:TurnState,said:string):boolean {
+  return hasWords(said)&&(s.fresh||!s.final||said.slice(-600)!==s.text);
+}
+
+/** La primera señal de inicio de cada ítem no cambia ante reenvíos o ruido. */
+export class VoiceItemOrigins {
+  private starts=new Map<string,number>();
+  record(id:string,sequence:number):void { if(id&&!this.starts.has(id))this.starts.set(id,sequence); }
+  get(id:string):number|null { return this.starts.get(id)??null; }
+}
 /** Palabras que llegan tras una frase ya final (o con voz nueva sin resolver) son una orden nueva, no la continuación de la anterior. */
 const begin = (s: TurnState): TurnState => s.fresh || s.final ? { turn: s.turn + 1, final: false, text: "", fresh: false } : s;
 
@@ -116,7 +127,7 @@ export class LiveInputTurns {
     const done=match![1]!=="delta";
     const value=done?m.transcript??m.text:m.delta;
     const words=typeof value==="string" && hasWords(value);
-    const id=item||this.pending;
+    const id=item||this.pending||(!this.started&&!this.ended?this.item:"");
     if (item && this.pending && this.pending!==item) return null;
     const same=!!id && this.item===id;
     if (same && (this.ended || this.started)) return null;
@@ -151,6 +162,6 @@ export class LiveInputTurns {
       this.boundary=false;
       this.toolAt=undefined;
     }
-    return {message:{...m,type:done?"session.input_transcript.done":"session.input_transcript.delta"},begin};
+    return {message:{...m,...(!item&&id?{item_id:id}:{}),type:done?"session.input_transcript.done":"session.input_transcript.delta"},begin};
   }
 }

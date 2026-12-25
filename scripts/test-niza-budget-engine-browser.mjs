@@ -155,7 +155,7 @@ async function session({width,voice,label}){
    await p.evaluate(({item,text})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'input_audio_buffer.speech_started'});mock.emit({type:'input_audio_buffer.speech_stopped'});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})},{item,text});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else if(voice){
-   await p.evaluate(({item,text,delay,partial})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started'});if(partial)mock.emit({type:'session.input_transcript.delta',delta:partial});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0,partial:options.partial});
+   await p.evaluate(({item,text,delay,partial})=>{window.receipt=null;mock.emit({type:'input_audio_buffer.speech_started',item_id:'voice-'+item.call_id});if(partial)mock.emit({type:'session.input_transcript.delta',delta:partial});if(delay){mock.emit({type:'response.event',event:{type:'response.output_item.done',item}});setTimeout(()=>mock.emit({type:'session.input_transcript.done',transcript:text,item_id:'voice-'+item.call_id}),delay)}else{mock.emit({type:'session.input_transcript.done',transcript:text,item_id:'voice-'+item.call_id});mock.emit({type:'response.event',event:{type:'response.output_item.done',item}})}},{item,text,delay:options.transcriptDelay??0,partial:options.partial});
    await p.waitForFunction(()=>window.receipt,null,{timeout:30000});receipt=await p.evaluate(()=>window.receipt);
   }else{
    call=item;await p.locator('[data-testid="niza-chat"] textarea').fill(text);await p.getByTestId('niza-chat-send').click();
@@ -352,8 +352,21 @@ try{
   assert.equal(wrong.reason,'tariff_intent_mismatch',JSON.stringify(wrong));assert.equal(store.writes,writesFidelity);
   const fidelityPrepared=await s.run('Una corona fija unitaria sobre diente natural','make_budget',{patientId:1,target:'nuevo',items:[{treatment:'Prótesis fija unitaria sobre diente natural',where:'1.1'}]});
   assert.match(fidelityPrepared.rows[0].treatment,/diente natural/i);
-  const fidelityAsk=await s.run('Guárdalo','save_budget_draft',{draftId:fidelityPrepared.draftId});
+  const fidelityAsk=await s.run(voice&&width===1280?'Sí':'Guárdalo','save_budget_draft',{draftId:fidelityPrepared.draftId});
   assert.equal(fidelityAsk.needsPriceDecision,true,JSON.stringify(fidelityAsk));assert.equal(fidelityAsk.needsVoiceConfirmation,true);assert.equal(store.writes,writesFidelity);
+  if(voice&&width===1280){
+   const noiseResult=await s.p.evaluate(async({args,confirmationId})=>{
+    window.receipt=null;
+    mock.emit({type:'input_audio_buffer.speech_started'});
+    mock.emit({type:'input_audio_buffer.speech_stopped'});
+    await new Promise(resolve=>setTimeout(resolve,4300));
+    mock.emit({type:'response.event',event:{type:'response.output_item.done',item:{type:'function_call',name:'save_budget_draft',call_id:'noise-price-confirm',arguments:JSON.stringify({...args,confirmationId})}}});
+    for(let n=0;n<200&&!window.receipt;n++)await new Promise(resolve=>setTimeout(resolve,50));
+    return window.receipt;
+   },{args:fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
+   assert.notEqual(noiseResult?.saved,true,JSON.stringify(noiseResult));
+   assert.equal(store.writes,writesFidelity,'ruido no confirma precios pendientes');
+  }
   const wrongCompose=await s.run('Déjalo por definir y guárdalo','make_budget',{patientId:2,target:'nuevo',save:true,allowUndefinedValues:true,items:[{treatment:'Exodoncia simple',where:'2.8'}]});
   assert.equal(wrongCompose.reason,'price_reply_save_only',JSON.stringify(wrongCompose));assert.equal(wrongCompose.arguments.draftId,fidelityPrepared.draftId);assert.equal(wrongCompose.arguments.patientId,1);assert.equal(store.writes,writesFidelity);
   const fidelityAccepted=await s.run('Sí, guárdalo','save_budget_draft',{...fidelityAsk.arguments,confirmationId:fidelityAsk.confirmationId});
@@ -539,6 +552,74 @@ try{
   assert.equal(store.writes,writes+2);
   await next.close();
   ok('Voz sin editor tras recarga, lista única y consulta de estado con orden expresa');
+ }
+ {
+  const replay=await session({width:1280,voice:true});
+  const prepared=await replay.run('Presupuesto nuevo con corona en 1.1','make_budget',{patientId:1,target:'nuevo',items:[{treatment:'corona',where:'1.1'}]});
+  const asked=await replay.run('Guárdalo','save_budget_draft',{draftId:prepared.draftId});
+  assert.equal(asked.needsVoiceConfirmation,true,JSON.stringify(asked));
+  let currentQuestion=asked;
+  const before=store.writes;
+  for(const [name,args] of [
+   ['save_budget_draft',{draftId:prepared.draftId,allowUndefinedValues:true}],
+   ['make_budget',{patientId:1,target:'en_curso',draftId:prepared.draftId,save:true,allowUndefinedValues:true,items:[]}],
+  ]){
+   const result=await replay.p.evaluate(async({name,args})=>{
+    window.receipt=null;
+    mock.emit({type:'input_audio_buffer.speech_started'});
+    mock.emit({type:'session.input_transcript.done',transcript:'Guárdalo sin precio'});
+    mock.emit({type:'response.event',event:{type:'response.output_item.done',item:{type:'function_call',name,call_id:'anonymous-'+name,arguments:JSON.stringify(args)}}});
+    for(let n=0;n<200&&!window.receipt;n++)await new Promise(resolve=>setTimeout(resolve,50));
+    return window.receipt;
+   },{name,args});
+   assert.notEqual(result?.saved,true,JSON.stringify(result));
+   assert.equal(result?.reason,'price_confirmation_invalid',JSON.stringify(result));
+   assert.equal(result?.needsVoiceConfirmation,true,JSON.stringify(result));
+   assert.match(result?.question,/valores por definir/i);
+   currentQuestion=result;
+   assert.equal(store.writes,before,'un final anónimo no autoriza valores pendientes');
+  }
+  const reread=await runDraftOperation('get',{draftId:prepared.draftId},draftCtx());
+  assert.equal(reread.savedBudgetId??null,null);
+  assert.equal(reread.revision,asked.arguments.revision);
+  const accepted=await replay.run('Sí, guárdalo','save_budget_draft',{...currentQuestion.arguments,confirmationId:currentQuestion.confirmationId});
+  assert.equal(accepted.verified,true,JSON.stringify(accepted));
+  assert.equal(store.writes,before+1);
+  await replay.run('Sí, guárdalo','save_budget_draft',{...currentQuestion.arguments,confirmationId:currentQuestion.confirmationId});
+  assert.equal(store.writes,before+1,'la confirmación no duplica el folio');
+  await replay.close();
+  ok('Final anónimo no autoriza guardar ni recomponer');
+ }
+ {
+  const early=await session({width:1280,voice:true});
+  const prepared=await early.run('Presupuesto nuevo con corona en 1.1','make_budget',{patientId:1,target:'nuevo',items:[{treatment:'corona',where:'1.1'}]});
+  const before=store.writes;
+  const asked=await early.p.evaluate(async({draftId})=>{
+   window.receipt=null;
+   mock.emit({type:'input_audio_buffer.speech_started',item_id:'before-price-question'});
+   mock.emit({type:'response.event',event:{type:'response.output_item.done',item:{type:'function_call',name:'save_budget_draft',call_id:'ask-during-speech',arguments:JSON.stringify({draftId})}}});
+   for(let n=0;n<200&&!window.receipt;n++)await new Promise(resolve=>setTimeout(resolve,50));
+   return window.receipt;
+  },{draftId:prepared.draftId});
+  assert.equal(asked?.needsVoiceConfirmation,true,JSON.stringify(asked));
+  const rejected=await early.p.evaluate(async({args,confirmationId})=>{
+   window.receipt=null;
+   mock.emit({type:'input_audio_buffer.speech_started'});
+   mock.emit({type:'input_audio_buffer.speech_started',item_id:'before-price-question'});
+   mock.emit({type:'session.input_transcript.done',item_id:'before-price-question',transcript:'Sí'});
+   mock.emit({type:'response.event',event:{type:'response.output_item.done',item:{type:'function_call',name:'save_budget_draft',call_id:'late-before-offer',arguments:JSON.stringify({...args,confirmationId})}}});
+   for(let n=0;n<200&&!window.receipt;n++)await new Promise(resolve=>setTimeout(resolve,50));
+   return window.receipt;
+  },{args:asked.arguments,confirmationId:asked.confirmationId});
+  assert.notEqual(rejected?.saved,true,JSON.stringify(rejected));
+  assert.equal(store.writes,before,'un audio iniciado antes de la pregunta no autoriza valores pendientes');
+  assert.ok(rejected?.needsVoiceConfirmation||rejected?.reason==='price_transcript_pending',JSON.stringify(rejected));
+  const nextQuestion=rejected.needsVoiceConfirmation?rejected:asked;
+  const accepted=await early.run('Sí, guárdalo','save_budget_draft',{...nextQuestion.arguments,confirmationId:nextQuestion.confirmationId});
+  assert.equal(accepted.verified,true,JSON.stringify(accepted));
+  assert.equal(store.writes,before+1);
+  await early.close();
+  ok('Audio anterior a la pregunta no autoriza precios pendientes');
  }
  console.log('\nTodos los escenarios del navegador pasaron:',results.length);
 }finally{await browser.close();await mf.dispose()}

@@ -24,6 +24,32 @@ export function budgetPriceConfirmation(text:string,pending:{patientId:number;dr
   return approved&&!!pending&&pending.patientId===args.patientId&&pending.draftId===args.draftId&&pending.revision===args.revision&&budgetPriceReplyRequiresSave(text,pending,turn);
 }
 
+/** Una nueva intervención de voz puede compartir turno técnico con la pregunta. */
+export function budgetPriceAnswerTurn(pending:{turn:number}|null,turn:number,newSpeech:boolean):number {
+  return pending&&newSpeech&&turn<=pending.turn?pending.turn+1:turn;
+}
+
+/** Un final anónimo no demuestra por sí solo que el sí se dijo después de la pregunta. */
+export function budgetPriceFinalAuthorized(text:string,newFinal:boolean,textChannel:boolean,previousItem:string|null,currentItem:string|null):boolean {
+  if(!newFinal)return false;
+  return textChannel||!!previousItem&&!!currentItem&&previousItem!==currentItem;
+}
+
+/** El audio debe comenzar después de ofrecer la pregunta, no solo terminar después. */
+export function budgetPriceFinalAfterOffer(ticket:{turn:number;speech:number;finalSeq:number}|null,finalSeq:number,turn:number,speechOrigin:number|null,textChannel:boolean):boolean {
+  return !!ticket&&finalSeq>ticket.finalSeq&&(textChannel?turn>ticket.turn:speechOrigin!==null&&speechOrigin>ticket.speech);
+}
+
+/** Una decisión para la pregunta pendiente requiere el mismo vínculo con el turno aunque no traiga token. */
+export function budgetPriceDecisionUncorrelated(text:string,pending:unknown,correlated:boolean):boolean {
+  return !!pending&&!correlated&&!isBudgetSaveDenied(text)&&(explicitBudgetPriceAnswer(text)||isBudgetSaveAffirmation(text)||isActiveBudgetSaveRequest(text));
+}
+
+/** Una respuesta no vinculada no autoriza guardar; permite una respuesta vinculada posterior. */
+export function budgetPriceAfterUncorrelated<T extends {redirectTurn?:number}>(pending:T,turn:number):T {
+  return {...pending,redirectTurn:turn};
+}
+
 /** Nunca consumir el token antes de validar texto final, contexto y respuesta. */
 export function takeBudgetPriceConfirmation(text:string,final:boolean,pending:{patientId:number;draftId:string;revision:string;turn:number;redirectTurn?:number}|null,args:Record<string,unknown>,turn:number,ticketMatches:boolean,take:()=>boolean):boolean {
   return final&&budgetPriceConfirmation(text,pending,args,turn,ticketMatches)&&take();

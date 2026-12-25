@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { crownVariantMismatch } from "../lib/niza-budget-fidelity.ts";
-import { budgetPriceReplyRequiresSave, budgetPriceConfirmation, takeBudgetPriceConfirmation, runBudgetSave } from "../lib/niza-budget-save.ts";
+import { budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, takeBudgetPriceConfirmation, runBudgetSave } from "../lib/niza-budget-save.ts";
 import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
+import { isNewFinalTranscript, onDone, onNoise, onSpeechStarted } from "../lib/live-transcript-turn.ts";
 
 test("prestaciones separadas no transfieren calificadores a la corona",()=>{
   const text="Una corona de zirconio en 1.1 y retiro de perno en 2.1";
@@ -80,6 +81,34 @@ test("el token de precios espera la transcripción final y solo se consume una v
   assert.equal(consume("Sí, guárdalo",true),false);
 });
 
+test("ruido y finales repetidos no convierten un sí anterior en respuesta nueva",()=>{
+  let state=onDone({turn:2,final:false,text:"",fresh:false},"Sí");
+  assert.equal(isNewFinalTranscript(state,"Sí"),false);
+  state=onNoise(onSpeechStarted(state));
+  assert.equal(state.text,"Sí");
+  assert.equal(isNewFinalTranscript(state,""),false);
+  assert.equal(isNewFinalTranscript(state,"Sí"),false);
+  assert.equal(isNewFinalTranscript(onSpeechStarted(state),"Sí"),true);
+  assert.equal(budgetPriceFinalAuthorized("Sí",false,false,null,null),false);
+  assert.equal(budgetPriceFinalAuthorized("Sí",true,false,null,null),false);
+  assert.equal(budgetPriceFinalAuthorized("Sí",true,false,"previo","previo"),false);
+  assert.equal(budgetPriceFinalAuthorized("Sí",true,false,"previo","nuevo"),true);
+  assert.equal(budgetPriceFinalAuthorized("Guárdalo sin precio",true,false,null,null),false);
+  assert.equal(budgetPriceFinalAuthorized("Déjalos por definir",true,false,"previo","previo"),false);
+  assert.equal(budgetPriceFinalAuthorized("Sí",true,true,null,null),true);
+  const ticket={turn:2,speech:2,finalSeq:1};
+  assert.equal(budgetPriceFinalAfterOffer(ticket,2,3,2,false),false);
+  // Un ruido posterior no cambia la generación del audio que comenzó antes.
+  assert.equal(budgetPriceFinalAfterOffer(ticket,2,4,2,false),false);
+  assert.equal(budgetPriceFinalAfterOffer(ticket,2,4,null,false),false);
+  assert.equal(budgetPriceFinalAfterOffer(ticket,2,3,3,false),true);
+  assert.equal(budgetPriceFinalAfterOffer(ticket,2,3,2,true),true);
+  for(const text of ["Sí","Guárdalo sin precio","Déjalos por definir"])
+    assert.equal(budgetPriceDecisionUncorrelated(text,{draftId:"ficticio"},false),true);
+  assert.equal(budgetPriceDecisionUncorrelated("Guárdalo sin precio",null,false),false);
+  assert.equal(budgetPriceDecisionUncorrelated("Guárdalo sin precio",{draftId:"ficticio"},true),false);
+});
+
 test("la confirmación conserva paciente, borrador, revisión y token aprobado",async()=>{
   const pending={patientId:7,draftId:"ficticio",revision:"7",turn:3};
   const args={patientId:7,draftId:"ficticio",revision:"7",allowUndefinedValues:true};
@@ -93,6 +122,12 @@ test("la confirmación conserva paciente, borrador, revisión y token aprobado",
   assert.equal(budgetPriceConfirmation("Sí, guárdalo",redirected,args,4,true),true);
   assert.equal(budgetPriceConfirmation("Sí",redirected,args,5,true),true);
   assert.equal(budgetPriceConfirmation("Sí",redirected,args,6,true),false);
+  const afterBlocked=budgetPriceAfterUncorrelated(pending,4);
+  assert.equal(budgetPriceConfirmation("Sí",afterBlocked,args,5,true),true);
+  assert.equal(budgetPriceConfirmation("Sí",afterBlocked,{...args,patientId:8},5,true),false);
+  assert.equal(budgetPriceAnswerTurn(pending,3,true),4);
+  assert.equal(budgetPriceAnswerTurn(pending,3,false),3);
+  assert.equal(budgetPriceConfirmation("Sí, guárdalo",pending,args,budgetPriceAnswerTurn(pending,3,true),true),true);
   let writes=0;
   const handler=async(name,input)=>name==="get_budget_draft"
     ?{ok:true,patientId:7,draftId:"ficticio",revision:"7"}
