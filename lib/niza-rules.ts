@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "coordinacion-consultas-sin-pantalla", tipo: "motor", motores: "base",
+    orden: ["consulta sin depender de la pantalla"], ejemplo: "Consulta sin depender de la pantalla",
+    regla: "Una lectura general o de ficha con identidad explícita usa la ruta directa aunque cambie la pantalla. Si una cita tiene destinatario, fecha y hora inequívocos y una orden vigente, conserva esos datos. Solo pregunta lo que realmente falte. No confundas navegar con ejecutar; en teléfono muestra solo si se pide. Mantén los permisos, las confirmaciones, la pausa humana y la relectura; no repitas escrituras ni envíos inciertos.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "export function coordinationScope(" },
+    origen: { fecha: "2026-12-24", motivo: "Auditoría técnica: una búsqueda de paciente se bloqueó por cambio de ficha; el mismo filtro rechazaba lecturas directas de agenda." },
+    prueba: "tests/niza-coordination.test.mjs", estado: "vigente",
+  },
+  {
     id:"audio-transporte-verificado",tipo:"motor",motores:"base",
     orden:["recupera el audio de android"],ejemplo:"Recupera el audio de Android",
     regla:"Si se interrumpe el audio en Manos libres, conserva la tarea y recupera la ruta de voz. Nunca repitas una escritura o envío para comprobar el audio. Si la sesión se cerró, solicita una nueva orden o confirmación según corresponda.",
