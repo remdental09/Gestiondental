@@ -163,9 +163,10 @@ export class ReviewReply {
   grant(id:string){if(this.awaits(id)&&sends.has(this.name)&&!this.problem(id))this.granted=true;}
   stands(id:string|undefined){return !!id&&this.awaits(id)&&this.granted&&!this.withdrawn;}
   /** Trozos que contradicen la frase recuperada y que el canal descarta: se juntan para no perder un «no». */
-  late(text:string):boolean {
+  late(text:string,final=false):boolean {
     if(!this.granted)return false;
-    this.lateText=(this.lateText+text).slice(-600);
+    // El final trae la frase completa: reemplaza los trozos. Una mayúscula pegada a otra palabra empieza otra frase.
+    this.lateText=final?text:(this.lateText+(/\p{Ll}$/u.test(this.lateText)&&/^\p{Lu}/u.test(text)?" ":"")+text).slice(-600);
     this.hear(this.turn+1,this.lateText);
     return !this.withdrawn;
   }

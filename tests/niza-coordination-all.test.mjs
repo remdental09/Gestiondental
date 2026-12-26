@@ -103,6 +103,12 @@ test("un envío aceptado sigue en pie con ruido o conversación, y se detiene co
   const r=accepted();r.hear(3,said);assert.equal(r.stands("q"),false,said);
  }
  const r=accepted();r.late("No");r.late(" lo mandes");assert.equal(r.stands("q"),false);
+ // Un final que contradice a los trozos se lee solo, sin pegarse a ellos.
+ for(const [part,final] of [["Envíalo","No lo mandes"],["Env","no lo mandes"],["gracias","a otro correo"]]){
+  const late=accepted();assert.equal(late.late(part),true,part);assert.equal(late.late(final,true),false,final);assert.equal(late.stands("q"),false,final);
+ }
+ const glued=accepted();glued.late("Envíalo");glued.late("No lo mandes");assert.equal(glued.stands("q"),false,"dos frases en trozos pegados");
+ const kept=accepted();kept.late("No");kept.late("Noche fría",true);assert.equal(kept.stands("q"),false,"una negativa ya oída no se deshace");
  const silent=ask();silent.grant("q");assert.equal(silent.stands("q"),false,"sin respuesta no hay permiso");
 });
 

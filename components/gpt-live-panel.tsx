@@ -1921,7 +1921,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           // Un envío ya aceptado solo se retira si lo que llegó niega o cambia el destinatario.
           const wire=message.type==="response.event"&&message.event&&typeof message.event==="object"?message.event as Record<string,unknown>:message;
           const said=String(wire.delta??wire.transcript??wire.text??"");
-          if(!reviewReplyRef.current.late(said))voiceConfirmations.revoke();
+          if(!reviewReplyRef.current.late(said,typeof wire.delta!=="string"))voiceConfirmations.revoke();
           setManualReview(null);transcriptRecovery?.cancel();
           monitor.audioObservation(intentMode(),"audio_recovery_unresolved","uncertain");
         }
