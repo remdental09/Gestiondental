@@ -1170,6 +1170,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
   },
   {
+    id: "envio-si-natural", tipo: "confirmacion", motores: "presupuestos",
+    orden: ["envia el presupuesto", "mandalo por correo"], ejemplo: "Envía el presupuesto por correo",
+    regla: "Tras leer el correo del destinatario, basta un «sí» dicho de cualquier forma o la orden de enviar («mándaselo», «claro que sí»). Otro destinatario, otro presupuesto o dejarlo para después exige preparar y preguntar de nuevo.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "const sendOrder" },
+    origen: { fecha: "2026-12-26", motivo: "Luis: «Revisa el centro de diagnóstico». Dos respuestas al envío de un presupuesto por correo se rechazaron en iPhone por review_reply_not_affirmative." },
+    prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
+  },
+  {
     id: "evolucion-reintento-parcial", tipo: "confirmacion", motores: "base",
     orden: ["completa el odontograma pendiente", "reintenta la evolucion"], ejemplo: "Completa el odontograma pendiente",
     regla: "Si ya se guardó la evolución, conserva el formulario. Con nueva confirmación, verifica la nota y completa solo los pasos pendientes del odontograma.",
