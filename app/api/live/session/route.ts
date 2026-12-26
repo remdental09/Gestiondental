@@ -26,7 +26,7 @@ import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
-import { engineTools, enginesEnabled, selectEngineFunction } from "@/lib/niza-engines";
+import { engineTools, enginesEnabled, NIZA_ENGINES, selectEngineFunction } from "@/lib/niza-engines";
 import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
 import { voiceLayerRules } from "@/lib/niza-rules";
 import { NIZA_VOCABULARY_INSTRUCTION } from "@/lib/dictation/clinical-glossary";
@@ -323,7 +323,7 @@ export async function POST(request: Request) {
     }
 
     waitUntil(trackAi(voiceOwner, { calls: 1 }));
-    const engineData = engines ? { tools: allTools, instructions: Object.fromEntries((["directo", "clinico", "gestion", "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null;
+    const engineData = engines ? { tools: allTools, instructions: Object.fromEntries(([...NIZA_ENGINES, "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null;
     const serverTiming = liveServerTiming(requestStarted, validated, providerStarted, providerResponded, Date.now());
     delivered=true;
     return json({

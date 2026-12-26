@@ -132,7 +132,7 @@ const JORNADA = [
   ["«Hazle una receta»", "fill_clinical_document", "clinico"],
   ["«Que el paciente llegó / se atendió»", "set_appointment_status", "gestion"],
   ["«Agéndale control en dos semanas»", "create_appointment", "gestion"],
-  ["«Registra el abono de Ana»", "register_budget_payment", "gestion"],
+  ["«Registra el abono de Ana»", "register_budget_payment", "presupuestos"],
   ["«¿Cómo va la caja?»", "get_cash_status", "gestion"],
   ["«¿A quién tengo que llamar?»", "list_call_lists", "gestion"],
   ["«Recuérdame revisar los insumos el viernes»", "create_reminder", "gestion"],

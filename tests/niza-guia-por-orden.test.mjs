@@ -14,7 +14,10 @@ test("la orden decide el motor sin depender de Niza", () => {
   assert.equal(engineForOrder("Niza, evoluciona a Carolina Soto"), "clinico");
   assert.equal(engineForOrder("muéstrame la radiografía de Ana"), "clinico");
   assert.equal(engineForOrder("agéndale a Juan el martes a las 10"), "gestion");
-  assert.equal(engineForOrder("¿cuánto ha pagado Carolina?"), "gestion");
+  assert.equal(engineForOrder("¿cuánto ha pagado Carolina?"), "presupuestos");
+  assert.equal(engineForOrder("guarda el presupuesto y mándalo por correo"), "presupuestos");
+  assert.equal(engineForOrder("¿cuánto llevo cobrado en la caja hoy?"), "gestion");
+  assert.equal(engineForOrder("haz el presupuesto de Ana y agéndala el martes"), null);
   assert.equal(engineForOrder("recuérdame llamar al laboratorio"), "gestion");
   assert.equal(engineForOrder("ábreme la agenda de mañana y la evolución de Ana"), null);
   assert.equal(engineForOrder("hola Niza"), null);

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { EngineSwitch, engineTools, selectEngineFunction } from "../lib/niza-engines.ts";
+import { EngineSwitch, engineTools, engineUpdate, NIZA_ENGINES, selectEngineFunction } from "../lib/niza-engines.ts";
 import { nizaInstructions } from "../lib/niza-instructions.ts";
 import { backgroundRead } from "../lib/niza-background.ts";
 import { mobileToolProgress, mobileToolResult } from "../lib/live-mobile-progress.ts";
@@ -21,7 +21,7 @@ const bundle = await build({
 });
 const {clinicalFunctions} = await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 const all = [...await clinicalFunctions("fixture",{vademecum:true}),selectEngineFunction];
-const instructions = Object.fromEntries(["directo","clinico","gestion","todos"].map(s=>[
+const instructions = Object.fromEntries([...NIZA_ENGINES,"todos"].map(s=>[
   s,nizaInstructions(s,{engines:true,vademecum:true,mode:"manos"},"viernes, 25 de diciembre de 2026")]));
 const size = event => Buffer.byteLength(JSON.stringify(event));
 const ack = (e,actual) => ({type:"session.updated",client_event_id:e.event_id,session:{delegation:{responses:actual}}});
@@ -120,4 +120,32 @@ test("la pantalla del teléfono distingue una carga fallida de una respuesta lis
   assert.equal(status.phase,"error");
   assert.match(status.status,/herramientas/i);
   assert.equal(mobileToolResult(step,'{"loaded":true}').phase,"finished");
+});
+
+test("cada motor deja espacio para que OpenAI confirme la carga por el canal de voz",()=>{
+  // El acuse devuelve la sesión completa: funciones e instructivo del motor más el instructivo de la voz. El 26-dic-2026
+  // «gestion» (241.702 bytes) no recibió acuse y «clinico» (228.134) sí. Si un motor pasa de aquí, acortar o repartir;
+  // no subir el tope sin comprobarlo con el servicio real.
+  const limit=232000;
+  for(const engine of NIZA_ENGINES){
+    const bytes=size(engineUpdate(engineTools(all,engine),"speakdent_engine_1",instructions[engine]));
+    assert.ok(bytes<=limit,`${engine}: ${bytes} de ${limit} bytes`);
+  }
+});
+
+test("guardar un presupuesto carga su propio motor, más liviano que el que fallaba",async()=>{
+  // Servicio simulado: aplica el cambio, pero no confirma si la sesión devuelta no cabe.
+  const run=async catalog=>{
+    const sent=[];
+    const sw=new EngineSwitch(e=>{
+      sent.push(e);
+      queueMicrotask(()=>sw.handle(size(e)>235000 ? {type:"error",error:{message:"x"}} : ack(e)));
+      return true;
+    },catalog,25,instructions);
+    return {sw,sent,result:await sw.ensure("save_budget_draft")};
+  };
+  const now=await run(all);
+  assert.equal(now.result,undefined);
+  assert.equal(now.sw.engine,"presupuestos");
+  assert.equal(now.sent.length,1);
 });

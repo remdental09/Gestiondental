@@ -44,7 +44,7 @@ test('pieza y precio literales respetan la preferencia sin inventar equivalencia
 test('el motor espera el acuse correcto, cambia de área y distingue falta de registro', async()=>{
  const sent=[];
  const engines=new EngineSwitch(e=>{sent.push(e);return true},['get_evolution','edit_budget_draft'].map(name=>({name})),500);
- for(const [tool,home] of [['get_evolution','clinico'],['edit_budget_draft','gestion']]){
+ for(const [tool,home] of [['get_evolution','clinico'],['edit_budget_draft','presupuestos']]){
   const pending=engines.ensure(tool);
   engines.handle({type:'session.updated',client_event_id:'anterior'});
   assert.notEqual(engines.engine,home);

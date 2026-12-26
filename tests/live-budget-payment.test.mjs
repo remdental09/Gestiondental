@@ -50,7 +50,7 @@ test("abono por voz a una prestación del folio: se reparte hasta su saldo y el 
  assert.equal(prepare.parameters.properties.items.type,"array");
 });
 test("Niza corrige pagos mediante revisión y no repite escrituras inciertas",()=>{
- const text=nizaInstructions("gestion",{vademecum:false,engines:true},"");
+ const text=nizaInstructions("presupuestos",{vademecum:false,engines:true},"");
  assert.match(text,/manage_patient_finance/);
  assert.match(text,/Aplica solo tras confirmar el resumen/);
  assert.match(text,/no repitas una escritura incierta/);

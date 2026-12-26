@@ -2335,7 +2335,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 try {
                 selectingTools = true;
                 loadingWarning = false;
-                const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico o gestion." }
+                const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico, gestion o presupuestos." }
                   : engines ? await engines.select(requested,observe) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
                 selectingTools = false;
                 if (loadingWarning && channelRef.current === channel && orchestratorRef.current.isCurrent(operationEpoch)) {

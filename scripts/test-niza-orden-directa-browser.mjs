@@ -1,6 +1,7 @@
 // Panel real, señal acústica sintética, GPT-Live y transcriptor simulados. Sin datos ni escrituras reales.
 // Recorrido del PC del 26 de diciembre, 08:58: ingresar un paciente es una orden directa, sin «sí», y quedaba bloqueada
 // cuando el respaldo de audio completaba la frase o cuando, después de ese respaldo, no llegaba el cierre.
+// Recorrido del PC de las 10:31: OpenAI aplicó las herramientas sin confirmarlas y la función que GPT-Live llamó quedaba bloqueada.
 import {createServer} from "node:http";
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
@@ -25,6 +26,8 @@ const profiles=[
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
+ {name:"herramientas aplicadas sin confirmación",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba ficticia",runs:1,noAck:true},
+ {name:"herramientas sin confirmación y negativa",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0,noAck:true},
  {name:"recordatorio con negativa específica",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0},
  {name:"ingreso con la frase completada por el respaldo",tool:intake,heard:"Ingresa a Ficha",backup:"Ingresa a Ficha Ficticia",runs:1},
  {name:"ingreso sin cierre después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"Ficha Ficticia, no registra teléfono",runs:1},
@@ -36,7 +39,7 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs})=>{
+ for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck})=>{
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null;
@@ -48,7 +51,7 @@ try{
     uploads++;return route.fulfill({json:{text:uploads===1?backup:""}});
    }
    const body=request.postData()?.startsWith("{")?request.postDataJSON():{};
-   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
+   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
    if(path==="/api/recordatorios"){
     if(body.action==="create"){reminders++;item={id:1,text:body.text};}
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
@@ -69,7 +72,7 @@ try{
   });
   try{
    await page.goto(base+"/");
-  await page.evaluate(()=>{
+  await page.evaluate(noAck=>{
    // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
    // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
    const createLabGraph=()=>{
@@ -90,12 +93,12 @@ try{
     createOffer(){return {sdp:"v=0"}}setLocalDescription(d){this.localDescription=d}
     createDataChannel(){const c=window.mock=new EventTarget();c.readyState="open";c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(m)}));c.send=s=>{
      const e=JSON.parse(s);
-     if(e.type==="session.update")setTimeout(()=>c.emit({type:"session.updated",client_event_id:e.event_id}),50);
+     if(e.type==="session.update")setTimeout(()=>c.emit(noAck?{type:"error",error:{message:"laboratorio"}}:{type:"session.updated",client_event_id:e.event_id}),50);
      if(e.item?.type==="function_call_output")window.receipt=JSON.parse(e.item.output);
     };return c}
     setRemoteDescription(){this.ontrack?.({streams:[testRemote],track:testRemote.getAudioTracks()[0]});mock.dispatchEvent(new Event("open"));mock.emit({type:"session.started"});window.live=true}
    };
-  });
+  },!!noAck);
    await page.addScriptTag({content:app.text});
    await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
    await page.waitForFunction(()=>window.live);
@@ -113,6 +116,15 @@ try{
     // Niza contesta y luego se oye otra voz: la frase recuperada ya no vale.
     await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Algo más?",event_id:"o1",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300}));
     await page.waitForTimeout(500);await voice(400,after);await page.waitForTimeout(200);
+   }
+   if(noAck){
+    await page.evaluate(()=>{
+     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r0"}}});
+     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r0",item:{type:"function_call",call_id:"c0",name:"select_engine",arguments:'{"engine":"gestion"}'}}});
+     mock.emit({type:"response.event",event:{type:"response.completed",response:{id:"r0"}}});
+    });
+    await page.waitForFunction(()=>window.receipt?.loaded===false,null,{timeout:35000});
+    await page.evaluate(()=>{window.receipt=undefined});
    }
    await page.evaluate(({name,args})=>{
     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r1"}}});
