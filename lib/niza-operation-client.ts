@@ -1,3 +1,4 @@
+import { CausalJournal, causalFinding, causalReasons, causalModel, type CausalModel, type CausalStage } from "./niza-causal-trace.ts";
 import { needsEvidence } from "./niza-audio-incident.ts";
 import type {AudioStage,AudioCode} from "./android-audio-guard.ts";
 import { uiDiagnosis } from "./niza-ui-diagnosis.ts";
@@ -23,7 +24,8 @@ export function technicalFailure(event:Operation){
   if(!issues.includes(event.result)&&event.result!=="correction")return;
   if(event.signal==="human_stop"||event.signal==="record_stop")return;
   const detail=event.points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic;
-  const reason=detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
+  const causal=causalFinding(event);
+  const reason=causal.timeline&&causal.certainty==="observed"&&causal.reason!=="verified"?causalReasons[causal.reason]:detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
     event.signal==="unknown"||event.signal==="none"?"Causa exacta sin determinar":
     ["context","task_gate","recipient","server","validation"].includes(event.signal)?
       signals[event.signal]+". Causa exacta sin determinar":signals[event.signal];
@@ -87,7 +89,8 @@ export class ReportQueue {
     this.persist();
     try{
       while(this.pending.length){
-        const batch=this.pending.slice(0,6);
+        let batch=this.pending.slice(0,6);
+        while(batch.length>1&&new TextEncoder().encode(JSON.stringify(batch)).length>24576)batch=batch.slice(0,-1);
         const ack=await this.send(batch);
         if(!ack)break;
         const accepted=ack===true?batch:batch.filter(item=>ack.some(v=>v?.id===item.id&&v.result===item.result));
@@ -163,6 +166,13 @@ export class Measure {
   private evidence:Point[]=[];
   private copied=0;
   private detached=false;
+  private journal?:CausalJournal;
+  attachCausal(start:number,previous:readonly {stage:CausalStage;at:number}[],model:CausalModel){
+    this.journal=new CausalJournal(start,model);
+    for(const event of previous)this.journal.add(event.stage,event.at);
+    this.causal("call_received",start);
+  }
+  causal(stage:CausalStage,at=performance.now()){if(this.active)this.journal?.add(stage,at);}
   private providerError=false;
   errorDuringCall(){this.providerError=true;}
   // El inicio y el desenlace comparten SIEMPRE el recorrido que D1 recibirá.
@@ -197,14 +207,23 @@ export class Measure {
     const points=this.evidence.slice();
     return points.length>32?[...points.slice(0,16),...points.slice(-16)]:points;
   }
+  private reportPoints(){
+    const points=this.points();
+    if(!this.journal)return points;
+    // La cronología nunca entra a classify, checkedEffect ni a la decisión clínica.
+    if(points.length===32)points.splice(15,1);
+    points.push({stage:"causal_trace",code:"ok",ms:0,timeline:this.journal.snapshot()});
+    return points;
+  }
   private publish(result:Operation["result"],signal:Signal){
     if(!this.active)return;
+    if(result!=="running")this.causal(result==="interrupted"?"interrupted":"result");
     if(result==="running")this.sentStart=true;
     if(result!=="running"){this.active=false;clearTimeout(this.timer);this.forget();}
     try{
       const {requested,confirmed,checked}=this;
       const event:Operation={...this.packet,result,signal,ms:Math.min(3600000,Math.max(0,Math.round(performance.now()-this.started))),
-        points:this.points(),requested,confirmed,checked};
+        points:this.reportPoints(),requested,confirmed,checked};
       if(result!=="running")this.terminal=event;
       this.emit(event);
     }catch{/* Un fallo de telemetría no cambia la respuesta de Niza. */}
@@ -282,8 +301,21 @@ export class ClinicalMonitor {
   readonly voice:VoiceTurns;
   private audioFlow?:string;
   private audioSeen=new Set<string>();
+  private model:CausalModel="unknown";
+  setCausalModel(value:unknown){this.model=causalModel(value);}
+  private channelEvents:{stage:CausalStage;at:number}[]=[];
+  channelEvent(stage:CausalStage,at=performance.now()){
+    if(!this.causalEnabled)return;
+    try{
+      const last=this.channelEvents.at(-1);
+      if(last?.stage===stage&&["partial","output_start"].includes(stage))return;
+      this.channelEvents=[...this.channelEvents.filter(e=>at-e.at<=15000).slice(-23),{stage,at}];
+      for(const m of this.open)m.causal(stage,at);
+    }catch{/* Nunca participa en la autorización. */}
+  }
   audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode,recovery?:{id:string;ms:number}){
     if(mode==="text"||mode==="quiet"&&!stage.startsWith("audio_recovery_"))return;
+    if(stage.startsWith("audio_recovery_"))this.channelEvent(stage==="audio_recovery_requested"?"backup_requested":stage==="audio_recovery_completed"?"backup_completed":stage.includes("overlap")?"backup_overlap":"backup_lost");
     const key=stage+":"+code;
     if(!recovery){if(this.audioSeen.has(key))return;this.audioSeen.add(key);}
     try{
@@ -296,7 +328,9 @@ export class ClinicalMonitor {
         ms,points:[{stage,code,ms}],requested:0,confirmed:0,checked:null});
     }catch{/* solo diagnóstico */}
   }
-  constructor(emit:(event:Operation)=>void=event=>reports().push(event)){
+  private causalEnabled:boolean;
+  constructor(emit:(event:Operation)=>void=event=>reports().push(event),causalEnabled=false){
+    this.causalEnabled=causalEnabled;
     this.emit=emit;
     this.intent=new IntentMonitor((report,turn)=>{
       this.observed({...report,tool:"intent_review",id:crypto.randomUUID(),flow:report.flow??crypto.randomUUID(),
@@ -322,6 +356,7 @@ export class ClinicalMonitor {
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
       const observeIntent=this.intent.call(name,start,args,turn);
       const measure=new Measure(packet,start,snapshot,event=>{this.observed(event,turn);observeIntent?.(event);},()=>this.open.delete(measure));
+      if(this.causalEnabled)measure.attachCausal(start,this.channelEvents.filter(e=>e.at<=start),mode==="text"?"chat":this.model);
       if(tools[name][0]==="budgets")measure.step("presupuesto","ok");
       voiceContext(name,args,(s,c)=>measure.step(s,c));
       this.open.add(measure);
@@ -353,7 +388,7 @@ export class ClinicalMonitor {
     for(const m of this.open)m.interrupt(why);
     this.voice.stop();
     this.intent.stop(why);
-    this.scope=undefined;this.expires=0;this.flow="";
+    this.scope=undefined;this.expires=0;this.flow="";this.channelEvents=[];
   }
 }
 

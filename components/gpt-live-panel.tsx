@@ -121,6 +121,7 @@ import { recordManagementNames, runRecordManagement } from "@/lib/live-record-ma
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
+import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { ReviewReply, reviewSaveStands, sameReviewAnswer, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
@@ -1511,7 +1512,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     }catch{/* Live sigue disponible; nunca convertir un parcial en final. */}
     monitorRef.current?.stop("closed");
     expectedVoiceAt.current=0;
-    const monitor = new ClinicalMonitor();
+    const monitor = new ClinicalMonitor(undefined,true);
     monitorRef.current = monitor;
     diagnosticSequence.current++;setDiagnosticMessage("");
     const mobileSession = isMobilePhoneBrowser();
@@ -1795,6 +1796,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if(withdrawsReviewSave(full))reviewWithdrawalsRef.current++;
           return sameReviewAnswer(partial,full);
         },
+        observeOverlap:state=>monitor.channelEvent(state==="preserved"?"backup_overlap_preserved":state==="discarded"?"backup_overlap_discarded":"backup_overlap"),
         unverifiedVoice:clearManualOnSpeech,suspendAuthority:invalidateRecoveredAuthority,
         observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
         accept:(stamp,text)=>{
@@ -1828,6 +1830,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           monitor.audioObservation(intentMode(),"audio_recovery_unresolved","uncertain");
         }
         const inputEvent=recovered??(startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied));
+        const causalStage=channelCausalStage(message);
+        if(causalStage&&!recovered)monitor.channelEvent(!inputEvent?(causalStage==="final"?"final_rejected":"rejected_event"):
+          causalStage==="final"&&!heardWords(inputEvent.message)?"final_empty":causalStage);
         if(!startsInChat){
           const stage=recovered?undefined:voiceEventStage(message);
           if(stage&&!chatOpenRef.current){
@@ -1964,16 +1969,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             try{review?.target(diagnosticTurn,explicitScope);}catch{/* Solo diagnóstico. */}
             const askVoiceConfirmation:typeof voiceConfirmations.ask=(...args)=>{
               const offer=createVoiceConfirmation(...args);
+              monitor.channelEvent("native_confirmation");
               try{review?.ask(offer.confirmationId,offer.question,diagnosticTurn);}catch{/* Solo diagnóstico. */}
               return offer;
             };
             let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints,diagnosticTurn);
+            clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"call_final":"call_partial");
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
             const docRequest=observeDocumentRequest(observe);
             let activityToken = 0;
             let referenceShown = false;
             let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              clinicalMeasure?.causal("queue_enter");
               if (!recordsReadyRef.current && initialItem.name !== "stop_ui_actions" && !independentCatalog(initialItem.name) && !accountReadAtCall) {
                 for (let waited=0;!recordsReadyRef.current&&channel.readyState==="open"&&waited<16000;waited+=50)
                   await new Promise(resolve=>window.setTimeout(resolve,50));
@@ -1990,8 +1998,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   }catch{return false;}
                 })()){
                 const waitingTurn=budgetTurnRef.current;
+                clinicalMeasure?.causal("wait_start");
                 await transcriptRecovery.wait(waitingTurn,()=>turnIsCurrent()&&originScope===handoffScope.current&&
                   patientAtCall===screenRef.current?.patientId&&channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch));
+                clinicalMeasure?.causal("wait_end");
                 if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
               }
               // Resolver al ejecutar, también cuando la lista anterior estaba en cola.
@@ -2031,6 +2041,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(initialItem.name!==item.name){
                 clinicalMeasure?.redirect();
                 clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,listTarget?.patientId??explicitScope,hints,diagnosticTurn);
+                clinicalMeasure?.causal("queue_enter");
               }
               const listCurrent=()=>!activeDialog()&&sameListedBudgetDrafts(listedAtCall,visibleListedBudgetDrafts(document,screenRef.current?.patientId));
               const mobileStep = mobileSession ? mobileToolProgress(item.name) : null;
@@ -2139,10 +2150,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               }
               if(lateTicket){
                 const started=performance.now();
-                const decide=()=>voiceConfirmations.resolve(lateTicket,{
+                let lateReason:ReviewGateReason|undefined;
+                const decide=()=>{lateReason=undefined;return voiceConfirmations.resolve(lateTicket,{
                   turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),
                   text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
-                },item.name,callArgs);
+                },item.name,callArgs,reason=>{lateReason=reason;});};
                 const waitLimit=()=>transcriptRecovery&&(transcriptRecovery.has(budgetTurnRef.current)||transcriptRecovery.receiving(lateTicket.id))?recoveryDeadlineMs:2500;
                 let decision=decide();
                 while(decision==="wait"&&performance.now()-started<waitLimit()){
@@ -2162,6 +2174,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     message:decision==="wait"
                       ?"La respuesta de voz no llegó completa. Lo preparado sigue intacto; espera una confirmación clara sin repetir la acción."
                       :"La respuesta o el destino cambió. No ejecuté la acción; conserva lo preparado y sigue la orden vigente."};
+                  if(lateReason)observe(lateReason,"blocked");
                   if(decision==="wait")try{review?.unanswered(lateTicket.id,diagnosticTurn);}catch{/* Solo diagnóstico. */}
                   observe(decision==="wait"?"confirmation_incomplete":"confirmation_mismatch","blocked",performance.now()-started);
                 }
@@ -2171,6 +2184,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect")){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
                   message:"La respuesta de voz todavía no llegó completa. Conserva lo preparado y espera la confirmación final."};
+                observe("causal_final_required","blocked");
                 observe("confirmation_incomplete","blocked");
               }
               if(!voiceReview&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current&&
@@ -2244,6 +2258,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(newKind)callArgs=newDocumentArgs(callArgs,newKind,screenRef.current?.patientId);
               const recordsMissing = !recordsReadyRef.current && item.name !== "stop_ui_actions" && !independentCatalog(item.name) && !accountReadAtCall;
               if (recordsMissing || resumeGateAtCall || callResumeConfirmationPendingRef.current) {
+                clinicalMeasure?.causal("gate_block");
                 rejectRecord(recordsMissing?"record_loading":"record_resume");
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
                 output = JSON.stringify({ blocked: true, message: recordsMissing
@@ -2420,8 +2435,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               });
               const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
+              let clinicalStopReason:ReviewGateReason|undefined;
               const clinicalStop = clinicalVoice && sameTurnAtCall() && !retryReasoning && !engineCall
-                ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,budgetTranscriptFinalRef.current||directReview) : undefined;
+                ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,budgetTranscriptFinalRef.current||directReview,reason=>{clinicalStopReason=reason;}) : undefined;
               const stoppedByHuman = clinicalStop?.stopped || (!retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name));
               if (stoppedByHuman) stopLedgerRef.current.skipped(item.call_id); else stopLedgerRef.current.started(item.call_id);
               const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
@@ -2448,6 +2464,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 message:patientConflict?"La ficha resuelta no coincide con la solicitada. No ejecuté la acción.":"Cambió la orden o la ficha antes de ejecutar. Comprueba el destino."}:undefined;
               const taskStop=retryReasoning||engineCall?undefined:blocked??coordinationStop??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
+              clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"gate_final":transcriptFreshRef.current?"gate_fresh":"gate_partial");
+              clinicalMeasure?.causal(taskStop?"gate_block":"gate_pass");
+              if(taskStop&&taskStop===clinicalStop&&clinicalStopReason)observe(clinicalStopReason,"blocked");
+              if(taskStop&&taskStop===coordinationStop)observe(patientConflict?"patient_mismatch":staleEffect||"stale_turn","blocked");
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayAllowed) : undefined;
               if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
@@ -2547,6 +2567,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const deferredBudgetPriceConfirmation=item.name==="save_budget_draft"&&callArgs.allowUndefinedValues===true&&typeof callArgs.confirmationId==="string";
               const discardOffer=item.name==="discard_budget_draft"?voiceConfirmations.active():undefined;
               const discardVersions=discardOffer?.name==="discard_budget_draft"&&discardOffer.id===callArgs.confirmationId?discardOffer.versions:undefined;
+              if(duplicate)clinicalMeasure?.causal("duplicate");
+              else if(!taskStop&&!retryReasoning&&!engineCall)clinicalMeasure?.causal("dispatch");
               const voiceApproved = !taskStop && !duplicate && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (deferredBudgetPriceConfirmation||liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs) || reviewStands()));
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
@@ -4388,6 +4410,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (data.credit) { personalCreditRef.current=data.credit.period==="saldo"; setCredit(data.credit); }
       if(response.status===401 || response.status===403)rescue.close();
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
+      monitor.setCausalModel(data.model);
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.
       sessionIdRef.current = data.sessionId;
