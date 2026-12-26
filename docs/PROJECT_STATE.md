@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Guardado firme de evoluciones por voz · 26 de diciembre de 2026
+
+El recorrido iOS b02b3b74 (compilación a0227c1, #1229) registró dos bloqueos. El primero fue `review_final_missing`: el canal no entregó el cierre y el respaldo de audio devolvió un texto incompatible con el fragmento. El segundo pasó las validaciones y se anuló en `canCommit` tras unos 6 segundos de relectura; cualquier voz nueva, incluso ruido, invalidaba la orden ya aceptada. El registro no guarda qué condición cambió. Ambos se reprodujeron en el panel con una ficha ficticia.
+
+Ahora la orden aceptada la retiran una negativa, una corrección, «detente» o el cambio de ficha, no el ruido (`lib/niza-review-acceptance.ts`). Una orden que nombra el guardado vale sin cierre tras 1,1 s de silencio; un «sí» suelto sin cierre exige, como antes, la pregunta exacta oída y que no haya audio pendiente de contrastar. Si el respaldo contradice el fragmento, se vuelve a preguntar. Se mantienen propuesta, revisión, ficha, permiso de un uso y relectura. Prueba de navegador: `scripts/test-niza-guardado-firme-browser.mjs`. Falta la prueba con voz real.
+
 ## Diagnóstico de las tres validaciones de evolución · 25 de diciembre de 2026
 
 El recorrido iOS 0e9d9929 de la compilación b1729da (#1228) alcanzó la propuesta y registró dos rechazos `confirmation_mismatch` con señal de voz final en los turnos. No llegó a escribir. La traza anterior no permite atribuir la causa a una condición específica. Las validaciones de respuesta tardía, autoridad recuperada y orden vinculada a la propuesta ahora registran por separado el primer predicado fallido, además de la presencia de final de entrada y la intervención pendiente en ese instante. La evidencia es un diccionario cerrado sin texto, audio, identificadores ni argumentos; conserva la clasificación genérica como etapa secundaria. No se modifican las reglas de autorización, reserva, escritura ni relectura. El caso sintético de turno posterior a la pregunta falla en la base por ausencia de causa específica y el candidato conserva el rechazo con `review_turn_after`. La causa exacta del incidente real requiere una nueva prueba de voz en producción y lectura del recorrido instrumentado.

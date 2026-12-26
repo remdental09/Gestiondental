@@ -108,7 +108,7 @@ test("las tres fases de la cola conservan el mismo filtro, lecturas independient
  assert.match(panel,/voiceConfirmations\.candidate/);
  assert.match(panel,/voiceConfirmations\.resolve/);
  assert.ok((panel.match(/contextGate\(policy\.kind/g)||[]).length>=3);
- assert.match(panel,/canCommit:\(\)=>!contextGate/);
+ assert.match(panel,/reviewStands=\(\)=>!!accepted&&!!boundReview&&originScope===handoffScope\.current[\s\S]+canCommit:reviewStands/);
 });
 test("propuesta pendiente conserva los 45 segundos; guardado verificado o descarte cierra la tarea",async()=>{
  const {liveTaskUpdate,resumeInstruction}=await import("../lib/live-task.ts");

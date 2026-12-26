@@ -1452,6 +1452,8 @@ export function ClinicalDictation({
     const latest=voicePlanRef.current();
     const freshPatient=fresh.patients.find(row=>row.id===patientId);
     if (!request.isCurrent()||!latest.ready||latest.reviewId!==request.reviewId||latest.revision!==request.revision||!freshPatient||chartReviewState(fresh.toothStatuses[patientId])!==before||freshPatient.history!==(patient?.history??"")||freshPatient.allergies!==(patient?.allergies??"")) return {saved:false,message:"La ficha o la revisión cambió. Actualiza y vuelve a confirmar antes de guardar."};
+    await request.settle?.();
+    if(!request.isCurrent())return {saved:false,message:"Cambió la ficha o la sesión antes de guardar. No se inició ninguna escritura."};
     if(request.canCommit?.()===false)return {saved:false,blocked:true,reason:"stale_turn",message:"Cambió la orden antes de guardar. La propuesta sigue intacta."};
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.

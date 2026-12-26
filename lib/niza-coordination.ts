@@ -230,8 +230,7 @@ export class VoiceConfirmationTurns {
     const o=this.active();
     if(!o||o.name!=="save_clinical_review"||args.confirmationId!==o.id||this.bindReview(args)!==o.id||
        reply.turn!==o.turn+1||reply.scope!==o.scope||reply.stale||reply.fresh||reply.final||declinesClinicalWrite(reply.text))return false;
-    const answer=reply.text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[,!.]+/g," ").replace(/\s+/g," ").trim();
-    return /^(?:si|dale|confirmo|(?:si |dale )?(?:guarda|guardala|guarda la evolucion|registrala|confirma))(?: por favor| gracias)?$/.test(answer);
+    return !/[¿?]/.test(reply.text)&&lateVoiceAffirmation(o.name,reply.text);
   }
   /** El rescate tampoco puede aprobar un permiso viejo que el modelo presente después de recibir el final. */
   matchesRecovered(name:string,args:Args,reply:VoiceReply,audit?:ReviewGateAudit){

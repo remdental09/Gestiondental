@@ -69,6 +69,8 @@ export class LiveInputTurns {
   private openSpeech:string|null=null;
   private closedItem="";
   closedUtterance(){return !!this.item&&this.closedItem===this.item&&this.openSpeech===null&&!this.started&&!this.staleReply;}
+  /** El canal avisó que empezó a hablar y todavía no avisó que terminó. */
+  speechOpen(){return this.openSpeech!==null;}
   answeredQuestion(question:string){
     const target=comparable(question);
     return this.openSpeech===null&&target.length>=12&&this.answered.endsWith(target)&&!this.staleReply;

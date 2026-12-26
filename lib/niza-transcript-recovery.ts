@@ -43,6 +43,8 @@ type RecoveryEnv={
   accept:(stamp:RecoveryStamp,text:string)=>boolean;
   observe:(state:RecoveryState,detail?:RecoveryDetail)=>void;
   newVoice:()=>void;
+  /** Respuesta a una pregunta pendiente que no calza letra por letra con lo parcial. */
+  sameAnswer?:(partial:string,full:string)=>boolean;
   unverifiedVoice?:()=>void;
   suspendAuthority:()=>void;
 };
@@ -57,6 +59,9 @@ export class TranscriptRecovery {
   private preSamples=0;
   private quietSamples=0;
   private armed?:RecoveryStamp;
+  private conflict?:string;
+  /** El audio completo de esta respuesta no confirmó lo parcial: no se puede guardar solo con lo parcial. */
+  conflicted(question:string){return this.conflict===question;}
   private overlap=false;
   private loss?:{question:string;stage:CaptureLoss};
   private lost(stage:CaptureLoss){
@@ -154,7 +159,7 @@ export class TranscriptRecovery {
         this.ambiguous=true;
         this.erase();
       }
-      const fast=!!this.armed;this.armed=undefined;this.loss=undefined;
+      const fast=!!this.armed;this.armed=undefined;this.loss=undefined;this.conflict=undefined;
       this.env.newVoice();
       const question=this.env.question?.();
       // Para inicios rápidos también exigir palabras del proveedor en ese turno.
@@ -232,7 +237,8 @@ export class TranscriptRecovery {
         // una respuesta aislada vinculada al permiso desde el primer fotograma de audio.
         const splitYes=!!stamp.question&&normalized(stamp.partial)==="s"&&/^si(?: |$)/.test(normalized(text))&&text.length<=600;
         const isolated=stamp===c.isolatedAnswer&&!stamp.partial&&!!stamp.question&&text.trim().length>0&&text.length<=120;
-        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
+        const answer=!!stamp.question&&text.length<=600&&this.env.sameAnswer?.(stamp.partial,text)===true;
+        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)||!this.env.accept(stamp,text)){this.conflict=stamp.question;this.observe(c,"discarded","incompatible");return;}
         this.observe(c,"recovered");
       }catch(error){if(this.clip===c&&!this.finished)this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");}
       finally{

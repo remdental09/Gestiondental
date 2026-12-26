@@ -1106,6 +1106,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-una-confirmacion.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-guardado-firme", tipo: "confirmacion", motores: "clinico",
+    orden: ["guardala", "guarda la evolucion", "si guarda"], ejemplo: "Sí, guárdala (con ruido de fondo)",
+    regla: "Una vez aceptada la orden de guardar una evolución, el ruido, un «gracias» o la conversación con el paciente no la anulan: solo un «no», una corrección, «detente» o cambiar de ficha. «Guárdala» vale aunque no llegue el cierre de la frase. Si save_clinical_review vuelve bloqueada, la propuesta sigue intacta: di la causa en una frase y pregunta una sola vez.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "export function reviewSaveStands" },
+    origen: { fecha: "2026-12-26", motivo: "Luis: «tengo este serio problema con las evoluciones». En su iPhone la primera orden se rechazó por falta de cierre y la segunda, ya aceptada, se anuló durante los 6 segundos de relectura de la ficha." },
+    prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
+  },
+  {
     id: "evolucion-reintento-parcial", tipo: "confirmacion", motores: "base",
     orden: ["completa el odontograma pendiente", "reintenta la evolucion"], ejemplo: "Completa el odontograma pendiente",
     regla: "Si ya se guardó la evolución, conserva el formulario. Con nueva confirmación, verifica la nota y completa solo los pasos pendientes del odontograma.",
