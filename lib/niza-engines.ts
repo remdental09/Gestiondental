@@ -1,5 +1,5 @@
 import { sharedReads } from "./niza-background.ts";
-import { liveCommandMatches } from "./live-startup.ts";
+import { liveCommandId, liveCommandMatches } from "./live-startup.ts";
 
 /** Los motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
  * En vez de entregar ~85 funciones juntas al modelo de delegación, Niza trabaja con un motor a la vez:
@@ -153,6 +153,8 @@ export class EngineSwitch {
   get enabled() { return this.on; }
   get updating() { return !!this.pending; }
   handle(message: Record<string, unknown>): void {
+    // Un rechazo que llega después de agotada la espera también anula la carga sin respuesta.
+    if (message.type === "error" && this.unanswered && liveCommandId(message).startsWith("speakdent_engine_")) this.unanswered = null;
     const p = this.pending;
     if (!p) return;
     if (confirmedEngine(message, p.id)) {

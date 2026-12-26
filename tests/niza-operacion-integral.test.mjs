@@ -55,6 +55,11 @@ test('sin acuse, el primer intento no escribe; si GPT-Live vuelve a llamar la fu
  const retry=sw.ensure('save_budget_draft','manage_clinic_operations');
  sw.handle({type:'session.updated',client_event_id:events.at(-1).event_id});
  assert.equal(await retry,undefined);assert.equal(sw.engine,'presupuestos');
+ // Un rechazo tardío, ya agotada la espera, también la mantiene bloqueada.
+ const lateEvents=[],late=new EngineSwitch(e=>{lateEvents.push(e);return true},[{name:'save_budget_draft'}],10);
+ await late.ensure('save_budget_draft');
+ late.handle({type:'error',error:{client_event_id:lateEvents.at(-1).event_id}});
+ assert.equal((await late.ensure('save_budget_draft')).reason,'engine_unavailable');
  // Un rechazo explícito sí mantiene bloqueada la escritura, también en el segundo intento.
  const refused=new EngineSwitch(e=>{queueMicrotask(()=>refused.handle({type:'error',error:{client_event_id:e.event_id}}));return true},[{name:'save_budget_draft'}],10);
  for(let i=0;i<2;i++)assert.equal((await refused.ensure('save_budget_draft')).reason,'engine_unavailable');
