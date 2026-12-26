@@ -36,36 +36,41 @@ export const blankDocumentContent = (): ClinicalDocumentContent => ({ medicament
 const contentHas = (kind: LiveDocumentKind, content: ClinicalDocumentContent) => FIELD_KEYS[kind].some(key => content[key]?.trim()) || (kind === "receta" && parseMedications(content.medicamentos).length > 0);
 
 type Session = { conversation: object | undefined; patientId: number; patientName: string; kind: LiveDocumentKind; content: ClinicalDocumentContent; skipped: string[]; revision: number; key: string; composing: boolean; at: number };
-let session: Session | null = null;
-const parked = new Map<string, Session>();
+type Workspace = {
+  session:Session|null;
+  parked:Map<string,Session>;
+  delivery:{conversation:object|undefined;patientId:number;at:number}|null;
+};
+const workspace=():Workspace=>({session:null,parked:new Map(),delivery:null});
+const live=workspace();
 const sessionKey = (patientId: number, kind: LiveDocumentKind) => patientId + ":" + kind;
-function park(value: Session) {
+function park(value: Session, {parked}:Workspace=live) {
   for (const [key, saved] of parked) if (Date.now() - saved.at >= SESSION_TTL) parked.delete(key);
   if (contentHas(value.kind, value.content)) parked.set(sessionKey(value.patientId, value.kind), value);
   if (parked.size > 20) parked.delete(parked.keys().next().value!);
 }
 // Último folio guardado o emitido sin pantalla: emitir y enviar siguen sin pantalla aunque Niza no repita patientId.
-let delivery: { conversation: object | undefined; patientId: number; at: number } | null = null;
+
 const SESSION_TTL = 30 * 60_000;
 const alive = (value: Session | null, conversation: object | undefined) => value && value.composing && value.conversation === conversation && Date.now() - value.at < SESSION_TTL ? value : null;
-const deliverable = (conversation: object | undefined) => delivery && delivery.conversation === conversation && Date.now() - delivery.at < SESSION_TTL ? delivery : null;
+const deliverable = (conversation: object | undefined) => live.delivery && live.delivery.conversation === conversation && Date.now() - live.delivery.at < SESSION_TTL ? live.delivery : null;
 
 /** Paciente del documento que Niza está preparando o acaba de guardar sin pantalla, en ESTA conversación. */
-export const directDocumentPatientId = (conversation?: object): number | undefined => alive(session, conversation)?.patientId ?? deliverable(conversation)?.patientId;
+export const directDocumentPatientId = (conversation?: object): number | undefined => alive(live.session, conversation)?.patientId ?? deliverable(conversation)?.patientId;
 /** ¿Hay un documento sin pantalla (a medias o recién guardado) para ese paciente en esta conversación? */
 export const hasDirectDocument = (patientId: number, conversation?: object) => directDocumentPatientId(conversation) === patientId;
 /** Captura la identidad del borrador sin copiar su contenido. Un folio ya guardado
  * o un borrador aparcado no identifica la propuesta actual. */
 export function pinDirectDraft(conversation:object,explicitPatient?:number){
-  const draft=alive(session,conversation);
+  const draft=alive(live.session,conversation);
   if(!draft||explicitPatient!==undefined&&draft.patientId!==explicitPatient)return;
   const {patientId,kind,revision}=draft;
   return {patientId, matches:(args:Record<string,unknown>)=>
-    alive(session,conversation)===draft&&draft.revision===revision&&args.kind===kind&&
+    alive(live.session,conversation)===draft&&draft.revision===revision&&args.kind===kind&&
     (args.patientId===undefined||args.patientId===patientId)&&args.expectedRevision===revision&&
     args.save===true&&args.newDraft!==true};
 }
-export const resetDirectDocument = () => { session = null; delivery = null; parked.clear(); };
+export const resetDirectDocument = () => { live.session = null; live.delivery = null; live.parked.clear(); };
 
 const notify = (patientId: number) => {
   if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
@@ -76,7 +81,19 @@ async function readJson<T>(response: Response): Promise<T> { return await respon
 
 /** fill_clinical_document sin pantalla. Devuelve lo mismo que el formulario en pantalla, más direct=true. */
 export async function runDirectDocument(args: Record<string, unknown>, patient: DirectPatient, deps: Deps = {}): Promise<Record<string, unknown>> {
+  return executeDocument(args,patient,deps,live,notify);
+}
+
+/** Estado independiente por ejecución. El transporte es obligatorio y no se notifican cambios a la ficha. */
+export function isolatedDocuments(request:typeof fetch){
+  if(typeof request!=="function")throw Error("Falta el transporte local");
+  const scope=workspace(),conversation={};
+  return (args:Record<string,unknown>,patient:DirectPatient)=>
+    executeDocument(args,patient,{request,conversation,downloadPdf:async()=>{throw Error("Sin impresora");}},scope,()=>{});
+}
+async function executeDocument(args:Record<string,unknown>,patient:DirectPatient,deps:Deps,scope:Workspace,notify:(id:number)=>void):Promise<Record<string,unknown>>{
   const request = deps.request ?? fetch;
+  const {parked}=scope;
   const direct = { direct: true, patientId: patient.id };
   if (!isLiveDocumentKind(args.kind)) return { ...direct, done: false, message: "Indica el tipo de documento: receta, receta magistral, orden, certificado o consentimiento." };
   const docKind = args.kind;
@@ -115,7 +132,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
         if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
         doc = data.document;
         if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return {...direct,done:false,emitted:true,emailed:false,documentId:doc.id,message:"La receta cambió durante la emisión. No se envió; revisa el documento."};
-        delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
+        scope.delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
         notify(patient.id);
       } catch (failure) { return { ...direct, done: false, emitted: false, message: failure instanceof Error ? failure.message : "No se pudo emitir el documento." }; }
     }
@@ -147,13 +164,13 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
 
   // Preparar el borrador por voz: mismo dictado guiado que en pantalla, guardado en memoria hasta el «sí».
   const keyForDocument = sessionKey(patient.id, docKind);
-  const active = alive(session, deps.conversation);
+  const active = alive(scope.session, deps.conversation);
   const stored = alive(parked.get(keyForDocument) ?? null, deps.conversation);
   const same = active?.patientId === patient.id && active.kind === docKind ? active : null;
   const current = same ?? stored;
   if (args.newDraft===true && current && contentHas(current.kind,current.content))
     return {...direct,done:false,blocked:true,message:"Ya hay un borrador de este tipo para este paciente. Reanúdalo antes de abrir otro."};
-  if (active && !same) park(active);
+  if (active && !same) park(active,scope);
   parked.delete(keyForDocument);
   const opening = args.newDraft===true || !current;
   if (opening && args.save === true) return { ...direct, saved: false, message: "No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar." };
@@ -168,7 +185,7 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
   }
   state.skipped = change.skipped; state.content = change.content; state.at = Date.now();
   if (key !== state.key) { state.key = key; state.revision += 1; }
-  session = state;
+  scope.session = state;
   const next = liveDocumentNext(docKind, change.content, change.skipped);
   const ready = liveDocumentReady(docKind, change.content, change.skipped);
   const summary = liveDocumentSummary(docKind, change.content, patient.name);
@@ -185,9 +202,9 @@ export async function runDirectDocument(args: Record<string, unknown>, patient: 
       if (!response.ok || !data.document) throw new Error(data.error || "No se pudo guardar el borrador.");
       saved = data.document;
     } catch (failure) { return { ...info, saved: false, message: failure instanceof Error ? failure.message : "No se pudo guardar." }; }
-    session = null;
+    scope.session = null;
     parked.delete(keyForDocument);
-    delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
+    scope.delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
     notify(patient.id);
     const folio = documentFolio(saved.id);
     if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: saved.id, folio, message: "Borrador pendiente guardado en la ficha. Puedes completarlo y editarlo después. No se emitió ni se envió." };
@@ -219,13 +236,13 @@ export function directDocumentTarget(args: Record<string, unknown>, screenPatien
     return { mode: "screen" };
   }
   if(args.newDraft===true){
-    const inProgress=alive(session,conversation);
+    const inProgress=alive(live.session,conversation);
     const requestedKind=isLiveDocumentKind(args.kind)?args.kind:undefined;
     const same=inProgress && inProgress.patientId===id && inProgress.kind===requestedKind;
     if(same && contentHas(inProgress.kind,inProgress.content))return {mode:"blocked",message:"Hay un documento sin guardar de este tipo. Reanúdalo antes de iniciar otro."};
     if((preferScreen && screenPatientId===id)||panelPatientId===id){
       if(inProgress)park(inProgress);
-      session=null;
+      live.session=null;
       return {mode:"screen",patientId:id};
     }
   }

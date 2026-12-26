@@ -16,7 +16,8 @@ const {outputFiles}=await build({
   stdin:{contents:`
     import {createRoot} from "react-dom/client";
     import {NizaOperationCenter} from "./components/niza-operation-center";
-    createRoot(document.getElementById("panel")).render(<NizaOperationCenter/>);
+    import SimulationPage from "./app/desarrollador/simulacion/page";
+    createRoot(document.getElementById("panel")).render(location.pathname==="/desarrollador/simulacion"?<SimulationPage/>:<NizaOperationCenter/>);
   `,resolveDir:process.cwd(),loader:"tsx"},
   bundle:true,platform:"browser",format:"iife",write:false,jsx:"automatic",
   nodePaths:[resolve(root,"node_modules")],
@@ -47,11 +48,19 @@ const sqlite=new DatabaseSync(':memory:');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:['--no-sandbox']});
  try{
  for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
- const page=await browser.newPage({viewport:{width,height}});let errors=[];
+ const profile=name==="android"?"Pixel 7":name==="desktop"?"Desktop Chrome":"iPhone 13";
+ const page=await browser.newPage({...require("playwright").devices[profile],viewport:{width,height}});let errors=[];
+ let lab=false,authorized=true;
+ const unexpected=[];
  page.on("pageerror",e=>errors.push(e.message));
  await page.route('**/*',async route=>{
     const u=new URL(route.request().url());let f=u.pathname,body='',contentType='text/javascript'
-    if(f==='/'){contentType='text/html';body='<html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#f8f2ec;font:14px Arial;margin:0;padding:12px"><div id="panel"></div><script type=module src="/root"></script></body></html>'}
+    if(lab&&f==='/api/live/operations'&&u.search==='?simulation=access'&&route.request().method()==='GET')
+      return route.fulfill({status:authorized?200:403,json:{authorized}});
+    if(lab&&!['/desarrollador/simulacion','/root'].includes(f)){
+      unexpected.push(f);return route.abort();
+    }
+    if(f==='/'||f==='/desarrollador/simulacion'){contentType='text/html';body='<html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#f8f2ec;font:14px Arial;margin:0;padding:12px"><div id="panel"></div><script type=module src="/root"></script></body></html>'}
     else if(f==='/root')body=outputFiles[0].text;
     else if(f==='/api/live/engine-health')return route.fulfill({json:await engineReport(db)});
     else if(f==='/api/live/operations'){
@@ -96,6 +105,28 @@ const sqlite=new DatabaseSync(':memory:');
  assert.ok(await page.getByText(/Destinatario · Respuesta HTTP 4xx/).isVisible());
  assert.ok(await page.evaluate(()=>document.body.scrollWidth===innerWidth));
  await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'-documentos.png',fullPage:true});
+ const link=page.getByRole("link",{name:"Probar esta operación con datos ficticios"});
+ assert.equal(await link.getAttribute("href"),"/desarrollador/simulacion?grupo=certificado");
+ lab=true;
+ await link.click();
+ await page.getByRole("button",{name:"Ejecutar simulación · 8"}).click({timeout:6000});
+ await page.getByText("8 de 8 casos correctos").waitFor({timeout:5000});
+ await page.getByRole("combobox",{name:"Grupo de pruebas"}).selectOption("all");
+ await page.getByRole("button",{name:"Ejecutar simulación · 56"}).click();
+ await page.getByText("56 de 56 casos correctos").waitFor({timeout:5000});
+ assert.equal(await page.locator(".ns-group").count(),7);
+ assert.equal(await page.locator(".ns-case").count(),56);
+ assert.equal(await page.locator(".nd-row").count(),0);
+ await page.locator(".ns-group summary").first().click();
+ await page.locator(".ns-case summary").first().click();
+ assert.ok(await page.evaluate(()=>document.body.scrollWidth===innerWidth));
+ await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'-simulacion.png',fullPage:true});
+ await page.reload();await page.getByText("Historial de este navegador (2)").waitFor({timeout:5000});
+ authorized=false;await page.reload();
+ await page.getByText(/No se pudo verificar el acceso/).waitFor({timeout:5000});
+ assert.equal(await page.locator(".nsim").count(),0);
+ assert.deepEqual(unexpected,[]);
+ console.log("Simulación OK",profile,width,"56 casos, sin red clínica");
  console.log(name,dims,'✓',errors);assert.equal(errors.length,0)
  }catch(e){console.log(errors);throw e}
  await page.close();
