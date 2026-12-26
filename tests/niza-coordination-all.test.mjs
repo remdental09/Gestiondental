@@ -91,3 +91,36 @@ test("la matriz del catálogo y las políticas activas coinciden",()=>{
   assert.equal(retry,p.retryRead?"Sí":"—",name);
  }
 });
+
+test("un envío aceptado sigue en pie con ruido o conversación, y se detiene con una negativa u otro destinatario",()=>{
+ const ask=()=>{const r=new ReviewReply();r.offered("q",1,"¿Emito y envío Consentimiento para firma remota de Prueba a test@example.invalid?","document_email");return r;};
+ const accepted=()=>{const r=ask();r.hear(2,"Sí, mándaselo para que lo firme");assert.equal(r.problem("q"),undefined);r.grant("q");return r;};
+ for(const said of ["gracias","abre un poco más la boca","¿le duele?","a ver","para que lo firme"]){
+  const r=accepted();r.hear(3,said);assert.equal(r.stands("q"),true,said);
+  assert.equal(accepted().late(said),true,said);
+ }
+ for(const said of ["no","no lo mandes","espera","a otro correo","a Pedro","al correo de Juan"]){
+  const r=accepted();r.hear(3,said);assert.equal(r.stands("q"),false,said);
+ }
+ const r=accepted();r.late("No");r.late(" lo mandes");assert.equal(r.stands("q"),false);
+ // Un final que contradice a los trozos se lee solo, sin pegarse a ellos.
+ for(const [part,final] of [["Envíalo","No lo mandes"],["Env","no lo mandes"],["gracias","a otro correo"]]){
+  const late=accepted();assert.equal(late.late(part),true,part);assert.equal(late.late(final,true),false,final);assert.equal(late.stands("q"),false,final);
+ }
+ const glued=accepted();glued.late("Envíalo");glued.late("No lo mandes");assert.equal(glued.stands("q"),false,"dos frases en trozos pegados");
+ const kept=accepted();kept.late("No");kept.late("Noche fría",true);assert.equal(kept.stands("q"),false,"una negativa ya oída no se deshace");
+ const silent=ask();silent.grant("q");assert.equal(silent.stands("q"),false,"sin respuesta no hay permiso");
+});
+
+test("19:16: repetir el envío sin identificador usa la pregunta vigente del mismo documento",()=>{
+ const name="fill_clinical_document";
+ const c=new VoiceConfirmationTurns(askVoiceConfirmation,()=>1,()=>1);
+ const offer=askVoiceConfirmation(name,{action:"email",patientId:1,documentId:7,recipient:"test@example.invalid"},"¿Envío la prueba?");
+ assert.equal(c.attach(name,offer),true);
+ const id=offer.confirmationId,call={kind:"consentimiento",email:true};
+ assert.equal(c.repeatedDelivery(name,call,1),id);
+ assert.equal(c.repeatedDelivery(name,{...call,patientId:1,documentId:7},undefined),id);
+ for(const [args,patient] of [[{...call,documentId:8},1],[{...call,patientId:2},1],[call,2],[{kind:"consentimiento",emit:true},1],[{...call,confirmationId:"otro"},1]])
+  assert.equal(c.repeatedDelivery(name,args,patient),undefined);
+ c.revoke();assert.equal(c.repeatedDelivery(name,call,1),undefined);
+});

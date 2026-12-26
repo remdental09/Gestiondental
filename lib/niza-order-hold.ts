@@ -1,4 +1,4 @@
-import {withdrawsReviewSave} from "./niza-review-acceptance.ts";
+import {isDelivery,neutralTail,withdrawsReviewSave} from "./niza-review-acceptance.ts";
 
 /** Una orden aceptada no se pierde por lo que se oiga después (26-dic-2026, Luis: «Simplifica»).
  *
@@ -9,13 +9,20 @@ import {withdrawsReviewSave} from "./niza-review-acceptance.ts";
 const words=(text:string)=>text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 
 const amount=/\b(?:\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien\w*|\w+cientos|quinientos|mil|lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana|pasado|mediodia)\b/;
-const correction=/\b(?:mejor|perdon|digo|quise decir|en realidad|en vez|me referia|sino|tampoco|anula\w*|elimina\w*|para|alto|deten\w*)\b/;
+const correction=/\b(?:mejor|perdon|digo|quise decir|en realidad|en vez|me referia|sino|tampoco|anula\w*|elimina\w*|alto|deten\w*)\b|\bpara(?: niza| ya| por favor)*$/;
 // Sigue la frase anterior («…a las once», «con dos cajas», «el de Ana»): completa o cambia la orden.
 const continues=/^(?:(?:a(?! ver\b)|al|ante|con|del|de(?! acuerdo\b| nada\b)|desde|en|hacia|hasta|para|por(?! favor\b)|sin|sobre|y|e|o|u|que|el|la|los|las|un|una|es|son|solo|tambien|ademas) \w)/;
 
+/** Guardar, emitir, imprimir o enviar algo ya preparado: «al paciente» o «para que lo firme» no agregan ningún dato.
+ * En una orden cuyo texto se dicta (un recordatorio, una cita), la misma cola sí es contenido. */
+const prepared=new Set(["save_clinical_review","save_budget_draft","print_budget","output_budget_pdf","print_local_document",
+  "document_save","document_issue","document_print","document_pdf"]);
+export const actsOnPrepared=(tool:string)=>prepared.has(tool)||isDelivery(tool);
+
 /** Lo dicho después niega, corrige o completa la orden: hay que atender la versión nueva. */
-export function changesOrder(heard:string):boolean {
+export function changesOrder(heard:string,tool=""):boolean {
   const said=words(heard);
+  if(actsOnPrepared(tool)&&neutralTail(said))return false;
   return !!said&&(withdrawsReviewSave(heard)||amount.test(said)||correction.test(said)||continues.test(said));
 }
 
@@ -26,10 +33,31 @@ export function onlyCourtesy(heard:string):boolean {
   return !!said&&said.split(" ").every(word=>polite.has(word));
 }
 
-/** `changes` cuenta en la sesión las frases que cambian una orden; `scope`, los cambios de ficha o de tarea. */
-export type OrderMark={changes:number;withdrawals:number;scope:number;at:number};
+export type HeardTurn={turn:number;text:string};
+export const HEARD_TURNS=64;
+/** Guarda una sola versión por intervención: la frase llega en trozos y solo cuenta cómo quedó. */
+export function rememberHeard(heard:HeardTurn[],turn:number,text:string):void {
+  if(!text.trim())return;
+  const last=heard.at(-1);
+  if(last?.turn===turn)last.text=text;
+  else{heard.push({turn,text});if(heard.length>HEARD_TURNS)heard.shift();}
+}
+/** Lo que se agregó a la misma frase, desde la última palabra que ya estaba (puede haber llegado cortada). */
+function added(before:string,after:string):string {
+  const a=words(before),b=words(after);
+  if(!a||!b.startsWith(a))return a===b?"":b;
+  if(a===b)return "";
+  return b[a.length]===" "?b.slice(a.length+1):b.slice(a.lastIndexOf(" ")+1);
+}
+function changedSince(mark:OrderMark,heard:HeardTurn[],tool:string):boolean {
+  if(heard.length>=HEARD_TURNS&&heard[0].turn>mark.turn)return true;
+  return heard.some(({turn,text})=>turn>=mark.turn&&changesOrder(turn===mark.turn?added(mark.text,text):text,tool));
+}
+
+/** `turn` y `text`, lo oído hasta entonces; `scope`, los cambios de ficha o de tarea. */
+export type OrderMark={turn:number;text:string;withdrawals:number;scope:number;at:number};
 export const ORDER_ARRIVAL_MS=15_000;
 /** `mark` se toma al comenzar la respuesta de Niza; `arrived`, al recibir su llamada. */
-export function orderStands(mark:OrderMark,arrived:number,now:Omit<OrderMark,"at">):boolean {
-  return arrived-mark.at<=ORDER_ARRIVAL_MS&&mark.changes===now.changes&&mark.withdrawals===now.withdrawals&&mark.scope===now.scope;
+export function orderStands(mark:OrderMark,arrived:number,now:{heard:HeardTurn[];withdrawals:number;scope:number},tool=""):boolean {
+  return arrived-mark.at<=ORDER_ARRIVAL_MS&&mark.withdrawals===now.withdrawals&&mark.scope===now.scope&&!changedSince(mark,now.heard,tool);
 }
