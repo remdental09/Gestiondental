@@ -46,6 +46,7 @@ try{
   {name:"correo: «claro que sí» con cierre",tool:mail,answer:"Claro que sí",writes:1},
   {name:"correo: «no lo mandes»",tool:mail,answer:"No lo mandes",partial:true,writes:0},
   {name:"correo: otro destinatario",tool:mail,answer:"Sí, a mi correo",partial:true,writes:0},
+  {name:"correo: correo de otra persona",tool:mail,answer:"Sí, envíalo al correo de Juan",partial:true,writes:0},
   {name:"correo: otra conversación y luego «sí»",tool:mail,answer:"Abra la boca",partial:true,retry:"Sí, envíaselo",writes:1},
  ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
  let failed=0;

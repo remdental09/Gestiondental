@@ -48,18 +48,15 @@ const sendOrder=/^(?:envi|mand|remit|despach)(?:a|e|al[ao]s?|ale|ales|asel[ao]s?
 const sendYes=/^(?:claro|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|correcto|exacto|perfecto|afirmativo|de acuerdo|por supuesto)\b/;
 const sendLater=/\b(?:otr[ao]s?|copia|tambien|ademas|despues|luego|manana|cuando|antes|primero|solo|solamente|si no)\b/;
 const spokenNumber=/^(?:\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|\w+cientos|quinientos|mil)$/;
-const sameTarget=new Set(["paciente","correo","mail","email","ella","el"]);
-/** Nombra un destinatario, número o momento que no estaba en la pregunta: ya no es la propuesta que se leyó. */
+const toward=/^(?:a|al|para|de|del|correo|mail|email|direccion|casilla)$/;
+const sameTarget=new Set("a al para de del el la su ese este esa esta mismo misma por en paciente correo mail email direccion ella tiene registrado registrada".split(" "));
+/** Nombra un destinatario, número o momento que no estaba en la pregunta: ya no es la propuesta que se leyó.
+ * Desde que se nombra un destino, todo lo que sigue debe ser parte de la pregunta («al correo de Juan», «al correo personal»). */
 function changesSend(said:string,question:string):boolean {
   const known=new Set(question.split(" ")),list=said.split(" ");
-  return sendLater.test(said)||list.some((word,at)=>{
-    if(known.has(word)&&!["a","al","para"].includes(word))return false;
-    if(word==="arroba"||spokenNumber.test(word))return true;
-    if(!["a","al","para"].includes(word))return false;
-    let to=at+1;
-    while(["el","la","su","ese","este","mismo"].includes(list[to])&&to+1<list.length)to++;
-    return to<list.length&&!known.has(list[to])&&!sameTarget.has(list[to]);
-  });
+  if(sendLater.test(said)||list.some(word=>!known.has(word)&&(word==="arroba"||spokenNumber.test(word))))return true;
+  const from=list.findIndex(word=>toward.test(word));
+  return from>=0&&(list[from-1]==="mi"||list.slice(from).some(word=>!known.has(word)&&!sameTarget.has(word)&&!courtesy.has(word)&&!sendOrder.test(word)));
 }
 
 /** Guardar una evolución como un presupuesto (26-dic-2026, Luis: «dale los dos cambios»).

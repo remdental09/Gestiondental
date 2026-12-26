@@ -102,12 +102,12 @@ test("enviar un correo acepta un sí natural y frena si cambia el envío",()=>{
   const ask="¿Envío el presupuesto número 57 al correo ficha punto prueba arroba ejemplo punto com?";
   for(const name of ["send_budget_email","send_appointment_email","document_email","digest_send"]){
     const reply=(...said)=>{const r=new ReviewReply();r.offered("q",3,ask,name);said.forEach((text,i)=>r.hear(4+i,text));return r.problem("q");};
-    for(const text of ["Sí, mándalo","Mándaselo","Claro que sí","Perfecto, envíalo","Ya, mándalo","Ya","Sí, ese es el correo","Sí, está bien","Sí, mándaselo a su correo","Sí, envíaselo al paciente"])
+    for(const text of ["Sí, mándalo","Mándaselo","Claro que sí","Perfecto, envíalo","Ya, mándalo","Ya","Sí, ese es el correo","Sí, está bien","Sí, mándaselo a su correo","Sí, envíaselo al paciente","Sí, por correo, por favor","Sí, al correo que tiene registrado"])
       assert.equal(reply(text),undefined,name+text);
     // Otra frase después del «sí» no lo borra; un cambio, sí.
     assert.equal(reply("Sí, mándalo","Abra la boca"),undefined);
     for(const text of ["No lo mandes","Sí, pero a otro correo","Todavía no"])assert.equal(reply(text),"review_declined",name+text);
-    for(const text of ["Sí, a mi correo","Mándalo a Juan","Sí, el 58","Sí, cincuenta y ocho","Sí, mándalo mañana","Sí, con copia a la clínica","Sí, cambia el importe","Si mañana viene","Gracias","Abra la boca","Sí, mándalo a juan arroba ejemplo"])
+    for(const text of ["Sí, a mi correo","Sí, envíalo al correo de Juan","Sí, envíalo al correo personal","Sí, al de la clínica","Sí, a su correo del trabajo","Sí, mi correo","Mándalo a Juan","Sí, el 58","Sí, cincuenta y ocho","Sí, mándalo mañana","Sí, con copia a la clínica","Sí, cambia el importe","Si mañana viene","Gracias","Abra la boca","Sí, mándalo a juan arroba ejemplo"])
       assert.equal(reply(text),"review_reply_not_affirmative",name+text);
     for(const text of ["A mi correo","Mándalo a Juan","Cambia el importe","Mejor mañana"])assert.ok(reply("Sí",text),name+"sí… "+text);
   }
