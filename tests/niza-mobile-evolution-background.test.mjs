@@ -31,3 +31,14 @@ test("solo la revisión actual o la pantalla se revela explícitamente", () => {
   for (const text of ["muéstrame la evolución", "muéstrame la pantalla", "quiero ver la propuesta"]) assert.equal(showCurrentClinicalReview(text), true);
   for (const text of ["evoluciona la ficha", "no muestres la evolución", "muéstrame la evolución de otra persona", "muéstrame la radiografía"]) assert.equal(showCurrentClinicalReview(text), false);
 });
+
+test("el micrófono y el riel revelan la propuesta oculta sin cambiar la atención de destino",()=>{
+  const source=readFileSync(new URL("../components/clinical-dictation.tsx",import.meta.url),"utf8");
+  const manual=source.slice(source.indexOf("const openManualDictation ="),source.indexOf("// El riel de herramientas"));
+  assert.match(manual,/setVoiceBackground\(false\)/);
+  assert.match(manual,/if \(!voiceOriginRef.current\) setAmend\(target\)/);
+  assert.match(manual,/setOpen\(true\)/);
+  assert.doesNotMatch(manual,/setTranscript|resetReview|saveReview/);
+  assert.equal(source.match(/openManualDictation\(\)\} data-testid="dictation-open"/g)?.length,2);
+  assert.match(source,/openManualDictation\(note \?/);
+});

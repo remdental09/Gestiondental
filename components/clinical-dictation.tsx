@@ -5,7 +5,7 @@ import { dxStartsChecked, reviewableDiagnoses, withoutAutoProposal } from "@/lib
 import { icd10For } from "@/lib/icd10";
 import { chileDay } from "@/lib/chile-day";
 import { formatRut, validRut } from "@/lib/clinician-profile";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -1264,18 +1264,26 @@ export function ClinicalDictation({
   const otherLines=lines.filter(line=>!simultaneousLine(line));
   const anestheticLine=evolutionBody.match(/(?:^|\n)Anestesia[ \t]*[:.]?[ \t]*\n?([^\n]+)/iu)?.[1];
   const budgetableSelected = lines.filter((line) => line.canBudget && lineSelected.has(line.id)).length;
+  // Abrir no basta si Niza dejó el revisor montado en segundo plano.
+  // Mantener también la atención de destino de una propuesta sin guardar.
+  const openManualDictation = useCallback((target: typeof amend = null) => {
+    setVoiceBackground(false);
+    if (!voiceOriginRef.current) setAmend(target);
+    setOpen(true);
+  }, []);
+
   // El riel de herramientas de cada evolución abre este dictado («Dictar»).
   useEffect(() => {
     if (!prominent) return;
     const openFromRail = (event: Event) => {
       const evolutionId = Number((event as CustomEvent<{ evolutionId?: number }>).detail?.evolutionId);
       const note = Number.isSafeInteger(evolutionId) ? notesRef.current.find((item) => item.id === evolutionId && item.status !== "anulada") : undefined;
-      setAmend(note ? { id: note.id, title: note.title, body: note.body, clinicalDate: note.clinicalDate, label: sessionLabel(note) } : null);
-      setOpen(true);
+      if (voiceOriginRef.current && voiceTargetRef.current?.id !== evolutionId) event.preventDefault();
+      openManualDictation(note ? { id: note.id, title: note.title, body: note.body, clinicalDate: note.clinicalDate, label: sessionLabel(note) } : null);
     };
     window.addEventListener("gd-open-dictation", openFromRail);
     return () => window.removeEventListener("gd-open-dictation", openFromRail);
-  }, [prominent]);
+  }, [prominent, openManualDictation]);
   // El orquestador llama al mismo revisor de la ficha. Una sola ejecución con edad, odontograma y sensibilidad.
   // Nunca sustituir una revisión abierta, ni confirmar que el motor terminó antes de su respuesta.
   const voiceReviewOpenRef = useRef(false);
@@ -1640,8 +1648,8 @@ export function ClinicalDictation({
 
   return <>
     {prominent
-      ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => { setAmend(null); setOpen(true); }} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6 max-sm:mr-0 max-sm:size-5" /><span className="max-sm:hidden">Dictar nueva evolución</span></Button>
-      : <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
+      ? <Button type="button" size="lg" className="fx-shine fx-shine-hover h-auto min-h-14 shrink-0 whitespace-normal rounded-xl bg-gradient-to-br from-[#6c5883] via-[#594775] to-[#4b3b62] px-6 py-3 text-base font-bold shadow-[0_10px_30px_-12px_rgba(89,71,117,.7)] transition-all duration-300 hover:-translate-y-1 hover:from-[#725f89] hover:via-[#614e7c] hover:to-[#524167] hover:shadow-[0_18px_38px_-18px_rgba(89,71,117,.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:text-lg" onClick={() => openManualDictation()} data-testid="dictation-open" aria-label={`Dictar una evolución nueva en la ficha de ${patientName}`}><Mic className="mr-2 size-6 max-sm:mr-0 max-sm:size-5" /><span className="max-sm:hidden">Dictar nueva evolución</span></Button>
+      : <Button type="button" variant="outline" size="sm" onClick={() => openManualDictation()} data-testid="dictation-open"><Mic className="mr-2 size-4" />Dictar</Button>}
     <Dialog open={open && !voiceBackground} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
       <DialogContent data-live-saved={result?.ok ? "true" : undefined} data-mobile-voice-review={mobileVoiceReview.current && voiceOriginRef.current && !result?.ok ? "active" : undefined} onWheel={markUserScroll} onTouchMove={markUserScroll} onKeyDown={(event) => { if (SCROLL_KEYS.has(event.key) && !isEditingElement(event.target as HTMLInputElement)) markUserScroll(); }} data-back={listening || transcribing || answering !== null || audioRetry !== null ? "retener" : undefined} className="w-[min(96vw,1120px)] max-h-[94vh] supports-[height:1dvh]:max-h-[94dvh] overflow-y-auto overflow-x-hidden overscroll-contain bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-5xl lg:max-w-6xl">
         <DialogHeader>

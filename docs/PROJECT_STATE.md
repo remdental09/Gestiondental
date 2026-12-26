@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Micrófono de la ficha · 25 de diciembre de 2026
+
+Si Niza dejó la revisión abierta en segundo plano, tocar el micrófono de la ficha o elegir Dictar desde el riel vuelve a mostrarla. Conserva el relato y la atención a la que se suma. Abrir no graba, procesa ni guarda por sí solo. El botón interior permite añadir al dictado.
+
 ## Confirmación directa de evoluciones · 25 de diciembre de 2026
 
 Se recupera el permiso de un uso de #1215 para guardar la evolución con GPT-Live 1.2. Si falta el final y no hay captura de respaldo, se exige la pregunta exacta, la afirmación posterior estable y el identificador original explícito para la misma ficha, revisión y turno siguiente. El permiso no se extiende a otras acciones. La etapa confirmation_direct identifica la aceptación de la respuesta, no el resultado de la escritura. La verificación posterior sigue siendo obligatoria. La voz humana en equipos físicos queda pendiente.
