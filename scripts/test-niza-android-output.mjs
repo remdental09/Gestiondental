@@ -114,7 +114,7 @@ try{
    await page.getByTestId("niza-launcher-start").click();
    if(profile){
      await page.waitForFunction(()=>window.starts===1&&document.querySelector("audio")?.srcObject);
-     await page.waitForTimeout(profile.startsWith("android-1808")?3900:550);
+     await page.waitForTimeout(profile.startsWith("android-1808")?4300:550);
      if(profile.startsWith("android-1808")){
        const observation=await page.evaluate(()=>({backups:window.backups||0,stages}));
        console.log(profile,observation);

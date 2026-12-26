@@ -86,32 +86,55 @@ export function greetingAfterPlayback(input:Record<string,unknown>,quiet:boolean
     (input.enginePlatform==="android" || input.enginePlatform==="ios") && input.mode==="manos" && input.resumeCall!==true && !quiet;
 }
 
-// El envío del saludo y la transcripción de salida no prueban que hubiera sonido.
-// Esperar la primera señal acústica, nunca una operación del coordinador.
+// El envío del saludo y su transcripción no prueban que hubiera sonido en el teléfono: con GPT-Live real la voz suena
+// unos 0,3 s después del primer texto, pero en un Android se generó el texto y no hubo señal en 6 s (26-dic-2026).
+// Se insiste hasta oír señal, sin pisar una voz que viene en camino ni a un profesional que está hablando.
+export const GREETING_CHECK = { first: 2400, every: 800, afterAsk: 3000, afterText: 1800, limit: 14_000, retries: 3 } as const;
+/** Energía RTP acumulada desde la que hubo voz y no solo el piso del códec. */
+const HEARD_ENERGY = 0.0005;
+export type GreetingSample = { received?: number; remoteDuration?: number; remoteEnergy?: number };
 export function watchPhoneGreeting(env:{
   active:()=>boolean;
+  /** Ya hubo palabras del profesional o hay trabajo en curso: el saludo sobra. */
   interrupted:()=>boolean;
+  /** Se oye a alguien, todavía sin palabras: esperar, no cancelar. */
+  busy:()=>boolean;
   signal:()=>boolean;
-  sample:()=>Promise<{received?:number;remoteDuration?:number;remoteEnergy?:number}>;
+  /** El medidor local funciona: su silencio vale cuando el navegador no informa energía. */
+  meter:()=>boolean;
+  /** Momento del último texto generado, o 0. */
+  generatedAt:()=>number;
+  sample:()=>Promise<GreetingSample>;
   retry:()=>void;
-  report:(stage:"audio_greeting_retry"|"audio_greeting_verified"|"audio_greeting_missing",code:"ok"|"failed"|"uncertain")=>void;
+  report:(stage:"audio_greeting_retry"|"audio_greeting_verified"|"audio_greeting_missing"|"audio_greeting_stalled",code:"ok"|"failed"|"uncertain")=>void;
   now:()=>number;
   delay:(fn:()=>void,ms:number)=>void;
 }){
   const started=env.now();
-  async function check(last:boolean){
+  let asked=started,retries=0,previous:GreetingSample|undefined,stalled=false;
+  async function check(){
     if(!env.active()||env.interrupted())return;
     if(env.signal()){env.report("audio_greeting_verified","ok");return;}
-    let s:Awaited<ReturnType<typeof env.sample>>;
+    let s:GreetingSample;
     try{s=await env.sample();}catch{s={};}
     if(!env.active()||env.interrupted())return;
-    if(env.signal()||Number(s.remoteEnergy)>0){env.report("audio_greeting_verified","ok");return;}
-    if(last||env.now()-started>3500||s.remoteEnergy!==0||!(Number(s.received)>0&&Number(s.remoteDuration)>0)){
-      env.report("audio_greeting_missing","uncertain");return;
+    if(env.signal()||Number(s.remoteEnergy)>HEARD_ENERGY){env.report("audio_greeting_verified","ok");return;}
+    // Llegan paquetes y el reproductor no los consume: la salida del teléfono está detenida.
+    if(!stalled&&previous&&Number(s.received)>Number(previous.received)&&s.remoteDuration!==undefined&&s.remoteDuration===previous.remoteDuration){
+      stalled=true;env.report("audio_greeting_stalled","uncertain");
     }
-    try{env.retry();}catch{env.report("audio_greeting_retry","failed");return;}
-    env.report("audio_greeting_retry","ok");
-    env.delay(()=>{void check(true);},2300);
+    previous=s;
+    const now=env.now();
+    if(now-started>GREETING_CHECK.limit){env.report("audio_greeting_missing","uncertain");return;}
+    const silent=Number(s.received)>0&&(s.remoteEnergy!==undefined||env.meter());
+    const generated=env.generatedAt();
+    if(silent&&!env.busy()&&now-asked>=(retries?GREETING_CHECK.afterAsk:GREETING_CHECK.first)&&(!generated||now-generated>=GREETING_CHECK.afterText)){
+      if(retries>=GREETING_CHECK.retries){env.report("audio_greeting_missing","uncertain");return;}
+      try{env.retry();}catch{env.report("audio_greeting_retry","failed");return;}
+      retries++;asked=now;
+      env.report("audio_greeting_retry","ok");
+    }
+    env.delay(()=>{void check();},GREETING_CHECK.every);
   }
-  env.delay(()=>{void check(false);},2400);
+  env.delay(()=>{void check();},GREETING_CHECK.first);
 }
