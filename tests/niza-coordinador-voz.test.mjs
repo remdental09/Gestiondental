@@ -65,3 +65,28 @@ test("vista parcial solo ante una orden inequívoca de mostrar PDF",()=>{
  for(const phrase of ["No me muestres el PDF","Muéstrame el PDF de otro paciente","Muéstrame el PDF y envíalo","PDF","Guárdalo"])
    assert.equal(explicitPdfView(phrase),false);
 });
+
+test("audio: micrófono y salida corresponden al mismo bloque aunque el callback se atrase",async t=>{
+ const {attachTranscriptRecovery}=await import("../lib/niza-transcript-recovery.ts");
+ const saved=globalThis.document;
+ globalThis.document={addEventListener(){},removeEventListener(){}};
+ t.after(()=>{if(saved)globalThis.document=saved;else delete globalThis.document});
+ const stream=()=>({getAudioTracks:()=>[{enabled:true,readyState:"live"}]});
+ const mic=stream(),remote=stream(),node={connect(){},disconnect(){}},processor={...node};
+ const seen=[],inputs=[];
+ const ctx={state:"running",createChannelMerger:n=>{assert.equal(n,2);return node;},
+   createMediaStreamSource:stream=>({...node,connect(target,output,input){inputs.push([stream===mic?"mic":"remote",input]);}}),
+   createScriptProcessor:(n,channels)=>{assert.equal(channels,2);return processor;},
+   createGain:()=>({...node,gain:{value:0}}),close(){}};
+ const stop=attachTranscriptRecovery(ctx,()=>({mic,remote,valid:true,quiet:false}),{
+   interrupt(){},tick(){},frame(pcm,voice,isolated,known){seen.push([voice,isolated,known,pcm[0]]);}
+ });
+ try{
+   assert.deepEqual(inputs,[["mic",0],["remote",1]]);
+   for(const [local,out] of [[.25,.5],[.25,0],[0,.5]]){
+     processor.onaudioprocess({inputBuffer:{sampleRate:16000,numberOfChannels:2,
+       getChannelData:i=>new Float32Array(1024).fill(i===0?local:out)}});
+   }
+   assert.deepEqual(seen,[[true,false,true,8192],[true,true,true,8192],[false,false,true,0]]);
+ }finally{stop();}
+});

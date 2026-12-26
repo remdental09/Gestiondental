@@ -2,7 +2,7 @@
 
 ## Coordinación de órdenes por voz · 26 de diciembre de 2026
 
-Se reprodujo una escritura simulada ante «no crees el recordatorio» en los tres perfiles. El coordinador revisa la negativa al resolver y antes de reservar la acción. El contexto estable solo ayuda a identificar la misma búsqueda, una cita completa o una vista de PDF explícita en la misma ficha. Se mantienen los permisos, el control de duplicados y la verificación de cada ejecutor. Pruebas en tests/niza-coordinador-voz.test.mjs y scripts/test-niza-orden-directa-browser.mjs.
+Se reprodujo una escritura simulada ante «no crees el recordatorio» en los tres perfiles. El coordinador revisa la negativa al resolver y antes de reservar la acción. El contexto estable solo ayuda a identificar la misma búsqueda, una cita completa o una vista de PDF explícita en la misma ficha. El respaldo compara micrófono y salida en canales separados del mismo bloque para evitar confundir el eco con otra intervención durante una negativa. Se mantienen los permisos, el control de duplicados y la verificación de cada ejecutor. Pruebas en tests/niza-coordinador-voz.test.mjs y scripts/test-niza-orden-directa-browser.mjs.
 
 ## Las órdenes directas por voz no exigen el cierre de la frase · 26 de diciembre de 2026
 
