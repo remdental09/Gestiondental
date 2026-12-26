@@ -111,10 +111,11 @@ export default function PanelDesarrollador() {
           </section>
         )}
 
-        {data && <><a href="/desarrollador/simulacion" className="flex min-h-16 flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-700 bg-teal-950 p-5 text-white">
+        {data && <a href="/desarrollador/simulacion" className="flex min-h-16 flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-700 bg-teal-950 p-5 text-white">
           <span><strong className="block text-lg">Centro de Simulación de Niza</strong><span className="text-sm text-teal-100">Laboratorio aislado · Guardados y correos con datos ficticios</span></span>
           <span className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-teal-950">Abrir simulador →</span>
-        </a><SystemStatus developer/><NizaDeveloperPanel/><ContactInbox refresh={refresh}/><PrestadoresReview/><PharmacologyValidationPanel/></>}
+        </a>}
+        {data && <><SystemStatus developer/><NizaDeveloperPanel/><ContactInbox refresh={refresh}/><PrestadoresReview/><PharmacologyValidationPanel/></>}
 
         {data && (
           <section className="rounded-xl border border-[#e9e0d8] bg-white">
