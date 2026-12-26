@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Confirmación directa de evoluciones · 25 de diciembre de 2026
+
+Se recupera el permiso de un uso de #1215 para guardar la evolución con GPT-Live 1.2. Si falta el final y no hay captura de respaldo, se exige la pregunta exacta, la afirmación posterior estable y el identificador original explícito para la misma ficha, revisión y turno siguiente. El permiso no se extiende a otras acciones. La etapa confirmation_direct identifica la aceptación de la respuesta, no el resultado de la escritura. La verificación posterior sigue siendo obligatoria. La voz humana en equipos físicos queda pendiente.
+
 ## Respuestas al guardar una evolución · 25 de diciembre de 2026
 
 Un caso de iOS llegó al guardado con un fragmento sin final y sin intento de transcripción de respaldo de esa respuesta. El registro anterior no distingue por qué faltó el tramo. El laboratorio reproduce dos fallos distintos. Una respuesta breve podía perderse durante el margen inicial y la primera voz tras recuperar la orden podía borrar la pregunta y avanzar dos turnos.

@@ -15,6 +15,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  const plan={found:true,ready:true,reviewId:'fixture',revision:'rev1',patientName:'Ficha Ficticia',clinicalDate:'2026-12-24',title:'Control',body:'Relato de prueba',changes:{},message:'Propuesta'};
  window.savedWrites=0;window.saveAttempts=0;
  liveDictationBridge.register({patientId:101,isOpen:()=>false,
+   receipt:()=>window.savedWrites?{reviewId:'fixture',stage:'verified',saved:true,verified:true,evolutionId:1,message:'Verificada'}:null,
    prepare:async()=>({prepared:true,shown:false,saved:false,message:'Propuesta'}),
    plan:()=>({...plan,revision:window.rev??plan.revision,ready:window.savedWrites===0}),
    save:async request=>{
@@ -38,14 +39,14 @@ const profiles=[
 ];
 try{
  const cases=[
-  ["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
+  ["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
   ...["native","switch","conflict","local-new","patient","busy","quota","manual","manual-change","retry",
       "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
  ];
  for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))
- for(const [answer,scenario] of cases.filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
+ for(const [answer,scenario] of cases.filter(p=>!process.env.SCENARIO||process.env.SCENARIO.split(",").includes(p[1]))){
   let uploads=0;
   const review=!!process.env.VOICE_INCIDENTS;
   const fast=scenario==="fast"||scenario==="fast-no";
@@ -202,8 +203,30 @@ try{
    }
    await page.waitForTimeout(fast?170:600);
    const args={patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId};
+   if(scenario.startsWith("direct")){
+     if(scenario==="direct-missing")delete args.confirmationId;
+     if(scenario==="direct-other")args.patientId=102;
+     const pending=call("save_clinical_review",args,answer,{start:5300,end:5600});
+     if(scenario==="direct-revoke"){
+       await page.waitForTimeout(350);
+       await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:", no guardes",event_id:"stop",start_ms:5610,end_ms:5900}));
+     }
+     const result=await pending;
+     const expected=scenario==="direct"&&["Sí","Sí, guárdala"].includes(answer)?1:0;
+     if(expected){
+       assert.equal(result.saved,true,JSON.stringify(result));
+       const repeat=await call("save_clinical_review",args,"",{silent:true});
+       assert.ok(repeat.alreadySaved&&repeat.verified,JSON.stringify(repeat));
+     }
+     assert.equal(await page.evaluate(()=>window.savedWrites),expected);
+     assert.equal(await page.evaluate(()=>window.saveAttempts),expected);
+     assert.equal(uploads,0);
+     assert.deepEqual(errors,[]);
+     console.log("OK",profile,scenario,answer,expected);
+     continue;
+   }
    if(["manual","manual-change","retry"].includes(scenario)){
-     const miss=await call("save_clinical_review",args,"Sí",{start:5300,end:5600});
+     const miss=await call("save_clinical_review",args,"S",{start:5300,end:5600});
      assert.equal(miss.reason,"transcript_pending",JSON.stringify(miss));
      assert.equal(await page.evaluate(()=>window.savedWrites),0);
      if(scenario!=="retry"){

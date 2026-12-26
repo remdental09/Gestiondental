@@ -34,6 +34,7 @@ export const checkpoints={
   engine_incomplete:"Las herramientas o las instrucciones confirmadas no coinciden",
   engine_rejected:"El servicio rechazó la actualización de herramientas",
   engine_transport:"No se pudo enviar la actualización por el canal de voz",
+  confirmation_direct:"Confirmación directa de la evolución",
   confirmation_late:"Comprobación de la respuesta de voz",
   confirmation_incomplete:"Audio incompleto. Se conservó la propuesta sin escribir",
   confirmation_mismatch:"La respuesta no corresponde a la propuesta vigente",
