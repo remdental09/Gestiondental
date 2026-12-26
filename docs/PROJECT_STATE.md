@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Enviar un correo con un «sí» natural · 26 de diciembre de 2026
+
+En iPhone, a las 13:08, dos respuestas al envío de un presupuesto se rechazaron con `review_reply_not_affirmative`; a las 12:11 pasó una vez en Android. El control del PR 1234 solo admitía palabras de la propia pregunta: como decía «¿Envío…?», «sí, mándalo» o «claro que sí» no contaban. El registro no guarda lo dicho, así que la frase exacta no consta.
+
+En los cuatro envíos por correo basta un «sí» o la orden de enviar al comenzar la respuesta. Otro destinatario, número o momento, una corrección o un «no» siguen frenando. Anular, eliminar, cobrar y firmar no cambian, salvo que admiten «sí, claro» o «sí, está bien».
+
+Pruebas en tests/niza-guardado-firme.test.mjs y scripts/test-niza-respuesta-voz-browser.mjs. Pendiente la voz real.
+
 ## Cambio de tarea en Niza · 26 de diciembre de 2026
 
 Dos búsquedas únicas en Android precedieron a dos aperturas y una evolución bloqueadas por identidad. El registro anterior no indica si se solicitó verificación clínica. En el panel aislado, una orden anterior de correo reprodujo la secuencia sin solapamiento.

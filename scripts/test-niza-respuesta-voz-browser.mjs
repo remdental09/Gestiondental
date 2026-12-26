@@ -8,17 +8,19 @@ const {build}=require("esbuild");
 const {outputFiles:[app]}=await build({stdin:{contents:`
  import {GptLivePanel} from './components/gpt-live-panel';
  import {createRoot} from 'react-dom/client';
- createRoot(document.querySelector('#app')).render(<GptLivePanel floating recordsReady screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}}/>);
+ createRoot(document.querySelector('#app')).render(<GptLivePanel floating recordsReady onBudgetAction={window.budgetAction} screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}}/>);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-25T19:23:00Z"'},
  plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
 const profiles=[
  ["Android","Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"],
- ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
+ ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"],
+ ["PC","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"]
 ];
 try{
  const marks=["mark_teeth",{patientId:101,fullName:"Ficha Ficticia",changes:[{tooth:"FDI 1.4",status:"Ausente"}]}];
  const reminder=["delete_reminder",{id:7}];
+ const mail=["prepare_budget_email",{patientId:101,budgetId:57}];
  // partial: las palabras llegan sin cierre. early: se dicen antes de la llamada. during: lo que se oye mientras se relee la ficha.
  const cases=[
   {name:"«sí» sin cierre",tool:marks,answer:"Sí",partial:true,writes:1},
@@ -38,12 +40,25 @@ try{
   {name:"eliminar: «sí» que cambia los datos",tool:reminder,answer:"Sí, cambia el correo",partial:true,writes:0},
   {name:"eliminar: «sí» que cambia los datos, con cierre",tool:reminder,answer:"Sí, cambia el correo",writes:0},
   {name:"eliminar: otra conversación",tool:reminder,answer:"Abra la boca",partial:true,writes:0},
+  // Recorrido real del 26 de diciembre, 13:08: dos respuestas al envío se rechazaron por no ser un «sí» exacto.
+  {name:"correo: «sí, mándalo»",tool:mail,answer:"Sí, mándalo",partial:true,writes:1},
+  {name:"correo: «mándaselo» antes de la llamada",tool:mail,answer:"Mándaselo",partial:true,early:true,writes:1},
+  {name:"correo: «claro que sí» con cierre",tool:mail,answer:"Claro que sí",writes:1},
+  {name:"correo: «no lo mandes»",tool:mail,answer:"No lo mandes",partial:true,writes:0},
+  {name:"correo: otro destinatario",tool:mail,answer:"Sí, a mi correo",partial:true,writes:0},
+  {name:"correo: correo de otra persona",tool:mail,answer:"Sí, envíalo al correo de Juan",partial:true,writes:0},
+  {name:"correo: otra conversación y luego «sí»",tool:mail,answer:"Abra la boca",partial:true,retry:"Sí, envíaselo",writes:1},
  ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
  let failed=0;
  // En tandas: con más de 16 páginas con micrófono a la vez, Chromium deja la siguiente esperando.
- for(const [profile,userAgent] of profiles){for(let from=0;from<cases.length;from+=9)await Promise.all(cases.slice(from,from+9).map(async({name,tool:[toolName,args],answer,partial=false,early=false,during=[],retry,writes:expected})=>{
+ for(const [profile,userAgent] of profiles){
+  // La relectura previa de la ficha, donde entran el ruido o el «no», solo ocurre en el celular.
+  const list=cases.filter(c=>profile!=="PC"||!c.during);
+  for(let from=0;from<list.length;from+=9)await Promise.all(list.slice(from,from+9).map(async({name,tool:[toolName,given],answer,partial=false,early=false,during=[],retry,writes:expected})=>{
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(25000);
+  // En el celular la pieza llega ya resuelta por el servidor; en el PC, con su numeración.
+  const args=profile==="PC"&&given.changes?{...given,changes:[{tooth:"1.4",numbering:"FDI",status:"Ausente"}]}:given;
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   const chart={teeth:{}};let version=1,writes=0;
   await page.route("**/*",async route=>{
@@ -81,6 +96,13 @@ try{
     setRemoteDescription(){mock.dispatchEvent(new Event("open"));mock.emit({type:"session.started"});window.live=true}
    };
   });
+  await page.exposeFunction("sent",()=>{writes++;});
+  await page.evaluate(()=>{window.budgetAction=async(name,args,_signal,approved)=>{
+   if(name==="prepare_budget_email")return {ok:true,prepared:true,sent:false,...args,reviewId:"revision",to:"ficha.prueba@ejemplo.com"};
+   if(name!=="send_budget_email")return {ok:true};
+   if(!approved)return {sent:false,question:"¿Envío el presupuesto número 57 al correo ficha punto prueba arroba ejemplo punto com?"};
+   await window.sent();return {ok:true,sent:true,receiptVerified:true,budgetId:57,patientId:101};
+  }});
   await page.addScriptTag({content:app.text});
   await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
   await page.waitForFunction(()=>window.live);
@@ -113,7 +135,8 @@ try{
    assert.ok(offer.confirmationId&&offer.question,JSON.stringify(offer));
    assert.equal(writes,0,"preguntar no escribe");
    await page.evaluate(delta=>{window.saving=false;mock.emit({type:"session.output_transcript.delta",delta})},offer.question);
-   const confirmed={...args,confirmationId:offer.confirmationId};
+   if(offer.action)toolName=offer.action;
+   const confirmed={...(offer.arguments??args),confirmationId:offer.confirmationId};
    let result=await call(toolName,confirmed,answer,{partial,late:!early,during});
    if(retry){
     assert.equal(writes,0);assert.ok(String(result.message).includes(offer.question),"vuelve a preguntar por voz: "+JSON.stringify(result));

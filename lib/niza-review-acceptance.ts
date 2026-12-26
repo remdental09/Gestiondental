@@ -39,7 +39,25 @@ const recordSaves=new Set(["save_clinical_review","mark_teeth","set_tooth_status
   "save_reviewed_evolution","revise_existing_evolution"]);
 export const savesToRecord=(name:string)=>recordSaves.has(name);
 const yesWords=/\b(?:si|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|de acuerdo|afirmativo)\b/;
-const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante procede hazlo de acuerdo afirmativo niza por favor porfa muchas gracias ya".split(" "));
+const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante procede hazlo de acuerdo afirmativo niza por favor porfa muchas gracias ya claro correcto exacto perfecto esta bien eso que".split(" "));
+
+/** Envíos por correo: la pregunta ya leyó el destinatario (26-dic-2026, Luis: «Revisa el centro de diagnóstico»; «sí, mándalo»
+ * quedaba bloqueado porque la pregunta decía «¿Envío…?»). Basta un «sí» o una orden de envío al comenzar, dicho como sea. */
+const sends=new Set(["send_budget_email","send_appointment_email","document_email","digest_send"]);
+const sendOrder=/^(?:envi|mand|remit|despach)(?:a|e|al[ao]s?|ale|ales|asel[ao]s?|emosl[ao]s?|arl[ao]s?|ar)$/;
+const sendYes=/^(?:claro|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|correcto|exacto|perfecto|afirmativo|de acuerdo|por supuesto)\b/;
+const sendLater=/\b(?:otr[ao]s?|copia|tambien|ademas|despues|luego|manana|cuando|antes|primero|solo|solamente|si no)\b/;
+const spokenNumber=/^(?:\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|\w+cientos|quinientos|mil)$/;
+const toward=/^(?:a|al|para|de|del|correo|mail|email|direccion|casilla)$/;
+const sameTarget=new Set("a al para de del el la su ese este esa esta mismo misma por en paciente correo mail email direccion ella tiene registrado registrada".split(" "));
+/** Nombra un destinatario, número o momento que no estaba en la pregunta: ya no es la propuesta que se leyó.
+ * Desde que se nombra un destino, todo lo que sigue debe ser parte de la pregunta («al correo de Juan», «al correo personal»). */
+function changesSend(said:string,question:string):boolean {
+  const known=new Set(question.split(" ")),list=said.split(" ");
+  if(sendLater.test(said)||list.some(word=>!known.has(word)&&(word==="arroba"||spokenNumber.test(word))))return true;
+  const from=list.findIndex(word=>toward.test(word));
+  return from>=0&&(list[from-1]==="mi"||list.slice(from).some(word=>!known.has(word)&&!sameTarget.has(word)&&!courtesy.has(word)&&!sendOrder.test(word)));
+}
 
 /** Guardar una evolución como un presupuesto (26-dic-2026, Luis: «dale los dos cambios»).
  *
@@ -89,6 +107,13 @@ export class ReviewReply {
   private affirms(text:string){
     const said=words(text);
     if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
+    if(sends.has(this.name)){
+      // «Sí» con tilde: «si mañana viene…» no es una respuesta.
+      const first=said.replace(/^(?:(?:ya|po|bueno|niza|gracias) )+/,"");
+      const yes=/^(?:(?:ya|bueno|niza|gracias)[\s,.]+)*[¡!]*sí(?![\p{L}\p{N}])/iu.test(text.trim().normalize("NFC"))||
+        said==="ya"||said==="si"||sendYes.test(first)||sendOrder.test(first.split(" ")[0]);
+      if(yes)return !withdrawsReviewSave(text)&&!changesSend(said,this.question);
+    }
     return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
       this.onlyAsked(said)&&(yesWords.test(said)||said.split(" ").some(word=>this.asked(word)));
   }
@@ -99,7 +124,7 @@ export class ReviewReply {
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
     else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
-    else if(!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
+    else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(said,this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
   /** Se oyó una voz después de la pregunta, aunque el canal todavía no entregue palabras. */
   voice(){if(this.id)this.spoke=true;}
