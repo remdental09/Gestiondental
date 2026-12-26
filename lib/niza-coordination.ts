@@ -158,6 +158,16 @@ export class VoiceConfirmationTurns {
     const o=this.latest;
     return o&&o.scope===this.scope()&&pendingVoiceConfirmation(o.name,o.args)?o:undefined;
   }
+  /** Niza repitió el envío sin decir a qué pregunta responde (26-dic-2026, 19:16: se preguntó dos veces).
+   * Solo ubica la pregunta vigente del mismo documento, paciente y ficha: no autoriza. El ejecutor vuelve a cotejar folio,
+   * contenido y destinatario con ese permiso, y si algo cambió pregunta de nuevo. */
+  repeatedDelivery(name:string,args:Args,patient:unknown){
+    const o=this.active();
+    if(!o||o.name!==name||args.confirmationId!==undefined)return;
+    if(o.args.action!=="email")return o.key===voiceActionKey(name,args)?o.id:undefined;
+    const same=(value:unknown,expected:unknown)=>value===undefined||value===null||value===expected;
+    return args.email===true&&same(args.patientId??patient,o.args.patientId)&&same(args.documentId,o.args.documentId)?o.id:undefined;
+  }
   /** El modelo no decide el destino. Solo el coordinador puede reponer un ID omitido,
    * nunca sustituir uno incorrecto, y solamente para la misma versión completa. */
   bindReview(args:Args,audit?:ReviewGateAudit){
