@@ -28,8 +28,11 @@ test("usa el guardado existente, no un clic, y relee antes de escribir",()=>{
  assert.match(panel,/await liveDictationBridge.saveReview/);
  // Desde el 23-dic-2026 lo exige EvolutionSaveConsent: misma propuesta ofrecida, aunque cambie su número (tests/niza-una-confirmacion).
  assert.match(panel,/!saveConsent\.allows\(\{plan,revision:callArgs\.revision/);
- assert.match(review,/fresh=await reload\(\)/);
- assert.match(review,/chartReviewState\(fresh.toothStatuses\[patientId\]\)!==before/);
+ const revision=readFileSync(new URL("../lib/live-review-revision.ts",import.meta.url),"utf8");
+ assert.match(review,/fresh=await readReviewSnapshot\(\(\)=>reload\(/);
+ assert.match(review,/const problem=checkReread\(request,latest,patientId,fresh,before/);
+ assert.ok(review.indexOf("fresh=await readReviewSnapshot")<review.indexOf("const problem=checkReread")&&review.indexOf("const problem=checkReread")<review.indexOf("await confirm(false,approvedIds"));
+ assert.match(revision,/chartReviewState\(fresh.toothStatuses\[patientId\]\)!==before/);
  assert.match(review,/await confirm\(false,approvedIds,undefined,mobileVoiceReview\.current\?request\.isCurrent:undefined,request\.onMarks\)/);
  assert.match(review,/card.review\|\|card.askMaterial/);
 });
