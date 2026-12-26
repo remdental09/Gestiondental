@@ -1,5 +1,5 @@
 // Panel real, voz y revisor simulados: la orden de guardar ya aceptada resiste ruido mientras se relee la ficha,
-// y una orden expresa sin cierre de transcripción guarda tras el silencio. Ninguna ficha ni escritura externa.
+// y la llamada de Niza basta tras una respuesta que no niega ni corrige, aunque no llegue el cierre de la transcripción. Ninguna ficha ni escritura externa.
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 const require=createRequire(import.meta.url);
@@ -42,7 +42,10 @@ try{
   {name:"«corrige la pieza»",answer:"Sí, guárdala",during:["Corrige la pieza"],writes:0},
   {name:"ruido justo antes de guardar",answer:"Sí, guárdala",before:true,during:[],writes:1},
   {name:"orden sin cierre",answer:"Guárdala",partialOnly:true,during:[],writes:1},
-  {name:"«sí» suelto sin cierre ni pregunta oída",answer:"Sí",partialOnly:true,during:[],writes:0},
+  {name:"«sí» suelto sin cierre",answer:"Sí",partialOnly:true,during:[],writes:1},
+  {name:"otras palabras sin cierre",answer:"Está perfecto así, déjala guardada nomás",partialOnly:true,during:[],writes:1},
+  {name:"corrección sin cierre",answer:"Sí, pero cambia la pieza",partialOnly:true,during:[],writes:0},
+  {name:"pregunta en vez de respuesta",answer:"¿Qué pieza anotaste?",during:[],writes:0},
   {name:"negativa sin cierre",answer:"No la guardes",partialOnly:true,during:[],writes:0},
  ];
  let failed=0;

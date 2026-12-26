@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Guardar evoluciones como los presupuestos · 26 de diciembre de 2026
+
+Pedido por el profesional tras un recorrido iOS con #1232: el primer intento se bloqueó a los 18 s (`capture_overlap`, `review_final_missing`) y el segundo se verificó. La voz de Niza mezclada con el micrófono cancelaba el respaldo de una respuesta ya completa. Ahora un tramo cerrado se conserva.
+
+En voz, después de «¿la guardo?», la llamada de Niza autoriza la propuesta exacta (`ReviewReply`, `lib/niza-review-acceptance.ts`). Se comprueba que hubo una respuesta posterior y que no fue negativa, corrección ni pregunta; no se exige cierre de transcripción ni frase exacta. Se reemplazan las validaciones tardía, recuperada y directa de esta operación, junto con su espera de 18 s. Se mantienen ficha, revisión, permiso de un uso, relectura previa y posterior. El respaldo de audio corre durante la relectura y un «no» que contenga frena la escritura. Riesgo aceptado por el profesional: si Niza entiende un «sí» que no se dijo, la evolución se guarda. Si no se oyó la respuesta, en Manos libres Niza vuelve a preguntar por voz; el botón «Guardar esta evolución» queda solo en el modo con pantalla. El chat escrito y las demás operaciones no cambian. Falta la prueba con voz real.
+
 ## Guardado firme de evoluciones por voz · 26 de diciembre de 2026
 
 El recorrido iOS b02b3b74 (compilación a0227c1, #1229) registró dos bloqueos. El primero fue `review_final_missing`: el canal no entregó el cierre y el respaldo de audio devolvió un texto incompatible con el fragmento. El segundo pasó las validaciones y se anuló en `canCommit` tras unos 6 segundos de relectura; cualquier voz nueva, incluso ruido, invalidaba la orden ya aceptada. El registro no guarda qué condición cambió. Ambos se reprodujeron en el panel con una ficha ficticia.

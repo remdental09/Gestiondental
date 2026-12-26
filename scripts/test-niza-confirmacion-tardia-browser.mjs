@@ -83,13 +83,12 @@ try{
    assert.ok(plan.saveOffer?.confirmationId,JSON.stringify(plan));
    const result=await call("save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId},answer,{late:true,partialOnly,earlyPartial});
    const writes=await page.evaluate(()=>window.savedWrites);
-   assert.equal(writes,answer==="Sí"&&!partialOnly?1:0,JSON.stringify(result));
-   if(answer==="Sí"&&!partialOnly){
+   assert.equal(writes,answer==="Sí"?1:0,JSON.stringify(result));
+   if(answer==="Sí"){
     assert.equal(result.verified,true,JSON.stringify(result));
     await call("save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId},"Sí");
     assert.equal(await page.evaluate(()=>window.savedWrites),1,"no repetir con un permiso consumido");
    }else assert.notEqual(result.saved,true);
-   if(partialOnly)assert.equal(result.reason,"transcript_pending",JSON.stringify(result));
    assert.deepEqual(errors,[]);
    console.log("OK panel real / perfil",profile,"/ respuesta",answer,partialOnly?"(parcial)":"(final)",earlyPartial?"delta antes de llamada":"llamada antes del delta","/ escrituras simuladas",writes);
   }finally{await page.close()}

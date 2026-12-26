@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {namesReviewSave,reviewSaveStands,sameReviewAnswer,withdrawsReviewSave} from "../lib/niza-review-acceptance.ts";
+import {ReviewReply,reviewSaveStands,sameReviewAnswer,withdrawsReviewSave} from "../lib/niza-review-acceptance.ts";
 import {TranscriptRecovery} from "../lib/niza-transcript-recovery.ts";
-import {VoiceConfirmationTurns} from "../lib/niza-coordination.ts";
-import {askVoiceConfirmation} from "../lib/live-voice-confirm.ts";
 
 const accepted={turn:7,text:"Sí, guárdala",withdrawals:2};
 test("una orden aceptada resiste ruido y conversación ajena, y la retiran un no o una corrección",()=>{
@@ -15,9 +13,27 @@ test("una orden aceptada resiste ruido y conversación ajena, y la retiran un no
   // «No la guardes» y después «Gracias»: la negativa sigue valiendo.
   assert.equal(reviewSaveStands(accepted,{turn:9,text:"Gracias",withdrawals:3}),false);
 });
-test("solo una orden que nombra el guardado vale sin el cierre de la frase",()=>{
-  for(const text of ["Guárdala","Sí, guárdala","Guarda la evolución por favor"])assert.equal(namesReviewSave(text),true,text);
-  for(const text of ["Sí","Dale","No la guardes","Guárdala después","Sí, guárdala pero cambia la pieza"])assert.equal(namesReviewSave(text),false,text);
+test("tras la pregunta basta una respuesta que no niegue, corrija ni pregunte",()=>{
+  const ask="¿Guardo la evolución de Ficha Ficticia?";
+  const reply=(...said)=>{const r=new ReviewReply();r.offered("q",3,ask);said.forEach((text,i)=>r.hear(4+i,text));return r.problem("q");};
+  for(const text of ["Sí","Guárdala","Está perfecto así, déjala guardada","¿Puedes guardarla?"])assert.equal(reply(text),undefined,text);
+  for(const text of ["No la guardes","Sí, pero cambia la pieza","Falta la anestesia"])assert.equal(reply(text),"review_declined",text);
+  assert.equal(reply("¿Qué pieza anotaste?"),"review_reply_question");
+  // El silencio, el eco de la pregunta y lo dicho antes de preguntar no son respuestas.
+  for(const text of ["","¿Guardo","¿Guardo la evolución de Ficha Ficticia?"])assert.equal(reply(text),"review_turn_same",text);
+  const early=new ReviewReply();early.offered("q",3,ask);early.hear(3,"Sí, guárdala");
+  assert.equal(early.problem("q"),"review_turn_same");
+  // Un «gracias» no levanta la negativa; un «sí» nuevo, sí. Otra propuesta empieza de cero.
+  assert.equal(reply("No la guardes","Gracias"),"review_declined");
+  assert.equal(reply("Espera","Ya, guárdala"),undefined);
+  const next=new ReviewReply();next.offered("q",3,ask);next.hear(4,"Sí");next.offered("q2",5,ask);
+  assert.equal(next.problem("q2"),"review_turn_same");assert.equal(next.problem("q"),"review_order_binding");
+});
+test("una voz sin palabras espera al respaldo y solo vale con un sí claro",()=>{
+  const make=()=>{const r=new ReviewReply();r.offered("q",3,"¿La guardo?");r.voice();return r;};
+  const yes=make();assert.ok(yes.wordless);yes.recovered("Sí, guárdala");assert.equal(yes.problem("q"),undefined);
+  const no=make();no.recovered("No la guardes");assert.equal(no.problem("q"),"review_declined");
+  const other=make();other.recovered("Enjuágate la boca");assert.equal(other.problem("q"),"review_turn_same");
 });
 test("el respaldo acepta la misma respuesta cortada, nunca una contradicción",()=>{
   for(const [partial,full] of [["Guárd","Guárdala."],["Guárdalo","Sí, guárdala"],["Sí","Sí, guarda la evolución"]])
@@ -26,31 +42,24 @@ test("el respaldo acepta la misma respuesta cortada, nunca una contradicción",(
     assert.equal(sameReviewAnswer(partial,full),false,partial+full);
   assert.equal(withdrawsReviewSave("Sí, guárdala"),false);
 });
-async function recover(partial,full){
-  let now=100,stamp=null,accepts=0;
-  const events=[];
+async function recover(partial,full,overlap=false){
+  let now=100,stamp=null,accepts=0,release;
+  const events=[],heard=new Promise(done=>{release=done;});
   const r=new TranscriptRecovery({scope:()=>"A",question:()=>"q",now:()=>now,stamp:()=>stamp,valid:()=>true,
-    newVoice(){},suspendAuthority(){},observe(state){events.push(state);},transcribe:async()=>full,
+    newVoice(){},suspendAuthority(){},observe(state){events.push(state);},transcribe:async()=>{await heard;return full;},
     sameAnswer:sameReviewAnswer,accept(){accepts++;return true;}});
-  const run=(ms,voice=false)=>{for(let i=0;i<ms;i+=20){now+=20;r.frame(new Int16Array(320),voice,true);}};
+  const run=(ms,voice=false,isolated=true)=>{for(let i=0;i<ms;i+=20){now+=20;r.frame(new Int16Array(320),voice,isolated);}};
   run(600);run(400,true);stamp={turn:2,partial,scope:"A",question:"q"};r.partial(stamp,true);run(1600);
+  // Niza empieza a hablar y su eco entra por el micrófono cuando la respuesta ya está completa.
+  if(overlap)run(200,true,false);
+  release();
   await new Promise(done=>setImmediate(done));
-  return {accepts,last:events.at(-1),conflict:r.conflicted("q")};
+  return {accepts,last:events.at(-1)};
 }
-test("audio recuperado: cortado se acepta y contradictorio impide guardar con lo parcial",async()=>{
-  assert.deepEqual(await recover("Guárd","Guárdala."),{accepts:1,last:"recovered",conflict:false});
-  assert.deepEqual(await recover("Guárdala","No la guardes"),{accepts:0,last:"discarded",conflict:true});
+test("audio recuperado: cortado se acepta y contradictorio se descarta",async()=>{
+  assert.deepEqual(await recover("Guárd","Guárdala."),{accepts:1,last:"recovered"});
+  assert.deepEqual(await recover("Guárdala","No la guardes"),{accepts:0,last:"discarded"});
 });
-test("sin cierre la orden sigue atada a su propuesta, turno y ficha",()=>{
-  let scope=1;
-  const c=new VoiceConfirmationTurns(askVoiceConfirmation,()=>3,()=>scope);
-  const args={patientId:101,reviewId:"r",revision:"v1"};
-  const offer=c.ask("save_clinical_review",args,"¿Guardo la evolución de Ficha Ficticia?");
-  const exact={...args,confirmationId:offer.confirmationId};
-  const reply={turn:4,scope:1,text:"Guárdala",fresh:false,final:false,stale:false};
-  assert.equal(c.directReviewAnswer(exact,reply),true);
-  for(const change of [{turn:3},{turn:5},{scope:2},{fresh:true},{stale:true},{text:"No la guardes"},{text:"¿Guárdala?"}])
-    assert.equal(c.directReviewAnswer(exact,{...reply,...change}),false,JSON.stringify(change));
-  assert.equal(c.directReviewAnswer({...exact,revision:"v2"},reply),false);
-  scope=2;assert.equal(c.directReviewAnswer(exact,reply),false);
+test("la voz o el eco de Niza no cancela una respuesta que ya se grabó completa",async()=>{
+  assert.deepEqual(await recover("Sí","Sí, guárdala",true),{accepts:1,last:"recovered"});
 });

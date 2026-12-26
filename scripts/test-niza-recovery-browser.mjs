@@ -21,7 +21,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
    save:async request=>{
      window.saveAttempts++;
      if(window.readDelay)await new Promise(resolve=>setTimeout(resolve,window.readDelay));
-     if(!request.isCurrent()||request.canCommit?.()===false)throw Error('guardia');
+     if(!request.isCurrent()||request.canCommit?.()===false){if(window.readDelay)return {saved:false,blocked:true,reason:request.commitProblem?.()};throw Error('guardia');}
      // Relectura lenta de la ficha con voz nueva de fondo, como en el recorrido real del 26 de diciembre.
      if(window.noiseWhileSaving){
        voiceGain.gain.value=.15;await new Promise(done=>setTimeout(done,600));voiceGain.gain.value=0;
@@ -50,6 +50,7 @@ try{
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
+  ["Sí","overlap"],["Sí, guárdala en la ficha nomás","overlap"],["Sí, no guardes","overlap-no"],["Sí","local-no"],["","unanswered"],["Sí","hands-retry"],
   ...["native","switch","conflict","local-new","noise-saving","patient","busy","quota","manual","manual-change","retry",
       "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
  ];
@@ -71,7 +72,10 @@ try{
   let chatItem,chatResult;
   const scope="a".repeat(64),recordings=[],receipts=new Set();
   let compared=0;
-  const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
+  // El botón de respaldo existe solo en el modo con pantalla: esos casos corren en un navegador de computador.
+  const screenMode=scenario==="manual"||scenario==="manual-change";
+  const page=await browser.newPage(screenMode?{userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",viewport:{width:1280,height:850}}
+    :{userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(process.env.REVIEW_DELAY?42000:22000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   const handle=async route=>{
@@ -115,7 +119,7 @@ try{
      assert.ok(body.includes(Buffer.from("RIFF"))&&body.includes(Buffer.from("WAVE")),"audio WAV del mismo tramo");
      if(scenario==="busy"&&uploads===1)return route.fulfill({status:429,json:{code:"audio_busy"}});
      if(scenario==="quota")return route.fulfill({status:429,json:{limiteIa:true}});
-     if(scenario==="switch"||scenario==="patient")await new Promise(r=>setTimeout(r,1000));
+     if(["switch","patient","overlap","overlap-no"].includes(scenario))await new Promise(r=>setTimeout(r,1000));
      return route.fulfill({json:{text:recoveredOrder&&uploads===1?"Revisa la evolución":answer}});
    }
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
@@ -227,12 +231,16 @@ try{
      const result=await call("save_clinical_review",input,answer,{delay,final:!delay,start:6200,end:6800});
      const expected=delay?Number(answer==="Sí"):Number(answer==="Guarda");
      assert.equal(await page.evaluate(()=>window.savedWrites),expected,JSON.stringify(result));
-     if(delay)await waitStage(expected?"verified:review_input_final":["cancelled:review_input_final","blocked:review_declined"]);else if(!chat)await waitStage(expected?"verified:review_gate_order":["blocked:review_gate_order","cancelled:review_gate_order"]);
+     if(delay){
+       await waitStage("running:review_input_partial");
+       // El «no» llega durante la relectura y se detiene justo antes de escribir.
+       if(!expected)assert.equal(result.reason,"review_declined",JSON.stringify(result));
+     }else if(!chat)await waitStage(expected?"verified:review_gate_late":["blocked:review_gate_late","cancelled:review_gate_late"]);
      if(expected){
        assert.ok(result.verified);
        await call("save_clinical_review",input,answer,{final:true,start:7200,end:7800});
      }
-     assert.equal(await page.evaluate(()=>window.saveAttempts),expected);
+     assert.equal(await page.evaluate(()=>window.saveAttempts),delay?1:expected);
      assert.deepEqual(errors,[]);
      console.log("OK",profile,scenario,answer,expected);
      continue;
@@ -272,7 +280,7 @@ try{
        await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:", no guardes",event_id:"stop",start_ms:5610,end_ms:5900}));
      }
      const result=await pending;
-     const expected=scenario==="direct-closed"||scenario==="direct"&&["Sí","Sí, guárdala"].includes(answer)?1:0;
+     const expected=["direct-closed","direct-open","direct-missing"].includes(scenario)||scenario==="direct"&&["Sí","Sí, guárdala"].includes(answer)?1:0;
      if(!expected)await waitStage(["blocked:review_gate_late","cancelled:review_gate_late"]);
      if(expected){
        assert.equal(result.saved,true,JSON.stringify(result));
@@ -280,17 +288,24 @@ try{
        assert.ok(repeat.alreadySaved&&repeat.verified,JSON.stringify(repeat));
      }
      assert.equal(await page.evaluate(()=>window.savedWrites),expected);
-     assert.equal(await page.evaluate(()=>window.saveAttempts),expected);
+     assert.equal(await page.evaluate(()=>window.saveAttempts),delay?1:expected);
      assert.equal(uploads,0);
      assert.deepEqual(errors,[]);
      console.log("OK",profile,scenario,answer,expected);
      continue;
    }
-   if(["manual","manual-change","retry"].includes(scenario)){
-     const miss=await call("save_clinical_review",args,"S",{start:5300,end:5600});
+   if(["manual","manual-change","retry","hands-retry"].includes(scenario)){
+     const miss=await call("save_clinical_review",args,"",{silent:true});
      assert.equal(miss.reason,"transcript_pending",JSON.stringify(miss));
      assert.equal(await page.evaluate(()=>window.savedWrites),0);
-     if(scenario!=="retry"){
+     if(scenario==="hands-retry"){
+       assert.match(miss.message,/no se oyó la respuesta[\s\S]*¿Guardo/i);
+       await page.waitForTimeout(400);
+       assert.equal(await page.getByRole("button",{name:"Guardar esta evolución"}).count(),0,"en manos libres no hay nada que tocar");
+       // Niza repite la pregunta y el profesional contesta.
+       await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,event_id:"again",start_ms:5700,end_ms:6600}),plan.saveOffer.question);
+       await page.waitForTimeout(500);
+     }else if(scenario!=="retry"){
        // Debe bastar el primer bloqueo para ofrecer confirmación manual.
        const button=page.getByRole("button",{name:"Guardar esta evolución"}).first();
        await button.waitFor({timeout:4000});
@@ -312,15 +327,15 @@ try{
      await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Confirmas?",event_id:"o3",start_ms:5900,end_ms:6600}));
    }
    const delta=()=>page.evaluate(({scenario,fast})=>mock.emit({type:"session.input_transcript.delta",delta:["split","recovered-order"].includes(scenario)?"S":"Sí",event_id:"d3",
-     start_ms:fast?4870:scenario==="old-delta"?450:scenario==="retry"?7000:5300,end_ms:fast?5320:scenario==="old-delta"?900:scenario==="retry"?7450:5600,
+     start_ms:fast?4870:scenario==="old-delta"?450:["retry","hands-retry"].includes(scenario)?7000:5300,end_ms:fast?5320:scenario==="old-delta"?900:["retry","hands-retry"].includes(scenario)?7450:5600,
      ...(fast||["native","conflict"].includes(scenario)?{item_id:"answer"}:{})}),{scenario,fast});
    if(scenario==="early")await delta();
-   await page.evaluate(fast=>{
+   if(scenario!=="unanswered")await page.evaluate(fast=>{
      if(fast)mock.emit({type:"input_audio_buffer.speech_started",item_id:"answer",audio_start_ms:4870});
      voiceGain.gain.value=.15;
    },fast);
    await page.waitForTimeout(280);
-   if(scenario!=="early"&&!independent)await delta();
+   if(!["early","unanswered"].includes(scenario)&&!independent)await delta();
    await page.waitForTimeout(170);
    await page.evaluate(fast=>{
      voiceGain.gain.value=0;
@@ -342,10 +357,17 @@ try{
      await page.waitForTimeout(1800);
      await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Sí, pero no guardes",item_id:"answer"}));
    }
-   if(scenario==="local-new"){
+   if(scenario==="local-new"||scenario==="local-no"){
      await page.waitForTimeout(1800);
      await page.evaluate(()=>{voiceGain.gain.value=.15});
      await page.waitForTimeout(250);
+     await page.evaluate(()=>{voiceGain.gain.value=0});
+   }
+   if(scenario.startsWith("overlap")){
+     // Recorrido real del 26 de diciembre, 01:43: la voz de Niza se mezcla con el micrófono cuando la respuesta ya se está transcribiendo.
+     const deadline=Date.now()+5000;while(!uploads&&Date.now()<deadline)await page.waitForTimeout(10);
+     await page.evaluate(()=>{questionGain.gain.value=.15;voiceGain.gain.value=.15});await page.waitForTimeout(300);
+     await page.evaluate(()=>{questionGain.gain.value=0;voiceGain.gain.value=0});
    }
    if(scenario==="noise-saving"){
      await page.waitForTimeout(1800);
@@ -378,19 +400,24 @@ try{
      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"save"}}});
      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"save",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
    },{args});
+   if(scenario==="local-no"){
+     // La negativa entra después de la llamada de Niza, con sus palabras parciales y sin cierre.
+     await page.waitForTimeout(300);
+     await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:"No, espera",item_id:"next",event_id:"no",start_ms:9000,end_ms:9400}));
+   }
    await page.waitForFunction(()=>!!window.receipt,{},{timeout:25000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
+   const shouldSave=scenario==="overlap"||answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","quota","local-new","overlap","busy","retry","hands-retry","reread","late-reread","split","idless","early"].includes(scenario));
    assert.equal(writes,shouldSave?1:0,JSON.stringify({scenario,uploads,result}));
    if(scenario==="recovered-wrong-permission"){
-     await waitStage("blocked:review_gate_recovered");
+     await waitStage("blocked:review_gate_late");
      await waitStage("blocked:review_confirmation_wrong");
      assert.equal(await page.evaluate(()=>window.saveAttempts),0);
    }
-   if(scenario==="native")assert.equal(uploads,0);
+   if(["native","unanswered"].includes(scenario))assert.equal(uploads,0);
    else if(recoveredOrder)assert.equal(uploads,2,"una recuperación de la orden y otra de la respuesta");
-   else if(!["change","old-delta"].includes(scenario))assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
+   else if(!["change","old-delta","local-new","local-no"].includes(scenario))assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
    if(review){
      await page.waitForTimeout(700);
      if(scenario==="quota"){

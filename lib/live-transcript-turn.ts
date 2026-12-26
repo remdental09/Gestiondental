@@ -64,21 +64,10 @@ export class LiveInputTurns {
   private questionFloor=0;
   private spokenQuestion="";
   private spokenAt=0;
-  private questionEnd=0;
-  private answered="";
-  private openSpeech:string|null=null;
-  private closedItem="";
-  closedUtterance(){return !!this.item&&this.closedItem===this.item&&this.openSpeech===null&&!this.started&&!this.staleReply;}
-  /** El canal avisó que empezó a hablar y todavía no avisó que terminó. */
-  speechOpen(){return this.openSpeech!==null;}
-  answeredQuestion(question:string){
-    const target=comparable(question);
-    return this.openSpeech===null&&target.length>=12&&this.answered.endsWith(target)&&!this.staleReply;
-  }
   private staleReply=false;
   // La frontera pertenece a la propuesta, no a cada lectura. Un fragmento anterior
   // puede llegar tarde. Conserva la conversación pero nunca lo uses para aprobar.
-  asked(){this.answered="";this.questionEnd=0;this.questionFloor=this.timelineEnd;this.staleReply=false;this.spokenQuestion="";this.spokenAt=0;}
+  asked(){this.questionFloor=this.timelineEnd;this.staleReply=false;this.spokenQuestion="";this.spokenAt=0;}
   // Sin fragmentos del profesional, exigir la pregunta exacta que acaba de pronunciar Niza.
   heardQuestion(question:string,now:number){
     const target=comparable(question);
@@ -167,7 +156,6 @@ export class LiveInputTurns {
       this.timelineEnd=Math.max(this.timelineEnd,m.end_ms);
     if(type==="session.output_transcript.delta"&&typeof m.delta==="string"&&typeof m.start_ms==="number"&&m.start_ms>=this.questionFloor){
       this.spokenQuestion=(this.spokenQuestion+m.delta).slice(-600);this.spokenAt=now;
-      this.questionEnd=typeof m.end_ms==="number"&&m.end_ms>m.start_ms?m.end_ms:0;
     }
     const start=type==="input_audio_buffer.speech_started";
     const stop=type==="input_audio_buffer.speech_stopped";
@@ -199,14 +187,11 @@ export class LiveInputTurns {
       if (item && (item===this.pending || item===this.item)) return null;
       if (this.pending && item && this.pending!==item) remember(this.retired,this.pending);
       this.started=true;
-      this.closedItem="";this.openSpeech=item;
       this.pending=item;
       return {message:m};
     }
     if (stop) {
       if (item && this.pending && item!==this.pending) return null;
-      if(item&&this.openSpeech===item)this.closedItem=item;
-      if(!this.openSpeech||this.openSpeech===item)this.openSpeech=null;
       // El detector de silencio suele adelantarse a las últimas palabras.
       return {message:m};
     }
@@ -236,9 +221,6 @@ export class LiveInputTurns {
     const begin=words && !same && (this.started || !this.spoken || this.recovered&&this.localBoundary || !!(id && this.item) ||
       !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
     if (words) {
-      if(begin||this.ended)this.answered=this.boundary&&this.spokenAt>0&&now>=this.spokenAt&&now-this.spokenAt<15000&&
-        this.questionEnd>0&&typeof m.start_ms==="number"&&m.start_ms>=this.questionEnd&&
-        typeof m.end_ms==="number"&&m.end_ms>m.start_ms?comparable(this.spokenQuestion):"";
       this.spokenQuestion="";this.spokenAt=0;
       if(begin||this.ended)this.staleReply=false;
       if(typeof m.start_ms==="number"&&m.start_ms<this.questionFloor)this.staleReply=true;
@@ -264,7 +246,6 @@ export class LiveInputTurns {
       this.started=false;
       this.spoken=true;
       this.ended=done;
-      if(done&&(!this.openSpeech||this.openSpeech===id))this.openSpeech=null;
       this.boundary=false;
       this.toolAt=undefined;
     }

@@ -138,39 +138,6 @@ test("revocar el dictado previo conserva una sola pregunta de la misma ficha sin
  clearMobileClinicalOffers();assert.equal(a.c.bindReview(args),undefined);
 });
 
-test("confirmación directa solo para la revisión ofrecida y la respuesta afirmativa inmediata",()=>{
- const a=create(),q=a.ask(),call={...args,confirmationId:q.confirmationId};
- a.next();
- const reply={turn:4,scope:1,stale:false,fresh:false,final:false,text:"Sí, guárdala."};
- for(const text of ["Sí","Dale","Guarda la evolución","Sí, guárdala."])
-   assert.ok(a.c.directReviewAnswer(call,{...reply,text}));
- for(const text of ["","S","Sí, pero","Sí no","No guardes","¿Sí?","Sí, cambia la fecha","Guarda el presupuesto"])
-   assert.ok(!a.c.directReviewAnswer(call,{...reply,text}));
- for(const change of [{turn:3},{turn:5},{scope:2},{stale:true},{fresh:true},{final:true}])
-   assert.ok(!a.c.directReviewAnswer(call,{...reply,...change}));
- for(const change of [{patientId:102},{reviewId:"x"},{revision:"b"},{confirmationId:undefined},{confirmationId:"x"}])
-   assert.ok(!a.c.directReviewAnswer({...call,...change},reply));
- assert.ok(takeVoiceConfirmation(name,call));
- assert.ok(!a.c.directReviewAnswer(call,reply));
-});
-test("la confirmación directa requiere la pregunta pronunciada y no admite voz abierta ni solapada",()=>{
- const question="¿Guardo la evolución?";
- for(const start of [150,250]){
-   const t=new LiveInputTurns();
-   t.read({type:"session.input_transcript.delta",delta:"Prepara",start_ms:0,end_ms:50},5);
-   t.asked();
-   t.read({type:"session.output_transcript.delta",delta:question,start_ms:100,end_ms:200},10);
-   t.read({type:"input_audio_buffer.speech_started",item_id:"a"},11);
-   t.read({type:"session.input_transcript.delta",item_id:"a",delta:"Sí",start_ms:start,end_ms:350},12);
-   assert.ok(!t.answeredQuestion(question));
-   t.read({type:"input_audio_buffer.speech_stopped",item_id:"b"},13);
-   assert.ok(!t.answeredQuestion(question));
-   t.read({type:"input_audio_buffer.speech_stopped",item_id:"a"},14);
-   assert.equal(t.answeredQuestion(question),start===250);
-   assert.ok(!t.answeredQuestion("¿Guardo la cita?"));
-   t.asked();assert.ok(!t.answeredQuestion(question));
- }
-});
 test("Guarda después de releer es una orden nueva contra la misma propuesta, sin renovar el permiso",()=>{
  const a=create(),q=a.ask();a.next();assert.equal(a.ask().confirmationId,q.confirmationId);a.next();
  const reply={turn:5,scope:1,stale:false,fresh:false,final:true,text:"Guarda"};
