@@ -402,20 +402,21 @@ const editing=/^(?:edit|amend|revise|update|move|rename|manage|set|mark|fill|typ
 const reminderOrder=/^(.*?\b(?:recuerdame|recuerda que|(?:crea|creame|anota|anotame|agrega|pon|ponme|haz|hazme|programa|deja|dejame) (?:un|el|este) recordatorio))\b(.*)$/;
 // Un retiro vale aunque lo siga una explicación («no lo crees, me equivoqué»); ante la duda, detiene.
 const reminderWithdrawn=/\bno$|\b(?:esperate|detente|mejor no|ahora no|cancelal[ao]|dejal[ao]|olvidal[ao])\b|(?<!\b(?:de|me|te|le|nos|lo|la) )\bespera\b|\balto$|\b(?:no|nunca) (?:(?:quiero que|quiero|me) )*(?:(?:lo|la) (?:crees|generes|programes|guardes|registres|anotes|hagas)|(?:crear|guardar|anotar|registrar|programar)l[ao])\b|\b(?:no|nunca) (?:(?:quiero que|quiero|me) )*(?:crees|crear|generes|programes|programar|guardes|guardar|registres|registrar|anotes|anotar|hagas)(?: (?:el|ese|este|un|ningun) recordatorio\b|(?: (?:todavia|aun|ahora|por favor|gracias))*$)/;
-// «No la guardaste, guárdala» reclama por lo que ya pasó (26-dic-2026, 16:20): no es una negativa. En presente («¿por qué no la
-// guardas?») solo cuenta como reclamo si después viene la orden. «No la guardes… guárdala» sigue deteniendo.
-const before=String.raw`\b(?:no )?(?:y )?(?:por que )?(?:(?:todavia|aun) )?no (?:(?:me|se|la|lo|las|los) )*`;
-const pastComplaint=new RegExp(before+String.raw`(?:(?:guard|registr|grab)(?:aste|aron)|(?:ha|has|han|habia|quedo|esta|estaba) (?:(?:sido|quedado) )?(?:guard|registr|grab)ad[ao])\b(?: (?:todavia|aun))?`,"g");
-const presentComplaint=new RegExp(before+String.raw`(?:(?:guard|registr|grab)as|(?<=\bse (?:(?:me|la|lo) )?)(?:guard|registr|grab)a)\b(?=.*\b(?<!\bno )(?:guarda|registra|graba)(?:l[ao]s?)?\b)`,"g");
-// «Guardó» (pasado) y «guardo» (presente) solo se distinguen por la tilde, que replyWords quita.
-const pastTense=(text:string)=>text.normalize("NFC").replace(/(guard|registr|grab)ó(?!\p{L})/giu,"$1aron");
+// «No la guardaste, guárdala» reclama por lo que ya pasó y vuelve a pedirlo (26-dic-2026, 16:20): no es una negativa. Solo cuenta si
+// después viene la orden. «No la guardes… guárdala» y un «no» aparte («No, la guardaste antes») siguen deteniendo.
+const complaint=new RegExp(String.raw`\b(?:y )?(?:por que )?(?:(?:todavia|aun) )?no (?:(?:me|se|la|lo|las|los) )*(?:`+
+  String.raw`(?:guard|registr|grab)(?:aste|aron|as)|(?<=\bse (?:(?:me|la|lo) )?)(?:guard|registr|grab)a|`+
+  String.raw`(?:ha|has|han|habia|quedo|esta|estaba) (?:(?:sido|quedado) )?(?:guard|registr|grab)ad[ao])\b(?: (?:todavia|aun))?`+
+  String.raw`(?=.*\b(?<!\b(?:no|negativa) )(?:guarda|registra|graba)(?:l[ao]s?)?\b)`,"g");
+/** Quita los reclamos. Antes de perder tildes y comas, separa «guardó» (pasado) de «guardo» y marca el «no» que va solo. */
+const withoutComplaint=(text:string)=>replyWords(text.normalize("NFC").replace(/(guard|registr|grab)ó(?!\p{L})/giu,"$1aron")
+  .replace(/(?<!\p{L})no(?=\s*[,.;:!…])/giu,"negativa")).replace(complaint," ").replace(/\bnegativa\b/g,"no").replace(/ +/g," ").trim();
 /** Lo que se dijo sobre esta acción, sin los «no» que limitan otra cosa: «guárdalo, no lo imprimas». */
 export function aboutAction(tool:string,text:string):string{
   const words=replyWords(text);
   // «…, cancélalo» al final retira todo: la frase se evalúa entera.
   if(/\b(?:cancelal[ao]|dejal[ao]|olvidal[ao])$/.test(words))return text;
-  let said=replyWords(pastTense(text)).replace(pastComplaint," ").replace(presentComplaint," ").replace(/ +/g," ").trim();
-  if(said===replyWords(pastTense(text)))said=words;
+  let said=/\bno\b/.test(words)?withoutComplaint(text).replace(/\b(guard|registr|grab)aron\b/g,"$1o"):words;
   if(/^(?:create|update)_reminder$/.test(tool)){
     // «Recuérdame que no le cobres» dicta el contenido del aviso; solo un retiro del propio aviso lo detiene.
     const [,order,content]=reminderOrder.exec(said)??[];

@@ -5,7 +5,7 @@
 En iPhone, tras tres cambios de odontograma verificados, la evolución no se guardó: a las 16:19:31 por `review_permission_absent` y a las 16:20:43 por `review_declined`. No depende del odontograma ni del #1249.
 
 - Permiso: una frase anterior completada por el respaldo de audio (16:19:18) quedaba como orden recuperada; al volver a hablar, `invalidateRecoveredAuthority` (#1221, #1225) borraba el permiso de la propuesta. Ahora la propuesta de la misma ficha sigue esperando respuesta. Un «no» tampoco la borra: `ReviewReply` lo recuerda y solo un «guárdala» posterior la autoriza.
-- Reclamo: «no la guardaste, guárdala» o «no se guardó» se leían como negativa. `aboutAction` separa lo que ya pasó. «No la guardes», «espera» y las correcciones siguen deteniendo. El registro no guarda palabras: consta una orden de guardar junto a una negativa, no la frase exacta.
+- Reclamo: «no la guardaste, guárdala» o «no se guardó» se leían como negativa. `aboutAction` los separa solo si después viene la orden. «No la guardes», «No, la guardaste antes», «espera» y las correcciones siguen deteniendo. El registro no guarda palabras: consta una orden de guardar junto a una negativa, no la frase exacta.
 
 Pruebas en tests/niza-guardado-firme.test.mjs y scripts/test-niza-orden-directa-browser.mjs (casos «evolución»). Pendiente la voz real.
 

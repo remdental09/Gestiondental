@@ -63,7 +63,7 @@ const cases=[
  // La misma respuesta de Niza trae dos veces la acción y entre medio se oye otra conversación (revisión del #1249).
  {name:"tardío repetido en la misma respuesta",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"abre un poco más la boca",again:"misma",runs:1},
  // Recorrido real del iPhone, 16:19: una frase completada por el respaldo dejó sin permiso la propuesta y «guárdala» se bloqueó.
- ...[["¿Qué pieza anotaste?","Guárdala",1],["¿Qué pieza anotaste?","No| la guarda|ste,| guárdala",1],["¿Qué pieza anotaste?","No, espera| Guárdala",0],["¿Qué pieza anotaste?","Guárdala| No, espera",0],["¿Qué pieza anotaste?","No la guardaste, guárdala",1],["¿Qué pieza anotaste?","No la guardes",0],["¿Qué pieza anotaste?","Corrige la pieza",0]].map(([heard,after,runs])=>
+ ...[["¿Qué pieza anotaste?","Guárdala",1],["¿Qué pieza anotaste?","No| la guarda|ste,| guárdala",1],["¿Qué pieza anotaste?","No, espera| Guárdala",0],["¿Qué pieza anotaste?","Guárdala| No, espera",0],["¿Qué pieza anotaste?","No la guardaste, guárdala",1],["¿Qué pieza anotaste?","No la guardes",0],["¿Qué pieza anotaste?","No, la guardaste antes",0],["¿Qué pieza anotaste?","Corrige la pieza",0]].map(([heard,after,runs])=>
   ({name:"evolución: «"+heard+"» y luego «"+after+"»",tool:review,heard,backup:heard,after,runs})),
  {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
