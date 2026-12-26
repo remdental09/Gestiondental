@@ -63,3 +63,28 @@ test("audio recuperado: cortado se acepta y contradictorio se descarta",async()=
 test("la voz o el eco de Niza no cancela una respuesta que ya se grabó completa",async()=>{
   assert.deepEqual(await recover("Sí","Sí, guárdala",true),{accepts:1,last:"recovered"});
 });
+test("odontograma y periodontograma aceptan la respuesta como la evolución",()=>{
+  for(const name of ["mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam","revise_existing_evolution"]){
+    const reply=(...said)=>{const r=new ReviewReply();r.offered("q",3,"¿Marco la 1.4 ausente?",name);said.forEach((text,i)=>r.hear(4+i,text));return r.problem("q");};
+    for(const text of ["Sí","Márcala","Está bien así"])assert.equal(reply(text),undefined,name+text);
+    for(const text of ["No la marques","Sí, pero es la 15","Cambia la pieza"])assert.equal(reply(text),"review_declined",name+text);
+    assert.equal(reply("No la marques","Gracias"),"review_declined");
+    assert.equal(reply(""),"review_turn_same");
+  }
+});
+test("anular, eliminar, cobrar y enviar exigen oír un sí claro, sin esperar el cierre",()=>{
+  const cases=[["remove_existing_evolution","¿Confirmas anular la evolución?"],["delete_reminder","¿Elimino ese recordatorio?"],
+    ["register_budget_payment","¿Registro el pago?"],["send_appointment_email","¿Envío la cita?"],["press_button","Voy a pulsar «Firmar». ¿Lo hago?"]];
+  for(const [name,question] of cases){
+    const reply=(...said)=>{const r=new ReviewReply();r.offered("q",3,question,name);said.forEach((text,i)=>r.hear(4+i,text));return r.problem("q");};
+    for(const text of ["Sí","Sí, hazlo","Dale","Confirmo"])assert.equal(reply(text),undefined,name+text);
+    for(const text of ["No","Sí, pero espera","Mejor no","No, déjalo"])assert.equal(reply(text),"review_declined",name+text);
+    for(const text of ["Enjuágate la boca","Gracias","Mira esto"])assert.equal(reply(text),"review_reply_not_affirmative",name+text);
+    assert.equal(reply("Gracias","Sí"),undefined);
+    assert.equal(reply("Sí","No, espera"),"review_declined");
+    const mute=new ReviewReply();mute.offered("q",3,question,name);mute.voice();
+    assert.equal(mute.problem("q"),"review_reply_not_affirmative","una voz sin palabras no basta");
+  }
+  const r=new ReviewReply();r.offered("q",3,"¿Confirmas anular la evolución?","remove_existing_evolution");r.hear(4,"Anúlala");
+  assert.equal(r.problem("q"),undefined);
+});

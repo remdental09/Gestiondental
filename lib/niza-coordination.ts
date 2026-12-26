@@ -214,17 +214,6 @@ export class VoiceConfirmationTurns {
     }
     return this.latest!.misses;
   }
-  candidate(name:string,args:Args,turn:number,scope:number,early:boolean,unfinished=false):VoiceTicket|undefined{
-    const offer=this.latest;
-    if(offer?.presented!==undefined&&offer.presented>offer.turn&&turn===offer.presented+1&&
-       (early||unfinished)&&offer.scope===scope&&this.bindReview(args)===offer.id&&args.confirmationId===offer.id&&name===offer.name){
-      this.latest={...offer,turn:offer.presented};
-      return this.latest;
-    }
-    if(!offer || !(early && offer.turn===turn || (early || unfinished) && offer.turn+1===turn) || offer.scope!==scope || args.confirmationId!==offer.id ||
-      args.answer!==undefined || offer.key!==voiceActionKey(name,args) || !pendingVoiceConfirmation(name,args))return;
-    return offer;
-  }
   /** El rescate tampoco puede aprobar un permiso viejo que el modelo presente después de recibir el final. */
   matchesRecovered(name:string,args:Args,reply:VoiceReply,audit?:ReviewGateAudit){
     const offer=this.latest;
