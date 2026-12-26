@@ -127,7 +127,7 @@ import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
 import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
-import { changesOrder, onlyCourtesy, orderStands, type OrderMark } from "@/lib/niza-order-hold";
+import { onlyCourtesy, orderStands, rememberHeard, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
@@ -365,8 +365,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   /** Aplica un paso del turno de voz sobre los refs existentes (turno, frase final, texto). */
   // Un «no» dicho mientras se guarda queda anotado: un «gracias» posterior no devuelve la autorización.
   const reviewWithdrawalsRef=useRef(0);
-  // Frases que cambian una orden ya pedida, y el último turno que trajo algo más que cortesía.
-  const orderChangesRef=useRef(0);
+  // Lo oído en cada intervención, para saber si cambia una orden ya pedida, y la última que trajo algo más que cortesía.
+  const heardTurnsRef=useRef<HeardTurn[]>([]);
   const lastOrderTurnRef=useRef(-1);
   const reviewReplyRef=useRef(new ReviewReply());
   const applyTranscriptTurn=(step:(state:TurnState)=>TurnState)=>{
@@ -374,7 +374,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const next=step({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
     heldFinalRef.current=next.final;
     if(next.turn!==budgetTurnRef.current&&utteranceRef.current&&!onlyCourtesy(utteranceRef.current))lastOrderTurnRef.current=budgetTurnRef.current;
-    if(next.text!==utteranceRef.current&&changesOrder(next.text))orderChangesRef.current++;
+    rememberHeard(heardTurnsRef.current,next.turn,next.text);
     budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final&&!next.fresh;if(next.text!==utteranceRef.current&&withdrawsReviewSave(next.text))reviewWithdrawalsRef.current++;
     utteranceRef.current=next.text;transcriptFreshRef.current=next.fresh;
     if(!next.fresh)reviewReplyRef.current.hear(next.turn,next.text);
@@ -1816,7 +1816,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const speechItems=new VoiceItemOrigins();
       // Qué se había dicho y en qué ficha cuando Niza empezó cada respuesta: la orden aceptada se compara con eso.
       const orderMarks=new Map<string,OrderMark>();
-      const markOrder=():OrderMark=>({changes:orderChangesRef.current,withdrawals:reviewWithdrawalsRef.current,scope:handoffScope.current,at:performance.now()});
+      const markOrder=():OrderMark=>({turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current,scope:handoffScope.current,at:performance.now()});
       const responseKey=(raw:Record<string,unknown>)=>{
         const inner=raw.event as Record<string,unknown>|undefined;
         const id=(inner?.response as {id?:unknown}|undefined)?.id??inner?.response_id??raw.response_id;
@@ -1917,7 +1917,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if(channelRef.current!==channel)return;
         if(recoveredAuthorityTurn!==null&&recoveredAuthorityScope!==recoveryScope())invalidateRecoveredAuthority();
         if(!recovered&&inputTurns.recoveredConflict(message)){
-          invalidateRecoveredAuthority();voiceConfirmations.revoke();setManualReview(null);transcriptRecovery?.cancel();
+          invalidateRecoveredAuthority();
+          // Un envío ya aceptado solo se retira si lo que llegó niega o cambia el destinatario.
+          const wire=message.type==="response.event"&&message.event&&typeof message.event==="object"?message.event as Record<string,unknown>:message;
+          const said=String(wire.delta??wire.transcript??wire.text??"");
+          if(!reviewReplyRef.current.late(said))voiceConfirmations.revoke();
+          setManualReview(null);transcriptRecovery?.cancel();
           monitor.audioObservation(intentMode(),"audio_recovery_unresolved","uncertain");
         }
         const inputEvent=recovered??(startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied));
@@ -2054,8 +2059,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             const speechPendingAtCall=transcriptFreshRef.current;
             const withdrawalsAtCall=reviewWithdrawalsRef.current;
             const orderArrived=performance.now(),orderMark=orderMarks.get(responseKey(message))??markOrder();
-            const orderUnchanged=()=>!startsInChat&&!textTransportRef.current&&
-              orderStands(orderMark,orderArrived,{changes:orderChangesRef.current,withdrawals:reviewWithdrawalsRef.current,scope:handoffScope.current});
+            const orderUnchanged=(tool:string)=>!startsInChat&&!textTransportRef.current&&
+              orderStands(orderMark,orderArrived,{heard:heardTurnsRef.current,withdrawals:reviewWithdrawalsRef.current,scope:handoffScope.current},tool);
             let lateConfirmationBound=false;
             const turnIsCurrent=()=>!(recoveredAuthorityTurn===budgetTurnRef.current&&(!recoveryValid()||recoveredAuthorityScope!==recoveryScope()))&&
               (lateConfirmationBound ? budgetTurnRef.current===budgetTurnAtCall && !transcriptFreshRef.current
@@ -2212,7 +2217,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Una orden directa ya aceptada sigue en pie aunque después se oiga otra cosa. La detienen un «no», una corrección
               // u otra ficha. Las que llevan un permiso se juzgan con su propia pregunta (`accepted`).
               const orderHolds=()=>voiceInput&&(policy.kind==="effect"||policy.kind==="draft")&&
-                typeof callArgs.confirmationId!=="string"&&orderUnchanged();
+                typeof callArgs.confirmationId!=="string"&&orderUnchanged(policy.tool);
               // El destino implícito de un guardado por voz pertenece a la llamada,
               // no al borrador que pueda quedar activo cuando salga de la cola.
               const savingDocument=voiceInput&&policy.tool==="document_save";
@@ -2240,6 +2245,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Un texto dictado («Motivo del rechazo») viaja en `answer`: es contenido, no un «sí», y sigue por sus controles.
               // Si la transcripción sí cerró, lo que no se guarda en la ficha sigue por sus controles de siempre.
               const recordSave=savesToRecord(item.name)||reviewReplyRef.current.savesRecord(callArgs.confirmationId);
+              if(voiceInput&&parsedInput&&isDelivery(policy.tool)){
+                const asked=voiceConfirmations.repeatedDelivery(item.name,callArgs,patientAtCall);
+                if(asked&&reviewReplyRef.current.answered(asked))callArgs={...callArgs,confirmationId:asked};
+              }
               const deliveryReply=voiceInput&&isDelivery(policy.tool)&&typeof callArgs.confirmationId==="string";
               const answerCall=deliveryReply||voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
                 (recordSave||!budgetTranscriptFinalRef.current||transcriptFreshRef.current||!!reviewReplyRef.current.problem(String(callArgs.confirmationId)));
@@ -2291,7 +2300,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   (isDelivery(policy.tool)&&answering()?"review_final_missing":undefined);
                 const waited=performance.now()-started;
                 if(!reason){
-                  directReview=true;if(reviewCall||recordSave)acceptReview();
+                  directReview=true;if(reviewCall||recordSave)acceptReview();else reply.grant(answerId!);
                   budgetTurnAtCall=budgetTurnRef.current;turnAtCall=utteranceRef.current;lateConfirmationBound=true;
                   reportGate("review_gate_late",undefined,waited);
                   observe("confirmation_direct","ok",waited);
@@ -2594,8 +2603,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 }
               }
               // Se oyó otra frase después de la orden: dejar que termine, porque puede ser un «no» que todavía no llega completo.
-              if(policy.kind==="effect"&&orderHolds()&&(!turnIsCurrent()||responseOutdated()))
-                for(let waited=0;waited<1500&&orderHolds()&&!budgetTranscriptFinalRef.current&&!speechSettled(600);waited+=50){
+              // Un trozo suelto («…para») todavía no dice si la orden cambia: se juzga la frase asentada.
+              if(voiceInput&&policy.kind==="effect"&&typeof callArgs.confirmationId!=="string"&&(!turnIsCurrent()||responseOutdated()))
+                for(let waited=0;waited<1500&&!withdrawn()&&!budgetTranscriptFinalRef.current&&!speechSettled(600);waited+=50){
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                   if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
                 }
@@ -2635,14 +2645,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
               const patientConflict=conflictingPatient(explicitScope,callArgs.patientId);
-              // Una cortesía después de la respuesta no cambia el permiso. Una orden nueva,
-              // otra persona, otra pregunta, una rectificación o un vencimiento sí lo invalidan.
+              // Lo que se oiga después de aceptar el envío no lo cambia: ruido, cortesía u otra conversación.
+              // Una negativa, otro destinatario, otra pregunta u otra ficha sí lo detienen.
               const deliveryStands=()=>!!answerId&&answerCall&&directReview&&isDelivery(policy.tool)&&
-                voiceConfirmations.active()?.id===answerId&&reviewReplyRef.current.accepted(answerId)&&
-                originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
-                editAtCall===navigationRevision()&&inputTurns.replyInWindow()&&!transcriptFreshRef.current&&
-                withdrawalsAtCall===reviewWithdrawalsRef.current&&lastOrderTurnRef.current===budgetTurnAtCall&&
-                onlyCourtesy(utteranceRef.current);
+                reviewReplyRef.current.stands(answerId)&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                editAtCall===navigationRevision()&&withdrawalsAtCall===reviewWithdrawalsRef.current;
+              // Una voz recién oída puede ser un «no»: un momento para sus palabras, una sola vez por voz.
+              let checkedVoiceAt=-Infinity;
+              const hearOut=async()=>{
+                if(localVoiceAt===checkedVoiceAt)return;
+                while(performance.now()-localVoiceAt<1200&&reviewReplyRef.current.stands(answerId)&&channel.readyState==="open")
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+                checkedVoiceAt=localVoiceAt;
+              };
               const contextGate=(kind:string,scopeChanged:boolean)=>executionContextProblem({
                 kind,turnCurrent:(turnIsCurrent()||orderHolds()||deliveryStands())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds()&&!deliveryStands(),scopeChanged
               });
@@ -2758,8 +2773,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const changedBeforeDispatch=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect" && contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current);
               // Revalidar después de las esperas de la cola. El ejecutor consume el permiso
               // una sola vez contra sus datos definitivos, incluidos folio y destinatario.
-              if(!taskStop&&answerCall&&isDelivery(policy.tool)&&answerId&&
-                 (reviewReplyRef.current.problem(answerId)||transcriptFreshRef.current||!inputTurns.replyInWindow())){
+              if(!taskStop&&answerCall&&directReview&&isDelivery(policy.tool)){
+                await hearOut();
+                if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+              }
+              if(!taskStop&&answerCall&&isDelivery(policy.tool)&&!deliveryStands()){
                 observe("confirmation_mismatch","blocked");
                 taskStop={blocked:true,message:"La respuesta cambió. Conserva lo preparado y confirma el envío antes de continuar."};
               }
@@ -2769,17 +2787,29 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Entre la vista previa y el POST puede entrar una negativa. Al llegar aquí el
               // permiso puede estar consumido por el ejecutor, pero la respuesta sigue vinculada.
               const observedDocumentRequest=observeDocumentRequest(observe);
-              const docRequest:typeof fetch=(input,init)=>{
-                if(init?.method==="POST"&&policy.tool==="document_email"&&answerCall&&answerId&&
+              let deliveryWithdrawn=false;
+              const docRequest:typeof fetch=async(input,init)=>{
+                const guarded=init?.method==="POST"&&policy.tool==="document_email"&&answerCall&&!!answerId;
+                if(guarded)await hearOut();
+                if(guarded&&
                   (!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||
                    channel.readyState!=="open"||stopLedgerRef.current.stopped||uiPausedRef.current||
                    patientAtCall!==screenRef.current?.patientId||originScope!==handoffScope.current||
-                   transcriptFreshRef.current||!inputTurns.replyInWindow()||withdrawn()||
-                   withdrawalsAtCall!==reviewWithdrawalsRef.current||!reviewReplyRef.current.accepted(answerId))){
-                  observe("confirmation_mismatch","blocked");
+                   withdrawn()||withdrawalsAtCall!==reviewWithdrawalsRef.current||!reviewReplyRef.current.stands(answerId))){
+                  observe("confirmation_mismatch","blocked");deliveryWithdrawn=true;
                   return Promise.resolve(Response.json({error:"La autorización cambió antes de enviar. Revisa el documento y vuelve a confirmar."},{status:409}));
                 }
                 return observedDocumentRequest(input,init);
+              };
+              // Si se detuvo entre emitir y enviar, decir en qué quedó el documento.
+              const deliveryOutcome=(text:string)=>{
+                if(!deliveryWithdrawn)return text;
+                try{
+                  const result=JSON.parse(text) as Record<string,unknown>;
+                  const emitted=result.emitted===true;
+                  return JSON.stringify({...result,done:false,verified:false,emailed:false,cancelled:true,reason:"order_declined",
+                    message:(emitted?"El documento está emitido, pero no se envió":"No se envió el documento")+": se retiró o cambió la autorización. Dilo así y espera una nueva instrucción."});
+                }catch{return text;}
               };
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
@@ -3611,6 +3641,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       if (!response.ok) throw new Error("lectura");
                       return response.json();
                     }, contentSent && typeof contentSent === "object" ? contentSent as Record<string, unknown> : null), v => { try { const r = JSON.parse(v); return r.verified === true ? "ok" : r.verificationFailed ? "failed" : "uncertain"; } catch { return "uncertain"; } });
+                  output = deliveryOutcome(output);
                   }
                 } else if (liveDocumentNames.has(item.name)) {
                   // Receta o certificado por voz: abre «Documentación» de la ficha abierta y deja que el formulario escriba y guarde.
@@ -3631,6 +3662,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     if (!response.ok) throw new Error("lectura");
                     return response.json();
                   }, contentSent && typeof contentSent === "object" ? contentSent as Record<string, unknown> : null), v => { try { const r = JSON.parse(v); return r.verified === true ? "ok" : r.verificationFailed ? "failed" : "uncertain"; } catch { return "uncertain"; } });
+                  output = deliveryOutcome(output);
                 } else if (liveReminderNames.has(item.name)) {
                   // Recordatorios por voz: se guardan sin preguntar; eliminar pide antes su «sí» hablado.
                   if (item.name === "delete_reminder" && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, "¿Elimino ese recordatorio?"));

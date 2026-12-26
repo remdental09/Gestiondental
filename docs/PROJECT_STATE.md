@@ -35,7 +35,7 @@ Pruebas en tests/niza-guardado-firme.test.mjs y scripts/test-niza-orden-directa-
 
 Luis: «Simplifica». En iPhone, a las 13:14, una receta no se guardó (`stale_turn`) porque un trozo de voz llegó 0,56 s después de la orden y se contó como turno nuevo.
 
-- Una orden directa por voz (guardar, agendar, recordar, presupuestar) se compara con lo dicho cuando Niza empezó su respuesta (`lib/niza-order-hold.ts`). La detienen un «no», una corrección (otro dato, monto, día u hora) u otra ficha. «Por favor», «gracias» u otra conversación no la anulan.
+- Una orden directa por voz (guardar, agendar, recordar, presupuestar) se compara con lo dicho cuando Niza empezó su respuesta (`lib/niza-order-hold.ts`). La detienen un «no», una corrección (otro dato, monto, día u hora) u otra ficha. «Por favor», «gracias» u otra conversación no la anulan. Al guardar, emitir, imprimir o enviar algo ya preparado, «al paciente» o «para que lo firme» no cambian la orden. Un envío aceptado sigue en pie con ruido o conversación.
 - Un «por favor» suelto no crea una orden nueva: repetir la misma llamada no escribe dos veces (`courtesySince` en `TurnEffects`).
 - Si se oye otra frase tras la orden, se espera hasta 1,5 s a que termine, por si es un «no».
 - Los clics y campos de pantalla conservan su control de turno. Lo que lleva un permiso se juzga con su propia pregunta.

@@ -6,6 +6,12 @@ import {aboutAction,declinesClinicalWrite,lateVoiceAffirmation} from "./live-voi
  */
 const words=(text:string)=>text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 
+/** Colas que no cambian nada de un documento o presupuesto ya preparado: a quién pertenece y para qué es.
+ * Cualquier otra palabra («al paciente Pedro», «a otro correo») deja de ser una cola. */
+const tailPart=/(?:^| )(?:(?:a|al|para|de|del) (?:(?:el|la|mismo|misma) )*paciente|(?:a|por|al|en) (?:(?:el|su|mismo) )*(?:correo|mail|email)(?: electronico)?|para (?:que )?(?:(?:me|se|nos) )?(?:(?:lo|la|los|las) )?(?:pueda )?(?:firme|firmen|firmar(?:l[ao]s?)?|vea|vean|ver(?:l[ao]s?)?|revise|revisen|revisar(?:l[ao]s?)?|tenga|reciba|lea)|para (?:la|su) firma|por favor|porfa|gracias)$/;
+const dropTail=(said:string)=>{let text=said;while(tailPart.test(text))text=text.replace(tailPart,"");return text;};
+export const neutralTail=(said:string)=>!!said&&!dropTail(said);
+
 /** Lo que se dijo después de aceptar retira o cambia la propuesta. Ruido, «gracias» u otra conversación no lo hacen. */
 export function withdrawsReviewSave(heard:string):boolean {
   const text=aboutAction("save_clinical_review",heard);
@@ -86,11 +92,14 @@ export class ReviewReply {
   private heardWords=false;
   private withdrawn=false;
   private last="";
+  // Envío que ya pasó sus controles: el ruido o una conversación no lo cortan; una negativa u otro destinatario, sí.
+  private granted=false;
+  private lateText="";
   /** Una pregunta nueva empieza de cero; releer la misma no borra lo ya contestado. */
   offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
     this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
-    this.affirmed=this.spoke=this.heardWords=this.withdrawn=false;this.last="";
+    this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.granted=false;this.last=this.lateText="";
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
   private echo(said:string){
@@ -119,7 +128,7 @@ export class ReviewReply {
       const first=said.replace(/^(?:(?:ya|po|bueno|niza|gracias) )+/,"");
       const yes=/^(?:(?:ya|bueno|niza|gracias)[\s,.]+)*[¡!]*sí(?![\p{L}\p{N}])/iu.test(text.trim().normalize("NFC"))||
         said==="ya"||said==="si"||sendYes.test(first)||sendOrder.test(first.split(" ")[0]);
-      if(yes)return !withdrawsReviewSave(text)&&!changesSend(said,this.question);
+      if(yes)return !withdrawsReviewSave(text)&&!changesSend(dropTail(said),this.question);
     }
     return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
       this.onlyAsked(said)&&(yesWords.test(said)||said.split(" ").some(word=>this.asked(word)));
@@ -135,12 +144,33 @@ export class ReviewReply {
     const text=aboutAction(this.name,heard);
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
+    if(this.granted){
+      if(this.withdraws(text)||this.redirects(said)){this.withdrawn=true;this.affirmed=false;}
+      else if(this.withdrawn&&this.affirms(text)){this.withdrawn=this.granted=false;this.affirmed=true;}
+      return;
+    }
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
-    else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(said,this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
+    else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
+  private redirects(said:string){
+    return /\barroba\b|\b(?:otr[ao]|nuev[ao]) (?:correo|mail|email|direccion|casilla|destinatario|persona|paciente)\b|\b(?:correo|mail|email|direccion|casilla) (?:de|del|personal)\b/.test(said)||
+      /^(?:a|al|para)(?! ver\b) \w/.test(said)&&!neutralTail(said)&&changesSend(said,this.question);
+  }
+  /** El envío pasó sus controles con esta respuesta. */
+  grant(id:string){if(this.awaits(id)&&sends.has(this.name)&&!this.problem(id))this.granted=true;}
+  stands(id:string|undefined){return !!id&&this.awaits(id)&&this.granted&&!this.withdrawn;}
+  /** Trozos que contradicen la frase recuperada y que el canal descarta: se juntan para no perder un «no». */
+  late(text:string):boolean {
+    if(!this.granted)return false;
+    this.lateText=(this.lateText+text).slice(-600);
+    this.hear(this.turn+1,this.lateText);
+    return !this.withdrawn;
+  }
+  /** Alguien contestó después de la pregunta; si autoriza o no lo decide `problem`. */
+  answered(id:string){return this.awaits(id)&&this.spoke;}
   /** Se oyó una voz después de la pregunta, aunque el canal todavía no entregue palabras. */
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */

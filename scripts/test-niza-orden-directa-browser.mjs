@@ -37,7 +37,17 @@ const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create
 const review=["save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1"}];
 const recipe=["fill_clinical_document",{kind:"receta",patientId:101,save:true}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
+const consent={tool:["fill_clinical_document",{kind:"consentimiento",patientId:101,documentId:9,email:true}]};
 const cases=[
+ // Tras aceptar el envío se oye algo más, con el respaldo de audio completando la respuesta. `issued`: documentos emitidos.
+ ...[["ruido",1],["gracias",1],["Abre un poco más la boca",1],["No lo mandes",0]].flatMap(([during,runs])=>[
+  {name:"envío aceptado y luego «"+during+"»",...consent,heard:"Mándaselo",backup:"Mándaselo",during,runs},
+  {name:"borrador emitido y luego «"+during+"»",...consent,heard:"Sí",backup:"Sí",during,runs,draft:true,issued:1}
+ ]),
+ {name:"envío repetido sin identificador",...consent,heard:"Mándaselo",backup:"Mándaselo",omitId:true,runs:1},
+ {name:"envío repetido sin identificador y sin un «sí»",...consent,heard:"Abre un poco más la boca",backup:"Abre un poco más la boca",omitId:true,runs:0},
+ // Recorrido real del iPhone, 18:43: la orden siguió en otro trozo y se anuló. `runs`: llega a preguntar.
+ ...[["al paciente",1],["para que lo firme",1],["a otro correo",0],["no, no lo mandes",0]].map(([tail,runs])=>({name:"orden de envío que continúa: «"+tail+"»",...consent,heard:"-",backup:"-",tail,runs})),
  ...[["Mánd|aselo",1],["Sí,| no lo envíes",0],["A otro correo",0],["Mánd",0],["Mándaselo",0],["Mánd",1,"Mándaselo"]].map(([heard,runs,completion])=>({
    name:"consentimiento 18:44 / "+heard+(completion?" con respaldo":""),tool:["fill_clinical_document",{kind:"consentimiento",patientId:101,documentId:9,email:true}],heard,runs,
    backup:completion??heard.replaceAll("|","")
@@ -76,15 +86,21 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+ for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
   if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=toolName==="save_clinical_review";
   const delivery=args.email===true;
   const to="test@example.invalid";
-  let sent=0,previews=0;
-  if(delivery)document={id:9,patientId:101,status:"emitido",verifyToken:"fixture",registration:{qrUrl:"fixture"},kind:"consentimiento",createdAt:"2030-01-01T00:00:00Z",title:"Consentimiento",content:"{}"};
+  let sent=0,previews=0,issued=0;
+  // Voz nueva en el micrófono entre la autorización y el envío; con palabras, salvo el ruido.
+  const interrupt=async()=>{
+   await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(400);
+   if(during!=="ruido")await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,event_id:"during",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300}),during);
+   await page.evaluate(()=>{voiceGain.gain.value=0});
+  };
+  if(delivery)document={id:9,patientId:101,status:draft?"borrador":"emitido",verifyToken:"fixture",registration:{qrUrl:"fixture"},kind:"consentimiento",createdAt:"2030-01-01T00:00:00Z",title:"Consentimiento",content:"{}"};
   const handle=async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -100,10 +116,16 @@ try{
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
    }
    if(delivery&&path==="/api/documentos/enviar"&&request.method()==="GET"){
-    if(heard==="Mándaselo"&&++previews===2){
+    previews++;
+    if(during&&!draft&&previews===2)await interrupt();
+    if(name.startsWith("consentimiento")&&heard==="Mándaselo"&&previews===2){
       await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"No lo mandes",event_id:"withdraw"}));
     }
     return route.fulfill({json:{preview:{patientName:"Ficha Ficticia",to}}});
+   }
+   if(delivery&&path==="/api/documentos/emitir"){
+    issued++;document={...document,status:"emitido"};if(during)await interrupt();
+    return route.fulfill({json:{document}});
    }
    if(delivery&&path==="/api/documentos/firma"){
     sent++;
@@ -250,20 +272,39 @@ try{
     await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Busca a Ficha Ficticia"}));
     await invoke("find","find_patient",{query:"Ficha Ficticia"});
     await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Envía el consentimiento por correo"}));
+    if(tail){
+     await page.evaluate(()=>{
+      mock.emit({type:"session.output_transcript.delta",delta:"Listo",event_id:"t0"});
+      mock.emit({type:"session.input_transcript.delta",delta:"Envía el consentimiento por correo",event_id:"t1"});
+      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"tail"}}});
+      mock.emit({type:"session.output_transcript.delta",delta:"Ya",event_id:"t2"});
+     });
+     await page.evaluate(({tail,name,args})=>{
+      window.receipt=null;
+      mock.emit({type:"session.input_transcript.delta",delta:tail,event_id:"t3"});
+      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"tail",item:{type:"function_call",call_id:"tail",name,arguments:JSON.stringify(args)}}});
+     },{tail,name:toolName,args});
+     await page.waitForFunction(()=>!!window.receipt,null,{timeout:12000});
+     const result=await page.evaluate(()=>window.receipt);
+     assert.equal(Number(!!result.needsVoiceConfirmation),runs,JSON.stringify(result));
+     assert.equal(sent,0);assert.deepEqual(errors,[]);console.log("OK",profile,name);return;
+    }
     const offer=await invoke("ask",toolName,args);
     assert.ok(offer.needsVoiceConfirmation&&offer.confirmationId,JSON.stringify(offer));
     assert.equal(sent,0);
     await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:Math.round(performance.now())}),offer.question);
     await page.waitForTimeout(700);
     await voice(400,heard);
-    const answer={...args,confirmationId:offer.confirmationId};
+    const answer=omitId?args:{...args,confirmationId:offer.confirmationId};
     const result=await invoke("reply",toolName,answer);
     assert.equal(sent,runs,JSON.stringify(result));
-    if(heard==="Mándaselo")assert.equal(previews,2);
+    assert.equal(issued,issues);
+    if(draft&&!runs)assert.match(result.message,/emitido, pero no se envió/);
+    if(name.startsWith("consentimiento")&&heard==="Mándaselo")assert.equal(previews,2);
     if(heard==="Mánd"&&runs)assert.equal(uploads,1);
     if(runs){
       assert.equal(result.emailed,true);
-      await invoke("repeat",toolName,answer);
+      if(!omitId)await invoke("repeat",toolName,answer);
       assert.equal(sent,1);
     }
     assert.deepEqual(errors,[]);

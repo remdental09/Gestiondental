@@ -116,6 +116,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
   },
   {
+    id: "envio-aceptado-sigue-en-pie", tipo: "motor", motores: "base",
+    orden: ["envía el documento por correo", "para que lo firme"], ejemplo: "Envía el consentimiento al paciente para que lo firme",
+    regla: "Pregunta una sola vez por envío y repite la llamada con su confirmationId. Lo que se oiga después de aceptarlo no lo cambia, salvo una negativa u otro destinatario. Si quedó emitido sin enviar, dilo.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "stands(id:string|undefined)" },
+    origen: { fecha: "2026-12-26", motivo: "A las 18:43 la continuación de la frase anuló un envío; a las 19:16 se preguntó dos veces; un ruido podía dejar el documento emitido y sin enviar (Luis: «Ok termina todo»)." },
+    prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
+  },
+  {
     id: "coordinacion-turno-destino-recibo", tipo: "motor", motores: "base",
     orden: ["comprueba si se guardo", "antes de volver a intentarlo", "repetir", "reintentar", "ya se guardo"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
     regla: "Mantén el destino de cada orden. Una frase posterior que no niega ni corrige no anula la orden ya aceptada. Si cambia la ficha, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",
