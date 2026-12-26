@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Saludo de Manos libres en Android · 26 de diciembre de 2026
+
+En dos de tres inicios de Android, el primer indicador del halo se registró unos ocho segundos después de conectar y tras una entrada del profesional. El tercero no tuvo medición suficiente. La versión anterior enviaba el saludo al crear la sesión, antes de conectar WebRTC. La instrucción enviada no acreditaba que el dispositivo hubiera recibido el saludo. No hay audio original para atribuir con certeza el fallo.
+
+El cliente Android compatible solicita el saludo una sola vez al coincidir sesión iniciada y reproductor activo. Si el usuario o Live ya intervino, lo omite. Si la pista está enlazada y reproduciendo pero espera datos, se evita esperar indefinidamente el primer paquete. El saludo conserva el nombre y la oferta de retomar sin autorizar acciones. iPhone, escritorio, reanudación de llamadas y clientes anteriores conservan su ruta. Probar con scripts/test-niza-android-output.mjs y PROFILE android, android-first, android-user e iphone. Canal simulado y señal de laboratorio, pendiente confirmar con voz real.
+
 ## Android sin voz ni halo · 26 de diciembre de 2026
 
 A las 16:55 y 16:59 en Android, Manos libres registró conexión, evento de salida y paquetes en distinto orden. Un evento también puede ser una transcripción. La versión observada no midió energía recibida, rechazo inicial del reproductor ni señal del halo. La causa original sigue indeterminada.

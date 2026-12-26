@@ -896,6 +896,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const launcherUsedRef = useRef(false);
   const sessionIdRef = useRef("");
   const greetingRef = useRef("");
+  const onGreetingPlayback=useRef<(()=>void)|null>(null);
   const activityRef = useRef(false);
   const pendingCallsRef = useRef(0);
   const responseBusyRef = useRef(false);
@@ -965,6 +966,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   }, []);
 
   const releaseMedia = useCallback(() => {
+    onGreetingPlayback.current=null;
     rescue.endCall();
     monitorRef.current?.stop("closed");
     localOffer.current?.cancel();
@@ -1608,6 +1610,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     finalizedRef.current = false;
     sessionIdRef.current = "";
     greetingRef.current = "";
+    onGreetingPlayback.current=null;
+    const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&enginePlatform()==="android"&&
+      (launcherRef.current||launcherUsedRef.current||nizaModeRef.current==="manos");
+    let greetingSuperseded=false;
     activityRef.current = false;
     setSteps([]); shownMoveRef.current = null;
     pendingCallsRef.current = 0;
@@ -1716,8 +1722,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           const player=audioRef.current;
           const currentPlayer=()=>peerRef.current===voicePeer&&audioRef.current===player&&player.srcObject===remote&&!chatOpenRef.current;
           if (!chatOpenRef.current) void player.play().then(() => {
-            if(currentPlayer()&&androidHandsFree(navigator.userAgent,floating,false))
+            if(currentPlayer()&&androidHandsFree(navigator.userAgent,floating,false)){
               monitor.audioObservation(intentMode(),"audio_output_play","ok");
+              onGreetingPlayback.current?.();
+            }
           }, error => {
             if (!currentPlayer()) return;
             if(androidHandsFree(navigator.userAgent,floating,false)){
@@ -1917,6 +1925,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           }
           const voiceEvent=expectedVoiceEvent(message);
           const outputType=message.type==="response.event"?(message.event as {type?:string}|undefined)?.type:message.type;
+          if(greetOnPlayback&&!recovered&&(outputType==="input_audio_buffer.speech_started"||
+            stage==="audio_input_delta"||stage==="audio_input_final"||voiceEvent==="begin"||stage==="audio_output_generated")){
+            if(onGreetingPlayback.current)monitor.audioObservation(intentMode(),"audio_greeting_skipped","ok");
+            greetingSuperseded=true;
+            onGreetingPlayback.current=null;
+          }
           if(outputType==="output_audio_buffer.cleared"||outputType==="response.cancelled"){
             outputEvidence.current.responseAt=expectedVoiceAt.current=0;
             androidGuard.current?.withdrawOutput();
@@ -4446,8 +4460,32 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           // Habla primero para que se note que ya está activa (una sola vez por sesión).
           const greeting = greetingRef.current;
           greetingRef.current = "";
-          if (!quiet && greeting && !chatOpenRef.current && channel.readyState === "open") {
-            try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_greeting", delegation_id: null, content: greeting })); } catch { /* sin saludo; la sesión sigue */ }
+          if (!quiet && greeting && !chatOpenRef.current && !greetingSuperseded) {
+            // Un receptor puede esperar el primer paquete para emitir playing.
+            // Si play ya fue aceptado, no esperar indefinidamente a la propia voz.
+            const startedAt=Date.now();
+            const sendGreeting=()=>{
+              if(channelRef.current!==channel||channel.readyState!=="open"||chatOpenRef.current||
+                voiceStatusRef.current!=="connected"||!orchestratorRef.current.isCurrent(operationEpoch))return;
+              if(greetOnPlayback){
+                const player=audioRef.current;
+                if(onGreetingPlayback.current!==sendGreeting||!player?.srcObject||
+                  player.srcObject!==remoteStreamRef.current||player.paused||(player.readyState<2&&Date.now()-startedAt<350))return;
+                onGreetingPlayback.current=null;
+                if(greetingSuperseded||document.hidden||outputEvidence.current.haloAt)return;
+              }
+              try {
+                channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_greeting", delegation_id: null, content: greeting }));
+                if(greetOnPlayback)monitor.audioObservation(intentMode(),"audio_greeting_sent","ok");
+              }catch{
+                if(greetOnPlayback)monitor.audioObservation(intentMode(),"audio_greeting_sent","failed");
+              }
+            };
+            if(greetOnPlayback)onGreetingPlayback.current=sendGreeting;
+            sendGreeting();
+            if(onGreetingPlayback.current===sendGreeting){
+              window.setTimeout(()=>{if(onGreetingPlayback.current===sendGreeting)sendGreeting();},360);
+            }
           }
           sendQueuedChat();
         }
@@ -4579,7 +4617,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, enginePlatform:enginePlatform(), resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, ...(greetOnPlayback?{greetOnPlayback:true}:{}), enginePlatform:enginePlatform(), resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       if (document.hidden) throw new Error("Vuelve a SpeakDent para iniciar la voz.");
       startupTrace?.mark("request");
@@ -4990,7 +5028,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     });
     androidGuard.current = guard;
     guard.check();
-    const timer = window.setInterval(()=>{syncVoiceOutput();guard.check();}, 1000);
+    const timer = window.setInterval(()=>{syncVoiceOutput();guard.check();onGreetingPlayback.current?.();}, 1000);
     return () => { window.clearInterval(timer); guard.stop(); androidGuard.current = null; };
   }, [voiceStatus, floating, chatOpen]);
   // El micrófono llega después de abrir la sesión y el <audio> cambia con la pantalla: se re-enganchan los vigilantes.
@@ -5215,7 +5253,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
           <span className="text-lg font-semibold">{listening ? (audioNotice ? "Audio pausado" : typeof navigator!=="undefined" && /Android/i.test(navigator.userAgent) && !audioRouteReady ? "Comprobando audio" : chatOpen ? "Chat activo" : !waitingToResume && !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm [@media(max-height:620px)]:text-xs">Toca para terminar</span>}
-          <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+          <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
         </div>
         </NizaHandsFreeControls>
@@ -5260,7 +5298,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         </label>
         {attachedImage&&<button type="button" onClick={()=>attachImage(null)} aria-label="Quitar archivo adjunto" className="shrink-0 text-xs text-[#473a6d]">×</button>}
         <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} className="min-h-11 shrink-0 rounded-full bg-[#b42332] px-4 text-sm font-semibold text-white disabled:opacity-60" data-testid="niza-compact-finish">Terminar</button>
-        <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+        <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />
       </div>
     );
   }
@@ -5286,7 +5324,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             <span className="hidden sm:inline">Niza · asistente de voz</span>
           </button>
         </>}
-        <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+        <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />
         <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
         {wakeControl(true)}
       </div>
@@ -5371,7 +5409,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {!chatOpen && startupDetails}
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
-      <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
+      <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />
     </section>
   );
 }

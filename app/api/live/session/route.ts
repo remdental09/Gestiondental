@@ -20,7 +20,7 @@ import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-s
 import { chooseLiveModel, modelSessionFields } from "@/lib/live-models";
 import { blockPrimary, readVoiceSettings, recordVoiceEvent, type VoiceConfigDb } from "@/app/niza-voice-config-db";
 import { isDeveloperEmail } from "@/lib/developer-dashboard";
-import { callInterruptionGreeting, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
+import { callInterruptionGreeting, greetingAfterPlayback, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
@@ -201,7 +201,9 @@ export async function POST(request: Request) {
     const greeting = shouldGreetOnStart(liveStartTrigger(input.trigger), history.available, history.last, now)
       ? greetingInstructions(speaker.fullName, crypto.getRandomValues(new Uint32Array(1))[0] % OPENER_COUNT, now)
       : resumeGreeting(speaker.fullName);
-    const startupSeeded = input.startupVersion === 1 && !quiet;
+    // Solo clientes que coordinan el reproductor pueden aplazar el saludo.
+    const greetOnPlayback = greetingAfterPlayback(input,quiet);
+    const startupSeeded = input.startupVersion === 1 && !quiet && !greetOnPlayback;
     const startupGreeting = input.resumeCall === true
       ? guardedCallResumeInstruction(callInterruptionGreeting(speaker.fullName), "")
       : greeting + (input.offerResume === true ? " Si hay una tarea pendiente, ofrece retomarla y espera confirmación antes de actuar." : "");
@@ -354,7 +356,7 @@ export async function POST(request: Request) {
       serverTiming,
       reasoning: adaptiveConfig(intelligence.reasoning?.effort, (env as unknown as { NIZA_ADAPTIVE_REASONING?: string }).NIZA_ADAPTIVE_REASONING),
       // Saludo personal al primer acceso, después de dos horas sin una sesión registrada o siempre que se abre con «Niza, despierta».
-      greeting: quiet ? "" : greeting,
+      greeting: quiet ? "" : greetOnPlayback ? "Habla ahora, sin esperar a que el profesional hable. " + startupGreeting : greeting,
       startupSeeded,
       interruptionGreeting: callInterruptionGreeting(speaker.fullName),
     }, 201);
