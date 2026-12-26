@@ -3,6 +3,8 @@ import {getChatGPTUser,managesSpace,personalIdOf} from "@/app/chatgpt-auth";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
 import {device} from "@/lib/niza-operations";
 import {goal,maxBytes,pcmOK,subject} from "@/lib/niza-conversation";
+import {realPanel} from "@/app/niza-real-incidents";
+import {evidenceId} from "@/lib/niza-audio-incident";
 import {claim,evaluate,forget,ownerId,retain,status,type LabEnv} from "@/app/niza-lab";
 export const runtime="edge";
 export const dynamic="force-dynamic";
@@ -26,6 +28,11 @@ async function handle(req:Request){
     (req.method!=="GET"&&req.headers.get("origin")!==url.origin))return json({},403);
  try{
    const personal=personalIdOf(user),owner=await ownerId(user.userId,personal);
+   if(req.method==="GET"&&url.searchParams.has("real")){
+     const id=url.searchParams.get("event")??undefined,offset=Number(url.searchParams.get("offset")??0);
+     if((id!==undefined&&!evidenceId(id))||!Number.isSafeInteger(offset)||offset<0||offset>480)return json({},400);
+     return json(await realPanel(config.DB,config.BUCKET,id,offset));
+   }
    if(req.method==="GET")return json(await status(config.BUCKET,owner));
    const op=url.searchParams.get("op"),expected=url.searchParams.get("expected"),kind=url.searchParams.get("kind");
    if(!goal(expected))return json({},400);

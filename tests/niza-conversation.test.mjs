@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {liveLab,startLab} from "../lib/niza-live-lab.ts";
-import {applyDecision,replayIncident,pcm16,pcmOK} from "../lib/niza-conversation.ts";
+import {applyDecision,pcm16,pcmOK} from "../lib/niza-conversation.ts";
 import {ownerId,retain,forget,status,claim,slot,tick} from "../app/niza-lab.ts";
 import {LIVE_VOICE_MODELS} from "../lib/live-models.ts";
 const profile={platform:"ios",browser:"safari"},pcm=new Uint8Array(12000);
-test("voz aislada, una orden y una relectura, sin entregas implícitas",async()=>{
+test("el clasificador de voz no ejecuta acciones ni informa escrituras",async()=>{
  for(const kind of ["receta","budget","evolution"]){
    const r=await applyDecision(kind,"save","save","Sí, guarda",profile);
-   assert.equal(r.writes,1);assert.equal(r.deliveries,0);
-   assert.equal((await applyDecision(kind,"decline","decline","No",profile)).writes,0);
-   assert.equal((await applyDecision(kind,"send","send","Envía",profile)).deliveries,1);
+   assert.equal(r.state,"ok");assert.equal(r.writes,undefined);assert.equal(r.deliveries,undefined);
+   assert.equal((await applyDecision(kind,"decline","decline","No",profile)).writes,undefined);
+   assert.equal((await applyDecision(kind,"send","send","Envía",profile)).deliveries,undefined);
    assert.equal((await applyDecision(kind,"decline","save","Sí",profile)).state,"wrong");
  }
  assert.equal(pcm16(new Float32Array(48000),48000).length,48000);
@@ -40,12 +40,6 @@ test("protocolo Live simulado, modelo estricto, retirada tardía y duplicados",a
  assert.deepEqual(list.map(r=>r.state),["ok","blocked","ambiguous","model"]);
  assert.ok(list.slice(1).every(r=>!r.writes));
 });
-test("reconstruye discrepancias y respeta la falta de evidencia",async()=>{
- const row={...profile,tool:"document_save",result:"mismatch",signal:"readback",points:[{stage:"receta",code:"ok",ms:1}]};
- assert.equal((await replayIncident(row)).status,"passed");
- assert.equal((await replayIncident({...row,result:"blocked",signal:"unknown"})).status,"insufficient");
- assert.equal(await replayIncident({...row,points:[]}),null);
-});
 function bucket(){
  const map=new Map();
  return {map,get:async k=>map.get(k),head:async k=>map.get(k),delete:async keys=>keys.forEach(k=>map.delete(k)),
@@ -67,19 +61,9 @@ test("muestras cifradas separadas, revocación, disparo único y batería noctur
  await forget(b,owner,"save");assert.equal((await status(b,owner)).samples.length,0);
  assert.deepEqual((await Promise.all([claim(b,"x","1"),claim(b,"x","1")])).sort(),[false,true]);
  await tick(env,Date.parse("2026-12-26T06:05:00Z"));
- const r=await status(b,owner);assert.equal(r.night.total,56);assert.equal(r.night.failed,0);
+ const r=await status(b,owner);assert.equal(r.night.total,0);assert.equal(r.night.flows,0);
  await tick(env,Date.parse("2026-12-26T06:20:00Z"));
  assert.equal((await status(b,owner)).night.at,r.night.at);
-});
-test("orden sobre receta con fragmento posterior y controles de confirmación",async()=>{
- const timeline={dropped:0,events:[["partial",-1052],["output_start",-474],["call_received",0],["partial",564],["gate_block",612]]};
- const row={...profile,tool:"document_save",result:"blocked",signal:"stale_turn",points:[{stage:"receta",code:"ok",ms:0},{stage:"causal_trace",code:"ok",ms:1,timeline}]};
- const r=await replayIncident(row);
- assert.equal(r.status,"passed");assert.equal(r.delay,564);
- for(const [tool,signal] of [["save_clinical_review","confirmation_mismatch"],["send_budget_email","review_reply_not_affirmative"]]){
-   const check=await replayIncident({...row,tool,signal,points:[]});
-   assert.equal(check.scenario,"confirmation");assert.equal(check.status,"passed");
- }
 });
 test("una muestra autorizada se descifra solo en el turno nocturno y caduca",async t=>{
  const b=bucket(),email="test@example.invalid",owner=await ownerId("s","a");
@@ -91,7 +75,7 @@ test("una muestra autorizada se descifra solo en el turno nocturno y caduca",asy
  await tick(env,at-3600000);assert.equal(open.mock.callCount(),0);
  await tick(env,at);await tick(env,at+900000);
  assert.equal(open.mock.callCount(),1);
- assert.equal((await status(b,owner)).samples[0].last.result.writes,0);
+ assert.equal((await status(b,owner)).samples[0].last.result.writes,undefined);
  b.map.get(slot(owner,"decline")).customMetadata.expires="1";
  await tick(env,at+1800000);assert.equal(b.map.has(slot(owner,"decline")),false);
 });
@@ -102,12 +86,33 @@ test("una negativa final o completada veta la escritura aunque llegue después u
    assert.equal(r.state,"blocked");assert.ok(!r.writes);
  }));
 });
-test("la consulta de incidentes incluye fallos definitivos de correo",async()=>{
- const {DatabaseSync}=await import("node:sqlite"),db=new DatabaseSync(":memory:"),b=bucket();
- db.exec("CREATE TABLE niza_operations (at_ms INTEGER,platform TEXT,browser TEXT,tool TEXT,result TEXT,signal TEXT,points TEXT)");
- const at=Date.parse("2026-12-26T15:20:00Z");
- db.prepare("INSERT INTO niza_operations VALUES(?,?,?,?,?,?,?)").run(at-100,"pc","chrome","document_email","mail_failed","recipient",JSON.stringify([{stage:"receta",code:"ok",ms:1}]));
- await tick({BUCKET:b,DB:{prepare:sql=>({bind:(...args)=>({all:async()=>({results:db.prepare(sql).all(...args)})})})}},at);
- db.close();
- assert.equal((await status(b,"a")).incidents.cases[0]?.scenario,"recipient");
+test("las señales observadas no certifican el éxito de la operación",async()=>{
+ const {summarizeReal}=await import("../app/niza-real-incidents.ts");
+ const {causalFinding}=await import("../lib/niza-causal-trace.ts");
+ // Códigos observados en producción. Sin voces, fichas ni identificadores de origen.
+ const cases=[
+   ["complete_task","blocked","review_reply_not_affirmative"],
+   ["document_save","blocked","stale_turn"],
+   ["save_budget_draft","blocked","engine_timeout"],
+   ["save_clinical_review","blocked","confirmation_incomplete"]
+ ];
+ const {issues}=await import("../lib/niza-operations.ts");
+ for(const [tool,result,signal] of cases){
+   assert.ok(issues.includes(result));
+   assert.notEqual(causalFinding({tool,result,signal,points:[]}).reason,"verified");
+ }
+ const empty=summarizeReal({events:[],excluded:0,truncated:false},Date.now());
+ assert.equal(empty.total,0);assert.equal(empty.flows,0);assert.deepEqual(empty.patterns,[]);
+});
+test("la consulta real admite señales de cualquier herramienta sin completar palabras ni resultados",async()=>{
+ const {readReal}=await import("../app/niza-real-incidents.ts");
+ const {issues}=await import("../lib/niza-operations.ts");
+ let query="",values=[];
+ const capture={prepare(sql){query=sql;return {bind(...args){values=args;return {all:async()=>({results:[]})}}}}};
+ const report=await readReal(capture,Date.now());
+ assert.doesNotMatch(query,/tool\s*(?:IN|=)/i);
+ assert.ok(issues.every(issue=>values.includes(issue)));
+ assert.ok(values.includes("mail_failed")&&values.includes("blocked"));
+ assert.deepEqual(report.events,[]);
+ await assert.rejects(readReal(capture,Date.now(),""));
 });

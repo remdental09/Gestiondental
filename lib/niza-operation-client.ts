@@ -18,6 +18,8 @@ const maxPending=512;
 type Ack={id:string;result:Operation["result"]};
 type Delivery=boolean|Ack[];
 export const operationReceipt=(e:Operation)=>receipts.get(e);
+// La cola recuperada de disco nunca hereda la cuenta activa al cambiar de profesional.
+const liveScopes=new WeakMap<Operation,string>();
 const receipts=new WeakMap<Operation,Promise<boolean>>();
 const confirm=new WeakMap<Operation,(ok:boolean)=>void>();
 export function technicalFailure(event:Operation){
@@ -126,8 +128,9 @@ function reports(){
     try{local=window.localStorage;}catch{/* modo privado */}
     queue=new ReportQueue(async batch=>{
       if(navigator.onLine===false)return false;
+      const scope=batch.map(e=>liveScopes.get(e)??"").join(",");
       const response=await fetch(endpoint,{method:"POST",credentials:"same-origin",keepalive:true,
-        headers:{"Content-Type":"application/json"},body:JSON.stringify(batch),signal:AbortSignal.timeout?.(12000)});
+        headers:{"Content-Type":"application/json","X-Niza-Sources":scope},body:JSON.stringify(batch),signal:AbortSignal.timeout?.(12000)});
       if(!response.ok)return false;
       const data=await response.json() as {recorded?:boolean;receipts?:Ack[]};
       return data.recorded===true?(Array.isArray(data.receipts)?data.receipts:[]):false;
@@ -178,6 +181,7 @@ export class Measure {
   private providerError=false;
   errorDuringCall(){this.providerError=true;}
   // El inicio y el desenlace comparten SIEMPRE el recorrido que D1 recibirá.
+  incidentKey(){return this.packet.id;}
   changeFlow(flow:string){if(!this.sentStart)this.packet.flow=flow;}
   constructor(packet:Packet,start:number,snapshot:()=>TracePoint[],emit:(event:Operation)=>void,forget:()=>void){
     this.packet=packet;this.started=start;this.snapshot=snapshot;this.emit=emit;this.forget=forget;
@@ -290,7 +294,9 @@ export class Measure {
 
 export class ClinicalMonitor {
   observer?:(e:Operation,turn?:number)=>void;
+  sourceScope="";
   private observed(e:Operation,turn?:number){
+    if(/^[a-f0-9]{64}$/.test(this.sourceScope))liveScopes.set(e,this.sourceScope);
     this.emit(e);
     try{this.observer?.(e,turn);}catch{/* Solo observación. */}
   }

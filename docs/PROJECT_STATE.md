@@ -13,15 +13,11 @@ A las 15:17, `complete_task` rechazó tres respuestas con `review_reply_not_affi
 
 Costo: una frase posterior que cambie la orden con palabras no previstas no la detiene; el guardado se relee y se puede corregir. Pruebas en tests/niza-orden-en-pie.test.mjs, tests/niza-guardado-firme.test.mjs, scripts/test-niza-orden-directa-browser.mjs y scripts/test-niza-respuesta-voz-browser.mjs. Pendiente la voz real.
 
-## Simulación conversacional · 26 de diciembre de 2026
+## Centro de Simulación · Incidentes de producción · 26 de diciembre de 2026
 
-En el laboratorio, el desarrollador graba hasta 8 s sin datos clínicos. El botón de prueba abre Live 1.2 real desde el Worker con un único clasificador aislado. No conecta herramientas clínicas. La voz solo se conserva al activar una muestra por orden durante 7 días, cifrada en niza-sim/v2. Desactivar borra la muestra y el último resultado. El cron revisa cada cuarto de hora hasta 20 incidentes técnicos de las últimas 24 h. A las 03:05 de Santiago reserva una ejecución diaria de la batería y las muestras activas. No reintentar sesiones facturables. Los casos sin evidencia quedan diferenciados. La CI usa audio sintético y servidor simulado. Verificar aparte con muestras autorizadas y comprobar el primer informe nocturno.
+La página de desarrollador consulta los registros reales de las últimas 24 horas, hasta 500, en páginas de 60. Diagnóstico enlaza al evento exacto durante su retención. Los intentos se cuentan por recorrido y se puede recorrer la secuencia original, incluidos los bloqueos de complete_task. El cron de 15 minutos y el resumen de las 03:05 de Santiago usan el mismo origen. Un incidente observado no acredita un fallo ni una corrección. Las pruebas internas quedan fuera de estos informes.
 
-## Centro de Simulación de Niza · 26 de diciembre de 2026
-
-En /desarrollador/simulacion, separado de las operaciones reales. Requiere autorización de desarrollador. El diagnóstico enlaza por grupo del catálogo, sin transferir identificadores ni texto. La batería comprueba los cinco tipos de documento, nota de evolución y presupuesto con un transporte local, relectura e interrupciones controladas. El correo de evolución es solo un ensayo del buzón. No se habilita envío clínico nuevo.
-
-El clasificador y learningReport procesan en memoria los casos sintéticos. Solo se proponen revisiones por desviaciones frente al resultado esperado. Se conservan hasta diez resúmenes técnicos por navegador. No insertar ensayos en niza_operations, métricas de versiones, fichas ni aprendizaje clínico. Ejecutar tests/niza-simulation.test.mjs y scripts/test-niza-operation-center-browser.mjs. No prueba voz humana, entrega SMTP ni el servicio de producción.
+El servidor etiqueta el grupo de cuenta para eventos de la sesión cuyo ámbito coincide. El número del desarrollador es su posición en la configuración al registrar el incidente. Sin vínculo verificable se muestra sin atribución. La sesión autorizada de voz conserva en el depósito privado cifrado la evidencia del turno y una referencia mínima del contexto si consta un destino explícito coincidente. No se reconstruyen fichas por proximidad. El mismo profesional puede revisar el tramo y solicitar una nueva clasificación de voz con consentimiento específico. No se remiten fichas ni se conectan herramientas clínicas. Los clips manuales nocturnos permanecen separados.
 
 ## Continuidad de una orden de voz · 26 de diciembre de 2026
 

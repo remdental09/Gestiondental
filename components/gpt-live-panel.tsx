@@ -1565,6 +1565,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     monitorRef.current?.stop("closed");
     expectedVoiceAt.current=0;
     const monitor = new ClinicalMonitor(undefined,true);
+    monitor.sourceScope=taskScope;
     monitorRef.current = monitor;
     diagnosticSequence.current++;setDiagnosticMessage("");
     const mobileSession = isMobilePhoneBrowser();
@@ -2048,6 +2049,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               return offer;
             };
             let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints,diagnosticTurn);
+            try{
+              if(review&&clinicalMeasure)review.snapshot(clinicalMeasure.incidentKey(),diagnosticTurn,explicitScope,screenRef.current,item.arguments||"{}");
+            }catch{/* La captura privada nunca interviene en la operación. */}
             clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"call_final":"call_partial");
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
             const docRequest=observeDocumentRequest(observe);
