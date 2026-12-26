@@ -7,6 +7,10 @@ export type RecoveryStamp={turn:number;scope:string;partial:string;question?:str
 type Clip={scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
+// Solo tras oír la pregunta exacta y observar la salida sin voz local. PRE sigue
+// siendo el margen normal en cualquier otro inicio o después de una interrupción.
+const ANSWER_GAP=RATE*.1, ANSWER_TAIL=RATE*.45;
+type CaptureLoss="capture_early"|"capture_overlap"|"capture_output"|"capture_short"|"capture_limit"|"capture_interrupted"|"capture_turn";
 export const recoveryDeadlineMs=8500;
 export type RecoveryReason="busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
 export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded";
@@ -39,6 +43,7 @@ type RecoveryEnv={
   accept:(stamp:RecoveryStamp,text:string)=>boolean;
   observe:(state:RecoveryState,detail?:RecoveryDetail)=>void;
   newVoice:()=>void;
+  unverifiedVoice?:()=>void;
   suspendAuthority:()=>void;
 };
 /** Un solo segmento candidato, sin cola, sin almacenamiento y una sola solicitud por segmento. */
@@ -51,6 +56,24 @@ export class TranscriptRecovery {
   private pre:Int16Array[]=[];
   private preSamples=0;
   private quietSamples=0;
+  private armed?:RecoveryStamp;
+  private overlap=false;
+  private loss?:{question:string;stage:CaptureLoss};
+  private lost(stage:CaptureLoss){
+    const question=this.clip?.question??this.env.question?.();
+    if(question)this.loss={question,stage};
+  }
+  // Solo códigos cerrados. Nunca adjuntar audio, palabras ni el identificador de pregunta.
+  captureStage(question?:string){
+    if(!question||this.env.question?.()!==question)return "capture_unbound";
+    const c=this.clip;
+    if(c?.question===question){
+      if(c.attempt)return "capture_requested";
+      if(!c.ended)return "capture_open";
+      return c.stamp?"capture_waiting":"capture_unbound";
+    }
+    return this.loss?.question===question?this.loss.stage:"capture_missing";
+  }
   private blocked=true; // empezar en mitad de una frase no habilita un guardado
   private requested=false;
   private lastPartial=0;
@@ -70,27 +93,60 @@ export class TranscriptRecovery {
     this.clip=undefined;this.early=undefined;this.pre=[];this.preSamples=0;this.lastPartial=0;this.requested=false;
     this.finished=false;
   }
-  cancel(){this.erase();this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
-  interrupt(){this.env.suspendAuthority();this.cancel();}
+  cancel(){this.armed=undefined;this.erase();this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
+  interrupt(){if(this.clip)this.lost("capture_interrupted");this.env.suspendAuthority();this.cancel();}
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(){this.cancel();}
-  speechStart(){if(this.clip?.stamp)this.cancel();}
+  speechStart(){if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
+  private seal(c:Clip,now:number){
+    if(c.voiced<MIN_VOICE){this.lost("capture_short");this.cancel();return;}
+    c.ended=now;
+    if(c.stamp)c.deadline??=now+recoveryDeadlineMs;
+    if(c.question&&(c.stamp||c.isolatedAnswer))this.lastClip={question:c.question,sequence:++this.answerSequence};
+  }
   // Invalida un turno anterior ante cambios de ficha, sesión, pausa, entrevista ajena o audio interrumpido.
-  frame(samples:Int16Array,voice:boolean,isolated:boolean){
+  frame(samples:Int16Array,voice:boolean,isolated:boolean,knownOutput=true){
     const now=this.env.now(),scope=this.env.scope();
     if(!this.env.valid()){this.interrupt();return;}
+    if(!isolated&&!knownOutput){
+      if(voice)this.env.unverifiedVoice?.();
+      this.interrupt();this.overlap=true;return;
+    }
+    if(this.finished&&this.clip&&!this.clip.question&&this.env.question?.())this.erase();
     if(!isolated){
       // La salida puede empezar después de capturar el turno. Solo conservar el tramo ya sellado,
       // sin voz nueva en el micrófono; nunca grabar sobre la respuesta de Niza.
       this.pre=[];this.preSamples=0;this.blocked=true;this.quietSamples=0;
-      if(voice)this.interrupt();else if(!this.clip?.ended)this.cancel();else this.tick();
+      const c=this.clip;
+      if(voice){
+        this.overlap=true;this.env.unverifiedVoice?.();this.interrupt();this.lost("capture_overlap");return;
+      }
+      // La salida puede volver justo antes del cierre ordinario. Un tramo de
+      // respuesta ya silencioso queda sellado sin copiar ni una muestra remota.
+      // Se mantiene toda la espera y una voz nueva sigue cancelando el rescate.
+      if(c&&!c.ended){
+        const tail=c.samples-c.lastVoice;
+        if(c.question&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
+          this.seal(c,now+(QUIET-tail)*1000/RATE);
+        }else{this.lost("capture_output");this.cancel();}
+      }else if(!c)this.cancel();
+      this.armed=this.overlap?undefined:this.env.isolatedAnswer?.()??undefined;
+      this.tick();
       return;
     }
     if(this.clip&&(this.clip.scope!==scope||this.clip.question&&this.clip.question!==this.env.question?.()))this.cancel();
     if(!voice){
       this.quietSamples+=samples.length;
-      if(this.blocked&&this.quietSamples>=PRE)this.blocked=false;
-    }else if(this.blocked){this.quietSamples=0;return;}
+      if(this.quietSamples>=PRE){this.blocked=false;this.overlap=false;this.armed=undefined;}
+    }else if(this.blocked){
+      const armed=this.armed;
+      if(!armed||this.quietSamples<ANSWER_GAP||armed.scope!==scope||armed.question!==this.env.question?.()){
+        // Aunque la voz nueva sea inutilizable, puede estar rectificando
+        // una respuesta ya sellada. Tampoco debe sobrevivir el botón anterior.
+        this.overlap=true;this.env.unverifiedVoice?.();this.interrupt();this.lost("capture_early");return;
+      }
+      this.blocked=false;
+    }
     if(voice&&(!this.clip||this.clip.ended)){
       // Si llega otra intervención mientras se transcribe la anterior, abortar; nunca arrastrar su "sí".
       if(this.clip){
@@ -98,9 +154,11 @@ export class TranscriptRecovery {
         this.ambiguous=true;
         this.erase();
       }
+      const fast=!!this.armed;this.armed=undefined;this.loss=undefined;
       this.env.newVoice();
       const question=this.env.question?.();
-      this.clip={scope,question,isolatedAnswer:question&&!this.ambiguous?this.env.isolatedAnswer?.()??undefined:undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
+      // Para inicios rápidos también exigir palabras del proveedor en ese turno.
+      this.clip={scope,question,isolatedAnswer:!fast&&question&&!this.ambiguous?this.env.isolatedAnswer?.()??undefined:undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
       const early=this.early;this.early=undefined;
       if(question&&early?.stamp.question===question&&now-early.at<=300&&early.stamp.scope===scope)
         this.partial(early.stamp,true);
@@ -111,12 +169,8 @@ export class TranscriptRecovery {
       const c=this.clip;
       c.frames.push(samples);c.samples+=samples.length;
       if(voice){c.voiced+=samples.length;c.lastVoice=c.samples;}
-      if(c.samples>MAX){this.cancel();return;}
-      if(c.samples-c.lastVoice>=QUIET){
-        if(c.voiced<MIN_VOICE){this.cancel();return;}
-        c.ended=now;
-        if(c.question&&(c.stamp||c.isolatedAnswer))this.lastClip={question:c.question,sequence:++this.answerSequence};
-      }
+      if(c.samples>MAX){this.lost("capture_limit");this.cancel();return;}
+      if(c.samples-c.lastVoice>=QUIET)this.seal(c,now);
     }else if(!voice){
       this.pre.push(samples);this.preSamples+=samples.length;
       while(this.preSamples>PRE&&this.pre.length){this.preSamples-=this.pre.shift()!.length;}
@@ -127,7 +181,7 @@ export class TranscriptRecovery {
   partial(stamp:RecoveryStamp,newTurn=false){
     const c=this.clip,now=this.env.now();
     // El navegador puede entregar el primer delta antes del primer bloque de Web Audio.
-    if(!c&&stamp.question&&!this.blocked&&this.env.valid()&&stamp.question===this.env.question?.()){
+    if(!c&&stamp.question&&(!this.blocked||this.armed?.question===stamp.question&&this.quietSamples>=ANSWER_GAP)&&this.env.valid()&&stamp.question===this.env.question?.()){
       this.early={stamp:{...stamp},at:now};return;
     }
     if(!c||c.question!==stamp.question||!this.env.valid()||c.scope!==stamp.scope||!normalized(stamp.partial)||c.ended&&now-c.ended>maxAge)return;
@@ -141,7 +195,8 @@ export class TranscriptRecovery {
       if(c.stamp?.partial!==stamp.partial)this.cancel();
       return;
     }
-    c.deadline??=now+recoveryDeadlineMs;c.stamp={...stamp};this.lastPartial=now;this.tick();
+    if(c.ended)c.deadline??=now+recoveryDeadlineMs;
+    c.stamp={...stamp};this.lastPartial=now;this.tick();
   }
   private same(c:Clip,stamp:RecoveryStamp){
     const current=stamp.partial?this.env.stamp():this.env.isolatedAnswer?.();
@@ -162,7 +217,7 @@ export class TranscriptRecovery {
     }
     if(!c.stamp)return;
     const stamp=c.stamp;
-    if(!this.same(c,stamp)){this.cancel();return;}
+    if(!this.same(c,stamp)){this.lost("capture_turn");this.cancel();return;}
     this.requested=true;
     const controller=new AbortController();this.pending=controller;
     c.attempt={id:crypto.randomUUID(),started:now};
@@ -190,10 +245,12 @@ export class TranscriptRecovery {
   receiving(question:string){
     return !!this.clip&&this.clip.question===question&&!!this.clip.isolatedAnswer&&!this.finished&&this.env.valid();
   }
-  has(turn:number){return !!this.clip?.stamp&&this.clip.stamp.turn===turn&&!this.finished&&!!this.clip.deadline&&this.env.now()<this.clip.deadline&&this.env.valid();}
+  has(turn:number){return !!this.clip?.stamp&&this.clip.stamp.turn===turn&&!this.finished&&(!this.clip.deadline||this.env.now()<this.clip.deadline)&&this.env.valid();}
   async wait(turn:number,stillCurrent:()=>boolean){
     const clip=this.clip;
-    // Una sola fecha límite absoluta para todas las herramientas del mismo turno.
+    // El reloj de la espera empieza al cerrar el audio o al llegar la primera
+    // herramienta que depende de él. Ningún delta ni otra llamada lo renuevan.
+    if(clip?.stamp?.turn===turn)clip.deadline??=this.env.now()+recoveryDeadlineMs;
     while(this.clip===clip&&this.has(turn)&&stillCurrent()){
       this.tick();await new Promise(resolve=>setTimeout(resolve,50));
     }
@@ -224,10 +281,14 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
       disconnect();mic=s.mic;remote=s.remote;
       try{
         source=ctx.createMediaStreamSource(mic!);
-        processor=ctx.createScriptProcessor(2048,1,1);
+        // Alinear la ventana del micrófono con la del analizador remoto.
+        // A 44,1 kHz dos bloques de 2048 apenas dan 93 ms y pueden ocultar
+        // una pausa real de 170 ms. Más resolución conserva el margen exigido.
+        const windowSamples=1024;
+        processor=ctx.createScriptProcessor(windowSamples,1,1);
         mute=ctx.createGain();mute.gain.value=0;
         processor.connect(mute);mute.connect(ctx.destination);source.connect(processor);
-        if(remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=1024;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
+        if(remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=windowSamples;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
         if(review&&remoteSource)try{
           output=ctx.createScriptProcessor(2048,1,1);
           remoteSource.connect(output);output.connect(mute);
@@ -245,12 +306,13 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           if(!current.valid||!activeTrack(current.mic)||current.mic!==mic||current.remote!==remote){recovery.interrupt();return;}
           // No se recupera audio mezclado con la voz de Niza ni cuando se desconoce su salida.
           let isolated=current.quiet;
-          if(analyser&&remoteSamples&&activeTrack(remote)){
+          const knownOutput=!!(analyser&&remoteSamples&&activeTrack(remote));
+          if(analyser&&remoteSamples&&knownOutput){
             analyser.getFloatTimeDomainData(remoteSamples);let sum=0;for(const x of remoteSamples)sum+=x*x;
             isolated=sum/remoteSamples.length<0.00006;
           }
           const {pcm,voice}=monoFrame(e.inputBuffer);
-          recovery.frame(pcm,voice,isolated);
+          recovery.frame(pcm,voice,isolated,knownOutput);
           try{review?.frame(pcm,voice,isolated);}catch{/* Solo observación. */}
         };
       }catch{disconnect();}

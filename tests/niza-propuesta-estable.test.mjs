@@ -121,3 +121,19 @@ test("el descarte sin código no consume el permiso de los mismos borradores y u
  assert.equal(takeVoiceConfirmation(op,{...target,confirmationId:changed}),false);
  for(const bad of [null,rows.slice(1),[rows[0],{...rows[1],patientId:202}],rows.slice().reverse()])assert.notEqual(ask(bad),ask(bad));
 });
+
+test("revocar el dictado previo conserva una sola pregunta de la misma ficha sin conceder el sí",async()=>{
+ const {clearMobileClinicalOffers}=await import("../lib/live-voice-confirm.ts");
+ const a=create(),other=create(),q=a.ask(),second=other.ask();
+ assert.equal(a.c.reviewForNextVoice(2,101),undefined);
+ assert.equal(a.c.reviewForNextVoice(3,202),undefined);
+ assert.equal(a.c.reviewForNextVoice(3,101),q.confirmationId);
+ clearMobileClinicalOffers(a.c.reviewForNextVoice(3,101));
+ assert.equal(pendingVoiceConfirmation(name,{...args,confirmationId:second.confirmationId}),false);
+ assert.equal(a.c.bindReview(args),q.confirmationId);
+ assert.equal(a.confirm(),false);
+ a.next();assert.equal(a.confirm("No"),false);assert.equal(a.confirm(),true);
+ assert.equal(a.c.reviewForNextVoice(4,101),undefined);
+ a.c.retryReply(args);assert.equal(a.c.reviewForNextVoice(4,101),undefined);
+ clearMobileClinicalOffers();assert.equal(a.c.bindReview(args),undefined);
+});
