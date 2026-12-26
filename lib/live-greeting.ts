@@ -86,14 +86,6 @@ export function greetingAfterPlayback(input:Record<string,unknown>,quiet:boolean
     (input.enginePlatform==="android" || input.enginePlatform==="ios") && input.mode==="manos" && input.resumeCall!==true && !quiet;
 }
 
-/**
- * `wake_policy: speech` deja la sesión en espera hasta que se oye una voz: el saludo quedaba en cola y Niza
- * «solo hablaba si le hablaban». Solo el modo silencioso, que no saluda, espera la voz del profesional.
- */
-export function liveWakePolicy(quiet: boolean): { wake_policy?: { type: "speech" } } {
-  return quiet ? { wake_policy: { type: "speech" } } : {};
-}
-
 // El envío del saludo y la transcripción de salida no prueban que hubiera sonido.
 // Esperar la primera señal acústica, nunca una operación del coordinador.
 export function watchPhoneGreeting(env:{

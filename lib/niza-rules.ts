@@ -176,7 +176,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden:["saluda al conectar"],ejemplo:"Saluda al conectar",
     regla:"En Manos libres saluda una vez al conectar, igual en iPhone y Android, sin esperar a que te hablen. Si el profesional ya habló, atiende su petición sin interrumpirlo.",
     codigo:{archivo:"lib/live-greeting.ts",contiene:"function greetingAfterPlayback("},
-    origen:{fecha:"2026-12-26",motivo:"En Android se registró señal de voz recién tras la intervención del profesional: la sesión esperaba oír una voz para activarse."},
+    origen:{fecha:"2026-12-26",motivo:"En Android se registró señal de voz recién tras la intervención del profesional."},
     prueba:"tests/live-greeting.test.mjs",estado:"vigente",
   },
   {

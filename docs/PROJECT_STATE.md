@@ -2,7 +2,9 @@
 
 ## Saludo igual en iPhone y Android · 26 de diciembre de 2026
 
-Pedido de Luis: que el saludo funcione igual en ambos para saber que Niza está activa. Causa: la sesión se creaba con `wake_policy: { type: "speech" }`, que según la documentación de OpenAI espera oír una voz antes de iniciar la inferencia. El saludo quedaba en cola y se oía recién cuando el profesional hablaba. Ahora la sesión parte activa (`liveWakePolicy`) y solo el modo silencioso de escritorio, que no saluda, espera la voz. iPhone y Android en Manos libres usan la misma ruta: el saludo se pide una vez con el reproductor activo, con comprobación y un reintento. Costo: el tiempo previo a la primera voz se cobra como activo (US$0,05/min) y no como espera (US$0,02/min). Esto reemplaza lo que se dice abajo sobre la ruta propia de iPhone.
+Pedido de Luis: que el saludo funcione igual en ambos para saber que Niza está activa. iPhone y Android en Manos libres usan la misma ruta: el saludo se pide una vez con el reproductor activo, con comprobación y un reintento. Esto reemplaza lo que se dice abajo sobre la ruta propia de iPhone.
+
+Medido con GPT-Live 1.2 real, instrucciones y herramientas de producción y nadie hablando (`scripts/test-live-greeting.mjs`, modo `greeting` del workflow de prueba): el saludo se oye entre 1,5 y 3,1 s con silencio, ruido de sala, códec con pausas o micrófono que se corta después de conectar. `wake_policy: speech` no lo impide. La única condición que lo impidió fue que el micrófono no enviara ningún paquete: GPT-Live no acusa recibo ni genera voz.
 
 ## Coordinación de Niza · 26 de diciembre de 2026
 

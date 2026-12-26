@@ -129,15 +129,6 @@ test("iPhone y Android en Manos libres trasladan el saludo al reproductor",async
   assert.equal(greetingAfterPlayback(start,true),false);
 });
 
-test("la sesión de voz parte activa para saludar: solo el modo silencioso espera oír una voz",async()=>{
-  const {liveWakePolicy}=await import("../lib/live-greeting.ts");
-  assert.deepEqual(liveWakePolicy(false),{});
-  assert.deepEqual(liveWakePolicy(true),{wake_policy:{type:"speech"}});
-  const route=readFileSync(new URL("../app/api/live/session/route.ts",import.meta.url),"utf8");
-  assert.match(route,/\.\.\.liveWakePolicy\(quiet\)/);
-  assert.doesNotMatch(route,/^\s*wake_policy:/m);
-});
-
 test("Teléfono: el evento de salida por sí solo no acredita voz y el reintento exige silencio medido",async()=>{
  const {watchPhoneGreeting}=await import('../lib/live-greeting.ts');
  for(const mode of ["silence","energy","unknown","input","closed","halo","late"]){
