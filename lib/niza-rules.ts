@@ -182,7 +182,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"saludo-inicio-android",tipo:"motor",motores:"base",
     orden:["saluda al conectar"],ejemplo:"Saluda al conectar",
-    regla:"En Manos libres saluda una vez al conectar. Si el profesional ya habló, atiende su petición sin interrumpirlo.",
+    regla:"En Manos libres saluda una vez al conectar, igual en iPhone y Android, sin esperar a que te hablen. Si el profesional ya habló, atiende su petición sin interrumpirlo.",
     codigo:{archivo:"lib/live-greeting.ts",contiene:"function greetingAfterPlayback("},
     origen:{fecha:"2026-12-26",motivo:"En Android se registró señal de voz recién tras la intervención del profesional."},
     prueba:"tests/live-greeting.test.mjs",estado:"vigente",
@@ -191,7 +191,7 @@ export const NIZA_RULES: NizaRule[] = [
     id:"audio-saludo-silencio-android",tipo:"motor",motores:"base",
     orden:["saludo sin voz"],ejemplo:"Saludo sin voz",
     regla:"En Android, si llegan paquetes con silencio comprobado y nadie ha intervenido, pedir el saludo una sola vez más a GPT-Live 1.2. Conservar el audio aislado del mismo turno para completar parciales sin repetir acciones.",
-    codigo:{archivo:"lib/live-greeting.ts",contiene:"function watchAndroidGreeting("},
+    codigo:{archivo:"lib/live-greeting.ts",contiene:"function watchPhoneGreeting("},
     origen:{fecha:"2026-12-26",motivo:"El primer indicador de voz llegó después del primer parcial y faltaron solicitudes de recuperación."},
     prueba:"tests/live-greeting.test.mjs",estado:"vigente",
   },

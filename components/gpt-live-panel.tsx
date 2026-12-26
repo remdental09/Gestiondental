@@ -58,7 +58,7 @@ import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { evolutionSavedView } from "@/lib/live-evolution-return";
-import { watchAndroidGreeting } from "@/lib/live-greeting";
+import { watchPhoneGreeting } from "@/lib/live-greeting";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { observeDocumentRequest, type Observe } from "@/lib/niza-operation-voice";
@@ -1612,10 +1612,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     sessionIdRef.current = "";
     greetingRef.current = "";
     onGreetingPlayback.current=null;
-    const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&enginePlatform()==="android"&&
+    const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&["android","ios"].includes(enginePlatform())&&
       (launcherRef.current||launcherUsedRef.current||nizaModeRef.current==="manos");
     let greetingSuperseded=false;
-    let live12=false,professionalStarted=false;
+    let live12=false,professionalStarted=false,greetingTextAt=0,speechOpenAt=-Infinity;
     const androidVoice=!startsInChat&&!quiet&&floating&&enginePlatform()==="android";
     activityRef.current = false;
     setSteps([]); shownMoveRef.current = null;
@@ -1728,8 +1728,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!chatOpenRef.current) void player.play().then(() => {
             if(currentPlayer()&&androidHandsFree(navigator.userAgent,floating,false)){
               monitor.audioObservation(intentMode(),"audio_output_play","ok");
-              onGreetingPlayback.current?.();
             }
+            if(currentPlayer())onGreetingPlayback.current?.();
           }, error => {
             if (!currentPlayer()) return;
             if(androidHandsFree(navigator.userAgent,floating,false)){
@@ -1936,8 +1936,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           }
           const voiceEvent=expectedVoiceEvent(message);
           const outputType=message.type==="response.event"?(message.event as {type?:string}|undefined)?.type:message.type;
-          if(outputType==="input_audio_buffer.speech_started"||stage==="audio_input_delta"||stage==="audio_input_final"||
-             outputType==="output_audio_buffer.cleared"||outputType==="response.cancelled")professionalStarted=true;
+          // Un ruido sin palabras solo aplaza el reintento del saludo; las palabras del profesional lo cancelan.
+          if(stage==="audio_input_delta"||stage==="audio_input_final")professionalStarted=true;
+          if(outputType==="input_audio_buffer.speech_started")speechOpenAt=performance.now();
+          else if(outputType==="input_audio_buffer.speech_stopped")speechOpenAt=Math.min(speechOpenAt,performance.now()-3000);
+          if(stage==="audio_output_generated")greetingTextAt=performance.now();
           if(greetOnPlayback&&!recovered&&(outputType==="input_audio_buffer.speech_started"||
             stage==="audio_input_delta"||stage==="audio_input_final"||voiceEvent==="begin"||stage==="audio_output_generated")){
             if(onGreetingPlayback.current)monitor.audioObservation(intentMode(),"audio_greeting_skipped","ok");
@@ -4565,22 +4568,30 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(greetOnPlayback)monitor.audioObservation(intentMode(),"audio_greeting_sent","ok");
                 if(greetOnPlayback&&live12&&peer){
                   const receiver=peer;
-                  watchAndroidGreeting({
+                  watchPhoneGreeting({
                     now:()=>performance.now(),delay:(fn,ms)=>{window.setTimeout(fn,ms);},
                     active:()=>channelRef.current===channel&&peerRef.current===receiver&&channel.readyState==="open"&&
                       orchestratorRef.current.isCurrent(operationEpoch)&&voiceStatusRef.current==="connected"&&
                       !chatOpenRef.current&&!document.hidden&&!uiPausedRef.current&&!evolutionMicRef.current&&
                       !audioRef.current?.paused&&!!remoteStreamRef.current&&audioRef.current?.srcObject===remoteStreamRef.current,
-                    interrupted:()=>professionalStarted||localVoiceAt!==-Infinity||!!pendingCallsRef.current||
+                    interrupted:()=>professionalStarted||!!pendingCallsRef.current||
                       !!activeResponseIdsRef.current.size||!!voiceConfirmations.active(),
+                    busy:()=>performance.now()-speechOpenAt<4000||performance.now()-localVoiceAt<1000,
+                    meter:()=>voiceHaloRef.current?.running()??false,
+                    generatedAt:()=>greetingTextAt,
                     signal:()=>outputEvidence.current.haloAt>0,
                     sample:async()=>{
                       const rows:Record<string,unknown>[]=[];
                       (await receiver.getStats()).forEach(row=>rows.push(row));
                       return audioRtpSample(rows);
                     },
-                    retry:()=>channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting_recovery",
-                      delegation_id:null,content:"Se recibió silencio. Si el profesional aún no ha hablado, di ahora únicamente el saludo inicial en voz alta. No uses herramientas ni repitas tareas."})),
+                    retry:()=>{
+                      const player=audioRef.current;
+                      syncVoiceOutput();
+                      if(player?.paused)void player.play().catch(()=>undefined);
+                      channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting_recovery",
+                      delegation_id:null,content:"Se recibió silencio. Si el profesional aún no ha hablado, di ahora únicamente el saludo inicial en voz alta. No uses herramientas ni repitas tareas."}));
+                    },
                     report:(stage,code)=>monitor.audioObservation(intentMode(),stage,code),
                   });
                 }

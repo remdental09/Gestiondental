@@ -221,6 +221,7 @@ export async function POST(request: Request) {
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           ...(startupSeeded ? { input: liveStartupInput(startupGreeting) } : {}),
           audio: { output: { voice: "marin" } },
+          // No impide saludar: medido con GPT-Live 1.2 sin que nadie hable (scripts/test-live-greeting.mjs).
           wake_policy: { type: "speech" },
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
           delegation: { type: "responses", responses: {

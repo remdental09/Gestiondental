@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Saludo igual en iPhone y Android · 26 de diciembre de 2026
+
+Pedido de Luis: que el saludo funcione igual en ambos para saber que Niza está activa. iPhone y Android en Manos libres usan la misma ruta: el saludo se pide una vez con el reproductor activo, con comprobación y un reintento. Esto reemplaza lo que se dice abajo sobre la ruta propia de iPhone.
+
+Medido con GPT-Live 1.2 real, instrucciones y herramientas de producción y nadie hablando (`scripts/test-live-greeting.mjs`, modo `greeting` del workflow de prueba): el saludo se oye entre 1,5 y 3,1 s con silencio, ruido de sala, códec con pausas o micrófono que se corta después de conectar. `wake_policy: speech` no lo impide. La única condición que lo impidió fue que el micrófono no enviara ningún paquete: GPT-Live no acusa recibo ni genera voz.
+
+En el Android de las 19:18 el servidor generó el texto del saludo a los 2,0 s y el teléfono no registró señal hasta 6 s después. GPT-Live real suena unos 0,3 s después del texto, así que la pérdida está en el teléfono; la causa exacta sigue sin probarse. El reintento único salía a los 2,4 s, encima de la voz en camino, y se rendía a los 4,7 s. Ahora se insiste hasta tres veces en 14 s mientras no haya señal, esperando 1,8 s desde el último texto. Un ruido aplaza y solo las palabras del profesional cancelan. `audio_greeting_stalled` indica que llegaron paquetes y el teléfono no los reprodujo.
+
 ## Coordinación de Niza · 26 de diciembre de 2026
 
 [Auditoría de los 162 tipos](NIZA-COORDINACION.md). Una pregunta de otro ejecutor se vincula a la recuperación de audio solo con un permiso vigente emitido localmente. Se distingue la operación efectiva de la herramienta que gestiona el permiso. La cola y la recuperación comparten política. La reserva es temporal por sesión. Los efectos conservan sus controles de destino y comprobante. Sigue pendiente la validación acústica en dispositivos físicos.

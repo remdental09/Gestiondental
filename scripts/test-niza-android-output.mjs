@@ -87,7 +87,6 @@ try{
          emit("session.started");
          if(profile==="android-user")emit("input_audio_buffer.speech_started");
          if(profile==="android"||profile==="android-user")setTimeout(attach,180);
-         if(profile==="iphone"&&window.seeded)window.signal();
          return;
        }
        attach();emit("session.started");emit("output_audio_buffer.started");
@@ -115,7 +114,7 @@ try{
    await page.getByTestId("niza-launcher-start").click();
    if(profile){
      await page.waitForFunction(()=>window.starts===1&&document.querySelector("audio")?.srcObject);
-     await page.waitForTimeout(profile.startsWith("android-1808")?3900:550);
+     await page.waitForTimeout(profile.startsWith("android-1808")?4300:550);
      if(profile.startsWith("android-1808")){
        const observation=await page.evaluate(()=>({backups:window.backups||0,stages}));
        console.log(profile,observation);
@@ -128,8 +127,8 @@ try{
        return {starts,writes,seeded,early,greetings,playing:!a.paused};
      });
      console.log(profile,state);
-     assert.equal(state.seeded,ios);assert.equal(state.early,false);
-     assert.equal(state.greetings,ios||profile==="android-user"?0:1);
+     assert.equal(state.seeded,false);assert.equal(state.early,false);
+     assert.equal(state.greetings,profile==="android-user"?0:1);
      assert.equal(state.starts,1);assert.equal(state.writes,0);assert.equal(state.playing,true);
      if(profile!=="android-user"&&profile!=="android-1808-user")await page.waitForFunction(()=>document.querySelector("[data-testid=niza-launcher-start]")?.innerText.includes("Hablando"));
      assert.deepEqual(errors,[]);

@@ -117,28 +117,44 @@ test("la reconexión saluda con el nombre del usuario", () => {
   assert.doesNotMatch(resumeGreeting(null), /undefined|null/);
 });
 
-test("solo Android compatible en Manos libres traslada el saludo al reproductor",async()=>{
+test("iPhone y Android en Manos libres trasladan el saludo al reproductor",async()=>{
   const {greetingAfterPlayback}=await import("../lib/live-greeting.ts");
   const start={startupVersion:1,greetOnPlayback:true,enginePlatform:"android",mode:"manos"};
   assert.equal(greetingAfterPlayback(start,false),true);
-  for(const change of [{enginePlatform:"ios"},{enginePlatform:"pc"},{mode:"pantalla"},{resumeCall:true},
+  assert.equal(greetingAfterPlayback({...start,enginePlatform:"ios"},false),true);
+  for(const change of [{enginePlatform:"pc"},{mode:"pantalla"},{resumeCall:true},
     {greetOnPlayback:undefined},{greetOnPlayback:"true"},{startupVersion:0}]){
     assert.equal(greetingAfterPlayback({...start,...change},false),false);
   }
   assert.equal(greetingAfterPlayback(start,true),false);
 });
 
-test("Android: el evento de salida por sí solo no acredita voz y el reintento exige silencio medido",async()=>{
- const {watchAndroidGreeting}=await import('../lib/live-greeting.ts');
- for(const mode of ["silence","energy","unknown","input","closed","halo","late"]){
-   let now=0,retries=0,active=true,input=false;
-   const tasks=[];
-   watchAndroidGreeting({active:()=>active,interrupted:()=>input,signal:()=>mode==="halo",
-     sample:async()=>{input=mode==="input";active=mode!=="closed";
-       return {received:5,remoteDuration:1,remoteEnergy:mode==="unknown"?undefined:mode==="energy"?0.2:0};},
-     retry:()=>retries++,report:()=>{},now:()=>now,delay:(fn,ms)=>tasks.push({fn,ms})});
-   assert.equal(tasks[0].ms,2400);
-   while(tasks.length){const {fn,ms}=tasks.shift();now+=mode==="late"?4000:ms;fn();await new Promise(r=>setImmediate(r));}
-   assert.equal(retries,mode==="silence"?1:0,mode);
- }
+test("Teléfono: insiste hasta oír el saludo, sin pisar la voz en camino ni al profesional",async()=>{
+ const {watchPhoneGreeting,GREETING_CHECK}=await import('../lib/live-greeting.ts');
+ const run=async({heardAt=Infinity,textAt=0,wordsAt=Infinity,noise=[0,0],closedAt=Infinity,energy=true,meter=true,received=5,frozen=false}={})=>{
+   let now=0;const retries=[],reports=[],tasks=[];
+   watchPhoneGreeting({active:()=>now<closedAt,interrupted:()=>now>=wordsAt,busy:()=>now>=noise[0]&&now<noise[1],
+     signal:()=>false,meter:()=>meter,generatedAt:()=>textAt&&now>=textAt?textAt:0,
+     sample:async()=>({received:received&&received+now,remoteDuration:frozen?1:1+now,...(energy?{remoteEnergy:now>=heardAt?0.2:0}:{})}),
+     retry:()=>retries.push(now),report:stage=>reports.push(stage),now:()=>now,delay:(fn,ms)=>tasks.push({fn,ms})});
+   assert.equal(tasks[0].ms,GREETING_CHECK.first);
+   while(tasks.length){const {fn,ms}=tasks.shift();now+=ms;fn();await new Promise(r=>setImmediate(r));}
+   return {retries,reports};
+ };
+ assert.deepEqual(await run({heardAt:1500}),{retries:[],reports:["audio_greeting_verified"]});
+ // Android 19:18: el texto llegó a los 1.964 ms; el reintento a los 2.400 caía sobre la voz en camino.
+ assert.deepEqual((await run({textAt:1964,heardAt:2600})).retries,[]);
+ const mute=await run({textAt:1964});
+ assert.equal(mute.retries.length,GREETING_CHECK.retries);assert.ok(mute.retries[0]>=1964+GREETING_CHECK.afterText);
+ assert.equal(mute.reports.at(-1),"audio_greeting_missing");
+ assert.deepEqual((await run({heardAt:6000})).reports.at(-1),"audio_greeting_verified");
+ // Un ruido aplaza; las palabras y el cierre cancelan.
+ assert.ok((await run({noise:[0,4500]})).retries[0]>=4500);
+ assert.deepEqual((await run({wordsAt:2000})).retries,[]);
+ assert.deepEqual((await run({closedAt:2000})).retries,[]);
+ // Safari sin energía informada: vale el medidor local si funciona; sin ninguna medición no se insiste.
+ assert.equal((await run({energy:false})).retries.length,GREETING_CHECK.retries);
+ assert.deepEqual((await run({energy:false,meter:false})).retries,[]);
+ assert.deepEqual((await run({received:0})).retries,[]);
+ assert.ok((await run({frozen:true})).reports.includes("audio_greeting_stalled"));
 });
