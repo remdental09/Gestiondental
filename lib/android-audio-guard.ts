@@ -34,12 +34,22 @@ export const audioStages = {
   audio_recovery_network:"Conexión del rescate interrumpida",
   audio_recovery_format:"Respuesta de transcripción vacía o ilegible",
   audio_recovery_incompatible:"Transcripción recuperada incompatible con el turno",
-  audio_output_generated:"Evento de respuesta de voz recibido",
+  audio_output_generated:"Evento de salida de Live (audio o transcripción)",
+  audio_output_play:"Inicio de reproducción en el navegador",
+  audio_output_denied:"El navegador bloqueó la reproducción automática",
+  audio_output_signal:"Se midió energía en el audio recibido",
+  audio_output_silent:"Llegaron muestras sin señal apreciable tras la respuesta",
+  audio_signal_unknown:"No hay medición suficiente de la señal recibida",
+  audio_halo_signal:"El analizador del halo detectó señal",
+  audio_halo_inactive:"Analizador del halo suspendido o no disponible",
+  audio_halo_unconfirmed:"Señal recibida sin actividad del halo",
+  audio_output_rebind:"Reactivación de la salida local solicitada",
+  audio_output_recovered:"Se detectó señal tras reactivar la salida",
   audio_stats_unavailable:"Estadísticas de audio no disponibles",
 } as const;
 export type AudioStage = keyof typeof audioStages;
 export type AudioCode = "ok" | "failed" | "uncertain";
-export type RtpSample = { sent?:number; received?:number; energy?:number };
+export type RtpSample = { sent?:number; received?:number; energy?:number; remoteEnergy?:number; remoteDuration?:number };
 // Usar solo audio, sin SSRC, identificadores, direcciones IP ni valores de texto.
 export function audioRtpSample(stats: Iterable<Record<string,unknown>>): RtpSample {
   const result:RtpSample={};
@@ -49,11 +59,75 @@ export function audioRtpSample(stats: Iterable<Record<string,unknown>>): RtpSamp
       if(typeof value==="number"&&Number.isFinite(value)&&value>=0)result[key]=(result[key]??0)+value;
     };
     if(row.type==="outbound-rtp")add("sent",row.packetsSent);
-    if(row.type==="inbound-rtp")add("received",row.packetsReceived);
+    if(row.type==="inbound-rtp"){
+      add("received",row.packetsReceived);
+      add("remoteEnergy",row.totalAudioEnergy);
+      add("remoteDuration",row.totalSamplesDuration);
+    }
     if(row.type==="media-source")add("energy",row.totalAudioEnergy);
   }
   return result;
 }
+type OutputState={now:number;responseAt:number;haloAt:number;haloRunning:boolean};
+
+// La salida puede terminar antes del primer sondeo. Conservar la ventana de la
+// respuesta aunque llegue «done». Nunca usar paquetes solos como señal acústica.
+function outputProbe(report:(stage:AudioStage,code:AudioCode)=>void){
+  let seen=0, pending=0, signalAt=0, silenceSince=0, measuredAt=0;
+  let repairedAt=0, haloRepairAt=0;
+  function reset(at:number){
+    seen=at;pending=signalAt=silenceSince=measuredAt=repairedAt=haloRepairAt=0;
+  }
+  function withdraw(){
+    pending=repairedAt=0;
+  }
+  function observe(state:OutputState,next?:RtpSample,prev?:RtpSample){
+    const {now,responseAt,haloAt}=state;
+    if(haloAt>0)report("audio_halo_signal","ok");
+    if(next?.remoteEnergy!==undefined&&next.remoteDuration!==undefined){
+      const energy=next.remoteEnergy-(prev?.remoteEnergy??0);
+      const duration=next.remoteDuration-(prev?.remoteDuration??0);
+      // RMS de intervalo, no energía histórica acumulada. Un reinicio de
+      // contadores o una lectura perdida no cuenta como silencio.
+      if(duration>0&&energy>=0&&(!prev||prev.remoteEnergy!==undefined&&prev.remoteDuration!==undefined)){
+        if(energy>duration*0.000001){
+          signalAt=now;silenceSince=0;report("audio_output_signal","ok");
+        }else if(prev&&Number(next.received)>Number(prev.received)){
+          if(!silenceSince||now-measuredAt>2200)silenceSince=now;
+          measuredAt=now;
+        }else silenceSince=0;
+      }else silenceSince=0;
+    }
+    if(!responseAt)withdraw();
+    if(repairedAt&&Math.max(signalAt,haloAt)>repairedAt){
+      repairedAt=0;report("audio_output_recovered","ok");
+    }
+    if(responseAt>seen){
+      if(!pending&&now-responseAt<5000)pending=responseAt;
+      seen=responseAt;
+    }
+    if(!pending||now-pending<4000)return;
+    const start=pending;pending=0;
+    if(now-start>5500||haloAt>0&&haloAt>=start-750)return;
+    if(signalAt>0&&signalAt>=start-750){
+      if(haloRepairAt&&now-haloRepairAt<10000)return;
+      haloRepairAt=now;
+      const stage=state.haloRunning?"audio_halo_unconfirmed":"audio_halo_inactive";
+      report(stage,state.haloRunning?"uncertain":"failed");
+      return stage;
+    }
+    if(!silenceSince||measuredAt-silenceSince<900||now!==measuredAt||silenceSince>start+3200){
+      report("audio_signal_unknown","uncertain");return;
+    }
+    if(repairedAt)return;
+    repairedAt=now;
+    report("audio_output_silent","uncertain");
+    report("audio_output_rebind","ok");
+    return "audio_output_silent";
+  }
+  return {observe,reset,withdraw,needsGesture:(now:number)=>!!repairedAt&&now-repairedAt>=2000};
+}
+
 export function androidAudioGuard(env: {
   active: () => boolean;
   mic: () => MediaStreamTrack | null;
@@ -61,6 +135,7 @@ export function androidAudioGuard(env: {
   replace: () => Promise<boolean>;
   notify: (notice: AudioNotice) => void;
   expectedOutput?:()=>boolean;
+  output?:()=>OutputState;
   connection?:()=>RTCPeerConnectionState|undefined;
   sample?:()=>Promise<RtpSample>;
   report?:(stage:AudioStage,code:AudioCode)=>void;
@@ -82,10 +157,16 @@ export function androidAudioGuard(env: {
     if(reported.has(k))return;
     reported.add(k);env.report?.(stage,code);
   };
-  const play=()=>{
-    try{env.restoreOutput?.(issue);}catch{/* Una API de audio ausente no debe interrumpir la sesión. */}
+  const probe=outputProbe(report);
+  const play=(reason=issue)=>{
+    try{env.restoreOutput?.(reason);}catch{/* Una API de audio ausente no debe interrumpir la sesión. */}
     const audio=env.audio();
-    if(audio?.srcObject&&audio.paused){try{void audio.play().catch(()=>undefined);}catch{/* Se conserva la falla visible. */}}
+    if(audio?.srcObject&&audio.paused){try{void audio.play().then(()=>{
+      if(active()&&env.audio()===audio)report("audio_output_play","ok");
+    },error=>{
+      if(active()&&env.audio()===audio&&error?.name!=="AbortError")
+        report(error?.name==="NotAllowedError"?"audio_output_denied":"audio_output_play","failed");
+    });}catch{/* Se conserva la falla visible. */}}
   };
   const replace=()=>{
     if(replacing)return;
@@ -93,6 +174,7 @@ export function androidAudioGuard(env: {
     void env.replace().catch(()=>false).finally(()=>{replacing=false;});
   };
   const reset=()=>{
+    probe.reset(env.output?.().responseAt??0);
     generation++; current=lastSample=undefined; lastClock=undefined;
     inboundStall=outboundStall=clockStall=0; issue=undefined;count=0;attempted=false;
   };
@@ -118,6 +200,7 @@ export function androidAudioGuard(env: {
     const expected=env.expectedOutput?.()??false;
     const advanced=(n:number|undefined,p:number|undefined)=>n!==undefined&&p!==undefined&&n>p;
     const stagnant=(n:number|undefined,p:number|undefined)=>n!==undefined&&p!==undefined&&n===p;
+    const fresh=current!==lastSample?current:undefined, prior=lastSample;
     if(current&&current!==lastSample){
       if(advanced(current.sent,lastSample?.sent)||Number(current.sent)>0)report("audio_input_packets","ok");
       if(advanced(current.received,lastSample?.received)||Number(current.received)>0)report("audio_output_packets","ok");
@@ -158,15 +241,30 @@ export function androidAudioGuard(env: {
       if(count>=limit)report(fault,"failed");
       if(count>=30&&notice)env.stalled?.(notice);
     }
-    if(ready!==!fault){ready=!fault;env.ready?.(ready);}
-    const visible=fault&&count>=limit?notice:null;
+    const state=env.output?.();
+    if(state&&!fault){
+      const repair=probe.observe(state,fresh,prior);
+      if(repair==="audio_output_silent")play(repair);
+      else if(repair)try{env.restoreOutput?.(repair);}catch{/* El halo es opcional. */}
+    }
+    const retryVoice=state&&probe.needsGesture(state.now);
+    const healthy=!fault&&!retryVoice;
+    if(ready!==healthy){ready=healthy;env.ready?.(ready);}
+    const visible=fault?(count>=limit?notice:null):retryVoice?"voice":null;
     if(visible!==previous){env.notify(previous=visible);}
   }
   function threshold(stage:AudioStage){return stage==="audio_output_paused"?3:stage==="audio_output_missing"?6:4;}
   function retry(){
     if(!active())return;
     if(previous==="mic")replace();
-    else if(previous==="voice")play();
+    else if(previous==="voice"){
+      if(!issue){
+        if(!env.output?.().responseAt)return;
+        probe.withdraw();
+        previous=null;env.notify(null);
+      }
+      play(issue??"audio_output_silent");
+    }
   }
-  return {check,retry,stop(){stopped=true;generation++;}};
+  return {check,retry,withdrawOutput:probe.withdraw,stop(){stopped=true;generation++;}};
 }
