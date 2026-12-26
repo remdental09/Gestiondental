@@ -1194,6 +1194,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {
+    id: "retomar-interrupcion-movil", tipo: "confirmacion", motores: "base",
+    orden: ["retomemos", "retoma"], ejemplo: "Retomemos la conversación interrumpida",
+    regla: "Tras una interrupción de audio, pregunta por voz una sola vez y espera la respuesta final. Una negativa termina la conversación. No repitas las solicitudes recibidas durante la pausa.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "acceptCallResume" },
+    origen: { fecha: "2026-12-26", motivo: "En iPhone, la pausa de reanudación aparecía como un fallo al seleccionar motor y una respuesta final podía dejarla activa." },
+    prueba: "tests/niza-reanudacion-global.test.mjs", estado: "vigente",
+  },
+  {
     id: "retomar-verificacion-pendiente", tipo: "comportamiento", motores: "base",
     orden: ["retoma"], ejemplo: "Retoma la tarea pendiente",
     regla: "Al retomar, identifica la ficha y relee el resultado incierto antes de hacer cambios. Nunca repitas automáticamente una escritura.",

@@ -193,6 +193,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Marca la pieza ausente». Origen: 2026-12-26: Luis: «funcionó con evolución y tuvo el mismo problema con odontograma». mark_teeth se bloqueó dos veces porque no llegó el cierre de la frase. Prueba: `tests/niza-guardado-firme.test.mjs`.
 - **evolucion-reintento-parcial**: Si ya se guardó la evolución, conserva el formulario. Con nueva confirmación, verifica la nota y completa solo los pasos pendientes del odontograma.
   - Motor: todos. Ejemplo: «Completa el odontograma pendiente». Origen: 2026-12-22: Recalcular la nota tras el primer paso impedía completar el odontograma. Prueba: `tests/evolucion-reintento-parcial.test.mjs`.
+- **retomar-interrupcion-movil**: Tras una interrupción de audio, pregunta por voz una sola vez y espera la respuesta final. Una negativa termina la conversación. No repitas las solicitudes recibidas durante la pausa.
+  - Motor: todos. Ejemplo: «Retomemos la conversación interrumpida». Origen: 2026-12-26: En iPhone, la pausa de reanudación aparecía como un fallo al seleccionar motor y una respuesta final podía dejarla activa. Prueba: `tests/niza-reanudacion-global.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 

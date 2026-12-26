@@ -26,6 +26,7 @@ const profiles=[
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
+ ...["completed","done","ambigua","negativa"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
  {name:"recordatorio cuyo contenido lleva un «no»",tool:reminder,heard:"Recuérdame mañana que no le cobres el control a Ana",backup:"Recuérdame mañana que no le cobres el control a Ana",runs:1},
  {name:"recordatorio con un «no» sobre otros",tool:reminder,heard:"Recuérdame el viernes, no canceles los otros",backup:"Recuérdame el viernes, no canceles los otros",runs:1},
  {name:"ingreso con un campo que se deja vacío",tool:intake,heard:"Ingresa a Ficha Ficticia, no le pongas teléfono",backup:"Ingresa a Ficha Ficticia, no le pongas teléfono",runs:1},
@@ -42,7 +43,8 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck})=>{
+ for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume})=>{
+  if(resume&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null;
@@ -54,7 +56,7 @@ try{
     uploads++;return route.fulfill({json:{text:uploads===1?backup:""}});
    }
    const body=request.postData()?.startsWith("{")?request.postDataJSON():{};
-   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
+   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck||resume?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
    if(path==="/api/recordatorios"){
     if(body.action==="create"){reminders++;item={id:1,text:body.text};}
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
@@ -96,6 +98,8 @@ try{
     createOffer(){return {sdp:"v=0"}}setLocalDescription(d){this.localDescription=d}
     createDataChannel(){const c=window.mock=new EventTarget();c.readyState="open";c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(m)}));c.send=s=>{
      const e=JSON.parse(s);
+     if(e.event_id==="speakdent_call_resume")window.offered=true;
+     if(e.type==="response.create"&&window.offered)window.resumeRequests=(window.resumeRequests||0)+1;
      if(e.type==="session.update")setTimeout(()=>c.emit(noAck?{type:"error",error:{message:"laboratorio"}}:{type:"session.updated",client_event_id:e.event_id}),50);
      if(e.item?.type==="function_call_output")window.receipt=JSON.parse(e.item.output);
     };return c}
@@ -103,6 +107,7 @@ try{
    };
   },!!noAck);
    await page.addScriptTag({content:app.text});
+   if(resume&&process.env.RESUME_CSS)await page.addStyleTag({path:process.env.RESUME_CSS});
    await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
    await page.waitForFunction(()=>window.live);
    const voice=async(ms,text)=>{
@@ -111,6 +116,45 @@ try{
     await page.waitForTimeout(150);await page.evaluate(()=>{voiceGain.gain.value=0});
    };
    await page.waitForTimeout(500);
+   if(resume){
+    await page.evaluate(()=>{
+     sessionStorage.setItem("speakdent-niza-audio-interruption-v1",JSON.stringify({hiddenAt:null,interruptedAt:Date.now()-5000,resumedAt:null}));
+     dispatchEvent(new Event("pageshow"));
+    });
+    await page.waitForFunction(()=>window.offered,null,{timeout:5000});
+    assert.equal(await page.evaluate(()=>window.resumeRequests),1,"pide una sola respuesta de voz al volver");
+    const engine=async id=>{
+     await page.evaluate(id=>{
+      window.receipt=null;
+      mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
+      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item:{type:"function_call",call_id:id,name:"select_engine",arguments:'{"engine":"gestion"}'}}});
+      mock.emit({type:"response.event",event:{type:"response.completed",response:{id}}});
+     },id);
+     await page.waitForFunction(()=>!!window.receipt,null,{timeout:5000});
+     return page.evaluate(()=>window.receipt);
+    };
+    await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:"Sí"}));
+    assert.equal((await engine("early")).blocked,true);
+    const prompt=page.getByTestId("niza-call-resume");
+    assert.equal(await prompt.isVisible(),true,"debe explicar la pausa");
+    assert.equal(await page.getByTestId("niza-registration").count(),0);
+    if(process.env.RESUME_SHOTS && resume==="ambigua")await page.screenshot({path:process.env.RESUME_SHOTS+"/"+profile+".png"});
+    assert.equal(await prompt.getByRole("button").count(),0);
+    if(resume==="ambigua"){
+     await page.evaluate(()=>mock.emit({type:"session.input_transcript.completed",transcript:"Sí, espera"}));
+     assert.equal((await engine("uncertain")).blocked,true);
+     assert.ok(await prompt.isVisible());
+    }
+    await page.evaluate(r=>mock.emit({type:"session.input_transcript."+(r==="done"?"done":"completed"),transcript:r==="negativa"?"No, no retomemos":"Sí, retomemos"}),resume);
+    await prompt.waitFor({state:"hidden",timeout:3000});
+    if(resume!=="negativa"){
+     await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Consulta mis recordatorios"}));
+     const result=await engine("fresh");
+     assert.equal(result.loaded,true,JSON.stringify(result));
+    }else await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().waitFor({timeout:4000});
+    assert.equal(reminders,0);assert.deepEqual(errors,[]);
+    console.log("OK",profile,name);return;
+   }
    await voice(400,heard);
    const deadline=Date.now()+6000;while(!uploads&&Date.now()<deadline)await page.waitForTimeout(25);
    assert.equal(uploads,1,"la frase se completó con el respaldo");

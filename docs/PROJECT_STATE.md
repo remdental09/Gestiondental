@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Pausa después de una interrupción móvil · 26 de diciembre de 2026
+
+En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla explica cómo retomar por voz sin botones. Se admiten respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.
+
+Prueba aislada con `CASE=reanudación node scripts/test-niza-orden-directa-browser.mjs`. Pendiente comprobar una interrupción real en teléfonos físicos.
+
 ## Un «no» frena solo la acción que nombra · 26 de diciembre de 2026
 
 Tras #1237, cualquier «no» dirigido a Niza anulaba toda escritura: «Recuérdame que no le cobres a Ana» no creaba el recordatorio y «guárdalo, no lo imprimas» no guardaba. `aboutAction` (`lib/live-voice-confirm.ts`) quita, antes de evaluar la negativa, lo que limita otra acción («no lo imprimas»), lo que acota la orden («no le cambies nada», «no hagas más preguntas») y el contenido dictado de un recordatorio. Se usa en órdenes directas y en las respuestas a «¿la guardo?». Un «no» suelto, «espera» o «no lo guardes» siguen deteniendo. Pruebas en `tests/niza-coordinador-voz.test.mjs` y `scripts/test-niza-orden-directa-browser.mjs`. Falta voz real.

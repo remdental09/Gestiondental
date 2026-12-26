@@ -22,6 +22,12 @@ test("la nueva sesión puede leer aunque una escritura antigua siga pendiente; n
 test("retomar admite lenguaje natural y la negativa tiene prioridad",()=>{
  assert.equal(classifyCallResumeAnswer("Niza sí"),"resume");assert.equal(classifyCallResumeAnswer("ya, continúa"),"resume");assert.equal(classifyCallResumeAnswer("no quiero retomar"),"close");assert.equal(classifyCallResumeAnswer("no, sigue"),"close");
 });
+test("una respuesta corregida o ambigua no levanta la pausa de voz",()=>{
+ assert.equal(classifyCallResumeAnswer("Niza, no, gracias"),"close");
+ assert.equal(classifyCallResumeAnswer("Sí, pero no retomemos"),"close");
+ for(const answer of ["Sí, espera", "Si no hay tiempo, sigue", "carga la agenda", ""])assert.equal(classifyCallResumeAnswer(answer),null);
+ assert.equal(classifyCallResumeAnswer("Sí, retomemos"),"resume");
+});
 test("recupera wake lock revocado y lo libera al terminar",async()=>{
  let request=0,release=0,retry,revoked;const stop=keepAwake({visible:()=>true,onVisibility:()=>()=>{},onRetry:cb=>{retry=cb;return()=>{}},request:async()=>{request++;return {release:async()=>{release++},addEventListener:(_,cb)=>{revoked=cb}}}});
  await Promise.resolve();retry();await Promise.resolve();assert.equal(request,1);revoked();retry();await Promise.resolve();assert.equal(request,2);stop();assert.equal(release,1);
