@@ -1218,6 +1218,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {
+    id: "herramientas-clinicas-selectivas", tipo: "comportamiento", motores: "clinico",
+    orden: ["evolución","odontograma","receta","imagen","anamnesis"], ejemplo: "Consulta el odontograma",
+    regla: "Carga las herramientas del área clínica solicitada. Conserva la búsqueda y navegación. Si la tarea combina áreas, permite cargar el motor clínico completo sin repetir acciones ni cambiar permisos.",
+    codigo: { archivo: "lib/niza-instructions.ts", contiene: "Si cambia el área" },
+    origen: { fecha: "2026-12-26", motivo: "Reducir el tamaño de las cargas y medir cada actualización de motor sin incluir información clínica." },
+    prueba: "tests/niza-motores-movil.test.mjs", estado: "vigente",
+  },
+  {
     id: "separar-tareas-comunicacion", tipo: "comportamiento", motores: "base",
     orden: ["evoluciona","evolucion","ficha"], ejemplo: "Evoluciona a Ficha Ficticia",
     regla: "Al cambiar de tarea, deja atrás el canal del envío anterior. Conserva los borradores y los comprobantes. Para abrir una ficha usa una búsqueda clínica verificada y nunca repitas el envío.",

@@ -5,6 +5,7 @@ import {readFileSync,mkdirSync} from "node:fs";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {recordOperations,operationReport,flowHistory} from "../app/niza-operations-db.ts";
+import {recordEngine,engineReport} from "../app/niza-engine-health-db.ts";
 import {readFilters} from "../lib/niza-operation-report.ts";
 
 const root=process.env.NIZA_BROWSER_MODULES || process.cwd();
@@ -24,6 +25,8 @@ mkdirSync("artifacts/niza-diagnostico",{recursive:true});
 const sqlite=new DatabaseSync(':memory:');
  sqlite.exec(readFileSync("drizzle/0083_niza_operations.sql","utf8"));
  const db={prepare(query){const stmt=sqlite.prepare(query);return {bind(...v){return {all:()=>({results:stmt.all(...v)})}}}},batch:s=>s.map(v=>v.all())};
+ sqlite.exec(readFileSync("drizzle/0087_niza_engine_health.sql","utf8"));
+ await recordEngine(db,{engine:"clinico",build:1,platform:"ios",bytes:229000,ms:3500,count:55,split:false,recovered:false,result:"engine_timeout"});
  let flow=crypto.randomUUID(),n=0;
  for(let platform of ['pc','android','ios']){
    flow=crypto.randomUUID()
@@ -50,6 +53,7 @@ const sqlite=new DatabaseSync(':memory:');
     const u=new URL(route.request().url());let f=u.pathname,body='',contentType='text/javascript'
     if(f==='/'){contentType='text/html';body='<html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#f8f2ec;font:14px Arial;margin:0;padding:12px"><div id="panel"></div><script type=module src="/root"></script></body></html>'}
     else if(f==='/root')body=outputFiles[0].text;
+    else if(f==='/api/live/engine-health')return route.fulfill({json:await engineReport(db)});
     else if(f==='/api/live/operations'){
       let data=u.searchParams.get("flow")?await flowHistory(db,u.searchParams.get("flow")):await operationReport(db,readFilters(u.searchParams));
       contentType="application/json";body=JSON.stringify(data)
@@ -58,6 +62,9 @@ const sqlite=new DatabaseSync(':memory:');
  });
  try{
  await page.goto('http://localhost/');await page.getByText("Incidencias frecuentes").waitFor({timeout:5000});
+ await page.getByText(/Motores de Niza.*1 por revisar/).click({timeout:5000});
+ await page.getByText("Cerca de la referencia",{exact:false}).click();
+ assert.ok(await page.getByText(/Sin respuesta 1/).isVisible());
  await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'.png',fullPage:true});
  assert.equal(await page.locator('.nd-row').count(),19);
  await page.getByRole('combobox',{name:'Plataforma',exact:true}).selectOption('android');

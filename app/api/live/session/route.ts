@@ -26,6 +26,9 @@ import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
+import {recordEngine} from "@/app/niza-engine-health-db";
+import {BUILD_TIME} from "@/lib/build-info";
+import {device} from "@/lib/niza-operations";
 import { engineTools, enginesEnabled, NIZA_ENGINES, selectEngineFunction } from "@/lib/niza-engines";
 import { nizaInstructions as baseNizaInstructions } from "@/lib/niza-instructions";
 import { voiceLayerRules } from "@/lib/niza-rules";
@@ -247,6 +250,17 @@ export async function POST(request: Request) {
       status: attempt.status, code: liveProviderErrorCode(attempt.code) || null,
       latencyMs: attempt.latencyMs, detail: attempt.ok ? modelChoice.reason : liveProviderErrorField(attempt.param) || null,
     }));
+    // El inicio HTTP no es un session.update. Medir por separado solo el catálogo y
+    // su instructivo, sin incluir la oferta WebRTC ni el saludo del profesional.
+    if(engines){
+      const bytes=new TextEncoder().encode(JSON.stringify({tools,instructions:nizaInstructions("directo",instructionOptions,localDate)})).length;
+      const platform=input.enginePlatform==="ios"||input.enginePlatform==="android"||input.enginePlatform==="pc"
+        ?input.enginePlatform:device(request.headers.get("user-agent")??"",0).platform;
+      attempts.forEach((attempt,i)=>writes.push(recordEngine(db as unknown as D1Database,{
+        engine:"inicio",bytes,count:tools.length,platform,build:Date.parse(BUILD_TIME)||0,
+        result:attempt.ok?"ok":"engine_rejected",ms:attempt.latencyMs,split:false,recovered:i>0&&attempt.ok,
+      }).catch(()=>undefined)));
+    }
     if (fellBack) {
       writes.push(recordVoiceEvent(voiceDb, { model: modelChoice.model, kind: "fallback", ok: false, status: attempts[0]?.status ?? null, code: liveProviderErrorCode(attempts[0]?.code) || null, detail: "a " + voiceModel }));
       await blockPrimary(voiceDb, voiceSettings.config, `HTTP ${attempts[0]?.status ?? ""} ${liveProviderErrorCode(attempts[0]?.code)}`.trim());

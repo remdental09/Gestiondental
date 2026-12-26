@@ -1,4 +1,6 @@
 "use client";
+import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
+import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
 import { requestLiveClose } from "@/lib/live-close";
 
 import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
@@ -451,7 +453,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const guide = orderGuide(text, placeRef.current, engine);
     // Un «sí» o «gracias» a mitad de una tarea no es una orden nueva: conserva la guía y el motor que ya estaban.
     if (!guide && !engine) return;
-    void engines.prepare(engine, guide).catch(() => false);
+    void engines.prepare(engine, guide, engine==="clinico"?clinicalAreaForOrder(text,continuesEvolution(text,previousUtterances())):undefined).catch(() => false);
   };
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
   const [manualReview,setManualReview]=useState<{scope:number;question:string;run:()=>Promise<void>}|null>(null);
@@ -2380,8 +2382,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 try {
                 selectingTools = true;
                 loadingWarning = false;
+                const areaArg=(callArgs as {area?:unknown}).area;
+                const area=requested!=="clinico"?undefined:validArea(areaArg)?areaArg:
+                  areaArg===undefined?clinicalAreaForOrder(turnAtCall,continuesEvolution(turnAtCall,previousUtterances())):undefined;
                 const loaded = !isEngine(requested) ? { loaded: false, message: "Indica el motor: directo, clinico, gestion o presupuestos." }
-                  : engines ? await engines.select(requested,observe) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
+                  : engines ? await engines.select(requested,observe,area) : { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
                 selectingTools = false;
                 if (loadingWarning && channelRef.current === channel && orchestratorRef.current.isCurrent(operationEpoch)) {
                   setError(previous => previous !== loadingNotice ? previous : loaded.loaded ? "" : "GPT-Live no confirmó las herramientas. Revisa lo pendiente antes de repetir.");
@@ -2394,7 +2399,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 lookup?.finish(patientSearch ?? {ok:false});
                 if(search)rememberSearch(patientSearch);
                 if (search) rememberClinicalSearch(patientSearch);
-                output = JSON.stringify({ ...loaded, ...(patientSearch ? {patientSearch} : {}), ...(loadingWarning && loaded.loaded ? {toolsRecovered:true} : {}) });
+                output = JSON.stringify({ ...loaded, ...(loaded.loaded && engines?.clinicalArea?{area:engines.clinicalArea}:{}), ...(patientSearch ? {patientSearch} : {}), ...(loadingWarning && loaded.loaded ? {toolsRecovered:true} : {}) });
                 } finally {selectingTools=false;lookup?.abandon();clinicalMeasure?.abandon();}
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
@@ -4475,7 +4480,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, enginePlatform:enginePlatform(), resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       if (document.hidden) throw new Error("Vuelve a SpeakDent para iniciar la voz.");
       startupTrace?.mark("request");
@@ -4514,6 +4519,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
       enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
+      enginesRef.current?.observeLoads(reportEngineLoad);
       enginesRef.current?.useChannelLimit(() => voicePeer.sctp?.maxMessageSize);
       callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
       // Servidores anteriores pueden no sembrar el saludo. El respaldo siempre es breve.

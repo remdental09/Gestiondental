@@ -71,7 +71,7 @@ test("la salida de Live no corta la palabra ni absorbe la siguiente orden",()=>{
  assert.ok(voiceWithdrawal("document_save","effect",r.state.text));
 });
 test("negativa tardía incluso contigua y cambio de ficha",()=>{
- for(const text of ["no","no la guardes","detente","cambia de paciente","otra ficha","corrige"]){
+ for(const text of ["no","no la guardes","detente","cancélala","modifícala","cambia de paciente","otra ficha","corrige"]){
   const r=replay();
   r.read(partial(text,330,630),1616);
   assert.ok(r.problem("effect"),text);

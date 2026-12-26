@@ -118,7 +118,7 @@ export class LiveInputTurns {
     // Los relojes solos no autorizan concatenar otra frase, un destino o una cifra.
     if(!/^\p{Ll}+[.,!]?$/u.test(value))return false;
     // Una negativa corta no debe quedar pegada al final de una palabra.
-    if(/^(?:no|alto|para|detente|espera|cancela|corrige|cambia|otra|otro|pero|mejor|sal|abre|envía|anula|elimina|borra|busca|guarda)\b/i.test(value))return false;
+    if(/^(?:no|alto|para|deten|esper|cancel|corrig|cambi|otr|pero|mejor|sal|abr|envi|anul|elimin|borr|busc|guard|modific|agreg|quit|falt|descart)/.test(comparable(value)))return false;
     const start=m.start_ms,end=m.end_ms;
     if(start!==undefined||end!==undefined){
       return typeof start==="number"&&typeof end==="number"&&this.inputEnd===start&&
@@ -240,7 +240,7 @@ export class LiveInputTurns {
     }
     if (!words && (done || !this.spoken || this.pending || this.ended || id && !same)) return null;
     // Un final tardío puede cerrar el fragmento actual. Nunca se corta solo por tiempo.
-    const continued=words&&!done&&!veto?.(value)&&this.continuousInput(m,value,now);
+    const continued=words&&!done&&this.continuousInput(m,value,now)&&!veto?.(value);
     const begin=words && !same && !continued && (this.started || !this.spoken || this.recovered&&this.localBoundary || !!(id && this.item) ||
       !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
     if (words) {

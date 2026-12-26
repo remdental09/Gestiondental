@@ -57,6 +57,7 @@ test("si se pierde el primer acuse, recupera solo gestión sin enviar el catálo
     }
     return true;
   },all,30,instructions);
+  const measurements=[];sw.observeLoads(s=>measurements.push(s));
   const result=await sw.select("gestion",(stage,code)=>steps.push({stage,code,ms:0}));
   assert.equal(result.loaded,true);
   assert.equal(sw.engine,"gestion");
@@ -65,6 +66,7 @@ test("si se pierde el primer acuse, recupera solo gestión sin enviar el catálo
   assert.equal(applied.instructions,instructions.gestion);
   assert.deepEqual(applied.tools,engineTools(all,"gestion"));
   assert.deepEqual(steps.map(p=>[p.stage,p.code]),[["engine_timeout","waiting"],["engine_split","ok"]]);
+  assert.deepEqual(measurements.map(m=>[m.result,m.recovered]),[["engine_timeout",false],["ok",false],["ok",true]]);
   assert.equal(cause("executed",steps),"none");
   assert.equal(await sw.ensure("list_agenda"),undefined);
   assert.ok(events.every(e=>e.type==="session.update"));
@@ -148,4 +150,57 @@ test("guardar un presupuesto carga su propio motor, más liviano que el que fall
   assert.equal(now.result,undefined);
   assert.equal(now.sw.engine,"presupuestos");
   assert.equal(now.sent.length,1);
+});
+
+import {clinicalAreas,clinicalAreaForOrder} from "../lib/niza-clinical-areas.ts";
+import {validEngineEvent,warningBytes} from "../lib/niza-engine-health.ts";
+
+test("las cinco áreas cubren el catálogo autorizado completo, incluidos permisos reducidos",()=>{
+  assert.match(instructions.clinico,/Si cambia el área/);
+  assert.doesNotMatch(instructions.gestion,/Si cambia el área/);
+  const examples=["Evoluciona la ficha","actualiza el periodontograma","consulta la dosis","busca la radiografía","revisa la anamnesis"];
+  assert.deepEqual(examples.map(text=>clinicalAreaForOrder(text)),clinicalAreas);
+  assert.equal(clinicalAreaForOrder("revisa la radiografía y el odontograma"),undefined);
+  assert.equal(clinicalAreaForOrder("sí"),undefined);
+  assert.equal(clinicalAreaForOrder("Hoy le hice una obturación en pieza 12"),undefined);
+  assert.equal(clinicalAreaForOrder("el día de la última cita",true),"evolucion");
+  assert.equal(clinicalAreaForOrder("una pieza",true),undefined);
+  for(const allowed of [all,all.filter(t=>!t.name.startsWith("consult_"))]){
+    const groups=clinicalAreas.map(area=>engineTools(allowed,"clinico",area));
+    assert.deepEqual(new Set(groups.flat()),new Set(engineTools(allowed,"clinico")));
+    for(const group of groups){
+      assert.ok(engineTools(allowed,"directo").every(t=>group.includes(t)));
+      assert.ok(size(engineUpdate(group,"speakdent_engine_1",instructions.clinico))<warningBytes);
+    }
+  }
+  assert.deepEqual(new Set(NIZA_ENGINES.flatMap(e=>engineTools(all,e))),new Set(all));
+});
+
+test("cambia de área, recarga y recupera el catálogo sin transmitir contenido clínico",async()=>{
+  const events=[],samples=[];
+  const sw=new EngineSwitch(e=>{
+    events.push(e);
+    queueMicrotask(()=>sw.handle(ack(e,e.session.delegation.responses)));
+    return true;
+  },all,500,instructions);
+  sw.observeLoads(s=>samples.push(s));
+  assert.ok(await sw.prepare("clinico","dato privado","evolucion"));
+  assert.equal(sw.describe(["manage_patient_image"])[0].loaded,false);
+  assert.equal(await sw.ensure("manage_patient_image"),undefined);
+  assert.equal(sw.clinicalArea,"imagenes");
+  assert.ok(await sw.reload());
+  assert.deepEqual(events[2].session.delegation.responses.tools,engineTools(all,"clinico","imagenes"));
+  assert.ok(await sw.prepare("clinico","mixta"));
+  assert.deepEqual(events[3].session.delegation.responses.tools,engineTools(all,"clinico"));
+  assert.deepEqual(samples.map(s=>s.engine),["evolucion","imagenes","imagenes","clinico"]);
+  assert.equal(JSON.stringify(samples).includes("privado"),false);
+  samples.forEach((s,i)=>{
+    assert.equal(s.bytes,size(events[i]));
+    const event={...s,platform:"pc",build:0};
+    assert.ok(validEngineEvent(event));
+    for(const change of [{patient:5},{engine:"constructor"},{result:"texto"},{ms:-1},{platform:"otro"}])
+      assert.equal(validEngineEvent({...event,...change}),false);
+  });
+  sw.observeLoads(()=>{throw Error("offline")});
+  assert.ok((await sw.select("gestion")).loaded);
 });
