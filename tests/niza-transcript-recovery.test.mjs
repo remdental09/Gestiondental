@@ -108,3 +108,68 @@ test("límite real, error HTTP, respuesta ilegible y transcripción cancelada no
  response=Response.json({code:"audio_busy"},{status:429});const c=new AbortController(),before=calls;
  await assert.rejects(transcribeRecovery(wav,500,c.signal,()=>c.abort()),e=>e.reason==="cancelled");assert.equal(calls,before+1);assert.equal(cancellations,1);
 });
+
+function replyRig(){
+ let now=100,scope="A",question="propuesta",heard=false,stamp=null,count=0,accepts=0;
+ const r=new TranscriptRecovery({scope:()=>scope,question:()=>question,now:()=>now,stamp:()=>stamp,
+   isolatedAnswer:()=>heard?{scope,question,turn:1,partial:""}:null,valid:()=>true,
+   newVoice(){},suspendAuthority(){},observe(){},transcribe:async()=>{count++;return "Sí";},
+   accept(){accepts++;return true;}});
+ const run=(ms,voice=false,isolated=true)=>{for(let i=0;i<ms;i+=20){now+=20;r.frame(new Int16Array(320),voice,isolated)}};
+ const ask=(exact=true)=>{run(600);heard=exact;run(500,false,false);};
+ const answer=(ms=320)=>{heard=false;run(ms,true);stamp={turn:2,partial:"Sí",scope,question};r.partial(stamp,true);};
+ return {r,run,ask,answer,change:()=>question="otra",move:()=>scope="B",get count(){return count},get accepts(){return accepts}};
+}
+test("una respuesta rápida a la pregunta exacta mantiene la frase completa y la vinculación al turno",async()=>{
+ for(const pause of [140,200,240,300]){
+  const a=replyRig();a.ask();a.run(pause);a.answer();a.run(1500);
+  await new Promise(res=>setImmediate(res));
+  assert.equal(a.count,1,String(pause));assert.equal(a.accepts,1);
+ }
+});
+test("el inicio rápido no rescata un solapamiento, una respuesta truncada o un permiso distinto",()=>{
+ for(const setup of [a=>a.ask(false),a=>{a.ask();a.change()},a=>{a.ask();a.move()},a=>{a.ask();a.run(60,true,false)},a=>{a.ask();a.run(60,true)}]){
+  const a=replyRig();setup(a);a.run(140);a.answer();a.run(1800);assert.equal(a.count,0);
+ }
+ const b=replyRig();b.ask();b.run(40);b.answer();b.run(1500);
+ assert.equal(b.count,0);assert.equal(b.r.captureStage("propuesta"),"capture_early");
+});
+test("la salida que vuelve tras el fin de la respuesta queda fuera del WAV y no tapa una rectificación",async()=>{
+ for(const correction of [false,true]){
+  const a=replyRig();a.ask();a.run(400);a.answer();a.run(500);a.run(200,correction,false);
+  assert.equal(a.count,0);a.run(1000,false,false);await new Promise(res=>setImmediate(res));
+  assert.equal(a.count,correction?0:1);assert.equal(a.accepts,correction?0:1);
+ }
+ const b=replyRig();b.ask();b.run(400);b.answer();b.run(120);b.run(1500,false,false);
+ assert.equal(b.count,0);assert.equal(b.r.captureStage("propuesta"),"capture_output");
+ const c=replyRig();c.ask();c.run(400);c.answer(60);c.run(1800);
+ assert.equal(c.r.captureStage("propuesta"),"capture_short");
+});
+test("el plazo del transcriptor no consume el tiempo del dictado, el audio sigue limitado a 35 s",async()=>{
+ for(const over of [false,true]){
+  const a=rig();a.frames(6);a.frames(6,true);a.partial("Prepara");a.frames(over?710:210,true);a.frames(32);
+  assert.equal(a.requests,over?0:1);await a.finish("Prepara la evolución");
+  assert.equal(a.accepted.length,over?0:1);
+ }
+});
+test("una rectificación sin delta también cancela la anterior justo después de la salida remota",async()=>{
+ const a=replyRig();a.ask();a.run(400);a.answer();a.run(500);a.run(80,false,false);
+ a.run(40);a.run(300,true);a.run(1500);
+ await new Promise(res=>setImmediate(res));
+ assert.equal(a.count,0);assert.equal(a.accepts,0);
+});
+test("una salida desconocida no se toma por una pregunta oída ni permite terminar la respuesta",async()=>{
+ const a=replyRig();a.ask();a.run(400);a.answer();a.run(500);
+ a.r.frame(new Int16Array(320),false,false,false);a.run(1500);
+ await new Promise(res=>setImmediate(res));assert.equal(a.count,0);
+});
+test("un inicio y un delta con el mismo ID nuevo pueden adelantarse al primer bloque de audio local",()=>{
+ const t=new LiveInputTurns();
+ t.read({type:"session.input_transcript.delta",item_id:"orden",delta:"Revisa"});
+ t.recoverFinal("Revisa","Revisa");t.asked();
+ t.read({type:"session.output_transcript.delta",start_ms:120,end_ms:370,delta:"¿Guardo la evolución?"});
+ t.read({type:"input_audio_buffer.speech_started",item_id:"respuesta"});
+ const delta={type:"session.input_transcript.delta",item_id:"respuesta",delta:"Sí"};
+ for(const item_id of ["orden","desconocido",undefined])assert.ok(t.recoveredConflict({...delta,item_id}));
+ assert.equal(t.recoveredConflict(delta),false);assert.equal(t.read(delta).begin,true);
+});

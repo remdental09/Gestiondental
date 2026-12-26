@@ -127,6 +127,13 @@ export class VoiceConfirmationTurns {
        o.key!==voiceActionKey(o.name,args)||args.confirmationId!==undefined&&args.confirmationId!==o.id)return;
     return o.id;
   }
+  /** Solo la pregunta pendiente emitida en el turno recién recuperado, nunca su respuesta. */
+  reviewForNextVoice(recoveredTurn:number,patientId?:number|null){
+    const o=this.active();
+    if(o?.name!=="save_clinical_review"||o.turn!==recoveredTurn||this.turn()!==recoveredTurn||
+       o.args.patientId!==patientId||o.misses!==0||this.bindReview(o.args)!==o.id)return;
+    return o.id;
+  }
   /** Un nuevo intento exige voz NUEVA tras una aclaración explícita. No crea una segunda
    * autorización ni prolonga el plazo. El mismo evento duplicado no cuenta dos veces. */
   retryReply(args:Args,clip?:number){

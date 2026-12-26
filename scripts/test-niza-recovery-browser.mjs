@@ -13,11 +13,12 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  import {liveDictationBridge} from './lib/live-dictation-bridge';
  import {createRoot} from 'react-dom/client';
  const plan={found:true,ready:true,reviewId:'fixture',revision:'rev1',patientName:'Ficha Ficticia',clinicalDate:'2026-12-24',title:'Control',body:'Relato de prueba',changes:{},message:'Propuesta'};
- window.savedWrites=0;
+ window.savedWrites=0;window.saveAttempts=0;
  liveDictationBridge.register({patientId:101,isOpen:()=>false,
    prepare:async()=>({prepared:true,shown:false,saved:false,message:'Propuesta'}),
    plan:()=>({...plan,revision:window.rev??plan.revision,ready:window.savedWrites===0}),
    save:async request=>{
+     window.saveAttempts++;
      if(!request.isCurrent()||request.canCommit?.()===false)throw Error('guardia');
      if(window.savedWrites)throw Error('duplicado');
      if(request.patientId!==101||request.reviewId!=='fixture'||request.revision!=='rev1')throw Error('destino');
@@ -36,9 +37,21 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))for(const [answer,scenario] of [["Sí","recover"],["Sí, no guardes","recover"],["Sí","native"],["Sí","switch"],["Sí","conflict"],["Sí","local-new"],["Sí","patient"],["Sí","busy"],["Sí","quota"],["Sí","independent"],["No, no guardes","independent"],...["manual","manual-change","retry","reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])].filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
+ const cases=[
+  ["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
+  ["Sí","recovered-order"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
+  ["Sí","independent"],["No, no guardes","independent"],
+  ...["native","switch","conflict","local-new","patient","busy","quota","manual","manual-change","retry",
+      "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
+ ];
+ for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))
+ for(const [answer,scenario] of cases.filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
   let uploads=0;
   const review=!!process.env.VOICE_INCIDENTS;
+  const fast=scenario==="fast"||scenario==="fast-no";
+  const recoveredOrder=scenario==="recovered-order"||scenario==="recovered-independent";
+  const independent=scenario==="independent"||scenario==="recovered-independent";
+  const saveStages=new Set();
   const scope="a".repeat(64),recordings=[],receipts=new Set();
   let compared=0;
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
@@ -50,7 +63,10 @@ try{
    const args=request.postData()?.startsWith("{")?request.postDataJSON():{};
    if(path==="/api/live/operations"){
      const rows=request.postDataJSON();
-     for(const e of rows)receipts.add(e.id+e.result);
+     for(const e of rows){
+       receipts.add(e.id+e.result);
+       if(e.tool==="save_clinical_review")for(const {stage} of e.points)saveStages.add(e.result+":"+stage);
+     }
      return route.fulfill({json:{recorded:true,receipts:rows.map(({id,result})=>({id,result}))}});
    }
    if(path==="/api/live/voice-incidents"){
@@ -77,7 +93,7 @@ try{
      if(scenario==="busy"&&uploads===1)return route.fulfill({status:429,json:{code:"audio_busy"}});
      if(scenario==="quota")return route.fulfill({status:429,json:{limiteIa:true}});
      if(scenario==="switch"||scenario==="patient")await new Promise(r=>setTimeout(r,1000));
-     return route.fulfill({json:{text:answer}});
+     return route.fulfill({json:{text:recoveredOrder&&uploads===1?"Revisa la evolución":answer}});
    }
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
    if(path==="/api/live/action"&&args.name==="find_patient")return route.fulfill({json:{mobileIdentified:"name",matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
@@ -161,50 +177,71 @@ try{
    const found=await call("find_patient",{fullName:"Ficha Ficticia"},"Evoluciona a Ficha Ficticia");
    assert.equal(found.matchCount,1,JSON.stringify(found));
    await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"Encontrada.",event_id:"o1",start_ms:1100,end_ms:1500}));
-   if(review){
+   if(recoveredOrder){
+     // La recuperación de la orden debe terminar antes de ofrecer el guardado.
+     await page.waitForTimeout(450);
+     await page.evaluate(()=>{voiceGain.gain.value=.15});
+     await page.waitForTimeout(440);
+     await page.evaluate(()=>{
+       voiceGain.gain.value=0;
+       mock.emit({type:"session.input_transcript.delta",delta:"Revisa la evolución",event_id:"review",start_ms:1700,end_ms:2600});
+     });
+     await page.waitForTimeout(1700);
+     assert.equal(uploads,1,"se recuperó la orden antes de la pregunta");
+   }else if(review){
      await page.waitForTimeout(450);
      await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(380);
      await page.evaluate(()=>{voiceGain.gain.value=0});
    }
-   const plan=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Revisa la evolución");
+   const plan=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Revisa la evolución",{silent:recoveredOrder});
    assert.ok(plan.saveOffer?.confirmationId,JSON.stringify(plan));
    await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,event_id:"o2",start_ms:2900,end_ms:4700}),plan.saveOffer.question);
-   if(review){
+   if(review||fast){
      await page.evaluate(()=>{questionGain.gain.value=.15});await page.waitForTimeout(470);
      await page.evaluate(()=>{questionGain.gain.value=0});
    }
-   await page.waitForTimeout(600);
+   await page.waitForTimeout(fast?170:600);
    const args={patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId};
    if(["manual","manual-change","retry"].includes(scenario)){
      const miss=await call("save_clinical_review",args,"Sí",{start:5300,end:5600});
      assert.equal(miss.reason,"transcript_pending",JSON.stringify(miss));
      assert.equal(await page.evaluate(()=>window.savedWrites),0);
-     await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Confirmas?",event_id:"o3",start_ms:5900,end_ms:6600}));
      if(scenario!=="retry"){
-       const second=await call("save_clinical_review",args,"Sí",{start:7000,end:7450});
-       assert.equal(second.reason,"transcript_pending",JSON.stringify(second));
+       // Debe bastar el primer bloqueo para ofrecer confirmación manual.
        const button=page.getByRole("button",{name:"Guardar esta evolución"}).first();
        await button.waitFor({timeout:4000});
+       assert.ok(saveStages.has("blocked:capture_missing"),"el Centro debe distinguir el audio ausente");
        await button.evaluate(b=>b.click());
        assert.equal(await page.evaluate(()=>window.savedWrites),0,"un clic programático no es confirmación");
        if(scenario==="manual-change")await page.evaluate(()=>window.rev="rev2");
        await button.scrollIntoViewIfNeeded();
-       if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+"/"+profile+"-manual.png"});
+       if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+"/"+profile+"-"+scenario+".png"});
        await button.click({clickCount:2});
        await page.waitForTimeout(350);
        assert.equal(await page.evaluate(()=>window.savedWrites),scenario==="manual"?1:0);
+       assert.equal(await page.evaluate(()=>window.saveAttempts),scenario==="manual"?1:0,"sin reenvíos ni cambio de revisión");
+       if(scenario==="manual")assert.ok(saveStages.has("verified:confirmation_manual"),"verificación del guardado manual");
        assert.deepEqual(errors,[]);
        console.log("OK perfil",profile,"/ caso",scenario);
        continue;
      }
+     await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Confirmas?",event_id:"o3",start_ms:5900,end_ms:6600}));
    }
-   const delta=()=>page.evaluate(scenario=>mock.emit({type:"session.input_transcript.delta",delta:scenario==="split"?"S":"Sí",event_id:"d3",
-     start_ms:scenario==="old-delta"?450:scenario==="retry"?7000:5300,end_ms:scenario==="old-delta"?900:scenario==="retry"?7450:5600,
-     ...(["native","conflict"].includes(scenario)?{item_id:"answer"}:{})}),scenario);
+   const delta=()=>page.evaluate(({scenario,fast})=>mock.emit({type:"session.input_transcript.delta",delta:["split","recovered-order"].includes(scenario)?"S":"Sí",event_id:"d3",
+     start_ms:fast?4870:scenario==="old-delta"?450:scenario==="retry"?7000:5300,end_ms:fast?5320:scenario==="old-delta"?900:scenario==="retry"?7450:5600,
+     ...(fast||["native","conflict"].includes(scenario)?{item_id:"answer"}:{})}),{scenario,fast});
    if(scenario==="early")await delta();
-   await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(280);
-   if(scenario!=="early"&&scenario!=="independent")await delta();
-   await page.waitForTimeout(170);await page.evaluate(()=>{voiceGain.gain.value=0});
+   await page.evaluate(fast=>{
+     if(fast)mock.emit({type:"input_audio_buffer.speech_started",item_id:"answer",audio_start_ms:4870});
+     voiceGain.gain.value=.15;
+   },fast);
+   await page.waitForTimeout(280);
+   if(scenario!=="early"&&!independent)await delta();
+   await page.waitForTimeout(170);
+   await page.evaluate(fast=>{
+     voiceGain.gain.value=0;
+     if(fast)mock.emit({type:"input_audio_buffer.speech_stopped",item_id:"answer",audio_end_ms:5320});
+   },fast);
    if(scenario==="idless")delete args.confirmationId;
    if(["change","reread","late-reread"].includes(scenario)){
      if(scenario==="late-reread")await page.waitForTimeout(1900);
@@ -247,8 +284,10 @@ try{
    await page.waitForFunction(()=>!!window.receipt,{},{timeout:15000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   assert.equal(writes,answer==="Sí"&&["recover","native","busy","independent","retry","reread","late-reread","split","idless","early"].includes(scenario)?1:0,JSON.stringify(result));
+   const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
+   assert.equal(writes,shouldSave?1:0,JSON.stringify({scenario,uploads,result}));
    if(scenario==="native")assert.equal(uploads,0);
+   else if(recoveredOrder)assert.equal(uploads,2,"una recuperación de la orden y otra de la respuesta");
    else if(!["change","old-delta"].includes(scenario))assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
    if(review){
      await page.waitForTimeout(700);
@@ -282,6 +321,7 @@ try{
      assert.equal(await page.evaluate(()=>window.savedWrites),1);
    }
    assert.deepEqual(errors,[]);
+   if(fast||recoveredOrder)assert.equal(await page.evaluate(()=>window.saveAttempts),writes,"sin intentos duplicados o rechazados por el puente");
    console.log("OK perfil",profile,"/ caso",scenario,"/ respuesta simulada",answer,"/ subidas",uploads,"/ guardados",writes);
   }finally{await page.close();server.close()}
  }

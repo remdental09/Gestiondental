@@ -82,6 +82,19 @@ const stopSources = {
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  capture_unavailable:"Captura local inactiva o interrumpida",
+  capture_missing:"Sin tramo local vinculado a la respuesta",
+  capture_early:"Voz sin pausa inicial suficiente",
+  capture_overlap:"Voz local durante una salida sin aislar",
+  capture_output:"La salida interrumpió el cierre del audio",
+  capture_short:"Tramo de voz demasiado breve",
+  capture_limit:"Tramo de voz mayor al límite de captura",
+  capture_interrupted:"Se interrumpió la captura en curso",
+  capture_turn:"Cambió el turno durante la captura",
+  capture_open:"El micrófono aún detectaba voz o esperaba silencio",
+  capture_waiting:"Tramo cerrado en espera del final de voz",
+  capture_unbound:"Sin correspondencia entre audio, pregunta y turno",
+  capture_requested:"Transcripción de respaldo solicitada",
   engine_split:"Instrucciones y herramientas confirmadas por separado",
   turn_sequence:"Cambió la secuencia de la orden",response_origin:"Respuesta de otra orden",handoff_revision:"Cambió la revisión del contexto",
   ...audioStages,

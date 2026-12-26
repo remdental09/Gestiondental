@@ -1735,15 +1735,23 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
       let recoveryRevoked=false;
-      const invalidateRecoveredAuthority=()=>{
-        if(recoveredAuthorityTurn===null||budgetTurnRef.current!==recoveredAuthorityTurn)return;
+      const invalidateRecoveredAuthority=(newVoice=false)=>{
+        const old=recoveredAuthorityTurn;
+        if(old===null||budgetTurnRef.current!==old)return;
+        // Al contestar una propuesta emitida después del dictado recuperado, retirar
+        // la orden anterior sin borrar la pregunta. Solo las palabras avanzan el turno.
+        const keep=newVoice&&recoveryValid()&&recoveredAuthorityScope===recoveryScope()
+          ?voiceConfirmations.reviewForNextVoice(old,screenRef.current?.patientId):undefined;
         recoveredAuthorityTurn=null;recoveryRevoked=true;
-        // Revocar antes de que corra otra llamada. El ruido no restablece un «sí» recuperado.
-        budgetTurnRef.current++;budgetTranscriptFinalRef.current=false;heldFinalRef.current=false;
-        transcriptFreshRef.current=true;utteranceRef.current="";
-        clearMobileClinicalOffers();agendaConfirmation.clear();appointmentEmailSession.current.pending=undefined;
-        recentUtterancesRef.current=recentUtterancesRef.current.filter(entry=>entry.turn!==budgetTurnRef.current-1);
+        if(!keep)budgetTurnRef.current++;
+        budgetTranscriptFinalRef.current=false;heldFinalRef.current=false;
+        // La orden recuperada ya quedó vacía y sin final. Un inicio remoto real
+        // marca fresh por su propia vía y exige resolver la nueva intervención.
+        transcriptFreshRef.current=!keep;utteranceRef.current="";
+        clearMobileClinicalOffers(keep);agendaConfirmation.clear();appointmentEmailSession.current.pending=undefined;
+        recentUtterancesRef.current=recentUtterancesRef.current.filter(entry=>entry.turn!==old);
       };
+      const clearManualOnSpeech=()=>{localSpeechSequence++;setManualReview(null);};
       const transcriptRecovery:TranscriptRecovery|null=recoveryContext?new TranscriptRecovery({
         isolatedAnswer:()=>{
           const ticket=voiceConfirmations.active();
@@ -1752,7 +1760,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           return {turn:ticket.turn,scope:recoveryScope(),partial:"",question:ticket.id};
         },
         stamp:recoveryStamp,question:()=>voiceConfirmations.active()?.id,scope:recoveryScope,now:()=>performance.now(),valid:recoveryValid,transcribe:transcribeRecovery,
-        newVoice:()=>{localSpeechSequence++;setManualReview(null);if(inputTurns.localVoiceBoundary())invalidateRecoveredAuthority();},suspendAuthority:invalidateRecoveredAuthority,
+        newVoice:()=>{clearManualOnSpeech();if(inputTurns.localVoiceBoundary())invalidateRecoveredAuthority(true);},
+        unverifiedVoice:clearManualOnSpeech,suspendAuthority:invalidateRecoveredAuthority,
         observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
         accept:(stamp,text)=>{
           if(!recoveryValid()||budgetTurnRef.current!==stamp.turn||recoveryScope()!==stamp.scope||transcriptFreshRef.current)return false;
@@ -1781,7 +1790,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if(channelRef.current!==channel)return;
         if(recoveredAuthorityTurn!==null&&recoveredAuthorityScope!==recoveryScope())invalidateRecoveredAuthority();
         if(!recovered&&inputTurns.recoveredConflict(message)){
-          invalidateRecoveredAuthority();transcriptRecovery?.cancel();
+          invalidateRecoveredAuthority();voiceConfirmations.revoke();setManualReview(null);transcriptRecovery?.cancel();
           monitor.audioObservation(intentMode(),"audio_recovery_unresolved","uncertain");
         }
         const inputEvent=recovered??(startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied));
@@ -2016,6 +2025,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const lateTicket=voiceInput&&!priceAudioConfirmation&&parsedInput&&!responseOutdated()
                 ? voiceConfirmations.candidate(item.name,callArgs,budgetTurnAtCall,originScope,inputTurns.awaitingVoice(message),!budgetTranscriptFinalRef.current)
                 : undefined;
+              const observeCapture=()=>{
+                if(voiceReview)observe(!recoveryValid()||!transcriptRecovery?"capture_unavailable":transcriptRecovery.captureStage(boundReview),"uncertain");
+              };
               if(lateTicket){
                 const started=performance.now();
                 const decide=()=>voiceConfirmations.resolve(lateTicket,{
@@ -2040,7 +2052,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     message:decision==="wait"
                       ?"La respuesta de voz no llegó completa. Lo preparado sigue intacto; espera una confirmación clara sin repetir la acción."
                       :"La respuesta o el destino cambió. No ejecuté la acción; conserva lo preparado y sigue la orden vigente."};
-                  if(decision==="wait")try{review?.unanswered(lateTicket.id,diagnosticTurn);}catch{/* Solo diagnóstico. */}
+                  if(decision==="wait"){
+                    observeCapture();
+                    try{review?.unanswered(lateTicket.id,diagnosticTurn);}catch{/* Solo diagnóstico. */}
+                  }
                   observe(decision==="wait"?"confirmation_incomplete":"confirmation_mismatch","blocked",performance.now()-started);
                 }
               }
@@ -2050,6 +2065,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 (item.name==="save_clinical_review"||pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect")){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
                   message:"La respuesta de voz todavía no llegó completa. Conserva lo preparado y espera la confirmación final."};
+                observeCapture();
                 observe("confirmation_incomplete","blocked");
               }
               if(!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current&&
@@ -2447,7 +2463,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     inputTurns.asked();
                     const question=voiceConfirmations.active()!.offer.question;
                     lateConfirmationStop.message="La evolución sigue preparada. Pide únicamente que repita la confirmación. "+question;
-                    if(misses>=2){
+                    // Salida inmediata si falló la primera respuesta. Nunca se pulsa desde Live.
+                    if(!transcriptFreshRef.current){
                       const missedTurn=budgetTurnRef.current,missedSpeech=speechCountRef.current,missedMic=localSpeechSequence;
                       const active=()=>panelMounted.current&&channelRef.current===channel&&channel.readyState==="open"&&
                         orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId&&
@@ -4009,7 +4026,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         // Solo palabras de verdad responden la pregunta pendiente: un ruido (o el eco de Niza en el parlante) que abre
         // speech_started sin transcripción ya no la borra (antes, tras «¿La envío?», quedaban solo 15 s).
         if (heardWords(message)) { awaitingAnswerRef.current = false; askedByVoiceRef.current = false; userSaidAtRef.current = Date.now(); lastToolFinishedRef.current = null; }
-        if (message.type === "input_audio_buffer.speech_started" || (inputEvent.begin && !transcriptFreshRef.current)) { if(message.type==="input_audio_buffer.speech_started"){invalidateRecoveredAuthority();transcriptRecovery?.speechStart();} rescue.stop(); preparedOrderRef.current = ""; draftSpeechEndRef.current = 0; speechCountRef.current++; if(message.type==="input_audio_buffer.speech_started"&&typeof message.item_id==="string"&&message.item_id)speechItems.record(message.item_id,speechCountRef.current); clearNoiseTimer(); applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
+        if (message.type === "input_audio_buffer.speech_started" || (inputEvent.begin && !transcriptFreshRef.current)) { if(message.type==="input_audio_buffer.speech_started"){invalidateRecoveredAuthority(true);transcriptRecovery?.speechStart();} rescue.stop(); preparedOrderRef.current = ""; draftSpeechEndRef.current = 0; speechCountRef.current++; if(message.type==="input_audio_buffer.speech_started"&&typeof message.item_id==="string"&&message.item_id)speechItems.record(message.item_id,speechCountRef.current); clearNoiseTimer(); applyTranscriptTurn(onSpeechStarted); if (!chatOpenRef.current) mobileDisplayRequestRef.current=false; }
         if (message.type === "input_audio_buffer.speech_stopped") {
           // Un ruido sin palabras no puede reanudar la orden anterior tras «detente».
           draftSpeechEndRef.current = Date.now();
@@ -4447,7 +4464,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   // El aviso del dictado permanece en pantalla.
   const reviewFallback=manualReview&&manualReview.scope===handoffScope.current&&voiceStatus==="connected"&&!chatOpen&&
     <div className="rounded-lg border border-[#d7cfe6] bg-white p-3 text-sm text-[#392e50]" data-testid="niza-confirmacion-manual">
-      <p>Conservé el dictado. Puedes confirmar por voz o aquí.</p>
+      <p>Conservé el dictado. Faltó la confirmación completa. Puedes responder por voz o tocar el botón.</p>
       <p className="my-2 break-words">{manualReview.question}</p>
       <button type="button" className="min-h-11 rounded-lg bg-[#584579] px-4 py-2 font-semibold text-white" onClick={event=>{
         if(event.isTrusted)void manualReview.run();
@@ -4846,13 +4863,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           {audioNotice === "mic" ? "Reactivar micrófono" : audioNotice==="connection"?"Cerrar conexión interrumpida":"Reanudar voz de Niza"}
         </button>}
         </>}
+        {reviewFallback}
         {chatPanel}
         {!expandedChat && <>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
         
         {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
-        {reviewFallback}{handoffStatus}
+        {handoffStatus}
         {rescueControl}
         {!chatOpen && startupDetails}
         {!chatOpen && creditBar && <div className="w-full max-w-sm text-left">{creditBar}</div>}

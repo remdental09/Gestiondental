@@ -70,9 +70,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmacion-propuesta-estable", tipo: "confirmacion", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
-    regla: "Una propuesta lista conserva su pregunta al releerla. Con el sí, usa su saveOffer una vez. Si falta audio, conserva el dictado y pide solo la confirmación. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
+    regla: "Una propuesta lista conserva su pregunta al releerla y al terminar un dictado recuperado. Con el sí completo, usa su saveOffer una vez. Desde la primera respuesta incompleta, conserva el dictado y pide solo la confirmación. El profesional también puede confirmar personalmente la misma revisión con el botón. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "bindReview" },
-    origen: { fecha: "2026-12-25", motivo: "Al releer una evolución sin cambios se reemplazaba la confirmación. Live entrega fragmentos sin fin de turno garantizado." },
+    origen: { fecha: "2026-12-25", motivo: "La relectura o una nueva voz tras recuperar el dictado podían borrar la pregunta antes del sí." },
     prueba: "tests/niza-propuesta-estable.test.mjs", estado: "vigente",
   },
   {
@@ -86,9 +86,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "recuperacion-transcripcion-turno", tipo: "motor", motores: "base",
     orden: ["transcripcion incompleta", "recupera la orden"], ejemplo: "Recupera la orden si la transcripción incompleta no termina",
-    regla: "Ante voz incompleta, conserva la propuesta; el coordinador puede recuperar el audio del mismo turno sin reenviar la orden. Si la transcripción discrepa, cambió la ficha o falta evidencia, no repitas ni escribas: pregunta solo lo necesario y relee el resultado previo.",
+    regla: "Conserva la propuesta si falta el final de voz. Recupera solo audio aislado del mismo turno. Una respuesta rápida exige la pregunta exacta y palabras vinculadas. Una nueva intervención cancela el respaldo anterior. Si hay discrepancias, cambia la ficha o falta evidencia, pide aclaración sin repetir la escritura.",
     codigo: { archivo: "lib/niza-transcript-recovery.ts", contiene: "TranscriptRecovery" },
-    origen: { fecha: "2026-12-25", motivo: "Dos recorridos Android de la compilación anterior registraron RTP en ambas direcciones y fragmentos de transcripción, sin evento final." },
+    origen: { fecha: "2026-12-25", motivo: "Android e iOS registraron fragmentos sin final. En laboratorio una respuesta breve se perdía antes de solicitar el respaldo." },
     prueba: "tests/niza-transcript-recovery.test.mjs", estado: "vigente",
   },
   {

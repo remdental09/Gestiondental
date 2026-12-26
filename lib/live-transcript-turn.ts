@@ -128,7 +128,10 @@ export class LiveInputTurns {
   recoveredConflict(raw:Wire){
     if(!this.recovered)return false;
     const m=raw.type==="response.event"&&raw.event&&typeof raw.event==="object"?raw.event as Wire:raw;
-    if(!this.localBoundary&&m.type==="session.input_transcript.delta"&&typeof m.delta==="string"&&hasWords(m.delta)&&
+    // Un inicio inequívoco de otro ítem puede llegar antes de Web Audio.
+    // read() aplica la misma vinculación y conserva el veto de los finales tardíos.
+    const nextItem=this.started&&!!this.pending&&this.pending!==this.item&&key(m.item_id)===this.pending;
+    if(!nextItem&&!this.localBoundary&&m.type==="session.input_transcript.delta"&&typeof m.delta==="string"&&hasWords(m.delta)&&
        !this.fragment.startsWith(comparable(m.delta)))return true;
     if(!/^(session\.input_transcript|conversation\.item\.input_audio_transcription)\.(completed|done)$/.test(key(m.type)))return false;
     const id=key(m.item_id),text=m.transcript??m.text;
