@@ -164,6 +164,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-coordination.test.mjs", estado: "vigente",
   },
   {
+    id:"audio-senal-android",tipo:"motor",motores:"base",
+    orden:["no se oye ni aparece el halo"],ejemplo:"No se oye ni aparece el halo",
+    regla:"La conexión no confirma que se oyó la voz. Recuperar el audio y el halo no repite la orden.",
+    codigo:{archivo:"lib/android-audio-guard.ts",contiene:"function outputProbe("},
+    origen:{fecha:"2026-12-26",motivo:"En Android se registraron eventos de salida y paquetes sin oír el saludo ni ver el halo."},
+    prueba:"tests/niza-android-output.test.mjs",estado:"vigente",
+  },
+  {
     id:"audio-transporte-verificado",tipo:"motor",motores:"base",
     orden:["recupera el audio de android"],ejemplo:"Recupera el audio de Android",
     regla:"Si se interrumpe el audio en Manos libres, conserva la tarea y recupera la ruta de voz. Nunca repitas una escritura o envío para comprobar el audio. Si la sesión se cerró, solicita una nueva orden o confirmación según corresponda.",

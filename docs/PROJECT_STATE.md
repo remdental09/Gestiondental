@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Android sin voz ni halo · 26 de diciembre de 2026
+
+A las 16:55 y 16:59 en Android, Manos libres registró conexión, evento de salida y paquetes en distinto orden. Un evento también puede ser una transcripción. La versión observada no midió energía recibida, rechazo inicial del reproductor ni señal del halo. La causa original sigue indeterminada.
+
+El supervisor de Android contrasta la energía y duración de las muestras entrantes con la señal del analizador durante el inicio de una respuesta. Si llegan muestras sin señal apreciable, vuelve a enlazar el reproductor y el halo una vez. Con señal recibida y sin actividad del halo solo reactiva el analizador. Conserva la sesión y la pista, sin reenviar órdenes, cambiar el volumen del sistema ni crear una segunda salida. Si faltan mediciones, registra incertidumbre. Los registros técnicos solo incluyen etapas y estados, sin voz ni valores de amplitud. Ninguna medición certifica el sonido físico del altavoz.
+
+Pruebas en `tests/niza-android-output.test.mjs` y `scripts/test-niza-android-output.mjs`. El segundo usa el panel y Web Audio en Chromium con perfil Android, tono local y canal simulado. Pendiente contrastar el saludo en el teléfono afectado con GPT-Live 1.2 y los indicadores de reproducción, señal, halo y recuperación de la nueva versión.
+
 ## «Guárdala» después de otra frase · 26 de diciembre de 2026
 
 En iPhone, tras tres cambios de odontograma verificados, la evolución no se guardó: a las 16:19:31 por `review_permission_absent` y a las 16:20:43 por `review_declined`. No depende del odontograma ni del #1249.

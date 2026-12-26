@@ -777,6 +777,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   }, []);
   const [audioRouteReady,setAudioRouteReady]=useState(false);
   const expectedVoiceAt=useRef(0);
+  const outputEvidence=useRef({responseAt:0,haloAt:0});
   const [audioNotice, setAudioNotice] = useState<AudioNotice>(null);
   const androidGuard = useRef<ReturnType<typeof androidAudioGuard> | null>(null);
   const audioRouteRef = useRef<AudioRouteWatch | null>(null);
@@ -787,6 +788,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const haloSpeakingRef = useRef(false);
   const [haloSpeaking, setHaloSpeaking] = useState(false);
   const paintVoiceHalo = (level: number, speaking: boolean) => {
+    if(speaking)outputEvidence.current.haloAt=Date.now();
     halfDuplexRef.current?.update(voiceStatusRef.current === "connected" && speaking);
     const active = voiceStatusRef.current === "connected" && speaking;
     // Mientras se oye la voz de Niza no corre el silencio: el texto llega antes que el audio y una respuesta larga
@@ -1564,6 +1566,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     }catch{/* Live sigue disponible; nunca convertir un parcial en final. */}
     monitorRef.current?.stop("closed");
     expectedVoiceAt.current=0;
+    outputEvidence.current={responseAt:0,haloAt:0};
     const monitor = new ClinicalMonitor(undefined,true);
     monitor.sourceScope=taskScope;
     monitorRef.current = monitor;
@@ -1696,7 +1699,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if (!startsInChat) unlockSpeech(); // Sigue dentro del gesto, después de pedir la entrada.
         voiceHaloRef.current = new NizaVoiceHalo();
         voicePeer.ontrack = event => {
-          if (peerRef.current !== voicePeer) return;
+          if (peerRef.current !== voicePeer || event.track.kind !== "audio") return;
           const remote = event.streams[0] ?? new MediaStream([event.track]);
           if (quiet) {
             // Ni el reproductor normal ni el amplificador Web Audio reciben esta pista.
@@ -1710,8 +1713,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!audioRef.current) return;
           audioRef.current.srcObject = remote;
           bindVoiceOutput(audioRef.current, remote);
-          if (!chatOpenRef.current) void audioRef.current.play().catch(() => {
-            if (peerRef.current !== voicePeer || androidHandsFree(navigator.userAgent, floating, chatOpenRef.current)) return;
+          const player=audioRef.current;
+          const currentPlayer=()=>peerRef.current===voicePeer&&audioRef.current===player&&player.srcObject===remote&&!chatOpenRef.current;
+          if (!chatOpenRef.current) void player.play().then(() => {
+            if(currentPlayer()&&androidHandsFree(navigator.userAgent,floating,false))
+              monitor.audioObservation(intentMode(),"audio_output_play","ok");
+          }, error => {
+            if (!currentPlayer()) return;
+            if(androidHandsFree(navigator.userAgent,floating,false)){
+              if(error?.name!=="AbortError")monitor.audioObservation(intentMode(),error?.name==="NotAllowedError"?"audio_output_denied":"audio_output_play","failed");
+              return;
+            }
             setError(callResumeConfirmationPendingRef.current ? "Toca el botón de Niza para retomar la conversación." : "Pulsa reproducir en el audio del navegador para escuchar GPT-Live.");
           });
         };
@@ -1904,6 +1916,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             monitor.audioObservation(intentMode(),stage,"ok");
           }
           const voiceEvent=expectedVoiceEvent(message);
+          const outputType=message.type==="response.event"?(message.event as {type?:string}|undefined)?.type:message.type;
+          if(outputType==="output_audio_buffer.cleared"||outputType==="response.cancelled")
+            outputEvidence.current.responseAt=0;
+          else if(!chatOpenRef.current&&(voiceEvent==="begin"||stage==="audio_output_generated"))
+            outputEvidence.current.responseAt=Date.now();
           if(voiceEvent==="begin")expectedVoiceAt.current=Date.now();
           else if(voiceEvent==="end")expectedVoiceAt.current=0;
           if(inputEvent){
@@ -4931,6 +4948,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       audio: () => audioRef.current,
       replace: () => swapMicRef.current(),
       notify: setAudioNotice,ready:setAudioRouteReady,
+      output:()=>({...outputEvidence.current,now:Date.now(),haloRunning:voiceHaloRef.current?.running()??false}),
       expectedOutput:()=>expectedVoiceAt.current>0&&Date.now()-expectedVoiceAt.current<4500,
       connection:()=>peer?.connectionState,
       sample:async()=>{
@@ -4952,7 +4970,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if(tracks.length){remote=new MediaStream(tracks);remoteStreamRef.current=remote;}
         }
         if(!remote)return;
-        if(audio.srcObject!==remote||fault==="audio_output_clock"){
+        voiceHaloRef.current?.recover(remote,paintVoiceHalo);
+        if(fault==="audio_halo_inactive"||fault==="audio_halo_unconfirmed")return;
+        if(audio.srcObject!==remote||fault==="audio_output_clock"||fault==="audio_output_silent"){
           audio.srcObject=null;audio.srcObject=remote;
         }
         remote.getAudioTracks().forEach(track=>{track.enabled=true;});
@@ -4968,6 +4988,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       },
     });
     androidGuard.current = guard;
+    guard.check();
     const timer = window.setInterval(()=>{syncVoiceOutput();guard.check();}, 1000);
     return () => { window.clearInterval(timer); guard.stop(); androidGuard.current = null; };
   }, [voiceStatus, floating, chatOpen]);
