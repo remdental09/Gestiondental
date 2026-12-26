@@ -10,11 +10,11 @@ export function validClinicalDictationDate(value: unknown, today: string): value
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
 /** evolutionId: sumar a esa atención ya guardada («Sumar a esta sesión»), con el mismo motor de dictado. */
-export type LiveDictationRequest = { originalTranscript?: string; mobileHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
+export type LiveDictationRequest = { originalTranscript?: string; mobileHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; /** HH:MM solo si el profesional dijo a qué hora fue la atención. */ clinicalTime?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown>; /** Propuesta de Niza sin guardar que se puede guardar o descartar. */ pending?: () => PendingReview | null; discard?: (reviewId:string) => boolean; resume?: (background:boolean) => void };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
-export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string; clinicalDate?: string };
+export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string; clinicalDate?: string; clinicalTime?: string };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
 export class LiveDictationBridge {
   private handler: LiveDictationHandler | null = null;

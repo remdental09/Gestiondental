@@ -30,12 +30,12 @@ export function asksLastVisit(text: string) {
 export type VisitResult = { patientId?: number; clinicalDate?: string; evolutionIds?: number[] };
 
 const dayMonth = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "long", timeZone: "UTC" });
-/** «21 de diciembre» (con año solo si no es el actual); undefined si es hoy o la fecha no sirve. */
-export function spokenVisitDate(date: string | undefined, today: string): string | undefined {
+/** «21 de diciembre», y «a las 10:00» si dictó la hora (con año solo si no es el actual); undefined si es hoy o la fecha no sirve. */
+export function spokenVisitDate(date: string | undefined, today: string, time?: string): string | undefined {
   if (!date || date === today || !/^\d{4}-\d\d-\d\d$/.test(date)) return undefined;
   const at = new Date(date + "T00:00:00Z");
   if (!Number.isFinite(at.getTime())) return undefined;
-  return dayMonth.format(at) + (date.slice(0,4) === today.slice(0,4) ? "" : " de " + date.slice(0,4));
+  return dayMonth.format(at) + (date.slice(0,4) === today.slice(0,4) ? "" : " de " + date.slice(0,4)) + (time ? " a las " + time : "");
 }
 
 /**

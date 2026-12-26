@@ -46,6 +46,8 @@ export function mobileTooth(value: unknown, numbering?: unknown) {
 export class MobileClinicalScope {
   private selected?: Patient;
   private searched = false;
+  /** Se bloqueó un trabajo clínico por falta de identidad: la próxima búsqueda se verifica, diga lo que diga la frase. */
+  needsIdentity = false;
   constructor() { this.reset(); this.searched = false; }
   reset() {
     this.selected = undefined;
@@ -67,6 +69,7 @@ export class MobileClinicalScope {
     const row = result.matches[0] as Args;
     if (typeof row?.id !== "number" || !Number.isSafeInteger(row.id) || row.id <= 0 ||
         typeof row.name !== "string" || !row.name.trim()) return;
+    this.needsIdentity = false;
     this.selected = {id: row.id, name: row.name, scope,
       ...(result.mobileIdentified === "rut" && typeof row.rut === "string" ? {identityRut:row.rut} : {}),
       ...(result.mobileIdentified === "birth" && typeof row.birthDate === "string" ? {identityBirthDate:row.birthDate} : {})};
@@ -91,7 +94,10 @@ export class MobileClinicalScope {
     }
     const patient = this.selected;
     const open = name === "open_patient_record";
-    if (!patient && (!open || this.searched)) return block(identify, "record_identity");
+    if (!patient && (!open || this.searched)) {
+      this.needsIdentity = true;
+      return block(identify, "record_identity");
+    }
     const missing = args.patientId == null || args.patientId === "";
     if (patient && !missing && patient.id !== args.patientId)
       return block("El identificador no corresponde al paciente consultado. Para cambiar de paciente usa find_patient.");
