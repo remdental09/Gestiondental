@@ -1035,6 +1035,8 @@ const worker = {
   },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {
     if(controller.cron==="* * * * *" && env.BUCKET){
+      if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()%15===5)
+        context.waitUntil(import("./app/niza-lab").then(m=>m.tick(env as unknown as Parameters<typeof m.tick>[0],controller.scheduledTime)));
       const bucket=env.BUCKET;
       context.waitUntil(import("./lib/niza-audio-vault").then(m=>m.purgeVoiceIncidents(bucket)));
     }

@@ -50,13 +50,28 @@ const sqlite=new DatabaseSync(':memory:');
  for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
  const profile=name==="android"?"Pixel 7":name==="desktop"?"Desktop Chrome":"iPhone 13";
  const page=await browser.newPage({...require("playwright").devices[profile],viewport:{width,height}});let errors=[];
- let lab=false,authorized=true;
+ let lab=false,authorized=true,enrolled=false;
+ await page.addInitScript(()=>{
+   Object.defineProperty(navigator,"mediaDevices",{value:{getUserMedia:async()=>{
+     const ctx=new AudioContext(),source=ctx.createOscillator(),dest=ctx.createMediaStreamDestination();
+     source.connect(dest);source.start();await ctx.resume();return dest.stream;
+   }}});
+ });
  const unexpected=[];
  page.on("pageerror",e=>errors.push(e.message));
  await page.route('**/*',async route=>{
     const u=new URL(route.request().url());let f=u.pathname,body='',contentType='text/javascript'
     if(lab&&f==='/api/live/operations'&&u.search==='?simulation=access'&&route.request().method()==='GET')
       return route.fulfill({status:authorized?200:403,json:{authorized}});
+    if(lab&&f==='/api/live/simulation'){
+      if(!authorized)return route.fulfill({status:403,json:{}});
+      const op=u.searchParams.get("op");
+      if(!op)return route.fulfill({json:{samples:enrolled?[{kind:"receta",expected:"save",expires:Date.now()+86400000}]:[]}});
+      if(op!=="delete")assert.ok(route.request().postDataBuffer().length>=12000);
+      if(op==="test")return route.fulfill({json:{state:"ok",heard:"save",writes:1,deliveries:0}});
+      if(op==="retain")assert.equal(route.request().headers()["x-lab-consent"],"nightly-7d");
+      enrolled=op==="retain";return route.fulfill({json:{}});
+    }
     if(lab&&!['/desarrollador/simulacion','/root'].includes(f)){
       unexpected.push(f);return route.abort();
     }
@@ -117,6 +132,16 @@ const sqlite=new DatabaseSync(':memory:');
  assert.equal(await page.locator(".ns-group").count(),7);
  assert.equal(await page.locator(".ns-case").count(),56);
  assert.equal(await page.locator(".nd-row").count(),0);
+ await page.getByText("Grabar mi voz · 8 s").click({timeout:5000});
+ await page.getByText("Detener grabación").waitFor({timeout:5000});
+ await page.waitForTimeout(950);
+ await page.getByText("Detener grabación").click({timeout:5000});
+ await page.getByText("Probar GPT Live 1.2").click({timeout:6000});
+ await page.getByText(/Guardados simulados 1/).waitFor({timeout:5000});
+ await page.getByText("Activar 7 noches con esta muestra").click({timeout:5000});
+ await page.getByText("Borrar muestra y desactivar").click({timeout:5000});
+ await page.getByText("Voz nocturna desactivada.").waitFor({timeout:5000});
+ assert.equal(enrolled,false);
  await page.locator(".ns-group summary").first().click();
  await page.locator(".ns-case summary").first().click();
  assert.ok(await page.evaluate(()=>document.body.scrollWidth===innerWidth));

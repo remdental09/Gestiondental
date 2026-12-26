@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Simulación conversacional · 26 de diciembre de 2026
+
+En el laboratorio, el desarrollador graba hasta 8 s sin datos clínicos. El botón de prueba abre Live 1.2 real desde el Worker con un único clasificador aislado. No conecta herramientas clínicas. La voz solo se conserva al activar una muestra por orden durante 7 días, cifrada en niza-sim/v2. Desactivar borra la muestra y el último resultado. El cron revisa cada cuarto de hora hasta 20 incidentes técnicos de las últimas 24 h. A las 03:05 de Santiago reserva una ejecución diaria de la batería y las muestras activas. No reintentar sesiones facturables. Los casos sin evidencia quedan diferenciados. La CI usa audio sintético y servidor simulado. Verificar aparte con muestras autorizadas y comprobar el primer informe nocturno.
+
 ## Centro de Simulación de Niza · 26 de diciembre de 2026
 
 En /desarrollador/simulacion, separado de las operaciones reales. Requiere autorización de desarrollador. El diagnóstico enlaza por grupo del catálogo, sin transferir identificadores ni texto. La batería comprueba los cinco tipos de documento, nota de evolución y presupuesto con un transporte local, relectura e interrupciones controladas. El correo de evolución es solo un ensayo del buzón. No se habilita envío clínico nuevo.

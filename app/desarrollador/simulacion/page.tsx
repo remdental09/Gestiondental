@@ -1,5 +1,6 @@
 "use client";
 
+import ConversationLab from "@/components/niza-conversation-lab";
 import {useEffect,useRef,useState} from "react";
 import {caseKeys,cases,runSimulation,subjectKeys,subjects,type Simulation,type Scope} from "@/lib/niza-simulation";
 import {device,platforms,tools,signals} from "@/lib/niza-operations";
@@ -63,7 +64,7 @@ export default function SimulationPage(){
    <header>
     <div className="ns-line"><span className="ns-chip">LABORATORIO AISLADO</span><span>SpeakDent · {BUILD_TIME?time(Date.parse(BUILD_TIME)):"Desarrollo"}</span></div>
     <h1>Centro de Simulación de Niza</h1>
-    <p>Prueba guardados, relecturas y correos con fichas ficticias. Los mensajes quedan en un buzón en memoria. Ninguna prueba modifica fichas reales ni consume minutos de voz.</p>
+    <p>Prueba guardados, relecturas y correos con fichas ficticias. Los mensajes quedan en un buzón en memoria. La batería local no consume voz ni modifica fichas reales.</p>
     <div className="ns-controls">
      <label>Grupo de pruebas<select value={scope} disabled={busy} onChange={e=>{if(validScope(e.target.value))setScope(e.target.value);setRun(null);setOnlyFailed(false);setError("");}}>
       <option value="all">Todos los grupos</option>{subjectKeys.map(k=><option key={k} value={k}>{subjects[k]}</option>)}
@@ -71,6 +72,7 @@ export default function SimulationPage(){
      <button className="ns-start" type="button" disabled={busy} onClick={()=>void start()}>{busy?"Simulando…":run?"Repetir simulación":"Ejecutar simulación"} · {total}</button>
     </div>
    </header>
+   <ConversationLab/>
    {error&&<p role="alert">{error}</p>}
    <div role="status" aria-live="polite">
     {busy?<progress max={total} value={progress}/>:run?<section className="ns-summary">
