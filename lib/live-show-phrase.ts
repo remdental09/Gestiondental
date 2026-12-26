@@ -54,23 +54,36 @@ const VISUAL_ASK = new RegExp("\\b(?:(?:muestra|ensena)me(?:l[ao]s?)?|muestral[a
   + "l[ao]s? (?:quiero|quisiera|necesito|puedo|podria|podemos) ver|"
   + "(?:quiero|quisiera|necesito|puedo|podria|podemos|me gustaria|dejame) ver(?:l[ao]s?\\b| " + SEEN + ")|"
   + "a ver (?:como quedo|(?:la|el) (?:ficha|evolucion|receta|certificado|odontograma|periodontograma|presupuesto|agenda|pantalla)))");
-// Lo que otra persona dijo no es una petición del profesional.
-const REPORTED = /\b(?:dijo|dice|decia|pidio|pide|pedia|pregunto|pregunta|comento) (?:\w+ ){0,3}(?:muestr|ensen|me |l[ao]s? |quiero|quisiera|necesito|puedo|a ver)/;
-const DENIED_ASK = /\bno (?:(?:quiero|necesito|hace falta|es necesario|tienes|hay) )?(?:que )?(?:me )?(?:l[ao]s? )?(?:muestr|ensen|mostrar|ver(?:l[ao]s?)?\b)/;
+// Lo que va delante cambia el sentido: lo que dijo otra persona, lo que se dicta («registra que necesito ver…») o una condición.
+const NOT_NOW = /\b(?:dijo|dice|decia|pidio|pide|pedia|pregunto|pregunta|comento|registra|anota|escribe|agrega|indica|evoluciona|consigna)\b|(?:^| )(?<!\b(?:quiero|quisiera|necesito|gustaria) )que$/;
+const DENIED_ASK = /\bno (?:(?:quiero|necesito|hace falta|es necesario|tienes|hay) )?(?:que )?(?:me )?(l[ao]s? )?(?:muestr|ensen|mostrar|ver(l[ao]s?)?\b)/;
+function visualAsk(clean: string): boolean {
+  const found = VISUAL_ASK.exec(clean);
+  return !!found && !NOT_NOW.test(clean.slice(0, found.index).trim());
+}
 
 /** Phone: only a direct request to display something authorizes revealing the UI.
  * A read, write, print or send request alone does not authorize display. */
 export function explicitMobileDisplay(text: string): boolean {
   // «Cuando puedas» es cortesía, no una condición.
   const clean = normalizeHangUp(text).replace(/ cuando (?:puedas|quieras)\b/g, "");
-  if (!clean || DENIED_ASK.test(clean) || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
-  if (directDraftView(text) || VISUAL_ASK.test(clean) && !REPORTED.test(clean)) return true;
+  if (!clean || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
+  if (directDraftView(text)) return true;
   // Abrir la ficha para leerla no pide retirar el micrófono. «En pantalla» sí es una petición visual.
   if (/^(?:(?:niza|nisa|oye|ahora|por favor|puedes|podrias) )*(?:abre(?:me)?|abrir) (?:la |esta |su )?ficha\b.*\ben (?:la )?pantalla\b/.test(clean)) return true;
   const request = "(?:baja hasta|sube hasta|vuelve al formulario|regresa al formulario|abrelo|abrela|abrirlo|abrirla|muestralo|muestrala|previsualiza|abre(?:me)? (?:(?:la|el|los|las) )?(?:pagos|configuracion|administracion|plantillas|imagenes|agenda|presupuestos|caja|controles|inventario|documentacion|aranceles|inicio|dashboard|resumen|pacientes|implantologia|endodoncia|ortodoncia|historial|anamnesis|cadcam|productos|imaginologia|imagenologia|examenes)|muestrame(?:lo|la|los|las)?|muestra(?:me)?|ensename(?:lo|la|los|las)?|ensena(?:me)?|dejame ver(?:la)?|quiero ver(?:la)?|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)? (?:la|el|los|las|esta|este) (?:agenda|receta|certificado|pantalla|radiografia|tomografia|imagen|evolucion|documento|presupuesto|odontograma|periodontograma|seccion|aplicacion)|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a|pasa a (?:la|el) (?:agenda|ficha|pantalla))";
   const filler = "(?:(?:niza|nisa|nissa|nizza|oye|ya|ok|ahora|por favor|porfa|entonces|bueno|dale|y) )*(?:(?:puedes|podrias|me puedes|me podrias) )?";
   const clauses = text.split(/[.!?¡¿;,\n]+|\s+y\s+/i);
-  return clauses.some(clause => new RegExp("^" + filler + request + "(?: |$)").test(normalizeHangUp(clause)));
+  const direct = new RegExp("^" + filler + request + "(?: |$)");
+  // Cada parte decide por sí sola: «no hace falta ver la ficha, muéstrame la agenda» muestra la agenda;
+  // un «no me la muestres» posterior retira lo pedido.
+  let asked = false;
+  for (const clause of clauses.map(normalizeHangUp)) {
+    const denied = DENIED_ASK.exec(clause);
+    if (denied) { if (denied[1] || denied[2]) asked = false; }
+    else if (direct.test(clause) || visualAsk(clause)) asked = true;
+  }
+  return asked;
 }
 
 /** Solo la revisión actual; no mostrarla cuando se pide otra ficha u objeto. */

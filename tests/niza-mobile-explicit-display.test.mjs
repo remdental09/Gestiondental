@@ -12,9 +12,10 @@ test("mostrar requiere una orden expresa, no una tarea ni una consulta",()=>{
 });
 test("la petición visual vale con palabras delante, sin puntuación y en sus formas habituales",()=>{
   for(const input of ["¿Me muestras la evolución?","¿Me la muestras?","Me la puedes mostrar","¿La puedo ver?","Perfecto muéstrame la evolución","Ok gracias muéstramela","Sí muéstramela",
-    "Me gustaría ver cómo quedó","Necesito ver la ficha","Quiero que me muestres la evolución","A ver cómo quedó","Muéstrame la ficha cuando puedas","Muéstrame la evolución que no se guardó antes"])
+    "Me gustaría ver cómo quedó","Necesito ver la ficha","Quiero que me muestres la evolución","A ver cómo quedó","Muéstrame la ficha cuando puedas","Muéstrame la evolución que no se guardó antes",
+    "No hace falta ver la ficha, muéstrame la agenda","Muéstrame la agenda, no hace falta que me muestres la ficha","No me la muestres, muéstrame la agenda"])
     assert.equal(explicitMobileDisplay(input),true,input);
-  for(const input of ["Gracias","La paciente dijo que quiero ver la ficha","La paciente preguntó me la puedes mostrar","No quiero que me muestres la ficha","No me la muestres","No hace falta que me la muestres","No necesito verla","Cuando termines muéstramela",
+  for(const input of ["Gracias","La paciente dijo que quiero ver la ficha","La paciente preguntó me la puedes mostrar","No quiero que me muestres la ficha","No me la muestres","No hace falta que me la muestres","No necesito verla","Muéstramela. No me la muestres","Registra que necesito ver la radiografía antes de decidir el tratamiento","Si te pido que me muestres la ficha hazlo","Anota: control, registra que quiero ver la evolución","Cuando termines muéstramela",
     "Necesito ver a la paciente el martes","Necesito ver la próxima hora","Agéndame para ver la próxima semana","Hay que ver la oclusión","Se le muestra la radiografía al paciente","Quiero que me leas la evolución","Abre la ficha y dime la última evolución"])
     assert.equal(explicitMobileDisplay(input),false,input);
 });
