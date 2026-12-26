@@ -39,7 +39,8 @@ const profiles=[
 ];
 try{
  const cases=[
-  ["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
+  ...["paired-chat","paired-voice"].flatMap(mode=>["Guarda","No, no guardes","Sí, pero cambia la fecha"].map(answer=>[answer,mode])),
+  ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
   ...["native","switch","conflict","local-new","patient","busy","quota","manual","manual-change","retry",
@@ -53,6 +54,8 @@ try{
   const recoveredOrder=scenario==="recovered-order"||scenario==="recovered-independent";
   const independent=scenario==="independent"||scenario==="recovered-independent";
   const saveStages=new Set();
+  const chat=scenario==="paired-chat";
+  let chatItem,chatResult;
   const scope="a".repeat(64),recordings=[],receipts=new Set();
   let compared=0;
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
@@ -62,6 +65,12 @@ try{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
    const args=request.postData()?.startsWith("{")?request.postDataJSON():{};
+   if(path==="/api/niza/chat/history")return route.fulfill({json:{conversation:{id:"mock",title:"Prueba"},rows:[],next:null}});
+   if(path==="/api/niza/chat"){
+     if(chatItem){const item=chatItem;chatItem=null;return route.fulfill({json:{output:[item]}});}
+     chatResult=JSON.parse(args.input.at(-1).output);
+     return route.fulfill({json:{output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Recibo "+seq}]}]}});
+   }
    if(path==="/api/live/operations"){
      const rows=request.postDataJSON();
      for(const e of rows){
@@ -156,16 +165,29 @@ try{
     await page.getByText("Desactivar captura").waitFor();
     await page.evaluate(()=>window.showPatient(101));
   }
-  await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
-  try{await page.waitForFunction(()=>window.live);}catch(e){console.log("Startup",await page.locator("body").innerText(),errors);throw e;}
+  if(chat)await page.getByText("Escribir a Niza",{exact:true}).first().click();
+  else await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
+  try{if(!chat)await page.waitForFunction(()=>window.live);}catch(e){console.log("Startup",await page.locator("body").innerText(),errors);throw e;}
   let seq=0;
   const call=async(name,args,text,options={})=>{
    const id="response-"+(++seq),item={type:"function_call",name,arguments:JSON.stringify(args),call_id:"call-"+seq};
+   if(chat){
+     chatItem=item;
+     await page.locator('[data-testid="niza-chat"] textarea').fill(text);
+     await page.getByTestId("niza-chat-send").click();
+     await page.getByText("Recibo "+seq).waitFor().catch(async e=>{console.log((await page.locator("body").innerText()).slice(-420),errors,!!chatItem,!!chatResult);throw e;});
+     return chatResult;
+   }
    await page.evaluate(({id,item,text,options})=>{
     window.receipt=null;
     const received=()=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
     const words=()=>{if(!options.silent)mock.emit({type:"session.input_transcript.delta",delta:text,event_id:"evt-"+id,start_ms:options.start??(id==="response-1"?150:1700),end_ms:options.end??(id==="response-1"?900:2600)});};
-    words();
+    if(options.segment){
+      mock.emit({type:"input_audio_buffer.speech_started",item_id:id});
+      mock.emit({type:"session.input_transcript.delta",item_id:id,delta:text,start_ms:options.start,end_ms:options.end});
+      if(options.segment==="direct-closed")mock.emit({type:"input_audio_buffer.speech_stopped",item_id:id});
+    }else if(options.final)mock.emit({type:"session.input_transcript.done",item_id:id,transcript:text,start_ms:options.start,end_ms:options.end});
+    else words();
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     received();
 
@@ -177,6 +199,27 @@ try{
   try{
    const found=await call("find_patient",{fullName:"Ficha Ficticia"},"Evoluciona a Ficha Ficticia");
    assert.equal(found.matchCount,1,JSON.stringify(found));
+   if(scenario.startsWith("paired-")){
+     const read=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Revisa la evolución",{final:true,start:1700,end:2500});
+     assert.ok(read.saveOffer?.confirmationId,JSON.stringify(read));
+     if(!chat)await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:2600,end_ms:4100}),read.saveOffer.question);
+     const readAgain=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Léeme la propuesta",{final:true,start:4300,end:4800});
+     assert.ok(readAgain.saveOffer?.confirmationId);
+     if(!chat)await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:4900,end_ms:6000}),readAgain.saveOffer.question);
+     const input={patientId:101,reviewId:"fixture",revision:"rev1"};
+     if(answer!=="Guarda")input.confirmationId=readAgain.saveOffer.confirmationId;
+     const result=await call("save_clinical_review",input,answer,{final:true,start:6200,end:6800});
+     const expected=answer==="Guarda"?1:0;
+     assert.equal(await page.evaluate(()=>window.savedWrites),expected,JSON.stringify(result));
+     if(expected){
+       assert.ok(result.verified);
+       await call("save_clinical_review",input,answer,{final:true,start:7200,end:7800});
+     }
+     assert.equal(await page.evaluate(()=>window.saveAttempts),expected);
+     assert.deepEqual(errors,[]);
+     console.log("OK",profile,scenario,answer,expected);
+     continue;
+   }
    await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"Encontrada.",event_id:"o1",start_ms:1100,end_ms:1500}));
    if(recoveredOrder){
      // La recuperación de la orden debe terminar antes de ofrecer el guardado.
@@ -204,15 +247,15 @@ try{
    await page.waitForTimeout(fast?170:600);
    const args={patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId};
    if(scenario.startsWith("direct")){
-     if(scenario==="direct-missing")delete args.confirmationId;
+     if(["direct-open","direct-closed","direct-missing"].includes(scenario))delete args.confirmationId;
      if(scenario==="direct-other")args.patientId=102;
-     const pending=call("save_clinical_review",args,answer,{start:5300,end:5600});
+     const pending=call("save_clinical_review",args,answer,{start:5300,end:5600,segment:scenario==="direct-open"||scenario==="direct-closed"?scenario:null});
      if(scenario==="direct-revoke"){
        await page.waitForTimeout(350);
        await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:", no guardes",event_id:"stop",start_ms:5610,end_ms:5900}));
      }
      const result=await pending;
-     const expected=scenario==="direct"&&["Sí","Sí, guárdala"].includes(answer)?1:0;
+     const expected=scenario==="direct-closed"||scenario==="direct"&&["Sí","Sí, guárdala"].includes(answer)?1:0;
      if(expected){
        assert.equal(result.saved,true,JSON.stringify(result));
        const repeat=await call("save_clinical_review",args,"",{silent:true});
