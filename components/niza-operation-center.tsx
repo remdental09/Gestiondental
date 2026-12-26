@@ -9,6 +9,7 @@ import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
 import { incident } from "@/lib/niza-incident";
+import { causalFinding, causalLabels, causalReasons, causalInvestigations, dependencyLabels } from "@/lib/niza-causal-trace";
 import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
 
 const endpoint="/api/live/operations";
@@ -20,6 +21,7 @@ type Flow={events:Operation[];hasMore:boolean};
 
 function OperationRow({row,now}:{row:Operation;now:number}){
   const info=incident(row,now);
+  const causal=causalFinding(row);
   const stalled=row.result==="running"&&now-row.at>=180000;
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
   const order=row.tool==="intent_review";
@@ -38,6 +40,20 @@ function OperationRow({row,now}:{row:Operation;now:number}){
       {info.calls.length>0&&<div>En el turno · {info.calls.map(([name,n])=>tools[name][1]+(n>1?" × "+n:"")).join(" · ")}</div>}
       {info.repetitions.map(([name,n])=><div key={name}><b>Posible ciclo</b> · {tools[name][1]} se repitió {n} veces sin comprobar la orden.</div>)}
       {info.gaps.map(gap=><div key={gap} className="nd-gap">{gap}</div>)}
+    </section>}
+    {causal.timeline&&<section className="nd-cause" aria-label="Reconstrucción causal">
+      <strong>{issues.includes(row.result)?"Reconstrucción causal · "+(causal.certainty==="observed"?"Condición observada":causal.certainty==="hypothesis"?"Hipótesis":"Evidencia insuficiente"):"Cronología técnica"}</strong>
+      {issues.includes(row.result)&&<><div>{causalReasons[causal.reason]}</div>
+        <div>Componente · {causalInvestigations[causal.reason].component}</div>
+        {causal.stage&&<div>Condición · {operationStages[causal.stage as keyof typeof operationStages]??causal.stage}</div>}
+        <div className="nd-meta">{causalInvestigations[causal.reason].next}</div>
+      </>}
+      {causal.dependencies.map(d=><div key={d} className="nd-note">{dependencyLabels[d]}</div>)}
+      <details><summary>Cronología del canal y coordinador</summary>
+        <p className="nd-meta">Motor: {causal.timeline.model??"Sin identificar"} · 0 s = recepción de la llamada. Los eventos del canal pueden pertenecer a otra voz; no prueban quién habló.
+          {causal.timeline.dropped>0&&" Cronología parcial: se descartaron eventos intermedios."}</p>
+        <ol>{causal.timeline.events.map(([stage,ms],i)=><li key={i}><span>{causalLabels[stage]}</span><b>{seconds(ms)}</b></li>)}</ol>
+      </details>
     </section>}
     {row.signal!=="none"&&info?.evidence!==signals[row.signal]&&<div className="nd-note">{signals[row.signal]}</div>}
     {row.points.filter(p=>p.budgetDiagnostic).map((p,i)=><div key={i} className="nd-note">{budgetDiagnosticText(p.budgetDiagnostic!)}</div>)}
@@ -281,11 +297,19 @@ function Learning(){
       </details>}
       <p>El porcentaje y el tiempo medio consideran solo verificaciones y señales negativas. En órdenes se compara el cumplimiento con evidencia, separado del guardado. Una tendencia requiere 10 recorridos por versión y pruebas antes de publicar.</p>
       {data.failures.length>0&&<strong>Prioridades por recorridos distintos</strong>}
-      {data.failures.map((p,i)=><p key={i}>{tools[p.tool][1]} · {results[p.result]} · {signals[p.signal]}{p.reason&&" · "+p.reason} · {p.flows} recorridos · {p.count} eventos · {modes[p.mode]} · {platforms[p.platform]}</p>)}
+      {data.failures.map((p,i)=><p key={i}>{tools[p.tool][1]} · {results[p.result]} · {signals[p.signal]}{p.causal&&" · "+causalReasons[p.causal.reason]}{p.reason&&" · "+p.reason} · {p.flows} recorridos · {p.count} eventos · {modes[p.mode]} · {platforms[p.platform]}</p>)}
       {data.verified.length>0&&<details>
         <summary>Procedimientos con verificación</summary>
         {data.verified.map((p,i)=><p key={i}>{tools[p.tool][1]} · {modes[p.mode]} · {platforms[p.platform]} · {p.flows} recorridos · {p.count} eventos<br/>
           {p.stages.map(s=>operationStages[s.split(".")[0] as keyof typeof operationStages]).join(" → ")}</p>)}
+      </details>}
+      {data.channelComparisons?.length>0&&<details>
+        <summary>Voz y chat · misma operación, plataforma y versión</summary>
+        <p>Comparación descriptiva: no son necesariamente las mismas órdenes ni los mismos pacientes.</p>
+        {data.channelComparisons.map(r=><p key={[r.tool,r.platform,r.mode].join("/")}>{tools[r.tool][1]} · {platforms[r.platform]} · {modes[r.mode]} frente a chat<br/>
+          Voz: {r.voice.flows} recorridos · {r.voice.success??"—"} % · {seconds(r.voice.meanMs)}<br/>
+          Chat: {r.chat.flows} recorridos · {r.chat.success??"—"} % · {seconds(r.chat.meanMs)}<br/>
+          {!r.sufficient&&"Muestra insuficiente para comparar."}</p>)}
       </details>}
       {data.comparisons.map(({tool,mode,platform,before,after,trend,outcomes})=><details key={[tool,mode,platform].join("/")}>
         <summary>{tools[tool][1]} · {modes[mode]} · {platforms[platform]} · {({insufficient:"Evidencia insuficiente",regression:"Posible retroceso",candidate:"Mejora por verificar",unchanged:"Sin mejora comprobada"})[trend]}</summary>

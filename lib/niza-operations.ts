@@ -1,3 +1,4 @@
+import { validCausalTimeline } from "./niza-causal-trace.ts";
 import { uiSignals } from "./niza-ui-diagnosis.ts";
 import { agendaReadResult, buttonList } from "./niza-verification.ts";
 import { universalAreas, universalTools } from "./niza-universal-tools.ts";
@@ -108,7 +109,8 @@ export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is O
     !(x.checked===null||bounded(x.checked,x.confirmed)))return false;
   return Array.isArray(x.points)&&x.points.length<=32&&x.points.every(p=>p&&typeof p==="object"&&
     (Object.keys(p).length===3 || Object.keys(p).length===4 && Object.hasOwn(p,"budgetDiagnostic") &&
-      tools[x.tool][0]==="budgets" && p.stage==="content" && p.code==="blocked" && validBudgetDiagnostic(p.budgetDiagnostic)) &&
+      tools[x.tool][0]==="budgets" && p.stage==="content" && p.code==="blocked" && validBudgetDiagnostic(p.budgetDiagnostic) ||
+      Object.keys(p).length===4 && p.stage==="causal_trace" && p.code==="ok" && Object.hasOwn(p,"timeline") && validCausalTimeline(p.timeline)) &&
     allowed(operationStages,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
 }
 type Row=Record<string,unknown>;

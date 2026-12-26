@@ -1,3 +1,4 @@
+import type { CausalTimeline } from "./niza-causal-trace.ts";
 import {reviewGateReasons,reviewGateStages} from "./niza-review-gates.ts";
 import {audioStages} from "./android-audio-guard.ts";
 import {uiStages} from "./niza-ui-diagnosis.ts";
@@ -90,6 +91,7 @@ const stopSources = {
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  causal_trace:"Cronología causal del canal y coordinador",causal_final_required:"El coordinador exige el final de la respuesta",
   capture_unavailable:"Captura local inactiva o interrumpida",
   capture_missing:"Sin tramo local vinculado a la respuesta",
   capture_early:"Voz sin pausa inicial suficiente",
@@ -110,7 +112,7 @@ export const extraStages={
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",
   background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
 export type ExtraStage=keyof typeof extraStages;
-export type Point={stage:TracePoint["stage"]|ExtraStage|`link_${Tool}`|`assist_${Tool}`|`origin_${Signal}`|`expected_${Tool}`;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic};
+export type Point={stage:TracePoint["stage"]|ExtraStage|`link_${Tool}`|`assist_${Tool}`|`origin_${Signal}`|`expected_${Tool}`;code:TraceCode;ms:number;budgetDiagnostic?:BudgetDiagnostic;timeline?:CausalTimeline};
 export type Observe=(stage:ExtraStage,code:TraceCode,ms?:number)=>void;
 type Data=Record<string,unknown>;
 export const voiceSignals={...checkpoints,receipt:"Comprobante del envío",duplicate:"Coincidencia en la admisión"};

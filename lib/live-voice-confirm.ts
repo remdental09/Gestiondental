@@ -1,3 +1,4 @@
+import type {ReviewGateAudit} from "./niza-review-gates.ts";
 import { saysYesToSave } from "./live-evolution-consent.ts";
 import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 // Regla de Niza: sin ventanas emergentes; confirmar por voz.
@@ -77,19 +78,22 @@ function confirmsClinicalWrite(name: string, text: string) {
 }
 
 /** Un código de confirmación identifica la pregunta, pero no sustituye la respuesta. */
-export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean, final: boolean) {
+export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean, final: boolean, audit?:ReviewGateAudit) {
   if (!mobileClinicalWrites.has(name)) return;
   if (declinesClinicalWrite(text)) {
+    audit?.("review_declined");
     clearMobileClinicalOffers();
     return {blocked:true,stopped:true,cancelled:true,executed:false,saved:false,
       message:"El profesional no autorizó este cambio. Conserva lo preparado y espera su instrucción."};
   }
   const offer = typeof args.confirmationId === "string" ? pending.get(args.confirmationId) : undefined;
   if (offer?.mobileClinicalTurn !== undefined && (fresh || !final || turn <= offer.mobileClinicalTurn || !text.trim())) {
+    audit?.(fresh?"review_fresh_input":!final?"review_final_missing":turn<=offer.mobileClinicalTurn?"review_turn_same":"review_empty_reply");
     return {blocked:true,stopped:false,executed:false,saved:false,
       message:"Todavía no recibí respuesta a esa pregunta. Espera al profesional, sin repetir la acción."};
   }
   if (offer?.mobileClinicalTurn !== undefined && !confirmsClinicalWrite(name,text)) {
+    audit?.("review_reply_not_affirmative");
     return {blocked:true,stopped:false,executed:false,saved:false,
       message:"No hubo una confirmación clara. Conserva la propuesta y aclara la respuesta antes de guardar."};
   }

@@ -29,7 +29,7 @@ const sqlite=new DatabaseSync(':memory:');
    flow=crypto.randomUUID()
    for(let [tool,result,signal,ms] of [['find_patient','identified','none',730],['open_patient_record','selected','none',600],['structure_clinical_evolution','ready','none',14871],['save_clinical_review','verified','none',865],['mark_teeth',platform==='android'?'mismatch':'verified',platform==='android'?'readback':'none',1800]]){
      let at=Date.now()-600000+n++*5000;
-     await recordOperations(db,[{id:crypto.randomUUID(),flow,at,build:at-3600000,tool,result,signal,ms,platform,mode:platform==='pc'?'screen':'hands',browser:platform==='ios'?'safari':'chrome',requested:tool==='mark_teeth'?3:0,confirmed:tool==='mark_teeth'?3:0,checked:tool==='mark_teeth'?platform==='android'?1:3:null,points:[{stage:'queue',code:'ok',ms:30},{stage:'post_read',code:result==='mismatch'?'failed':'ok',ms:608}]}])
+     await recordOperations(db,[{id:crypto.randomUUID(),flow,at,build:at-3600000,tool,result,signal,ms,platform,mode:platform==='pc'?'screen':'hands',browser:platform==='ios'?'safari':'chrome',requested:tool==='mark_teeth'?3:0,confirmed:tool==='mark_teeth'?3:0,checked:tool==='mark_teeth'?platform==='android'?1:3:null,points:[{stage:'queue',code:'ok',ms:30},{stage:'post_read',code:result==='mismatch'?'failed':'ok',ms:608},...(tool==='mark_teeth'&&platform==='android'?[{stage:'causal_trace',code:'ok',ms:0,timeline:{events:[['partial',-300],['call_received',0],['call_partial',1],['queue_enter',30],['gate_pass',100],['result',1800]],dropped:0}}]:[])]}])
    }
  }
  const voiceFlow=crypto.randomUUID();
@@ -41,7 +41,7 @@ const sqlite=new DatabaseSync(':memory:');
  ]){
    await recordOperations(db,[{id:crypto.randomUUID(),flow:voiceFlow,at:Date.now()-50000+n++*1000,build:0,tool,result,signal,ms:450,platform:"ios",mode:"hands",browser:"safari",requested:0,confirmed:0,checked:null,points:steps.map(stage=>({stage,code:stage==="recipient"?"http_4xx":"ok",ms:30}))}]);
  }
- const browser=await chromium.launch({args:['--no-sandbox']});
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:['--no-sandbox']});
  try{
  for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
  const page=await browser.newPage({viewport:{width,height}});let errors=[];
@@ -66,6 +66,9 @@ const sqlite=new DatabaseSync(':memory:');
  await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===1);
  await page.getByText(/Ver recorrido/).first().click();
  await page.waitForFunction(()=>document.querySelectorAll('.nd-row').length===5);
+ await page.getByText('Cronología del canal y coordinador').click();
+ assert.ok(await page.getByText('Coordinador: llamada recibida').isVisible());
+ assert.ok(await page.getByText('La relectura no acreditó el resultado.').isVisible());
  await page.locator('.nd-row summary').last().click();
  const dims=await page.evaluate(()=>[document.body.scrollWidth,innerWidth,...Array.from(document.querySelectorAll('.nd,.nd-list,.nd-row,.nd-cards,.nd-compare')).filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)]);
  assert.equal(dims[0],dims[1]);assert.equal(dims.length,2);
