@@ -1130,6 +1130,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
   },
   {
+    id: "retiro-orden-voz", tipo: "confirmacion", motores: "base",
+    orden: ["no agendes", "no lo envíes", "no crees el recordatorio"], ejemplo: "Guárdalo, pero no lo envíes.",
+    regla: "Respeta la negativa para la acción indicada. Un dato como «no registra correo» no cancela el ingreso. Comprueba el destino antes de actuar y verifica el resultado sin repetir escrituras.",
+    codigo: { archivo: "lib/live-voice-confirm.ts", contiene: "function voiceWithdrawal" },
+    origen: {fecha: "2026-12-26", motivo: "Luis pidió respetar las negativas sin duplicar acciones ni confundir pacientes en el coordinador."},
+    prueba: "tests/niza-coordinador-voz.test.mjs", estado: "vigente",
+  },
+  {
     id: "orden-directa-sin-cierre", tipo: "confirmacion", motores: "base",
     orden: ["ingresa a", "ingresa un paciente", "nuevo ingreso"], ejemplo: "Ingresa a Ana Prueba",
     regla: "Una orden directa que no pide «sí» (ingresar un paciente, agendar, crear un recordatorio) se ejecuta con tu llamada, llegue o no el cierre de la transcripción y aunque la frase la haya completado el respaldo de audio. Solo la frena una negativa o un cambio de ficha. No pidas repetir la orden por eso.",

@@ -90,7 +90,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, withdrawsDictation, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -157,7 +157,7 @@ import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
 import {executionPolicy, TurnEffects, checkReceipt, checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
-import {accountRead, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem} from "@/lib/niza-coordination";
+import {settledContext, explicitPdfView, accountRead, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem} from "@/lib/niza-coordination";
 import {reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -201,7 +201,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -1693,7 +1693,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       };
       requestChatResponseRef.current = () => { continuation.request(); flushContinuation(); };
       const mobileRecord = new MobileRecordScope();
-      let recentSearch: {id:number;turn:number;scope:number;screen?:number;at:number}|undefined;
+      let recentSearch: {partial?:string;revision:number;id:number;turn:number;scope:number;screen?:number;at:number}|undefined;
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
@@ -1936,6 +1936,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             let patientAtCall = screenRef.current?.patientId;
             let originSection=screenRef.current?.section;
             const originScope=handoffScope.current;
+            const searchWords=utteranceRef.current;
+            const searchStartedFinal=budgetTranscriptFinalRef.current&&!transcriptFreshRef.current;
             let turnAtCall = utteranceRef.current;
             let budgetTurnAtCall=budgetTurnRef.current;
             const speechAtDispatch=localSpeechSequence,voiceAtDispatch=speechCountRef.current;
@@ -2066,6 +2068,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // El presupuesto sin valor conserva su propia verificación de audio completo vinculada a la revisión.
               const priceAudioConfirmation=item.name==="save_budget_draft"&&isExactPendingPriceConfirmation(callArgs,budgetSaveConfirmationRef.current,budgetPricesAskedRef.current);
               const voiceInput=!startsInChat&&!textTransportRef.current;
+              const stableContext=()=>voiceInput&&originScope===handoffScope.current&&
+                patientAtCall===screenRef.current?.patientId&&editAtCall===navigationRevision()&&
+                settledContext({text:utteranceRef.current,current:turnIsCurrent(),fresh:transcriptFreshRef.current,
+                  stale:responseOutdated(),ended:draftEndTurnRef.current===budgetTurnRef.current&&draftSpeechEndRef.current>0&&
+                    Date.now()-draftSpeechEndRef.current<=10000,quiet:speechSettled(SEARCH_QUIET_MS)&&Date.now()-draftSpeechEndRef.current>=SEARCH_QUIET_MS});
+              const withdrawn=()=>voiceInput&&(voiceWithdrawal(policy.tool,policy.kind,utteranceRef.current)||
+                item.name==="fill_new_patient_form"&&callArgs.save===true&&declinesClinicalWrite(utteranceRef.current)&&/^\s*no[.! ,]*$/i.test(utteranceRef.current));
               const reviewCall=item.name==="save_clinical_review";
               const voiceReview=voiceInput&&reviewCall;
               const commandNow=(audit?:ReviewGateAudit)=>{
@@ -2161,7 +2170,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // y venga o no del respaldo de audio. Solo se detiene ante una negativa o si no quedó ninguna palabra vigente.
               // En un ingreso o un campo dictado, «no» puede ser contenido («no tiene teléfono») y no una negativa («no lo registres»).
               const directOrder=policy.kind==="effect"&&typeof callArgs.confirmationId!=="string";
-              const orderWithdrawn=directOrder&&(["fill_new_patient_form","fill_field","fill_form"].includes(item.name)?withdrawsDictation:declinesClinicalWrite)(utteranceRef.current);
+              const orderWithdrawn=directOrder&&(withdrawn()||(!["fill_new_patient_form","update_patient_contact"].includes(item.name)&&declinesClinicalWrite(utteranceRef.current)));
               // Las preguntas que no pasan por la compuerta conservan su requisito de final.
               if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&
                 (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect"&&
@@ -2212,15 +2221,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(item.name==="find_patient" || item.name===SELECT_ENGINE && callArgs.patient)recentSearch=undefined;
               const rememberSearch=(data:unknown)=>{
                 const id=uniqueRecordId(data);
-                if(id && !mobileSession && turnIsCurrent() && budgetTranscriptFinalRef.current && originScope===handoffScope.current && patientAtCall===screenRef.current?.patientId)
-                  recentSearch={id,turn:budgetTurnRef.current,scope:originScope,screen:patientAtCall,at:performance.now()};
+                if(id && !mobileSession && turnIsCurrent() && !transcriptFreshRef.current && !responseOutdated() &&
+                  editAtCall===navigationRevision() && searchWords===utteranceRef.current && (budgetTranscriptFinalRef.current||stableContext()) && originScope===handoffScope.current && patientAtCall===screenRef.current?.patientId)
+                  recentSearch={id,revision:editAtCall,partial:searchStartedFinal?undefined:searchWords,turn:budgetTurnRef.current,scope:originScope,screen:patientAtCall,at:performance.now()};
               };
               if(opening){
                 if(!parsedInput)rejectRecord("record_input");
                 const hit=recentSearch;
                 recentSearch=undefined;
                 callArgs=recordArguments(callArgs,parsedInput && hit && hit.turn===budgetTurnRef.current &&
-                  hit.scope===handoffScope.current && hit.screen===screenRef.current?.patientId &&
+                  hit.scope===handoffScope.current && hit.screen===screenRef.current?.patientId && hit.revision===navigationRevision() &&
+                  (hit.partial===undefined||(stableContext()||budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&!responseOutdated())&&hit.partial===utteranceRef.current) &&
                   turnIsCurrent() && performance.now()-hit.at<15000 ? hit.id : undefined);
               }
               if(recoverNewBudget||recoverNamedBudget)callArgs={patientId:callArgs.patientId};
@@ -2353,6 +2364,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
               const hasDraftContext = () => !!budgetDraftIdRef.current && budgetDraftPatientRef.current !== null &&
                 (screenRef.current?.patientId === undefined || screenRef.current.patientId === budgetDraftPatientRef.current);
+              const canPreview=()=>item.name==="preview_budget_pdf"&&stableContext()&&!uiPausedRef.current&&
+                explicitPdfView(utteranceRef.current)&&explicitScope!==undefined&&explicitScope===patientAtCall&&
+                callArgs.patientId===explicitScope&&Number.isSafeInteger(callArgs.budgetId)&&Number(callArgs.budgetId)>0;
               const canViewDraft = () => item.name === "show_budget_draft" && sameTurnAtCall() &&
                 !uiPausedRef.current && !transcriptFreshRef.current && !textTransportRef.current &&
                 draftEndTurnRef.current === budgetTurnRef.current && isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()) &&
@@ -2361,7 +2375,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
               if (!agendaRead && !statusCall && !directReview && !background && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
-                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && !(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)) && waited < (budgetDisplayCall ? 6000 : emailAction ? 3000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && !canPreview() && !(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)) && waited < (budgetDisplayCall ? 6000 : emailAction ? 3000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
@@ -2409,6 +2423,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // La ficha o la edición pueden cambiar mientras termina la orden de voz.
               const callScope=parsedInput?coordinationScope({name:item.name,args:callArgs,explicitPatient:explicitScope,
                 finalOrder:sameTurnAtCall()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current,
+                settledAppointment:item.name==="create_appointment"&&stableContext()&&orderIsEnough(item.name,callArgs)&&!withdrawn(),
                 internalAgendaRead:internalAgenda&&!!internalAgendaRange(callArgs)}):"screen";
               const independentRead=detachedRead(callScope);
               const directAgendaAction=callScope==="direct-agenda";
@@ -2448,7 +2463,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const budgetNotSaved=item.name==="save_budget_draft"||item.name==="make_budget"?{saved:false}:undefined;
               const coordinationStop=patientConflict||staleEffect?{blocked:true,executed:false,reason:patientConflict?"patient_mismatch":"stale_turn",
                 message:patientConflict?"La ficha resuelta no coincide con la solicitada. No ejecuté la acción.":"Cambió la orden o la ficha antes de ejecutar. Comprueba el destino."}:undefined;
-              const taskStop=retryReasoning||engineCall?undefined:blocked??coordinationStop??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              const withdrawal=()=>({blocked:true as const,executed:false as const,cancelled:true,saved:false,reason:"order_declined",
+                ...(policy.tool==="print_budget"||policy.tool==="document_print"||policy.tool==="print_local_document"?{printRequested:false}:{}),
+                ...(["send_budget_email","send_appointment_email","document_email","digest_send"].includes(policy.tool)?{sent:false}:{}),
+                message:"El profesional retiró la orden. No se ejecutó. Conserva lo preparado y espera una nueva instrucción."});
+              let taskStop=retryReasoning||engineCall?undefined:blocked??coordinationStop??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              if(!retryReasoning&&!engineCall&&withdrawn()){
+                observe("order_declined","blocked");taskStop=withdrawal();
+              }
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"gate_final":transcriptFreshRef.current?"gate_fresh":"gate_partial");
               clinicalMeasure?.causal(taskStop?"gate_block":"gate_pass");
@@ -2535,7 +2557,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     await new Promise(resolve=>window.setTimeout(resolve,50));
                   if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
                   const words=turnIsCurrent() && budgetTranscriptFinalRef.current && !transcriptFreshRef.current ? utteranceRef.current : "";
-                  callArgs=agendaConfirmation.resume(callArgs,budgetTurnRef.current,words);
+                  // Reutilizar solo la pregunta vigente y su respuesta afirmativa ya validada.
+                  const activeOffer=voiceConfirmations.active();
+                  const reply=activeOffer?.name===item.name&&activeOffer.id===callArgs.confirmationId&&directReview&&
+                    turnIsCurrent()&&!responseOutdated()&&!transcriptFreshRef.current?utteranceRef.current:words;
+                  callArgs=agendaConfirmation.resume(callArgs,budgetTurnRef.current,reply);
                 } else agendaConfirmation.clear();
                 callArgs=clinicOperations.current.confirmationArgs(callArgs);
               } else agendaConfirmation.clear();
@@ -2543,6 +2569,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const effectPatient=callArgs.patientId??(budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
               const receiptPatient=callArgs.patientId??(policy.kind==="effect"&&item.name!=="fill_new_patient_form"&&!editorKeyAtCall?effectPatient:undefined);
               const changedBeforeDispatch=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect" && contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current);
+              if(!taskStop&&!retryReasoning&&!engineCall&&withdrawn()){
+                observe("order_declined","blocked");taskStop=withdrawal();
+              }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 turn:budgetTurnRef.current,name:item.name,args:callArgs,patient:effectPatient,explicitPatient:explicitScope,
                 stale:!!changedBeforeDispatch||reviewCall&&!reviewStands()
@@ -2850,7 +2879,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       output=JSON.stringify({...result,engine:enginesRef.current.engine,availability:enginesRef.current.describe(names)});
                     }else if(typeof result.question==="string"&&typeof result.reviewId==="string"&&!voiceApproved){
                       const confirmation=askVoiceConfirmation(item.name,{action:"apply",reviewId:result.reviewId},result.question);
-                      if (active() && turnIsCurrent() && budgetTranscriptFinalRef.current && !transcriptFreshRef.current)
+                      if (active() && turnIsCurrent() && (budgetTranscriptFinalRef.current||stableContext()) && !transcriptFreshRef.current)
                         agendaConfirmation.offer(callArgs,result.reviewId,confirmation.confirmationId,budgetTurnRef.current);
                       output=JSON.stringify({...result,...confirmation,nextAction:"apply"});
                     }else{
@@ -3020,7 +3049,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     (screenRef.current?.patientId===patientId||budgetDraftPatientRef.current===patientId||lastBudgetPatientRef.current===patientId||
                       ["preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name));
                   if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
-                  else if(item.name==="preview_budget_pdf"&&!budgetTranscriptFinalRef.current)
+                  else if(item.name==="preview_budget_pdf"&&!budgetTranscriptFinalRef.current&&!canPreview())
                     output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. La vista no se abrió; vuelve a pedirla."});
                   else if(item.name==="preview_budget_pdf"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                     output=JSON.stringify({shown:false,displayNotRequested:true,message:"La vista previa se abrirá cuando el profesional pida verla."});
@@ -3033,7 +3062,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation("send_budget_email",args,result.question):result);
                     }
                   }else if(item.name==="preview_budget_pdf"){
-                    const opened=await budgetActionRef.current?.("preview_budget_pdf",args);
+                    const previewWords=utteranceRef.current;
+                    const previewCurrent=()=>current()&&turnIsCurrent()&&!responseOutdated()&&!uiPausedRef.current&&
+                      !transcriptFreshRef.current&&previewWords===utteranceRef.current&&originScope===handoffScope.current&&
+                      patientAtCall===screenRef.current?.patientId&&editAtCall===navigationRevision();
+                    const opened=await budgetActionRef.current?.("preview_budget_pdf",args,undefined,false,undefined,previewCurrent);
                     if(!opened?.ok)output=JSON.stringify({shown:false,...(opened??{ok:false,reason:"unavailable",message:"No se pudo abrir el presupuesto."})});
                     else{
                       // Manos libres: la pantalla del micrófono taparía el PDF pedido; se retira como con «muéstrame».

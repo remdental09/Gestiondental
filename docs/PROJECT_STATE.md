@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Coordinación de órdenes por voz · 26 de diciembre de 2026
+
+Se reprodujo una escritura simulada ante «no crees el recordatorio» en los tres perfiles. El coordinador revisa la negativa al resolver y antes de reservar la acción. El contexto estable solo ayuda a identificar la misma búsqueda, una cita completa o una vista de PDF explícita en la misma ficha. El respaldo compara micrófono y salida en canales separados del mismo bloque para evitar confundir el eco con otra intervención durante una negativa. Se mantienen los permisos, el control de duplicados y la verificación de cada ejecutor. Pruebas en tests/niza-coordinador-voz.test.mjs y scripts/test-niza-orden-directa-browser.mjs.
+
 ## Las órdenes directas por voz no exigen el cierre de la frase · 26 de diciembre de 2026
 
 En el PC, `fill_new_patient_form` se bloqueó 5 veces (08:58 a 09:00). Venía de #1221 (25-dic, 17:51): una frase completada por el respaldo de audio exigía `confirmationId` en cualquier escritura, y después de un respaldo se exigía el cierre en las siguientes. Ingresar un paciente, agendar o crear un recordatorio no llevan «sí», así que nunca podían pasar.

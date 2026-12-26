@@ -381,3 +381,41 @@ export async function settleAlertDialog(before: Element[], approved: boolean, wa
   }
   return null;
 }
+
+// La intención negativa se evalúa también con transcripción nativa, antes de reservar.
+// Distinguir el verbo dirigido a Niza de datos como «no registra correo».
+export function voiceWithdrawal(tool:string,kind:string,text:string){
+  if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  const words=replyWords(text);
+  if(!words)return false;
+  const dictation=["fill_new_patient_form","fill_field","fill_form","type_text","update_patient_contact","intake_rut"].includes(tool);
+  if(dictation&&words==="no"&&tool==="fill_new_patient_form")return false;
+  if(dictation&&withdrawsDictation(text))return true;
+  if(/^(?:no(?: gracias| por favor)?|mejor no|detente|alto|espera|cancelalo|cancelala)$/.test(words))
+    return kind==="effect"||dictation;
+  const verb=/\b(?:no|nunca|jamas|ni) (?:(?:quiero que|quiero|vayas a|hay que|debes|por favor|me|lo|la|las|los|le|se) )*(agendes|agendar|programes|programar|reserves|reservar|reagendes|muevas|mover|envies|enviar|mandes|mandar|reenvies|crees|crear|generes|guardes|guardar|registres|registrar|ingreses|ingresar|anotes|agregues|hagas|sigas|anules|elimines|borres|canceles|cobres|pagues|firmes|emitas|imprimas|descartes|cambies|modifiques|corrijas|marques|muestres|abras|completes|escribas|pongas|apliques)(?:lo|la|los|las)?\b/g;
+  for(const match of words.matchAll(verb)){
+    const action=match[1];
+    const object=words.slice(match.index+match[0].length).trim();
+    const control=/^(?:click|press_button|press_key)$/.test(tool);
+    if(/^(?:agend|reagend|reserv|muevas|mover)/.test(action)){
+      if(control||/appointment|agenda|coordinate_clinical_visit/.test(tool))return true;
+      continue;
+    }
+    if(/^(?:crees|crear|generes|programes|programar)/.test(action)){
+      if(!control&&/^(?:(?:el|un|ese) )?recordatorio\b/.test(object)&&!tool.includes("reminder"))continue;
+      if(!control&&/^(?:(?:la|una|esa) )?cita\b/.test(object)&&!tool.includes("appointment")&&!tool.includes("agenda"))continue;
+    }
+    // «Guarda, pero no lo envíes» permite guardar y veta solo el envío.
+    if(/^(?:envi|mand|reenvi)/.test(action)){
+      if(kind==="effect"&&(control||["send_budget_email","send_appointment_email","document_email","digest_send","manage_clinic_operations","manage_clinical_document"].includes(tool)))return true;
+      continue;
+    }
+    if(action==="muestres"||action==="abras"){
+      if(kind==="navigation"||/click|press_/.test(tool))return true;
+      continue;
+    }
+    if(kind==="effect"||kind==="draft")return true;
+  }
+  return false;
+}

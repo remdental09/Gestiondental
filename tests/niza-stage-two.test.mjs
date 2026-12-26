@@ -39,11 +39,12 @@ test('una aprobación no acepta otra pregunta ni una pregunta tardía',async()=>
 test('preparar correo no abre el PDF y el abono solo reintenta lectura',()=>{
  const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
  // Solo la vista previa abre el PDF; preparar o enviar el correo nunca pasa por ella.
- assert.match(panel,/else if\(item.name==="preview_budget_pdf"\)\{\s*const opened=await budgetActionRef.current\?\.\("preview_budget_pdf",args\)/);
+ assert.match(panel,/else if\(item.name==="preview_budget_pdf"\)\{\s*const previewWords=utteranceRef.current;\s*const previewCurrent=\(\)=>[^;]+;\s*const opened=await budgetActionRef.current\?\.\("preview_budget_pdf",args,undefined,false,undefined,previewCurrent\)/);
  assert.match(panel,/result=await offerBudgetEmail\(patientId,budgetId\)/);
  assert.match(panel,/previous.evolution.id !== evolutionId/);
  assert.match(panel,/screenRef.current\?\.patientId === registered.patientId/);
  const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ assert.match(page,/await freshBudget\(args.budgetId,queryPatient.id\);[^{}]*if\(!budget\)return [^;]+;\s*if\(name==="preview_budget_pdf"\)\{\s*if\(scope!==budgetScopeRef.current\|\|previewCurrent&&!previewCurrent\(\)\)\s*return \{ok:false,opened:false/);
  assert.match(page,/const after=await readFresh\(\).catch[\s\S]{0,160}return readFresh\(\)/);
 });
 

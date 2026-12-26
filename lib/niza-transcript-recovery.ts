@@ -284,9 +284,10 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   let source:MediaStreamAudioSourceNode|undefined,remoteSource:MediaStreamAudioSourceNode|undefined;
   let processor:ScriptProcessorNode|undefined,mute:GainNode|undefined,mic:MediaStream|null=null,remote:MediaStream|null=null,analyser:AnalyserNode|undefined;
   let remoteSamples:Float32Array<ArrayBuffer>|undefined;
+  let channels:ChannelMergerNode|undefined;
   let closed=false;
   let output:ScriptProcessorNode|undefined;
-  const disconnect=()=>{if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
+  const disconnect=()=>{channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
   const sync=()=>{
     if(closed)return;
@@ -300,10 +301,17 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
         // A 44,1 kHz dos bloques de 2048 apenas dan 93 ms y pueden ocultar
         // una pausa real de 170 ms. Más resolución conserva el margen exigido.
         const windowSamples=1024;
-        processor=ctx.createScriptProcessor(windowSamples,1,1);
+        // Un analizador lee la salida al ejecutar el callback, que puede llegar tarde.
+        // Con dos canales separados se compara la misma ventana, incluso bajo carga.
+        if(remote&&!s.quiet&&typeof ctx.createChannelMerger==="function")channels=ctx.createChannelMerger(2);
+        processor=ctx.createScriptProcessor(windowSamples,channels?2:1,1);
         mute=ctx.createGain();mute.gain.value=0;
-        processor.connect(mute);mute.connect(ctx.destination);source.connect(processor);
-        if(remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=windowSamples;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
+        processor.connect(mute);mute.connect(ctx.destination);
+        if(channels&&remote){
+          remoteSource=ctx.createMediaStreamSource(remote);
+          source.connect(channels,0,0);remoteSource.connect(channels,0,1);channels.connect(processor);
+        }else source.connect(processor);
+        if(!channels&&remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=windowSamples;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
         if(review&&remoteSource)try{
           output=ctx.createScriptProcessor(2048,1,1);
           remoteSource.connect(output);output.connect(mute);
@@ -321,8 +329,12 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           if(!current.valid||!activeTrack(current.mic)||current.mic!==mic||current.remote!==remote){recovery.interrupt();return;}
           // No se recupera audio mezclado con la voz de Niza ni cuando se desconoce su salida.
           let isolated=current.quiet;
-          const knownOutput=!!(analyser&&remoteSamples&&activeTrack(remote));
-          if(analyser&&remoteSamples&&knownOutput){
+          const knownOutput=!!(activeTrack(remote)&&(channels?e.inputBuffer.numberOfChannels===2:analyser&&remoteSamples));
+          if(channels&&knownOutput){
+            const samples=e.inputBuffer.getChannelData(1);
+            let sum=0;for(const x of samples)sum+=x*x;
+            isolated=sum/samples.length<0.00006;
+          }else if(analyser&&remoteSamples&&knownOutput){
             analyser.getFloatTimeDomainData(remoteSamples);let sum=0;for(const x of remoteSamples)sum+=x*x;
             isolated=sum/remoteSamples.length<0.00006;
           }

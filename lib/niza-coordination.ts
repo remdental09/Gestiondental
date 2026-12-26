@@ -32,9 +32,10 @@ type CoordinationInput = {
   // Se capturó al encolar. Un ID inferido de la ficha posterior nunca habilita esta excepción.
   explicitPatient?: number;
   finalOrder: boolean;
+  settledAppointment?: boolean;
   internalAgendaRead?: boolean;
 };
-export function coordinationScope({name,args,explicitPatient,finalOrder,internalAgendaRead}: CoordinationInput): CoordinationScope {
+export function coordinationScope({name,args,explicitPatient,finalOrder,settledAppointment,internalAgendaRead}: CoordinationInput): CoordinationScope {
   if (accountRead(name,args) || name === "open_agenda_date" && internalAgendaRead && finalOrder) return "account-read";
   if (!id(explicitPatient) || args.patientId !== explicitPatient) return "screen";
   if (identifiedReads.has(name)) return "identified-read";
@@ -43,7 +44,7 @@ export function coordinationScope({name,args,explicitPatient,finalOrder,internal
   // Datos expresamente fijados para una sola cita. Esto solo desvincula la pantalla:
   // los canales, el turno, la confirmación, la revisión del destinatario y los permisos
   // siguen en el ejecutor y en la API. Nunca reenvía ni aprueba una escritura.
-  if (finalOrder && dateTime && (name === "create_appointment" ||
+  if ((finalOrder || settledAppointment && name === "create_appointment") && dateTime && (name === "create_appointment" ||
       (name === "send_appointment_email" || name === "prepare_appointment_whatsapp") &&
         typeof args.agendaRef === "string" && !!args.agendaRef.trim())) return "direct-agenda";
   return "screen";
@@ -248,4 +249,17 @@ export class VoiceConfirmationTurns {
     if(reply.fresh||!reply.final)return wait(reply.fresh?"review_fresh_input":"review_final_missing");
     return lateVoiceAffirmation(name,reply.text)?"confirmed":reject("review_reply_not_affirmative");
   }
+}
+
+// El silencio solo permite reutilizar contexto en el mismo turno. Nunca sustituye un permiso.
+export function settledContext(input:{
+  text:string; current:boolean; fresh:boolean; stale:boolean; ended:boolean; quiet:boolean;
+}){
+  return input.current&&!input.fresh&&!input.stale&&input.ended&&input.quiet&&
+    !!input.text.trim()&&!/\b(?:no|nunca|espera|pero|mejor|corrige|detente|perd[oó]n)\b|[¿?]/iu.test(input.text);
+}
+
+export function explicitPdfView(text:string){
+  return /^(?:niza )?(?:muestrame|ensename|quiero ver|previsualiza) (?:el )?(?:pdf(?: del presupuesto)?|presupuesto en pdf)(?: por favor)?$/.test(
+    text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[.,!¡]+/g," ").replace(/\s+/g," ").trim());
 }
