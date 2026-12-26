@@ -38,6 +38,7 @@ try{
   {name:"ruido sin palabras",answer:"Sí, guárdala",during:["ruido"],writes:1},
   {name:"«gracias»",answer:"Sí, guárdala",during:["Gracias"],writes:1},
   {name:"«no, espera»",answer:"Sí, guárdala",during:["No, espera"],writes:0},
+  {name:"«no la guardes» y luego «gracias»",answer:"Sí, guárdala",during:["No la guardes","Gracias"],writes:0},
   {name:"«corrige la pieza»",answer:"Sí, guárdala",during:["Corrige la pieza"],writes:0},
   {name:"ruido justo antes de guardar",answer:"Sí, guárdala",before:true,during:[],writes:1},
   {name:"orden sin cierre",answer:"Guárdala",partialOnly:true,during:[],writes:1},
@@ -101,9 +102,10 @@ try{
    const saving=call("save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId},answer,{late:!before,before,partialOnly});
    if(during.length){
     await page.waitForFunction(()=>window.saving);
-    await page.evaluate(words=>{for(const text of words){
-     mock.emit({type:"input_audio_buffer.speech_started",item_id:"nuevo"});
-     if(text!=="ruido"){mock.emit({type:"session.input_transcript.delta",item_id:"nuevo",delta:text});}
+    await page.evaluate(words=>{for(const [index,text] of words.entries()){
+     const item_id="nuevo"+index;
+     mock.emit({type:"input_audio_buffer.speech_started",item_id});
+     if(text!=="ruido"){mock.emit({type:"session.input_transcript.delta",item_id,delta:text});}
     }},during);
    }
    const result=await saving;

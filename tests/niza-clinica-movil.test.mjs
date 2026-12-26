@@ -62,7 +62,7 @@ test("la voz clínica móvil no cambia el escritorio ni depende del supervisor d
   assert.doesNotMatch(clinical,/androidHandsFree\(|navigator\.userAgent|\bAndroid\b|\biPhone\b/);
   assert.match(clinical,/allowText:reviewStands\(\)/);
   assert.match(clinical,/!saveConsent\.matches\(plan\)/);
-  assert.match(clinical,/reviewSaveStands\(accepted,\{turn:budgetTurnRef\.current,text:utteranceRef\.current\}\)/);
+  assert.match(clinical,/reviewSaveStands\(accepted,\{turn:budgetTurnRef\.current,text:utteranceRef\.current,withdrawals:reviewWithdrawalsRef\.current\}\)/);
 });
 
 test("la orden clínica conserva la identificación aunque mencione una segunda tarea", () => {

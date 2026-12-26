@@ -19,9 +19,14 @@ export function withdrawsReviewSave(text:string):boolean {
     /\b(?:pero|espera\w*|corrig\w*|corrij\w*|cambi\w*|agreg\w*|anad\w*|falt\w*|quit\w*|borr\w*|modific\w*|equivo\w*|error|incorrect\w*|descart\w*|cancel\w*|detente|otr[ao] (?:pieza|paciente|ficha))\b/.test(said);
 }
 
-/** La orden se aceptó con estas palabras y en este turno. Solo palabras nuevas que la contradigan la anulan. */
-export function reviewSaveStands(accepted:{turn:number;text:string},now:{turn:number;text:string}):boolean {
-  return now.turn===accepted.turn&&now.text===accepted.text||!withdrawsReviewSave(now.text);
+/** `withdrawals` cuenta las negativas y correcciones oídas en la sesión, no solo la última frase. */
+export type ReviewAnswer={turn:number;text:string;withdrawals:number};
+
+/** La orden se aceptó con estas palabras y en este turno. La anula cualquier negativa o corrección posterior,
+ * aunque después se diga otra cosa («no la guardes»… «gracias»). */
+export function reviewSaveStands(accepted:ReviewAnswer,now:ReviewAnswer):boolean {
+  return now.withdrawals===accepted.withdrawals&&
+    (now.turn===accepted.turn&&now.text===accepted.text||!withdrawsReviewSave(now.text));
 }
 
 /** El respaldo oyó completa la respuesta a esta pregunta, pero el canal la entregó cortada o con otra terminación

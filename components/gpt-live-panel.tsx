@@ -121,7 +121,7 @@ import { recordManagementNames, runRecordManagement } from "@/lib/live-record-ma
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
-import { namesReviewSave, reviewSaveStands, sameReviewAnswer } from "@/lib/niza-review-acceptance";
+import { namesReviewSave, reviewSaveStands, sameReviewAnswer, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, reviewFinalWaitMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
@@ -343,11 +343,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const noiseTimerRef=useRef<number|null>(null);
   const clearNoiseTimer=()=>{if(noiseTimerRef.current!==null){window.clearTimeout(noiseTimerRef.current);noiseTimerRef.current=null;}};
   /** Aplica un paso del turno de voz sobre los refs existentes (turno, frase final, texto). */
+  // Un «no» dicho mientras se guarda queda anotado: un «gracias» posterior no devuelve la autorización.
+  const reviewWithdrawalsRef=useRef(0);
   const applyTranscriptTurn=(step:(state:TurnState)=>TurnState)=>{
     // Mientras habla de nuevo y aún no se sabe si es ruido o una orden, la anterior queda sin vigencia para escribir.
     const next=step({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
     heldFinalRef.current=next.final;
-    budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final&&!next.fresh;utteranceRef.current=next.text;transcriptFreshRef.current=next.fresh;
+    budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final&&!next.fresh;if(next.text!==utteranceRef.current&&withdrawsReviewSave(next.text))reviewWithdrawalsRef.current++;
+    utteranceRef.current=next.text;transcriptFreshRef.current=next.fresh;
   };
   /** Solo para acortar esperas; nunca cuenta como frase final. */
   const speechSettled=(quietMs:number)=>settledSpeech({text:utteranceRef.current,fresh:transcriptFreshRef.current,lastInput:userVoiceAtRef.current??0,now:Date.now(),quietMs});
@@ -638,6 +641,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
       budgetTurnRef.current++;
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
+      if(withdrawsReviewSave(text))reviewWithdrawalsRef.current++;
       utteranceRef.current=text.slice(-600);
       mobileDisplayRequestRef.current=explicitMobileDisplay(text);
       if(declinesClinicalWrite(text))clearMobileClinicalOffers();
@@ -2060,11 +2064,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 editAtCall===navigationRevision()&&inputTurns.replyInWindow();
               // Una orden ya aceptada no se pierde por ruido ni por un «gracias» mientras se relee la ficha:
               // la retiran un «no», una corrección, «detente» o el cambio de ficha.
-              let accepted:{turn:number;text:string}|undefined;
-              const acceptReview=()=>{accepted={turn:budgetTurnRef.current,text:utteranceRef.current};};
+              let accepted:ReviewAnswer|undefined;
+              const acceptReview=()=>{accepted={turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current};};
               const reviewStands=()=>!!accepted&&!!boundReview&&originScope===handoffScope.current&&
                 patientAtCall===screenRef.current?.patientId&&!stopLedgerRef.current.stopped&&
-                reviewSaveStands(accepted,{turn:budgetTurnRef.current,text:utteranceRef.current});
+                reviewSaveStands(accepted,{turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current});
               if(boundReview&&callArgs.confirmationId===undefined)callArgs={...callArgs,confirmationId:boundReview};
               const lateTicket=voiceInput&&!initialOrder&&!priceAudioConfirmation&&parsedInput&&!responseOutdated()
                 ? voiceConfirmations.candidate(item.name,callArgs,budgetTurnAtCall,originScope,inputTurns.awaitingVoice(message),!budgetTranscriptFinalRef.current)
@@ -2571,9 +2575,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const measure=monitor.begin("save_clinical_review",mode,performance.now(),()=>[],patientId,{},missedTurn);
                         measure?.step("confirmation_manual","ok");
                         try{
-                          const tapped={turn:budgetTurnRef.current,text:utteranceRef.current};
+                          const tapped={turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current};
                           const result=await liveDictationBridge.saveReview({patientId,reviewId,revision,isCurrent:active,settle:settleSpeech,
-                            canCommit:()=>active()&&reviewSaveStands(tapped,{turn:budgetTurnRef.current,text:utteranceRef.current}),
+                            canCommit:()=>active()&&reviewSaveStands(tapped,{turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current}),
                             onMarks:(count,checked)=>measure?.marks(count,count,checked)});
                           measure?.step("write",result.saved===true?"ok":"uncertain");
                           if(result.saved===true)measure?.step("post_read",result.verified===true?"ok":"uncertain");
@@ -3733,7 +3737,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                          settle:settleSpeech,
                          commitProblem:()=>originScope!==handoffScope.current?"review_scope_changed":
                            patientAtCall!==screenRef.current?.patientId?"review_screen_target":
-                           accepted&&!reviewSaveStands(accepted,{turn:budgetTurnRef.current,text:utteranceRef.current})?"review_declined":"review_commit_turn",
+                           accepted&&!reviewSaveStands(accepted,{turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current})?"review_declined":"review_commit_turn",
                          canCommit:reviewStands,
                          isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");

@@ -5,13 +5,15 @@ import {TranscriptRecovery} from "../lib/niza-transcript-recovery.ts";
 import {VoiceConfirmationTurns} from "../lib/niza-coordination.ts";
 import {askVoiceConfirmation} from "../lib/live-voice-confirm.ts";
 
-const accepted={turn:7,text:"Sí, guárdala"};
+const accepted={turn:7,text:"Sí, guárdala",withdrawals:2};
 test("una orden aceptada resiste ruido y conversación ajena, y la retiran un no o una corrección",()=>{
   for(const text of ["","Gracias","Muchas gracias, Niza","Enjuágate la boca","Sí"])
-    assert.equal(reviewSaveStands(accepted,{turn:8,text}),true,text);
+    assert.equal(reviewSaveStands(accepted,{turn:8,text,withdrawals:2}),true,text);
   for(const text of ["No","No, espera","No la guardes","Detente","Corrige la pieza","Falta la anestesia","Era otro paciente","Pero cambia la fecha","Cancela"])
-    assert.equal(reviewSaveStands(accepted,{turn:8,text}),false,text);
-  assert.equal(reviewSaveStands(accepted,{turn:7,text:"Sí, guárdala, pero agrega sutura"}),false);
+    assert.equal(reviewSaveStands(accepted,{turn:8,text,withdrawals:2}),false,text);
+  assert.equal(reviewSaveStands(accepted,{turn:7,text:"Sí, guárdala, pero agrega sutura",withdrawals:2}),false);
+  // «No la guardes» y después «Gracias»: la negativa sigue valiendo.
+  assert.equal(reviewSaveStands(accepted,{turn:9,text:"Gracias",withdrawals:3}),false);
 });
 test("solo una orden que nombra el guardado vale sin el cierre de la frase",()=>{
   for(const text of ["Guárdala","Sí, guárdala","Guarda la evolución por favor"])assert.equal(namesReviewSave(text),true,text);
