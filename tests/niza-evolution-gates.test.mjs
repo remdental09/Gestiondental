@@ -99,12 +99,8 @@ test("las tres validaciones envían solo etiquetas cerradas; el monitor conserva
  reportReviewGate(call.step.bind(call),"review_gate_order",undefined,true,false);call.step("write","ok");call.step("post_read","ok");
  call.finish({saved:true,verified:true});assert.equal(events.at(-1).result,"verified");assert.equal(events.at(-1).signal,"none");
 });
-test("las tres rutas del panel registran la condición ANTES del mensaje genérico",()=>{
+test("las dos rutas del panel registran la condición ANTES del mensaje genérico",()=>{
  const source=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
- for(const gate of ["review_gate_late","review_gate_recovered","review_gate_order"]){
-   const index=source.indexOf(`reportGate("${gate}",`);assert.ok(index>=0,gate);
- }
- assert.match(source,/reportGate\("review_gate_late",[^;]+;\s*observe\(decision===/);
- assert.match(source,/reportGate\("review_gate_recovered",recoveryRejected\?recoveredReason[\s\S]{0,650}observe\("confirmation_mismatch"/);
+ assert.match(source,/reportGate\("review_gate_late",reason,waited\);\s*observe\(unanswered\?/);
  assert.match(source,/reportGate\("review_gate_order",denied\?[\s\S]{0,500}observe\(denied\?/);
 });

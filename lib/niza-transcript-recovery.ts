@@ -62,9 +62,6 @@ export class TranscriptRecovery {
   private preSamples=0;
   private quietSamples=0;
   private armed?:RecoveryStamp;
-  private conflict?:string;
-  /** El audio completo de esta respuesta no confirmó lo parcial: no se puede guardar solo con lo parcial. */
-  conflicted(question:string){return this.conflict===question;}
   private overlap=false;
   private loss?:{question:string;stage:CaptureLoss};
   private lost(stage:CaptureLoss){
@@ -106,6 +103,8 @@ export class TranscriptRecovery {
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(){this.cancel();}
   speechStart(){if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
+  /** Respuesta cerrada a la pregunta vigente, que espera o ya tiene en curso su transcripción. */
+  private sealed(){const c=this.clip;return !!c?.ended&&!!c.question&&!this.finished&&!!(c.stamp||c.isolatedAnswer)&&c.question===this.env.question?.();}
   private seal(c:Clip,now:number){
     if(c.voiced<MIN_VOICE){this.lost("capture_short");this.cancel();return;}
     c.ended=now;
@@ -127,7 +126,10 @@ export class TranscriptRecovery {
       this.pre=[];this.preSamples=0;this.blocked=true;this.quietSamples=0;
       const c=this.clip;
       if(voice){
-        this.overlap=true;this.env.unverifiedVoice?.();this.interrupt();this.lost("capture_overlap");return;
+        this.overlap=true;this.env.unverifiedVoice?.();
+        // La frase ya se grabó completa: que Niza empiece a hablar, o su eco, no obliga a botarla.
+        if(this.sealed()){this.tick();return;}
+        this.interrupt();this.lost("capture_overlap");return;
       }
       // La salida puede volver justo antes del cierre ordinario. Un tramo de
       // respuesta ya silencioso queda sellado sin copiar ni una muestra remota.
@@ -162,7 +164,7 @@ export class TranscriptRecovery {
         this.ambiguous=true;
         this.erase();
       }
-      const fast=!!this.armed;this.armed=undefined;this.loss=undefined;this.conflict=undefined;
+      const fast=!!this.armed;this.armed=undefined;this.loss=undefined;
       this.env.newVoice();
       const question=this.env.question?.();
       // Para inicios rápidos también exigir palabras del proveedor en ese turno.
@@ -242,7 +244,7 @@ export class TranscriptRecovery {
         const splitYes=!!stamp.question&&normalized(stamp.partial)==="s"&&/^si(?: |$)/.test(normalized(text))&&text.length<=600;
         const isolated=stamp===c.isolatedAnswer&&!stamp.partial&&!!stamp.question&&text.trim().length>0&&text.length<=120;
         const answer=!!stamp.question&&text.length<=600&&this.env.sameAnswer?.(stamp.partial,text)===true;
-        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)||!this.env.accept(stamp,text)){this.conflict=stamp.question;this.observe(c,"discarded","incompatible");return;}
+        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
         this.observe(c,"recovered");
       }catch(error){if(this.clip===c&&!this.finished)this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");}
       finally{

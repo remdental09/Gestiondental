@@ -70,7 +70,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "evolucion-relectura-lenta", tipo: "clic-espera", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
-    regla: "Espera el final de voz y la relectura sin repetir el guardado. Si cambia la ficha, la orden o la revisión, detente.",
+    regla: "Espera la relectura sin repetir el guardado. Si cambia la ficha, la orden o la revisión, detente.",
     codigo: { archivo: "lib/live-review-revision.ts", contiene: "checkReread" },
     origen: { fecha: "2026-12-26", motivo: "Confirmación tardía y rechazo sin clasificar durante la relectura." },
     prueba: "tests/niza-review-delays.test.mjs", estado: "vigente",
@@ -110,7 +110,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmacion-tardia-coordinador", tipo: "motor", motores: "base",
     orden: ["respuesta de voz no llego completa", "confirmacion tardia"], ejemplo: "La respuesta de voz no llegó completa",
-    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía, incluso si el fragmento llegó antes de la llamada, solo continúa la misma operación si coincide el permiso, el destino y el turno con respuesta final afirmativa. Un fragmento nunca basta; se conserva la transcripción completa alternativa ya verificada para precios pendientes. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
+    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía, incluso si el fragmento llegó antes de la llamada, solo continúa la misma operación si coincide el permiso, el destino y el turno con respuesta final afirmativa. Un fragmento nunca basta (salvo al guardar una evolución, que sigue evolucion-guardar-como-presupuesto); se conserva la transcripción completa alternativa ya verificada para precios pendientes. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "VoiceConfirmationTurns" },
     origen: { fecha: "2026-12-25", motivo: "Guardado bloqueado antes de actuar con transcripciones parciales en el Centro de Diagnóstico; laboratorio reproduce la llegada tardía de una confirmación y la espera no reconocida del saveOffer." },
     prueba: "tests/niza-confirmacion-tardia.test.mjs", estado: "vigente",
@@ -1119,6 +1119,14 @@ export const NIZA_RULES: NizaRule[] = [
     regla: "Una vez aceptada la orden de guardar una evolución, el ruido, un «gracias» o la conversación con el paciente no la anulan: solo un «no», una corrección, «detente» o cambiar de ficha. «Guárdala» vale aunque no llegue el cierre de la frase. Si save_clinical_review vuelve bloqueada, la propuesta sigue intacta: di la causa en una frase y pregunta una sola vez.",
     codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "export function reviewSaveStands" },
     origen: { fecha: "2026-12-26", motivo: "Luis: «tengo este serio problema con las evoluciones». En su iPhone la primera orden se rechazó por falta de cierre y la segunda, ya aceptada, se anuló durante los 6 segundos de relectura de la ficha." },
+    prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
+  },
+  {
+    id: "evolucion-guardar-como-presupuesto", tipo: "confirmacion", motores: "clinico",
+    orden: ["guardala", "si guarda la evolucion", "dejala guardada"], ejemplo: "Está bien, déjala guardada",
+    regla: "Guardar una evolución sigue la técnica del presupuesto, con una sola pregunta: «¿la guardo?». Cuando el profesional acepte, con las palabras que sea, llama una vez a save_clinical_review con el confirmationId vigente. SpeakDent no exige una frase exacta ni el cierre de la transcripción; frenan un «no», una corrección, otra pregunta o el cambio de ficha. Nunca la llames sin haber oído la respuesta.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "export class ReviewReply" },
+    origen: { fecha: "2026-12-26", motivo: "Luis: «dale los dos cambios». Su primer intento se bloqueó 18 s porque la voz de Niza canceló el respaldo de audio; en presupuestos lo resolvió confiar en la orden de Niza." },
     prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
   },
   {
