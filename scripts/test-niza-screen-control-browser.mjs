@@ -218,3 +218,37 @@ try {
 
 const {testVoiceStartup} = await import("./test-niza-live-startup-browser.mjs");
 await testVoiceStartup(build,chromium);
+
+// El mismo contrato del coordinador en los tres perfiles. Sin servidor ni micrófono real.
+const turns = await build({
+  stdin:{contents:`
+    import {checkTurnContinuity} from "./tests/niza-turno-continuo-casos.mjs";
+    import {device,tools} from "./lib/niza-operations.ts";
+    window.runTurns=async()=>{
+      const cases=[];
+      checkTurnContinuity((name,check)=>cases.push({name,check}),{
+        equal(a,b,why){if(!Object.is(a,b))throw Error(why||"Valores distintos");},
+        ok(value,why){if(!value)throw Error(why||"Condición incumplida");}
+      });
+      for(const {name,check} of cases){
+        try{await check()}catch(error){throw Error(name+" · "+error.message)}
+      }
+      return {platform:device(navigator.userAgent,navigator.maxTouchPoints).platform,
+        operations:Object.keys(tools).length,cases:cases.length};
+    };
+  `,resolveDir:process.cwd(),loader:"ts"},bundle:true,write:false,platform:"browser",format:"iife",
+});
+const profiles = require("playwright").devices;
+const turnBrowser = await chromium.launch({ headless:true, ...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{}),args:["--no-sandbox"] });
+try{
+  for(const [platform,profile] of [["pc","Desktop Chrome"],["android","Pixel 7"],["ios","iPhone 13"]]){
+    const page=await turnBrowser.newPage(profiles[profile]);
+    await page.route("**/*",route=>route.abort());
+    await page.addScriptTag({content:turns.outputFiles[0].text});
+    const result=await page.evaluate(()=>window.runTurns());
+    assert.equal(result.platform,platform);
+    assert.ok(result.operations>=162&&result.cases>=5);
+    console.log("OK continuidad",profile,result);
+    await page.close();
+  }
+}finally{await turnBrowser.close()}
