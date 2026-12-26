@@ -818,15 +818,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     try { for (const event of liveResumeEvents(context, crypto.randomUUID())) channel.send(JSON.stringify(event)); }
     catch { setError("No se pudo compartir todo el contexto anterior. Verifica la tarea antes de continuar."); }
   };
-  const acceptCallResume = (byTap=false) => {
+  const acceptCallResume = () => {
     const channel=channelRef.current;
     if (!callResumeConfirmationPendingRef.current || voiceStatusRef.current!=="connected" || !channel || channel.readyState!=="open") return;
-    if(byTap){
-      try {
-        channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_resume_tap",delegation_id:null,
-          content:"El profesional tocó Retomar. Solo reabre la conversación. Espera una nueva orden y no repitas acciones anteriores."}));
-      } catch { setError("No se pudo retomar. Vuelve a intentarlo."); return; }
-    }
     setCallResumePending(false);
     resumeOfferedRef.current=false;
     awaitingAnswerRef.current=false;
@@ -2275,7 +2269,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
                 output = JSON.stringify({ blocked: true, message: recordsMissing
                   ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
-                  : "La solicitud llegó durante una pausa y se descartó. No la repitas. Si aún falta confirmar, espera a que el profesional diga «retomemos» o toque Retomar. Después espera una nueva orden." });
+                  : "La solicitud llegó durante una pausa y se descartó. No la repitas. Si falta confirmar y aún no preguntaste, pregunta una sola vez por voz «¿Retomamos?». Espera la confirmación verbal y una nueva orden." });
                 clinicalMeasure?.finish(output);
                 // La pausa ya consta en Diagnóstico. No convertirla en un error del motor.
                 if(recordsMissing)output=await reportFailure(output,clinicalMeasure?.terminal);
@@ -4574,8 +4568,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const channel = channelRef.current;
       if (status === "connected" && channel?.readyState === "open") {
         lastActivityAtRef.current = Date.now();
-        try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_call_resume", delegation_id: null, content: resumePrompt })); }
-        catch { setError("La conversación se interrumpió. Toca Retomar para continuar."); }
+        try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_call_resume", delegation_id: null, content: resumePrompt })); requestChatResponseRef.current?.(); }
+        catch { setError("La conversación se interrumpió. Di «retomemos» para continuar."); }
         return;
       }
       if (["unconfirmed","closed","idle","error"].includes(status)) {
@@ -4912,8 +4906,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   </div>;
   const waitingToResume = resumePromptVisible && voiceStatus==="connected" && !chatOpen;
   const mobileActivity = waitingToResume ? <div data-testid="niza-call-resume" className="w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white p-3 text-center text-sm text-[#473a6d]">
-    <p role="status">La conversación se interrumpió. Di «retomemos» o toca Retomar. Después, vuelve a dar tu orden.</p>
-    <button type="button" className="mt-2 min-h-11 rounded-full bg-[#473a6d] px-6 font-semibold text-white" onClick={()=>acceptCallResume(true)}>Retomar</button>
+    <p role="status">La conversación se interrumpió. Di «retomemos» para continuar o «no» para terminar.</p>
   </div> : phoneWake && sessionOpen && mobileProgress && <div role="status" aria-live="polite" data-testid="niza-mobile-progress" className="min-w-0 w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white/95 px-3 py-2 text-left text-[#473a6d]">
     <div className="flex items-center gap-2"><span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (mobileProgress.phase === "working" || mobileProgress.phase === "thinking" ? "bg-[#594775] motion-safe:animate-pulse" : mobileProgress.phase === "error" ? "bg-[#b42332]" : "bg-[#777777]")}/><p className="break-words text-sm font-semibold">{mobileProgress.label}</p></div>
     <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
@@ -5098,7 +5091,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         {wakeControl()}
         {captureControl}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
-        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{waitingToResume ? <button type="button" className="min-h-11 font-semibold underline" onClick={()=>acceptCallResume(true)}>Retomar</button> : phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
+        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{waitingToResume ? <p>Di «retomemos» para continuar o «no» para terminar.</p> : phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
           {attachedImage ? "Adjunto" : "Adjuntar"}
           <input type="file" className="sr-only" accept={NIZA_ATTACHMENT_ACCEPT} onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>

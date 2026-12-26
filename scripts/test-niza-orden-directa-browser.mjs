@@ -26,7 +26,7 @@ const profiles=[
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
- ...["completed","done","botón","negativa"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
+ ...["completed","done","ambigua","negativa"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
  {name:"herramientas aplicadas sin confirmación",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba ficticia",runs:1,noAck:true},
  {name:"herramientas sin confirmación y negativa",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0,noAck:true},
  {name:"recordatorio con negativa específica",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0},
@@ -96,6 +96,7 @@ try{
     createDataChannel(){const c=window.mock=new EventTarget();c.readyState="open";c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(m)}));c.send=s=>{
      const e=JSON.parse(s);
      if(e.event_id==="speakdent_call_resume")window.offered=true;
+     if(e.type==="response.create"&&window.offered)window.resumeRequests=(window.resumeRequests||0)+1;
      if(e.type==="session.update")setTimeout(()=>c.emit(noAck?{type:"error",error:{message:"laboratorio"}}:{type:"session.updated",client_event_id:e.event_id}),50);
      if(e.item?.type==="function_call_output")window.receipt=JSON.parse(e.item.output);
     };return c}
@@ -118,6 +119,7 @@ try{
      dispatchEvent(new Event("pageshow"));
     });
     await page.waitForFunction(()=>window.offered,null,{timeout:5000});
+    assert.equal(await page.evaluate(()=>window.resumeRequests),1,"pide una sola respuesta de voz al volver");
     const engine=async id=>{
      await page.evaluate(id=>{
       window.receipt=null;
@@ -133,9 +135,14 @@ try{
     const prompt=page.getByTestId("niza-call-resume");
     assert.equal(await prompt.isVisible(),true,"debe explicar la pausa");
     assert.equal(await page.getByTestId("niza-registration").count(),0);
-    if(process.env.RESUME_SHOTS && resume==="botón")await page.screenshot({path:process.env.RESUME_SHOTS+"/"+profile+".png"});
-    if(resume==="botón")await prompt.getByRole("button",{name:"Retomar"}).click();
-    else await page.evaluate(r=>mock.emit({type:"session.input_transcript."+(r==="done"?"done":"completed"),transcript:r==="negativa"?"No, no retomemos":"Sí, retomemos"}),resume);
+    if(process.env.RESUME_SHOTS && resume==="ambigua")await page.screenshot({path:process.env.RESUME_SHOTS+"/"+profile+".png"});
+    assert.equal(await prompt.getByRole("button").count(),0);
+    if(resume==="ambigua"){
+     await page.evaluate(()=>mock.emit({type:"session.input_transcript.completed",transcript:"Sí, espera"}));
+     assert.equal((await engine("uncertain")).blocked,true);
+     assert.ok(await prompt.isVisible());
+    }
+    await page.evaluate(r=>mock.emit({type:"session.input_transcript."+(r==="done"?"done":"completed"),transcript:r==="negativa"?"No, no retomemos":"Sí, retomemos"}),resume);
     await prompt.waitFor({state:"hidden",timeout:3000});
     if(resume!=="negativa"){
      await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Consulta mis recordatorios"}));

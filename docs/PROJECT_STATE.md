@@ -2,7 +2,7 @@
 
 ## Pausa después de una interrupción móvil · 26 de diciembre de 2026
 
-En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla ofrece Retomar y la voz admite respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.
+En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla explica cómo retomar por voz sin botones. Se admiten respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.
 
 Prueba aislada con `CASE=reanudación node scripts/test-niza-orden-directa-browser.mjs`. Pendiente comprobar una interrupción real en teléfonos físicos.
 
