@@ -13,6 +13,7 @@ import { SCROLL_KEYS, isEditingElement, reviewScrollOptions, shouldScrollToRevie
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type ClinicalImage, type OdontogramData, type PerioExam } from "@/app/clinical-data";
+import { attentionTimeLine, validAttentionTime, withAttentionTime } from "@/lib/attention-time";
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { reviewRecovery, reviewDetailMatches } from "@/lib/mobile-review-chart";
@@ -338,6 +339,10 @@ export function ClinicalDictation({
   const [outcome, setOutcome] = useState<StructureOutcome | null>(null);
   const [evolutionTitle, setEvolutionTitle] = useState("");
   const [attentionDate, setAttentionDate] = useState("");
+  // Hora dictada a Niza: no tiene campo propio, va en el texto (lib/attention-time.ts).
+  const [attentionTime, setAttentionTime] = useState("");
+  const attentionTimeRef = useRef("");
+  const keepAttentionTime = (time: string) => { attentionTimeRef.current = time; setAttentionTime(time); };
   const [evolutionBody, setEvolutionBody] = useState("");
   // Prestaciones del plan que NO se marcarán como realizadas aunque la evolución las cierre (el profesional las destildó).
   const [keepPending, setKeepPending] = useState<Set<string>>(new Set());
@@ -478,6 +483,7 @@ export function ClinicalDictation({
       setEvolutionTitle("");
       setEvolutionBody("");
       setAttentionDate("");
+      keepAttentionTime("");
       resetReview();
     }
     setOpen(false);
@@ -590,6 +596,8 @@ export function ClinicalDictation({
       const data = await response.json() as StructureOutcome & { error?: string; expressionGuided?:boolean };
       if (!current()) return null; // La ficha original ya no está disponible: no aplicar una respuesta tardía.
       if (!response.ok) throw new Error(data.error || "No se pudo corregir el dictado.");
+      // Antes de mostrarla: así la hora es parte de la propuesta y no parece una corrección a mano.
+      if (voiceOriginRef.current && data.proposal.evolution) data.proposal.evolution.body = withAttentionTime(data.proposal.evolution.body ?? "", attentionTimeRef.current);
       setOutcome(data);
       const prior = firstReading.current;
       if (!demoReading.current && !data.aiError && data.model && data.proposal.evolution?.body) {
@@ -1303,6 +1311,8 @@ export function ClinicalDictation({
     setTranscript(request.transcript);
     // Al sumar, la fecha es la de esa atención (así la relectura compara la misma fecha).
     setAttentionDate((sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? "");
+    // Al sumar a una atención guardada, su texto conserva la hora que ya tenga.
+    keepAttentionTime(!sessionNote && validAttentionTime(request.clinicalTime) ? request.clinicalTime : "");
     setOpen(true);
     const current=()=>request.isCurrent()&&voiceReceiptRef.current?.reviewId===reviewId;
     const data = await structure(request.transcript, true, current, request.onAccepted, sessionNote?.body);
@@ -1425,7 +1435,7 @@ export function ClinicalDictation({
     const noteOnly = hardBlockCount === 0 && (warnings.length > 0 || blockedReasons.length > 0);
     const allWarnings = noteOnly ? [...new Set([...warnings,...blockedReasons])] : warnings;
     const revision=voiceRevisionRef.current.issue({...snapshot,noteOnly,allWarnings});
-    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
+    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,...(attentionTime&&evolutionBody.includes(attentionTimeLine(attentionTime))?{clinicalTime:attentionTime}:{}),...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
   };
   voicePlanRef.current=getVoicePlan;
   // Corrección por voz del relato de la revisión que abrió Niza: mismo reviewId, el motor la vuelve a ordenar (efecto de arriba).
@@ -1437,8 +1447,10 @@ export function ClinicalDictation({
     const newDate=request.clinicalDate!==undefined&&request.clinicalDate!==(attentionDate||chileTodayIso())?request.clinicalDate:undefined;
     if (newDate&&amend) return {updated:false,reviewId:receipt.reviewId,message:"Se está sumando a una atención ya guardada: conserva su fecha."};
     if (newDate) setAttentionDate(newDate);
-    if (newDate&&request.transcript===transcript.trim()) return {updated:true,reviewId:receipt.reviewId,saved:false,clinicalDate:newDate,message:"Fecha corregida en la misma revisión. Lee get_clinical_review_plan del mismo reviewId y ofrece guardar. No se guardó nada."};
-    if (request.transcript===transcript.trim()) return {updated:false,reviewId:receipt.reviewId,message:"El relato corregido es igual al actual; no hay nada que volver a ordenar."};
+    const newTime=!amend&&validAttentionTime(request.clinicalTime)&&request.clinicalTime!==attentionTimeRef.current;
+    if (newTime) keepAttentionTime(request.clinicalTime!);
+    if (newDate&&!newTime&&request.transcript===transcript.trim()) return {updated:true,reviewId:receipt.reviewId,saved:false,clinicalDate:newDate,message:"Fecha corregida en la misma revisión. Lee get_clinical_review_plan del mismo reviewId y ofrece guardar. No se guardó nada."};
+    if (!newTime&&request.transcript===transcript.trim()) return {updated:false,reviewId:receipt.reviewId,message:"El relato corregido es igual al actual; no hay nada que volver a ordenar."};
     voiceAmendNowRef.current=true;
     setTranscript(request.transcript);
     resetReview();
@@ -1532,8 +1544,8 @@ export function ClinicalDictation({
   // Fidelidad: datos de la nota (pieza, cara, cifra, material, fármaco, color, pasos) que no están en lo dicho.
   // Se recalcula mientras el profesional edita: si borra o corrige el dato, el aviso desaparece.
   const fidelity = useMemo(() => proposal?.evolution
-    ? noteFidelity(evolutionBody, [proposal.transcript ?? "", proposal.corrected?.text ?? "", ...Object.values(answers)])
-    : [], [proposal, evolutionBody, answers]);
+    ? noteFidelity(evolutionBody, [proposal.transcript ?? "", proposal.corrected?.text ?? "", ...Object.values(answers), attentionTime ? attentionTimeLine(attentionTime) : ""])
+    : [], [proposal, evolutionBody, answers, attentionTime]);
   // Tratamientos por pieza que esta evolución hace avanzar (según sus «Procedimientos realizados» y lo ya registrado).
   const advances = useMemo(() => {
     if (!evolutionBody.trim()) return [];

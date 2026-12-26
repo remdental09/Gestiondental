@@ -27,10 +27,14 @@ const CLINIC_MONEY = / (caja|moros|me deben|me debe |deben en total|por cobrar)/
 const evolutionAtLastVisit = (text: string) =>
   / (evoluci|dicta|anota )/.test(text) && asksLastVisit(text) && !/ (reagend|cancel|agendar|programar)/.test(text);
 
+/** Una atención ya hecha: «hace tres días», «ayer», «tuvo cita el 23». La fecha pasada describe la evolución; no es una gestión de agenda. */
+const pastVisit = (text: string) =>
+  / (hace (un|una|unos|unas|\w+) (dias?|semanas?|mes|meses)|ayer|anteayer|antier|le hice|le hicimos|(la|lo) (atendi|atendimos|vi)|(tuvo|fue|vino)( \S+){0,4} (cita|control|consulta)|(cita|control|consulta)( \S+){0,4} fue) /.test(text);
+
 /** Una referencia al día de la cita puede completar la orden clínica del turno anterior. */
 export function continuesEvolution(order: string, previous: string[]) {
   const text = plain(order);
-  return asksLastVisit(text) && / (dia|fecha|anda|busca|fue|corresponde|de su ultima|su ultima|en la ultima)/.test(text)
+  return (pastVisit(text) || asksLastVisit(text) && / (dia|fecha|anda|busca|fue|corresponde|de su ultima|su ultima|en la ultima)/.test(text))
     && !/ (agend|reagend|cancel|program|mueve|cambia|cobr|pago|presupuest)/.test(text)
     && previous.some(turn => / evoluci/.test(plain(turn)));
 }
@@ -65,6 +69,7 @@ export function mobileClinicalSearch(order: string, previous: string[], engine?:
   const image = /\b(?:radiograf\w*|tomograf\w*|imagen(?:es)?|fotos?|fotograf\w*|panoramic[ao]s?|periapical(?:es)?|rx|cbct|examen(?:es)?|pases?)\b/;
   if (text.split(/\b(?:y|luego|despues)\b/).some(part => !administrativeTask.test(part) &&
       (recordTask.test(part) || (image.test(part) && explicitMobileDisplay(part))))) return true;
+  if (pastVisit(text) && !administrativeTask.test(text)) return true;
   return !/\b(?:agend\w*|citas?|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?|recet\w*|certificados?|consentimiento|periodont\w*|radiograf\w*)\b/i.test(order);
 }
 

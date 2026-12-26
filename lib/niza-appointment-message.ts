@@ -47,6 +47,9 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
   // Una agenda para el equipo no es un recordatorio dirigido al paciente.
   if (/\bagenda\b/.test(clean) && /\b(semanal|semana|equipo|asistente|tecnic[oa]|tens|tons|recepcion|turno)\b/.test(clean)
       && /\b(?:reenvi|envi|mand)[a-z]*\b/.test(clean)) return null;
+  // Evolucionar es otra tarea: el envío anterior no puede seguir decidiendo cómo se busca la ficha (26-dic-2026).
+  if (/\b(?:evoluciona|evolucionar|evolucionemos|evolucionale|evolucion|odontograma)\b/.test(clean)
+      && !/\b(?:envi[a-z]*|mand[a-z]*|reenvi[a-z]*|remit[a-z]*)\b/.test(clean)) return null;
   // A new explicit request to modify a record is distinct from selecting a reminder.
   if (/^(?:(?:niza|nisa|ya|ahora|oye|por favor) )*(?:marca|marcale|marcar|confirma|confirmale|cancela|cancelale|mueve|muevele|reagenda|agenda|agendale|anula|elimina|registra|guarda|dicta|receta|bloquea|desbloquea)\b/.test(clean)
       && !/\b(?:envia|enviar|enviale|manda|mandale|mandar|correo|whatsapp|wasap|guasap)\b/.test(clean)) return null;

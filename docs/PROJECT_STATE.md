@@ -1,5 +1,14 @@
 # Estado del proyecto
 
+## Evolucionar una atención pasada por voz · 26 de diciembre de 2026
+
+En Android, a las 12:13, `find_patient` encontró una sola ficha y después `open_patient_record` y `structure_clinical_evolution` se bloquearon con `record_identity`. No se llegó a leer la fecha. La búsqueda salía sin `mobileClinical` si la frase decía «cita» o si seguía activo un envío («Envíalo por correo»). El registro no guarda palabras: no se sabe cuál de las dos ocurrió.
+
+- Una atención pasada («tuvo cita hace tres días») se trata como trabajo clínico, y pedir una evolución cierra el modo de envío de citas.
+- Tras un bloqueo por identidad, la búsqueda siguiente siempre se verifica (`needsIdentity` en `lib/mobile-clinical.ts`): repetir `find_patient` ya no puede quedar sin salida.
+- La evolución solo tiene campo para el día. La hora dicha va en `clinicalTime` y queda en el texto: «Atención realizada a las 10:00.» (`lib/attention-time.ts`).
+- Pruebas: `tests/niza-evolucion-fecha-pasada.test.mjs` y `scripts/test-niza-fecha-pasada-browser.mjs`. Falta voz real.
+
 ## Pausa después de una interrupción móvil · 26 de diciembre de 2026
 
 En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla explica cómo retomar por voz sin botones. Se admiten respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.
