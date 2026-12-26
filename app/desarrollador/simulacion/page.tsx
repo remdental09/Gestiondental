@@ -63,7 +63,8 @@ export default function SimulationPage(){
  useEffect(()=>{
   const c=new AbortController();
   void fetch("/api/live/operations?simulation=access",{cache:"no-store",signal:c.signal}).then(async r=>{
-   if(!r.ok||(await r.json()).authorized!==true)throw Error();
+   const grant=await r.json();
+   if(!r.ok||!grant||typeof grant!=="object"||!("authorized" in grant)||grant.authorized!==true)throw Error();
    if(!c.signal.aborted){select(new URLSearchParams(location.search).get("evento")??"");setAccess("allowed");}
   }).catch(()=>{if(!c.signal.aborted)setAccess("denied");});
   return ()=>c.abort();
@@ -76,7 +77,9 @@ export default function SimulationPage(){
    void fetch("/api/live/simulation?"+q,{cache:"no-store",signal:c.signal}).then(async r=>{
      if(r.status===403){setAccess("denied");return;}
      if(!r.ok)throw Error();
-     const data=await r.json();if(!c.signal.aborted)setReport(data);
+     const data=await r.json() as Panel;
+     if(!Array.isArray(data?.cases)||!Number.isSafeInteger(data.at)||!Number.isSafeInteger(data.total))throw Error();
+     if(!c.signal.aborted)setReport(data);
    }).catch(()=>{if(!c.signal.aborted)setError("No pudimos leer los incidentes. Vuelve a actualizar.");});
    return ()=>c.abort();
  },[access,selection,offset,revision]);

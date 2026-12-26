@@ -23,7 +23,7 @@ export async function cleanupSources(bucket:R2Bucket,now:number){
 }
 const fields="id,flow,at_ms AS at,build,platform,browser,mode,tool,result,signal,ms,requested,confirmed,checked,points";
 export async function readReal(db:D1Database,now:number,id?:string){
- if(id&&!evidenceId(id))throw Error("id");
+ if(id!==undefined&&!evidenceId(id))throw Error("id");
  const params=id?[id,now-retention,now]:[now-day,now,...issues,now-180000];
  const where=id?"id=? AND at_ms BETWEEN ? AND ?":
    "at_ms BETWEEN ? AND ? AND (result IN ("+issues.map(()=>"?").join(",")+") OR (result='running' AND at_ms<=?))";

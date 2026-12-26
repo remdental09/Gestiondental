@@ -104,3 +104,15 @@ test("las señales observadas no certifican el éxito de la operación",async()=
  const empty=summarizeReal({events:[],excluded:0,truncated:false},Date.now());
  assert.equal(empty.total,0);assert.equal(empty.flows,0);assert.deepEqual(empty.patterns,[]);
 });
+test("la consulta real admite señales de cualquier herramienta sin completar palabras ni resultados",async()=>{
+ const {readReal}=await import("../app/niza-real-incidents.ts");
+ const {issues}=await import("../lib/niza-operations.ts");
+ let query="",values=[];
+ const capture={prepare(sql){query=sql;return {bind(...args){values=args;return {all:async()=>({results:[]})}}}}};
+ const report=await readReal(capture,Date.now());
+ assert.doesNotMatch(query,/tool\s*(?:IN|=)/i);
+ assert.ok(issues.every(issue=>values.includes(issue)));
+ assert.ok(values.includes("mail_failed")&&values.includes("blocked"));
+ assert.deepEqual(report.events,[]);
+ await assert.rejects(readReal(capture,Date.now(),""));
+});
