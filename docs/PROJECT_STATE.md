@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Continuidad de una orden de voz · 26 de diciembre de 2026
+
+Un guardado de receta fue rechazado por secuencia tras un parcial tardío. La traza no identifica palabras ni intervalos acústicos. En laboratorio se reproduce la falsa separación al intercalarse la salida del proveedor entre dos fragmentos sin identificador. El canal compartido contrasta el intervalo de audio con la primera salida, conserva la frontera siguiente y no crea permisos. El guardado directo vincula en memoria el borrador, la conversación, la ficha, el tipo y la revisión desde la entrada en cola. Pruebas en tests/niza-turno-continuo.test.mjs. Pendiente validar con voz real en consulta.
+
 ## Enviar un correo con un «sí» natural · 26 de diciembre de 2026
 
 En iPhone, a las 13:08, dos respuestas al envío de un presupuesto se rechazaron con `review_reply_not_affirmative`; a las 12:11 pasó una vez en Android. El control del PR 1234 solo admitía palabras de la propia pregunta: como decía «¿Envío…?», «sí, mándalo» o «claro que sí» no contaban. El registro no guarda lo dicho, así que la frase exacta no consta.

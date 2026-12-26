@@ -110,7 +110,7 @@ import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/li
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { runListClinicalDocuments } from "@/lib/live-document-catalog";
-import { directDocumentTarget, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
+import { directDocumentTarget, pinDirectDraft, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
 import { LivePhoneGuard } from "@/lib/live-phone-guard";
@@ -1969,6 +1969,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             const speechAtDispatch=localSpeechSequence,voiceAtDispatch=speechCountRef.current;
             // Si la llamada llega mientras se oye voz nueva sin resolver, pertenece a esa voz: vale tanto si resulta ruido (mismo turno) como si es la orden (turno siguiente).
             const speechPendingAtCall=transcriptFreshRef.current;
+            const withdrawalsAtCall=reviewWithdrawalsRef.current;
+            const draftAtCall=!startsInChat&&item.name==="fill_clinical_document"?pinDirectDraft(channel):undefined;
             let lateConfirmationBound=false;
             const turnIsCurrent=()=>!(recoveredAuthorityTurn===budgetTurnRef.current&&(!recoveryValid()||recoveredAuthorityScope!==recoveryScope()))&&
               (lateConfirmationBound ? budgetTurnRef.current===budgetTurnAtCall && !transcriptFreshRef.current
@@ -2102,6 +2104,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const declinesHere=()=>declinesClinicalWrite(aboutAction(policy.tool,utteranceRef.current));
               const withdrawn=()=>voiceInput&&(voiceWithdrawal(policy.tool,policy.kind,utteranceRef.current)||
                 item.name==="fill_new_patient_form"&&callArgs.save===true&&declinesClinicalWrite(utteranceRef.current)&&/^\s*no[.! ,]*$/i.test(utteranceRef.current));
+              // El destino implícito de un guardado por voz pertenece a la llamada,
+              // no al borrador que pueda quedar activo cuando salga de la cola.
+              const savingDocument=voiceInput&&policy.tool==="document_save";
+              const documentCurrent=()=>!savingDocument||(
+                withdrawalsAtCall===reviewWithdrawalsRef.current&&!transcriptFreshRef.current&&
+                !withdrawsReviewSave(utteranceRef.current)&&
+                (draftAtCall?draftAtCall.matches(callArgs):!pinDirectDraft(channel)));
               const reviewCall=item.name==="save_clinical_review";
               const voiceReview=voiceInput&&reviewCall;
               const commandNow=(audit?:ReviewGateAudit)=>{
@@ -2456,6 +2465,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 resumeIfNewOrder();
                 stopLedgerRef.current.release(item.call_id);
               }
+              // Dar cabida a la cola de la frase, incluido un «no» tardío, también en PC.
+              // Si no hay cierre, basta que se estabilice. Nunca se vuelve a llamar al modelo.
+              if(savingDocument){
+                for(let waited=0;waited<1500&&turnIsCurrent()&&!budgetTranscriptFinalRef.current&&
+                    (transcriptFreshRef.current||!!utteranceRef.current&&!speechSettled(600))&&!withdrawn();waited+=50){
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+                  if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
+                }
+              }
               // La ficha o la edición pueden cambiar mientras termina la orden de voz.
               const callScope=parsedInput?coordinationScope({name:item.name,args:callArgs,explicitPatient:explicitScope,
                 finalOrder:sameTurnAtCall()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current,
@@ -2493,7 +2511,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
               const patientConflict=conflictingPatient(explicitScope,callArgs.patientId);
               const contextGate=(kind:string,scopeChanged:boolean)=>executionContextProblem({
-                kind,turnCurrent:turnIsCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated(),scopeChanged
+                kind,turnCurrent:turnIsCurrent()&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated(),scopeChanged
               });
               const staleEffect = accepted ? (reviewStands()?undefined:"turn_sequence" as const) : contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current&&patientAtCall===screenRef.current?.patientId);
               const budgetNotSaved=item.name==="save_budget_draft"||item.name==="make_budget"?{saved:false}:undefined;
@@ -2602,7 +2620,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 callArgs=clinicOperations.current.confirmationArgs(callArgs);
               } else agendaConfirmation.clear();
               // Reservar solo tras los controles y antes de consumir confirmaciones. La cola serializa las llamadas del canal.
-              const effectPatient=callArgs.patientId??(budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
+              const effectPatient=callArgs.patientId??(savingDocument&&draftAtCall?draftAtCall.patientId:budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
               const receiptPatient=callArgs.patientId??(policy.kind==="effect"&&item.name!=="fill_new_patient_form"&&!editorKeyAtCall?effectPatient:undefined);
               const changedBeforeDispatch=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect" && contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current);
               if(!taskStop&&!retryReasoning&&!engineCall&&withdrawn()){
@@ -3426,7 +3444,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const found = documentPatientRef.current?.(directDoc) ?? { ok: false as const, message: "Los documentos no están disponibles." };
                   const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && screenRef.current?.patientId === patientAtCall;
                   if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
-                  else if (!stillHere()) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
+                  else if (!stillHere()||!documentCurrent()||savingDocument&&(!turnIsCurrent()||responseOutdated()||withdrawn()||draftAtCall&&draftAtCall.patientId!==directDoc)) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
                   else {
                     const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel, request:docRequest });
                     if (typeof result.message === "string") setNavigationMessage(result.message);
@@ -3446,7 +3464,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const handler = registered && screenRef.current?.patientId === registered.patientId && samePatient(registered.patientId) ? registered : null;
                   observe("form",handler?"ok":"blocked");
                   if(clinicalMeasure&&handler)monitor.scopeFor(clinicalMeasure,handler.patientId);
-                  const result = handler ? await handler.run(docArgs,docRequest) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
+                  const result = handler && (!savingDocument||documentCurrent()&&turnIsCurrent()&&!responseOutdated()&&!withdrawn()&&originScope===handoffScope.current&&!stopLedgerRef.current.stopped) ? await handler.run(docArgs,docRequest) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
                   const { contentSent, ...shown } = result as Record<string, unknown>;

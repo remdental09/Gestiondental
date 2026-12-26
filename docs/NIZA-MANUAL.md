@@ -219,6 +219,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **continuidad-turno-voz**: Conserva la misma orden si la voz llega por partes. No la repitas ni traslades su autorización a otra ficha o propuesta.
+  - Motor: todos. Ejemplo: «Continúa la orden de voz». Origen: 2026-12-26: Un fragmento tardío coincidió con un rechazo por secuencia al guardar una receta. Prueba: `tests/niza-turno-continuo.test.mjs`.
 - **reserva-transcripcion-cancelada**: Cancelar un rescate libera exclusivamente su reserva de audio; no cancela ni reinicia la propuesta clínica. Si el servidor confirma que otra transcripción aún ocupa la reserva, se permite un único reintento breve del mismo audio y turno vigente, nunca de la escritura. Los demás rechazos quedan registrados con su motivo técnico. No repitas el guardado ni deduzcas la confirmación; conserva lo preparado y pide aclaración si falta evidencia.
   - Motor: todos. Ejemplo: «Transcriptor ocupado después de cancelar la orden». Origen: 2026-12-25: La cancelación del rescate iOS de las 17:58:29 dejó una reserva de 120 s; los dos POST siguientes recibieron HTTP 429 y el guardado quedó cancelado. Prueba: `tests/audio-lease.test.mjs`.
 - **recuperacion-transcripcion-turno**: Conserva la propuesta si falta el final de voz. Recupera solo audio aislado del mismo turno. Una respuesta rápida exige la pregunta exacta y palabras vinculadas. Una nueva intervención cancela el respaldo anterior. Si hay discrepancias, cambia la ficha o falta evidencia, pide aclaración sin repetir la escritura.

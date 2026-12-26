@@ -110,6 +110,22 @@ export class LiveInputTurns {
   private spoken=false;
   private ended=false;
   private boundary=false;
+  // Tiempos del audio del proveedor, nunca el reloj de recepción de WebRTC.
+  private inputEnd:number|undefined;
+  private outputStart:number|undefined;
+  private continuousInput(m:Wire,value:string){
+    if(this.ended||this.started||this.recovered||!this.boundary||!this.fragment||this.item||m.item_id)return false;
+    // Una negativa corta no debe quedar pegada al final de una palabra.
+    if(/^(?:no|alto|para|detente|espera|cancela|corrige|cambia|otra|otro)\b/i.test(value.trim()))return false;
+    const start=m.start_ms,end=m.end_ms;
+    if(start!==undefined||end!==undefined){
+      return typeof start==="number"&&typeof end==="number"&&this.inputEnd===start&&
+        this.outputStart!==undefined&&start<end&&end<=this.outputStart;
+    }
+    // Sin reloj solo hay evidencia si completa una palabra partida, nunca por proximidad.
+    return /^(?:si)?gu(?:a(?:r(?:d)?)?)?$/.test(this.fragment)&&
+      /^(?:si)?guardal[ao]$/.test(this.fragment+comparable(value))&&/^\p{L}+$/u.test(value);
+  }
   // Solo en memoria del canal. El proveedor puede omitir tanto item_id como event_id.
   private fragment="";
   private previous="";
@@ -144,7 +160,7 @@ export class LiveInputTurns {
     remember(this.retired,this.pending);
     this.pending="";
     this.started=false;
-    this.boundary=true;
+    this.boundary=true;this.inputEnd=undefined;this.outputStart=undefined;
   }
 
   read(raw:Wire, now=performance.now(), veto?:(text:string)=>boolean):{message:Wire;begin?:boolean}|null {
@@ -161,6 +177,9 @@ export class LiveInputTurns {
     const stop=type==="input_audio_buffer.speech_stopped";
     const match=/^(?:session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|completed|done)$/.exec(type);
     if (!match && !start && !stop) {
+      if(type==="session.output_transcript.delta"&&this.spoken&&typeof m.start_ms==="number"&&
+          Number.isFinite(m.start_ms)&&m.start_ms>=0)
+        this.outputStart=Math.min(this.outputStart??Infinity,m.start_ms);
       if(type==="response.created"){
         const response=key((m.response as Wire|undefined)?.id??m.response_id);
         if(response && !this.responses.has(response) && !this.earlyResponses.has(response)){
@@ -218,7 +237,8 @@ export class LiveInputTurns {
     }
     if (!words && (done || !this.spoken || this.pending || this.ended || id && !same)) return null;
     // Un final tardío puede cerrar el fragmento actual. Nunca se corta solo por tiempo.
-    const begin=words && !same && (this.started || !this.spoken || this.recovered&&this.localBoundary || !!(id && this.item) ||
+    const continued=words&&!done&&!veto?.(value)&&this.continuousInput(m,value);
+    const begin=words && !same && !continued && (this.started || !this.spoken || this.recovered&&this.localBoundary || !!(id && this.item) ||
       !done && (this.boundary || this.toolAt!==undefined && now-this.toolAt>=1500));
     if (words) {
       this.spokenQuestion="";this.spokenAt=0;
@@ -240,13 +260,17 @@ export class LiveInputTurns {
         remember(this.retired,this.item);
         this.item="";
       }
+      this.inputEnd=!done&&typeof m.end_ms==="number"&&Number.isFinite(m.end_ms)&&
+        typeof m.start_ms==="number"&&m.start_ms>=0&&m.start_ms<m.end_ms?m.end_ms:undefined;
+      if(!continued)this.outputStart=undefined;
       this.fragment=done?part:(this.fragment+part).slice(-600);
       if (id) this.item=id;
       this.pending="";
       this.started=false;
       this.spoken=true;
       this.ended=done;
-      this.boundary=false;
+      // Llegó antes de la salida en el audio. La frontera sigue vigente para la próxima voz.
+      this.boundary=continued;
       this.toolAt=undefined;
     }
     return {message:{...m,...(!item&&id?{item_id:id}:{}),type:done?"session.input_transcript.done":"session.input_transcript.delta"},begin};

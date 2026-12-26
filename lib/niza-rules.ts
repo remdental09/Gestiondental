@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "continuidad-turno-voz", tipo: "motor", motores: "base",
+    orden: ["continua la orden"], ejemplo: "Continúa la orden de voz",
+    regla: "Conserva la misma orden si la voz llega por partes. No la repitas ni traslades su autorización a otra ficha o propuesta.",
+    origen: {fecha: "2026-12-26", motivo: "Un fragmento tardío coincidió con un rechazo por secuencia al guardar una receta."},
+    codigo: {archivo: "lib/live-transcript-turn.ts", contiene: "continuousInput"},
+    prueba: "tests/niza-turno-continuo.test.mjs", estado: "vigente",
+  },
+  {
     id: "permiso-audio-incidentes", tipo: "permiso", motores: "base",
     orden: ["diagnostico de voz"], ejemplo: "Abre el diagnóstico de voz",
     regla: "Solo el profesional puede activar el diagnóstico de voz por una sesión. Revisar un audio de atasco o comparar su transcripción nunca autoriza a ejecutar, repetir ni confirmar la orden.",
