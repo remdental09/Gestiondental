@@ -91,6 +91,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **evolucion-relectura-lenta**: Espera el final de voz y la relectura sin repetir el guardado. Si cambia la ficha, la orden o la revisión, detente.
+  - Motor: clinico. Ejemplo: «Guarda la evolución que preparaste». Origen: 2026-12-26: Confirmación tardía y rechazo sin clasificar durante la relectura. Prueba: `tests/niza-review-delays.test.mjs`.
 - **diagnostico-clic-desplazamiento**: Si el control se pulsó sin confirmación del resultado, explica qué falta comprobar antes de repetir. Al desplazarte distingue llegar al destino de mover la pantalla.
   - Motor: todos. Ejemplo: «Comprueba el clic». Origen: 2026-12-24: Separar los fallos de localización, movimiento y comprobación del resultado en PC. Prueba: `tests/niza-ui-diagnosis.test.mjs`.
 - **ficha-apertura-verificada**: En PC, si falta el identificador de apertura, solo se recupera de una búsqueda única del mismo turno y contexto. El diagnóstico distingue los motivos de rechazo sin incluir datos del paciente.

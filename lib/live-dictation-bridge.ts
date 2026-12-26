@@ -1,4 +1,4 @@
-import type { VoiceReviewPlan, VoiceSaveRequest } from "./live-review-revision.ts";
+import {checkReviewRequest,reviewBlock,type VoiceReviewPlan,type VoiceSaveRequest} from "./live-review-revision.ts";
 import { pendingReviewBlock, type PendingReview } from "./live-evolution-flow.ts";
 import { reviewStatusOutput, type ReviewReceipt } from "./live-review-receipt.ts";
 
@@ -40,11 +40,17 @@ export class LiveDictationBridge {
   async saveReview(request:VoiceSaveRequest): Promise<Record<string,unknown>> {
     const handler=this.handler;
     const plan=this.inspect(request.patientId,request.reviewId);
-    if (!request.isCurrent() || request.canCommit?.()===false || !handler?.save || this.busy || !plan.ready || plan.revision!==request.revision) return {saved:false,message:"Revisión no disponible, ocupada o modificada; vuelve a leer la propuesta. No se inició otra escritura."};
+    const problem=this.busy?"review_reader_busy":!handler?.save?"review_reader_absent":
+      checkReviewRequest(request,plan,handler.patientId)??(request.canCommit?.()===false?request.commitProblem?.()??"review_commit_turn":undefined);
+    if(problem||!handler?.save)return reviewBlock(request,problem??"review_reader_absent","Revisión no disponible, ocupada o modificada; vuelve a leer la propuesta. No se inició otra escritura.");
     this.busy=true;
     try {
-      const result=await handler.save(request);
-      if (this.handler!==handler || !request.isCurrent()) return {saved:false,verified:false,verificationFailed:true,message:"Cambió la sesión o ficha durante el guardado. Comprueba el registro antes de reintentar."};
+      // Al desmontar y volver a abrir la misma ficha no sobrevive el permiso del revisor anterior.
+      const result=await handler.save({...request,isCurrent:()=>this.handler===handler&&request.isCurrent()});
+      if (this.handler!==handler || !request.isCurrent()){
+        request.audit?.("review_reader_session","blocked");
+        return {saved:false,verified:false,verificationFailed:true,message:"Cambió la sesión o ficha durante el guardado. Comprueba el registro antes de reintentar."};
+      }
       return result;
     } finally {this.busy=false;}
   }

@@ -1,6 +1,22 @@
 // Diccionario cerrado: solo se transmite qué condición falló, nunca texto, IDs,
 // turnos numéricos, tokens, argumentos ni contenido de la revisión.
 export const reviewGateReasons = {
+  review_reader_busy:"El revisor ya está procesando otra operación",
+  review_reader_absent:"La ficha no tiene un revisor activo",
+  review_reader_unready:"La revisión dejó de estar lista",
+  review_reader_session:"Cambió la sesión o la ficha del revisor",
+  review_read_failed:"No se pudo releer la ficha antes de guardar",
+  review_read_scope:"La relectura no confirmó al mismo profesional y espacio",
+  review_read_patient:"La ficha no aparece en la relectura",
+  review_read_chart:"El odontograma cambió durante la revisión",
+  review_read_history:"Los antecedentes cambiaron durante la revisión",
+  review_read_allergies:"Las alergias cambiaron durante la revisión",
+  review_commit_turn:"La orden perdió vigencia antes de escribir",
+  review_commit_audio:"La sesión de audio recuperado dejó de estar disponible",
+  review_commit_text:"La respuesta cambió antes de escribir",
+  review_commit_receipt:"El revisor no devolvió un comprobante final",
+  review_commit_failed:"El revisor informó un fallo de guardado",
+  review_commit_uncertain:"No se pudo verificar la escritura de la evolución",
   review_offer_missing:"No existe una propuesta pendiente",
   review_offer_replaced:"La propuesta pendiente fue reemplazada durante la espera",
   review_tool_mismatch:"La herramienta no corresponde a la propuesta",
@@ -39,6 +55,9 @@ export const reviewGateReasons = {
 export type ReviewGateReason=keyof typeof reviewGateReasons;
 export type ReviewGateAudit=(reason:ReviewGateReason)=>void;
 export const reviewGateStages={
+  review_read_retry:"Segundo intento de relectura tras una interrupción",
+  review_pre_read:"Relectura previa de la ficha",
+  review_commit_check:"Vigencia de la orden después de releer",
   review_gate_late:"Validación 1 · Respuesta posterior a la pregunta",
   review_gate_recovered:"Validación 2 · Autoridad de la transcripción recuperada",
   review_gate_order:"Validación 3 · Orden vinculada a la propuesta vigente",

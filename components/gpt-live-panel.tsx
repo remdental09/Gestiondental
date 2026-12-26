@@ -121,7 +121,7 @@ import { recordManagementNames, runRecordManagement } from "@/lib/live-record-ma
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
-import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
+import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, reviewFinalWaitMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
@@ -1737,7 +1737,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         !!streamRef.current?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
       let localSpeechSequence=0;
       const recoveryStamp=():RecoveryStamp|null=>!budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&utteranceRef.current.trim()
-        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,question:voiceConfirmations.active()?.id}:null;
+        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",question:voiceConfirmations.active()?.id}:null;
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
       let recoveryRevoked=false;
@@ -2078,7 +2078,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
                   });
                 let decision=decide();
-                for(let waited=0;decision==="wait"&&!canUseDirectReview()&&waited<(transcriptRecovery?.has(budgetTurnRef.current)||transcriptRecovery?.receiving(lateTicket.id)?recoveryDeadlineMs:2500);waited+=50){
+                const waitLimit=()=>voiceReview?reviewFinalWaitMs:
+                  (transcriptRecovery?.has(budgetTurnRef.current)||transcriptRecovery?.receiving(lateTicket.id)?recoveryDeadlineMs:2500);
+                while(decision==="wait"&&!(inputTurns.closedUtterance()&&canUseDirectReview())&&performance.now()-started<waitLimit()){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                   decision=decide();
@@ -3709,6 +3711,16 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       setManualReview(null);
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision,
                         onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),
+                         audit:observe,
+                         commitProblem:()=>originScope!==handoffScope.current?"review_scope_changed":
+                           patientAtCall!==screenRef.current?.patientId?"review_screen_target":
+                           transcriptFreshRef.current?"review_fresh_input":responseOutdated()?"review_provider_stale":
+                           recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()?"review_recovered_scope":
+                           (directReview||recoveredAuthorityTurn===budgetTurnRef.current)&&!recoveryValid()?"review_commit_audio":
+                           budgetTurnRef.current!==budgetTurnAtCall?"review_turn_stale":
+                           !directReview&&!budgetTranscriptFinalRef.current?"review_final_missing":
+                           !inputTurns.replyInWindow()?"review_reply_window":
+                           !directReview&&order?.text!==utteranceRef.current.trim()?"review_commit_text":"review_commit_turn",
                          canCommit:()=>!contextGate("effect",originScope!==handoffScope.current)&&!transcriptFreshRef.current&&(directReview?directStillCurrent():sameOrder()),
                          isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
