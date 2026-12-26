@@ -26,20 +26,34 @@ export function reviewSaveStands(accepted:ReviewAnswer,now:ReviewAnswer):boolean
 
 /** El respaldo oyó completa la respuesta a esta pregunta, pero el canal la entregó cortada o con otra terminación
  * («guard» / «guárdala»). Vale solo si el audio completo es un «sí» inequívoco y lo parcial no lo contradice. */
-export function sameReviewAnswer(partial:string,full:string):boolean {
+export function sameReviewAnswer(partial:string,full:string,name="save_clinical_review"):boolean {
   const a=words(partial),b=words(full);
-  return !!a&&lateVoiceAffirmation("save_clinical_review",full)&&!withdrawsReviewSave(partial)&&
-    (b.startsWith(a)||lateVoiceAffirmation("save_clinical_review",partial));
+  return !!a&&lateVoiceAffirmation(name,full)&&!withdrawsReviewSave(partial)&&
+    (b.startsWith(a)||lateVoiceAffirmation(name,partial));
 }
+
+/** Guardados en la ficha: agregan o corrigen un registro que se relee. Basta cualquier respuesta que no niegue ni corrija.
+ * Todo lo demás que pide un «sí» (anular, eliminar, cobrar, firmar, enviar…) exige oír un «sí» claro. */
+const recordSaves=new Set(["save_clinical_review","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam",
+  "save_reviewed_evolution","revise_existing_evolution"]);
+export const savesToRecord=(name:string)=>recordSaves.has(name);
+const yesWords=/\b(?:si|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|de acuerdo|afirmativo)\b/;
+const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante procede hazlo de acuerdo afirmativo niza por favor porfa muchas gracias ya".split(" "));
 
 /** Guardar una evolución como un presupuesto (26-dic-2026, Luis: «dale los dos cambios»).
  *
  * Tras «¿la guardo?», la llamada de Niza basta: no se exige el cierre de la frase ni una fórmula exacta. SpeakDent solo comprueba
  * que alguien contestó después de la pregunta y que no fue un «no», una corrección ni otra pregunta. La propuesta, la ficha y la
  * revisión exactas las sigue comprobando VoiceConfirmationTurns.
+ *
+ * El odontograma quedó trabado igual ese mismo día: la regla vale para toda pregunta que espera un «sí» por voz.
  */
 export class ReviewReply {
   private id="";
+  private name="save_clinical_review";
+  private affirmed=false;
+  /** La pregunta tal como se debe leer. */
+  asks="";
   private turn=0;
   private question="";
   private spoke=false;
@@ -47,37 +61,63 @@ export class ReviewReply {
   private withdrawn=false;
   private last="";
   /** Una pregunta nueva empieza de cero; releer la misma no borra lo ya contestado. */
-  offered(id:string,turn:number,question:string){
+  offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
-    this.id=id;this.turn=turn;this.question=words(question);
-    this.spoke=this.heardWords=this.withdrawn=false;this.last="";
+    this.id=id;this.name=name;this.turn=turn;this.asks=question;this.question=words(question);
+    this.affirmed=this.spoke=this.heardWords=this.withdrawn=false;this.last="";
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
   private echo(said:string){
     return said===this.question.split(" ")[0]||said.includes(" ")&&(" "+this.question+" ").includes(" "+said+" ");
   }
+  private withdraws(text:string){
+    return savesToRecord(this.name)?withdrawsReviewSave(text):
+      declinesClinicalWrite(text)||/\b(?:no|pero|espera\w*|detente|todavia|mejor|equivo\w*|incorrect\w*)\b/.test(words(text));
+  }
+  /** «Anúlala» contesta «¿Confirmas anular…?», y «envía», «¿Envío…?»: repite el verbo de la pregunta. */
+  private asked(word:string){
+    const verb=/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1];
+    return !!verb&&/^[a-z]{4,}[ae](?:l[ao]s?)?$|^[a-z]{4,}l[ao]s?$/.test(word)&&word.slice(0,4)===verb.slice(0,4)||
+      this.name.startsWith("save_")&&/^(?:guard|registr)[a-z]*$/.test(word);
+  }
+  /** Fuera de la ficha, un «sí» que trae algo que no estaba en la pregunta («sí, cambia el importe a 20000») no confirma nada. */
+  private onlyAsked(said:string){
+    const known=new Set(this.question.split(" "));
+    return said.split(" ").every(word=>courtesy.has(word)||known.has(word)||this.asked(word));
+  }
+  private affirms(text:string){
+    const said=words(text);
+    if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
+    return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
+      this.onlyAsked(said)&&(yesWords.test(said)||said.split(" ").some(word=>this.asked(word)));
+  }
   hear(turn:number,text:string){
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     this.spoke=this.heardWords=true;this.last=text;
-    if(withdrawsReviewSave(text))this.withdrawn=true;
-    else if(lateVoiceAffirmation("save_clinical_review",text))this.withdrawn=false;
+    if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
+    else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
+    else if(!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
   /** Se oyó una voz después de la pregunta, aunque el canal todavía no entregue palabras. */
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(text:string){
-    if(withdrawsReviewSave(text))this.withdrawn=true;
-    else if(!this.heardWords&&!lateVoiceAffirmation("save_clinical_review",text))this.spoke=false;
+    if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;return;}
+    const yes=this.affirms(text);
+    if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
+    if(!this.heardWords&&!yes)this.spoke=false;
   }
   /** Contestó, pero todavía no hay palabras que revisar. */
   get wordless(){return this.spoke&&!this.heardWords;}
   /** Ya hay una respuesta con palabras que permite guardar esta propuesta. */
   accepted(id:string){return this.heardWords&&!this.problem(id);}
-  problem(id:string|undefined):"review_order_binding"|"review_turn_same"|"review_declined"|"review_reply_question"|undefined {
+  awaits(id:unknown){return !!this.id&&id===this.id;}
+  problem(id:string|undefined):"review_reply_not_affirmative"|"review_order_binding"|"review_turn_same"|"review_declined"|"review_reply_question"|undefined {
     if(!id||id!==this.id)return "review_order_binding";
     if(this.withdrawn)return "review_declined";
     if(!this.spoke)return "review_turn_same";
     if(/[¿?]/.test(this.last)&&!/\b(?:si|guard\w*|registr\w*)\b/.test(words(this.last)))return "review_reply_question";
+    if(!savesToRecord(this.name)&&!this.affirmed)return "review_reply_not_affirmative";
   }
 }

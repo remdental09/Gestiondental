@@ -10,7 +10,7 @@ function setup({now=Date.now()}={}){
   const c=new VoiceConfirmationTurns(mobileVoiceQuestions(()=>turn),()=>turn,()=>scope);
   const q=c.ask(name,args,question,now);
   const call={...args,confirmationId:q.confirmationId};
-  const ticket=c.candidate(name,call,turn,scope,true);
+  const ticket=c.active();
   const reply=(over={})=>({turn,scope,final:true,fresh:false,stale:false,text:"Guarda",...over});
   return {c,call,ticket,reply,next:()=>++turn,move:()=>++scope,q};
 }

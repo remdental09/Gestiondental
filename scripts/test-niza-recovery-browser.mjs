@@ -288,7 +288,7 @@ try{
        assert.ok(repeat.alreadySaved&&repeat.verified,JSON.stringify(repeat));
      }
      assert.equal(await page.evaluate(()=>window.savedWrites),expected);
-     assert.equal(await page.evaluate(()=>window.saveAttempts),delay?1:expected);
+     assert.equal(await page.evaluate(()=>window.saveAttempts),expected);
      assert.equal(uploads,0);
      assert.deepEqual(errors,[]);
      console.log("OK",profile,scenario,answer,expected);

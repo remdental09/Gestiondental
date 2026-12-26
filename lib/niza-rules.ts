@@ -110,7 +110,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmacion-tardia-coordinador", tipo: "motor", motores: "base",
     orden: ["respuesta de voz no llego completa", "confirmacion tardia"], ejemplo: "La respuesta de voz no llegó completa",
-    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía, incluso si el fragmento llegó antes de la llamada, solo continúa la misma operación si coincide el permiso, el destino y el turno con respuesta final afirmativa. Un fragmento nunca basta (salvo al guardar una evolución, que sigue evolucion-guardar-como-presupuesto); se conserva la transcripción completa alternativa ya verificada para precios pendientes. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
+    regla: "Conserva la propuesta si falta la confirmación. Una respuesta tardía, incluso si el fragmento llegó antes de la llamada, solo continúa la misma operación si coincide el permiso, el destino y el turno con una respuesta que la acepte. La respuesta sigue respuesta-voz-sin-cierre; se conserva la transcripción completa alternativa ya verificada para precios pendientes. Si cambió o es incompleta, no repitas ni cierres la propuesta; pide solo la aclaración necesaria.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "VoiceConfirmationTurns" },
     origen: { fecha: "2026-12-25", motivo: "Guardado bloqueado antes de actuar con transcripciones parciales en el Centro de Diagnóstico; laboratorio reproduce la llegada tardía de una confirmación y la espera no reconocida del saveOffer." },
     prueba: "tests/niza-confirmacion-tardia.test.mjs", estado: "vigente",
@@ -1127,6 +1127,14 @@ export const NIZA_RULES: NizaRule[] = [
     regla: "Guardar una evolución sigue la técnica del presupuesto, con una sola pregunta: «¿la guardo?». Cuando el profesional acepte, con las palabras que sea, llama una vez a save_clinical_review con el confirmationId vigente. SpeakDent no exige una frase exacta ni el cierre de la transcripción; frenan un «no», una corrección, otra pregunta o el cambio de ficha. Nunca la llames sin haber oído la respuesta.",
     codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "export class ReviewReply" },
     origen: { fecha: "2026-12-26", motivo: "Luis: «dale los dos cambios». Su primer intento se bloqueó 18 s porque la voz de Niza canceló el respaldo de audio; en presupuestos lo resolvió confiar en la orden de Niza." },
+    prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
+  },
+  {
+    id: "respuesta-voz-sin-cierre", tipo: "confirmacion", motores: "base",
+    orden: ["marca la pieza", "marcala", "si marcala"], ejemplo: "Marca la pieza ausente",
+    regla: "Toda pregunta que espera un «sí» por voz sigue la misma compuerta: cuando el profesional contesta, repite una vez la llamada con su confirmationId, sin esperar el cierre de la transcripción. Marcar el odontograma, guardar el periodontograma o corregir una evolución aceptan cualquier respuesta que no niegue ni corrija. Anular, eliminar, cobrar, firmar, enviar y lo demás exigen un «sí» claro. Si vuelve bloqueada, di la causa y haz de nuevo la pregunta una sola vez, por voz.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "export const savesToRecord" },
+    origen: { fecha: "2026-12-26", motivo: "Luis: «funcionó con evolución y tuvo el mismo problema con odontograma». mark_teeth se bloqueó dos veces porque no llegó el cierre de la frase." },
     prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
   },
   {

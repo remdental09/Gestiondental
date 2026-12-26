@@ -1,5 +1,15 @@
 # Estado del proyecto
 
+## Una sola compuerta para las preguntas por voz · 26 de diciembre de 2026
+
+Con #1233 publicado, el profesional guardó dos evoluciones al primer intento, pero `mark_teeth` se bloqueó dos veces (`confirmation_incomplete`, 02:50): las demás operaciones con «sí» hablado todavía exigían el cierre de la transcripción. Ahora todas pasan por `ReviewReply` (`lib/niza-review-acceptance.ts`).
+
+- **Guardados en la ficha** (`savesToRecord`: odontograma, periodontograma y corrección de evoluciones): basta una respuesta que no niegue, corrija ni pregunte. El ruido posterior no los anula; un «no» durante la relectura los detiene.
+- **Todo lo demás con confirmación** (anular, eliminar, cobrar, firmar, enviar, pulsar): exige oír un «sí» claro, sin exigir el cierre. Si el cierre llegó, rigen los controles de siempre.
+- Se conserva el permiso de un uso, atado a los datos exactos y a la ficha. Si no se oyó respuesta, Niza repite la pregunta por voz.
+
+`scripts/test-niza-respuesta-voz-browser.mjs` reproduce el recorrido con el panel real y datos ficticios. Falta la prueba con voz real.
+
 ## Guardar evoluciones como los presupuestos · 26 de diciembre de 2026
 
 Pedido por el profesional tras un recorrido iOS con #1232: el primer intento se bloqueó a los 18 s (`capture_overlap`, `review_final_missing`) y el segundo se verificó. La voz de Niza mezclada con el micrófono cancelaba el respaldo de una respuesta ya completa. Ahora un tramo cerrado se conserva.
