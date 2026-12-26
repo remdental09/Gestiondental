@@ -2,6 +2,8 @@
 
 ## Evolución por voz · 26 de diciembre de 2026
 
+Se admite una reiteración explícita final con segmento identificado durante la misma relectura autorizada, sin crear otra llamada. La señal review_repeat permite verificarlo. El cambio de paciente, de revisión o una corrección siguen bloqueando la escritura.
+
 El guardado espera hasta 18 s por un final tardío de la misma respuesta. Revalida ficha, revisión, orden, antecedentes, alergias y odontograma tras releer. Las causas del revisor se registran con etiquetas cerradas. Un bloqueo histórico con solo write.blocked no permite inferir qué condición falló. Pendiente validación clínica con voz humana.
 
 ## Diagnóstico de las tres validaciones de evolución · 25 de diciembre de 2026
