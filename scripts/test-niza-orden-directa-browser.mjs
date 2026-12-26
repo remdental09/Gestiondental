@@ -11,6 +11,16 @@ const {build}=require("esbuild");
 const {outputFiles:[app]}=await build({stdin:{contents:`
  import {GptLivePanel} from './components/gpt-live-panel';
  import {createRoot} from 'react-dom/client';
+ import {liveDictationBridge} from './lib/live-dictation-bridge';
+ window.saved=0;
+ if(window.recipe)liveDictationBridge.register({patientId:101,isOpen:()=>false,
+  prepare:async()=>({prepared:true,shown:false,saved:false,message:'Propuesta'}),
+  plan:()=>({found:true,ready:window.saved===0,reviewId:'fixture',revision:'rev1',patientName:'Ficha Ficticia',clinicalDate:'2026-12-24',title:'Control',body:'Relato de prueba',changes:{},message:'Propuesta'}),
+  save:async request=>{
+   await request.settle?.();
+   if(!request.isCurrent()||request.canCommit?.()===false)return {saved:false,blocked:true};
+   window.saved++;return {saved:true,verified:true,patientId:101};
+  }});
  window.intakes=[];
  const intake=async(draft,save)=>{window.intakes.push(save);return {filled:true,created:false,inProgress:true,message:'Ingreso ficticio en curso'};};
  createRoot(document.querySelector('#app')).render(<GptLivePanel taskScope={"a".repeat(64)} floating recordsReady onNewPatient={intake} onDocumentPatient={id=>({ok:true,patient:{id,name:'Ficha Ficticia',email:''},alerts:[]})} screen={window.recipe?{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}:{section:'Pacientes'}}/>);
@@ -24,6 +34,7 @@ const profiles=[
  ["iPhone",{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",...phone}]
 ];
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
+const review=["save_clinical_review",{patientId:101,reviewId:"fixture",revision:"rev1"}];
 const recipe=["fill_clinical_document",{kind:"receta",patientId:101,save:true}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
@@ -51,6 +62,9 @@ const cases=[
  {name:"tardío repetido por cortesía",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"por favor",again:true,runs:1},
  // La misma respuesta de Niza trae dos veces la acción y entre medio se oye otra conversación (revisión del #1249).
  {name:"tardío repetido en la misma respuesta",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"abre un poco más la boca",again:"misma",runs:1},
+ // Recorrido real del iPhone, 16:19: una frase completada por el respaldo dejó sin permiso la propuesta y «guárdala» se bloqueó.
+ ...[["¿Qué pieza anotaste?","Guárdala",1],["¿Qué pieza anotaste?","No| la guarda|ste,| guárdala",1],["¿Qué pieza anotaste?","No, espera| Guárdala",0],["¿Qué pieza anotaste?","Guárdala| No, espera",0],["¿Qué pieza anotaste?","No la guardaste, guárdala",1],["¿Qué pieza anotaste?","No la guardes",0],["¿Qué pieza anotaste?","No, la guardaste antes",0],["¿Qué pieza anotaste?","Corrige la pieza",0]].map(([heard,after,runs])=>
+  ({name:"evolución: «"+heard+"» y luego «"+after+"»",tool:review,heard,backup:heard,after,runs})),
  {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
@@ -59,7 +73,7 @@ try{
   if(resume&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
-  let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document";
+  let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=toolName==="save_clinical_review";
   const handle=async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -69,6 +83,7 @@ try{
    }
    const body=request.postData()?.startsWith("{")?request.postDataJSON():{};
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck||resume?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
+   if(path==="/api/live/action"&&body.name==="find_patient")return route.fulfill({json:{mobileIdentified:"name",matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
    if(path==="/api/recordatorios"){
     if(body.action==="create"){if(queued&&!reminders)await new Promise(resolve=>setTimeout(resolve,1300));reminders++;item={id:1,text:body.text};}
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
@@ -93,7 +108,7 @@ try{
   });
   try{
    await page.goto(base+"/");
-  if(isRecipe)await page.evaluate(()=>{window.recipe=true});
+  if(isRecipe||isReview)await page.evaluate(()=>{window.recipe=true});
   await page.evaluate(noAck=>{
    // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
    // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
@@ -129,7 +144,8 @@ try{
    await page.waitForFunction(()=>window.live);
    const voice=async(ms,text)=>{
     await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(ms);
-    if(text)await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,event_id:"d"+delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300}),text);
+    // «|» separa los trozos en que llega una misma frase.
+    for(const delta of text?text.split("|"):[]){await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,event_id:"d"+delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300}),delta);if(delta!==text)await page.waitForTimeout(120);}
     await page.waitForTimeout(150);await page.evaluate(()=>{voiceGain.gain.value=0});
    };
    await page.waitForTimeout(500);
@@ -213,6 +229,28 @@ try{
     await page.evaluate(()=>{window.receipt=undefined;mock.emit({type:"session.output_transcript.delta",delta:"¿La guardo?",event_id:"oq",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300});});
     await page.waitForTimeout(900);
    }
+   if(isReview){
+    if(profile!=="PC"){
+     await page.evaluate(()=>{
+      mock.emit({type:"session.input_transcript.done",transcript:"Evoluciona a Ficha Ficticia"});
+      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"rf"}}});
+      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"rf",item:{type:"function_call",call_id:"rf",name:"find_patient",arguments:JSON.stringify({fullName:"Ficha Ficticia"})}}});
+      mock.emit({type:"response.event",event:{type:"response.completed",response:{id:"rf"}}});
+     });
+     await page.waitForFunction(()=>!!window.receipt);await page.evaluate(()=>{window.receipt=undefined});
+    }
+    await page.evaluate(()=>{
+     mock.emit({type:"session.input_transcript.done",transcript:"Revisa la evolución"});
+     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"rv"}}});
+     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"rv",item:{type:"function_call",call_id:"rv",name:"get_clinical_review_plan",arguments:JSON.stringify({patientId:101,reviewId:"fixture"})}}});
+     mock.emit({type:"response.event",event:{type:"response.completed",response:{id:"rv"}}});
+    });
+    await page.waitForFunction(()=>!!window.receipt);
+    const offer=(await page.evaluate(()=>window.receipt)).saveOffer;assert.ok(offer?.confirmationId,"propuesta con pregunta");
+    args={...args,confirmationId:offer.confirmationId};
+    await page.evaluate(delta=>{window.receipt=undefined;mock.emit({type:"session.output_transcript.delta",delta,event_id:"oq",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300});},offer.question);
+    await page.waitForTimeout(900);
+   }
    await voice(400,heard);
    const deadline=Date.now()+6000;while(!uploads&&Date.now()<deadline)await page.waitForTimeout(25);
    assert.equal(uploads,1,"la frase se completó con el respaldo");
@@ -246,7 +284,7 @@ try{
     }
    }else await call("c1",args);
    await page.waitForFunction(()=>!!window.receipt);
-   const result=await page.evaluate(()=>window.receipt),count=isRecipe?folios:toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
+   const result=await page.evaluate(()=>window.receipt),count=isRecipe?folios:isReview?await page.evaluate(()=>window.saved):toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
    assert.deepEqual(errors,[]);
    const ok=count===runs;if(!ok)failed++;
    console.log(ok?"OK":"FALLA",profile,"/",name,"/ ejecuciones simuladas",count,ok?"":JSON.stringify(result).slice(0,300));
