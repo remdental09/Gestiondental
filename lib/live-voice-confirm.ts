@@ -62,6 +62,16 @@ export function declinesClinicalWrite(text: string): boolean {
     /\b(?:guard|registr|marc)\w* (?:despues|luego|mas tarde|manana)\b/.test(words);
 }
 
+/** Al ingresar o corregir datos, «no» suele ser contenido («no tiene teléfono», «no registra correo»). Solo retira la orden
+ * lo que se le dice a Niza: «no lo registres», «no quiero ingresarlo», «cancela el ingreso», «detente». */
+export function withdrawsDictation(text: string): boolean {
+  const words = replyWords(text);
+  return /^(?:espera|esperate|alto|mejor no|dejalo|dejala)$/.test(words) ||
+    /\b(?:detente|cancela(?:lo|la)?|ahora no|todavia no|aun no|dejalo pendiente|dejala pendiente)\b/.test(words) ||
+    /\b(?:no|nunca|jamas|ni) (?:(?:me|lo|la|los|las|le|se) )*(?:registres|ingreses|crees|guardes|anotes|agregues|hagas|sigas|completes|escribas|pongas|cambies|modifiques|corrijas|abras)\b/.test(words) ||
+    /\bno (?:(?:lo|la|le) )?(?:quiero|vayas a|debes|hay que) (?:que )?(?:(?:lo|la|le) )?(?:registr|ingres|cre|guard|anot|agreg|hac|hag|segu|sig|complet|escrib|camb|modific)\w*/.test(words);
+}
+
 function confirmsClinicalWrite(name: string, text: string) {
   const words = replyWords(text);
   if (name === "remove_existing_evolution" && /\b(?:guard|registr)\w*/.test(words)) return false;

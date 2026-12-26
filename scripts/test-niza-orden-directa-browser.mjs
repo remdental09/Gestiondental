@@ -1,0 +1,129 @@
+// Panel real, señal acústica sintética, GPT-Live y transcriptor simulados. Sin datos ni escrituras reales.
+// Recorrido del PC del 26 de diciembre, 08:58: ingresar un paciente es una orden directa, sin «sí», y quedaba bloqueada
+// cuando el respaldo de audio completaba la frase o cuando, después de ese respaldo, no llegaba el cierre.
+import {createServer} from "node:http";
+import {createRequire} from "node:module";
+import assert from "node:assert/strict";
+const require=createRequire(import.meta.url);
+const {chromium}=require("playwright-core");
+const {build}=require("esbuild");
+const {outputFiles:[app]}=await build({stdin:{contents:`
+ import {GptLivePanel} from './components/gpt-live-panel';
+ import {createRoot} from 'react-dom/client';
+ window.intakes=[];
+ const intake=async(draft,save)=>{window.intakes.push(save);return {filled:true,created:false,inProgress:true,message:'Ingreso ficticio en curso'};};
+ createRoot(document.querySelector('#app')).render(<GptLivePanel taskScope={"a".repeat(64)} floating recordsReady onNewPatient={intake} screen={{section:'Pacientes'}}/>);
+`,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-26T12:00:00Z"'},
+ plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
+const phone={viewport:{width:390,height:850},isMobile:true,hasTouch:true};
+const profiles=[
+ ["PC",{userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",viewport:{width:1280,height:850}}],
+ ["Android",{userAgent:"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36",...phone}],
+ ["iPhone",{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",...phone}]
+];
+const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
+// heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
+const cases=[
+ {name:"ingreso con la frase completada por el respaldo",tool:intake,heard:"Ingresa a Ficha",backup:"Ingresa a Ficha Ficticia",runs:1},
+ {name:"ingreso sin cierre después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"Ficha Ficticia, no registra teléfono",runs:1},
+ {name:"ingreso retirado en la frase completada",tool:intake,heard:"No, no registres",backup:"No, no registres al paciente",runs:0},
+ {name:"ingreso retirado después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"No lo registres",runs:0},
+ {name:"recordatorio completado por el respaldo",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba ficticia",runs:1},
+ {name:"recordatorio con una negativa",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"No, espera",runs:0},
+ {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
+].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
+let failed=0;
+try{
+ for(const [profile,options] of profiles)await Promise.all(cases.map(async({name,tool:[toolName,args],heard,backup,after,runs})=>{
+  const page=await browser.newPage(options);page.setDefaultTimeout(25000);
+  const errors=[];page.on("pageerror",error=>errors.push(error.message));
+  let uploads=0,reminders=0,item=null;
+  const handle=async route=>{
+   const request=route.request(),path=new URL(request.url()).pathname;
+   if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
+   if(path==="/api/audio-transcription"){
+    if(request.method()==="DELETE")return route.fulfill({json:{cancelled:true}});
+    uploads++;return route.fulfill({json:{text:uploads===1?backup:""}});
+   }
+   const body=request.postData()?.startsWith("{")?request.postDataJSON():{};
+   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
+   if(path==="/api/recordatorios"){
+    if(body.action==="create"){reminders++;item={id:1,text:body.text};}
+    return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
+   }
+   if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
+   return route.fulfill({json:{}});
+  };
+  const server=createServer(async(req,res)=>{
+   for await(const chunk of req)void chunk;
+   await handle({request:()=>({method:()=>req.method,url:()=>"http://localhost"+req.url,postData:()=>null}),
+    fulfill:({json,body,contentType,status=200})=>{res.writeHead(status,{"Content-Type":contentType||"application/json"});res.end(body??JSON.stringify(json));}});
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));server.unref();
+  const base="http://127.0.0.1:"+server.address().port;
+  await page.route(/^https?:/i,route=>{
+   const url=new URL(route.request().url());
+   return url.origin===base&&url.pathname==="/api/audio-transcription"?route.continue():handle(route);
+  });
+  try{
+   await page.goto(base+"/");
+  await page.evaluate(()=>{
+   // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
+   // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
+   const createLabGraph=()=>{
+     if(window.testMic)return window.testMic;
+     const ctx=new AudioContext();void ctx.resume().catch(()=>{});
+     const oscillator=ctx.createOscillator(),gain=ctx.createGain(),mic=ctx.createMediaStreamDestination(),remote=ctx.createMediaStreamDestination();
+     gain.gain.value=0;oscillator.connect(gain);gain.connect(mic);oscillator.start();
+     const out=ctx.createGain();out.gain.value=0;oscillator.connect(out);out.connect(remote);window.questionGain=out;
+     window.voiceGain=gain;window.testRemote=remote.stream;window.testAudio=ctx;window.testMic=mic.stream;
+     return mic.stream;
+   };
+   document.addEventListener("click",createLabGraph,{once:true,capture:true});
+   const devices=navigator.mediaDevices;
+   Object.defineProperty(devices,"getUserMedia",{value:async()=>createLabGraph(),configurable:true});
+   Object.defineProperty(navigator,"mediaDevices",{value:devices,configurable:true});
+   window.RTCPeerConnection=class extends EventTarget {
+    iceGatheringState="complete";addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}}close(){}
+    createOffer(){return {sdp:"v=0"}}setLocalDescription(d){this.localDescription=d}
+    createDataChannel(){const c=window.mock=new EventTarget();c.readyState="open";c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(m)}));c.send=s=>{
+     const e=JSON.parse(s);
+     if(e.type==="session.update")setTimeout(()=>c.emit({type:"session.updated",client_event_id:e.event_id}),50);
+     if(e.item?.type==="function_call_output")window.receipt=JSON.parse(e.item.output);
+    };return c}
+    setRemoteDescription(){this.ontrack?.({streams:[testRemote],track:testRemote.getAudioTracks()[0]});mock.dispatchEvent(new Event("open"));mock.emit({type:"session.started"});window.live=true}
+   };
+  });
+   await page.addScriptTag({content:app.text});
+   await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
+   await page.waitForFunction(()=>window.live);
+   const voice=async(ms,text)=>{
+    await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(ms);
+    if(text)await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,event_id:"d"+delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300}),text);
+    await page.waitForTimeout(150);await page.evaluate(()=>{voiceGain.gain.value=0});
+   };
+   await page.waitForTimeout(500);
+   await voice(400,heard);
+   const deadline=Date.now()+6000;while(!uploads&&Date.now()<deadline)await page.waitForTimeout(25);
+   assert.equal(uploads,1,"la frase se completó con el respaldo");
+   await page.waitForTimeout(400);
+   if(after!==undefined){
+    // Niza contesta y luego se oye otra voz: la frase recuperada ya no vale.
+    await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Algo más?",event_id:"o1",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300}));
+    await page.waitForTimeout(500);await voice(400,after);await page.waitForTimeout(200);
+   }
+   await page.evaluate(({name,args})=>{
+    mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r1"}}});
+    mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r1",item:{type:"function_call",call_id:"c1",name,arguments:JSON.stringify(args)}}});
+   },{name:toolName,args});
+   await page.waitForFunction(()=>!!window.receipt);
+   const result=await page.evaluate(()=>window.receipt),count=toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
+   assert.deepEqual(errors,[]);
+   const ok=count===runs;if(!ok)failed++;
+   console.log(ok?"OK":"FALLA",profile,"/",name,"/ ejecuciones simuladas",count,ok?"":JSON.stringify(result).slice(0,300));
+  }catch(error){failed++;console.log("FALLA",profile,"/",name,"/",String(error).slice(0,300));}
+  finally{await page.close();server.close();}
+ }));
+ assert.equal(failed,0,failed+" casos fallidos");
+}finally{await browser.close();}
