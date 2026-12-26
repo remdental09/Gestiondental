@@ -1,3 +1,5 @@
+import {areaForTool,belongsToArea,clinicalAreas,type ClinicalArea} from "./niza-clinical-areas.ts";
+import type {EngineIssue,LoadSample} from "./niza-engine-health.ts";
 import { sharedReads } from "./niza-background.ts";
 import { liveCommandId, liveCommandMatches } from "./live-startup.ts";
 
@@ -43,8 +45,8 @@ export function inEngine(name: string, engine: NizaEngine): boolean {
 }
 
 type Named = { name: string };
-export function engineTools<T extends Named>(all: readonly T[], engine: NizaEngine): T[] {
-  return all.filter(tool => inEngine(tool.name, engine));
+export function engineTools<T extends Named>(all: readonly T[], engine: NizaEngine, area?:ClinicalArea): T[] {
+  return all.filter(tool => inEngine(tool.name, engine) && (engine!=="clinico" || inEngine(tool.name,"directo") || belongsToArea(tool.name,area)));
 }
 
 export const isEngine = (value: unknown): value is NizaEngine => typeof value === "string" && (NIZA_ENGINES as readonly string[]).includes(value);
@@ -52,7 +54,7 @@ export const isEngine = (value: unknown): value is NizaEngine => typeof value ==
 export const selectEngineFunction = {
   type: "function" as const, name: SELECT_ENGINE, strict: false,
   description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, caja e informes, recordatorios, nuevo ingreso y datos de contacto. presupuestos: abrir, editar, guardar, imprimir y enviar presupuestos, protocolos, pagos y abonos del paciente. Llámalo antes de usar funciones de otro motor; espera loaded=true. Si la orden nombra a un paciente, pásalo en patient (nombre, apellido o RUT tal como lo dijo): se busca al mismo tiempo y patientSearch trae lo mismo que find_patient, así no llamas find_patient aparte. No cambia nada en la ficha.",
-  parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] }, patient: { type: "string", description: "Opcional: paciente nombrado en la orden, tal como lo dijo. Se busca junto con la carga del motor (resultado en patientSearch)." } }, required: ["engine"], additionalProperties: false },
+  parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] }, area:{type:"string",enum:[...clinicalAreas,"completo"],description:"Solo clinico. Elige el área de trabajo. Para varias áreas o si falta una función pide completo."}, patient: { type: "string", description: "Opcional: paciente nombrado en la orden, tal como lo dijo. Se busca junto con la carga del motor (resultado en patientSearch)." } }, required: ["engine"], additionalProperties: false },
 };
 
 export const NIZA_ENGINE_INSTRUCTION = "Trabajas con cuatro motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Para nuevo ingreso usa directamente fill_new_patient_form: está disponible en todos los motores, no llames select_engine ni find_patient de rutina; la función comprueba duplicados. Usa las consultas ya disponibles sin cambiar de motor. Para cambios de agenda, citas, recordatorios o datos de contacto llama select_engine con gestion. Para presupuestos (salvo armarlos con make_budget, disponible en todos los motores), pagos y abonos llama select_engine con presupuestos. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis o farmacología llama select_engine con clinico. Para documentos usa fill_clinical_document directamente, disponible en todos los motores. Si la orden nombra a un paciente existente, pásalo en patient de select_engine y usa patientSearch como el resultado de find_patient (no lo busques otra vez salvo para reintentar con el apellido o el RUT). El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
@@ -101,7 +103,7 @@ export function confirmedEngine(event: unknown, eventId: string): boolean {
 type Send = (event: unknown) => boolean;
 
 type EngineScope = NizaEngine | "todos";
-type EngineIssue = "engine_timeout" | "engine_size" | "engine_incomplete" | "engine_rejected" | "engine_transport";
+
 type Report = (stage: EngineIssue | "engine_split", code: "failed" | "ok" | "waiting") => void;
 type EnginePatch = { tools?: readonly Named[]; instructions?: string };
 const defaultLimit = 256 * 1024;
@@ -110,6 +112,21 @@ const byteLength = (value:unknown) => new TextEncoder().encode(JSON.stringify(va
 /** La disponibilidad solo se publica al confirmar el cambio completo. Una actualización
  * de sesión modifica la configuración, nunca repite una operación del profesional. */
 export class EngineSwitch {
+  private area?: ClinicalArea;
+  get clinicalArea(){return this.current==="clinico"?this.area:undefined;}
+  private available(name:string){
+    return this.current==="todos" || (isEngine(this.current)&&inEngine(name,this.current)&&
+      (!this.clinicalArea||inEngine(name,"directo")||belongsToArea(name,this.clinicalArea)));
+  }
+  private listener?:(sample:LoadSample)=>void;
+  observeLoads(listener:(sample:LoadSample)=>void){this.listener=listener;}
+  private target:LoadSample["engine"]="directo";
+  private recovering=false;
+  private sample(bytes:number,start:number,count:number,split:boolean,issue?:EngineIssue){
+    try{this.listener?.({engine:this.target,bytes,ms:Math.round(performance.now()-start),count,split,
+      result:issue??"ok",recovered:!issue&&count>0&&this.recovering});}catch{/* La telemetría no cambia una carga. */}
+    if(issue)this.recovering=true;
+  }
   private current: EngineScope | "desconocido";
   private pending: { expected: EnginePatch; id: string; done: (issue?: EngineIssue) => void } | null = null;
   private channelLimit?: () => number | undefined;
@@ -146,7 +163,11 @@ export class EngineSwitch {
   reload(): Promise<boolean> {
     return this.exclusive(async () => {
       if (this.current === "desconocido" || this.instructions[this.current] === undefined) return false;
-      return this.request(this.current === "todos" ? this.all : engineTools(this.all, this.current), this.current);
+      this.target=this.clinicalArea??this.current;
+      const scope=this.current;
+      const ok=await this.request(scope==="todos"?this.all:engineTools(this.all,scope,this.clinicalArea),scope);
+      if(ok)this.current=scope;
+      return ok;
     });
   }
   get engine() { return this.current; }
@@ -182,9 +203,10 @@ export class EngineSwitch {
   private fits(patch: EnginePatch, offset=1) {
     return byteLength(this.event(patch,this.seq+offset)) <= this.limit();
   }
-  private sendPatch(patch: EnginePatch, expected: EnginePatch, report?: Report): Promise<boolean> {
+  private sendPatch(patch: EnginePatch, expected: EnginePatch, report?: Report, split=false): Promise<boolean> {
     const event = this.event(patch,++this.seq);
-    if (byteLength(event)>this.limit()) { report?.("engine_size","failed"); return Promise.resolve(false); }
+    const bytes=byteLength(event),start=performance.now(),count=patch.tools?.length??0;
+    if (bytes>this.limit()) { this.sample(bytes,start,count,split,"engine_size"); report?.("engine_size","failed"); return Promise.resolve(false); }
     const id = event.event_id;
     return new Promise<boolean>(resolve => {
       const timer = setTimeout(() => finish("engine_timeout"), this.timeoutMs);
@@ -194,6 +216,7 @@ export class EngineSwitch {
         this.pending = null;
         if (issue !== "engine_timeout") this.unanswered = null;
         else if (patch.tools) this.unanswered = new Set(patch.tools.map(tool => tool.name));
+        this.sample(bytes,start,count,split,issue);
         if (issue) report?.(issue,"failed");
         resolve(!issue);
       };
@@ -207,14 +230,14 @@ export class EngineSwitch {
   private async split(patch: EnginePatch, scope: EngineScope, report?: Report) {
     const {instructions,tools}=patch;
     if (!instructions || !this.fits({instructions}) || !this.fits({tools},2)) {
+      this.sample(byteLength(this.event(patch,this.seq+1)),performance.now(),tools?.length??0,true,"engine_size");
       report?.("engine_size","failed");
       return false;
     }
     this.current="desconocido";
     this.on=true;
-    if (!await this.sendPatch({instructions},{instructions},report)) return false;
-    if (!await this.sendPatch({tools},patch,report)) return false;
-    this.current=scope;
+    if (!await this.sendPatch({instructions},{instructions},report,true)) return false;
+    if (!await this.sendPatch({tools},patch,report,true)) return false;
     this.separate=true;
     report?.("engine_split","ok");
     return true;
@@ -230,7 +253,7 @@ export class EngineSwitch {
   describe(names: readonly string[]) {
     return names.map(name => {
       const registered = this.all.some(tool => tool.name === name);
-      const loaded = registered && (this.current === "todos" || (isEngine(this.current) && inEngine(name,this.current)));
+      const loaded = registered && this.available(name);
       return { name, registered, loaded, engines: registered ? NIZA_ENGINES.filter(e=>inEngine(name,e)) : [] };
     });
   }
@@ -243,19 +266,19 @@ export class EngineSwitch {
     // no es necesario para despachar esa lectura. La acción y sus permisos siguen en el servidor.
     if (redirectedBy === "manage_clinic_operations" && sharedReads.has(name) &&
         this.all.some(tool=>tool.name===redirectedBy)) return;
-    if (this.current==="desconocido" && this.waiting) await this.lock;
-    if (this.current === "todos" || (isEngine(this.current) && inEngine(name, this.current))) return;
+    if (this.waiting && !this.available(name)) await this.lock;
+    if (this.available(name)) return;
     // GPT-Live solo puede llamar funciones que tiene cargadas: si falta el acuse, la propia llamada prueba que el cambio
     // se aplicó (26-dic-2026: guardar un presupuesto se bloqueaba tras 12 s con la función ya cargada). Paciente, permiso
     // y resultado se siguen comprobando después. No vale si OpenAI rechazó la carga ni si la llamada la redirigió la app.
     if (this.current === "desconocido" && !redirectedBy && this.unanswered?.has(name)) return;
-    const result = await this.select(engineHomes(name)[0] ?? "directo",report);
+    const result = await this.select(engineHomes(name)[0] ?? "directo",report,areaForTool(name));
     if (!result.loaded) return { blocked: true, reason: "engine_unavailable", message: result.message };
   }
   /** Una carga a la vez: la que dispara el panel con cada orden y la que pide el modelo no se pisan. */
   private exclusive<T>(job: () => Promise<T>): Promise<T> {
     // Sin otra carga en curso arranca de inmediato (el session.update sale en el mismo instante que antes).
-    const wrapped = async () => { try { return await job(); } finally { this.waiting--; } };
+    const wrapped = async () => { this.recovering=false; try { return await job(); } finally { this.waiting--; } };
     const run = this.waiting === 0 ? wrapped() : this.lock.then(wrapped, wrapped);
     this.waiting++;
     this.lock = run.then(() => undefined, () => undefined);
@@ -266,47 +289,54 @@ export class EngineSwitch {
    * necesita (si se conoce) y deja la guía del manual al final del instructivo.
    * Una actualización parcial sin confirmar deja el motor sin verificar.
    */
-  prepare(wanted: NizaEngine | null, guide: string): Promise<boolean> {
+  prepare(wanted: NizaEngine | null, guide: string, area?:ClinicalArea): Promise<boolean> {
     return this.exclusive(async () => {
       const keep = this.current === "todos" || !this.on;
       const scope: NizaEngine | "todos" = keep ? "todos" : wanted ?? (isEngine(this.current) ? this.current : "todos");
+      const group=scope==="clinico"?(wanted===null?this.clinicalArea:area):undefined;
       const sameGuide = guide === this.guideText;
-      if (scope === this.current && sameGuide) return true;
-      if (scope === this.current && this.instructions[scope] === undefined) return true;
+      if (scope === this.current && group===this.clinicalArea && sameGuide) return true;
+      if (scope === this.current && group===this.clinicalArea && this.instructions[scope] === undefined) return true;
       const before = this.guideText;
       this.guideText = guide;
-      const tools = scope === "todos" ? this.all : engineTools(this.all, scope);
-      if (await this.request(tools, scope)) { this.current = scope; return true; }
+      this.target=group??scope;
+      const tools = scope === "todos" ? this.all : engineTools(this.all, scope,group);
+      if (await this.request(tools, scope)) { this.current = scope; this.area=group; return true; }
       this.guideText = before;
       return false;
     });
   }
   /** Carga un motor y devuelve el resultado para el modelo. */
-  select(engine: NizaEngine, report?: Report): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+  select(engine: NizaEngine, report?: Report, area?:ClinicalArea): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     return this.exclusive(async () => {
       const attempts: Parameters<Report>[]=[];
-      const result=await this.selectNow(engine,(stage,code)=>attempts.push([stage,code]));
+      const group=engine==="clinico"?area:undefined;
+      this.target=group??engine;
+      const result=await this.selectNow(engine,(stage,code)=>attempts.push([stage,code]),group);
+      if(result.loaded)this.area=result.engine==="clinico"?group:undefined;
       // El reintento intermedio no invalida un acuse final correcto.
       attempts.forEach(([stage,code],index)=>report?.(stage,
         code==="failed" && (result.loaded || index<attempts.length-1) ? "waiting" : code));
       return result;
     });
   }
-  private async selectNow(engine: NizaEngine, report?: Report): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
+  private async selectNow(engine: NizaEngine, report?: Report, area?:ClinicalArea): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
-    if (engine === this.current) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
-    const target = this.patch(engineTools(this.all,engine),engine);
+    if (engine === this.current && this.clinicalArea===area) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
+    const target = this.patch(engineTools(this.all,engine,area),engine);
     const split = (this.separate && !!target.instructions) || !this.fits(target);
     const loaded = split ? await this.split(target,engine,report) : await this.sendPatch(target,target,report);
     if (loaded) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
     if (!split) {
       const backup = this.patch(this.all,"todos");
       if (this.fits(backup)) {
+        this.target="todos";
         if (await this.sendPatch(backup,backup,report)) {
           this.on=false; this.current="todos";
           return { loaded:true, engine:"todos", message:"Se cargaron todas las funciones de SpeakDent." };
         }
       } else if (await this.split(target,engine,report)) {
+        this.current=engine;
         return { loaded:true, engine, message:"Motor recuperado. Continúa la tarea sin repetir acciones ya ejecutadas." };
       }
     }

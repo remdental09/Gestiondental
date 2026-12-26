@@ -87,6 +87,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
     part("clinico", LIVE_SPECIALIST_INSTRUCTION + " "),
     part("presupuestos", LIVE_BUDGET_INSTRUCTION + " "),
     part("base", ADAPTIVE_REASONING_INSTRUCTION + " " + (options.engines ? NIZA_ENGINE_INSTRUCTION + " " : "") + VERIFY_INSTRUCTION + " "),
+    ...(options.engines ? [part("clinico", "En clinico usa area: evolucion, odontograma (incluye periodonto), documentos, imagenes o ficha. Si cambia el área o falta una herramienta, llama select_engine de nuevo con el área necesaria o completo. ")] : []),
     ...APP_RULES,
     part("base", "Documento nuevo: «necesito una nueva receta», «nuevo certificado», «nueva orden de exámenes», «nuevo consentimiento informado», «nueva receta magistral» son órdenes de apertura, no consultas. Usa fill_clinical_document con kind exacto, newDraft=true y patientId de la ficha activa verificada; no list, documentId, save, emit, print ni email. Si no hay ficha identificada o se nombra otro paciente, identifica la ficha primero. En computador con pantalla abre el editor exacto; en manos libres prepara el borrador por voz sin navegar, salvo que el profesional pida abrir/mostrar. No enumeres documentos anteriores ni pidas folio o contenido antes de preparar. Si hay cambios pendientes, conserva el borrador y explica cómo retomarlo o cerrarlo; no lo descartes. Solo si se abrió o preparó el documento nuevo dilo brevemente y sigue con nextQuestion. "),
 

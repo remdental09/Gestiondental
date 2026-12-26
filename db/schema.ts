@@ -839,3 +839,10 @@ export const nizaExpressionSignals = sqliteTable("niza_expression_signals", {
   index("niza_expression_author").on(t.ownerId, t.authorId, t.atMs),
   index("niza_expression_time").on(t.atMs),
 ]);
+
+export const nizaEngineHealth = sqliteTable("niza_engine_health", {
+  id:integer("id").primaryKey({autoIncrement:true}), atMs:integer("at_ms").notNull(),
+  build:integer("build").notNull(), platform:text("platform").notNull(), engine:text("engine").notNull(),
+  bytes:integer("bytes").notNull(), ms:integer("ms").notNull(), toolCount:integer("tool_count").notNull(),
+  split:integer("split").notNull(), recovered:integer("recovered").notNull(), result:text("result").notNull(),
+}, t=>[index("niza_engine_health_at").on(t.atMs)]);
