@@ -1,4 +1,4 @@
-import { expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import { expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, aboutAction, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
 import type {ReviewGateAudit,ReviewGateReason} from "./niza-review-gates.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
@@ -181,7 +181,7 @@ export class VoiceConfirmationTurns {
     if(args.confirmationId!==undefined&&args.confirmationId!==o.id)return reject("review_confirmation_wrong");
     const mismatch=actionProblem(o,name,args);
     if(mismatch)return reject(mismatch);
-    if(declinesClinicalWrite(order.text))return reject("review_declined");
+    if(declinesClinicalWrite(aboutAction(name,order.text)))return reject("review_declined");
     if(/[¿?]/.test(order.text))return reject("review_reply_question");
     const review=name==="save_clinical_review";
     const explicit=review&&explicitReviewSave(order.text);
@@ -245,7 +245,7 @@ export class VoiceConfirmationTurns {
     const permission=voicePermissionProblem(name,args);
     if(permission)return reject(permission);
     if(reply.turn===ticket.turn)return wait("review_turn_same");
-    if(declinesClinicalWrite(reply.text))return reject("review_declined");
+    if(declinesClinicalWrite(aboutAction(name,reply.text)))return reject("review_declined");
     if(reply.fresh||!reply.final)return wait(reply.fresh?"review_fresh_input":"review_final_missing");
     return lateVoiceAffirmation(name,reply.text)?"confirmed":reject("review_reply_not_affirmative");
   }
