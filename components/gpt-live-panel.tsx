@@ -2072,9 +2072,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 (callArgs.confirmationId===undefined||callArgs.confirmationId===lastDirectSave.permission)&&!responseOutdated()
                   ?alreadySavedReview(liveDictationBridge.readReview(patientAtCall,lastDirectSave.reviewId)):null;
               // La misma compuerta para toda pregunta que espera un «sí» (odontograma, periodontograma, correos, anulaciones…).
+              // Un texto dictado («Motivo del rechazo») viaja en `answer`: es contenido, no un «sí», y sigue por sus controles.
               // Si la transcripción sí cerró, lo que no se guarda en la ficha sigue por sus controles de siempre.
               const recordSave=savesToRecord(item.name);
-              const answerCall=voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
+              const answerCall=voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
                 (recordSave||!budgetTranscriptFinalRef.current||transcriptFreshRef.current||!!reviewReplyRef.current.problem(String(callArgs.confirmationId)));
               const reportGate=(gate:Parameters<typeof reportReviewGate>[1],reason?:ReviewGateReason,ms=0)=>{
                 if((reviewCall||answerCall)&&!replay)reportReviewGate(observe,gate,reason,budgetTranscriptFinalRef.current,transcriptFreshRef.current,ms);

@@ -80,11 +80,21 @@ test("anular, eliminar, cobrar y enviar exigen oír un sí claro, sin esperar el
     for(const text of ["Sí","Sí, hazlo","Dale","Confirmo"])assert.equal(reply(text),undefined,name+text);
     for(const text of ["No","Sí, pero espera","Mejor no","No, déjalo"])assert.equal(reply(text),"review_declined",name+text);
     for(const text of ["Enjuágate la boca","Gracias","Mira esto"])assert.equal(reply(text),"review_reply_not_affirmative",name+text);
+    // Un «sí» que corrige los datos no confirma los de la pregunta, tampoco si el «sí» llegó primero.
+    for(const text of ["Sí, cambia el importe a 20000","Sí, cambia el correo","Sí, a otro correo","Sí, veinte mil"]){
+      assert.ok(reply(text),name+text);assert.ok(reply("Sí",text),name+text);
+      const r=new ReviewReply();r.offered("q",3,question,name);r.hear(4,"Sí");r.recovered(text);assert.ok(r.problem("q"),name+text);
+    }
+    assert.equal(reply("Sí","Gracias"),undefined);
     assert.equal(reply("Gracias","Sí"),undefined);
     assert.equal(reply("Sí","No, espera"),"review_declined");
     const mute=new ReviewReply();mute.offered("q",3,question,name);mute.voice();
     assert.equal(mute.problem("q"),"review_reply_not_affirmative","una voz sin palabras no basta");
   }
-  const r=new ReviewReply();r.offered("q",3,"¿Confirmas anular la evolución?","remove_existing_evolution");r.hear(4,"Anúlala");
-  assert.equal(r.problem("q"),undefined);
+  for(const [name,question,text] of [["remove_existing_evolution","¿Confirmas anular la evolución?","Anúlala"],
+    ["delete_reminder","¿Elimino ese recordatorio?","Sí, elimínalo"],["send_appointment_email","¿Envío la cita?","Sí, envía la cita"],
+    ["send_appointment_email","¿Envío la cita?","Envíala por favor"]]){
+    const r=new ReviewReply();r.offered("q",3,question,name);r.hear(4,text);
+    assert.equal(r.problem("q"),undefined,text);
+  }
 });

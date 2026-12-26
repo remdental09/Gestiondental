@@ -37,7 +37,8 @@ export function sameReviewAnswer(partial:string,full:string,name="save_clinical_
 const recordSaves=new Set(["save_clinical_review","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam",
   "save_reviewed_evolution","revise_existing_evolution"]);
 export const savesToRecord=(name:string)=>recordSaves.has(name);
-const clearYes=(said:string)=>/^(?:niza )?(?:por favor )?(?:si|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|de acuerdo|afirmativo)\b/.test(said);
+const yesWords=/\b(?:si|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|de acuerdo|afirmativo)\b/;
+const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante procede hazlo de acuerdo afirmativo niza por favor porfa muchas gracias ya".split(" "));
 
 /** Guardar una evolución como un presupuesto (26-dic-2026, Luis: «dale los dos cambios»).
  *
@@ -73,12 +74,22 @@ export class ReviewReply {
     return savesToRecord(this.name)?withdrawsReviewSave(text):
       declinesClinicalWrite(text)||/\b(?:no|pero|espera\w*|detente|todavia|mejor|equivo\w*|incorrect\w*)\b/.test(words(text));
   }
+  /** «Anúlala» contesta «¿Confirmas anular…?», y «envía», «¿Envío…?»: repite el verbo de la pregunta. */
+  private asked(word:string){
+    const verb=/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1];
+    return !!verb&&/^[a-z]{4,}[ae](?:l[ao]s?)?$|^[a-z]{4,}l[ao]s?$/.test(word)&&word.slice(0,4)===verb.slice(0,4)||
+      this.name.startsWith("save_")&&/^(?:guard|registr)[a-z]*$/.test(word);
+  }
+  /** Fuera de la ficha, un «sí» que trae algo que no estaba en la pregunta («sí, cambia el importe a 20000») no confirma nada. */
+  private onlyAsked(said:string){
+    const known=new Set(this.question.split(" "));
+    return said.split(" ").every(word=>courtesy.has(word)||known.has(word)||this.asked(word));
+  }
   private affirms(text:string){
-    const said=words(text),verb=said.split(" ")[0];
-    return lateVoiceAffirmation(this.name,text)||!savesToRecord(this.name)&&(clearYes(said)||
-      // «Anúlala» contesta «¿Confirmas anular…?»: repite el verbo de la pregunta.
-      /^[a-z]{4,}l[ao]s?$/.test(verb)&&(" "+this.question).includes(" "+verb.slice(0,4))||
-      this.name.startsWith("save_")&&/^(?:guard|registr)/.test(verb));
+    const said=words(text);
+    if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
+    return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
+      this.onlyAsked(said)&&(yesWords.test(said)||said.split(" ").some(word=>this.asked(word)));
   }
   hear(turn:number,text:string){
     const said=words(text);
@@ -86,13 +97,16 @@ export class ReviewReply {
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
     else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
+    else if(!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
   /** Se oyó una voz después de la pregunta, aunque el canal todavía no entregue palabras. */
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(text:string){
-    if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
-    else if(!this.heardWords&&!this.affirms(text))this.spoke=false;
+    if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;return;}
+    const yes=this.affirms(text);
+    if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
+    if(!this.heardWords&&!yes)this.spoke=false;
   }
   /** Contestó, pero todavía no hay palabras que revisar. */
   get wordless(){return this.spoke&&!this.heardWords;}

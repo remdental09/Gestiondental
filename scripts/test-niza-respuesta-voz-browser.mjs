@@ -35,10 +35,13 @@ try{
   {name:"eliminar: «elimínalo» sin cierre",tool:reminder,answer:"Elimínalo",partial:true,writes:1},
   {name:"eliminar: «no» sin cierre",tool:reminder,answer:"No, déjalo",partial:true,writes:0},
   {name:"eliminar: otra conversación y luego «sí»",tool:reminder,answer:"Abra la boca",partial:true,retry:"Sí",writes:1},
+  {name:"eliminar: «sí» que cambia los datos",tool:reminder,answer:"Sí, cambia el correo",partial:true,writes:0},
+  {name:"eliminar: «sí» que cambia los datos, con cierre",tool:reminder,answer:"Sí, cambia el correo",writes:0},
   {name:"eliminar: otra conversación",tool:reminder,answer:"Abra la boca",partial:true,writes:0},
  ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
  let failed=0;
- for(const [profile,userAgent] of profiles){await Promise.all(cases.map(async({name,tool:[toolName,args],answer,partial=false,early=false,during=[],retry,writes:expected})=>{
+ // En tandas: con más de 16 páginas con micrófono a la vez, Chromium deja la siguiente esperando.
+ for(const [profile,userAgent] of profiles){for(let from=0;from<cases.length;from+=9)await Promise.all(cases.slice(from,from+9).map(async({name,tool:[toolName,args],answer,partial=false,early=false,during=[],retry,writes:expected})=>{
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
