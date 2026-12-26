@@ -103,7 +103,7 @@ test("un «no» sobre otra cosa no anula la orden que lo acompaña",()=>{
  for(const [name,text,args] of [
   ["create_reminder","Recuérdame mañana que no le cobres el control a Ana"],
   ["create_reminder","Recuérdame el viernes, no canceles los otros"],
-  ["create_reminder","Recuérdame que Ana todavía no paga"],
+  ["create_reminder","Recuérdame que Ana todavía no paga"],["create_reminder","Recuérdame revisar la lista de espera"],
   ["create_reminder","Crea un recordatorio: no agregar flúor, no hagas más preguntas"],
   ["save_budget_draft","Guárdalo, no le cambies nada"],["save_budget_draft","Guárdalo y no hagas más cambios"],
   ["save_budget_draft","Guarda el presupuesto, no lo imprimas"],["make_budget","Haz el presupuesto y guárdalo, no lo imprimas",{save:true}],
@@ -116,6 +116,10 @@ test("un «no» sobre otra cosa no anula la orden que lo acompaña",()=>{
  ])assert.equal(stops(name,text,args),false,name+": "+text);
  for(const [name,text,args] of [
   ["create_reminder","Recuérdame llamar a Ana, no, no lo crees"],["create_reminder","Recuérdame llamar a Ana, espera"],
+  // Revisión del PR 1240: un retiro seguido de más palabras sigue siendo un retiro.
+  ["create_reminder","Recuérdame llamar a Ana, no lo crees, me equivoqué"],["create_reminder","Recuérdame llamar a Ana, espera un momento"],
+  ["create_reminder","Recuérdame llamar a Ana, no quiero crearlo todavía, después vemos"],["create_reminder","Recuérdame llamar a Ana, no crees el recordatorio, era otra cosa"],
+  ["create_appointment","Agenda a Ana mañana, no cambies la de Pedro y no agendes nada todavía"],["create_appointment","Agenda a Ana mañana, no cambies la de Pedro, espera"],
   ["create_reminder","No crees un recordatorio"],["save_budget_draft","No le cambies nada, no lo guardes"],["save_budget_draft","No, no lo imprimas"],
   ["save_budget_draft","Guárdalo. No, no lo guardes"],["save_budget_draft","Espera, no hagas nada"],["save_budget_draft","No hagas nada más"],
   ["save_clinical_review","Guárdala, no marques la pieza 15"],["edit_budget_draft","Guárdalo, no le cambies nada"],

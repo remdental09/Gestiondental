@@ -391,22 +391,25 @@ const namedActions:[RegExp,RegExp][]=[
   [/^imprim/,/print|pdf/],
   [/^(?:envi|mand|reenvi)/,/email|digest_send|manage_clinic_operations|whatsapp/],
 ];
-const negated=/\b(?:(?:pero|y) )?(?:no|nunca|jamas|ni) (?:(?:quiero que|quiero|vayas a|hay que|debes|por favor|me|lo|la|las|los|le|les|se) )*(canceles|cancelar|anules|anular|elimines|eliminar|borres|borrar|descartes|descartar|cobres|cobrar|pagues|pagar|firmes|firmar|emitas|emitir|imprimas|imprimir|envies|enviar|mandes|mandar|reenvies|reenviar)(?:lo|la|los|las)?\b(?: (?:todavia|aun|ahora|por ahora|por favor))*/g;
+const negated=/\b(?:(?:pero|y) )?(?:no|nunca|jamas|ni) (?:(?:quiero que|quiero|vayas a|hay que|debes|por favor|me|lo|la|las|los|le|les|se) )*(canceles|cancelar|anules|anular|elimines|eliminar|borres|borrar|descartes|descartar|cobres|cobrar|pagues|pagar|firmes|firmar|emitas|emitir|imprimas|imprimir|envies|enviar|mandes|mandar|reenvies|reenviar)(?:lo|la|los|las)?\b(?: (?:todavia|aun|ahora|por ahora|por favor)(?! no\b))*/g;
 const ordered=/\b(?:si|dale|ok|okey|confirmo|adelante|hazlo|haz|guarda|guardal[ao]s?|registra|registral[ao]s?|agenda|agendal[ao]s?|reserva|crea|creal[ao]s?|ingresa|ingresal[ao]s?|anota|marca|marcal[ao]s?|emite|emitel[ao]|corrige|cambia|mueve|prepara|imprime|envia)\b/;
 // «No le cambies nada», «no hagas más preguntas»: junto a una orden, la limitan; no la retiran.
 const limits=/\b(?:(?:pero|y) )?no (?:(?:me|le|les|lo|la|los|las|se) )*(?:hagas|cambies|modifiques|corrijas|agregues|anadas|quites|toques) (?:nada mas|otra cosa|mas (?:nada|preguntas|cambios))\b/g;
 const untouched=/\b(?:(?:pero|y) )?no (?:(?:le|les|lo|la|los|las) )*(?:cambies|modifiques|corrijas|agregues|anadas|quites|toques) nada\b/g;
-const otherAppointment=/\b(?:(?:pero|y) )?no (?:cambies|modifiques|toques) (?:el|la|los|las) (?:de|otr[oa]s?|demas)\b.*$/;
+const otherAppointment=/\b(?:(?:pero|y) )?no (?:cambies|modifiques|toques) (?:el|la|los|las) (?:de|otr[oa]s?|demas)\b.*?(?= (?:y|pero|no|ni|nunca|mejor|espera|esperate|detente|alto|cancela|cancelal[ao]|dejal[ao]|todavia|aun|ahora)\b|$)/;
 const emptyField=/\b(?:(?:pero|y) )?no (?:le )?(?:pongas|agregues|anotes|registres|escribas|completes) (?:(?:el|la|su|ningun|ninguna) )?(?:telefono|celular|correo|mail|email|rut|direccion|comuna|prevision|ocupacion|fecha de nacimiento)\b/g;
 const editing=/^(?:edit|amend|revise|update|move|rename|manage|set|mark|fill|type|apply|choose|select)_/;
 const reminderOrder=/^(.*?\b(?:recuerdame|recuerda que|(?:crea|creame|anota|anotame|agrega|pon|ponme|haz|hazme|programa|deja|dejame) (?:un|el|este) recordatorio))\b(.*)$/;
-const reminderWithdrawn=/\b(?:no|espera|esperate|detente|alto|mejor no|ahora no|cancelal[ao]|dejal[ao]|(?:no|nunca) (?:(?:quiero que|quiero|lo|la|me) )*(?:crees|crear|generes|programes|guardes|guardar|registres|anotes|anotar|hagas)(?:lo)?(?: (?:el|ese|este|un) recordatorio)?(?: (?:todavia|aun|ahora|por favor|gracias))*)$/;
+// Un retiro vale aunque lo siga una explicación («no lo crees, me equivoqué»); ante la duda, detiene.
+const reminderWithdrawn=/\bno$|\b(?:esperate|detente|mejor no|ahora no|cancelal[ao]|dejal[ao]|olvidal[ao])\b|(?<!\b(?:de|me|te|le|nos|lo|la) )\bespera\b|\balto$|\b(?:no|nunca) (?:(?:quiero que|quiero|me) )*(?:(?:lo|la) (?:crees|generes|programes|guardes|registres|anotes|hagas)|(?:crear|guardar|anotar|registrar|programar)l[ao])\b|\b(?:no|nunca) (?:(?:quiero que|quiero|me) )*(?:crees|crear|generes|programes|programar|guardes|guardar|registres|registrar|anotes|anotar|hagas)(?: (?:el|ese|este|un|ningun) recordatorio\b|(?: (?:todavia|aun|ahora|por favor|gracias))*$)/;
 /** Lo que se dijo sobre esta acción, sin los «no» que limitan otra cosa: «guárdalo, no lo imprimas». */
 export function aboutAction(tool:string,text:string):string{
   const words=replyWords(text);
+  // «…, cancélalo» al final retira todo: la frase se evalúa entera.
+  if(/\b(?:cancelal[ao]|dejal[ao]|olvidal[ao])$/.test(words))return text;
   let said=words;
   if(/^(?:create|update)_reminder$/.test(tool)){
-    // «Recuérdame que no le cobres» dicta el contenido del aviso; solo un retiro al final lo detiene.
+    // «Recuérdame que no le cobres» dicta el contenido del aviso; solo un retiro del propio aviso lo detiene.
     const [,order,content]=reminderOrder.exec(said)??[];
     if(order&&!reminderWithdrawn.test(content.trim()))said=order;
   }
