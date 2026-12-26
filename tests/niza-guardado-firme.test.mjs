@@ -115,3 +115,17 @@ test("enviar un correo acepta un sí natural y frena si cambia el envío",()=>{
   const pay=new ReviewReply();pay.offered("q",3,"¿Registro el pago?","register_budget_payment");pay.hear(4,"Sí, abra la boca");
   assert.equal(pay.problem("q"),"review_reply_not_affirmative");
 });
+test("registrar una prestación con complete_task se contesta como un guardado en la ficha",()=>{
+  const save="Para Resina compuesta: Pieza 2.5. Caras mesial y oclusal. ¿La guardo?";
+  const reply=(question,...said)=>{const r=new ReviewReply();r.offered("q",3,question,"complete_task");said.forEach((text,i)=>r.hear(4+i,text));return r.problem("q");};
+  for(const text of ["Sí","Guárdala","Sí, guárdala","Sí, guarda la prestación","Perfecto, guárdala","Está bien","Correcto"])
+    assert.equal(reply(save,text),undefined,text);
+  for(const text of ["No","No la guardes","Sí, pero es la 26","Espera","Cambia la cara"])assert.equal(reply(save,text),"review_declined",text);
+  assert.equal(reply(save,"Guárdala","No, espera"),"review_declined");
+  // Una secuencia de pantalla puede eliminar, enviar o cobrar: exige un «sí» o repetir la orden del botón nombrado.
+  const press="Falta «Guardar» en «Nueva nota». ¿Lo hago?",remove="Falta «Eliminar». ¿Lo hago?";
+  for(const text of ["Sí","Guárdala","Sí, guárdalo","Perfecto, guárdala"])assert.equal(reply(press,text),undefined,text);
+  assert.equal(reply(remove,"Elimínalo"),undefined);
+  for(const text of ["Abra la boca","Guárdalo","Está bien"])assert.equal(reply(remove,text),"review_reply_not_affirmative",text);
+  assert.equal(reply(remove,"No lo elimines"),"review_declined");
+});

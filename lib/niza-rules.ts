@@ -110,7 +110,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "coordinacion-turno-destino-recibo", tipo: "motor", motores: "base",
     orden: ["comprueba si se guardo", "antes de volver a intentarlo", "repetir", "reintentar", "ya se guardo"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
-    regla: "Mantén el destino de cada orden. Si cambia la ficha o la respuesta pertenece a otro turno, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",
+    regla: "Mantén el destino de cada orden. Una frase posterior que no niega ni corrige no anula la orden ya aceptada. Si cambia la ficha, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",
     codigo: { archivo: "lib/niza-execution.ts", contiene: "TurnEffects" },
     origen: { fecha: "2026-12-25", motivo: "Se detectaron órdenes de voz incompletas, reintentos y respuestas sin evidencia en varios módulos." },
     prueba: "tests/niza-execution.test.mjs", estado: "vigente",
@@ -640,7 +640,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "presupuesto-orden-sobrevive-ruido", tipo: "clic-espera", motores: "presupuestos",
     orden: ["guarda", "presupuest", "ruido", "voz"], ejemplo: "Guárdalo (con ruido o eco justo después)",
-    regla: "Un ruido o el eco de Niza no borra la orden de voz ya transcrita ni cambia de turno: el turno nuevo empieza solo con palabras. Mientras se oye voz nueva sin resolver, la orden anterior no autoriza escribir; si era ruido, vuelve a valer, y si era otra orden, la reemplaza (por ejemplo «No, espera»).",
+    regla: "Un ruido o el eco de Niza no borra la orden de voz ya transcrita ni cambia de turno: el turno nuevo empieza solo con palabras. La orden aceptada sigue en pie aunque después se oiga otra frase; la detienen un «no», una corrección (otro dato, monto o fecha) u otra ficha (por ejemplo «No, espera»).",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "presupuestos" },
     origen: { fecha: "2026-12-20", motivo: "A las 7:59 save_budget_draft respondió tres veces «Todavía no llegó completa la orden de voz»: un speech_started sin palabras borraba la orden ya transcrita." },
     prueba: "tests/live-transcript-turn.test.mjs", estado: "vigente",
@@ -1172,7 +1172,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "respuesta-voz-sin-cierre", tipo: "confirmacion", motores: "base",
     orden: ["marca la pieza", "marcala", "si marcala"], ejemplo: "Marca la pieza ausente",
-    regla: "Toda pregunta que espera un «sí» por voz sigue la misma compuerta: cuando el profesional contesta, repite una vez la llamada con su confirmationId, sin esperar el cierre de la transcripción. Marcar el odontograma, guardar el periodontograma o corregir una evolución aceptan cualquier respuesta que no niegue ni corrija. Anular, eliminar, cobrar, firmar, enviar y lo demás exigen un «sí» claro. Si vuelve bloqueada, di la causa y haz de nuevo la pregunta una sola vez, por voz.",
+    regla: "Toda pregunta que espera un «sí» por voz sigue la misma compuerta: cuando el profesional contesta, repite una vez la llamada con su confirmationId, sin esperar el cierre de la transcripción. Marcar el odontograma, registrar una prestación («¿La guardo?»), guardar el periodontograma o corregir una evolución aceptan cualquier respuesta que no niegue ni corrija. Anular, eliminar, cobrar, firmar, enviar y lo demás exigen un «sí» claro. Si vuelve bloqueada, di la causa y haz de nuevo la pregunta una sola vez, por voz.",
     codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "export const savesToRecord" },
     origen: { fecha: "2026-12-26", motivo: "Luis: «funcionó con evolución y tuvo el mismo problema con odontograma». mark_teeth se bloqueó dos veces porque no llegó el cierre de la frase." },
     prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",

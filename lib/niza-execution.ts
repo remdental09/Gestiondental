@@ -61,8 +61,10 @@ export class TurnEffects {
  private turn=-1;
  // Ambas entradas reservan en el mismo punto, después de resolver el destino.
  // Si cambió durante una espera, no consumir el permiso ni ocupar otra ficha.
- reserveOrder(input:{turn:number;name:string;args:Args;patient:unknown;explicitPatient?:number;stale:boolean}){
-  const {turn,name,args,patient,explicitPatient,stale}=input;
+ // `courtesySince`: el turno actual es solo «gracias» o «por favor»; la última orden es la de ese turno.
+ reserveOrder(input:{courtesySince?:number;turn:number;name:string;args:Args;patient:unknown;explicitPatient?:number;stale:boolean}){
+  const {name,args,patient,explicitPatient,stale,courtesySince}=input;
+  const turn=courtesySince!==undefined&&courtesySince<=this.turn?this.turn:input.turn;
   if(conflictingPatient(explicitPatient,args.patientId)||conflictingPatient(explicitPatient,patient))
     return {blocked:true as const,reason:"patient_mismatch",executed:false as const,message:"El destino cambió. Comprueba la ficha."};
   if(stale)return {blocked:true as const,reason:"stale_turn",executed:false as const,message:"La orden o la ficha cambió antes de ejecutar. Verifica el destino."};
