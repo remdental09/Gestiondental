@@ -126,7 +126,7 @@ import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
 import { channelCausalStage } from "@/lib/niza-causal-trace";
-import { ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
+import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { changesOrder, onlyCourtesy, orderStands, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
@@ -1799,7 +1799,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         }
         const previous=voiceConfirmations.active();
         const offer=voiceConfirmations.ask(name,args,question,now,pendingDrafts);
-        reviewReplyRef.current.offered(offer.confirmationId,budgetTurnRef.current,offer.question,name);
+        reviewReplyRef.current.offered(offer.confirmationId,budgetTurnRef.current,offer.question,executionPolicy(name,args).tool);
         if(previous?.id!==offer.confirmationId){
           inputTurns.asked();
           setManualReview(null);
@@ -1885,7 +1885,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if(!asked)return false;
           reviewReplyRef.current.recovered(full);
           if(withdrawsReviewSave(full))reviewWithdrawalsRef.current++;
-          return sameReviewAnswer(partial,full,asked.name);
+          return reviewReplyRef.current.completesDelivery(asked.id,partial,full)||sameReviewAnswer(partial,full,asked.name);
         },
         observeOverlap:state=>monitor.channelEvent(state==="preserved"?"backup_overlap_preserved":state==="discarded"?"backup_overlap_discarded":"backup_overlap"),
         unverifiedVoice:clearManualOnSpeech,suspendAuthority:invalidateRecoveredAuthority,
@@ -2097,7 +2097,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             }catch{/* La captura privada nunca interviene en la operación. */}
             clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"call_final":"call_partial");
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
-            const docRequest=observeDocumentRequest(observe);
             let activityToken = 0;
             let referenceShown = false;
             let stepId = 0;
@@ -2241,7 +2240,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Un texto dictado («Motivo del rechazo») viaja en `answer`: es contenido, no un «sí», y sigue por sus controles.
               // Si la transcripción sí cerró, lo que no se guarda en la ficha sigue por sus controles de siempre.
               const recordSave=savesToRecord(item.name)||reviewReplyRef.current.savesRecord(callArgs.confirmationId);
-              const answerCall=voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
+              const deliveryReply=voiceInput&&isDelivery(policy.tool)&&typeof callArgs.confirmationId==="string";
+              const answerCall=deliveryReply||voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
                 (recordSave||!budgetTranscriptFinalRef.current||transcriptFreshRef.current||!!reviewReplyRef.current.problem(String(callArgs.confirmationId)));
               const reportGate=(gate:Parameters<typeof reportReviewGate>[1],reason?:ReviewGateReason,ms=0)=>{
                 if((reviewCall||answerCall)&&!replay)reportReviewGate(observe,gate,reason,budgetTranscriptFinalRef.current,transcriptFreshRef.current,ms);
@@ -2262,12 +2262,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 observe(!recoveryValid()||!transcriptRecovery?"capture_unavailable":transcriptRecovery.captureStage(answerId),"uncertain");
               };
               if((voiceReview||answerCall)&&parsedInput){
-                // Igual que en presupuestos, tras la pregunta la llamada de Niza basta. Se comprueba la propuesta exacta y que
-                // alguien contestó sin negar ni corregir; nunca se exige el cierre de la frase.
+                // Una respuesta a un envío exige una afirmación del profesional vinculada
+                // a la pregunta vigente. El modelo no puede contestar por él.
                 const started=performance.now();
                 const reply=reviewReplyRef.current;
                 const problem=():ReviewGateReason|undefined=>{
                   if(!answerId)return bindingReason??"review_order_binding";
+                  if(deliveryReply&&callArgs.answer!==undefined)return "review_model_answer";
                   if(responseOutdated())return "review_provider_stale";
                   if(originScope!==handoffScope.current)return "review_scope_changed";
                   if(reviewCall&&explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId)return "review_screen_target";
@@ -2279,13 +2280,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 const undecided=()=>{
                   const reason=problem();
                   // Una voz recién oída puede ser un «no»: sus palabras tienen un momento para llegar.
+                  if(!reason&&isDelivery(policy.tool)&&answering())return true;
                   return reason==="review_turn_same"||reason==="review_reply_not_affirmative"||!reason&&(transcriptFreshRef.current||performance.now()-localVoiceAt<1500||!speechSettled(600)||reply.wordless&&answering());
                 };
-                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current?4500:2500)){
+                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current?4500:2500)){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
-                const reason=replay?"review_order_binding":problem();
+                const reason=replay?"review_order_binding":problem()??
+                  (isDelivery(policy.tool)&&answering()?"review_final_missing":undefined);
                 const waited=performance.now()-started;
                 if(!reason){
                   directReview=true;if(reviewCall||recordSave)acceptReview();
@@ -2294,7 +2297,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   observe("confirmation_direct","ok",waited);
                 }else{
                   const unanswered=reason==="review_turn_same";
-                  const askAgain=answerCall&&(unanswered||reason==="review_reply_not_affirmative");
+                  const askAgain=answerCall&&(unanswered||reason==="review_reply_not_affirmative"||reason==="review_final_missing");
                   if(askAgain)inputTurns.asked();
                   lateConfirmationStop={blocked:true,executed:false,saved:false,reason:unanswered?"transcript_pending":"confirmation_changed",
                     message:askAgain
@@ -2303,8 +2306,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       ?"Todavía no se oyó una respuesta a la pregunta. Lo preparado sigue intacto; espera la respuesta sin repetir la acción."
                       :"La respuesta no autoriza guardar o cambió la propuesta. Conserva lo preparado: aplica la corrección si la hubo y pregunta una sola vez por la versión vigente."};
                   if(!replay){
+                    if(askAgain)observeCapture();
                     if(unanswered){
-                      observeCapture();
                       try{review?.unanswered(answerId!,diagnosticTurn);}catch{/* Solo diagnóstico. */}
                     }
                     reportGate("review_gate_late",reason,waited);
@@ -2632,8 +2635,16 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
               const patientConflict=conflictingPatient(explicitScope,callArgs.patientId);
+              // Una cortesía después de la respuesta no cambia el permiso. Una orden nueva,
+              // otra persona, otra pregunta, una rectificación o un vencimiento sí lo invalidan.
+              const deliveryStands=()=>!!answerId&&answerCall&&directReview&&isDelivery(policy.tool)&&
+                voiceConfirmations.active()?.id===answerId&&reviewReplyRef.current.accepted(answerId)&&
+                originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                editAtCall===navigationRevision()&&inputTurns.replyInWindow()&&!transcriptFreshRef.current&&
+                withdrawalsAtCall===reviewWithdrawalsRef.current&&lastOrderTurnRef.current===budgetTurnAtCall&&
+                onlyCourtesy(utteranceRef.current);
               const contextGate=(kind:string,scopeChanged:boolean)=>executionContextProblem({
-                kind,turnCurrent:(turnIsCurrent()||orderHolds())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds(),scopeChanged
+                kind,turnCurrent:(turnIsCurrent()||orderHolds()||deliveryStands())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds()&&!deliveryStands(),scopeChanged
               });
               const staleEffect = accepted ? (reviewStands()?undefined:"turn_sequence" as const) : contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current&&patientAtCall===screenRef.current?.patientId);
               const budgetNotSaved=item.name==="save_budget_draft"||item.name==="make_budget"?{saved:false}:undefined;
@@ -2745,9 +2756,31 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const effectPatient=callArgs.patientId??(savingDocument&&draftAtCall?draftAtCall.patientId:budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
               const receiptPatient=callArgs.patientId??(policy.kind==="effect"&&item.name!=="fill_new_patient_form"&&!editorKeyAtCall?effectPatient:undefined);
               const changedBeforeDispatch=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect" && contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current);
+              // Revalidar después de las esperas de la cola. El ejecutor consume el permiso
+              // una sola vez contra sus datos definitivos, incluidos folio y destinatario.
+              if(!taskStop&&answerCall&&isDelivery(policy.tool)&&answerId&&
+                 (reviewReplyRef.current.problem(answerId)||transcriptFreshRef.current||!inputTurns.replyInWindow())){
+                observe("confirmation_mismatch","blocked");
+                taskStop={blocked:true,message:"La respuesta cambió. Conserva lo preparado y confirma el envío antes de continuar."};
+              }
               if(!taskStop&&!retryReasoning&&!engineCall&&withdrawn()){
                 observe("order_declined","blocked");taskStop=withdrawal();
               }
+              // Entre la vista previa y el POST puede entrar una negativa. Al llegar aquí el
+              // permiso puede estar consumido por el ejecutor, pero la respuesta sigue vinculada.
+              const observedDocumentRequest=observeDocumentRequest(observe);
+              const docRequest:typeof fetch=(input,init)=>{
+                if(init?.method==="POST"&&policy.tool==="document_email"&&answerCall&&answerId&&
+                  (!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||
+                   channel.readyState!=="open"||stopLedgerRef.current.stopped||uiPausedRef.current||
+                   patientAtCall!==screenRef.current?.patientId||originScope!==handoffScope.current||
+                   transcriptFreshRef.current||!inputTurns.replyInWindow()||withdrawn()||
+                   withdrawalsAtCall!==reviewWithdrawalsRef.current||!reviewReplyRef.current.accepted(answerId))){
+                  observe("confirmation_mismatch","blocked");
+                  return Promise.resolve(Response.json({error:"La autorización cambió antes de enviar. Revisa el documento y vuelve a confirmar."},{status:409}));
+                }
+                return observedDocumentRequest(input,init);
+              };
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
                 turn:budgetTurnRef.current,name:item.name,args:callArgs,patient:effectPatient,explicitPatient:explicitScope,
@@ -4324,7 +4357,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 // Las preguntas que arma otro módulo (documentos, clics, correos) también esperan su respuesta aquí.
                 if(voiceInput&&output.includes('"needsVoiceConfirmation":true'))try{
                   const asked=JSON.parse(output) as {confirmationId?:unknown;question?:unknown};
-                  if(typeof asked.confirmationId==="string"&&typeof asked.question==="string")reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,item.name);
+                  if(typeof asked.confirmationId==="string"&&typeof asked.question==="string"&&
+                    originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId){
+                    // Identidad interna para el permiso, operación efectiva para interpretar la voz.
+                    const offer={needsVoiceConfirmation:true as const,done:false as const,confirmationId:asked.confirmationId,question:asked.question,message:""};
+                    if(voiceConfirmations.attach(item.name,offer))inputTurns.asked();
+                    reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,policy.tool);
+                  }
                 }catch{/* Un texto que no es JSON no trae preguntas. */}
                 channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                 awaitingToolReplyRef.current = true;

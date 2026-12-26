@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Coordinación de Niza · 26 de diciembre de 2026
+
+[Auditoría de los 162 tipos](NIZA-COORDINACION.md). Una pregunta de otro ejecutor se vincula a la recuperación de audio solo con un permiso vigente emitido localmente. Se distingue la operación efectiva de la herramienta que gestiona el permiso. La cola y la recuperación comparten política. La reserva es temporal por sesión. Los efectos conservan sus controles de destino y comprobante. Sigue pendiente la validación acústica en dispositivos físicos.
+
 ## Saludo de Manos libres en Android · 26 de diciembre de 2026
 
 A las 18:08 se pidió el saludo a los 2 ms. Hubo evento de salida a los 1.358 ms, entrada parcial a los 6.749 ms y señal del halo a los 8.013 ms. Las 15 revisiones de parciales no registraron solicitud de recuperación. Sin grabación ni energía original no se puede atribuir una causa única.

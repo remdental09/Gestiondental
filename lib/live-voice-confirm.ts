@@ -137,6 +137,15 @@ export function askVoiceConfirmation(name: string, args: Record<string, unknown>
   };
 }
 
+// Solo vincula una pregunta creada por la aplicación. La propuesta se reconstruye
+// desde la clave privada ya normalizada, nunca desde argumentos repetidos por Live.
+export function registeredQuestion(name:string,id:string,question:string,now=Date.now()){
+  const item=pending.get(id);
+  if(!item||item.expires<=now||item.question!==question||!item.key.startsWith(name+":"))return;
+  const args=JSON.parse(item.key.slice(name.length+1)) as Record<string,unknown>;
+  return {key:item.key,args:{...args,confirmationId:id}};
+}
+
 /** Consulta sin consumir. Una confirmación tardía siempre debe pasar después por takeVoiceConfirmation. */
 export function expiredReviewQuestion(id:string,args:Record<string,unknown>,now=Date.now()){
   const offer=pending.get(id);

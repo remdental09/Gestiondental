@@ -6,7 +6,7 @@ import {createServer} from "node:http";
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 const require=createRequire(import.meta.url);
-const {chromium}=require("playwright-core");
+const {chromium,webkit}=require("playwright-core");
 const {build}=require("esbuild");
 const {outputFiles:[app]}=await build({stdin:{contents:`
  import {GptLivePanel} from './components/gpt-live-panel';
@@ -26,7 +26,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  createRoot(document.querySelector('#app')).render(<GptLivePanel taskScope={"a".repeat(64)} floating recordsReady onNewPatient={intake} onDocumentPatient={id=>({ok:true,patient:{id,name:'Ficha Ficticia',email:''},alerts:[]})} screen={window.recipe?{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}:{section:'Pacientes'}}/>);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-26T12:00:00Z"'},
  plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
+const browser=process.env.WEBKIT?await webkit.launch({executablePath:process.env.WEBKIT}):await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
 const phone={viewport:{width:390,height:850},isMobile:true,hasTouch:true};
 const profiles=[
  ["PC",{userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",viewport:{width:1280,height:850}}],
@@ -38,6 +38,10 @@ const review=["save_clinical_review",{patientId:101,reviewId:"fixture",revision:
 const recipe=["fill_clinical_document",{kind:"receta",patientId:101,save:true}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
+ ...[["Mánd|aselo",1],["Sí,| no lo envíes",0],["A otro correo",0],["Mánd",0],["Mándaselo",0],["Mánd",1,"Mándaselo"]].map(([heard,runs,completion])=>({
+   name:"consentimiento 18:44 / "+heard+(completion?" con respaldo":""),tool:["fill_clinical_document",{kind:"consentimiento",patientId:101,documentId:9,email:true}],heard,runs,
+   backup:completion??heard.replaceAll("|","")
+ })),
  ...["completed","done","ambigua","negativa","trozos","orden","escritura","no por trozos","sin palabras"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
  {name:"recordatorio cuyo contenido lleva un «no»",tool:reminder,heard:"Recuérdame mañana que no le cobres el control a Ana",backup:"Recuérdame mañana que no le cobres el control a Ana",runs:1},
  {name:"recordatorio con un «no» sobre otros",tool:reminder,heard:"Recuérdame el viernes, no canceles los otros",backup:"Recuérdame el viernes, no canceles los otros",runs:1},
@@ -72,11 +76,15 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+ for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
   if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=toolName==="save_clinical_review";
+  const delivery=args.email===true;
+  const to="test@example.invalid";
+  let sent=0,previews=0;
+  if(delivery)document={id:9,patientId:101,status:"emitido",verifyToken:"fixture",registration:{qrUrl:"fixture"},kind:"consentimiento",createdAt:"2030-01-01T00:00:00Z",title:"Consentimiento",content:"{}"};
   const handle=async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -90,6 +98,17 @@ try{
    if(path==="/api/recordatorios"){
     if(body.action==="create"){if(queued&&!reminders)await new Promise(resolve=>setTimeout(resolve,1300));reminders++;item={id:1,text:body.text};}
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
+   }
+   if(delivery&&path==="/api/documentos/enviar"&&request.method()==="GET"){
+    if(heard==="Mándaselo"&&++previews===2){
+      await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"No lo mandes",event_id:"withdraw"}));
+    }
+    return route.fulfill({json:{preview:{patientName:"Ficha Ficticia",to}}});
+   }
+   if(delivery&&path==="/api/documentos/firma"){
+    sent++;
+    assert.deepEqual(body,{id:9,expectedTo:to,action:"correo"});
+    return route.fulfill({json:{signature:{status:"pendiente",linkActive:true},mailed:{to}}});
    }
    if(path==="/api/documentos"){
     if(request.method()==="POST"){folios++;document={id:9,patientId:101,status:"borrador",createdAt:"2030-01-01T00:00:00Z",...body,title:"Receta",content:typeof body.content==="string"?body.content:JSON.stringify(body.content)};return route.fulfill({json:{ok:true,document}});}
@@ -216,6 +235,40 @@ try{
     }else await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().waitFor({timeout:4000});
     assert.equal(reminders,0);assert.deepEqual(errors,[]);
     console.log("OK",profile,name);return;
+   }
+   if(delivery){
+    const invoke=async(id,tool,data)=>{
+      await page.evaluate(({id,tool,data})=>{
+        window.receipt=null;
+        mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
+        mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item:{type:"function_call",call_id:id,name:tool,arguments:JSON.stringify(data)}}});
+        mock.emit({type:"response.event",event:{type:"response.completed",response:{id}}});
+      },{id,tool,data});
+      await page.waitForFunction(()=>!!window.receipt,null,{timeout:12000});
+      return page.evaluate(()=>window.receipt);
+    };
+    await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Busca a Ficha Ficticia"}));
+    await invoke("find","find_patient",{query:"Ficha Ficticia"});
+    await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Envía el consentimiento por correo"}));
+    const offer=await invoke("ask",toolName,args);
+    assert.ok(offer.needsVoiceConfirmation&&offer.confirmationId,JSON.stringify(offer));
+    assert.equal(sent,0);
+    await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:Math.round(performance.now())}),offer.question);
+    await page.waitForTimeout(700);
+    await voice(400,heard);
+    const answer={...args,confirmationId:offer.confirmationId};
+    const result=await invoke("reply",toolName,answer);
+    assert.equal(sent,runs,JSON.stringify(result));
+    if(heard==="Mándaselo")assert.equal(previews,2);
+    if(heard==="Mánd"&&runs)assert.equal(uploads,1);
+    if(runs){
+      assert.equal(result.emailed,true);
+      await invoke("repeat",toolName,answer);
+      assert.equal(sent,1);
+    }
+    assert.deepEqual(errors,[]);
+    console.log("OK",profile,name,"envíos simulados",sent);
+    return;
    }
    if(isRecipe){
     // La receta queda preparada con otra orden, ya terminada.

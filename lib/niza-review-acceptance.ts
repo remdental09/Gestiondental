@@ -49,6 +49,7 @@ const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante proced
 /** Envíos por correo: la pregunta ya leyó el destinatario (26-dic-2026, Luis: «Revisa el centro de diagnóstico»; «sí, mándalo»
  * quedaba bloqueado porque la pregunta decía «¿Envío…?»). Basta un «sí» o una orden de envío al comenzar, dicho como sea. */
 const sends=new Set(["send_budget_email","send_appointment_email","document_email","digest_send"]);
+export const isDelivery=(name:string)=>sends.has(name);
 const sendOrder=/^(?:envi|mand|remit|despach)(?:a|e|al[ao]s?|ale|ales|asel[ao]s?|emosl[ao]s?|arl[ao]s?|ar)$/;
 const sendYes=/^(?:claro|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|correcto|exacto|perfecto|afirmativo|de acuerdo|por supuesto)\b/;
 const sendLater=/\b(?:otr[ao]s?|copia|tambien|ademas|despues|luego|manana|cuando|antes|primero|solo|solamente|si no)\b/;
@@ -123,12 +124,20 @@ export class ReviewReply {
     return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
       this.onlyAsked(said)&&(yesWords.test(said)||said.split(" ").some(word=>this.asked(word)));
   }
+  // No aceptar un "sí" parcial cuando el audio completo lo rectifica.
+  // Esta comparación permite completar una palabra truncada, nunca inventarla.
+  completesDelivery(id:string,partial:string,full:string){
+    const prefix=words(partial);
+    return this.awaits(id)&&sends.has(this.name)&&!!prefix&&words(full).startsWith(prefix)&&
+      !this.withdraws(partial)&&!this.withdraws(full)&&!/[¿?]/.test(full)&&this.affirms(full);
+  }
   hear(turn:number,heard:string){
     const text=aboutAction(this.name,heard);
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
+    else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(said,this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
