@@ -28,7 +28,7 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
  }catch{return {state:"connection"};}
  let words="";
  const result=await new Promise<Verdict>(resolve=>{
-   let started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0,ambiguous=false;
+   let matched=false,started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0,ambiguous=false;
    let stream:ReturnType<typeof setInterval>|undefined,grace:ReturnType<typeof setTimeout>|undefined;
    let state:Verdict["state"]="timeout";
    const end=(closed=false,seconds?:number)=>{
@@ -50,11 +50,15 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
      if(done||typeof e.data!=="string")return;
      try{
        const m=JSON.parse(e.data);
-       if(m.type==="session.closed"){if(!closing)state="provider";end(true,typeof m.usage?.seconds==="number"?m.usage.seconds:undefined);return;}
-       if(closing)return;
+       if(m.type==="session.closed"){if(!closing)state="provider";
+         if((m.session?.model&&m.session.model!==model)||(!matched&&m.session?.model!==model&&state==="ok"))state="model";
+         end(true,typeof m.usage?.seconds==="number"?m.usage.seconds:undefined);return;}
+       if(closing&&state!=="ok")return;
+       if(closing&&m.type==="error"){state="provider";return;}
        if(m.type==="error"){close("provider");return;}
        if(m.type==="session.started"&&!started){
-         if(m.session?.model!==model){close("model");return;}
+         matched=m.session?.model===model;
+         if(m.session?.model&&!matched){close("model");return;}
          started=true;
          stream=setInterval(()=>{
            if(done||closing)return;
@@ -68,7 +72,7 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
        if(m.type==="session.input_transcript.delta"&&typeof m.delta==="string")words=(words+m.delta).slice(-800);
        const event=m.type==="response.event"?m.event:m;
        if(event?.type==="response.output_item.done"&&event.item?.type==="function_call"){
-         calls++;
+         calls++;if(closing)state="ambiguous";
          const action=JSON.parse(event.item.arguments).action;
          if(event.item.name!=="decidir"||!goal(action))ambiguous=true;
          else heard=action;

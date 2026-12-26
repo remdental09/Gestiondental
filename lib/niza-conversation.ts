@@ -45,20 +45,21 @@ export async function replayIncident(row:Pick<Operation,"tool"|"result"|"points"
  const channel=new LiveInputTurns();
  let before=false,called=false,split=false,delay:number|undefined;
  for(const [event,ms] of sample){
-  if(event==="call_received"){called=true;continue;}
+  if(event==="call_received"){
+    called=true;channel.read({type:"response.output_item.done",item:{type:"function_call"}},ms);continue;
+  }
   if(event==="speech_start")channel.read({type:"input_audio_buffer.speech_started"},ms);
-  if(event==="output_start")channel.read({type:"session.output_transcript.delta",delta:"…"},ms);
+  if(event==="output_start")channel.read({type:"session.output_transcript.delta",delta:"…",start_ms:800,end_ms:900},ms);
   if(event==="partial"){
-    if(!called){channel.read({type:"session.input_transcript.delta",delta:"Sí, guár"},ms);before=true;}
+    if(!called){channel.read({type:"session.input_transcript.delta",delta:"Sí, guár",start_ms:100,end_ms:330},ms);before=true;}
     else if(before&&delay===undefined){
-      channel.read({type:"response.output_item.done",item:{type:"function_call"}},0);
-      split=channel.read({type:"session.input_transcript.delta",delta:"dala"},ms)?.begin===true;
+      split=channel.read({type:"session.input_transcript.delta",delta:"dala",start_ms:330,end_ms:600},ms)?.begin===true;
       delay=ms;
     }
   }
   if(event==="final")channel.read({type:"session.input_transcript.done",transcript:"Sí, guárdala"},ms);
  }
- const turn=delay!==undefined&&row.signal==="stale_turn";
+ const turn=delay!==undefined&&timeline?.dropped===0&&(row.signal==="stale_turn"||stages.includes("stale_turn"));
  if(!scenario&&!turn)return {key,reason:finding.reason,status:"insufficient" as const};
  const {trial}=await runTrial(key,scenario??"complete",row,undefined,turn&&!row.tool.includes("email"));
  return {key,reason:finding.reason,scenario,delay,status:!trial.ok?"failed" as const:turn&&split?"split" as const:"passed" as const};

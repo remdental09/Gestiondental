@@ -66,7 +66,7 @@ export default function ConversationLab(){
    setBusy(true);setResult(undefined);setMessage("");
    try{
      const res=await fetch(endpoint+"?"+new URLSearchParams({op,expected:g,kind}),{
-       method:"POST",headers:{"Content-Type":"application/octet-stream",...(op==="retain"?{"X-Lab-Consent":"nightly-7d":{}})},
+       method:"POST",headers:{"Content-Type":"application/octet-stream",...(op==="retain"?{"X-Lab-Consent":"nightly-7d"}:{})},
        body:op==="delete"?undefined:clip?.pcm.buffer
      });
      if(res.status===429){setMessage("Espera diez segundos antes de repetir la prueba.");return;}
