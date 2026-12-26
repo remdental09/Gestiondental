@@ -49,6 +49,8 @@ const cases=[
  ...[["por favor",1],["abre un poco más la boca",1],["no, no la guardes",0],["mejor cada doce horas",0]].map(([late,runs])=>
   ({name:"tardío al guardar la receta: "+late,tool:recipe,heard:"Guárdala",backup:"Guárdala",late,runs})),
  {name:"tardío repetido por cortesía",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"por favor",again:true,runs:1},
+ // La misma respuesta de Niza trae dos veces la acción y entre medio se oye otra conversación (revisión del #1249).
+ {name:"tardío repetido en la misma respuesta",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"abre un poco más la boca",again:"misma",runs:1},
  {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
@@ -239,8 +241,8 @@ try{
     else{
      if(again){await call("c0",args);await page.waitForFunction(()=>!!window.receipt);await page.evaluate(()=>{window.receipt=undefined});}
      await voice(200,late);
-     if(again)await page.evaluate(()=>mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r2"}}}));
-     await (again?page.evaluate(({name,args})=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r2",item:{type:"function_call",call_id:"c1",name,arguments:JSON.stringify(args)}}}),{name:toolName,args}):call("c1",args));
+     if(again===true)await page.evaluate(()=>mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r2"}}}));
+     await (again===true?page.evaluate(({name,args})=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r2",item:{type:"function_call",call_id:"c1",name,arguments:JSON.stringify(args)}}}),{name:toolName,args}):call("c1",args));
     }
    }else await call("c1",args);
    await page.waitForFunction(()=>!!window.receipt);

@@ -62,44 +62,48 @@ export class TurnEffects {
  // Ambas entradas reservan en el mismo punto, después de resolver el destino.
  // Si cambió durante una espera, no consumir el permiso ni ocupar otra ficha.
  // `courtesySince`: el turno actual es solo «gracias» o «por favor»; la última orden es la de ese turno.
- reserveOrder(input:{courtesySince?:number;turn:number;name:string;args:Args;patient:unknown;explicitPatient?:number;stale:boolean}){
+ // `response`: la misma acción pedida dos veces en una respuesta de Niza es una repetición, aunque entre medio se oiga otra frase.
+ reserveOrder(input:{courtesySince?:number;response?:string;turn:number;name:string;args:Args;patient:unknown;explicitPatient?:number;stale:boolean}){
   const {name,args,patient,explicitPatient,stale,courtesySince}=input;
   const turn=courtesySince!==undefined&&courtesySince<=this.turn?this.turn:input.turn;
   if(conflictingPatient(explicitPatient,args.patientId)||conflictingPatient(explicitPatient,patient))
     return {blocked:true as const,reason:"patient_mismatch",executed:false as const,message:"El destino cambió. Comprueba la ficha."};
   if(stale)return {blocked:true as const,reason:"stale_turn",executed:false as const,message:"La orden o la ficha cambió antes de ejecutar. Verifica el destino."};
-  return this.reserve(turn,name,args,patient);
+  return this.reserve(turn,name,args,patient,input.response);
  }
- private seen=new Map<string,"pending"|"done"|"uncertain">();
- reserve(turn:number,name:string,args:Args,patient:unknown):Reservation|{blocked:true;reason:string;message:string;executed:false}|undefined{
+ private seen=new Map<string,{state:"pending"|"done"|"uncertain";turn:number;response?:string}>();
+ reserve(turn:number,name:string,args:Args,patient:unknown,response?:string):Reservation|{blocked:true;reason:string;message:string;executed:false}|undefined{
   const {tool,kind}=executionPolicy(name,args);
   // El motor de presupuestos conserva su recibo exacto, incluida la revisión y el editor visible.
   if(kind==="read"||kind==="navigation"||kind==="observation"||tool==="save_budget_draft")return;
   if(turn<this.turn)return {blocked:true,reason:"stale_turn",executed:false,message:"La orden cambió. No se repitió la acción."};
-  if(turn!==this.turn){this.turn=turn;this.seen.clear();}
+  this.turn=turn;
   const input={...args};
   delete input.confirmationId;
   if(valid(patient)&&input.patientId===patient)delete input.patientId;
   const key=JSON.stringify([tool,patient??null,canonical(input)]);
-  const prior=this.seen.get(key);
+  const last=this.seen.get(key);
+  const prior=last&&(last.turn===turn||!!response&&last.response===response)?last.state:undefined;
   if(prior)return {blocked:true,reason:"same_turn_retry",executed:false,message:prior==="done"?
    "La misma acción ya se ejecutó en este turno. Consulta su resultado sin repetirla.":
    "Hay una acción igual sin resultado comprobado. Verifica por lectura antes de continuar."};
-  this.seen.set(key,"pending");
+  const entry={state:"pending" as "pending"|"done"|"uncertain",turn,response};
+  this.seen.delete(key);this.seen.set(key,entry);
+  if(this.seen.size>200)this.seen.delete(this.seen.keys().next().value!);
   return {finish:(output:string)=>{
-   if(turn!==this.turn)return;
+   if(this.seen.get(key)!==entry)return;
    let v:Args;
-   try{v=JSON.parse(output);}catch{this.seen.set(key,"uncertain");return;}
+   try{v=JSON.parse(output);}catch{entry.state="uncertain";return;}
    if(!v||typeof v!=="object"||v.uncertain||v.partial||v.verificationUnavailable||v.verificationFailed||v.verified===false){
-    this.seen.set(key,"uncertain");return;
+    entry.state="uncertain";return;
    }
    if(v.saved===true||v.sent===true||v.emitted===true||v.emailed===true||v.deleted===true||v.updated===true||
       v.verified===true||v.pressed===true||v.discarded===true||v.applied===true||Number(v.applied)>0){
-    this.seen.set(key,"done");return;
+    entry.state="done";return;
    }
    if(v.needsVoiceConfirmation||v.needsConfirmation||v.question||v.nextQuestion||v.needsChoice||v.blocked||v.cancelled||
       v.needsPriceDecision||v.executed===false||v.retryWithHigherReasoning){this.seen.delete(key);return;}
-   this.seen.set(key,v.ready===true||v.done===true||v.prepared===true||v.ok===true?"done":"uncertain");
+   entry.state=v.ready===true||v.done===true||v.prepared===true||v.ok===true?"done":"uncertain";
   }};
  }
 }

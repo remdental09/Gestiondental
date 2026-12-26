@@ -27,3 +27,11 @@ test("pedir lo mismo tras un «gracias» es una repetición; tras una orden nuev
  assert.ok(onlyCourtesy("Por favor, gracias"));
  for(const said of ["sí","otra vez","guárdala, por favor",""])assert.equal(onlyCourtesy(said),false,said);
 });
+test("la misma acción dos veces en una respuesta es una repetición aunque se oiga otra frase",()=>{
+ const effects=new TurnEffects(),call={turn:4,name:"create_reminder",args:{text:"Prueba"},patient:null,stale:false,response:"r1"};
+ effects.reserveOrder(call).finish('{"saved":true}');
+ assert.equal(effects.reserveOrder({...call,turn:5}).reason,"same_turn_retry");
+ // Otra respuesta, después de otra frase, es una orden nueva; y su repetición tampoco se escribe.
+ assert.ok(effects.reserveOrder({...call,turn:5,response:"r2"}).finish);
+ assert.equal(effects.reserveOrder({...call,turn:5}).reason,"same_turn_retry");
+});

@@ -2702,7 +2702,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 observe("order_declined","blocked");taskStop=withdrawal();
               }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
-                courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,
+                courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
                 turn:budgetTurnRef.current,name:item.name,args:callArgs,patient:effectPatient,explicitPatient:explicitScope,
                 stale:!!changedBeforeDispatch||reviewCall&&!reviewStands()
               }):undefined;
