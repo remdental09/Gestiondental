@@ -3,6 +3,10 @@ import {getChatGPTUser,personalIdOf,spaceRoleOf} from "@/app/chatgpt-auth";
 import {budgetPdfDigest} from "@/lib/budget-document-proof";
 import {bindings} from "@/app/niza-operations-db";
 import {maxIncidentBytes,readRecording,type Entry} from "@/lib/niza-audio-incident";
+import {claim} from "@/app/niza-lab";
+import {aiLimitResponse,trackAi} from "@/app/ai-guard";
+import {pcm16} from "@/lib/niza-conversation";
+import {liveLab} from "@/lib/niza-live-lab";
 import {incidentVault} from "@/lib/niza-audio-vault";
 
 export const runtime="edge";
@@ -59,6 +63,25 @@ export async function POST(request:Request){
     if(body?.scope!==scope)return fail(403);
     if(action==="arm"&&body.consent===true)return json(await vault.arm());
     if(action==="delete")return await vault.remove(body)?json({ok:true}):fail(400);
+    if(action==="compare-live"&&body.consent===true){
+      const data=await vault.open(body);
+      if(!data)return fail(404);
+      const record=readRecording(data),event=record?.info.event;
+      const clip=record?.clips.reply??record?.clips.order;
+      if(!record||!event||event.id!==body.id||event.at!==body.at||!clip)return fail(409);
+      const personal=personalIdOf(user);
+      const limit=await aiLimitResponse(personal,"audio",user.email);
+      if(limit)return limit;
+      const bytes=new DataView(await clip.arrayBuffer(),44);
+      const samples=new Float32Array(bytes.byteLength/2);
+      for(let i=0;i<samples.length;i++)samples[i]=bytes.getInt16(i*2,true)/32768;
+      if(!await claim(env.BUCKET,"comparison/"+scope,String(Math.floor(Date.now()/60000))))return fail(429);
+      const result=await liveLab(env.OPENAI_API_KEY??"",scope,pcm16(samples,16000,35*48000),{
+        tool:event.tool,question:record.clips.reply?record.info.question:""
+      },null,event);
+      await trackAi(personal,{calls:1,audioSeconds:result.seconds??samples.length/16000});
+      return json(result);
+    }
     if(action==="open"){
       const data=await vault.open(body);
       if(!data)return fail(404);

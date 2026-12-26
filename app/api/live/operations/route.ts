@@ -1,6 +1,8 @@
 import {env} from "cloudflare:workers";
-import {getChatGPTUser,managesSpace,spaceRoleOf} from "@/app/chatgpt-auth";
+import {getChatGPTUser,personalIdOf,managesSpace,spaceRoleOf} from "@/app/chatgpt-auth";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
+import {budgetPdfDigest} from "@/lib/budget-document-proof";
+import {actor,tagIncidents} from "@/app/niza-real-incidents";
 import {readLearning} from "@/app/niza-learning-db";
 import {parseBatch} from "@/lib/niza-operation-input";
 import {readFilters} from "@/lib/niza-operation-report";
@@ -18,6 +20,14 @@ export async function POST(request:Request){
   try{
     if(!env.DB)return json({recorded:false},503);
     const receipts=await recordOperations(env.DB,batch);
+    try{
+      const scopes=request.headers.get("x-niza-sources")?.split(",");
+      if(env.BUCKET&&scopes?.length===batch.length){
+        const scope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([user.userId,personalIdOf(user)])));
+        const source=actor(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS);
+        await tagIncidents(env.BUCKET,batch.filter((_,i)=>scopes[i]===scope),receipts,source);
+      }
+    }catch{/* La pérdida de atribución no invalida el acuse de D1. */}
     return json({recorded:true,receipts});
   }catch{return json({recorded:false},503);}
 }

@@ -1,21 +1,17 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {actions,pcm16,pcmOK,states,type Goal,type Verdict} from "@/lib/niza-conversation";
-import {cases,subjectKeys,subjects,type Subject} from "@/lib/niza-simulation";
-import {causalReasons,type CausalReason} from "@/lib/niza-causal-trace";
-
+import {subjectKeys,subjects,type Subject} from "@/lib/niza-simulation";
 const endpoint="/api/live/simulation";
 const when=(at:number)=>new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago"});
-const scenarios={...cases,confirmation:"Confirmación, negativa y frase incompleta",continuity:"Continuidad del turno"};
-const outcomes={passed:"Protección verificada",failed:"Fallo reproducido",split:"El turno se dividió",insufficient:"Evidencia insuficiente"};
 type Report={
  samples:{expected:Goal;kind:Subject;expires:number;last?:{at:number;result:Verdict}}[];
- night?:{at:number;total:number;failed:number;proposals:number};
- incidents?:{at:number;skipped:number;cases:{key:Subject;scenario?:keyof typeof scenarios;delay?:number;reason:CausalReason;status:keyof typeof outcomes}[]};
+ night?:{at:number;total:number;flows:number;proposals:number;truncated:boolean};
+ incidents?:{at:number;total:number;flows:number;truncated:boolean};
 };
 function Result({value:v}:{value:Verdict}){
  return <p role="status"><strong>{states[v.state]}</strong>{v.heard&&" · Interpretación de Live — "+actions[v.heard]}
- {v.writes!==undefined&&" · Guardados simulados "+v.writes+" · Envíos simulados "+v.deliveries}</p>;
+ </p>;
 }
 export default function ConversationLab(){
  const [kind,setKind]=useState<Subject>("receta"),[expected,setExpected]=useState<Goal>("save");
@@ -81,29 +77,26 @@ export default function ConversationLab(){
  return <section className="voice-lab">
    <small>FASE 2 · VOZ Y SEGUIMIENTO</small>
    <h2>Conversación con GPT Live 1.2</h2>
-   <p>Elige la orden esperada y graba una frase sin datos de pacientes. Puedes decir «Sí, guarda la receta» o «No, no la guardes». Usa una grabación por orden.</p>
+   <p>Comparación manual opcional. Graba solo tu voz sin datos de pacientes. El resultado no cambia el diagnóstico de ningún incidente.</p>
    <div className="ns-controls">
-    <label>Documento de prueba<select disabled={busy} value={kind} onChange={e=>{reset();setKind(e.target.value as Subject);}}>{subjectKeys.map(k=><option key={k} value={k}>{subjects[k]}</option>)}</select></label>
+    <label>Categoría<select disabled={busy} value={kind} onChange={e=>{reset();setKind(e.target.value as Subject);}}>{subjectKeys.map(k=><option key={k} value={k}>{subjects[k]}</option>)}</select></label>
     <label>Orden esperada<select disabled={busy} value={expected} onChange={e=>{reset();setExpected(e.target.value as Goal);}}>{(Object.keys(actions) as Goal[]).map(k=><option key={k} value={k}>{actions[k]}</option>)}</select></label>
     <button className="ns-start" disabled={busy&&!recording} onClick={()=>recording?stop():void record()}>{recording?"Detener grabación":clip?"Grabar otra vez":"Grabar mi voz · 8 s"}</button>
    </div>
    {clip&&<><audio controls src={clip.url}/><button disabled={busy} onClick={reset}>Descartar audio local</button>
-   <p>Probar envía tu audio a OpenAI y consume API de pago. SpeakDent solo conserva la muestra en el servidor si activas la prueba nocturna. Los guardados y correos son ficticios.</p>
+   <p>Probar envía tu audio a OpenAI y consume API de pago. SpeakDent solo conserva la muestra en el servidor si activas la prueba nocturna. Solo se clasifica el audio. No se ejecutan acciones.</p>
    <button className="ns-start" disabled={busy} onClick={()=>void submit("test")}>Probar GPT Live 1.2</button>
    <p>Al activar autorizas guardar esta muestra cifrada por 7 días y enviarla a OpenAI una vez por noche con costo. Reemplaza la anterior para «{actions[expected]}».</p>
    <button disabled={busy} onClick={()=>void submit("retain")}>Activar 7 noches con esta muestra</button></>}
    <p aria-live="polite">{busy?(recording?"Grabando…":"Procesando…"):message}</p>
    {result&&<Result value={result}/>}
    <hr/><h3>Pruebas nocturnas · 03:05 de Chile</h3>
-   {night?<p>{when(night.at)} · {night.total} casos locales · {night.failed} fallos · {night.proposals} propuestas</p>:<p>Sin informe nocturno disponible.</p>}
+   {night?<p>{when(night.at)} · {night.total} señales · {night.flows} recorridos {night.truncated?"· Informe parcial":""} · {night.proposals} propuestas</p>:<p>Sin informe nocturno disponible.</p>}
    {report&&!report.samples.length&&<p>Voz nocturna desactivada.</p>}
    {report?.samples.map(s=><div key={s.expected}><b>{subjects[s.kind]} · {actions[s.expected]}</b> hasta {when(s.expires)}
    {s.last&&<><p>{when(s.last.at)}</p><Result value={s.last.result}/></>}
    <button disabled={busy} onClick={()=>void submit("delete",s.expected)}>Borrar muestra y desactivar</button></div>)}
-   <details><summary>Reproducción automática de incidentes {inc&&"("+inc.cases.length+")"}</summary>
-   <p>Cada 15 minutos se revisan hasta 20 incidentes de las últimas 24 h. Se reconstruyen señales técnicas con ejemplos ficticios. El resultado solo evalúa el escenario simulado.</p>
-   {inc&&<p>{when(inc.at)} · Sin grupo identificable — {inc.skipped}</p>}
-   {inc?.cases.map((item,i)=><p key={i}><b>{subjects[item.key]} · {outcomes[item.status]}</b> {item.scenario&&scenarios[item.scenario]} {item.delay!==undefined&&" · Fragmento a +"+item.delay+" ms"}<br/>{causalReasons[item.reason]}</p>)}</details>
+   {inc&&<p>Última revisión automática · {when(inc.at)} · {inc.total} señales en {inc.flows} recorridos {inc.truncated?"· Informe parcial":""}</p>}
    <button disabled={busy} onClick={()=>void refresh()}>Actualizar estado</button>
    <style>{`.nsim .voice-lab{margin:18px 0;padding:18px;background:#e5f3f6;border-radius:16px;border:1px solid #bddfe4;overflow-wrap:anywhere;color:#133947}.voice-lab small{color:#14695d;font-weight:750;letter-spacing:.08em}.voice-lab audio{display:block;width:100%;margin-top:14px}.voice-lab button:not(.ns-start){font:600 14px system-ui;border:1px solid #57858c;color:#16404c;background:white;border-radius:10px;padding:12px;margin:8px 0}.voice-lab button{max-width:100%;white-space:normal;cursor:pointer}.voice-lab hr{border:0;border-top:1px solid #b0cdd4}`}</style>
  </section>;

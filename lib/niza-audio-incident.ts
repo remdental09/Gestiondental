@@ -6,7 +6,19 @@ export const consentWindow=30*60000;
 export const maxIncidentBytes=3_500_000;
 export const clipKinds=["order","question","reply"] as const;
 export type ClipKind=typeof clipKinds[number];
+// Exclusivamente dentro de la evidencia cifrada de una sesión autorizada.
+export type PrivateState={at:number;turn:number;session:string;target:"match"|"different"|"unknown";section:string;tab:string;
+ patientId?:number;patient?:string;revision?:string;reviewId?:string;draftId?:string;kind?:string;operation?:string};
+export function validPrivateState(v:PrivateState){
+ const fields=["at","turn","session","target","section","tab","patientId","patient","revision","reviewId","draftId","kind","operation"];
+ return !!v&&Object.keys(v).every(k=>fields.includes(k))&&Number.isSafeInteger(v.at)&&Number.isSafeInteger(v.turn)&&v.turn>=0&&
+   evidenceId(v.session)&&["match","different","unknown"].includes(v.target)&&
+   (v.target==="match"?Number.isSafeInteger(v.patientId)&&Number(v.patientId)>0:v.patientId===undefined&&v.patient===undefined)&&
+   typeof v.section==="string"&&typeof v.tab==="string"&&
+   [v.section,v.tab,v.patient,v.revision,v.reviewId,v.draftId,v.kind,v.operation].every(t=>t===undefined||typeof t==="string"&&t.length<=320);
+}
 export type Evidence={
+  state?:PrivateState;
   event:Operation; model:string; live:string; final:boolean; reference:string;
   origin:string; question:string; offer:string; sizes:[number,number,number];
 };
@@ -46,6 +58,10 @@ export function readRecording(bytes:Uint8Array,now=Date.now()):Recording|null{
     if(n>100000||4+n>=bytes.length)return null;
     const info:Evidence=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(4,n+4)));
     const keys=["event","model","live","final","reference","origin","question","offer","sizes"];
+    if(info&&Object.hasOwn(info,"state")){
+      if(!info.state||!validPrivateState(info.state)||Math.abs(info.state.at-info.event.at)>10000)return null;
+      keys.push("state");
+    }
     if(!info||Object.keys(info).length!==keys.length||keys.some(k=>!Object.hasOwn(info,k))||
        !validOperation(info.event,now,audioRetention)||!needsEvidence(info.event)||info.event.at<=now-audioRetention||
        ![info.live,info.reference,info.origin,info.question,info.offer].every(t=>typeof t==="string"&&t.length<=4000)||

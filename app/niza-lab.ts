@@ -1,7 +1,8 @@
 import {aiAllowed,limitsFor,recordAiUsage} from "../lib/ai-usage.ts";
 import {isDeveloperEmail} from "../lib/developer-dashboard.ts";
-import {goal,subject,replayIncident,type Goal,type Verdict} from "../lib/niza-conversation.ts";
-import {runSimulation,type Subject} from "../lib/niza-simulation.ts";
+import {goal,subject,type Goal,type Verdict} from "../lib/niza-conversation.ts";
+import {readReal,summarizeReal,cleanupSources} from "./niza-real-incidents.ts";
+import type {Subject} from "../lib/niza-simulation.ts";
 import {liveLab} from "../lib/niza-live-lab.ts";
 import {chileDay} from "../lib/niza-operation-report.ts";
 import type {Operation} from "../lib/niza-operations.ts";
@@ -34,7 +35,7 @@ export async function status(bucket:R2Bucket,owner:string){
    const last=await read("last/"+owner+"/"+expected) as {version:string;at:number;result:Verdict}|undefined;
    return {expected,kind:meta.kind,expires:Number(meta.expires),last:last?.version===obj?.etag?last:null};
  }));
- return {samples:samples.filter(Boolean),night:await read("night"),incidents:await read("incidents")};
+ return {samples:samples.filter(Boolean),night:await read("real-night"),incidents:await read("real-latest")};
 }
 // Reserva atómica y de tamaño constante. Un disparo repetido no vuelve a consumir Live.
 export async function claim(bucket:R2Bucket,name:string,stamp:string){
@@ -71,25 +72,15 @@ async function nightlyClip(env:LabEnv,path:string,night:boolean){
 export async function forget(b:R2Bucket,owner:string,g:Goal){
  await b.delete([slot(owner,g),root+"last/"+owner+"/"+g]);
 }
-async function replay(env:LabEnv,at:number){
- const rows=await env.DB.prepare(`SELECT platform,browser,tool,result,signal,points FROM niza_operations
- WHERE at_ms>=? AND at_ms<=? AND tool IN ('document_save','document_issue','document_email','fill_clinical_document','save_clinical_review','save_reviewed_evolution','revise_existing_evolution','save_budget_draft','send_budget_email','make_budget','prepare_budget_email')
- AND result IN ('blocked','unresolved','failed','mismatch','mail_failed','mail_unknown','interrupted','stalled','unverified','abandoned','unknown','partial') ORDER BY at_ms DESC LIMIT 20`).bind(at-86400000,at).all<Omit<Operation,"points">&{points:string}>();
- const cases=[];
- for(const row of rows.results){
-   try{const item=await replayIncident({...row,points:JSON.parse(row.points)});if(item)cases.push(item);}catch{/* Sin evidencia utilizable. */}
- }
- await env.BUCKET.put(root+"incidents",JSON.stringify({at,cases,skipped:rows.results.length-cases.length}));
-}
 export async function tick(env:LabEnv,at:number){
  const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",hour:"2-digit",hourCycle:"h23"}).format(at);
  const b=env.BUCKET;
  const night=hour==="03"&&await claim(b,"daily",chileDay(at));
- await Promise.all([replay(env,at), (async()=>{
-   if(!night)return;
-   const r=await runSimulation("all",{platform:"pc",browser:"other"});
-   await b.put(root+"night",JSON.stringify({at,failed:r.failed,total:r.rows.length,proposals:r.proposals.length,build:r.build}));
- })(),(async()=>{
+ await Promise.all([(async()=>{
+   const report=summarizeReal(await readReal(env.DB,at),at);
+   await b.put(root+"real-latest",JSON.stringify(report));
+   if(night)await b.put(root+"real-night",JSON.stringify(report));
+ })(),cleanupSources(b,at),(async()=>{
    let cursor:string|undefined;
    do{
      const list:R2Objects=await b.list({prefix:root+"voice/",cursor});

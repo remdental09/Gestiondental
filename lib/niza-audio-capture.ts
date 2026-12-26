@@ -1,9 +1,9 @@
-import {needsEvidence,packRecording,type Recording} from "./niza-audio-incident.ts";
+import {needsEvidence,packRecording,type Recording,type PrivateState} from "./niza-audio-incident.ts";
 import type {Operation} from "./niza-operations.ts";
 import {recoveryWave} from "./niza-transcript-recovery.ts";
 
 export const incidentEndpoint="/api/live/voice-incidents?action=";
-const grantKey="speakdent.voice.review.v1";
+const grantKey="speakdent.voice.review.v2";
 export type Grant={scope:string;grant:string;until:number};
 export function pendingConsent(scope:string,consume=false):Grant|undefined{
   try{
@@ -108,7 +108,7 @@ export class IncidentCapture{
     return true;
   }
   clear(){
-    this.turns.clear();this.pending=undefined;this.mic=undefined;this.skipped.clear();this.targets.clear();
+    this.turns.clear();this.pending=undefined;this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
     for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
   }
@@ -168,6 +168,25 @@ export class IncidentCapture{
     else {u.live=text.slice(0,4000);u.final=final;}
     if(final)u.audio.ended||=Date.now();
   }
+  private snapshots=new Map<string,PrivateState>();
+  private session=crypto.randomUUID();
+  snapshot(key:string,turn:number|undefined,explicit:number|undefined,screen:{patientId?:number;patient?:string;section:string;tab?:string}|undefined,args:string){
+    if(!this.valid()||turn===undefined||this.skipped.has(turn))return;
+    const target=!explicit||!screen?.patientId?"unknown":explicit===screen.patientId?"match":"different";
+    const state:PrivateState={at:Date.now(),session:this.session,turn,target,section:(screen?.section??"").slice(0,320),tab:(screen?.tab??"").slice(0,320)};
+    if(target==="match"){
+      state.patientId=explicit;
+      state.patient=screen?.patient?.slice(0,320);
+    }
+    // Sin copiar argumentos libres, contenido de documentos ni datos de la ficha de fondo.
+    const input=JSON.parse(args||"{}");
+    if(target!=="different")for(const field of ["reviewId","revision","draftId","kind","operation"] as const){
+      const v=input?.[field];
+      if((typeof v==="string"||Number.isSafeInteger(v))&&String(v).length<=320)state[field]=String(v);
+    }
+    this.snapshots.set(key,state);
+    if(this.snapshots.size>64)this.snapshots.delete(this.snapshots.keys().next().value!);
+  }
   private targets=new Map<number,number>();
   target(turn:number|undefined,id?:number){
     if(!this.valid()||turn===undefined||!id)return;
@@ -207,7 +226,8 @@ export class IncidentCapture{
     const q=u.question,clip=u.audio.wave();
     if(!clip){this.notice("missing");return;}
     const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:{order:clip};
-    const body=packRecording({event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
+    const state=this.snapshots.get(e.id);
+    const body=packRecording({...(state?.turn===turn?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
       origin:q?.origin??"",question:q?.said??"",offer:q?.offer??""},clips);
     u.sent=true;
     const signal=this.cancel.signal;

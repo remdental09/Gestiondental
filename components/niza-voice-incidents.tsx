@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState} from "react";
 import {audioRetention,compareIncident,readRecording,type Entry,type Recording} from "@/lib/niza-audio-incident";
 import {incidentEndpoint,pendingConsent,setConsent,voiceLock,type Grant} from "@/lib/niza-audio-capture";
+import {actions,states,type Verdict} from "@/lib/niza-conversation";
 import {incident} from "@/lib/niza-incident";
 import {operationStages,platforms,results,signals,tools} from "@/lib/niza-operations";
 import {traceCodeLabels} from "@/lib/live-diagnostic-trace";
@@ -34,6 +35,19 @@ function Compare({record,scope,onFlow}:{record:Recording;scope:string;onFlow?:(i
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const abort=useRef<AbortController|null>(null);
   useEffect(()=>()=>abort.current?.abort(),[]);
+  const [reading,setReading]=useState<Verdict>();
+  const [notice,setNotice]=useState("");
+  async function compareLive(){
+    if(busy||!window.confirm("¿Autorizas enviar este audio y la pregunta transcrita, si existe, a OpenAI para una nueva lectura? Puede contener información clínica y consume API de pago."))return;
+    const controller=new AbortController();abort.current=controller;
+    setBusy(true);setReading(undefined);setNotice("");
+    try{
+      const res=await request("compare-live",{scope,id:e.id,at:e.at,consent:true},controller.signal);
+      const result:Verdict=await res.json();
+      if(!controller.signal.aborted)setReading(result);
+    }catch{if(!controller.signal.aborted)setNotice("Sin resultado. Comprueba el acceso y la cuota. Máximo una comparación por minuto.");}
+    finally{if(!controller.signal.aborted)setBusy(false);}
+  }
   async function transcribe(){
     const clip=clips.reply??clips.order;
     if(!clip||busy)return;
@@ -70,6 +84,19 @@ function Compare({record,scope,onFlow}:{record:Recording;scope:string;onFlow?:(i
       {failed&&<p role="alert">No se pudo transcribir. El audio sigue disponible.</p>}
     </>}
     <p role="status">{summary}</p>
+    <p>GPT Live 1.2 puede volver a clasificar la {clips.reply?"respuesta":"orden"} original como guardado, envío o negativa. No ejecuta acciones ni demuestra que se corrigió el incidente.</p>
+    <button type="button" className={button} disabled={busy} onClick={e=>{if(e.isTrusted)void compareLive();}}>Revisar este audio con GPT Live 1.2</button>
+    {reading&&<p role="status">{states[reading.state]} {reading.heard&&actions[reading.heard]}</p>}
+    {notice&&<p role="alert">{notice}</p>}
+    <section>
+      <b>Estado al recibir la operación · {e.id.slice(0,8)}</b>
+      {info.state?<div style={{overflowWrap:"anywhere"}}>
+        <p>Sesión {info.state.session.slice(0,8)} · Turno {info.state.turn} · {info.state.section} {info.state.tab}</p>
+        <p>{info.state.target==="match"?"Ficha explícita coincidente · "+info.state.patientId+" "+(info.state.patient??""):
+          info.state.target==="different"?"La ficha visible y el destino eran diferentes.":"Sin destino explícito verificable."}</p>
+        {(["kind","operation","draftId","reviewId","revision"] as const).map(k=>info.state?.[k]&&<p key={k}>{{kind:"Documento",operation:"Operación",draftId:"Borrador",reviewId:"Propuesta",revision:"Revisión"}[k]} · {info.state[k]}</p>)}
+      </div>:<p>Sin estado de ficha vinculado a esta grabación.</p>}
+    </section>
     <div className="space-y-1 rounded-lg bg-amber-50 p-3">
       <b>{tools[e.tool][1]} · {results[e.result]}</b>
       {!!detail?.calls.length&&<p>Acciones solicitadas · {detail.calls.map(([tool,n])=>tools[tool][1]+(n>1?" × "+n:"")).join(", ")}</p>}
@@ -85,7 +112,7 @@ function Compare({record,scope,onFlow}:{record:Recording;scope:string;onFlow?:(i
   </article>;
 }
 
-export function NizaVoiceIncidents({onFlow,active=false}:{onFlow?:(id:string)=>void;active?:boolean}){
+export function NizaVoiceIncidents({onFlow,active=false,eventId}:{eventId?:string;onFlow?:(id:string)=>void;active?:boolean}){
   const [scope,setScope]=useState(""),[list,setList]=useState<Entry[]>([]);
   const [grant,setGrant]=useState<Grant>(),[agreed,setAgreed]=useState(false);
   const [record,setRecord]=useState<Recording>(),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -140,7 +167,7 @@ export function NizaVoiceIncidents({onFlow,active=false}:{onFlow?:(id:string)=>v
         if(data.scope!==scope||!data.grant)throw Error();
         setConsent(data);setGrant(data);
       }else if(action==="list"){
-        setList(data.entries);setScope(data.scope);setGrant(pendingConsent(data.scope));
+        setList(eventId?data.entries.filter(e=>e.id===eventId):data.entries);setScope(data.scope);setGrant(pendingConsent(data.scope));
       }else{
         setList(prev=>prev.filter(e=>e.id!==entry?.id));setMessage("Audio y textos eliminados.");
       }
@@ -150,21 +177,21 @@ export function NizaVoiceIncidents({onFlow,active=false}:{onFlow?:(id:string)=>v
   }
   return <details ref={panel} onToggle={e=>{if(e.currentTarget.open)void run("list");else close();}}
     className="min-w-0 rounded-xl border border-[#dad5e4] bg-[#faf9fc] p-3 text-sm leading-relaxed text-[#342b4c] print:hidden" data-testid="voice-incidents">
-    <summary className="cursor-pointer font-semibold">Diagnóstico de voz y comprensión</summary>
+    <summary className="cursor-pointer font-semibold">{eventId?"Mi audio de esta operación":"Diagnóstico de voz y comprensión"}</summary>
     <div className="mt-3 min-w-0 space-y-3">
       {!record&&<p>Solo tú puedes revisar tus incidentes de esta clínica. Se mantienen fragmentos en memoria y solo se guardan ante un atasco. Cada tramo dura hasta 35 segundos. El audio y los textos se cifran y se eliminan a los siete días.</p>}
-      {!active&&!record&&scope&&(grant?<div>
+      {!eventId&&!active&&!record&&scope&&(grant?<div>
         <p>Habilitado para la próxima sesión que abras con el botón de voz en esta pestaña, hasta {time.format(grant.until)}. Se detiene al ocultarla.</p>
         <button type="button" className={button} onClick={()=>{setConsent();setGrant(undefined);}}>Desactivar captura</button>
       </div>:<div className="space-y-2">
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 size-5 shrink-0" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
-          Cuento con autorización para grabar la orden, la pregunta y la respuesta, incluidas las voces y los datos de terceros que puedan oírse.</label>
+          Cuento con autorización para conservar durante siete días la orden, la pregunta, la respuesta y los datos de terceros que puedan oírse, junto con la referencia de la ficha coincidente, la propuesta y su revisión. Solo yo podré consultarlos en este espacio.</label>
         <button type="button" className={button} disabled={!agreed||busy} onClick={e=>{if(e.isTrusted)void run("arm");}}>Activar para una sesión · 30 min</button>
       </div>)}
       <div className="flex flex-wrap items-center justify-between gap-2"><b>Mis incidentes · Hora de Chile</b>
         <button type="button" className={button} disabled={busy} onClick={()=>void run("list")}>Actualizar audios</button></div>
       {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
-      {!busy&&scope&&!list.length&&<p>Aún no hay audios disponibles.</p>}
+      {!busy&&scope&&!list.length&&<p>{eventId?"Sin grabación propia disponible para este evento.":"Aún no hay audios disponibles."}</p>}
       {record&&<><button type="button" className={button} onClick={close}>Cerrar revisión</button>
         <Compare record={record} scope={scope} onFlow={onFlow&&((id)=>{close();onFlow(id);if(panel.current)panel.current.open=false;})}/></>}
       {!record&&list.map(entry=><div className="flex flex-wrap items-center gap-2 border-t border-[#dad5e4] pt-2" key={entry.id}>

@@ -1,144 +1,121 @@
 "use client";
 
+import {useEffect,useState} from "react";
+import type {realPanel} from "@/app/niza-real-incidents";
+import {NizaVoiceIncidents} from "@/components/niza-voice-incidents";
 import ConversationLab from "@/components/niza-conversation-lab";
-import {useEffect,useRef,useState} from "react";
-import {caseKeys,cases,runSimulation,subjectKeys,subjects,type Simulation,type Scope} from "@/lib/niza-simulation";
-import {device,platforms,tools,signals} from "@/lib/niza-operations";
-import {BUILD_TIME} from "@/lib/build-info";
+import {operationStages,tools,results,signals,browsers,modes,platforms,type Operation} from "@/lib/niza-operations";
+import {traceCodeLabels} from "@/lib/live-diagnostic-trace";
+import {causalFinding,causalLabels,causalReasons} from "@/lib/niza-causal-trace";
 
-const time=(at:number)=>new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit"});
-const historyKey="speakdent.niza.simulation.v1";
-type Summary={at:number;scope:Scope;total:number;failed:number;build:number};
-const scopeName=(key:Scope)=>key==="all"?"Todos los grupos":subjects[key];
-const validScope=(key:unknown):key is Scope=>key==="all"||typeof key==="string"&&Object.hasOwn(subjects,key);
-function historyRows():Summary[]{
- try{
-  const values:unknown=JSON.parse(localStorage.getItem(historyKey)??"[]");
-  if(Array.isArray(values))return values.filter(v=>v&&validScope(v.scope)&&[v.at,v.total,v.failed,v.build].every(Number.isSafeInteger)).slice(0,10);
- }catch{/* El navegador puede impedir el almacenamiento. */}
- return [];
-}
-
-export default function SimulationPage(){
- const [access,setAccess]=useState<"loading"|"allowed"|"denied">("loading");
- const [scope,setScope]=useState<Scope>("all");
- const [run,setRun]=useState<Simulation|null>(null);
- const [history,setHistory]=useState<Summary[]>([]);
- const [busy,setBusy]=useState(false),lock=useRef(false);
- const [progress,setProgress]=useState(0);
- const [error,setError]=useState("");
- const [onlyFailed,setOnlyFailed]=useState(false);
+type Panel=Awaited<ReturnType<typeof realPanel>>;
+const when=(at:number)=>new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+function Timeline({event:e}:{event:Operation}){
+ const {timeline,reason}=causalFinding(e);
+ const steps=timeline?.events??[];
+ const [index,setIndex]=useState(0),[playing,play]=useState(false);
  useEffect(()=>{
-  const ctl=new AbortController();
-  void fetch("/api/live/operations?simulation=access",{credentials:"same-origin",cache:"no-store",signal:ctl.signal})
-   .then(async r=>{
-     const grant:unknown=await r.json();
-     if(!r.ok||!grant||typeof grant!=="object"||!("authorized" in grant)||grant.authorized!==true)throw Error();
-     if(ctl.signal.aborted)return;
-     const group=new URLSearchParams(window.location.search).get("grupo");
-     if(validScope(group))setScope(group);
-     setHistory(historyRows());setAccess("allowed");
-   }).catch(()=>{if(!ctl.signal.aborted)setAccess("denied");});
-  return ()=>ctl.abort();
- },[]);
- const total=caseKeys.length*(scope==="all"?subjectKeys.length:1);
- async function start(){
-   if(lock.current||access!=="allowed")return;
-   lock.current=true;setBusy(true);setRun(null);setOnlyFailed(false);setProgress(0);setError("");
-   try{
-     await new Promise(r=>setTimeout(r,25));
-     const result=await runSimulation(scope,device(navigator.userAgent,navigator.maxTouchPoints),n=>setProgress(n));
-     if(result.excluded)throw Error();
-     setRun(result);
-     const updated=[{at:result.at,build:result.build,scope,total:result.rows.length,failed:result.failed},...history].slice(0,10);
-     setHistory(updated);
-     try{localStorage.setItem(historyKey,JSON.stringify(updated));}catch{setError("El historial solo se conservará mientras esta página esté abierta.");}
-   }catch{setError("No se pudo completar o validar el recorrido. Vuelve a ejecutar la simulación.");}
-   finally{setBusy(false);lock.current=false;}
+   if(!playing)return;
+   if(index>=steps.length-1){play(false);return;}
+   const timer=setTimeout(()=>setIndex(index+1),Math.max(250,Math.min(2000,steps[index+1][1]-steps[index][1])));
+   return ()=>clearTimeout(timer);
+ },[playing,index,steps]);
+ return <div className="trace">
+  <b>{tools[e.tool][1]} · {results[e.result]}</b>
+  <p>{signals[e.signal]} · {e.ms} ms</p>
+  <p>{causalReasons[reason]}</p>
+  {steps.length>0?<><p>Secuencia registrada · Pausas abreviadas · Tiempos respecto de la llamada</p>
+   <button onClick={()=>{if(index===steps.length-1)setIndex(0);play(!playing);}}>{playing?"Pausar":"Reproducir recorrido"}</button>
+   <input type="range" aria-label="Etapa de la llamada" min={0} max={steps.length-1} value={index} onChange={e=>{play(false);setIndex(Number(e.target.value));}}/>
+   <p role="status">{index+1} / {steps.length} · {steps[index][1]} ms · {causalLabels[steps[index][0]]}</p>
+   {!!timeline?.dropped&&<p>Faltan {timeline.dropped} eventos de la cronología.</p>}</>:<p>Sin cronología del canal. No se conocen las palabras por los códigos técnicos.</p>}
+  <details><summary>Etapas de la operación · {e.points.length}</summary>
+   {e.points.map((p,i)=><p key={i}>{p.ms} ms · {operationStages[p.stage]} · {traceCodeLabels[p.code]}</p>)}
+  </details>
+  <small>Operación {e.id.slice(0,8)} · Versión {e.build?when(e.build):"sin identificar"}</small>
+ </div>;
+}
+function Incident({entry,selected}:{entry:Panel["cases"][number];selected:boolean}){
+ const {event:e,source}=entry;
+ const [flow,setFlow]=useState<Operation[]>(),[error,setError]=useState(""),[more,setMore]=useState(false);
+ async function history(){
+  try{
+   const r=await fetch("/api/live/operations?flow="+encodeURIComponent(e.flow),{cache:"no-store"});
+   if(!r.ok)throw Error();
+   const data=await r.json() as {events:Operation[];hasMore:boolean};
+   setFlow(data.events.filter(x=>x.flow===e.flow));setMore(data.hasMore);
+  }catch{setError("No se pudo consultar el recorrido.");}
  }
- if(access!=="allowed")return <main style={{padding:24}} role="status">{access==="loading"?"Comprobando acceso de desarrollo…":"No se pudo verificar el acceso de desarrollador."} <a href="/desarrollador">Volver al panel</a></main>;
- const visible=scope==="all"?subjectKeys:[scope];
+ return <details className="record" open={selected||undefined}>
+  <summary><span>{tools[e.tool][1]} · {results[e.result]}</span>
+   <small>{when(e.at)} · {platforms[e.platform]} · {browsers[e.browser]} · {modes[e.mode]} · {source}</small></summary>
+  <Timeline event={e}/>
+  <button onClick={()=>void history()}>Ver recorrido · {e.flow.slice(0,8)}</button>
+  {error&&<p>{error}</p>}
+  {flow?.map(x=><p key={x.id}>{x.id===e.id?"→ ":""}{when(x.at)} · {tools[x.tool][1]} · {results[x.result]} · {signals[x.signal]}</p>)}
+  {more&&<p>Recorrido parcial. Solo se muestran las primeras 100 operaciones.</p>}
+  <NizaVoiceIncidents eventId={e.id}/>
+ </details>;
+}
+export default function SimulationPage(){
+ const [access,setAccess]=useState("loading"),[report,setReport]=useState<Panel>(),[selection,select]=useState(""),[offset,page]=useState(0);
+ const [error,setError]=useState(""),[revision,refresh]=useState(0);
+ useEffect(()=>{
+  const c=new AbortController();
+  void fetch("/api/live/operations?simulation=access",{cache:"no-store",signal:c.signal}).then(async r=>{
+   if(!r.ok||(await r.json()).authorized!==true)throw Error();
+   if(!c.signal.aborted){select(new URLSearchParams(location.search).get("evento")??"");setAccess("allowed");}
+  }).catch(()=>{if(!c.signal.aborted)setAccess("denied");});
+  return ()=>c.abort();
+ },[]);
+ useEffect(()=>{
+   if(access!=="allowed")return;
+   const c=new AbortController();setError("");setReport(undefined);
+   const q=new URLSearchParams({real:"1",offset:String(offset)});
+   if(selection)q.set("event",selection);
+   void fetch("/api/live/simulation?"+q,{cache:"no-store",signal:c.signal}).then(async r=>{
+     if(r.status===403){setAccess("denied");return;}
+     if(!r.ok)throw Error();
+     const data=await r.json();if(!c.signal.aborted)setReport(data);
+   }).catch(()=>{if(!c.signal.aborted)setError("No pudimos leer los incidentes. Vuelve a actualizar.");});
+   return ()=>c.abort();
+ },[access,selection,offset,revision]);
+ if(access!=="allowed")return <p>{access==="loading"?"Verificando acceso…":"No se pudo verificar el acceso al simulador."}</p>;
  return <main className="nsim" data-testid="niza-simulation">
-  <div className="ns-wrap">
-   <nav><a href="/desarrollador">← Panel del desarrollador</a><a href="/desarrollador#diagnostico-niza">Diagnóstico real ↗</a></nav>
-   <header>
-    <div className="ns-line"><span className="ns-chip">LABORATORIO AISLADO</span><span>SpeakDent · {BUILD_TIME?time(Date.parse(BUILD_TIME)):"Desarrollo"}</span></div>
-    <h1>Centro de Simulación de Niza</h1>
-    <p>Prueba guardados, relecturas y correos con fichas ficticias. Los mensajes quedan en un buzón en memoria. La batería local no consume voz ni modifica fichas reales.</p>
-    <div className="ns-controls">
-     <label>Grupo de pruebas<select value={scope} disabled={busy} onChange={e=>{if(validScope(e.target.value))setScope(e.target.value);setRun(null);setOnlyFailed(false);setError("");}}>
-      <option value="all">Todos los grupos</option>{subjectKeys.map(k=><option key={k} value={k}>{subjects[k]}</option>)}
-     </select></label>
-     <button className="ns-start" type="button" disabled={busy} onClick={()=>void start()}>{busy?"Simulando…":run?"Repetir simulación":"Ejecutar simulación"} · {total}</button>
-    </div>
-   </header>
-   <ConversationLab/>
-   {error&&<p role="alert">{error}</p>}
-   <div role="status" aria-live="polite">
-    {busy?<progress max={total} value={progress}/>:run?<section className="ns-summary">
-      <div><b>{run.rows.length-run.failed} de {run.rows.length} casos correctos</b>
-      <small>{platforms[run.profile.platform]} · {time(run.at)} · Hora de Chile</small></div>
-      <strong className={run.failed?"bad":"good"}>{run.failed?run.failed+" por revisar":"Sin fallos inesperados"}</strong>
-     </section>:null}
-   </div>
-   <div className="ns-heading"><h2>{run?"Resultados por grupo":"Pruebas disponibles"}</h2>
-    {run&&run.failed>0&&<label><input type="checkbox" checked={onlyFailed} onChange={e=>setOnlyFailed(e.target.checked)}/> Solo fallos</label>}
-   </div>
-   <p>Un bloqueo esperado cuenta como correcto si evita una acción indebida. Se simulan las órdenes de Niza y las respuestas del servidor, sin conectar el micrófono.</p>
-   <div className="ns-groups">{visible.map(key=>{
-     const all=run?.rows.filter(r=>r.subject===key)??[];
-     const failed=all.filter(r=>!r.ok);
-     if(onlyFailed&&!failed.length)return null;
-     return <details key={key+"-"+(run?.at??0)} className="ns-group" open={failed.length>0||scope!=="all"}>
-      <summary><span><b>{subjects[key]}</b>
-       <small>{key==="evolution"?"Guardado de nota · Correo solo en el simulador":key==="consentimiento"?"Guardado · Emisión · Solicitud de firma":key==="budget"?"Guardado · Revisión de correo y envío simulado":"Guardado · Emisión · Correo"}</small></span>
-       <span className={run?failed.length?"bad":"good":"neutral"}>{run?(all.length-failed.length)+" / "+all.length:caseKeys.length+" casos"}</span></summary>
-      {!run?<ul>{caseKeys.map(k=><li key={k}>{cases[k]}</li>)}</ul>:
-       (onlyFailed?failed:all).map(r=><details className="ns-case" key={r.scenario} open={!r.ok}>
-        <summary><span>{cases[r.scenario]}</span><strong className={r.ok?"good":"bad"}>{r.ok?"Correcto":"Revisar"}</strong></summary>
-        <ol>{r.steps.map((s,i)=><li key={i}><b>{s.label}</b> · {s.detail}</li>)}</ol>
-        <p>{r.writes} escrituras · {r.deliveries} entregas ficticias</p>
-        {!r.ok&&<p role="alert"><b>{r.problem}</b> · {r.advice}</p>}
-       </details>)}
-     </details>;
-   })}</div>
-   {run&&<section className="ns-learn">
-    <h2>Diagnóstico y automejora del ensayo</h2>
-    <p>Se analizaron {run.events} señales sintéticas. Los rechazos previstos quedan fuera de las estadísticas de producción.</p>
-    {run.failed===0?<p>No se detectaron regresiones en estos casos.</p>:<>
-      {run.proposals.map((p,i)=><p key={i}>{tools[p.tool][1]} · {signals[p.signal]} · {p.count} veces</p>)}
-      {run.rows.filter(r=>!r.ok).map(r=><p key={r.subject+r.scenario}><b>{subjects[r.subject]} · {cases[r.scenario]}</b> — {r.advice}</p>)}
-     </>}
-    <small>El correo de evoluciones solo prueba el buzón ficticio. Niza aún no tiene una herramienta para enviarlas en producción.</small>
-   </section>}
-   <details className="ns-history"><summary>Historial de este navegador ({history.length})</summary>
-    {history.length?history.map((v,i)=><p key={i}>{time(v.at)} · {scopeName(v.scope)} · {v.total-v.failed}/{v.total} correctos · Compilación {time(v.build)}</p>):<p>Aún no hay simulaciones guardadas.</p>}
-   </details>
-  </div>
+  <nav><a href="/desarrollador">← Panel del desarrollador</a></nav>
+  <header><small>SPEAKDENT · CENTRO DE SIMULACIÓN</small><h1>Incidentes reales de Niza</h1>
+   <p>Revisa lo que recibió el coordinador y dónde se detuvo. La reproducción recorre los eventos registrados sin repetir la acción clínica.</p>
+   <button onClick={()=>refresh(n=>n+1)}>Actualizar incidentes</button>
+   {selection&&<button onClick={()=>{history.replaceState(null,"",location.pathname);select("");page(0);}}>Ver últimas 24 horas</button>}
+  </header>
+  <section><h2>{selection?"Operación seleccionada":"Últimas 24 horas"}</h2>
+   {error?<p role="alert">{error}</p>:!report?<p>Consultando operaciones…</p>:<>
+    <p>{report.total} registros para revisar · {report.flows} recorridos · {when(report.at)}</p>
+    <small>Varias señales pueden corresponder a un mismo intento. Un bloqueo puede ser una protección válida. Sin atribución indica que falta un vínculo de cuenta verificado.</small>
+    {report.truncated&&<p>Se muestran los últimos 500 registros.</p>}
+    {!!report.excluded&&<p>Sin formato verificable · {report.excluded}</p>}
+    {!report.cases.length&&<p>Sin incidentes disponibles para esta consulta.</p>}
+    {report.cases.map(entry=><Incident key={entry.event.id} entry={entry} selected={!!selection}/>)}
+    {offset>0&&<button onClick={()=>page(offset-60)}>Anterior</button>}
+    {offset+60<report.total&&<button onClick={()=>page(offset+60)}>Siguiente</button>}
+   </>}
+  </section>
+  <section><h2>Mis grabaciones privadas</h2>
+   <p>Activa la captura antes de iniciar la voz en esta pestaña. Solo se conserva el tramo de un atasco autorizado. Las grabaciones se vinculan por operación exacta.</p>
+   <NizaVoiceIncidents/>
+  </section>
+  <details className="record"><summary>Seguimiento nocturno y grabaciones manuales</summary><ConversationLab/></details>
   <style>{`
-   .nsim{min-height:100vh;background:#f3f7f8;color:#173645;font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
-   .nsim *{box-sizing:border-box;min-width:0}.nsim .ns-wrap{max-width:1000px;margin:auto;padding:20px 18px 60px}
-   .nsim nav,.nsim .ns-line,.nsim .ns-heading,.nsim .ns-summary,.nsim .ns-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-   .nsim nav{margin-bottom:18px}.nsim a{color:#145d66;font-weight:600;text-decoration:underline;text-underline-offset:4px;font-size:14px}
-   .nsim header{background:#103c48;color:white;border-radius:20px;padding:clamp(18px,4vw,36px)}
-   .nsim .ns-line{font-size:12px;color:#c7e7ec}.nsim .ns-chip{background:#205361;padding:6px 10px;border-radius:7px;letter-spacing:.1em;font-weight:700;color:#90f1d2}
-   .nsim h1{font-size:clamp(26px,4vw,37px);line-height:1.12;margin:24px 0 12px;font-weight:720;letter-spacing:-.035em;color:white}
-   .nsim h2{font-weight:700;font-size:21px;margin:0}.nsim .ns-heading{margin-top:24px}
-   .nsim p{margin:8px 0 14px}.nsim header p{max-width:740px;color:#deeff4}
-   .nsim .ns-controls{margin-top:22px;align-items:end}.nsim .ns-controls label{flex:1 1 280px;font-size:13px}
-   .nsim select,.nsim .ns-start{border:0;min-height:48px;padding:10px 14px;border-radius:10px;font:600 15px system-ui;cursor:pointer}
-   .nsim select{margin-top:6px;display:block;width:100%;background:white;color:#173645}.nsim .ns-start{background:#85e8c8;color:#073d38;flex:1 1 220px}
-   .nsim .ns-start:hover{background:#abf4df}.nsim .ns-start:disabled{opacity:.7}.nsim :focus-visible{outline:3px solid #d79628;outline-offset:3px}
-   .nsim .ns-group,.nsim .ns-summary,.nsim .ns-learn,.nsim .ns-history{background:white;border:1px solid #d9e5e8;border-radius:14px;margin:10px 0;padding:0 17px}
-   .nsim .ns-summary,.nsim .ns-learn{padding:18px;margin-top:20px}.nsim .ns-summary b{font-size:19px}
-   .nsim summary{cursor:pointer;padding:15px 0;font-weight:550;display:flex;align-items:center;gap:10px}
-   .nsim summary:before{content:"+";font-size:19px;color:#167775}.nsim details[open]>summary:before{content:"−"}
-   .nsim summary>span:first-child{flex:1}.nsim small{display:block;color:#496471;font-size:13px;font-weight:400}
-   .nsim .good,.nsim .bad,.nsim .neutral{font-size:13px;border-radius:7px;padding:4px 9px;font-weight:650}
-   .nsim .good{background:#e0f6ee;color:#166348}.nsim .bad,.nsim [role=alert]{background:#ffeddc;color:#893913}.nsim .neutral{color:#345567;background:#edf3f6}
-   .nsim .ns-case{border-top:1px solid #e0e8ec;font-size:14px;padding-left:12px}.nsim .ns-case summary{padding:10px 0}
-   .nsim ol,.nsim ul{margin:0 0 14px 22px;padding:0;list-style:decimal}.nsim li{padding:3px 0}.nsim progress{width:100%}
-   @media(max-width:520px){.nsim .ns-wrap{padding:14px 10px 38px}.nsim .ns-group{padding:0 11px}.nsim .ns-case{padding-left:0}.nsim summary{gap:6px}.nsim small{font-size:12px}.nsim nav{gap:5px}.nsim a{font-size:13px}}
+   .nsim{max-width:920px;margin:auto;color:#143749;font:16px/1.5 system-ui;padding:20px 12px 60px;overflow-wrap:anywhere}
+   .nsim *{box-sizing:border-box;max-width:100%;min-width:0}
+   .nsim header{background:#103847;color:#fff;border-radius:20px;padding:22px;margin:18px 0}
+   .nsim h1,.nsim h2{font-weight:700;font-size:clamp(21px,4vw,30px);line-height:1.2;margin:10px 0}
+   .nsim section,.nsim .record{border:1px solid #cbdde1;border-radius:14px;background:white;margin:14px 0;padding:clamp(10px,2vw,20px)}
+   .nsim p{margin:10px 0}.nsim small{display:block;font-size:13px;font-weight:500;margin:5px 0}
+   .nsim header small{color:#92ead5;letter-spacing:.08em}.nsim .record small{color:#446676}
+   .nsim button,.nsim select{font:600 15px system-ui;background:#d9f4ee;border:1px solid #a4dace;color:#103e3c;margin:5px 5px 5px 0;padding:11px 13px;border-radius:10px;min-height:44px;cursor:pointer;white-space:normal}
+   .nsim summary,.nsim a{cursor:pointer;color:#185669;font-weight:700}.nsim .trace{margin:14px 0;padding:12px;background:#f2f6f8;border-radius:12px}
+   .nsim input[type=range],.nsim select{display:block;width:100%}.nsim audio{width:100%}
   `}</style>
  </main>;
 }
