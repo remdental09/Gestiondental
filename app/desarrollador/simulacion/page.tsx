@@ -93,7 +93,7 @@ export default function SimulationPage(){
   </header>
   <section><h2>{selection?"Operación seleccionada":"Últimas 24 horas"}</h2>
    {error?<p role="alert">{error}</p>:!report?<p>Consultando operaciones…</p>:<>
-    <p>{report.total} registros para revisar · {report.flows} recorridos · {when(report.at)}</p>
+    <p>{report.total} {report.total===1?"registro":"registros"} para revisar · {report.flows} {report.flows===1?"recorrido":"recorridos"} · {when(report.at)}</p>
     <small>Varias señales pueden corresponder a un mismo intento. Un bloqueo puede ser una protección válida. Sin atribución indica que falta un vínculo de cuenta verificado.</small>
     {report.truncated&&<p>Se muestran los últimos 500 registros.</p>}
     {!!report.excluded&&<p>Sin formato verificable · {report.excluded}</p>}

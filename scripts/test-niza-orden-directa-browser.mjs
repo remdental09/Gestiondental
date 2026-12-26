@@ -13,7 +13,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  import {createRoot} from 'react-dom/client';
  window.intakes=[];
  const intake=async(draft,save)=>{window.intakes.push(save);return {filled:true,created:false,inProgress:true,message:'Ingreso ficticio en curso'};};
- createRoot(document.querySelector('#app')).render(<GptLivePanel taskScope={"a".repeat(64)} floating recordsReady onNewPatient={intake} screen={{section:'Pacientes'}}/>);
+ createRoot(document.querySelector('#app')).render(<GptLivePanel taskScope={"a".repeat(64)} floating recordsReady onNewPatient={intake} onDocumentPatient={id=>({ok:true,patient:{id,name:'Ficha Ficticia',email:''},alerts:[]})} screen={window.recipe?{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}:{section:'Pacientes'}}/>);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-26T12:00:00Z"'},
  plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
@@ -24,6 +24,7 @@ const profiles=[
  ["iPhone",{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",...phone}]
 ];
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
+const recipe=["fill_clinical_document",{kind:"receta",patientId:101,save:true}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
  ...["completed","done","ambigua","negativa","trozos","orden","escritura","no por trozos","sin palabras"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
@@ -39,15 +40,26 @@ const cases=[
  {name:"ingreso retirado después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"No lo registres",runs:0},
  {name:"recordatorio completado por el respaldo",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba ficticia",runs:1},
  {name:"recordatorio con una negativa",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"No, espera",runs:0},
+ // Palabras que llegan después de que Niza aceptó la orden: antes de su llamada, o con la orden todavía en la cola.
+ ...[["por favor",1],["abre un poco más la boca",1],["no, no lo guardes",0],["a las once",0]].map(([late,runs])=>
+  ({name:"tardío antes de la llamada: "+late,tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late,runs})),
+ ...[["por favor",2],["muchas gracias",2],["no, no lo guardes",1]].map(([late,runs])=>
+  ({name:"tardío en la cola: "+late,tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late,queued:true,runs})),
+ // Recorrido real del iPhone, 13:14: la receta ya preparada no se guardó porque llegó un trozo de voz tras la orden.
+ ...[["por favor",1],["abre un poco más la boca",1],["no, no la guardes",0],["mejor cada doce horas",0]].map(([late,runs])=>
+  ({name:"tardío al guardar la receta: "+late,tool:recipe,heard:"Guárdala",backup:"Guárdala",late,runs})),
+ {name:"tardío repetido por cortesía",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"por favor",again:true,runs:1},
+ // La misma respuesta de Niza trae dos veces la acción y entre medio se oye otra conversación (revisión del #1249).
+ {name:"tardío repetido en la misma respuesta",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",late:"abre un poco más la boca",again:"misma",runs:1},
  {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume})=>{
+ for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again})=>{
   if(resume&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
-  let uploads=0,reminders=0,item=null;
+  let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document";
   const handle=async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -58,8 +70,12 @@ try{
    const body=request.postData()?.startsWith("{")?request.postDataJSON():{};
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck||resume?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
    if(path==="/api/recordatorios"){
-    if(body.action==="create"){reminders++;item={id:1,text:body.text};}
+    if(body.action==="create"){if(queued&&!reminders)await new Promise(resolve=>setTimeout(resolve,1300));reminders++;item={id:1,text:body.text};}
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
+   }
+   if(path==="/api/documentos"){
+    if(request.method()==="POST"){folios++;document={id:9,patientId:101,status:"borrador",createdAt:"2030-01-01T00:00:00Z",...body,title:"Receta",content:typeof body.content==="string"?body.content:JSON.stringify(body.content)};return route.fulfill({json:{ok:true,document}});}
+    return route.fulfill({json:{documents:document?[document]:[]}});
    }
    if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
    return route.fulfill({json:{}});
@@ -77,6 +93,7 @@ try{
   });
   try{
    await page.goto(base+"/");
+  if(isRecipe)await page.evaluate(()=>{window.recipe=true});
   await page.evaluate(noAck=>{
    // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
    // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
@@ -181,6 +198,21 @@ try{
     assert.equal(reminders,0);assert.deepEqual(errors,[]);
     console.log("OK",profile,name);return;
    }
+   if(isRecipe){
+    // La receta queda preparada con otra orden, ya terminada.
+    await page.evaluate(()=>{
+     mock.emit({type:"session.input_transcript.done",transcript:"Receta paracetamol 500, un comprimido cada 8 horas por 3 días vía oral"});
+     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"rx"}}});
+     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"rx",item:{type:"function_call",call_id:"rx",name:"fill_clinical_document",arguments:JSON.stringify({kind:"receta",patientId:101,medications:[{nombre:"Paracetamol 500 mg",posologia:"1",unidad:"comprimido",cada:"8",cadaUnidad:"hora",duracion:"3",duracionUnidad:"día",via:"oral"}],skip:["instrucciones"]})}}});
+     mock.emit({type:"response.event",event:{type:"response.completed",response:{id:"rx"}}});
+    });
+    await page.waitForFunction(()=>!!window.receipt);
+    const draft=await page.evaluate(()=>window.receipt);
+    assert.ok(draft.ready&&draft.revision,"receta preparada: "+JSON.stringify(draft).slice(0,500));
+    args={...args,expectedRevision:draft.revision};
+    await page.evaluate(()=>{window.receipt=undefined;mock.emit({type:"session.output_transcript.delta",delta:"¿La guardo?",event_id:"oq",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300});});
+    await page.waitForTimeout(900);
+   }
    await voice(400,heard);
    const deadline=Date.now()+6000;while(!uploads&&Date.now()<deadline)await page.waitForTimeout(25);
    assert.equal(uploads,1,"la frase se completó con el respaldo");
@@ -199,12 +231,22 @@ try{
     await page.waitForFunction(()=>window.receipt?.loaded===false,null,{timeout:35000});
     await page.evaluate(()=>{window.receipt=undefined});
    }
-   await page.evaluate(({name,args})=>{
-    mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r1"}}});
-    mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r1",item:{type:"function_call",call_id:"c1",name,arguments:JSON.stringify(args)}}});
-   },{name:toolName,args});
+   const call=(id,args)=>page.evaluate(({name,args,id})=>{
+    mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r1",item:{type:"function_call",call_id:id,name,arguments:JSON.stringify(args)}}});
+   },{name:toolName,args,id});
+   await page.evaluate(()=>mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r1"}}}));
+   if(late){
+    await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"Listo",event_id:"o9",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+200}));
+    if(queued){await call("c0",{...args,text:"Primera tarea ficticia"});await call("c1",args);await voice(200,late);await page.waitForTimeout(2600);}
+    else{
+     if(again){await call("c0",args);await page.waitForFunction(()=>!!window.receipt);await page.evaluate(()=>{window.receipt=undefined});}
+     await voice(200,late);
+     if(again===true)await page.evaluate(()=>mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r2"}}}));
+     await (again===true?page.evaluate(({name,args})=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r2",item:{type:"function_call",call_id:"c1",name,arguments:JSON.stringify(args)}}}),{name:toolName,args}):call("c1",args));
+    }
+   }else await call("c1",args);
    await page.waitForFunction(()=>!!window.receipt);
-   const result=await page.evaluate(()=>window.receipt),count=toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
+   const result=await page.evaluate(()=>window.receipt),count=isRecipe?folios:toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
    assert.deepEqual(errors,[]);
    const ok=count===runs;if(!ok)failed++;
    console.log(ok?"OK":"FALLA",profile,"/",name,"/ ejecuciones simuladas",count,ok?"":JSON.stringify(result).slice(0,300));

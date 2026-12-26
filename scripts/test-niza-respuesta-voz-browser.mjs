@@ -10,7 +10,14 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  import {createRoot} from 'react-dom/client';
  createRoot(document.querySelector('#app')).render(<GptLivePanel floating recordsReady onBudgetAction={window.budgetAction} screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}}/>);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-25T19:23:00Z"'},
- plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
+ // La pantalla del odontograma no se monta: la tarea hace la misma pregunta que lib/live-task-agent.ts y cuenta lo que guardaría.
+ plugins:[{name:"tarea",setup(b){b.onResolve({filter:/live-task-agent$/},()=>({path:"tarea",namespace:"tarea"}));b.onLoad({filter:/.*/,namespace:"tarea"},()=>({resolveDir:process.cwd(),loader:"ts",contents:`
+  import {askVoiceConfirmation} from "./lib/live-voice-confirm.ts";
+  export async function runLiveTask(args,approved){
+   const remove=!!args.pasos;
+   if(!approved)return askVoiceConfirmation("complete_task",args,remove?"Falta «Eliminar» en «Nota ficticia». ¿Lo hago?":"Para Resina compuesta: Pieza 2.5. Caras mesial y oclusal. ¿La guardo?");
+   await window.sent();return {done:true,saved:true,verified:true,message:"Prueba ficticia"};
+  }`}))}},{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
 const profiles=[
  ["Android","Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"],
@@ -20,6 +27,8 @@ const profiles=[
 try{
  const marks=["mark_teeth",{patientId:101,fullName:"Ficha Ficticia",changes:[{tooth:"FDI 1.4",status:"Ausente"}]}];
  const reminder=["delete_reminder",{id:7}];
+ const task=["complete_task",{prestacion:"resina compuesta",caras:"mesial y oclusal"}];
+ const screen=["complete_task",{pasos:[{accion:"pulsar",en:"Eliminar",contexto:"Nota ficticia"}]}];
  const mail=["prepare_budget_email",{patientId:101,budgetId:57}];
  // partial: las palabras llegan sin cierre. early: se dicen antes de la llamada. during: lo que se oye mientras se relee la ficha.
  const cases=[
@@ -40,6 +49,16 @@ try{
   {name:"eliminar: «sí» que cambia los datos",tool:reminder,answer:"Sí, cambia el correo",partial:true,writes:0},
   {name:"eliminar: «sí» que cambia los datos, con cierre",tool:reminder,answer:"Sí, cambia el correo",writes:0},
   {name:"eliminar: otra conversación",tool:reminder,answer:"Abra la boca",partial:true,writes:0},
+  // Recorrido real del 26 de diciembre, 15:17: complete_task rechazó tres respuestas a «¿La guardo?».
+  {name:"prestación: «sí»",tool:task,answer:"Sí",partial:true,writes:1},
+  {name:"prestación: «guárdala»",tool:task,answer:"Guárdala",partial:true,writes:1},
+  {name:"prestación: «sí, guárdala» antes de la llamada",tool:task,answer:"Sí, guárdala",partial:true,early:true,writes:1},
+  {name:"prestación: «guárdala» con cierre",tool:task,answer:"Guárdala",writes:1},
+  {name:"prestación: «no la guardes»",tool:task,answer:"No la guardes",partial:true,writes:0},
+  {name:"prestación: corrección",tool:task,answer:"Sí, pero es la 26",partial:true,writes:0},
+  {name:"secuencia que elimina: «elimínalo»",tool:screen,answer:"Elimínalo",partial:true,writes:1},
+  {name:"secuencia que elimina: otra conversación",tool:screen,answer:"Abra la boca",partial:true,writes:0},
+  {name:"secuencia que elimina: «guárdala»",tool:screen,answer:"Guárdala",partial:true,writes:0},
   // Recorrido real del 26 de diciembre, 13:08: dos respuestas al envío se rechazaron por no ser un «sí» exacto.
   {name:"correo: «sí, mándalo»",tool:mail,answer:"Sí, mándalo",partial:true,writes:1},
   {name:"correo: «mándaselo» antes de la llamada",tool:mail,answer:"Mándaselo",partial:true,early:true,writes:1},
