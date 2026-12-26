@@ -1719,7 +1719,7 @@ export default function Home(){
     try{const r=await fetch("/api/clinical",{cache:"no-store",credentials:"same-origin"});if(r.ok){const loaded=await r.json() as ClinicalLoadResponse;applyClinicalLoad(loaded);return pick(loaded.budgets as Budget[]);}}catch{/* sin conexión */}
     return undefined;
   };
-  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
+  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,previewCurrent?:()=>boolean):Promise<Record<string,unknown>>=>{
     if(name==="get_visible_budget_draft"||budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows);
     if(name==="remember_budget_preview"){void draftRequest("remember",{patientId:args.patientId,budgetId:args.budgetId,operation:"preview_budget_pdf",pdf:String(args.pdf??"")});return {ok:true};}
     if(name==="print_budget"){
@@ -1762,6 +1762,8 @@ export default function Home(){
       const budget=await freshBudget(args.budgetId,queryPatient.id);
       if(!budget)return {ok:false,located:false,reason:"budget_not_found",message:"No encontré ese folio en los presupuestos del paciente."};
       if(name==="preview_budget_pdf"){
+        if(scope!==budgetScopeRef.current||previewCurrent&&!previewCurrent())
+          return {ok:false,opened:false,reason:"context_changed",message:"Cambió la ficha o la orden. No se abrió el PDF."};
         // Un borrador mostrado en el editor no se pierde: se conserva en el servidor y el editor se cierra para dar paso al PDF.
         if(shownDraft.current)releaseShownDraft();
         if(modalRef.current||quickBudgetOrigin.current)return {ok:false,located:true,opened:false,reason:"other_window_open",message:"Hay otro formulario abierto en pantalla con cambios. Termínalo o ciérralo antes de abrir el PDF."};

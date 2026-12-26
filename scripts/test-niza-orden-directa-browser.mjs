@@ -25,6 +25,7 @@ const profiles=[
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
+ {name:"recordatorio con negativa específica",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0},
  {name:"ingreso con la frase completada por el respaldo",tool:intake,heard:"Ingresa a Ficha",backup:"Ingresa a Ficha Ficticia",runs:1},
  {name:"ingreso sin cierre después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"Ficha Ficticia, no registra teléfono",runs:1},
  {name:"ingreso retirado en la frase completada",tool:intake,heard:"No, no registres",backup:"No, no registres al paciente",runs:0},
@@ -35,7 +36,7 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles)await Promise.all(cases.map(async({name,tool:[toolName,args],heard,backup,after,runs})=>{
+ for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs})=>{
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null;
