@@ -122,7 +122,7 @@ import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
 import { namesReviewSave, reviewSaveStands, sameReviewAnswer } from "@/lib/niza-review-acceptance";
-import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
+import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, reviewFinalWaitMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
@@ -1738,7 +1738,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         !!streamRef.current?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
       let localSpeechSequence=0;
       const recoveryStamp=():RecoveryStamp|null=>!budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&utteranceRef.current.trim()
-        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,question:voiceConfirmations.active()?.id}:null;
+        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",question:voiceConfirmations.active()?.id}:null;
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
       let recoveryRevoked=false;
@@ -2093,7 +2093,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
                   });
                 let decision=decide();
-                for(let waited=0;decision==="wait"&&!canUseDirectReview()&&waited<(recovering()?recoveryDeadlineMs:transcriptFreshRef.current?5500:2500);waited+=50){
+                const waitLimit=()=>voiceReview?reviewFinalWaitMs:
+                  (recovering()?recoveryDeadlineMs:2500);
+                // Un «sí» suelto espera el final tardío; una orden que nombra el guardado sigue tras el silencio.
+                const readyWithoutFinal=()=>canUseDirectReview()&&(inputTurns.closedUtterance()||namesReviewSave(utteranceRef.current));
+                while(decision==="wait"&&!readyWithoutFinal()&&performance.now()-started<waitLimit()){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                   decision=decide();
@@ -3725,12 +3729,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       setManualReview(null);
                       const result=await trace.run("write",async()=>await liveDictationBridge.saveReview({patientId,reviewId,revision,
                         onMarks:(count,checked)=>clinicalMeasure?.marks(count,count,checked),
+                         audit:observe,
                          settle:settleSpeech,
+                         commitProblem:()=>originScope!==handoffScope.current?"review_scope_changed":
+                           patientAtCall!==screenRef.current?.patientId?"review_screen_target":
+                           accepted&&!reviewSaveStands(accepted,{turn:budgetTurnRef.current,text:utteranceRef.current})?"review_declined":"review_commit_turn",
                          canCommit:reviewStands,
                          isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}),v=>v.saved===true?"ok":v.verificationFailed===true?"uncertain":"blocked");
-                      // El panel decía «Causa exacta sin determinar» en este punto.
-                      if(result.saved!==true&&result.reason==="stale_turn")
-                        observe(originScope!==handoffScope.current||patientAtCall!==screenRef.current?.patientId?"review_screen_target":"review_declined","blocked");
                       if(result.saved===true)trace.add("post_read",result.verified===true?"ok":"uncertain");
                       if(boundReview&&result.saved===true&&result.verified===true)
                         lastDirectSave={patientId,reviewId,revision,permission:boundReview,scope:originScope};

@@ -20,6 +20,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
    plan:()=>({...plan,revision:window.rev??plan.revision,ready:window.savedWrites===0}),
    save:async request=>{
      window.saveAttempts++;
+     if(window.readDelay)await new Promise(resolve=>setTimeout(resolve,window.readDelay));
      if(!request.isCurrent()||request.canCommit?.()===false)throw Error('guardia');
      // Relectura lenta de la ficha con voz nueva de fondo, como en el recorrido real del 26 de diciembre.
      if(window.noiseWhileSaving){
@@ -44,7 +45,7 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- const cases=[
+ const cases=process.env.REVIEW_DELAY?[["Sí","paired-delay"],["Sí, no guardes","paired-delay"]]:[
   ...["paired-chat","paired-voice"].flatMap(mode=>["Guarda","No, no guardes","Sí, pero cambia la fecha"].map(answer=>[answer,mode])),
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
@@ -71,7 +72,7 @@ try{
   const scope="a".repeat(64),recordings=[],receipts=new Set();
   let compared=0;
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(process.env.REVIEW_DELAY?42000:22000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   const handle=async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
@@ -193,7 +194,7 @@ try{
    await page.evaluate(({id,item,text,options})=>{
     window.receipt=null;
     const received=()=>mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
-    const words=()=>{if(!options.silent)mock.emit({type:"session.input_transcript.delta",delta:text,event_id:"evt-"+id,start_ms:options.start??(id==="response-1"?150:1700),end_ms:options.end??(id==="response-1"?900:2600)});};
+    const words=()=>{if(!options.silent)mock.emit({type:"session.input_transcript.delta",delta:options.delay?"Sí":text,event_id:"evt-"+id,start_ms:options.start??(id==="response-1"?150:1700),end_ms:options.end??(id==="response-1"?900:2600)});};
     if(options.segment){
       mock.emit({type:"input_audio_buffer.speech_started",item_id:id});
       mock.emit({type:"session.input_transcript.delta",item_id:id,delta:text,start_ms:options.start,end_ms:options.end});
@@ -202,6 +203,7 @@ try{
     else words();
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     received();
+    if(options.delay)setTimeout(()=>mock.emit({type:"session.input_transcript.done",item_id:id,transcript:text,start_ms:options.start,end_ms:options.end}),options.delay);
 
    },{id,item,text,options});
    await page.waitForFunction(()=>!!window.receipt);
@@ -220,10 +222,12 @@ try{
      if(!chat)await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:4900,end_ms:6000}),readAgain.saveOffer.question);
      const input={patientId:101,reviewId:"fixture",revision:"rev1"};
      if(answer!=="Guarda")input.confirmationId=readAgain.saveOffer.confirmationId;
-     const result=await call("save_clinical_review",input,answer,{final:true,start:6200,end:6800});
-     const expected=answer==="Guarda"?1:0;
+     const delay=Number(process.env.REVIEW_DELAY||0);
+     if(delay)await page.evaluate(ms=>{window.readDelay=ms},delay);
+     const result=await call("save_clinical_review",input,answer,{delay,final:!delay,start:6200,end:6800});
+     const expected=delay?Number(answer==="Sí"):Number(answer==="Guarda");
      assert.equal(await page.evaluate(()=>window.savedWrites),expected,JSON.stringify(result));
-     if(!chat)await waitStage(expected?"verified:review_gate_order":["blocked:review_gate_order","cancelled:review_gate_order"]);
+     if(delay)await waitStage(expected?"verified:review_input_final":["cancelled:review_input_final","blocked:review_declined"]);else if(!chat)await waitStage(expected?"verified:review_gate_order":["blocked:review_gate_order","cancelled:review_gate_order"]);
      if(expected){
        assert.ok(result.verified);
        await call("save_clinical_review",input,answer,{final:true,start:7200,end:7800});
@@ -374,7 +378,7 @@ try{
      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"save"}}});
      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"save",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
    },{args});
-   await page.waitForFunction(()=>!!window.receipt,{},{timeout:15000});
+   await page.waitForFunction(()=>!!window.receipt,{},{timeout:25000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
    const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));

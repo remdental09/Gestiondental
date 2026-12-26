@@ -47,7 +47,7 @@ try{
  let failed=0;
  await Promise.all(profiles.map(async([profile,userAgent])=>{for(const {name,answer,partialOnly=false,before=false,during,writes:expected} of cases){
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   await page.route("**/*",async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;

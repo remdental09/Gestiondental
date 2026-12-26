@@ -17,7 +17,7 @@ import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_D
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { reviewRecovery, reviewDetailMatches } from "@/lib/mobile-review-chart";
 import { writeReviewNote } from "@/lib/niza-review-write";
-import { ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
+import { readReviewSnapshot, checkReviewRequest, checkReread, reviewBlock, ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
 import { compareExpression, reviewDigest } from "@/lib/dictation/expression";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { announceEvolutionMic } from "@/lib/live-evolution-mic";
@@ -743,11 +743,13 @@ export function ClinicalDictation({
     void structure(next);
   };
 
-  const reload = async () => {
+  const reload = async (onScopeChange?:()=>void) => {
     const response = await fetch("/api/clinical", { cache: "no-store" });
     const data = await response.json() as Reload & { error?: string; viewer?:{budgetCreationScope?:string} };
-    if(voiceOriginRef.current&&(!professionalScope||data.viewer?.budgetCreationScope!==professionalScope))
+    if(voiceOriginRef.current&&(!professionalScope||data.viewer?.budgetCreationScope!==professionalScope)){
+      if(response.ok)onScopeChange?.();
       throw new Error("Cambió el profesional o el espacio. Verifica la ficha de origen.");
+    }
     if (!response.ok) throw new Error(data.error || "No se pudo releer la ficha.");
     return data;
   };
@@ -1444,17 +1446,25 @@ export function ClinicalDictation({
   };
   voiceSaveRef.current=async request=>{
     const current=voicePlanRef.current();
-    if (!request.isCurrent()||request.canCommit?.()===false||request.patientId!==patientId||current.reviewId!==request.reviewId||!current.ready||current.revision!==request.revision) return {saved:false,message:"Cambió la propuesta o la ficha. Léela y vuelve a confirmar."};
-    // Releer antes de escribir, además de la relectura final. No se pisan cambios recientes del odontograma.
+    const initial=checkReviewRequest(request,current,patientId);
+    if(initial)return reviewBlock(request,initial,"Cambió la propuesta o la ficha. Léela y vuelve a confirmar.");
+    if(request.canCommit?.()===false)return reviewBlock(request,request.commitProblem?.()??"review_commit_turn","La orden ya no está vigente.");
     const before=chartReviewState(odontogram);
     let fresh:Reload;
-    try {fresh=await reload();} catch {return {saved:false,message:"No se pudo releer la ficha antes de guardar. No se inició ninguna escritura."};}
-    const latest=voicePlanRef.current();
-    const freshPatient=fresh.patients.find(row=>row.id===patientId);
-    if (!request.isCurrent()||!latest.ready||latest.reviewId!==request.reviewId||latest.revision!==request.revision||!freshPatient||chartReviewState(fresh.toothStatuses[patientId])!==before||freshPatient.history!==(patient?.history??"")||freshPatient.allergies!==(patient?.allergies??"")) return {saved:false,message:"La ficha o la revisión cambió. Actualiza y vuelve a confirmar antes de guardar."};
+    const started=performance.now();
+    let scopeChanged=false;
+    try {
+      fresh=await readReviewSnapshot(()=>reload(()=>{scopeChanged=true;}),
+        ()=>!scopeChanged&&request.isCurrent()&&request.canCommit?.()!==false,request.audit);
+    }
+    catch {return reviewBlock(request,scopeChanged?"review_read_scope":"review_read_failed","No se pudo releer la ficha antes de guardar. No se inició ninguna escritura.");}
+    request.audit?.("review_pre_read","ok",performance.now()-started);
+    // Voz nueva cuyas palabras aún no llegan puede ser un «no»: se espera un momento antes de escribir.
     await request.settle?.();
-    if(!request.isCurrent())return {saved:false,message:"Cambió la ficha o la sesión antes de guardar. No se inició ninguna escritura."};
-    if(request.canCommit?.()===false)return {saved:false,blocked:true,reason:"stale_turn",message:"Cambió la orden antes de guardar. La propuesta sigue intacta."};
+    const latest=voicePlanRef.current();
+    const problem=checkReread(request,latest,patientId,fresh,before,patient?.history??"",patient?.allergies??"");
+    if(problem)return reviewBlock(request,problem,"Cambió la ficha, la propuesta o la orden antes de guardar. Relee la revisión antes de confirmar.");
+    request.audit?.("review_commit_check","ok");
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
     voiceCommitContext.current=request.isCurrent;
@@ -1463,7 +1473,8 @@ export function ClinicalDictation({
       else await confirm(false,approvedIds,undefined,mobileVoiceReview.current?request.isCurrent:undefined,request.onMarks);
     }finally{voiceCommitContext.current=undefined;}
     const receipt=voiceReceiptRef.current;
-    if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {saved:false,verified:false,message:"No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."};
+    if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {...reviewBlock(request,"review_commit_receipt","No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."),verified:false,verificationFailed:true};
+    if(receipt.stage==="failed"||receipt.stage==="uncertain")request.audit?.(receipt.stage==="failed"?"review_commit_failed":"review_commit_uncertain","blocked");
     const output=reviewStatusOutput(receipt);
     // Guardada por voz (aunque queden avisos o cambios pendientes, que Niza ya dice desde este comprobante): la ventana se cierra
     // sola para no tapar la ficha ni el micrófono (Luis, 14-dic-2026: «Niza no sabe cerrar ventanas emergentes después de guardar»).

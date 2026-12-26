@@ -3,7 +3,7 @@
  * El audio permanece en RAM, se corta por voz/silencio y nunca se sube si llegó el final nativo.
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
-export type RecoveryStamp={turn:number;scope:string;partial:string;question?:string};
+export type RecoveryStamp={review?:boolean;turn:number;scope:string;partial:string;question?:string};
 type Clip={scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
@@ -12,6 +12,9 @@ const nativeGrace=450, maxAge=4500;
 const ANSWER_GAP=RATE*.1, ANSWER_TAIL=RATE*.45;
 type CaptureLoss="capture_early"|"capture_overlap"|"capture_output"|"capture_short"|"capture_limit"|"capture_interrupted"|"capture_turn";
 export const recoveryDeadlineMs=8500;
+// Permitir el final nativo tardío incluso si ya terminó el respaldo. No renueva permisos.
+export const reviewFinalWaitMs=18000;
+const clipWait=(clip:Clip)=>clip.isolatedAnswer||clip.stamp?.review?reviewFinalWaitMs:recoveryDeadlineMs;
 export type RecoveryReason="busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
 export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded";
 export type RecoveryDetail={id:string;ms:number;reason?:RecoveryReason};
@@ -106,7 +109,7 @@ export class TranscriptRecovery {
   private seal(c:Clip,now:number){
     if(c.voiced<MIN_VOICE){this.lost("capture_short");this.cancel();return;}
     c.ended=now;
-    if(c.stamp)c.deadline??=now+recoveryDeadlineMs;
+    if(c.stamp)c.deadline??=now+clipWait(c);
     if(c.question&&(c.stamp||c.isolatedAnswer))this.lastClip={question:c.question,sequence:++this.answerSequence};
   }
   // Invalida un turno anterior ante cambios de ficha, sesión, pausa, entrevista ajena o audio interrumpido.
@@ -200,8 +203,9 @@ export class TranscriptRecovery {
       if(c.stamp?.partial!==stamp.partial)this.cancel();
       return;
     }
-    if(c.ended)c.deadline??=now+recoveryDeadlineMs;
-    c.stamp={...stamp};this.lastPartial=now;this.tick();
+    c.stamp={...stamp};
+    if(c.ended)c.deadline??=now+clipWait(c);
+    this.lastPartial=now;this.tick();
   }
   private same(c:Clip,stamp:RecoveryStamp){
     const current=stamp.partial?this.env.stamp():this.env.isolatedAnswer?.();
@@ -218,7 +222,7 @@ export class TranscriptRecovery {
     if(now-c.ended>maxAge){this.cancel();return;}
     if(now-Math.max(c.ended,this.lastPartial)<nativeGrace)return;
     if(!c.stamp&&c.isolatedAnswer&&c.samples<=RATE*8){
-      c.stamp=c.isolatedAnswer;c.deadline=now+recoveryDeadlineMs;
+      c.stamp=c.isolatedAnswer;c.deadline=now+clipWait(c);
     }
     if(!c.stamp)return;
     const stamp=c.stamp;
@@ -256,7 +260,7 @@ export class TranscriptRecovery {
     const clip=this.clip;
     // El reloj de la espera empieza al cerrar el audio o al llegar la primera
     // herramienta que depende de él. Ningún delta ni otra llamada lo renuevan.
-    if(clip?.stamp?.turn===turn)clip.deadline??=this.env.now()+recoveryDeadlineMs;
+    if(clip?.stamp?.turn===turn)clip.deadline??=this.env.now()+clipWait(clip);
     while(this.clip===clip&&this.has(turn)&&stillCurrent()){
       this.tick();await new Promise(resolve=>setTimeout(resolve,50));
     }
