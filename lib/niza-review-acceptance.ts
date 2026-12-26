@@ -38,6 +38,11 @@ export function sameReviewAnswer(partial:string,full:string,name="save_clinical_
 const recordSaves=new Set(["save_clinical_review","mark_teeth","set_tooth_status","set_tooth_surface","save_periodontal_exam",
   "save_reviewed_evolution","revise_existing_evolution"]);
 export const savesToRecord=(name:string)=>recordSaves.has(name);
+/** `complete_task` sirve para todo: registrar una prestación termina en «¿La guardo?» y se contesta como cualquier guardado en la
+ * ficha (26-dic-2026, 15:17: tres respuestas bloqueadas). Sus demás preguntas («Falta «Eliminar». ¿Lo hago?») siguen exigiendo un «sí». */
+const answersAs=(name:string,question:string)=>name==="complete_task"&&/¿la guardo\?\s*$/i.test(question)?"save_reviewed_evolution":name;
+/** «Falta «Guardar» en «Nota». ¿Lo hago?»: el botón nombrado se puede repetir como orden («guárdala»). */
+const buttonVerb=(question:string)=>/¿lo hago\?\s*$/i.test(question)?/^([a-z]{4,}[aei]r)\b/.exec(words(/«([^»]+)»/.exec(question)?.[1]??""))?.[1]??"":"";
 const yesWords=/\b(?:si|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|de acuerdo|afirmativo)\b/;
 const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante procede hazlo de acuerdo afirmativo niza por favor porfa muchas gracias ya claro correcto exacto perfecto esta bien eso que".split(" "));
 
@@ -75,6 +80,7 @@ export class ReviewReply {
   asks="";
   private turn=0;
   private question="";
+  private button="";
   private spoke=false;
   private heardWords=false;
   private withdrawn=false;
@@ -82,7 +88,7 @@ export class ReviewReply {
   /** Una pregunta nueva empieza de cero; releer la misma no borra lo ya contestado. */
   offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
-    this.id=id;this.name=name;this.turn=turn;this.asks=question;this.question=words(question);
+    this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
     this.affirmed=this.spoke=this.heardWords=this.withdrawn=false;this.last="";
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
@@ -95,8 +101,8 @@ export class ReviewReply {
   }
   /** «Anúlala» contesta «¿Confirmas anular…?», y «envía», «¿Envío…?»: repite el verbo de la pregunta. */
   private asked(word:string){
-    const verb=/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1];
-    return !!verb&&/^[a-z]{4,}[ae](?:l[ao]s?)?$|^[a-z]{4,}l[ao]s?$/.test(word)&&word.slice(0,4)===verb.slice(0,4)||
+    const verbs=[/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1],this.button];
+    return verbs.some(verb=>!!verb&&/^[a-z]{4,}[ae](?:l[ao]s?)?$|^[a-z]{4,}l[ao]s?$/.test(word)&&word.slice(0,4)===verb.slice(0,4))||
       this.name.startsWith("save_")&&/^(?:guard|registr)[a-z]*$/.test(word);
   }
   /** Fuera de la ficha, un «sí» que trae algo que no estaba en la pregunta («sí, cambia el importe a 20000») no confirma nada. */
@@ -140,6 +146,8 @@ export class ReviewReply {
   get wordless(){return this.spoke&&!this.heardWords;}
   /** Ya hay una respuesta con palabras que permite guardar esta propuesta. */
   accepted(id:string){return this.heardWords&&!this.problem(id);}
+  /** La pregunta vigente guarda en la ficha: basta una respuesta que no niegue ni corrija. */
+  savesRecord(id:unknown){return this.awaits(id)&&savesToRecord(this.name);}
   awaits(id:unknown){return !!this.id&&id===this.id;}
   problem(id:string|undefined):"review_reply_not_affirmative"|"review_order_binding"|"review_turn_same"|"review_declined"|"review_reply_question"|undefined {
     if(!id||id!==this.id)return "review_order_binding";

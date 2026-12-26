@@ -1,5 +1,18 @@
 # Estado del proyecto
 
+## Una orden aceptada sigue en pie · 26 de diciembre de 2026
+
+Luis: «Simplifica». En iPhone, a las 13:14, una receta no se guardó (`stale_turn`) porque un trozo de voz llegó 0,56 s después de la orden y se contó como turno nuevo.
+
+- Una orden directa por voz (guardar, agendar, recordar, presupuestar) se compara con lo dicho cuando Niza empezó su respuesta (`lib/niza-order-hold.ts`). La detienen un «no», una corrección (otro dato, monto, día u hora) u otra ficha. «Por favor», «gracias» u otra conversación no la anulan.
+- Un «por favor» suelto no crea una orden nueva: repetir la misma llamada no escribe dos veces (`courtesySince` en `TurnEffects`).
+- Si se oye otra frase tras la orden, se espera hasta 1,5 s a que termine, por si es un «no».
+- Los clics y campos de pantalla conservan su control de turno. Lo que lleva un permiso se juzga con su propia pregunta.
+
+A las 15:17, `complete_task` rechazó tres respuestas con `review_reply_not_affirmative`. Registrar una prestación preguntaba «¿La guardo?» y no aceptaba «guárdala». Ahora se contesta como cualquier guardado en la ficha. Las demás secuencias exigen un «sí» o repetir la orden del botón nombrado («elimínalo»). El registro no guarda lo dicho ni el tipo de tarea.
+
+Costo: una frase posterior que cambie la orden con palabras no previstas no la detiene; el guardado se relee y se puede corregir. Pruebas en tests/niza-orden-en-pie.test.mjs, tests/niza-guardado-firme.test.mjs, scripts/test-niza-orden-directa-browser.mjs y scripts/test-niza-respuesta-voz-browser.mjs. Pendiente la voz real.
+
 ## Simulación conversacional · 26 de diciembre de 2026
 
 En el laboratorio, el desarrollador graba hasta 8 s sin datos clínicos. El botón de prueba abre Live 1.2 real desde el Worker con un único clasificador aislado. No conecta herramientas clínicas. La voz solo se conserva al activar una muestra por orden durante 7 días, cifrada en niza-sim/v2. Desactivar borra la muestra y el último resultado. El cron revisa cada cuarto de hora hasta 20 incidentes técnicos de las últimas 24 h. A las 03:05 de Santiago reserva una ejecución diaria de la batería y las muestras activas. No reintentar sesiones facturables. Los casos sin evidencia quedan diferenciados. La CI usa audio sintético y servidor simulado. Verificar aparte con muestras autorizadas y comprobar el primer informe nocturno.
