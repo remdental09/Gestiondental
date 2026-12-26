@@ -50,7 +50,7 @@ try{
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
-  ["Sí","overlap"],["Sí, guárdala en la ficha nomás","overlap"],["Sí, no guardes","overlap-no"],["Sí","local-no"],["","unanswered"],
+  ["Sí","overlap"],["Sí, guárdala en la ficha nomás","overlap"],["Sí, no guardes","overlap-no"],["Sí","local-no"],["","unanswered"],["Sí","hands-retry"],
   ...["native","switch","conflict","local-new","noise-saving","patient","busy","quota","manual","manual-change","retry",
       "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
  ];
@@ -72,7 +72,10 @@ try{
   let chatItem,chatResult;
   const scope="a".repeat(64),recordings=[],receipts=new Set();
   let compared=0;
-  const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
+  // El botón de respaldo existe solo en el modo con pantalla: esos casos corren en un navegador de computador.
+  const screenMode=scenario==="manual"||scenario==="manual-change";
+  const page=await browser.newPage(screenMode?{userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",viewport:{width:1280,height:850}}
+    :{userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(process.env.REVIEW_DELAY?42000:22000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   const handle=async route=>{
@@ -291,11 +294,18 @@ try{
      console.log("OK",profile,scenario,answer,expected);
      continue;
    }
-   if(["manual","manual-change","retry"].includes(scenario)){
+   if(["manual","manual-change","retry","hands-retry"].includes(scenario)){
      const miss=await call("save_clinical_review",args,"",{silent:true});
      assert.equal(miss.reason,"transcript_pending",JSON.stringify(miss));
      assert.equal(await page.evaluate(()=>window.savedWrites),0);
-     if(scenario!=="retry"){
+     if(scenario==="hands-retry"){
+       assert.match(miss.message,/no se oyó la respuesta[\s\S]*¿Guardo/i);
+       await page.waitForTimeout(400);
+       assert.equal(await page.getByRole("button",{name:"Guardar esta evolución"}).count(),0,"en manos libres no hay nada que tocar");
+       // Niza repite la pregunta y el profesional contesta.
+       await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,event_id:"again",start_ms:5700,end_ms:6600}),plan.saveOffer.question);
+       await page.waitForTimeout(500);
+     }else if(scenario!=="retry"){
        // Debe bastar el primer bloqueo para ofrecer confirmación manual.
        const button=page.getByRole("button",{name:"Guardar esta evolución"}).first();
        await button.waitFor({timeout:4000});
@@ -317,7 +327,7 @@ try{
      await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"¿Confirmas?",event_id:"o3",start_ms:5900,end_ms:6600}));
    }
    const delta=()=>page.evaluate(({scenario,fast})=>mock.emit({type:"session.input_transcript.delta",delta:["split","recovered-order"].includes(scenario)?"S":"Sí",event_id:"d3",
-     start_ms:fast?4870:scenario==="old-delta"?450:scenario==="retry"?7000:5300,end_ms:fast?5320:scenario==="old-delta"?900:scenario==="retry"?7450:5600,
+     start_ms:fast?4870:scenario==="old-delta"?450:["retry","hands-retry"].includes(scenario)?7000:5300,end_ms:fast?5320:scenario==="old-delta"?900:["retry","hands-retry"].includes(scenario)?7450:5600,
      ...(fast||["native","conflict"].includes(scenario)?{item_id:"answer"}:{})}),{scenario,fast});
    if(scenario==="early")await delta();
    if(scenario!=="unanswered")await page.evaluate(fast=>{
@@ -398,7 +408,7 @@ try{
    await page.waitForFunction(()=>!!window.receipt,{},{timeout:25000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   const shouldSave=scenario==="overlap"||answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","quota","local-new","overlap","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
+   const shouldSave=scenario==="overlap"||answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","quota","local-new","overlap","busy","retry","hands-retry","reread","late-reread","split","idless","early"].includes(scenario));
    assert.equal(writes,shouldSave?1:0,JSON.stringify({scenario,uploads,result}));
    if(scenario==="recovered-wrong-permission"){
      await waitStage("blocked:review_gate_late");

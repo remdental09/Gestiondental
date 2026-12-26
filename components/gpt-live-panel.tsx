@@ -2580,12 +2580,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const misses=plan.ready&&plan.revision===revision?voiceConfirmations.retryReply(callArgs,transcriptRecovery?.answerAttempt(boundReview)):undefined;
                   if(misses!==undefined){
                     const question=voiceConfirmations.active()!.offer.question;
-                    if(misses){
+                    // Manos libres: nada que tocar en pantalla (Luis, 26-dic-2026); Niza vuelve a preguntar por voz.
+                    const handsFree=nizaModeRef.current==="manos";
+                    if(misses||handsFree){
                       inputTurns.asked();
-                      lateConfirmationStop.message="La evolución sigue preparada. Pide únicamente que repita la confirmación. "+question;
+                      lateConfirmationStop.message=(misses?"La evolución sigue preparada. Pide únicamente que repita la confirmación. "
+                        :"La evolución sigue preparada, pero no se oyó la respuesta. Dilo y vuelve a preguntar una sola vez; luego espera en silencio. ")+question;
                     }
                     // Salida inmediata si falló la primera respuesta. Nunca se pulsa desde Live.
-                    if(!transcriptFreshRef.current){
+                    if(!handsFree&&!transcriptFreshRef.current){
                       const missedTurn=budgetTurnRef.current,missedSpeech=speechCountRef.current,missedMic=localSpeechSequence;
                       const active=()=>panelMounted.current&&channelRef.current===channel&&channel.readyState==="open"&&
                         orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId&&
