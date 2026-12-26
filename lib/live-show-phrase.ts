@@ -45,10 +45,28 @@ export function directDraftView(text: string, hasContext = true): boolean {
     && (hasContext || /\b(presupuesto|cotizacion)\b/.test(s));
 }
 
+// Peticiones visuales inequívocas en cualquier punto de lo oído: GPT-Live casi nunca cierra la frase, así que «perfecto muéstramela»
+// o «¿me muestras la evolución?» llegan sin puntuación y con palabras delante (Android, 26-dic-2026, después de guardar).
+const SEEN = "(?:(?:la|el|las|los|su|esa|ese|esta|este|mi) (?!proxim|siguiente)|como (?:quedo|quedaron|esta)|lo que)";
+const VISUAL_ASK = new RegExp("\\b(?:(?:muestra|ensena)me(?:l[ao]s?)?|muestral[ao]s?|"
+  + "me (?:l[ao]s? )?(?:muestras|muestres|ensenas|ensenes|puedes (?:mostrar|ensenar)|podrias (?:mostrar|ensenar))|"
+  + "(?:puedes|podrias) (?:mostrar|ensenar)me(?:l[ao]s?)?|"
+  + "l[ao]s? (?:quiero|quisiera|necesito|puedo|podria|podemos) ver|"
+  + "(?:quiero|quisiera|necesito|puedo|podria|podemos|me gustaria|dejame) ver(?:l[ao]s?\\b| " + SEEN + ")|"
+  + "a ver (?:como quedo|(?:la|el) (?:ficha|evolucion|receta|certificado|odontograma|periodontograma|presupuesto|agenda|pantalla)))");
+// Lo que va delante cambia el sentido: lo que dijo otra persona, lo que se dicta («registra que necesito ver…») o una condición.
+const NOT_NOW = /\b(?:dijo|dice|decia|pidio|pide|pedia|pregunto|pregunta|comento|registra|anota|escribe|agrega|indica|evoluciona|consigna)\b|(?:^| )(?<!\b(?:quiero|quisiera|necesito|gustaria) )que$/;
+const DENIED_ASK = /\bno (?:(?:quiero|necesito|hace falta|es necesario|tienes|hay) )?(?:que )?(?:me )?(l[ao]s? )?(?:muestr|ensen|mostrar|ver(l[ao]s?)?\b)/;
+function visualAsk(clean: string): boolean {
+  const found = VISUAL_ASK.exec(clean);
+  return !!found && !NOT_NOW.test(clean.slice(0, found.index).trim());
+}
+
 /** Phone: only a direct request to display something authorizes revealing the UI.
  * A read, write, print or send request alone does not authorize display. */
 export function explicitMobileDisplay(text: string): boolean {
-  const clean = normalizeHangUp(text);
+  // «Cuando puedas» es cortesía, no una condición.
+  const clean = normalizeHangUp(text).replace(/ cuando (?:puedas|quieras)\b/g, "");
   if (!clean || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
   if (directDraftView(text)) return true;
   // Abrir la ficha para leerla no pide retirar el micrófono. «En pantalla» sí es una petición visual.
@@ -56,7 +74,16 @@ export function explicitMobileDisplay(text: string): boolean {
   const request = "(?:baja hasta|sube hasta|vuelve al formulario|regresa al formulario|abrelo|abrela|abrirlo|abrirla|muestralo|muestrala|previsualiza|abre(?:me)? (?:(?:la|el|los|las) )?(?:pagos|configuracion|administracion|plantillas|imagenes|agenda|presupuestos|caja|controles|inventario|documentacion|aranceles|inicio|dashboard|resumen|pacientes|implantologia|endodoncia|ortodoncia|historial|anamnesis|cadcam|productos|imaginologia|imagenologia|examenes)|muestrame(?:lo|la|los|las)?|muestra(?:me)?|ensename(?:lo|la|los|las)?|ensena(?:me)?|dejame ver(?:la)?|quiero ver(?:la)?|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)? (?:la|el|los|las|esta|este) (?:agenda|receta|certificado|pantalla|radiografia|tomografia|imagen|evolucion|documento|presupuesto|odontograma|periodontograma|seccion|aplicacion)|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a|pasa a (?:la|el) (?:agenda|ficha|pantalla))";
   const filler = "(?:(?:niza|nisa|nissa|nizza|oye|ya|ok|ahora|por favor|porfa|entonces|bueno|dale|y) )*(?:(?:puedes|podrias|me puedes|me podrias) )?";
   const clauses = text.split(/[.!?¡¿;,\n]+|\s+y\s+/i);
-  return clauses.some(clause => new RegExp("^" + filler + request + "(?: |$)").test(normalizeHangUp(clause)));
+  const direct = new RegExp("^" + filler + request + "(?: |$)");
+  // Cada parte decide por sí sola: «no hace falta ver la ficha, muéstrame la agenda» muestra la agenda;
+  // un «no me la muestres» posterior retira lo pedido.
+  let asked = false;
+  for (const clause of clauses.map(normalizeHangUp)) {
+    const denied = DENIED_ASK.exec(clause);
+    if (denied) { if (denied[1] || denied[2]) asked = false; }
+    else if (direct.test(clause) || visualAsk(clause)) asked = true;
+  }
+  return asked;
 }
 
 /** Solo la revisión actual; no mostrarla cuando se pide otra ficha u objeto. */

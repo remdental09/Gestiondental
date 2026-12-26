@@ -65,12 +65,15 @@ const cases=[
  // Recorrido real del iPhone, 16:19: una frase completada por el respaldo dejó sin permiso la propuesta y «guárdala» se bloqueó.
  ...[["¿Qué pieza anotaste?","Guárdala",1],["¿Qué pieza anotaste?","No| la guarda|ste,| guárdala",1],["¿Qué pieza anotaste?","No, espera| Guárdala",0],["¿Qué pieza anotaste?","Guárdala| No, espera",0],["¿Qué pieza anotaste?","No la guardaste, guárdala",1],["¿Qué pieza anotaste?","No la guardes",0],["¿Qué pieza anotaste?","No, la guardaste antes",0],["¿Qué pieza anotaste?","Corrige la pieza",0]].map(([heard,after,runs])=>
   ({name:"evolución: «"+heard+"» y luego «"+after+"»",tool:review,heard,backup:heard,after,runs})),
+ // Recorrido real de Android, 18:10: tras guardar, Niza llamó a mostrar la aplicación y se bloqueó por no reconocer la petición.
+ ...[["¿Me muestras la evolución?",1],["Perfecto| muéstra|mela",1],["Me gustaría ver cómo quedó",1],["Muéstrame la evolución",1],["No me la muestres",0],["Gracias",0],["Abre la ficha y dime la última evolución",0]].map(([heard,runs])=>
+  ({name:"vista: «"+heard+"»",tool:["show_app",{}],heard,backup:heard.replaceAll("|",""),runs,phoneOnly:true})),
  {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again})=>{
-  if(resume&&profile==="PC")return;
+ for(const [profile,options] of profiles)for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+  if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=toolName==="save_clinical_review";
@@ -284,7 +287,7 @@ try{
     }
    }else await call("c1",args);
    await page.waitForFunction(()=>!!window.receipt);
-   const result=await page.evaluate(()=>window.receipt),count=isRecipe?folios:isReview?await page.evaluate(()=>window.saved):toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
+   const result=await page.evaluate(()=>window.receipt),count=toolName==="show_app"?Number(result.shown===true&&result.changed===true):isRecipe?folios:isReview?await page.evaluate(()=>window.saved):toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
    assert.deepEqual(errors,[]);
    const ok=count===runs;if(!ok)failed++;
    console.log(ok?"OK":"FALLA",profile,"/",name,"/ ejecuciones simuladas",count,ok?"":JSON.stringify(result).slice(0,300));

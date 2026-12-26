@@ -460,7 +460,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "vista-telefono-solo-si-lo-pide", tipo: "vista", motores: "base",
     orden: ["muestr", "ensena", "quiero ver", "dejame ver"], ejemplo: "Muéstrame la receta de Juan Pérez",
-    regla: "En el teléfono «abre la ficha» permite consultarla internamente. Responde lo solicitado sin enseñar la pantalla. Si pide verla, abre el destino y llama show_app.",
+    regla: "En el teléfono «abre la ficha» permite consultarla internamente. Responde lo solicitado sin enseñar la pantalla. Si pide verla, con cualquier forma natural («¿me la muestras?», «perfecto, muéstramela»), abre el destino y llama show_app.",
     ancla: { texto: "Solo una petición expresa de ver, mostrar o abrir una vista autoriza mostrarla", modos: ["manos"] },
     codigo: { archivo: "lib/live-show-phrase.ts", contiene: "export function explicitMobileDisplay" },
     capaVoz: "En el teléfono «abre la ficha» significa consulta interna. Si internalAccess es true, comenta lo solicitado por voz sin decir que falló. Muestra la ficha solo si pide verla.",
