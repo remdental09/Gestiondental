@@ -70,9 +70,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmacion-propuesta-estable", tipo: "confirmacion", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
-    regla: "Una propuesta lista conserva su pregunta al releerla y al terminar un dictado recuperado. Con el sí completo, usa su saveOffer una vez. Desde la primera respuesta incompleta, conserva el dictado y pide solo la confirmación. El profesional también puede confirmar personalmente la misma revisión con el botón. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
+    regla: "Una propuesta lista conserva su pregunta al releerla y al terminar un dictado recuperado. Usa su saveOffer una vez. Si falta el final y no hay grabación de respaldo, solo vale una afirmación inequívoca inmediatamente después de la pregunta exacta, con el permiso original devuelto por Live y sin correcciones. Desde la primera respuesta incompleta, conserva el dictado y pide solo la confirmación. El profesional también puede confirmar personalmente la misma revisión con el botón. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "bindReview" },
-    origen: { fecha: "2026-12-25", motivo: "La relectura o una nueva voz tras recuperar el dictado podían borrar la pregunta antes del sí." },
+    origen: { fecha: "2026-12-25", motivo: "La pregunta se perdía al releer y el guardado se bloqueaba incluso con un sí claro y el permiso exacto de la evolución." },
     prueba: "tests/niza-propuesta-estable.test.mjs", estado: "vigente",
   },
   {
