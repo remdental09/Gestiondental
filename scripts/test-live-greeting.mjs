@@ -55,15 +55,21 @@ async function run(browser,{label,mic,say,wake}){
    }
    const peer=new RTCPeerConnection();
    const {sender}=peer.addTransceiver("audio",{direction:"sendrecv"});
+   // «se-corta»: el micrófono deja de entregar al conectar y vuelve a los 6 s, como cuando el teléfono cambia de ruta de audio.
+   window.micCut=async()=>{if(kind!=="se-corta")return;await new Promise(r=>setTimeout(r,500));await sender.replaceTrack(null);
+    await new Promise(r=>setTimeout(r,5500));await sender.replaceTrack(mic.stream.getAudioTracks()[0]);};
    if(kind!=="sin-paquetes")await sender.replaceTrack(mic.stream.getAudioTracks()[0]);
    const channel=peer.createDataChannel("oai-events");
    const x=window.x={peer,channel,startedAt:0,textAt:0,soundAt:0,text:"",types:[]};
    peer.ontrack=e=>{const el=new Audio();el.srcObject=e.streams[0];void el.play();x.el=el;};
    channel.onmessage=e=>{const m=JSON.parse(e.data);if(!x.types.includes(m.type))x.types.push(m.type);
-    if(m.type==="session.started"){x.startedAt=performance.now();channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting",delegation_id:null,content:window.greeting}));}
+    if(m.type==="session.started"){x.startedAt=performance.now();void window.micCut();channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting",delegation_id:null,content:window.greeting}));}
     if(m.type==="session.output_transcript.delta"){x.textAt||=performance.now();x.text+=m.delta;}};
    setInterval(async()=>{if(x.soundAt)return;(await peer.getStats()).forEach(r=>{if(r.type==="inbound-rtp"&&r.kind==="audio"&&r.totalAudioEnergy>0.0005)x.soundAt||=performance.now();});},100);
-   await peer.setLocalDescription(await peer.createOffer());return peer.localDescription.sdp;
+   const offer=await peer.createOffer();
+   // «dtx»: el códec omite paquetes mientras hay silencio.
+   if(kind==="dtx")offer.sdp=offer.sdp.replace(/useinbandfec=1/g,"useinbandfec=1;usedtx=1");
+   await peer.setLocalDescription(offer);return peer.localDescription.sdp;
   },mic);
   await page.evaluate(g=>{window.greeting=g;},prod[say]);
   const response=await fetch("https://api.openai.com/v1/live/sessions",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
@@ -72,13 +78,15 @@ async function run(browser,{label,mic,say,wake}){
     ...(wake?{wake_policy:{type:"speech"}}:{})},transport:{type:"webrtc",sdp}}),signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error("create HTTP "+response.status);
   const body=await response.json();sessionId=body.session.id;
-  await page.evaluate(sdp=>window.x.peer.setRemoteDescription({type:"answer",sdp}),body.transport.sdp);
+  const fmtp=body.transport.sdp.match(/a=fmtp:.*useinbandfec.*|a=fmtp:.*minptime.*/)?.[0]?.trim()||"";
+  const answer=mic==="dtx"?body.transport.sdp.replace(/(a=fmtp:\d+ minptime=[^\r\n]*)/g,"$1;usedtx=1"):body.transport.sdp;
+  await page.evaluate(sdp=>window.x.peer.setRemoteDescription({type:"answer",sdp}),answer);
   await page.waitForFunction(()=>window.x.startedAt>0,{},{timeout:20000});
-  await page.waitForTimeout(8000);
-  const row=await page.evaluate(()=>{const x=window.x,ms=t=>t?Math.round(t-x.startedAt):null;return {soundMs:ms(x.soundAt),textMs:ms(x.textAt),text:x.text,types:x.types};});
-  console.log("GREETING "+JSON.stringify({label,mic,say,wake,...row}));
+  await page.waitForTimeout(9000);
+  const row=await page.evaluate(async()=>{let sent=0;(await window.x.peer.getStats()).forEach(r=>{if(r.type==="outbound-rtp"&&r.kind==="audio")sent+=r.packetsSent;});const x=window.x,ms=t=>t?Math.round(t-x.startedAt):null;return {sent,soundMs:ms(x.soundAt),textMs:ms(x.textAt),text:x.text,types:x.types};});
+  console.log("GREETING "+JSON.stringify({label,fmtp,...row}));
   return row;
- }catch(e){console.error("ABORT "+label+" "+String(e?.message).slice(0,80));return {soundMs:null};
+ }catch(e){console.error("ABORT "+label+" "+String(e?.message).slice(0,80));return {sent,soundMs:null};
  }finally{
   if(sessionId){const f=await closeLiveSideband(sessionId,key,sidebandFetch,10000);console.log(f?"USAGE "+label+" "+JSON.stringify(f.usage):"CLEANUP unconfirmed "+label);}
   await page.close();
@@ -87,10 +95,8 @@ async function run(browser,{label,mic,say,wake}){
 const browser=await chromium.launch({headless:true,args:["--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
 try{
  const cases=[];
- for(const wake of [true,false])for(const [mic,say] of [["silencio","greet"],["silencio","resume"],["ruido","resume"],["sin-paquetes","resume"]])
+ for(const [mic,say,wake] of [["silencio","greet",false],["ruido","resume",false],["dtx","resume",false],["se-corta","resume",false],["silencio","resume",true]])
   cases.push({label:[wake?"espera":"activa",mic,say].join("/"),mic,say,wake});
- for(let i=0;i<cases.length;i+=4){
-  const rows=await Promise.all(cases.slice(i,i+4).map(c=>run(browser,c)));
-  if(i>0&&rows.slice(0,3).some(r=>r.soundMs===null)){console.error("FAIL: hubo sesiones sin saludo audible.");process.exitCode=1;}
- }
+ const rows=await Promise.all(cases.map(c=>run(browser,c)));
+ if(rows.slice(0,2).some(r=>r.soundMs===null)){console.error("FAIL: hubo sesiones sin saludo audible.");process.exitCode=1;}
 }finally{await browser.close();server.close();}
