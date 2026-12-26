@@ -71,3 +71,27 @@ test("muestras cifradas separadas, revocación, disparo único y batería noctur
  await tick(env,Date.parse("2026-12-26T06:20:00Z"));
  assert.equal((await status(b,owner)).night.at,r.night.at);
 });
+test("orden sobre receta con fragmento posterior y controles de confirmación",async()=>{
+ const timeline={dropped:0,events:[["partial",-1052],["output_start",-474],["call_received",0],["partial",564],["gate_block",612]]};
+ const row={...profile,tool:"document_save",result:"blocked",signal:"stale_turn",points:[{stage:"receta",code:"ok",ms:0},{stage:"causal_trace",code:"ok",ms:1,timeline}]};
+ const r=await replayIncident(row);
+ assert.equal(r.status,"passed");assert.equal(r.delay,564);
+ for(const [tool,signal] of [["save_clinical_review","confirmation_mismatch"],["send_budget_email","review_reply_not_affirmative"]]){
+   const check=await replayIncident({...row,tool,signal,points:[]});
+   assert.equal(check.scenario,"confirmation");assert.equal(check.status,"passed");
+ }
+});
+test("una muestra autorizada se descifra solo en el turno nocturno y caduca",async t=>{
+ const b=bucket(),email="test@example.invalid",owner=await ownerId("s","a");
+ const db={prepare:()=>({bind:()=>({all:async()=>({results:[]}),first:async()=>null,run:async()=>({})})})};
+ const env={BUCKET:b,SESSION_SECRET:"z".repeat(32),DB:db,OPENAI_API_KEY:"prueba",DEVELOPER_EMAILS:email};
+ const open=t.mock.method(globalThis,"fetch",socket(LIVE_VOICE_MODELS[1],["decline"],"No, no la guardes"));
+ await retain(env,owner,{email,personal:"a",kind:"receta",expected:"decline",profile},pcm);
+ const at=Date.parse("2026-12-26T06:05:00Z");
+ await tick(env,at-3600000);assert.equal(open.mock.callCount(),0);
+ await tick(env,at);await tick(env,at+900000);
+ assert.equal(open.mock.callCount(),1);
+ assert.equal((await status(b,owner)).samples[0].last.result.writes,0);
+ b.map.get(slot(owner,"decline")).customMetadata.expires="1";
+ await tick(env,at+1800000);assert.equal(b.map.has(slot(owner,"decline")),false);
+});

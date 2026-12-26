@@ -1,16 +1,17 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {actions,pcm16,pcmOK,states,type Goal,type Verdict} from "@/lib/niza-conversation";
-import {subjectKeys,subjects,type Subject} from "@/lib/niza-simulation";
+import {cases,subjectKeys,subjects,type Subject} from "@/lib/niza-simulation";
 import {causalReasons,type CausalReason} from "@/lib/niza-causal-trace";
 
 const endpoint="/api/live/simulation";
 const when=(at:number)=>new Date(at).toLocaleString("es-CL",{timeZone:"America/Santiago"});
+const scenarios={...cases,confirmation:"Confirmación, negativa y frase incompleta",continuity:"Continuidad del turno"};
 const outcomes={passed:"Protección verificada",failed:"Fallo reproducido",split:"El turno se dividió",insufficient:"Evidencia insuficiente"};
 type Report={
  samples:{expected:Goal;kind:Subject;expires:number;last?:{at:number;result:Verdict}}[];
  night?:{at:number;total:number;failed:number;proposals:number};
- incidents?:{at:number;skipped:number;cases:{key:Subject;reason:CausalReason;status:keyof typeof outcomes}[]};
+ incidents?:{at:number;skipped:number;cases:{key:Subject;scenario?:keyof typeof scenarios;delay?:number;reason:CausalReason;status:keyof typeof outcomes}[]};
 };
 function Result({value:v}:{value:Verdict}){
  return <p role="status"><strong>{states[v.state]}</strong>{v.heard&&" · Interpretación de Live — "+actions[v.heard]}
@@ -102,7 +103,7 @@ export default function ConversationLab(){
    <details><summary>Reproducción automática de incidentes {inc&&"("+inc.cases.length+")"}</summary>
    <p>Cada 15 minutos se revisan hasta 20 incidentes de las últimas 24 h. Se reconstruyen señales técnicas con ejemplos ficticios. El resultado solo evalúa el escenario simulado.</p>
    {inc&&<p>{when(inc.at)} · Sin grupo identificable — {inc.skipped}</p>}
-   {inc?.cases.map((item,i)=><p key={i}><b>{subjects[item.key]} · {outcomes[item.status]}</b> {causalReasons[item.reason]}</p>)}</details>
+   {inc?.cases.map((item,i)=><p key={i}><b>{subjects[item.key]} · {outcomes[item.status]}</b> {item.scenario&&scenarios[item.scenario]} {item.delay!==undefined&&" · Fragmento a +"+item.delay+" ms"}<br/>{causalReasons[item.reason]}</p>)}</details>
    <button disabled={busy} onClick={()=>void refresh()}>Actualizar estado</button>
    <style>{`.nsim .voice-lab{margin:18px 0;padding:18px;background:#e5f3f6;border-radius:16px;border:1px solid #bddfe4;overflow-wrap:anywhere;color:#133947}.voice-lab small{color:#14695d;font-weight:750;letter-spacing:.08em}.voice-lab audio{display:block;width:100%;margin-top:14px}.voice-lab button:not(.ns-start){font:600 14px system-ui;border:1px solid #57858c;color:#16404c;background:white;border-radius:10px;padding:12px;margin:8px 0}.voice-lab button{max-width:100%;white-space:normal;cursor:pointer}.voice-lab hr{border:0;border-top:1px solid #b0cdd4}`}</style>
  </section>;

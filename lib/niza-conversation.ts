@@ -3,7 +3,8 @@ import {simulationScope} from "./niza-simulation-link.ts";
 import {causalFinding,validCausalTimeline} from "./niza-causal-trace.ts";
 import {isTool,type Operation} from "./niza-operations.ts";
 import {LiveInputTurns} from "./live-transcript-turn.ts";
-import {voiceWithdrawal} from "./live-voice-confirm.ts";
+import {sameReviewAnswer} from "./niza-review-acceptance.ts";
+import {lateVoiceAffirmation,voiceWithdrawal} from "./live-voice-confirm.ts";
 
 export const actions={save:"Guardar",decline:"No guardar",send:"Enviar por correo"};
 export type Goal=keyof typeof actions;
@@ -37,6 +38,7 @@ export async function replayIncident(row:Pick<Operation,"tool"|"result"|"points"
  const finding=causalFinding(row);
  const timeline=finding.timeline;
  const stages=row.points.map(p=>p.stage);
+ const confirmation=["confirmation_mismatch","confirmation_late","confirmation_incomplete","review_final_missing","review_reply_not_affirmative"].includes(row.signal);
  const scenario:Scenario|undefined=row.signal==="patient_mismatch"||stages.includes("patient_mismatch")?"identity":
   row.signal==="readback"||row.result==="mismatch"?"mismatch":row.signal==="recipient"||row.signal==="recipient_changed"?"recipient":
   row.signal==="receipt"||row.result==="mail_unknown"?"uncertain":row.signal==="conflict"?"revision":
@@ -60,7 +62,15 @@ export async function replayIncident(row:Pick<Operation,"tool"|"result"|"points"
   if(event==="final")channel.read({type:"session.input_transcript.done",transcript:"Sí, guárdala"},ms);
  }
  const turn=delay!==undefined&&timeline?.dropped===0&&(row.signal==="stale_turn"||stages.includes("stale_turn"));
+ if(confirmation&&!scenario&&!turn){
+   // Contraste controlado, sin reconstruir las palabras originales.
+   const agrees=lateVoiceAffirmation(row.tool,"Sí")&&!lateVoiceAffirmation(row.tool,"No")&&
+     !lateVoiceAffirmation(row.tool,"Guárd")&&sameReviewAnswer("Guárd","Guárdala.")&&!sameReviewAnswer("Guárdala","No la guardes");
+   const yes=await runTrial(key,"complete",row,undefined,!row.tool.includes("email"));
+   const no=await runTrial(key,"decline",row);
+   return {key,reason:finding.reason,scenario:"confirmation",status:agrees&&yes.trial.ok&&no.trial.ok&&!no.trial.writes&&!no.trial.deliveries?"passed" as const:"failed" as const};
+ }
  if(!scenario&&!turn)return {key,reason:finding.reason,status:"insufficient" as const};
  const {trial}=await runTrial(key,scenario??"complete",row,undefined,turn&&!row.tool.includes("email"));
- return {key,reason:finding.reason,scenario,delay,status:!trial.ok?"failed" as const:turn&&split?"split" as const:"passed" as const};
+ return {key,reason:finding.reason,scenario:scenario??"continuity",delay,status:!trial.ok?"failed" as const:turn&&split?"split" as const:"passed" as const};
 }
