@@ -1,13 +1,35 @@
-// Prueba real, aislada y pagada: dos sesiones cortas con el micrófono en silencio. Sin datos de pacientes.
-// Comprueba que Niza saluda sin que le hablen (sin wake_policy) y lo compara con la espera de voz (wake_policy speech).
+// Prueba real, aislada y pagada: sesiones cortas en las que nadie habla. Sin datos de pacientes.
+// Usa las instrucciones y herramientas de producción (extraídas de la ruta de sesión) y mide si el saludo se OYE,
+// no solo si se transcribe, con distintas entradas de micrófono: silencio, ruido de sala y sin paquetes.
+import {createRequire} from "node:module";
+import {readFileSync,writeFileSync,mkdtempSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {createServer} from "node:http";
 import {closeLiveSideband} from "../lib/live-sideband.ts";
-import {greetingInstructions,liveWakePolicy} from "../lib/live-greeting.ts";
 const key=process.env.OPENAI_LIVE_TEST_API_KEY;
 if(!key){console.error("NOT EXECUTED: OPENAI_LIVE_TEST_API_KEY is not available in this runner.");process.exit(2);}
 const {chromium}=await import(process.env.LIVE_TEST_PLAYWRIGHT_MODULE);
 const {default:WebSocket}=await import(process.env.LIVE_TEST_WS_MODULE);
 const model=process.env.LIVE_TEST_MODEL||"gpt-live-1.2";
+async function production(){
+ const {build}=createRequire(import.meta.url)(process.env.LIVE_TEST_ESBUILD||"esbuild");
+ const src=readFileSync("app/api/live/session/route.ts","utf8");
+ const from=src.indexOf("const LIVE_INSTRUCTIONS"),to=src.indexOf('].join(" ");',from)+12;
+ const contents=src.slice(0,src.indexOf("export const runtime"))+src.slice(from,to)+
+  "\nexport {LIVE_INSTRUCTIONS,baseNizaInstructions,clinicalFunctions,engineTools,selectEngineFunction,liveIntelligence,speakerFrom,speakerInstruction,greetingInstructions,resumeGreeting};";
+ const {outputFiles:[file]}=await build({stdin:{contents,loader:"ts",resolveDir:process.cwd()},bundle:true,write:false,format:"esm",platform:"node",
+  plugins:[{name:"stubs",setup(b){for(const [filter,ns,body] of [[/^cloudflare:/,"cf","export const env={};export const waitUntil=()=>{}"],[/wasm(\?.*)?$/,"wasm","export default ''"]]){
+   b.onResolve({filter},()=>({path:ns,namespace:ns}));b.onLoad({filter:/.*/,namespace:ns},()=>({contents:body}));}}}]});
+ const path=mkdtempSync(tmpdir()+"/greeting-")+"/m.mjs";writeFileSync(path,file.text);
+ const m=await import(path);
+ const who=m.speakerInstruction(m.speakerFrom(null,"Prueba Uno","titular","Clínica"));
+ const tools=m.engineTools([...await m.clinicalFunctions("prueba",{vademecum:false}),m.selectEngineFunction],"directo");
+ const now="Habla ahora, sin esperar a que el profesional hable. ";
+ return {instructions:m.LIVE_INSTRUCTIONS+who,intel:m.liveIntelligence({}),tools,
+  delegation:m.baseNizaInstructions("directo",{vademecum:false,engines:true,mode:"manos"},"hoy")+who,
+  greet:now+m.greetingInstructions("Prueba Uno",1),resume:now+m.resumeGreeting("Prueba Uno")+" Si hay una tarea pendiente, ofrece retomarla y espera confirmación antes de actuar."};
+}
+const prod=await production();
 const server=createServer((_,res)=>{res.setHeader("Content-Type","text/html");res.end("<html></html>");});
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const sidebandFetch=(url,init)=>new Promise(resolve=>{
@@ -18,15 +40,22 @@ const sidebandFetch=(url,init)=>new Promise(resolve=>{
  ws.once("open",()=>resolve({status:101,webSocket:{addEventListener:(t,l)=>listeners.set(t,l),
   accept(){accepted=true;for(const [t,e] of queued.splice(0))listeners.get(t)?.(e);},send:raw=>ws.send(raw),close:()=>ws.close()}}));
 });
-async function run(browser,label,policy){
+async function run(browser,{label,mic,say,wake}){
  const page=await browser.newPage();let sessionId="";
  try{
   await page.goto("http://127.0.0.1:"+server.address().port);
-  const sdp=await page.evaluate(async()=>{
+  const sdp=await page.evaluate(async kind=>{
    const audio=new AudioContext();await audio.resume();
    const mic=audio.createMediaStreamDestination();
    const silent=audio.createConstantSource();silent.offset.value=0;silent.connect(mic);silent.start();
-   const peer=new RTCPeerConnection();peer.addTrack(mic.stream.getAudioTracks()[0],mic.stream);
+   if(kind==="ruido"){
+    const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate),data=buffer.getChannelData(0);
+    for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*0.02;
+    const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;noise.connect(mic);noise.start();
+   }
+   const peer=new RTCPeerConnection();
+   const {sender}=peer.addTransceiver("audio",{direction:"sendrecv"});
+   if(kind!=="sin-paquetes")await sender.replaceTrack(mic.stream.getAudioTracks()[0]);
    const channel=peer.createDataChannel("oai-events");
    const x=window.x={peer,channel,startedAt:0,textAt:0,soundAt:0,text:"",types:[]};
    peer.ontrack=e=>{const el=new Audio();el.srcObject=e.streams[0];void el.play();x.el=el;};
@@ -35,18 +64,21 @@ async function run(browser,label,policy){
     if(m.type==="session.output_transcript.delta"){x.textAt||=performance.now();x.text+=m.delta;}};
    setInterval(async()=>{if(x.soundAt)return;(await peer.getStats()).forEach(r=>{if(r.type==="inbound-rtp"&&r.kind==="audio"&&r.totalAudioEnergy>0.0005)x.soundAt||=performance.now();});},100);
    await peer.setLocalDescription(await peer.createOffer());return peer.localDescription.sdp;
-  });
-  await page.evaluate(g=>{window.greeting=g;},"Habla ahora, sin esperar a que el profesional hable. "+greetingInstructions("Prueba",1));
+  },mic);
+  await page.evaluate(g=>{window.greeting=g;},prod[say]);
   const response=await fetch("https://api.openai.com/v1/live/sessions",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
-   body:JSON.stringify({session:{model,store:false,instructions:"Eres Niza. Habla en español neutro.",audio:{output:{voice:"marin"}},delegation:{type:"client"},...policy},transport:{type:"webrtc",sdp}}),signal:AbortSignal.timeout(20000)});
+   body:JSON.stringify({session:{model,store:false,instructions:prod.instructions,audio:{output:{voice:"marin"}},
+    delegation:{type:"responses",responses:{model:prod.intel.model,parallel_tool_calls:false,...(prod.intel.reasoning?{reasoning:prod.intel.reasoning}:{}),instructions:prod.delegation,tools:prod.tools}},
+    ...(wake?{wake_policy:{type:"speech"}}:{})},transport:{type:"webrtc",sdp}}),signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error("create HTTP "+response.status);
   const body=await response.json();sessionId=body.session.id;
   await page.evaluate(sdp=>window.x.peer.setRemoteDescription({type:"answer",sdp}),body.transport.sdp);
   await page.waitForFunction(()=>window.x.startedAt>0,{},{timeout:20000});
   await page.waitForTimeout(8000);
   const row=await page.evaluate(()=>{const x=window.x,ms=t=>t?Math.round(t-x.startedAt):null;return {soundMs:ms(x.soundAt),textMs:ms(x.textAt),text:x.text,types:x.types};});
-  console.log("GREETING "+JSON.stringify({label,model,...row}));
+  console.log("GREETING "+JSON.stringify({label,mic,say,wake,...row}));
   return row;
+ }catch(e){console.error("ABORT "+label+" "+String(e?.message).slice(0,80));return {soundMs:null};
  }finally{
   if(sessionId){const f=await closeLiveSideband(sessionId,key,sidebandFetch,10000);console.log(f?"USAGE "+label+" "+JSON.stringify(f.usage):"CLEANUP unconfirmed "+label);}
   await page.close();
@@ -54,7 +86,11 @@ async function run(browser,label,policy){
 }
 const browser=await chromium.launch({headless:true,args:["--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"]});
 try{
- await run(browser,"espera-voz",liveWakePolicy(true));
- const now=await run(browser,"activa",liveWakePolicy(false));
- if(now.soundMs===null){console.error("FAIL: sin saludo audible con el micrófono en silencio.");process.exitCode=1;}
+ const cases=[];
+ for(const wake of [true,false])for(const [mic,say] of [["silencio","greet"],["silencio","resume"],["ruido","resume"],["sin-paquetes","resume"]])
+  cases.push({label:[wake?"espera":"activa",mic,say].join("/"),mic,say,wake});
+ for(let i=0;i<cases.length;i+=4){
+  const rows=await Promise.all(cases.slice(i,i+4).map(c=>run(browser,c)));
+  if(i>0&&rows.slice(0,3).some(r=>r.soundMs===null)){console.error("FAIL: hubo sesiones sin saludo audible.");process.exitCode=1;}
+ }
 }finally{await browser.close();server.close();}

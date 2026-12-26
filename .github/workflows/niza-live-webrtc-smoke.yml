@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close, standby, reasoning, evaluation, tools, greeting (saludo en silencio, 2 sesiones) o compare (1.1 vs 1.2, 2 sesiones)'
+        description: 'close, standby, reasoning, evaluation, tools, greeting (saludo sin que nadie hable, 8 sesiones) o compare (1.1 vs 1.2, 2 sesiones)'
         type: choice
         options: [close, standby, reasoning, evaluation, tools, greeting, compare]
         default: close
@@ -70,6 +70,8 @@ jobs:
             export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-compare.json"
             node --experimental-strip-types scripts/test-live-model-compare.mjs
           elif [ "${{ inputs.mode }}" = greeting ]; then
+            corepack enable && pnpm install --frozen-lockfile --ignore-scripts >/dev/null
+            export LIVE_TEST_ESBUILD="$(ls -d "$PWD"/node_modules/.pnpm/esbuild@*/node_modules/esbuild | sort -V | tail -1)"
             node --experimental-strip-types scripts/test-live-greeting.mjs
           elif [ "${{ inputs.mode }}" = tools ]; then
             export LIVE_EVAL_REPORT="$RUNNER_TEMP/niza-tools.json"
