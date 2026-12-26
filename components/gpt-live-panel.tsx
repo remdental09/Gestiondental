@@ -2157,16 +2157,22 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   }
                 }
               }
-              // Las demás operaciones mantienen su requisito de final.
+              // Una orden directa (ingresar un paciente, agendar…) no espera un «sí»: la llamada de Niza basta, llegue o no el cierre
+              // y venga o no del respaldo de audio. Solo se detiene ante una negativa o si no quedó ninguna palabra vigente.
+              // En un ingreso o un campo dictado, «no» es contenido («no tiene teléfono»).
+              const directOrder=policy.kind==="effect"&&typeof callArgs.confirmationId!=="string";
+              const orderWithdrawn=directOrder&&!["fill_new_patient_form","fill_field","fill_form"].includes(item.name)&&declinesClinicalWrite(utteranceRef.current);
+              // Las preguntas que no pasan por la compuerta conservan su requisito de final.
               if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&
-                (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect")){
+                (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect"&&
+                  (!directOrder||orderWithdrawn||transcriptFreshRef.current||!utteranceRef.current.trim()))){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
                   message:"La respuesta de voz todavía no llegó completa. Conserva lo preparado y espera la confirmación final."};
                 observe("causal_final_required","blocked");
                 observe("confirmation_incomplete","blocked");
               }
               if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current&&
-                (recoveredAuthorityScope!==recoveryScope()||policy.kind==="effect"&&(declinesClinicalWrite(utteranceRef.current)||typeof callArgs.confirmationId!=="string")||
+                (recoveredAuthorityScope!==recoveryScope()||orderWithdrawn||policy.kind==="effect"&&!directOrder&&declinesClinicalWrite(utteranceRef.current)||
                  typeof callArgs.confirmationId==="string"&&!voiceConfirmations.matchesRecovered(item.name,callArgs,{
                    turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),text:utteranceRef.current,
                    fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
@@ -2260,6 +2266,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 for (let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50) {
                   if((waited===0 || waited===200) && waited>=rutGuard.current.transcriptWaitMs(item.name,callArgs,budgetTurnRef.current,utteranceRef.current))break;
                   // «Evoluciona a Ana, pieza 36»: las cifras son del relato, no de un RUT.
+                  // Al ingresar o corregir datos, el cierre casi nunca llega: basta que lo dicho se asiente. El RUT igual se valida.
+                  if(["fill_new_patient_form","update_patient_contact","fill_field"].includes(item.name)&&speechSettled(SEARCH_QUIET_MS))break;
                   if(rutGuard.current.namedWithNumbers(item.name,callArgs,budgetTurnRef.current,utteranceRef.current) && speechSettled(SEARCH_QUIET_MS))break;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }

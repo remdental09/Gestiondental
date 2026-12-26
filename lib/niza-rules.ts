@@ -1130,6 +1130,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-guardado-firme.test.mjs", estado: "vigente",
   },
   {
+    id: "orden-directa-sin-cierre", tipo: "confirmacion", motores: "base",
+    orden: ["ingresa a", "ingresa un paciente", "nuevo ingreso"], ejemplo: "Ingresa a Ana Prueba",
+    regla: "Una orden directa que no pide «sí» (ingresar un paciente, agendar, crear un recordatorio) se ejecuta con tu llamada, llegue o no el cierre de la transcripción y aunque la frase la haya completado el respaldo de audio. Solo la frena una negativa o un cambio de ficha. No pidas repetir la orden por eso.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "const directOrder=policy.kind" },
+    origen: { fecha: "2026-12-26", motivo: "Luis: «aplica a todo el mismo arreglo». En el PC, fill_new_patient_form se bloqueó 5 veces entre 08:58 y 09:00 por dos controles de #1221." },
+    prueba: "tests/niza-orden-directa.test.mjs", estado: "vigente",
+  },
+  {
     id: "respuesta-voz-sin-cierre", tipo: "confirmacion", motores: "base",
     orden: ["marca la pieza", "marcala", "si marcala"], ejemplo: "Marca la pieza ausente",
     regla: "Toda pregunta que espera un «sí» por voz sigue la misma compuerta: cuando el profesional contesta, repite una vez la llamada con su confirmationId, sin esperar el cierre de la transcripción. Marcar el odontograma, guardar el periodontograma o corregir una evolución aceptan cualquier respuesta que no niegue ni corrija. Anular, eliminar, cobrar, firmar, enviar y lo demás exigen un «sí» claro. Si vuelve bloqueada, di la causa y haz de nuevo la pregunta una sola vez, por voz.",
