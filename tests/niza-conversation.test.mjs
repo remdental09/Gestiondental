@@ -27,7 +27,7 @@ function socket(model,actions,words){
    if(m.type==="session.close")emit({type:"session.closed",usage:{seconds:2}});
    if(m.type==="session.input_audio.append"){
     if(++n===2)for(const action of actions)emit({type:"response.event",event:{type:"response.output_item.done",item:{type:"function_call",name:"decidir",arguments:JSON.stringify({action})}}});
-    if(n===4)emit({type:"session.input_transcript.delta",delta:words});
+    if(n===4&&Array.isArray(words))words.forEach(emit);else if(n===4)emit({type:"session.input_transcript.delta",delta:words});
    }
   }
  }});
@@ -94,4 +94,20 @@ test("una muestra autorizada se descifra solo en el turno nocturno y caduca",asy
  assert.equal((await status(b,owner)).samples[0].last.result.writes,0);
  b.map.get(slot(owner,"decline")).customMetadata.expires="1";
  await tick(env,at+1800000);assert.equal(b.map.has(slot(owner,"decline")),false);
+});
+test("una negativa final o completada veta la escritura aunque llegue después un sí",async()=>{
+ await Promise.all(["session.input_transcript.done","session.input_transcript.completed","conversation.item.input_audio_transcription.completed"].map(async type=>{
+   const input=[{type:"session.input_transcript.delta",delta:"Sí, guarda"},{type,transcript:"No, no la guardes"},{type,transcript:"Sí"}];
+   const r=await liveLab("prueba","hash",pcm,"receta","save",profile,socket(LIVE_VOICE_MODELS[1],["save"],input));
+   assert.equal(r.state,"blocked");assert.ok(!r.writes);
+ }));
+});
+test("la consulta de incidentes incluye fallos definitivos de correo",async()=>{
+ const {DatabaseSync}=await import("node:sqlite"),db=new DatabaseSync(":memory:"),b=bucket();
+ db.exec("CREATE TABLE niza_operations (at_ms INTEGER,platform TEXT,browser TEXT,tool TEXT,result TEXT,signal TEXT,points TEXT)");
+ const at=Date.parse("2026-12-26T15:20:00Z");
+ db.prepare("INSERT INTO niza_operations VALUES(?,?,?,?,?,?,?)").run(at-100,"pc","chrome","document_email","mail_failed","recipient",JSON.stringify([{stage:"receta",code:"ok",ms:1}]));
+ await tick({BUCKET:b,DB:{prepare:sql=>({bind:(...args)=>({all:async()=>({results:db.prepare(sql).all(...args)})})})}},at);
+ db.close();
+ assert.equal((await status(b,"a")).incidents.cases[0]?.scenario,"recipient");
 });

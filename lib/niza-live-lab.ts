@@ -1,3 +1,4 @@
+import {voiceWithdrawal} from "./live-voice-confirm.ts";
 import {LIVE_VOICE_MODELS} from "./live-models.ts";
 import {LIVE_DELEGATION_MODEL} from "./live-intelligence.ts";
 import {goal,pcmOK,applyDecision,type Goal,type Verdict} from "./niza-conversation.ts";
@@ -26,7 +27,7 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
    if(!ws||r.status!==101)return {state:"provider"};
    socket=ws;
  }catch{return {state:"connection"};}
- let words="";
+ let words="",withdrawn=false;
  const result=await new Promise<Verdict>(resolve=>{
    let matched=false,started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0,ambiguous=false;
    let stream:ReturnType<typeof setInterval>|undefined,grace:ReturnType<typeof setTimeout>|undefined;
@@ -69,8 +70,17 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
          },100);return;
        }
        if(!started)return;
-       if(m.type==="session.input_transcript.delta"&&typeof m.delta==="string")words=(words+m.delta).slice(-800);
+
        const event=m.type==="response.event"?m.event:m;
+       const input=/^(?:session\.input_transcript|conversation\.item\.input_audio_transcription)\.(delta|completed|done)$/.exec(event?.type);
+       if(input){
+         const part=input[1]==="delta"?event.delta:event.transcript??event.text;
+         if(typeof part==="string"){
+           const utterance=input[1]==="delta"?words+part:part;
+           withdrawn ||= voiceWithdrawal(expected==="send"?"document_email":"document_save","effect",utterance);
+           words=utterance.slice(-800);
+         }
+       }
        if(event?.type==="response.output_item.done"&&event.item?.type==="function_call"){
          calls++;if(closing)state="ambiguous";
          const action=JSON.parse(event.item.arguments).action;
@@ -83,5 +93,6 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
  });
  if(result.state!=="ok"||!result.heard)return result;
  if(!result.closed)return {...result,state:"connection"};
+ if(withdrawn&&result.heard!=="decline")return {...result,state:"blocked"};
  return {...result,...await applyDecision(kind,expected,result.heard,words,profile)};
 }

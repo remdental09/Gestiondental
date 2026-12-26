@@ -74,7 +74,7 @@ export async function forget(b:R2Bucket,owner:string,g:Goal){
 async function replay(env:LabEnv,at:number){
  const rows=await env.DB.prepare(`SELECT platform,browser,tool,result,signal,points FROM niza_operations
  WHERE at_ms>=? AND at_ms<=? AND tool IN ('document_save','document_issue','document_email','fill_clinical_document','save_clinical_review','save_reviewed_evolution','revise_existing_evolution','save_budget_draft','send_budget_email','make_budget','prepare_budget_email')
- AND result IN ('blocked','unresolved','failed','mismatch','mail_unknown','interrupted','stalled','unverified','abandoned','unknown','partial') ORDER BY at_ms DESC LIMIT 20`).bind(at-86400000,at).all<Omit<Operation,"points">&{points:string}>();
+ AND result IN ('blocked','unresolved','failed','mismatch','mail_failed','mail_unknown','interrupted','stalled','unverified','abandoned','unknown','partial') ORDER BY at_ms DESC LIMIT 20`).bind(at-86400000,at).all<Omit<Operation,"points">&{points:string}>();
  const cases=[];
  for(const row of rows.results){
    try{const item=await replayIncident({...row,points:JSON.parse(row.points)});if(item)cases.push(item);}catch{/* Sin evidencia utilizable. */}
