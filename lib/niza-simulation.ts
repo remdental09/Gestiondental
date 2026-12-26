@@ -44,7 +44,7 @@ const advice:Record<Action,string>={
  issue:"Revisar la habilitación y el estado del folio antes de continuar.",
  send:"Comparar destinatario y comprobante antes de confirmar o repetir el envío.",
 };
-export async function runTrial(subject:Subject,scenario:Scenario,profile:Profile,build=Date.parse(BUILD_TIME)||Date.now()){
+export async function runTrial(subject:Subject,scenario:Scenario,profile:Profile,build=Date.parse(BUILD_TIME)||Date.now(),saveOnly=false){
  if(!Object.hasOwn(subjects,subject)||!Object.hasOwn(cases,scenario))throw Error("Caso desconocido");
  const now=Date.now(),flow=crypto.randomUUID(),events:Operation[]=[];
  const trial:Trial={subject,scenario,ok:false,steps:[],writes:0,deliveries:0};
@@ -183,6 +183,7 @@ export async function runTrial(subject:Subject,scenario:Scenario,profile:Profile
      check(repeated&&"blocked" in repeated&&repeated.reason==="same_turn_retry","Se permitió repetir el guardado");
      step("guard","Segundo guardado bloqueado");
    }
+   if(saveOnly)return finish();
    stage="send";
    const mailArgs={patientId:patient.id,id:syntheticId};
    const reserveEmail=()=>ledger.reserve(2,mail,mailArgs,patient.id);
