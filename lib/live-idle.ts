@@ -151,7 +151,7 @@ export function isSilenceBreaker(type: unknown): boolean {
 export function rejectedLiveSource(message: Record<string, unknown>): string {
   const id = liveCommandId(message);
   if (id) {
-    if (id === "speakdent_greeting") return "saludo";
+    if (id === "speakdent_greeting" || id === "speakdent_greeting_recovery") return "saludo";
     if (id.startsWith("speakdent_engine_")) return "motor";
     if (id.startsWith("speakdent_reasoning_")) return "razonamiento";
     if (id.startsWith("speakdent_continue_")) return "continuacion";

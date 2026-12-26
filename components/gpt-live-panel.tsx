@@ -58,6 +58,7 @@ import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { evolutionSavedView } from "@/lib/live-evolution-return";
+import { watchAndroidGreeting } from "@/lib/live-greeting";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { observeDocumentRequest, type Observe } from "@/lib/niza-operation-voice";
@@ -66,7 +67,7 @@ import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
-import { isLiveVoiceModel } from "@/lib/live-models";
+import { isLiveVoiceModel, LIVE_VOICE_12 } from "@/lib/live-models";
 import { IncidentCapture, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
 import { operationReceipt } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
@@ -1614,6 +1615,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&enginePlatform()==="android"&&
       (launcherRef.current||launcherUsedRef.current||nizaModeRef.current==="manos");
     let greetingSuperseded=false;
+    let live12=false,professionalStarted=false;
+    const androidVoice=!startsInChat&&!quiet&&floating&&enginePlatform()==="android";
     activityRef.current = false;
     setSteps([]); shownMoveRef.current = null;
     pendingCallsRef.current = 0;
@@ -1702,7 +1705,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           await sender.replaceTrack(track);
           startupTrace?.mark("microphone");
         }).then(() => ({ ok: true as const }), cause => ({ ok: false as const, cause }));
-        if (!startsInChat) unlockSpeech(); // Sigue dentro del gesto, después de pedir la entrada.
+        // Android reserva la salida para Live. La síntesis del sistema no interviene.
+        if (!startsInChat&&!androidVoice) unlockSpeech();
         voiceHaloRef.current = new NizaVoiceHalo();
         voicePeer.ontrack = event => {
           if (peerRef.current !== voicePeer || event.track.kind !== "audio") return;
@@ -1859,6 +1863,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         for(let waited=0;transcriptFreshRef.current&&waited<1500||answering()&&waited<4000;waited+=50)await new Promise<void>(resolve=>window.setTimeout(resolve,50));
       };
       const transcriptRecovery:TranscriptRecovery|null=recoveryContext?new TranscriptRecovery({
+        android:androidVoice,
+        captureLoss:stage=>monitor.audioObservation(intentMode(),stage==="capture_overlap"||stage==="capture_output"?"audio_capture_overlap":"audio_capture_cut","uncertain"),
         isolatedAnswer:()=>{
           const ticket=voiceConfirmations.active();
           if(ticket?.name!=="save_clinical_review"||budgetTurnRef.current!==ticket.turn||
@@ -1925,6 +1931,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           }
           const voiceEvent=expectedVoiceEvent(message);
           const outputType=message.type==="response.event"?(message.event as {type?:string}|undefined)?.type:message.type;
+          if(outputType==="input_audio_buffer.speech_started"||stage==="audio_input_delta"||stage==="audio_input_final"||
+             outputType==="output_audio_buffer.cleared"||outputType==="response.cancelled")professionalStarted=true;
           if(greetOnPlayback&&!recovered&&(outputType==="input_audio_buffer.speech_started"||
             stage==="audio_input_delta"||stage==="audio_input_final"||voiceEvent==="begin"||stage==="audio_output_generated")){
             if(onGreetingPlayback.current)monitor.audioObservation(intentMode(),"audio_greeting_skipped","ok");
@@ -4449,6 +4457,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if (message.type === "session.started") {
           if (voiceStatusRef.current === "closing") return;
           liveStartedRef.current=true;
+          if(androidVoice&&recoveryContext&&recoveryContext.state!=="running"){
+            monitor.audioObservation(intentMode(),"audio_capture_suspended","uncertain");
+            const ctx=recoveryContext;
+            void ctx.resume().then(()=>{
+              if(channelRef.current===channel&&ctx.state==="running")monitor.audioObservation(intentMode(),"audio_capture_resumed","ok");
+            }).catch(()=>undefined);
+          }
           if (startupTimerRef.current !== null) window.clearTimeout(startupTimerRef.current);
           startupTimerRef.current = null;
           const timing = startupTimingRef.current?.mark("ready");
@@ -4477,6 +4492,27 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               try {
                 channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_greeting", delegation_id: null, content: greeting }));
                 if(greetOnPlayback)monitor.audioObservation(intentMode(),"audio_greeting_sent","ok");
+                if(greetOnPlayback&&live12&&peer){
+                  const receiver=peer;
+                  watchAndroidGreeting({
+                    now:()=>performance.now(),delay:(fn,ms)=>{window.setTimeout(fn,ms);},
+                    active:()=>channelRef.current===channel&&peerRef.current===receiver&&channel.readyState==="open"&&
+                      orchestratorRef.current.isCurrent(operationEpoch)&&voiceStatusRef.current==="connected"&&
+                      !chatOpenRef.current&&!document.hidden&&!uiPausedRef.current&&!evolutionMicRef.current&&
+                      !audioRef.current?.paused&&!!remoteStreamRef.current&&audioRef.current?.srcObject===remoteStreamRef.current,
+                    interrupted:()=>professionalStarted||localVoiceAt!==-Infinity||!!pendingCallsRef.current||
+                      !!activeResponseIdsRef.current.size||!!voiceConfirmations.active(),
+                    signal:()=>outputEvidence.current.haloAt>0,
+                    sample:async()=>{
+                      const rows:Record<string,unknown>[]=[];
+                      (await receiver.getStats()).forEach(row=>rows.push(row));
+                      return audioRtpSample(rows);
+                    },
+                    retry:()=>channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting_recovery",
+                      delegation_id:null,content:"Se recibió silencio. Si el profesional aún no ha hablado, di ahora únicamente el saludo inicial en voz alta. No uses herramientas ni repitas tareas."})),
+                    report:(stage,code)=>monitor.audioObservation(intentMode(),stage,code),
+                  });
+                }
               }catch{
                 if(greetOnPlayback)monitor.audioObservation(intentMode(),"audio_greeting_sent","failed");
               }
@@ -4641,6 +4677,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (data.credit) { personalCreditRef.current=data.credit.period==="saldo"; setCredit(data.credit); }
       if(response.status===401 || response.status===403)rescue.close();
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
+      live12=data.model===LIVE_VOICE_12;
       monitor.setCausalModel(data.model);
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.

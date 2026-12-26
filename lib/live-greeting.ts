@@ -85,3 +85,33 @@ export function greetingAfterPlayback(input:Record<string,unknown>,quiet:boolean
   return input.greetOnPlayback===true && input.startupVersion===1 &&
     input.enginePlatform==="android" && input.mode==="manos" && input.resumeCall!==true && !quiet;
 }
+
+// El envío del saludo y la transcripción de salida no prueban que hubiera sonido.
+// Esperar la primera señal acústica, nunca una operación del coordinador.
+export function watchAndroidGreeting(env:{
+  active:()=>boolean;
+  interrupted:()=>boolean;
+  signal:()=>boolean;
+  sample:()=>Promise<{received?:number;remoteDuration?:number;remoteEnergy?:number}>;
+  retry:()=>void;
+  report:(stage:"audio_greeting_retry"|"audio_greeting_verified"|"audio_greeting_missing",code:"ok"|"failed"|"uncertain")=>void;
+  now:()=>number;
+  delay:(fn:()=>void,ms:number)=>void;
+}){
+  const started=env.now();
+  async function check(last:boolean){
+    if(!env.active()||env.interrupted())return;
+    if(env.signal()){env.report("audio_greeting_verified","ok");return;}
+    let s:Awaited<ReturnType<typeof env.sample>>;
+    try{s=await env.sample();}catch{s={};}
+    if(!env.active()||env.interrupted())return;
+    if(env.signal()||Number(s.remoteEnergy)>0){env.report("audio_greeting_verified","ok");return;}
+    if(last||env.now()-started>3500||s.remoteEnergy!==0||!(Number(s.received)>0&&Number(s.remoteDuration)>0)){
+      env.report("audio_greeting_missing","uncertain");return;
+    }
+    try{env.retry();}catch{env.report("audio_greeting_retry","failed");return;}
+    env.report("audio_greeting_retry","ok");
+    env.delay(()=>{void check(true);},2300);
+  }
+  env.delay(()=>{void check(false);},2400);
+}

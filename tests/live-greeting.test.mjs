@@ -127,3 +127,18 @@ test("solo Android compatible en Manos libres traslada el saludo al reproductor"
   }
   assert.equal(greetingAfterPlayback(start,true),false);
 });
+
+test("Android: el evento de salida por sí solo no acredita voz y el reintento exige silencio medido",async()=>{
+ const {watchAndroidGreeting}=await import('../lib/live-greeting.ts');
+ for(const mode of ["silence","energy","unknown","input","closed","halo","late"]){
+   let now=0,retries=0,active=true,input=false;
+   const tasks=[];
+   watchAndroidGreeting({active:()=>active,interrupted:()=>input,signal:()=>mode==="halo",
+     sample:async()=>{input=mode==="input";active=mode!=="closed";
+       return {received:5,remoteDuration:1,remoteEnergy:mode==="unknown"?undefined:mode==="energy"?0.2:0};},
+     retry:()=>retries++,report:()=>{},now:()=>now,delay:(fn,ms)=>tasks.push({fn,ms})});
+   assert.equal(tasks[0].ms,2400);
+   while(tasks.length){const {fn,ms}=tasks.shift();now+=mode==="late"?4000:ms;fn();await new Promise(r=>setImmediate(r));}
+   assert.equal(retries,mode==="silence"?1:0,mode);
+ }
+});
