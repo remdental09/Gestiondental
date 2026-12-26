@@ -90,7 +90,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, declinesClinicalWrite, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -2084,6 +2084,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 settledContext({text:utteranceRef.current,current:turnIsCurrent(),fresh:transcriptFreshRef.current,
                   stale:responseOutdated(),ended:draftEndTurnRef.current===budgetTurnRef.current&&draftSpeechEndRef.current>0&&
                     Date.now()-draftSpeechEndRef.current<=10000,quiet:speechSettled(SEARCH_QUIET_MS)&&Date.now()-draftSpeechEndRef.current>=SEARCH_QUIET_MS});
+              const declinesHere=()=>declinesClinicalWrite(aboutAction(policy.tool,utteranceRef.current));
               const withdrawn=()=>voiceInput&&(voiceWithdrawal(policy.tool,policy.kind,utteranceRef.current)||
                 item.name==="fill_new_patient_form"&&callArgs.save===true&&declinesClinicalWrite(utteranceRef.current)&&/^\s*no[.! ,]*$/i.test(utteranceRef.current));
               const reviewCall=item.name==="save_clinical_review";
@@ -2136,7 +2137,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   if(responseOutdated())return "review_provider_stale";
                   if(originScope!==handoffScope.current)return "review_scope_changed";
                   if(reviewCall&&explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId)return "review_screen_target";
-                  if(declinesClinicalWrite(utteranceRef.current))return "review_declined";
+                  if(declinesHere())return "review_declined";
                   if(!inputTurns.replyInWindow())return "review_reply_window";
                   return reply.problem(answerId);
                 };
@@ -2181,7 +2182,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // y venga o no del respaldo de audio. Solo se detiene ante una negativa o si no quedó ninguna palabra vigente.
               // En un ingreso o un campo dictado, «no» puede ser contenido («no tiene teléfono») y no una negativa («no lo registres»).
               const directOrder=policy.kind==="effect"&&typeof callArgs.confirmationId!=="string";
-              const orderWithdrawn=directOrder&&(withdrawn()||(!["fill_new_patient_form","update_patient_contact"].includes(item.name)&&declinesClinicalWrite(utteranceRef.current)));
+              const orderWithdrawn=directOrder&&(withdrawn()||(!["fill_new_patient_form","update_patient_contact"].includes(item.name)&&declinesHere()));
               // Las preguntas que no pasan por la compuerta conservan su requisito de final.
               if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&
                 (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect"&&
@@ -2192,7 +2193,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 observe("confirmation_incomplete","blocked");
               }
               if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current&&
-                (recoveredAuthorityScope!==recoveryScope()||orderWithdrawn||policy.kind==="effect"&&!directOrder&&declinesClinicalWrite(utteranceRef.current)||
+                (recoveredAuthorityScope!==recoveryScope()||orderWithdrawn||policy.kind==="effect"&&!directOrder&&declinesHere()||
                  typeof callArgs.confirmationId==="string"&&!voiceConfirmations.matchesRecovered(item.name,callArgs,{
                    turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),text:utteranceRef.current,
                    fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
@@ -2204,7 +2205,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // En el chat escrito, la orden completa del profesional autoriza la propuesta exacta.
               let orderReason:ReviewGateReason|undefined;
               const order=parsedInput?commandNow(reason=>{orderReason=reason;}):undefined;
-              const denied=policy.kind==="effect"&&typeof callArgs.confirmationId==="string"&&declinesClinicalWrite(utteranceRef.current);
+              const denied=policy.kind==="effect"&&typeof callArgs.confirmationId==="string"&&declinesHere();
               if(!lateConfirmationStop&&(denied||reviewCall&&!directReview&&(!boundReview||order?.id!==boundReview||
                 explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId))){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
