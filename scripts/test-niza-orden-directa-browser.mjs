@@ -27,6 +27,8 @@ const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create
 const cases=[
  {name:"ingreso con la frase completada por el respaldo",tool:intake,heard:"Ingresa a Ficha",backup:"Ingresa a Ficha Ficticia",runs:1},
  {name:"ingreso sin cierre después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"Ficha Ficticia, no registra teléfono",runs:1},
+ {name:"ingreso retirado en la frase completada",tool:intake,heard:"No, no registres",backup:"No, no registres al paciente",runs:0},
+ {name:"ingreso retirado después de un respaldo",tool:intake,heard:"Ingresa un paciente",backup:"Ingresa un paciente",after:"No lo registres",runs:0},
  {name:"recordatorio completado por el respaldo",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba ficticia",runs:1},
  {name:"recordatorio con una negativa",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"No, espera",runs:0},
  {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}

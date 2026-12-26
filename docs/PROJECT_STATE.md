@@ -4,7 +4,7 @@
 
 En el PC, `fill_new_patient_form` se bloqueó 5 veces (08:58 a 09:00). Venía de #1221 (25-dic, 17:51): una frase completada por el respaldo de audio exigía `confirmationId` en cualquier escritura, y después de un respaldo se exigía el cierre en las siguientes. Ingresar un paciente, agendar o crear un recordatorio no llevan «sí», así que nunca podían pasar.
 
-- Una orden sin `confirmationId` se ejecuta con la llamada de Niza. La frenan una negativa, el cambio de ficha o que no quede ninguna palabra vigente. En un ingreso o campo dictado, «no» es contenido.
+- Una orden sin `confirmationId` se ejecuta con la llamada de Niza. La frenan una negativa, el cambio de ficha o que no quede ninguna palabra vigente. En un ingreso o campo dictado, «no tiene teléfono» es contenido y «no lo registres» lo detiene (`withdrawsDictation`).
 - Lo que pide un «sí» lo sigue pidiendo: la orden directa solo llega hasta la pregunta.
 - Al ingresar o corregir datos se espera 1,2 s de silencio, no 6 s. El RUT se valida igual.
 

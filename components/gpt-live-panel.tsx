@@ -90,7 +90,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, declinesClinicalWrite, withdrawsDictation, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -2159,9 +2159,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               }
               // Una orden directa (ingresar un paciente, agendar…) no espera un «sí»: la llamada de Niza basta, llegue o no el cierre
               // y venga o no del respaldo de audio. Solo se detiene ante una negativa o si no quedó ninguna palabra vigente.
-              // En un ingreso o un campo dictado, «no» es contenido («no tiene teléfono»).
+              // En un ingreso o un campo dictado, «no» puede ser contenido («no tiene teléfono») y no una negativa («no lo registres»).
               const directOrder=policy.kind==="effect"&&typeof callArgs.confirmationId!=="string";
-              const orderWithdrawn=directOrder&&!["fill_new_patient_form","fill_field","fill_form"].includes(item.name)&&declinesClinicalWrite(utteranceRef.current);
+              const orderWithdrawn=directOrder&&(["fill_new_patient_form","fill_field","fill_form"].includes(item.name)?withdrawsDictation:declinesClinicalWrite)(utteranceRef.current);
               // Las preguntas que no pasan por la compuerta conservan su requisito de final.
               if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&
                 (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect"&&
