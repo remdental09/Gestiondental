@@ -33,6 +33,13 @@ export function onSpeechStarted(s: TurnState): TurnState { return { ...s, fresh:
 /** La voz nueva no trajo palabras a tiempo (ruido o eco sin transcripción): la orden vigente vuelve a valer. */
 export function onNoise(s: TurnState): TurnState { return s.fresh ? { ...s, fresh: false } : s; }
 
+// Mientras el detector resuelve un silencio, conservar el turno sin dar permiso de escritura.
+// Este plazo solo limita la espera: únicamente onNoise o las palabras resuelven la entrada.
+export const WORDLESS_NOISE_MS=4000;
+export function pendingSpeechWindow(waited:number,fresh:boolean,classifyingNoise:boolean){
+  return waited<1500 || fresh&&classifyingNoise&&waited<1500+WORDLESS_NOISE_MS+100;
+}
+
 export function onDelta(s: TurnState, delta: string): TurnState {
   if ((s.fresh || s.final) && !hasWords(delta)) return s;
   const base = begin(s);

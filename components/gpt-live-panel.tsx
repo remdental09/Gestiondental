@@ -129,7 +129,7 @@ import { ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdra
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
-import { LiveInputTurns, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
+import { LiveInputTurns, WORDLESS_NOISE_MS, pendingSpeechWindow, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -1972,7 +1972,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             // Si la llamada llega mientras se oye voz nueva sin resolver, pertenece a esa voz: vale tanto si resulta ruido (mismo turno) como si es la orden (turno siguiente).
             const speechPendingAtCall=transcriptFreshRef.current;
             const withdrawalsAtCall=reviewWithdrawalsRef.current;
-            const draftAtCall=!startsInChat&&item.name==="fill_clinical_document"?pinDirectDraft(channel):undefined;
             let lateConfirmationBound=false;
             const turnIsCurrent=()=>!(recoveredAuthorityTurn===budgetTurnRef.current&&(!recoveryValid()||recoveredAuthorityScope!==recoveryScope()))&&
               (lateConfirmationBound ? budgetTurnRef.current===budgetTurnAtCall && !transcriptFreshRef.current
@@ -1997,6 +1996,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
               if(typeof id==="number"&&Number.isSafeInteger(id)&&id>0)explicitScope=id;
             }catch{/* El validador de la herramienta maneja las entradas inválidas. */}
+            const draftAtCall=!startsInChat&&item.name==="fill_clinical_document"?pinDirectDraft(channel,explicitScope):undefined;
             const responseOutdated=()=>!startsInChat&&inputTurns.staleResponse(message);
             const diagnosticTurn=monitor.voice.bind(message,mode);
             try{review?.target(diagnosticTurn,explicitScope);}catch{/* Solo diagnóstico. */}
@@ -2112,7 +2112,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const documentCurrent=()=>!savingDocument||(
                 withdrawalsAtCall===reviewWithdrawalsRef.current&&!transcriptFreshRef.current&&
                 !withdrawsReviewSave(utteranceRef.current)&&
-                (draftAtCall?draftAtCall.matches(callArgs):!pinDirectDraft(channel)));
+                (draftAtCall?draftAtCall.matches(callArgs):!pinDirectDraft(channel,explicitScope)));
               const reviewCall=item.name==="save_clinical_review";
               const voiceReview=voiceInput&&reviewCall;
               const commandNow=(audit?:ReviewGateAudit)=>{
@@ -2473,7 +2473,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Dar cabida a la cola de la frase, incluido un «no» tardío, también en PC.
               // Si no hay cierre, basta que se estabilice. Nunca se vuelve a llamar al modelo.
               if(savingDocument){
-                for(let waited=0;waited<1500&&turnIsCurrent()&&!budgetTranscriptFinalRef.current&&
+                for(let waited=0;pendingSpeechWindow(waited,transcriptFreshRef.current,noiseTimerRef.current!==null)&&
+                    turnIsCurrent()&&!budgetTranscriptFinalRef.current&&
                     (transcriptFreshRef.current||!!utteranceRef.current&&!speechSettled(600))&&!withdrawn();waited+=50){
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                   if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
@@ -4288,7 +4289,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!transcriptFreshRef.current && !budgetTranscriptFinalRef.current) prepareOrder(utteranceRef.current);
           // Un ruido o el eco de Niza puede abrir voz sin que llegue ninguna transcripción: no deja la orden vigente en suspenso para siempre.
           clearNoiseTimer();
-          if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; inputTurns.noise(); applyTranscriptTurn(onNoise); }, 4000);
+          if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; inputTurns.noise(); applyTranscriptTurn(onNoise); }, WORDLESS_NOISE_MS);
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); const stamp=recoveryStamp();if(stamp)transcriptRecovery?.partial(stamp,inputEvent.begin===true); }
         else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (isNewFinalTranscript({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current},said)){finalTranscriptSeqRef.current++;finalTranscriptItemRef.current=typeof message.item_id==="string"&&message.item_id?message.item_id:null;finalTranscriptOriginRef.current=finalTranscriptItemRef.current?speechItems.get(finalTranscriptItemRef.current)??null:null;} if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if(budgetTranscriptFinalRef.current&&said.trim())recoveryRevoked=false; if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); routeCommunication(said,true); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }

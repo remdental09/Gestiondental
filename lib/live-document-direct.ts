@@ -56,9 +56,9 @@ export const directDocumentPatientId = (conversation?: object): number | undefin
 export const hasDirectDocument = (patientId: number, conversation?: object) => directDocumentPatientId(conversation) === patientId;
 /** Captura la identidad del borrador sin copiar su contenido. Un folio ya guardado
  * o un borrador aparcado no identifica la propuesta actual. */
-export function pinDirectDraft(conversation:object){
+export function pinDirectDraft(conversation:object,explicitPatient?:number){
   const draft=alive(session,conversation);
-  if(!draft)return;
+  if(!draft||explicitPatient!==undefined&&draft.patientId!==explicitPatient)return;
   const {patientId,kind,revision}=draft;
   return {patientId, matches:(args:Record<string,unknown>)=>
     alive(session,conversation)===draft&&draft.revision===revision&&args.kind===kind&&

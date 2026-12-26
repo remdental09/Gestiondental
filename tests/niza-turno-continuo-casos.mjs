@@ -1,4 +1,4 @@
-import {LiveInputTurns,onDelta,onDone,onSpeechStarted} from "../lib/live-transcript-turn.ts";
+import {LiveInputTurns,onDelta,onDone,onSpeechStarted,onNoise,pendingSpeechWindow,WORDLESS_NOISE_MS} from "../lib/live-transcript-turn.ts";
 import {executionPolicy,TurnEffects} from "../lib/niza-execution.ts";
 import {executionContextProblem} from "../lib/niza-coordination.ts";
 import {tools} from "../lib/niza-operations.ts";
@@ -83,6 +83,31 @@ test("la continuidad con reloj funciona sin depender del verbo ni de la herramie
  channel.read({type:"session.output_transcript.delta",delta:"…",start_ms:500,end_ms:750},10);
  assert.equal(channel.read(partial("ma",100,400),20).begin,false);
  assert.equal(channel.read(partial("nuevo destino",800,1100),30).begin,true);
+});
+test("una pausa sin palabras conserva el sí y no silencia el no tardío",()=>{
+ const original=onDone({turn:8,text:"Sí",fresh:false,final:false},"Sí, guárdala");
+ const paused=onSpeechStarted(original);
+ assert.equal(pendingSpeechWindow(1500,true,false),false);
+ for(let ms=0;ms<=WORDLESS_NOISE_MS;ms+=50)assert.ok(pendingSpeechWindow(ms,paused.fresh,true));
+ assert.equal(pendingSpeechWindow(WORDLESS_NOISE_MS+2000,true,true),false);
+ const noise=onNoise(paused);
+ assert.equal(noise.turn,original.turn);
+ assert.equal(noise.text,original.text);
+ assert.equal(noise.fresh,false);
+ const late=onDelta(paused,"No, no la guardes");
+ assert.ok(late.turn>original.turn&&voiceWithdrawal("document_save","effect",late.text));
+});
+test("un borrador de otra ficha no bloquea el formulario explícito ni lo reemplaza",async()=>{
+ docs.resetDirectDocument();
+ const conversation={};
+ await docs.runDirectDocument({kind:"receta",prescripcion:"Ejemplo"},{id:7,name:"Prueba"},{conversation});
+ const args={kind:"receta",save:true,patientId:8,expectedRevision:1};
+ assert.equal(docs.directDocumentTarget(args,8,8,conversation).mode,"screen");
+ assert.equal(docs.pinDirectDraft(conversation,8),undefined);
+ assert.equal(docs.pinDirectDraft(conversation,7).patientId,7);
+ assert.equal(docs.pinDirectDraft(conversation).matches(args),false);
+ assert.equal(docs.directDocumentTarget({...args,patientId:undefined},8,8,conversation).mode,"blocked");
+ docs.resetDirectDocument();
 });
 test("una receta, una sola escritura y relectura de la misma ficha",async()=>{
  docs.resetDirectDocument();
