@@ -145,7 +145,12 @@ try{
  const prepareClinical=(text)=>page.evaluate(t=>window.stagingPrepareClinical(t),text);
  const inspectClinical=(id)=>page.evaluate(id=>window.stagingClinicalPlan(id),id);
  const saveClinical=(reviewId,revision)=>page.evaluate(({reviewId,revision})=>window.stagingSaveClinical(reviewId,revision),{reviewId,revision});
- const prepared=await prepareClinical(original);assert.equal(prepared.motorFailed,true);
+ const prepared=await page.evaluate(t=>window.stagingPrepareClinical(t,true),original);assert.equal(prepared.motorFailed,true);
+ assert.equal(await page.getByTestId("dictation-mic").count(),0);
+ await page.getByTestId("dictation-open").click();
+ await page.getByTestId("dictation-mic").waitFor();
+ assert.equal(await page.getByTestId("dictation-transcript").inputValue(),original);
+ assert.equal(syntheticNotes.length,0);
  await page.getByTestId("dictation-save-literal").waitFor();
  const plan=await inspectClinical(prepared.reviewId);assert.equal(plan.ready,true);assert.equal(plan.noteOnly,true);assert.equal(plan.body,original);
  await page.getByTestId("dictation-transcript").fill(corrected);

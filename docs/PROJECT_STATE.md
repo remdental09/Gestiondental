@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Micrófono de la ficha · 25 de diciembre de 2026
+
+Si Niza dejó la revisión abierta en segundo plano, tocar el micrófono de la ficha o elegir Dictar desde el riel vuelve a mostrarla. Conserva el relato y la atención a la que se suma. Abrir no graba, procesa ni guarda por sí solo. El botón interior permite añadir al dictado.
+
 ## Órdenes completas de Niza · 25 de diciembre de 2026
 
 La reserva y el control de destino son comunes a chat y voz. La misma propuesta clínica puede confirmarse tras una relectura con la orden completa del profesional. Solo se repone un permiso omitido para una evolución identificada. Un permiso vencido exige una nueva orden explícita sobre la propuesta idéntica, nunca se recupera uno consumido o revocado. La vía sin final exige la pregunta pronunciada, una afirmación estable y el permiso explícito de Live o una orden de guardar en un segmento con inicio y cierre identificados. Se conserva la comprobación previa y la relectura posterior. La voz humana en teléfonos físicos queda pendiente.

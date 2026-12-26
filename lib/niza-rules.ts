@@ -478,9 +478,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "movil-evolucion-segundo-plano", tipo: "vista", motores: "clinico",
     orden: ["evoluciona", "dicta la evolucion"], ejemplo: "Evoluciona la ficha desde el teléfono",
-    regla: "En Android e iPhone, por chat o voz, prepara y corrige la evolución sin mostrar la ventana, salvo petición expresa de verla. Mantén la revisión y la confirmación clínica.",
+    regla: "En Android e iPhone, por chat o voz, prepara y corrige la evolución sin mostrar la ventana, salvo petición expresa de verla. Mantén la revisión y la confirmación clínica. Al tocar el micrófono de la ficha o «Esta sesión», muestra la revisión pendiente con su relato y atención originales. Abrirla no inicia una grabación ni guarda.",
     codigo: { archivo: "components/clinical-dictation.tsx", contiene: "open && !voiceBackground" },
-    origen: { fecha: "2026-12-23", motivo: "El revisor aparecía sin que el profesional solicitara verlo." },
+    origen: { fecha: "2026-12-25", motivo: "Una revisión oculta de Niza impedía abrir el dictado manual y el riel podía cambiar la atención de destino." },
     prueba: "tests/niza-mobile-evolution-background.test.mjs", estado: "vigente",
   },
   {

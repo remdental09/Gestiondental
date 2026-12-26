@@ -14,7 +14,7 @@ import "./continuity.css";
 const patient={id:1,name:"Paciente ficticio de prueba",birthDate:"",rut:"",phone:"",email:"fiction@example.invalid"};
 const odontogram=emptyOdontogram();
 Object.assign(window,{
-  stagingPrepareClinical:(transcript:string)=>liveDictationBridge.prepare({patientId:1,transcript,clinicalDate:"2026-12-01",isCurrent:()=>true}),
+  stagingPrepareClinical:(transcript:string,mobileBackground=false)=>liveDictationBridge.prepare({patientId:1,transcript,mobileBackground,clinicalDate:"2026-12-01",isCurrent:()=>true}),
   stagingClinicalPlan:(reviewId:string)=>liveDictationBridge.inspect(1,reviewId),
   stagingStartHandoff:(transcript:string)=>{
     const voice=new LiveOrchestrator(),epoch=voice.beginSession();
