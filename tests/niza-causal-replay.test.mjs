@@ -114,3 +114,14 @@ test("detecta dependencias repetidas como candidata de investigación, no como p
  assert.ok(found.dependencies.includes("veto_after_acceptance"));assert.ok(found.dependencies.includes("multiple_guards"));
  assert.equal(found.certainty,"insufficient");
 });
+
+test("la cronología no reemplaza el motivo preciso del rechazo que recibe el profesional",()=>{
+ const out=[],m=new ClinicalMonitor(e=>out.push({...e,build}),true);
+ for(const mode of ["text","hands"]){
+  const op=m.begin("save_budget_draft",mode,performance.now(),()=>[],101);
+  op.causal("gate_pass");op.finish({ok:false,saved:false,message:"Prestación 1: falta el nombre de la prestación."});
+  const event=out.at(-1);assert.ok(validOperation(event));
+  assert.equal(causalFinding(event).reason,"guard");
+  assert.equal(technicalFailure(event).reason,"Prestación 1: falta el nombre de la prestación.");
+ }
+});

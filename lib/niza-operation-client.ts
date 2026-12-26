@@ -25,7 +25,9 @@ export function technicalFailure(event:Operation){
   if(event.signal==="human_stop"||event.signal==="record_stop")return;
   const detail=event.points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic;
   const causal=causalFinding(event);
-  const reason=causal.timeline&&causal.certainty==="observed"&&causal.reason!=="verified"?causalReasons[causal.reason]:detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
+  // Un motivo específico del ejecutor tiene prioridad sobre la categoría causal genérica.
+  const reason=detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
+    causal.timeline&&causal.certainty==="observed"&&causal.reason!=="verified"?causalReasons[causal.reason]:
     event.signal==="unknown"||event.signal==="none"?"Causa exacta sin determinar":
     ["context","task_gate","recipient","server","validation"].includes(event.signal)?
       signals[event.signal]+". Causa exacta sin determinar":signals[event.signal];
