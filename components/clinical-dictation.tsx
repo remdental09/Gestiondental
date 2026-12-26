@@ -1459,6 +1459,8 @@ export function ClinicalDictation({
     }
     catch {return reviewBlock(request,scopeChanged?"review_read_scope":"review_read_failed","No se pudo releer la ficha antes de guardar. No se inició ninguna escritura.");}
     request.audit?.("review_pre_read","ok",performance.now()-started);
+    // Voz nueva cuyas palabras aún no llegan puede ser un «no»: se espera un momento antes de escribir.
+    await request.settle?.();
     const latest=voicePlanRef.current();
     const problem=checkReread(request,latest,patientId,fresh,before,patient?.history??"",patient?.allergies??"");
     if(problem)return reviewBlock(request,problem,"Cambió la ficha, la propuesta o la orden antes de guardar. Relee la revisión antes de confirmar.");

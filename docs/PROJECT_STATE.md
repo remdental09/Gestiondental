@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Guardado firme de evoluciones por voz · 26 de diciembre de 2026
+
+El recorrido iOS b02b3b74 (compilación a0227c1, #1229) registró dos bloqueos. El primero fue `review_final_missing`: el canal no entregó el cierre y el respaldo de audio devolvió un texto incompatible con el fragmento. El segundo pasó las validaciones y se anuló en `canCommit` tras unos 6 segundos de relectura; cualquier voz nueva, incluso ruido, invalidaba la orden ya aceptada. El registro no guarda qué condición cambió. Ambos se reprodujeron en el panel con una ficha ficticia.
+
+Ahora la orden aceptada la retiran una negativa, una corrección, «detente» o el cambio de ficha, no el ruido (`lib/niza-review-acceptance.ts`). Una orden que nombra el guardado vale sin cierre tras 1,1 s de silencio; un «sí» suelto sin cierre exige, como antes, la pregunta exacta oída y que no haya audio pendiente de contrastar. Si el respaldo contradice el fragmento, se vuelve a preguntar. Se mantienen propuesta, revisión, ficha, permiso de un uso y relectura. Prueba de navegador: `scripts/test-niza-guardado-firme-browser.mjs`. Falta la prueba con voz real.
+
 ## Evolución por voz · 26 de diciembre de 2026
 
 El guardado espera hasta 18 s por un final tardío de la misma respuesta. Revalida ficha, revisión, orden, antecedentes, alergias y odontograma tras releer. Las causas del revisor se registran con etiquetas cerradas. Un bloqueo histórico con solo write.blocked no permite inferir qué condición falló. Pendiente validación clínica con voz humana.

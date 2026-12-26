@@ -22,6 +22,12 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
      window.saveAttempts++;
      if(window.readDelay)await new Promise(resolve=>setTimeout(resolve,window.readDelay));
      if(!request.isCurrent()||request.canCommit?.()===false)throw Error('guardia');
+     // Relectura lenta de la ficha con voz nueva de fondo, como en el recorrido real del 26 de diciembre.
+     if(window.noiseWhileSaving){
+       voiceGain.gain.value=.15;await new Promise(done=>setTimeout(done,600));voiceGain.gain.value=0;
+       await new Promise(done=>setTimeout(done,1500));await request.settle?.();
+       if(!request.isCurrent()||request.canCommit?.()===false)return {saved:false,blocked:true,reason:'stale_turn'};
+     }
      if(window.savedWrites)throw Error('duplicado');
      if(request.patientId!==101||request.reviewId!=='fixture'||request.revision!=='rev1')throw Error('destino');
      window.savedWrites++;
@@ -44,7 +50,7 @@ try{
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
-  ...["native","switch","conflict","local-new","patient","busy","quota","manual","manual-change","retry",
+  ...["native","switch","conflict","local-new","noise-saving","patient","busy","quota","manual","manual-change","retry",
       "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
  ];
  for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))
@@ -341,6 +347,10 @@ try{
      await page.evaluate(()=>{voiceGain.gain.value=.15});
      await page.waitForTimeout(250);
    }
+   if(scenario==="noise-saving"){
+     await page.waitForTimeout(1800);
+     await page.evaluate(()=>{window.noiseWhileSaving=true});
+   }
    if(scenario==="patient"){
      // Cambiar de ficha durante la petición real al simulador, incluso si WebKit
      // tarda más de 1,3 s en entregar todos los bloques del AudioContext.
@@ -368,10 +378,10 @@ try{
      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"save"}}});
      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"save",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
    },{args});
-   await page.waitForFunction(()=>!!window.receipt,{},{timeout:15000});
+   await page.waitForFunction(()=>!!window.receipt,{},{timeout:25000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
+   const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
    assert.equal(writes,shouldSave?1:0,JSON.stringify({scenario,uploads,result}));
    if(scenario==="recovered-wrong-permission"){
      await waitStage("blocked:review_gate_recovered");

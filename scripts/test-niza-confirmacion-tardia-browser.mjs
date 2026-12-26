@@ -31,7 +31,7 @@ const profiles=[
 try{
  for(const [profile,userAgent] of profiles)for(const [answer,partialOnly,earlyPartial] of [["Sí",false,false],["No, no guardes",false,false],["Sí",true,false],["Sí",true,true],["Sí",false,true],["No, no guardes",false,true]]){
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   await page.route("**/*",async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;

@@ -28,7 +28,9 @@ export type VoiceReviewPlan = {
 export type VoiceSaveRequest = {
   audit?:(stage:ReviewGateReason|"review_pre_read"|"review_commit_check"|"review_read_retry",code:"blocked"|"ok",ms?:number)=>void;
   commitProblem?:()=>ReviewGateReason;
-  onMarks?:(count:number,checked:number|null)=>void;patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean;canCommit?:()=>boolean};
+  onMarks?:(count:number,checked:number|null)=>void;patientId:number;reviewId:string;revision:string;isCurrent:()=>boolean;canCommit?:()=>boolean;
+  /** Espera breve: voz nueva cuyas palabras aún no llegan puede ser un «no». */
+  settle?:()=>Promise<void>};
 export function chartReviewState(chart: {teeth?:unknown;surfaces?:unknown;crowns?:unknown;extras?:unknown;missingReason?:unknown} | undefined): string {
   return stableReviewValue([chart?.teeth ?? {},chart?.surfaces ?? {},chart?.crowns ?? {},chart?.extras ?? {},chart?.missingReason ?? {}]);
 }

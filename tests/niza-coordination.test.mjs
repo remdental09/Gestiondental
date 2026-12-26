@@ -103,7 +103,7 @@ test("el mismo mecanismo no reenvía una cita incierta",async()=>{
 });
 test("el permiso de mostrar no se transforma en una condición de escritura o lectura",()=>{
   assert.match(panel,/visibleAction && !displayAllowed && !internalRecord/);
-  assert.match(panel,/const blocked = unavailable \?\? recordScope\.problem \?\? \(clinicalStop\?\.stopped \? clinicalStop : lateConfirmationStop \?\? clinicalStop\) \?\? \(stoppedByHuman/);
+  assert.match(panel,/const blocked = unavailable \?\? recordScope\.problem \?\? \(clinicalStop\?\.stopped \? clinicalStop : lateConfirmationStop \?\? \(reviewStands\(\) \? undefined : clinicalStop\)\) \?\? \(stoppedByHuman/);
   assert.match(panel,/voiceApproved = !taskStop/);
 });
 
