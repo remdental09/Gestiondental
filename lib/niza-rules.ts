@@ -850,6 +850,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-last-visit.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-fecha-pasada", tipo: "motor", motores: "clinico",
+    orden: ["hace tres dias","hace dos dias","hace una semana","evolucion de ayer","la atendi","lo atendi","tuvo cita"], ejemplo: "Evoluciona a Alba Ejemplo de hace tres días a las diez",
+    regla: "Evolucionar una atención pasada: calcula el día y pásalo en clinicalDate; si dijo la hora, pásala en clinicalTime (HH:MM) y queda escrita en el texto. No preguntes la fecha ni la hora si no las dijo.",
+    codigo: { archivo: "lib/attention-time.ts", contiene: "export function withAttentionTime" },
+    origen: { fecha: "2026-12-26", motivo: "En Android, find_patient encontró la ficha y luego se bloqueó con record_identity: la frase decía «cita» o seguía activo un envío por correo. La hora dictada no quedaba en ningún campo." },
+    prueba: "tests/niza-evolucion-fecha-pasada.test.mjs", estado: "vigente",
+  },
+  {
     id: "motor-evolucion-por-dictado", tipo: "motor", motores: "clinico",
     orden: ["evolu", "agrega a la", "sumale", "se me olvido anotar", "dicta"], ejemplo: "Agrega a la evolución de hoy que se indicó control",
     regla: "Toda evolución, también sumar a una ya guardada, pasa por structure_clinical_evolution (el motor de dictado; con evolutionId abre «Sumar a esta sesión»). revise_existing_evolution es solo para erratas.",

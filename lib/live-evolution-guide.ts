@@ -127,6 +127,7 @@ export const amendClinicalReviewFunction = {
     reviewId: { type: "string" },
     transcript: { type: "string", description: "Relato literal íntegro ya corregido; si solo cambia la fecha, el mismo relato" },
     clinicalDate: { type: "string", description: "Solo si el profesional corrige la fecha de la atención: YYYY-MM-DD, nunca futura" },
+    clinicalTime: { type: "string", description: "HH:MM, solo si corrige la hora de la atención" },
     discard: { type: "boolean", description: "true solo si pide descartar la propuesta sin guardarla; no lleva transcript" },
     confirmationId: { type: "string", description: "Solo al descartar, si la función pidió confirmarlo y dijo que sí" },
   }, required: ["patientId", "reviewId"], additionalProperties: false },
