@@ -45,17 +45,20 @@ export type AppointmentCommunication = "pending" | "whatsapp" | "email" | null;
 /** Las aclaraciones pertenecen al envío. Un objetivo independiente lo termina.
  * La decisión depende de las palabras del profesional, nunca del nombre de la
  * herramienta que propuso el modelo. Un parcial solo puede retirar contexto. */
-export function separateAppointmentTask(text:string){
+export function separateAppointmentTask(text:string,final=true){
   const order=normalizeHangUp(text).replace(/^(?:(?:niza|nisa|ahora|ya|ok|oye|por favor|entonces|bien|perfecto|gracias|quiero que|quiero|necesito que|necesito|vamos a|puedes|podrias|y) )+/,"");
   // Mantener referencias de la cita, la selección de canal y correcciones del destinatario.
   if (/^(?:no|sin|por|para|del|a las|el de|la de|mejor por|cierra|cierrala|cierralo)\b/.test(order))return false;
   if (/^(?:envi|mand|reenvi|remit|notific)\w*\b/.test(order))
-    return /\b(?:presupuest\w*|receta|certificado|documento|boleta|informe|radiografia|evolucion|consentimiento|ficha)\b/.test(order)
+    return /\b(?:presupuestos?|receta|certificado|documento|boleta|informe|radiografia|evolucion|consentimiento|ficha)\b/.test(order)
       && !/\b(?:cita|hora|recordatorio)\b/.test(order);
   if (/\b(?:envi|mand|reenvi|notific)\w*\b/.test(order)&&/\b(?:cita|hora|recordatorio)\b/.test(order))return false;
   if (/^(?:busca|buscame|muestra|muestrame|consulta|revisa|abre|abrir|dime|lee|ver)\b/.test(order)
       && /\b(?:cita|hora|agenda|correo|telefono|destinatario|numero|contacto|whatsapp)\b/.test(order)
       && !/\b(?:ficha|evolucion|odontograma|anamnesis)\b/.test(order))return false;
+  // «Muestra la…» puede acabar en «agenda». Sin cierre se necesita un
+  // objetivo inequívoco, no basta el verbo ni un nombre a medio dictar.
+  if(!final)return /\b(?:ficha|evolucion|evoluciona|evolucionar|evoluciones|odontograma|periodontograma|anamnesis|presupuesto|arancel(?:es)?|pago|pagos|receta|certificado|consentimiento|radiografia|inventario|nuevo paciente|paciente nuevo|nueva cita)\b/.test(order);
   const command=order.split(" ",1)[0];
   return /^(?:evolucion|dicta|anota|marca|registra|ingresa|guarda|receta|diagnostica|cotiza|presupuest|cobra|abono|bloquea|desbloquea|imprim|reagenda|agenda|programa|elimina|descarta|abre|abrir|muestra|consulta|revisa|prepara|redacta|genera|crea|completa|modifica|agrega|actualiza|edita)/.test(command)
     || command==="lee"
@@ -90,7 +93,7 @@ export function appointmentCommunicationTurn(previous: AppointmentCommunication,
  * Se invalidan las ofertas transitorias, jamás los recibos de envío. */
 export function routeAppointmentContext(previous:AppointmentCommunication,text:string,final:boolean,
   mail:{pending?:unknown;reviews:Map<string,unknown>}){
-  const separate=separateAppointmentTask(text);
+  const separate=separateAppointmentTask(text,final);
   const next=final?appointmentCommunicationTurn(previous,text):separate?null:previous;
   const detached=(previous!==null && previous!==next) ||
     (separate && (!!mail.pending || mail.reviews.size>0));

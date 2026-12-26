@@ -70,3 +70,23 @@ test("cerrar el canal solo al recibir un envío acreditado",()=>{
  }
  assert.equal(communicationFinished("prepare_budget_email",'{"sent":true}'),false);
 });
+
+test("un fragmento ambiguo conserva el reenvío hasta aclarar el objetivo",()=>{
+ const mail=newAppointmentEmailSession(),offer={id:"una",key:"cita",askedAt:10};
+ mail.pending=offer;
+ mail.reviews.set("cita",{});
+ let mode="email";
+ for(const [text,final] of [["Muestra",false],["Muestra la",false],["Muestra la ag",false],["Muestra la agenda",true],["Sí",true]]){
+  const r=routeAppointmentContext(mode,text,final,mail);
+  assert.equal(r.detached,false,text);
+  mode=r.next;
+  assert.equal(mode,"email");
+  assert.equal(mail.pending,offer);
+  assert.equal(mail.reviews.size,1);
+ }
+ for(const prefix of ["Revisa","Consulta la","Abre el","Prepara","Ingresa","Muestra la fi","Muéstrame el telé"])
+  assert.equal(routeAppointmentContext(mode,prefix,false,mail).detached,false,prefix);
+ assert.equal(routeAppointmentContext(mode,"Muestra la ficha",false,mail).detached,true);
+ assert.equal(mail.pending,undefined);
+ assert.equal(mail.reviews.size,0);
+});
