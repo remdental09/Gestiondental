@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'close, standby, reasoning, evaluation, tools, greeting (saludo sin que nadie hable, 5 sesiones) o compare (1.1 vs 1.2, 2 sesiones)'
+        description: 'close, standby, reasoning, evaluation, tools, greeting (saludo sin que nadie hable, 6 sesiones) o compare (1.1 vs 1.2, 2 sesiones)'
         type: choice
         options: [close, standby, reasoning, evaluation, tools, greeting, compare]
         default: close
