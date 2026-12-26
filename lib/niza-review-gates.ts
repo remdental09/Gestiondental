@@ -55,6 +55,7 @@ export const reviewGateReasons = {
 export type ReviewGateReason=keyof typeof reviewGateReasons;
 export type ReviewGateAudit=(reason:ReviewGateReason)=>void;
 export const reviewGateStages={
+  review_repeat:"Reiteración de la misma orden durante la relectura",
   review_read_retry:"Segundo intento de relectura tras una interrupción",
   review_pre_read:"Relectura previa de la ficha",
   review_commit_check:"Vigencia de la orden después de releer",

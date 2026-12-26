@@ -53,3 +53,45 @@ export function alreadySavedReview(receipt: Record<string, unknown>): Record<str
   if (receipt.saved !== true) return null;
   return { ...receipt, ready: false, alreadySaved: true, message: "Esta evolución ya está guardada. Dilo en una frase; no preguntes si la guarda ni la prepares otra vez." + (receipt.partial === true ? " Quedaron datos del odontograma por verificar en la ficha." : "") };
 }
+
+// Solo conserva una escritura ya autorizada. No crea permisos ni inicia llamadas.
+export function exactReviewRepeat(text:string){
+  const words=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+    .replace(/[,.!¡]+/g," ").replace(/\s+/g," ").trim();
+  return /^(?:niza )?(?:eh )?(?:si )?(?:guarda la evolucion|guardala|registrala|registra la evolucion)(?: guardala)?(?: por favor| gracias)?$/.test(words);
+}
+export class PendingReviewRepeat {
+  private item="";
+  private partial="";
+  private final="";
+  private stopped=false;
+  private micStarts=0;
+  mic(){if(++this.micStarts>1||this.final)this.stop();}
+  stop(){this.stopped=true;}
+  conflict(raw:Record<string,unknown>){
+    // El rescate sin item_id también marca como conflicto el final de un ítem nuevo.
+    // Solo ese segmento con inicio propio puede pasar a input() para validar su texto.
+    const m=raw.type==="response.event"?raw.event as Record<string,unknown>|undefined:raw;
+    if(!this.item||this.final||m?.item_id!==this.item)this.stop();
+  }
+  input(m:Record<string,unknown>){
+    if(this.stopped)return;
+    if(m.type==="input_audio_buffer.speech_started"){
+      if(this.item||typeof m.item_id!=="string"||!m.item_id)return this.stop();
+      this.item=m.item_id;
+      return;
+    }
+    if(m.type!=="session.input_transcript.delta"&&m.type!=="session.input_transcript.done")return;
+    if(!this.item||this.final||this.item!==m.item_id)return this.stop();
+    if(m.type==="session.input_transcript.delta"){
+      this.partial+=String(m.delta??"");
+      if(this.partial.length>120)this.stop();
+      return;
+    }
+    const text=String(m.transcript??m.text??"");
+    const normalize=(s:string)=>s.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f\s,.!¡]/g,"");
+    if(text.length>120||!exactReviewRepeat(text)||!normalize(text).startsWith(normalize(this.partial)))return this.stop();
+    this.final=text.trim();
+  }
+  matches(current:string){return !this.stopped&&!!this.final&&this.final===current.trim();}
+}

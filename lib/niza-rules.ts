@@ -68,6 +68,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-audio-incident.test.mjs", estado: "vigente",
   },
   {
+    id: "evolucion-reiteracion", tipo: "confirmacion", motores: "clinico",
+    orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
+    regla: "Si repiten «guárdala» mientras se relee la misma evolución ya autorizada, espera su comprobante sin iniciar otra escritura. Detente ante una negativa o corrección.",
+    codigo: { archivo: "lib/live-evolution-consent.ts", contiene: "PendingReviewRepeat" },
+    origen: { fecha: "2026-12-26", motivo: "Una reiteración durante la relectura podía invalidar la orden en curso." },
+    prueba: "tests/niza-save-repeat.test.mjs", estado: "vigente",
+  },
+  {
     id: "evolucion-relectura-lenta", tipo: "clic-espera", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
     regla: "Espera el final de voz y la relectura sin repetir el guardado. Si cambia la ficha, la orden o la revisión, detente.",

@@ -1,4 +1,4 @@
-import { saysYesToSave } from "./live-evolution-consent.ts";
+import { exactReviewRepeat, saysYesToSave } from "./live-evolution-consent.ts";
 import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
 // Regla de Niza: sin ventanas emergentes; confirmar por voz.
 //
@@ -66,6 +66,7 @@ function confirmsClinicalWrite(name: string, text: string) {
   if (name === "remove_existing_evolution" && /\b(?:guard|registr)\w*/.test(words)) return false;
   const saveEvolution = name === "save_clinical_review" || name === "save_reviewed_evolution" || name === "revise_existing_evolution";
   if (!saveEvolution && /\bevolucion\b/.test(words)) return false;
+  if (name==="save_clinical_review"&&exactReviewRepeat(text))return true;
   if (saysYesToSave(words)) return true;
   const answer = words.replace(/^(?:si |dale |ok )/,"").replace(/ (?:por favor|porfa|gracias)$/,"");
   if (/^(?:confirm[ao]|confirmala|confirmalo|adelante|de acuerdo|afirmativo|procede|hazlo|hazlo ahora|esta bien)$/.test(answer)) return true;

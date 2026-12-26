@@ -21,7 +21,10 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
    save:async request=>{
      window.saveAttempts++;
      if(window.readDelay)await new Promise(resolve=>setTimeout(resolve,window.readDelay));
-     if(!request.isCurrent()||request.canCommit?.()===false)throw Error('guardia');
+     if(!request.isCurrent()||request.canCommit?.()===false){
+       const reason=request.commitProblem?.()||"review_commit_turn";
+       request.audit?.(reason,"blocked");return {blocked:true,saved:false,reason};
+     }
      if(window.savedWrites)throw Error('duplicado');
      if(request.patientId!==101||request.reviewId!=='fixture'||request.revision!=='rev1')throw Error('destino');
      window.savedWrites++;
@@ -39,7 +42,7 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- const cases=process.env.REVIEW_DELAY?[["Sí","paired-delay"],["Sí, no guardes","paired-delay"]]:[
+ const cases=process.env.REPEAT_MS?["Guárdala.","No, no guardes.","Espera, cambia la pieza","Guarda la de otra ficha"].map(x=>[x,"paired-repeat"]):process.env.REVIEW_DELAY?[["Sí","paired-delay"],["Sí, no guardes","paired-delay"]]:[
   ...["paired-chat","paired-voice"].flatMap(mode=>["Guarda","No, no guardes","Sí, pero cambia la fecha"].map(answer=>[answer,mode])),
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
@@ -216,6 +219,29 @@ try{
      if(!chat)await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:4900,end_ms:6000}),readAgain.saveOffer.question);
      const input={patientId:101,reviewId:"fixture",revision:"rev1"};
      if(answer!=="Guarda")input.confirmationId=readAgain.saveOffer.confirmationId;
+     if(scenario==="paired-repeat"){
+       const ms=Number(process.env.REPEAT_MS);
+       await page.evaluate(ms=>{window.readDelay=ms},ms);
+       const action=call("save_clinical_review",input,"Sí, guarda la evolución.",{final:true,start:6200,end:8100});
+       await page.waitForFunction(()=>window.saveAttempts===1);
+       await page.waitForTimeout(1280);
+       await page.evaluate(transcript=>{
+         mock.emit({type:"input_audio_buffer.speech_started",item_id:"again"});
+         mock.emit({type:"session.input_transcript.done",item_id:"again",transcript,start_ms:9380,end_ms:9950});
+       },answer);
+       const result=await action;
+       const expected=answer==="Guárdala."?1:0;
+       assert.equal(await page.evaluate(()=>window.savedWrites),expected,JSON.stringify(result));
+       if(expected){
+         await waitStage("verified:review_repeat");
+         assert.equal(result.verified,true);
+         await call("save_clinical_review",input,answer,{final:true,start:10100,end:11000});
+       }
+       assert.deepEqual(await page.evaluate(()=>[window.saveAttempts,window.savedWrites]),[1,expected]);
+       assert.deepEqual(errors,[]);
+       console.log("OK",profile,ms,answer,expected);
+       continue;
+     }
      const delay=Number(process.env.REVIEW_DELAY||0);
      if(delay)await page.evaluate(ms=>{window.readDelay=ms},delay);
      const result=await call("save_clinical_review",input,answer,{delay,final:!delay,start:6200,end:6800});
@@ -363,12 +389,23 @@ try{
      await page.waitForTimeout(1300);
      await page.evaluate(()=>{mock.emit({type:"input_audio_buffer.speech_started",item_id:"next"});mock.emit({type:"session.input_transcript.delta",delta:"No, abre otra ficha",item_id:"next"});});
    }
+   const recoveredRepeat=scenario==="recover"&&answer==="Sí"&&Number(process.env.RECOVER_REPEAT_MS);
+   if(recoveredRepeat)await page.evaluate(ms=>{window.readDelay=ms},recoveredRepeat);
    await page.evaluate(({args})=>{
      window.receipt=null;
      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"save"}}});
      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"save",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
    },{args});
-   await page.waitForFunction(()=>!!window.receipt,{},{timeout:15000});
+   if(recoveredRepeat){
+     await page.waitForFunction(()=>window.saveAttempts===1);
+     await page.waitForTimeout(1280);
+     await page.evaluate(()=>{
+       mock.emit({type:"input_audio_buffer.speech_started",item_id:"again"});
+       mock.emit({type:"session.input_transcript.done",item_id:"again",transcript:"Guárdala.",start_ms:9380,end_ms:9950});
+     });
+   }
+   await page.waitForFunction(()=>!!window.receipt,{},{timeout:23000});
+   if(recoveredRepeat)await waitStage("verified:review_repeat");
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
    const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
