@@ -1588,3 +1588,7 @@ La creación de una sesión descuenta un minuto del cupo diario de audio (antes 
 Niza conserva los cuatro motores y el catálogo autorizado. El clínico permite cargar evoluciones, odontograma y periodonto, documentos, imágenes o antecedentes. Las órdenes mixtas conservan el catálogo clínico completo. La recarga de herramientas no ejecuta operaciones clínicas.
 
 El Centro de Diagnóstico muestra las últimas 24 horas de intentos de inicio HTTP y actualizaciones de sesión por motor, versión y dispositivo. La referencia de 232 kB es preventiva. Cada parte enviada por separado cuenta como un intento. La recepción de mediciones es independiente de las operaciones clínicas y puede perder muestras sin conexión. La migración 0087 añade una tabla técnica con limpieza a los 30 días al recibir mediciones. No contiene pacientes, texto ni identificadores de sesión.
+
+### 26 de diciembre de 2026 · Pedir ver la pantalla en el teléfono
+
+En Android, después de guardar una evolución, `show_app` quedó bloqueado con «Vista no solicitada». `explicitMobileDisplay` solo aceptaba la petición al comienzo de una frase y en pocas formas; «¿me muestras la evolución?» o «perfecto muéstramela» no se reconocían. Ahora vale en cualquier punto de lo oído y en sus formas habituales. Una negativa sigue frenando y «abre la ficha» sigue siendo acceso interno. El registro no guarda las palabras, así que la frase exacta de ese recorrido no consta. Pruebas: tests/niza-mobile-explicit-display.test.mjs y casos «vista» de scripts/test-niza-orden-directa-browser.mjs.

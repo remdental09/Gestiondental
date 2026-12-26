@@ -45,12 +45,26 @@ export function directDraftView(text: string, hasContext = true): boolean {
     && (hasContext || /\b(presupuesto|cotizacion)\b/.test(s));
 }
 
+// Peticiones visuales inequívocas en cualquier punto de lo oído: GPT-Live casi nunca cierra la frase, así que «perfecto muéstramela»
+// o «¿me muestras la evolución?» llegan sin puntuación y con palabras delante (Android, 26-dic-2026, después de guardar).
+const SEEN = "(?:(?:la|el|las|los|su|esa|ese|esta|este|mi) (?!proxim|siguiente)|como (?:quedo|quedaron|esta)|lo que)";
+const VISUAL_ASK = new RegExp("\\b(?:(?:muestra|ensena)me(?:l[ao]s?)?|muestral[ao]s?|"
+  + "me (?:l[ao]s? )?(?:muestras|muestres|ensenas|ensenes|puedes (?:mostrar|ensenar)|podrias (?:mostrar|ensenar))|"
+  + "(?:puedes|podrias) (?:mostrar|ensenar)me(?:l[ao]s?)?|"
+  + "l[ao]s? (?:quiero|quisiera|necesito|puedo|podria|podemos) ver|"
+  + "(?:quiero|quisiera|necesito|puedo|podria|podemos|me gustaria|dejame) ver(?:l[ao]s?\\b| " + SEEN + ")|"
+  + "a ver (?:como quedo|(?:la|el) (?:ficha|evolucion|receta|certificado|odontograma|periodontograma|presupuesto|agenda|pantalla)))");
+// Lo que otra persona dijo no es una petición del profesional.
+const REPORTED = /\b(?:dijo|dice|decia|pidio|pide|pedia|pregunto|pregunta|comento) (?:\w+ ){0,3}(?:muestr|ensen|me |l[ao]s? |quiero|quisiera|necesito|puedo|a ver)/;
+const DENIED_ASK = /\bno (?:(?:quiero|necesito|hace falta|es necesario|tienes|hay) )?(?:que )?(?:me )?(?:l[ao]s? )?(?:muestr|ensen|mostrar|ver(?:l[ao]s?)?\b)/;
+
 /** Phone: only a direct request to display something authorizes revealing the UI.
  * A read, write, print or send request alone does not authorize display. */
 export function explicitMobileDisplay(text: string): boolean {
-  const clean = normalizeHangUp(text);
-  if (!clean || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
-  if (directDraftView(text)) return true;
+  // «Cuando puedas» es cortesía, no una condición.
+  const clean = normalizeHangUp(text).replace(/ cuando (?:puedas|quieras)\b/g, "");
+  if (!clean || DENIED_ASK.test(clean) || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
+  if (directDraftView(text) || VISUAL_ASK.test(clean) && !REPORTED.test(clean)) return true;
   // Abrir la ficha para leerla no pide retirar el micrófono. «En pantalla» sí es una petición visual.
   if (/^(?:(?:niza|nisa|oye|ahora|por favor|puedes|podrias) )*(?:abre(?:me)?|abrir) (?:la |esta |su )?ficha\b.*\ben (?:la )?pantalla\b/.test(clean)) return true;
   const request = "(?:baja hasta|sube hasta|vuelve al formulario|regresa al formulario|abrelo|abrela|abrirlo|abrirla|muestralo|muestrala|previsualiza|abre(?:me)? (?:(?:la|el|los|las) )?(?:pagos|configuracion|administracion|plantillas|imagenes|agenda|presupuestos|caja|controles|inventario|documentacion|aranceles|inicio|dashboard|resumen|pacientes|implantologia|endodoncia|ortodoncia|historial|anamnesis|cadcam|productos|imaginologia|imagenologia|examenes)|muestrame(?:lo|la|los|las)?|muestra(?:me)?|ensename(?:lo|la|los|las)?|ensena(?:me)?|dejame ver(?:la)?|quiero ver(?:la)?|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)? (?:la|el|los|las|esta|este) (?:agenda|receta|certificado|pantalla|radiografia|tomografia|imagen|evolucion|documento|presupuesto|odontograma|periodontograma|seccion|aplicacion)|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a|pasa a (?:la|el) (?:agenda|ficha|pantalla))";

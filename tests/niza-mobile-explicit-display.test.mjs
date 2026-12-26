@@ -10,6 +10,14 @@ test("mostrar requiere una orden expresa, no una tarea ni una consulta",()=>{
   for(const input of ["Muéstrame la receta","Niza, muéstrame el certificado","Muéstrame la agenda","Quiero ver la ficha","Abre la agenda","Agéndame mañana y muéstrame la agenda","Muéstramelo en pantalla","¿Puedes mostrarme la receta?","Pasa a la agenda","Ahora enséñame lo que hiciste"])
     assert.equal(explicitMobileDisplay(input),true,input);
 });
+test("la petición visual vale con palabras delante, sin puntuación y en sus formas habituales",()=>{
+  for(const input of ["¿Me muestras la evolución?","¿Me la muestras?","Me la puedes mostrar","¿La puedo ver?","Perfecto muéstrame la evolución","Ok gracias muéstramela","Sí muéstramela",
+    "Me gustaría ver cómo quedó","Necesito ver la ficha","Quiero que me muestres la evolución","A ver cómo quedó","Muéstrame la ficha cuando puedas","Muéstrame la evolución que no se guardó antes"])
+    assert.equal(explicitMobileDisplay(input),true,input);
+  for(const input of ["Gracias","La paciente dijo que quiero ver la ficha","La paciente preguntó me la puedes mostrar","No quiero que me muestres la ficha","No me la muestres","No hace falta que me la muestres","No necesito verla","Cuando termines muéstramela",
+    "Necesito ver a la paciente el martes","Necesito ver la próxima hora","Agéndame para ver la próxima semana","Hay que ver la oclusión","Se le muestra la radiografía al paciente","Quiero que me leas la evolución","Abre la ficha y dime la última evolución"])
+    assert.equal(explicitMobileDisplay(input),false,input);
+});
 test("voz y texto registran la autorización desde el usuario y no desde el modelo",()=>{
   assert.match(panel,/utteranceRef\.current=text\.slice\(-600\);\s*mobileDisplayRequestRef\.current=explicitMobileDisplay\(text\)/);
   assert.match(panel,/mobileDisplayRequestRef\.current=explicitMobileDisplay\(said\)/);
