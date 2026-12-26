@@ -1194,6 +1194,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {
+    id: "separar-tareas-comunicacion", tipo: "comportamiento", motores: "base",
+    orden: ["evoluciona","evolucion","ficha"], ejemplo: "Evoluciona a Ficha Ficticia",
+    regla: "Al cambiar de tarea, deja atrás el canal del envío anterior. Conserva los borradores y los comprobantes. Para abrir una ficha usa una búsqueda clínica verificada y nunca repitas el envío.",
+    codigo: { archivo: "lib/niza-appointment-message.ts", contiene: "routeAppointmentContext" },
+    origen: { fecha: "2026-12-26", motivo: "Tras una orden de correo, la búsqueda general encontraba una ficha sin vincular su identidad clínica en voz móvil." },
+    prueba: "tests/niza-contexto-tarea.test.mjs", estado: "vigente",
+  },
+  {
     id: "retomar-interrupcion-movil", tipo: "confirmacion", motores: "base",
     orden: ["retomemos", "retoma"], ejemplo: "Retomemos la conversación interrumpida",
     regla: "Tras una interrupción de audio, pregunta por voz una sola vez y espera la respuesta final. Una negativa termina la conversación. No repitas las solicitudes recibidas durante la pausa.",

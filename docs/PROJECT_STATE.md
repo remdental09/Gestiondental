@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Cambio de tarea en Niza · 26 de diciembre de 2026
+
+Dos búsquedas únicas en Android precedieron a dos aperturas y una evolución bloqueadas por identidad. El registro anterior no indica si se solicitó verificación clínica. En el panel aislado, una orden anterior de correo reprodujo la secuencia sin solapamiento.
+
+La cola compartida retira el canal anterior ante una orden independiente. Un parcial puede retirar contexto pero no conceder permisos de envío. Se conservan los comprobantes, las reservas y los borradores. La búsqueda de voz móvil mantiene la verificación del servidor. Diagnóstico distingue cambio de tarea, tipo de búsqueda y vinculación sin guardar datos personales.
+
+Pruebas en tests/niza-contexto-tarea.test.mjs y scripts/test-niza-contexto-tarea-browser.mjs. Pendiente contrastar una conversación real tras la publicación.
+
 ## Pausa después de una interrupción móvil · 26 de diciembre de 2026
 
 En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla explica cómo retomar por voz sin botones. Se admiten respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.

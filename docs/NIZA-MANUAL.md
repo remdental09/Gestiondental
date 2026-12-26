@@ -84,6 +84,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Siguiente en escolaridad». Origen: 2026-12-22: Una opción de escolaridad omitida volvía a bloquear el ingreso. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 - **pausa-orden-expresa**: Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.
   - Motor: todos. Ejemplo: «No sigas, espera un segundo». Origen: 2026-12-22: El ruido y las frases ajenas reactivaban acciones detenidas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
+- **separar-tareas-comunicacion**: Al cambiar de tarea, deja atrás el canal del envío anterior. Conserva los borradores y los comprobantes. Para abrir una ficha usa una búsqueda clínica verificada y nunca repitas el envío.
+  - Motor: todos. Ejemplo: «Evoluciona a Ficha Ficticia». Origen: 2026-12-26: Tras una orden de correo, la búsqueda general encontraba una ficha sin vincular su identidad clínica en voz móvil. Prueba: `tests/niza-contexto-tarea.test.mjs`.
 - **retomar-verificacion-pendiente**: Al retomar, identifica la ficha y relee el resultado incierto antes de hacer cambios. Nunca repitas automáticamente una escritura.
   - Motor: todos. Ejemplo: «Retoma la tarea pendiente». Origen: 2026-12-22: Se perdía el paso pendiente al terminar la sesión de voz. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 - **nomenclatura-dental-configurada**: Un número de pieza sin etiqueta se lee y se nombra con la nomenclatura dental que el profesional eligió en Configuración (FDI o chilena), en voz y en chat. Pásalo a las funciones tal como lo dijo.
