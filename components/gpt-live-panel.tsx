@@ -58,7 +58,7 @@ import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { evolutionSavedView } from "@/lib/live-evolution-return";
-import { watchAndroidGreeting } from "@/lib/live-greeting";
+import { watchPhoneGreeting } from "@/lib/live-greeting";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { observeDocumentRequest, type Observe } from "@/lib/niza-operation-voice";
@@ -1612,7 +1612,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     sessionIdRef.current = "";
     greetingRef.current = "";
     onGreetingPlayback.current=null;
-    const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&enginePlatform()==="android"&&
+    const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&["android","ios"].includes(enginePlatform())&&
       (launcherRef.current||launcherUsedRef.current||nizaModeRef.current==="manos");
     let greetingSuperseded=false;
     let live12=false,professionalStarted=false;
@@ -1728,8 +1728,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if (!chatOpenRef.current) void player.play().then(() => {
             if(currentPlayer()&&androidHandsFree(navigator.userAgent,floating,false)){
               monitor.audioObservation(intentMode(),"audio_output_play","ok");
-              onGreetingPlayback.current?.();
             }
+            if(currentPlayer())onGreetingPlayback.current?.();
           }, error => {
             if (!currentPlayer()) return;
             if(androidHandsFree(navigator.userAgent,floating,false)){
@@ -4533,7 +4533,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(greetOnPlayback)monitor.audioObservation(intentMode(),"audio_greeting_sent","ok");
                 if(greetOnPlayback&&live12&&peer){
                   const receiver=peer;
-                  watchAndroidGreeting({
+                  watchPhoneGreeting({
                     now:()=>performance.now(),delay:(fn,ms)=>{window.setTimeout(fn,ms);},
                     active:()=>channelRef.current===channel&&peerRef.current===receiver&&channel.readyState==="open"&&
                       orchestratorRef.current.isCurrent(operationEpoch)&&voiceStatusRef.current==="connected"&&

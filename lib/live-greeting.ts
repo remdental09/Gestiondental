@@ -80,15 +80,23 @@ export function resumeGreeting(fullName: string | null | undefined): string {
   return "La sesión acaba de conectarse. Saluda en voz alta con amabilidad diciendo «" + phrase + "». Si hay una tarea pendiente, ofrece retomarla. Después escucha.";
 }
 
-/** Un único responsable del saludo. Los clientes antiguos no anuncian esta capacidad. */
+/** Un único responsable del saludo, igual en iPhone y Android. Los clientes antiguos no anuncian esta capacidad. */
 export function greetingAfterPlayback(input:Record<string,unknown>,quiet:boolean):boolean {
   return input.greetOnPlayback===true && input.startupVersion===1 &&
-    input.enginePlatform==="android" && input.mode==="manos" && input.resumeCall!==true && !quiet;
+    (input.enginePlatform==="android" || input.enginePlatform==="ios") && input.mode==="manos" && input.resumeCall!==true && !quiet;
+}
+
+/**
+ * `wake_policy: speech` deja la sesión en espera hasta que se oye una voz: el saludo quedaba en cola y Niza
+ * «solo hablaba si le hablaban». Solo el modo silencioso, que no saluda, espera la voz del profesional.
+ */
+export function liveWakePolicy(quiet: boolean): { wake_policy?: { type: "speech" } } {
+  return quiet ? { wake_policy: { type: "speech" } } : {};
 }
 
 // El envío del saludo y la transcripción de salida no prueban que hubiera sonido.
 // Esperar la primera señal acústica, nunca una operación del coordinador.
-export function watchAndroidGreeting(env:{
+export function watchPhoneGreeting(env:{
   active:()=>boolean;
   interrupted:()=>boolean;
   signal:()=>boolean;

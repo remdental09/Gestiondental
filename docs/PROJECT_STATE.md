@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Saludo igual en iPhone y Android · 26 de diciembre de 2026
+
+Pedido de Luis: que el saludo funcione igual en ambos para saber que Niza está activa. Causa: la sesión se creaba con `wake_policy: { type: "speech" }`, que según la documentación de OpenAI espera oír una voz antes de iniciar la inferencia. El saludo quedaba en cola y se oía recién cuando el profesional hablaba. Ahora la sesión parte activa (`liveWakePolicy`) y solo el modo silencioso de escritorio, que no saluda, espera la voz. iPhone y Android en Manos libres usan la misma ruta: el saludo se pide una vez con el reproductor activo, con comprobación y un reintento. Costo: el tiempo previo a la primera voz se cobra como activo (US$0,05/min) y no como espera (US$0,02/min). Esto reemplaza lo que se dice abajo sobre la ruta propia de iPhone.
+
 ## Coordinación de Niza · 26 de diciembre de 2026
 
 [Auditoría de los 162 tipos](NIZA-COORDINACION.md). Una pregunta de otro ejecutor se vincula a la recuperación de audio solo con un permiso vigente emitido localmente. Se distingue la operación efectiva de la herramienta que gestiona el permiso. La cola y la recuperación comparten política. La reserva es temporal por sesión. Los efectos conservan sus controles de destino y comprobante. Sigue pendiente la validación acústica en dispositivos físicos.

@@ -117,23 +117,33 @@ test("la reconexión saluda con el nombre del usuario", () => {
   assert.doesNotMatch(resumeGreeting(null), /undefined|null/);
 });
 
-test("solo Android compatible en Manos libres traslada el saludo al reproductor",async()=>{
+test("iPhone y Android en Manos libres trasladan el saludo al reproductor",async()=>{
   const {greetingAfterPlayback}=await import("../lib/live-greeting.ts");
   const start={startupVersion:1,greetOnPlayback:true,enginePlatform:"android",mode:"manos"};
   assert.equal(greetingAfterPlayback(start,false),true);
-  for(const change of [{enginePlatform:"ios"},{enginePlatform:"pc"},{mode:"pantalla"},{resumeCall:true},
+  assert.equal(greetingAfterPlayback({...start,enginePlatform:"ios"},false),true);
+  for(const change of [{enginePlatform:"pc"},{mode:"pantalla"},{resumeCall:true},
     {greetOnPlayback:undefined},{greetOnPlayback:"true"},{startupVersion:0}]){
     assert.equal(greetingAfterPlayback({...start,...change},false),false);
   }
   assert.equal(greetingAfterPlayback(start,true),false);
 });
 
-test("Android: el evento de salida por sí solo no acredita voz y el reintento exige silencio medido",async()=>{
- const {watchAndroidGreeting}=await import('../lib/live-greeting.ts');
+test("la sesión de voz parte activa para saludar: solo el modo silencioso espera oír una voz",async()=>{
+  const {liveWakePolicy}=await import("../lib/live-greeting.ts");
+  assert.deepEqual(liveWakePolicy(false),{});
+  assert.deepEqual(liveWakePolicy(true),{wake_policy:{type:"speech"}});
+  const route=readFileSync(new URL("../app/api/live/session/route.ts",import.meta.url),"utf8");
+  assert.match(route,/\.\.\.liveWakePolicy\(quiet\)/);
+  assert.doesNotMatch(route,/^\s*wake_policy:/m);
+});
+
+test("Teléfono: el evento de salida por sí solo no acredita voz y el reintento exige silencio medido",async()=>{
+ const {watchPhoneGreeting}=await import('../lib/live-greeting.ts');
  for(const mode of ["silence","energy","unknown","input","closed","halo","late"]){
    let now=0,retries=0,active=true,input=false;
    const tasks=[];
-   watchAndroidGreeting({active:()=>active,interrupted:()=>input,signal:()=>mode==="halo",
+   watchPhoneGreeting({active:()=>active,interrupted:()=>input,signal:()=>mode==="halo",
      sample:async()=>{input=mode==="input";active=mode!=="closed";
        return {received:5,remoteDuration:1,remoteEnergy:mode==="unknown"?undefined:mode==="energy"?0.2:0};},
      retry:()=>retries++,report:()=>{},now:()=>now,delay:(fn,ms)=>tasks.push({fn,ms})});

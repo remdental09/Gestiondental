@@ -20,7 +20,7 @@ import { startLiveWithFallback, type LiveVoiceModel } from "@/lib/live-session-s
 import { chooseLiveModel, modelSessionFields } from "@/lib/live-models";
 import { blockPrimary, readVoiceSettings, recordVoiceEvent, type VoiceConfigDb } from "@/app/niza-voice-config-db";
 import { isDeveloperEmail } from "@/lib/developer-dashboard";
-import { callInterruptionGreeting, greetingAfterPlayback, greetingInstructions, liveStartTrigger, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
+import { callInterruptionGreeting, greetingAfterPlayback, greetingInstructions, liveStartTrigger, liveWakePolicy, OPENER_COUNT, shouldGreetOnStart, resumeGreeting } from "@/lib/live-greeting";
 import { LIVE_SPECIALIST_INSTRUCTION } from "@/lib/live-specialists";
 import { LIVE_BUDGET_INSTRUCTION } from "@/lib/live-budget";
 import { liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence";
@@ -221,7 +221,8 @@ export async function POST(request: Request) {
           instructions: LIVE_INSTRUCTIONS + speakerLine,
           ...(startupSeeded ? { input: liveStartupInput(startupGreeting) } : {}),
           audio: { output: { voice: "marin" } },
-          wake_policy: { type: "speech" },
+          // Sin wake_policy la voz parte activa y saluda sin esperar que le hablen (lib/live-greeting.ts).
+          ...liveWakePolicy(quiet),
           // Sin idle_timeout_s: el silencio lo cuenta el panel (lib/live-idle.ts, silenceVerdict) para no pausar la voz mientras Niza trabaja.
           delegation: { type: "responses", responses: {
             model: intelligence.model, parallel_tool_calls: false,
