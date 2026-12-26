@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Un «no» frena solo la acción que nombra · 26 de diciembre de 2026
+
+Tras #1237, cualquier «no» dirigido a Niza anulaba toda escritura: «Recuérdame que no le cobres a Ana» no creaba el recordatorio y «guárdalo, no lo imprimas» no guardaba. `aboutAction` (`lib/live-voice-confirm.ts`) quita, antes de evaluar la negativa, lo que limita otra acción («no lo imprimas»), lo que acota la orden («no le cambies nada», «no hagas más preguntas») y el contenido dictado de un recordatorio. Se usa en órdenes directas y en las respuestas a «¿la guardo?». Un «no» suelto, «espera» o «no lo guardes» siguen deteniendo. Pruebas en `tests/niza-coordinador-voz.test.mjs` y `scripts/test-niza-orden-directa-browser.mjs`. Falta voz real.
+
 ## Presupuestos tiene su propio motor de voz · 26 de diciembre de 2026
 
 En el PC, de 10:21 a 10:47, `select_engine`, `edit_budget_draft` y `save_budget_draft` fallaron con `engine_timeout`; en Android pasó lo mismo con `list_reminders`. En el registro fallan órdenes de `gestion`, mientras `clinico` sigue confirmando. Cada `session.update` recibió un `error` sin identificador y ningún `session.updated`.

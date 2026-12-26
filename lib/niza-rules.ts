@@ -1140,7 +1140,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "retiro-orden-voz", tipo: "confirmacion", motores: "base",
     orden: ["no agendes", "no lo envíes", "no crees el recordatorio"], ejemplo: "Guárdalo, pero no lo envíes.",
-    regla: "Respeta la negativa para la acción indicada. Un dato como «no registra correo» no cancela el ingreso. Comprueba el destino antes de actuar y verifica el resultado sin repetir escrituras.",
+    regla: "Un «no» frena solo la acción que nombra: «guárdalo, no lo imprimas» guarda. «No registra correo» no cancela el ingreso. Comprueba el destino antes de actuar y verifica el resultado sin repetir escrituras.",
     codigo: { archivo: "lib/live-voice-confirm.ts", contiene: "function voiceWithdrawal" },
     origen: {fecha: "2026-12-26", motivo: "Luis pidió respetar las negativas sin duplicar acciones ni confundir pacientes en el coordinador."},
     prueba: "tests/niza-coordinador-voz.test.mjs", estado: "vigente",

@@ -26,6 +26,9 @@ const profiles=[
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
+ {name:"recordatorio cuyo contenido lleva un «no»",tool:reminder,heard:"Recuérdame mañana que no le cobres el control a Ana",backup:"Recuérdame mañana que no le cobres el control a Ana",runs:1},
+ {name:"recordatorio con un «no» sobre otros",tool:reminder,heard:"Recuérdame el viernes, no canceles los otros",backup:"Recuérdame el viernes, no canceles los otros",runs:1},
+ {name:"ingreso con un campo que se deja vacío",tool:intake,heard:"Ingresa a Ficha Ficticia, no le pongas teléfono",backup:"Ingresa a Ficha Ficticia, no le pongas teléfono",runs:1},
  {name:"herramientas aplicadas sin confirmación",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba ficticia",runs:1,noAck:true},
  {name:"herramientas sin confirmación y negativa",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0,noAck:true},
  {name:"recordatorio con negativa específica",tool:reminder,heard:"No crees el recordatorio",backup:"No crees el recordatorio",runs:0},

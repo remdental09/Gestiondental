@@ -1,4 +1,4 @@
-import {declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.ts";
+import {aboutAction,declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.ts";
 
 /** Guardado de evoluciones bloqueado tras un «sí» válido (26-dic-2026, Luis: «tengo este serio problema con las evoluciones»).
  * El recorrido real mostró dos trabas: la voz casi nunca entrega el cierre de la frase, y la orden ya aceptada se anulaba
@@ -7,7 +7,8 @@ import {declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.t
 const words=(text:string)=>text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 
 /** Lo que se dijo después de aceptar retira o cambia la propuesta. Ruido, «gracias» u otra conversación no lo hacen. */
-export function withdrawsReviewSave(text:string):boolean {
+export function withdrawsReviewSave(heard:string):boolean {
+  const text=aboutAction("save_clinical_review",heard);
   const said=words(text);
   if(!said)return false;
   return declinesClinicalWrite(text)||/^no\b/.test(said)||
@@ -91,7 +92,8 @@ export class ReviewReply {
     return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
       this.onlyAsked(said)&&(yesWords.test(said)||said.split(" ").some(word=>this.asked(word)));
   }
-  hear(turn:number,text:string){
+  hear(turn:number,heard:string){
+    const text=aboutAction(this.name,heard);
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     this.spoke=this.heardWords=true;this.last=text;
@@ -102,7 +104,8 @@ export class ReviewReply {
   /** Se oyó una voz después de la pregunta, aunque el canal todavía no entregue palabras. */
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
-  recovered(text:string){
+  recovered(heard:string){
+    const text=aboutAction(this.name,heard);
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;return;}
     const yes=this.affirms(text);
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;

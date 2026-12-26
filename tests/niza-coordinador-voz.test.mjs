@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {tools} from "../lib/niza-operations.ts";
 import {executionPolicy, TurnEffects, checkedReceiptData} from "../lib/niza-execution.ts";
-import {voiceWithdrawal} from "../lib/live-voice-confirm.ts";
+import {voiceWithdrawal,aboutAction,declinesClinicalWrite} from "../lib/live-voice-confirm.ts";
 import {coordinationScope, settledContext, explicitPdfView} from "../lib/niza-coordination.ts";
+import {ReviewReply} from "../lib/niza-review-acceptance.ts";
 import {isBudgetDisplayRequest} from "../lib/niza-budget-presentation.ts";
 
 function veto(name,text,args={}){
@@ -93,4 +94,45 @@ test("audio: micrófono y salida corresponden al mismo bloque aunque el callback
    }
    assert.deepEqual(seen,[[true,false,true,8192],[true,true,true,8192],[false,false,true,0]]);
  }finally{stop();}
+});
+
+test("un «no» sobre otra cosa no anula la orden que lo acompaña",()=>{
+ // La misma decisión que toma el panel para una orden directa.
+ const stops=(name,text,args)=>veto(name,text,args)||name!=="fill_new_patient_form"&&
+   declinesClinicalWrite(aboutAction(executionPolicy(name,args??{}).tool,text));
+ for(const [name,text,args] of [
+  ["create_reminder","Recuérdame mañana que no le cobres el control a Ana"],
+  ["create_reminder","Recuérdame el viernes, no canceles los otros"],
+  ["create_reminder","Recuérdame que Ana todavía no paga"],
+  ["create_reminder","Crea un recordatorio: no agregar flúor, no hagas más preguntas"],
+  ["save_budget_draft","Guárdalo, no le cambies nada"],["save_budget_draft","Guárdalo y no hagas más cambios"],
+  ["save_budget_draft","Guarda el presupuesto, no lo imprimas"],["make_budget","Haz el presupuesto y guárdalo, no lo imprimas",{save:true}],
+  ["save_clinical_review","Sí, guárdala, no la imprimas"],["save_clinical_review","Sí, guárdala, no le cambies nada"],
+  ["create_appointment","Agenda a Ana mañana a las diez, no canceles la otra cita"],
+  ["create_appointment","Agenda a Ana mañana a las diez, no cambies la de Pedro"],
+  ["create_appointment","Agenda a Ana mañana a las diez, no me hagas más preguntas"],
+  ["fill_new_patient_form","Ingresa a Ana Prueba, no le pongas teléfono"],["fill_new_patient_form","Ingresa a Ana Prueba, no me hagas más preguntas"],
+  ["fill_clinical_document","Emite la receta, no la imprimas",{emit:true}],["manage_clinical_document","Corrige el certificado, no lo envíes"],
+ ])assert.equal(stops(name,text,args),false,name+": "+text);
+ for(const [name,text,args] of [
+  ["create_reminder","Recuérdame llamar a Ana, no, no lo crees"],["create_reminder","Recuérdame llamar a Ana, espera"],
+  ["create_reminder","No crees un recordatorio"],["save_budget_draft","No le cambies nada, no lo guardes"],["save_budget_draft","No, no lo imprimas"],
+  ["save_budget_draft","Guárdalo. No, no lo guardes"],["save_budget_draft","Espera, no hagas nada"],["save_budget_draft","No hagas nada más"],
+  ["save_clinical_review","Guárdala, no marques la pieza 15"],["edit_budget_draft","Guárdalo, no le cambies nada"],
+  ["cancel_app_appointment","No la canceles"],["delete_reminder","No lo borres"],["discard_budget_draft","No lo descartes"],
+  ["register_budget_payment","Guárdalo, no lo cobres"],["print_budget","Guárdalo, no lo imprimas"],["output_budget_pdf","No lo imprimas"],
+  ["send_budget_email","Guárdalo, no lo envíes"],["manage_clinic_operations","No mandes la agenda"],["press_button","No lo borres"],
+  ["fill_clinical_document","Guarda la receta, no la emitas",{emit:true}],["move_app_appointment","Mueve la de Ana, no cambies la de Pedro"],
+  ["fill_new_patient_form","Ingresa a Ana Prueba. No, no la registres"],
+ ])assert.equal(stops(name,text,args),true,name+": "+text);
+});
+test("la respuesta a «¿la guardo?» acepta un límite y conserva el «no»",()=>{
+ const problem=(name,question,said)=>{const r=new ReviewReply();r.offered("q",3,question,name);r.hear(4,said);return r.problem("q");};
+ for(const said of ["Sí, guárdala, no le cambies nada","Sí, guárdala, no la imprimas","Guárdala y no agregues nada más"])
+   assert.equal(problem("save_clinical_review","¿La guardo?",said),undefined,said);
+ assert.equal(problem("save_budget_draft","¿Guardo el presupuesto?","Sí, guárdalo, no le cambies nada"),undefined);
+ for(const said of ["No la guardes","Guárdala, pero agrega la 15","No, no la imprimas","No la imprimas"])
+   assert.ok(problem("save_clinical_review","¿La guardo?",said),said);
+ assert.ok(problem("send_budget_email","¿Envío el presupuesto?","Sí, pero no lo envíes"));
+ assert.ok(problem("cancel_app_appointment","¿Confirmas cancelar la cita?","No la canceles"));
 });
