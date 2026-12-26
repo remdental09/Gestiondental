@@ -20,6 +20,10 @@ const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replac
 const CLINICAL = / (evoluci|dicta|dictado|anota |hoy le hice|odontograma|periodont|sondaje|pieza|diente|molar|caries|corona|obturaci|resina|endodonci|exodonci|implante|radiograf|tomograf|imagen|foto|anamnesis|receta|recet|certificado|consentimiento|farmac|dosis|medicamento|antibiotic|alergi|diagnostic|tratamiento|limpieza|higiene|ortodonci|cad cam)/;
 const MANAGEMENT = / (agenda|agend|cita|reagend|disponibilidad|horas? libres?|presupuest|cotiz|pagos?|pagad|pagu|abono|cobr|caja|saldo|deud|moros|me deben|me debe |deben en total|por cobrar|boleta|recordator|recuerdame|avisame|anotame|rut |run |telefono|celular|correo|mail |direccion|bloque|confirmacion|lista de llamadas|nuevo ingreso|nuevo paciente)/;
 
+/** Trabajo sobre presupuestos o pagos de un paciente; la caja y los informes de la clínica siguen en gestión. */
+const BUDGETS = / (presupuest|cotiz|pagos?|pagad|pagu|abono|saldo|boleta)/;
+const CLINIC_MONEY = / (caja|moros|me deben|me debe |deben en total|por cobrar)/;
+
 const evolutionAtLastVisit = (text: string) =>
   / (evoluci|dicta|anota )/.test(text) && asksLastVisit(text) && !/ (reagend|cancel|agendar|programar)/.test(text);
 
@@ -36,9 +40,13 @@ export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));
   const clinical = CLINICAL.test(text), management = MANAGEMENT.test(text);
   if (evolutionAtLastVisit(text)) return "clinico";
-  if (tariffQuestion(text)||/ protocolos? (?:de presupuesto|de tratamiento)/.test(text)) return "gestion";
+  if (tariffQuestion(text)||/ protocolos? (?:de presupuesto|de tratamiento)/.test(text)) return "presupuestos";
   if (clinical && !management) return "clinico";
-  if (management && !clinical) return "gestion";
+  if (management && !clinical) {
+    if (!BUDGETS.test(text) || CLINIC_MONEY.test(text)) return "gestion";
+    // Presupuesto y agenda en la misma orden: decide Niza cuál carga primero.
+    return / (agend|cita|reagend|bloque|recordator|recuerdame|avisame)/.test(text) ? null : "presupuestos";
+  }
   return null;
 }
 
@@ -47,7 +55,7 @@ export function engineForOrder(order: string): NizaEngine | null {
 export function mobileClinicalSearch(order: string, previous: string[], engine?: unknown): boolean {
   const text = plain(order);
   if (evolutionAtLastVisit(text) || continuesEvolution(order, previous)) return true;
-  if (engine === "gestion") return false;
+  if (engine === "gestion" || engine === "presupuestos") return false;
   // Una receta, una imagen o la fecha de la cita pueden acompañar el trabajo
   // en la ficha. No confundir el motivo de una reserva con una orden clínica.
   const recordTask = /\b(?:evolucion\w*|odontograma|periodont\w*|sondaje|anamnesis)\b|\b(?:abr\w*|muestr\w*|ver|consulta\w*|revisa\w*) (?:la |su )?ficha\b/;

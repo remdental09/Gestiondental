@@ -1,18 +1,19 @@
 import { sharedReads } from "./niza-background.ts";
 import { liveCommandMatches } from "./live-startup.ts";
 
-/** Los tres motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
+/** Los motores de Niza (mejora 1, 12-dic-2026; diagrama «Orquestador SpeakDent» de Luis).
  * En vez de entregar ~85 funciones juntas al modelo de delegación, Niza trabaja con un motor a la vez:
  * - directo: navegar, buscar y operar la pantalla (siempre cargado; es el núcleo de los otros dos),
  * - clínico: evoluciones, odontograma, periodontograma, imágenes, anamnesis, recetas, certificados y farmacología,
- * - gestión: agenda y citas, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios e ingreso de pacientes.
+ * - gestión: agenda y citas, caja e informes, recordatorios, ingreso y contacto de pacientes,
+ * - presupuestos: borradores, guardado, PDF y envío de presupuestos, protocolos, pagos y abonos del paciente.
  * El orquestador es la función select_engine: el modelo la llama y el panel carga las funciones de ese
  * motor con session.update; solo cuenta como cargado cuando OpenAI lo confirma. Una función que no está
  * en ninguna lista va en todos los motores (nunca se pierde una capacidad por olvido).
  * No cambia permisos, confirmaciones ni lo que hace cada función.
  */
-export type NizaEngine = "directo" | "clinico" | "gestion";
-export const NIZA_ENGINES: readonly NizaEngine[] = ["directo", "clinico", "gestion"];
+export type NizaEngine = "directo" | "clinico" | "gestion" | "presupuestos";
+export const NIZA_ENGINES: readonly NizaEngine[] = ["directo", "clinico", "gestion", "presupuestos"];
 export const SELECT_ENGINE = "select_engine";
 /**
  * Espera a que OpenAI confirme la carga de un motor. 2 s era corto para el teléfono con datos móviles (en el auto, tras una llamada):
@@ -23,10 +24,12 @@ export const ENGINE_CONFIRM_MS = 6000;
 
 const DIRECT = ["manage_clinic_operations", "list_clinical_documents", "manage_clinical_document", "list_consent_templates", "fill_clinical_document", "make_budget", "open_budget_draft", "coordinate_clinical_visit", "complete_budget_treatment", "list_patient_budgets", SELECT_ENGINE, "rename_patient", "fill_new_patient_form", "consult_patient_sequence", "track_patient_tasks", "resolve_clinical_context", "find_patient", "get_patient_record", "open_patient_record", "open_section", "open_received_file", "open_agenda_date", "shift_agenda", "agenda_confirmations", "get_screen_state", "look_at_screen", "close_window", "list_buttons", "press_button", "complete_task", "fill_form", "fill_field", "select_option", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "click", "type_text", "press_key", "choose_option", "consult_speakdent_manual", "list_team", "show_app", "show_microphone", "find_ui_element", "scroll_to_element", "stop_ui_actions"];
 const CLINICAL = ["upload_patient_image", "manage_patient_image", "manage_clinical_document", "manage_implant_record", "manage_periodontal_reading", "consult_specialty_record", "manage_specialty_record", "list_budget_treatments", "list_patient_evolutions", "get_evolution", "find_evolutions_by_date", "get_dental_chart", "list_patient_images", "list_received_imaging", "list_received_medical", "append_clinical_evolution", "set_tooth_status", "set_tooth_surface", "mark_teeth", "save_periodontal_exam", "structure_clinical_evolution", "get_clinical_review_plan", "save_clinical_review", "get_clinical_review_status", "amend_clinical_review", "get_evolution_guide", "get_current_evolution_draft", "save_reviewed_evolution", "revise_current_draft", "revise_existing_evolution", "remove_existing_evolution", "review_patient_image", "consult_clinical_catalog", "consult_dental_knowledge", "structure_patient_anamnesis", "structure_document_dictation", "fill_clinical_document", "consult_vademecum", "consult_reviewed_regimen", "assess_reviewed_regimen"];
-const MANAGEMENT = ["manage_patient_finance", "send_appointment_email", "prepare_appointment_whatsapp", "get_cash_status","get_finance_report", "list_call_lists", "list_agenda", "agenda_confirmations", "list_app_appointments", "get_appointment_availability", "search_agenda_availability", "list_agenda_blocks", "preview_agenda_block", "create_agenda_block", "remove_agenda_block", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "list_patient_payments", "list_budget_treatments", "prepare_budget_payment", "register_budget_payment", "open_payment_receipt_scanner", "list_patient_budgets", "open_budget_draft", "show_budget_draft", "discard_budget_draft", "get_budget_draft", "edit_budget_draft", "save_budget_draft", "list_budget_drafts", "resume_budget_draft", "validate_budget_draft", "get_budget_operation_status", "list_budget_protocols", "apply_budget_protocol", "search_budget_tariffs", "preview_budget_pdf", "print_budget", "output_budget_pdf", "close_budget_preview", "prepare_budget_email", "send_budget_email", "create_reminder", "list_reminders", "update_reminder", "delete_reminder", "fill_new_patient_form", "update_patient_contact"];
+const MANAGEMENT = ["manage_patient_finance", "send_appointment_email", "prepare_appointment_whatsapp", "get_cash_status", "get_finance_report", "list_call_lists", "list_agenda", "agenda_confirmations", "list_app_appointments", "get_appointment_availability", "search_agenda_availability", "list_agenda_blocks", "preview_agenda_block", "create_agenda_block", "remove_agenda_block", "create_appointment", "move_app_appointment", "cancel_app_appointment", "cancel_agenda_event", "move_agenda_event", "set_appointment_status", "list_patient_payments", "list_patient_budgets", "open_budget_draft", "list_budget_protocols", "search_budget_tariffs", "create_reminder", "list_reminders", "update_reminder", "delete_reminder", "fill_new_patient_form", "update_patient_contact"];
+/** Presupuestos y pagos del paciente (26-dic-2026): iban en «gestion», que creció hasta que OpenAI dejó de confirmar su carga. */
+const BUDGETS = ["manage_patient_finance", "list_patient_payments", "list_budget_treatments", "prepare_budget_payment", "register_budget_payment", "open_payment_receipt_scanner", "list_patient_budgets", "open_budget_draft", "show_budget_draft", "discard_budget_draft", "get_budget_draft", "edit_budget_draft", "save_budget_draft", "list_budget_drafts", "resume_budget_draft", "validate_budget_draft", "get_budget_operation_status", "list_budget_protocols", "apply_budget_protocol", "search_budget_tariffs", "preview_budget_pdf", "print_budget", "output_budget_pdf", "close_budget_preview", "prepare_budget_email", "send_budget_email", "fill_new_patient_form", "update_patient_contact"];
 
 const HOMES = new Map<string, Set<NizaEngine>>();
-for (const [engine, names] of [["directo", DIRECT], ["clinico", CLINICAL], ["gestion", MANAGEMENT]] as const) {
+for (const [engine, names] of [["directo", DIRECT], ["clinico", CLINICAL], ["gestion", MANAGEMENT], ["presupuestos", BUDGETS]] as const) {
   for (const name of names) HOMES.set(name, new Set([...(HOMES.get(name) ?? []), engine]));
 }
 
@@ -48,11 +51,11 @@ export const isEngine = (value: unknown): value is NizaEngine => typeof value ==
 
 export const selectEngineFunction = {
   type: "function" as const, name: SELECT_ENGINE, strict: false,
-  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, presupuestos, pagos (consulta y registro confirmado de abonos recibidos), recordatorios, nuevo ingreso y datos de contacto. Llámalo antes de usar funciones de otro motor; espera loaded=true. Si la orden nombra a un paciente, pásalo en patient (nombre, apellido o RUT tal como lo dijo): se busca al mismo tiempo y patientSearch trae lo mismo que find_patient, así no llamas find_patient aparte. No cambia nada en la ficha.",
+  description: "Orquestador de SpeakDent: carga las funciones de un motor. directo (cargado al empezar): navegar, buscar pacientes, abrir fichas y secciones, operar la pantalla. clinico: evoluciones, odontograma, periodontograma, imágenes y exámenes, anamnesis, recetas, certificados y documentos clínicos, farmacología y catálogos clínicos. gestion: agenda y citas, horas libres, caja e informes, recordatorios, nuevo ingreso y datos de contacto. presupuestos: abrir, editar, guardar, imprimir y enviar presupuestos, protocolos, pagos y abonos del paciente. Llámalo antes de usar funciones de otro motor; espera loaded=true. Si la orden nombra a un paciente, pásalo en patient (nombre, apellido o RUT tal como lo dijo): se busca al mismo tiempo y patientSearch trae lo mismo que find_patient, así no llamas find_patient aparte. No cambia nada en la ficha.",
   parameters: { type: "object", properties: { engine: { type: "string", enum: [...NIZA_ENGINES] }, patient: { type: "string", description: "Opcional: paciente nombrado en la orden, tal como lo dijo. Se busca junto con la carga del motor (resultado en patientSearch)." } }, required: ["engine"], additionalProperties: false },
 };
 
-export const NIZA_ENGINE_INSTRUCTION = "Trabajas con tres motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Para nuevo ingreso usa directamente fill_new_patient_form: está disponible en todos los motores, no llames select_engine ni find_patient de rutina; la función comprueba duplicados. Usa las consultas ya disponibles sin cambiar de motor. Para cambios de agenda, citas, presupuestos (salvo armarlos con make_budget, disponible en todos los motores), pagos, recordatorios o datos de contacto llama select_engine con gestion. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis o farmacología llama select_engine con clinico. Para documentos usa fill_clinical_document directamente, disponible en todos los motores. Si la orden nombra a un paciente existente, pásalo en patient de select_engine y usa patientSearch como el resultado de find_patient (no lo busques otra vez salvo para reintentar con el apellido o el RUT). El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
+export const NIZA_ENGINE_INSTRUCTION = "Trabajas con cuatro motores de SpeakDent y tienes cargado uno a la vez. Empiezas en el motor directo (navegar, buscar pacientes, abrir fichas, operar la pantalla). Para nuevo ingreso usa directamente fill_new_patient_form: está disponible en todos los motores, no llames select_engine ni find_patient de rutina; la función comprueba duplicados. Usa las consultas ya disponibles sin cambiar de motor. Para cambios de agenda, citas, recordatorios o datos de contacto llama select_engine con gestion. Para presupuestos (salvo armarlos con make_budget, disponible en todos los motores), pagos y abonos llama select_engine con presupuestos. Antes de evoluciones, odontograma, periodontograma, imágenes o exámenes, anamnesis o farmacología llama select_engine con clinico. Para documentos usa fill_clinical_document directamente, disponible en todos los motores. Si la orden nombra a un paciente existente, pásalo en patient de select_engine y usa patientSearch como el resultado de find_patient (no lo busques otra vez salvo para reintentar con el apellido o el RUT). El motor queda cargado para las órdenes siguientes: no lo vuelvas a pedir si ya está. Si una función que mencionan estas instrucciones no está disponible, cambia de motor con select_engine; nunca digas que no puedes hacerlo sin intentarlo. No le hables al profesional de motores.";
 
 type Read = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 /** Búsqueda del paciente que corre junto con select_engine (16-dic-2026, «que no dé tantas vueltas»): es la misma lectura de find_patient,
@@ -111,6 +114,8 @@ export class EngineSwitch {
   private pending: { expected: EnginePatch; id: string; done: (issue?: EngineIssue) => void } | null = null;
   private channelLimit?: () => number | undefined;
   private separate = false;
+  /** Funciones enviadas en un cambio que nadie respondió: ni acuse ni rechazo. */
+  private unanswered: Set<string> | null = null;
   useChannelLimit(read: () => number | undefined) { this.channelLimit = read; }
   private limit() {
     const negotiated = this.channelLimit?.();
@@ -185,6 +190,8 @@ export class EngineSwitch {
         if (this.pending?.id !== id) return;
         clearTimeout(timer);
         this.pending = null;
+        if (issue !== "engine_timeout") this.unanswered = null;
+        else if (patch.tools) this.unanswered = new Set(patch.tools.map(tool => tool.name));
         if (issue) report?.(issue,"failed");
         resolve(!issue);
       };
@@ -236,6 +243,10 @@ export class EngineSwitch {
         this.all.some(tool=>tool.name===redirectedBy)) return;
     if (this.current==="desconocido" && this.waiting) await this.lock;
     if (this.current === "todos" || (isEngine(this.current) && inEngine(name, this.current))) return;
+    // GPT-Live solo puede llamar funciones que tiene cargadas: si falta el acuse, la propia llamada prueba que el cambio
+    // se aplicó (26-dic-2026: guardar un presupuesto se bloqueaba tras 12 s con la función ya cargada). Paciente, permiso
+    // y resultado se siguen comprobando después. No vale si OpenAI rechazó la carga ni si la llamada la redirigió la app.
+    if (this.current === "desconocido" && !redirectedBy && this.unanswered?.has(name)) return;
     const result = await this.select(engineHomes(name)[0] ?? "directo",report);
     if (!result.loaded) return { blocked: true, reason: "engine_unavailable", message: result.message };
   }
@@ -298,6 +309,6 @@ export class EngineSwitch {
       }
     }
     this.current = "desconocido";
-    return { loaded: false, engine, message: "No se confirmó la carga de herramientas. Conserva lo preparado. No repitas acciones ni anuncies un guardado. Informa qué queda pendiente." };
+    return { loaded: false, engine, message: "No llegó la confirmación de la carga. Si la función que necesitas ya está disponible, úsala: SpeakDent comprueba el resultado. Si no lo está, conserva lo preparado e informa qué queda pendiente. No repitas acciones ya hechas ni anuncies un guardado sin verificar." };
   }
 }

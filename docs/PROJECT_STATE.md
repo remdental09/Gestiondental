@@ -1,5 +1,14 @@
 # Estado del proyecto
 
+## Presupuestos tiene su propio motor de voz · 26 de diciembre de 2026
+
+En el PC, de 10:21 a 10:47, `select_engine`, `edit_budget_draft` y `save_budget_draft` fallaron con `engine_timeout`; en Android pasó lo mismo con `list_reminders`. En el registro fallan órdenes de `gestion`, mientras `clinico` sigue confirmando. Cada `session.update` recibió un `error` sin identificador y ningún `session.updated`.
+
+- Las herramientas de `gestion` no cambiaron entre la última carga buena (24-dic, 23:40) y las fallas; creció su instructivo. Llegó a 241.702 bytes. Causa probable, sin comprobar con el servicio real: el acuse devuelve la sesión completa y deja de caber en el canal (256 KB).
+- `presupuestos` (borradores, guardado, PDF, envío, protocolos, pagos) sale de `gestion`. Quedan cerca de 185 y 208 KB. Una prueba fija el tope en 232.000 bytes por motor; `clinico` está en 228 KB y es el próximo en riesgo.
+- Si nadie responde la carga y GPT-Live llama una función enviada en ella, la llamada prueba que se aplicó y se ejecuta con los controles habituales de paciente, permiso y relectura. Un rechazo explícito sigue bloqueando.
+- Pruebas: `tests/niza-motores-movil.test.mjs`, `tests/niza-operacion-integral.test.mjs` y `scripts/test-niza-orden-directa-browser.mjs`. Falta voz y servicio reales.
+
 ## Coordinación de órdenes por voz · 26 de diciembre de 2026
 
 Se reprodujo una escritura simulada ante «no crees el recordatorio» en los tres perfiles. El coordinador revisa la negativa al resolver y antes de reservar la acción. El contexto estable solo ayuda a identificar la misma búsqueda, una cita completa o una vista de PDF explícita en la misma ficha. El respaldo compara micrófono y salida en canales separados del mismo bloque para evitar confundir el eco con otra intervención durante una negativa. Se mantienen los permisos, el control de duplicados y la verificación de cada ejecutor. Pruebas en tests/niza-coordinador-voz.test.mjs y scripts/test-niza-orden-directa-browser.mjs.

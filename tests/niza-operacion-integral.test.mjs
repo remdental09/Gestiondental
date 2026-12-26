@@ -44,12 +44,20 @@ test('Live ignora acuse tardío, recupera catálogo incompleto y rechaza funció
  ack(1,tools);assert.equal(await pending,undefined);assert.equal(sw.engine,'todos');
  assert.equal((await sw.ensure('inexistente')).reason,'unregistered');
 });
-test('Live no habilita una escritura sin acuse y permite recuperar el motor',async()=>{
+test('sin acuse, el primer intento no escribe; si GPT-Live vuelve a llamar la función, la llamada prueba la carga',async()=>{
  const events=[],sw=new EngineSwitch(e=>{events.push(e);return true},[{name:'save_budget_draft'}],10);
  assert.equal((await sw.ensure('save_budget_draft')).reason,'engine_unavailable');
- const retry=sw.ensure('save_budget_draft');
+ const sent=events.length;
+ assert.equal(await sw.ensure('save_budget_draft'),undefined);
+ assert.equal(events.length,sent,'no vuelve a esperar otra carga');
+ assert.equal(sw.engine,'desconocido');
+ // Redirigida por la app: no es una llamada de GPT-Live a esa función. Pide la carga y acepta el acuse.
+ const retry=sw.ensure('save_budget_draft','manage_clinic_operations');
  sw.handle({type:'session.updated',client_event_id:events.at(-1).event_id});
- assert.equal(await retry,undefined);assert.equal(sw.engine,'gestion');
+ assert.equal(await retry,undefined);assert.equal(sw.engine,'presupuestos');
+ // Un rechazo explícito sí mantiene bloqueada la escritura, también en el segundo intento.
+ const refused=new EngineSwitch(e=>{queueMicrotask(()=>refused.handle({type:'error',error:{client_event_id:e.event_id}}));return true},[{name:'save_budget_draft'}],10);
+ for(let i=0;i<2;i++)assert.equal((await refused.ensure('save_budget_draft')).reason,'engine_unavailable');
 });
 test('No hereda autorizaciones ni mezcla fichas al reanudar',()=>{
  const j=new LiveResumeJournal();

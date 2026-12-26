@@ -38,7 +38,7 @@ export class LiveResponseGate {
     return false;
   }
 }
-const knownCodes = new Set(["conversation_already_has_active_response", "invalid_request_error", "unsupported_parameter", "unsupported_value", "invalid_value", "invalid_parameter", "model_not_found", "context_length_exceeded", "invalid_type", "rate_limit_exceeded", "insufficient_quota", "token_invalidated", "invalid_api_key", "server_error", "model_not_available"]);
+const knownCodes = new Set(["conversation_already_has_active_response", "invalid_request_error", "unsupported_parameter", "unsupported_value", "invalid_value", "invalid_parameter", "model_not_found", "context_length_exceeded", "responses_validation_failed", "string_above_max_length", "array_above_max_length", "immutable_field_update", "internal_error", "invalid_type", "rate_limit_exceeded", "insufficient_quota", "token_invalidated", "invalid_api_key", "server_error", "model_not_available"]);
 export function liveProviderErrorCode(value: unknown): string {
   return typeof value === "string" && knownCodes.has(value) ? value : "";
 }
