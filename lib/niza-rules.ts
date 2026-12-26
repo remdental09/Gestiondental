@@ -1236,7 +1236,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "retomar-interrupcion-movil", tipo: "confirmacion", motores: "base",
     orden: ["retomemos", "retoma"], ejemplo: "Retomemos la conversación interrumpida",
-    regla: "Tras una interrupción de audio, pregunta por voz una sola vez y espera la respuesta final. Una negativa termina la conversación. No repitas las solicitudes recibidas durante la pausa.",
+    regla: "Tras una interrupción de audio, pregunta por voz una sola vez. Basta un «sí» o una orden nueva y clara, que se hace sin volver a preguntar. Una negativa termina la conversación. No repitas las solicitudes recibidas durante la pausa.",
     codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "acceptCallResume" },
     origen: { fecha: "2026-12-26", motivo: "En iPhone, la pausa de reanudación aparecía como un fallo al seleccionar motor y una respuesta final podía dejarla activa." },
     prueba: "tests/niza-reanudacion-global.test.mjs", estado: "vigente",

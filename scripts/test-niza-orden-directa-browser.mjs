@@ -26,7 +26,7 @@ const profiles=[
 const intake=["fill_new_patient_form",{name:"Ficha Ficticia"}],reminder=["create_reminder",{text:"Prueba ficticia",eventDate:"2030-01-10"}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const cases=[
- ...["completed","done","ambigua","negativa"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
+ ...["completed","done","ambigua","negativa","trozos","orden","escritura","no por trozos","sin palabras"].map(resume=>({name:"reanudación "+resume,tool:intake,resume})),
  {name:"recordatorio cuyo contenido lleva un «no»",tool:reminder,heard:"Recuérdame mañana que no le cobres el control a Ana",backup:"Recuérdame mañana que no le cobres el control a Ana",runs:1},
  {name:"recordatorio con un «no» sobre otros",tool:reminder,heard:"Recuérdame el viernes, no canceles los otros",backup:"Recuérdame el viernes, no canceles los otros",runs:1},
  {name:"ingreso con un campo que se deja vacío",tool:intake,heard:"Ingresa a Ficha Ficticia, no le pongas teléfono",backup:"Ingresa a Ficha Ficticia, no le pongas teléfono",runs:1},
@@ -123,17 +123,43 @@ try{
     });
     await page.waitForFunction(()=>window.offered,null,{timeout:5000});
     assert.equal(await page.evaluate(()=>window.resumeRequests),1,"pide una sola respuesta de voz al volver");
-    const engine=async id=>{
-     await page.evaluate(id=>{
+    const engine=async(id,name="select_engine",args={engine:"gestion"})=>{
+     await page.evaluate(({id,name,args})=>{
       window.receipt=null;
       mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
-      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item:{type:"function_call",call_id:id,name:"select_engine",arguments:'{"engine":"gestion"}'}}});
+      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item:{type:"function_call",call_id:id,name,arguments:JSON.stringify(args)}}});
       mock.emit({type:"response.event",event:{type:"response.completed",response:{id}}});
-     },id);
-     await page.waitForFunction(()=>!!window.receipt,null,{timeout:5000});
+     },{id,name,args});
+     await page.waitForFunction(()=>!!window.receipt,null,{timeout:9000});
      return page.evaluate(()=>window.receipt);
     };
-    await page.evaluate(()=>mock.emit({type:"session.input_transcript.delta",delta:"Sí"}));
+    const partial=delta=>page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta}),delta);
+    if(["trozos","orden","escritura","no por trozos","sin palabras"].includes(resume)){
+     // GPT-Live 1.2 no entrega el cierre: aquí solo llegan trozos.
+     const card=page.getByTestId("niza-call-resume"),[tool,args]=reminder;
+     if(resume==="trozos"){
+      await partial("Sí,");await partial(" retomemos");
+      await card.waitFor({state:"hidden",timeout:3000});
+      assert.equal((await engine("chunks")).loaded,true);
+     }else if(resume==="orden"){
+      await partial("Recuérdame la prueba");
+      const result=await engine("order",tool,args);
+      assert.equal(reminders,1,JSON.stringify(result));assert.equal(await card.count(),0);
+     }else if(resume==="escritura"){
+      await partial("Sí");
+      const result=await engine("write",tool,args);
+      assert.equal(result.blocked,true);assert.match(result.message,/ya se retomó/);
+      assert.equal(reminders,0,"un «sí» no repite una escritura");assert.equal(await card.count(),0);
+     }else if(resume==="no por trozos"){
+      await partial("No, gracias");
+      await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().waitFor({timeout:6000});
+      assert.equal(reminders,0);
+     }else{
+      assert.equal((await engine("silent",tool,args)).blocked,true);
+      assert.equal(reminders,0);assert.ok(await card.isVisible());
+     }
+     assert.deepEqual(errors,[]);console.log("OK",profile,name);return;
+    }
     assert.equal((await engine("early")).blocked,true);
     const prompt=page.getByTestId("niza-call-resume");
     assert.equal(await prompt.isVisible(),true,"debe explicar la pausa");

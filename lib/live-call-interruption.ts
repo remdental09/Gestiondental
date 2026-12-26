@@ -82,6 +82,7 @@ export function guardedCallResumeInstruction(greeting: string, taskInstruction: 
   return [
     greeting || "Di: «La conversación se interrumpió y el proceso quedó incompleto. ¿Retomamos?».",
     "Después de preguntar, espera una confirmación afirmativa clara. No uses herramientas, no cambies pantallas ni ejecutes acciones clínicas antes de esa confirmación.",
+    "Si en vez de responder te da una orden nueva y clara, eso también retoma: haz esa orden, no vuelvas a preguntar y no sigas con lo anterior.",
     taskInstruction
       ? "Solo después de que el profesional confirme que quiere retomar, sigue esta instrucción de recuperación y verifica el estado actual antes de actuar: " + taskInstruction
       : "Si confirma, no inventes qué proceso estaba haciendo; pregunta qué quiere continuar.",
@@ -99,4 +100,53 @@ export function classifyCallResumeAnswer(text: string): "resume" | "close" | nul
   if (/\b(retoma|retomar|retomemos|continuemos|continuar|sigamos|sigue|continua|termina lo que|hazlo|prosigue|procede)\b/.test(clean)) return "resume";
   if (/^(?:(?:niza|nisa|lisa) )?(si|claro|dale|ok|okay|bueno|perfecto|ya|por supuesto|de acuerdo)(?:\b|$)/.test(clean)) return "resume";
   return null;
+}
+
+export type CallResumeDecision = "resume" | "order" | "close" | null;
+const plainWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9ñ]+/g, " ").trim();
+const LEAD = /^(?:(?:niza|nisa|lisa|oye|si|no|ya|claro|dale|ok|okay|bueno|perfecto|gracias|mejor|ahora|entonces|por favor|retomemos|continuemos|sigamos|y) )+/;
+const ORDER = /^(?:me |lo |la )?(?:busca|abre|muestra|ve a |anda a |ingresa|registra|agrega|anota|agenda|reagenda|mueve|cancela|anula|guarda|graba|crea|haz|prepara|evoluciona|corrige|cambia|marca|receta|emite|envia|manda|imprime|descarga|consulta|revisa|lee|dime|dame|carga|recuerda|calcula|llama)(?:me|le|lo|la|los|las|melo|mela|selo|sela)?(?:\b|$)/;
+const REQUEST = /^(?:quiero|necesito|puedes|podrias|quisiera|me puedes|hay que|vamos a) (?!retomar|continuar|seguir|terminar|cortar|colgar|esperar|parar|detener)[a-z]+(?:ar|er|ir)(?:me|le|lo|la|los|las)?\b/;
+
+/** Como `classifyCallResumeAnswer`, y además reconoce una orden nueva: pedir algo al volver también es retomar. */
+export function decideCallResume(text: string): CallResumeDecision {
+  const clean = plainWords(text);
+  if (!clean || /\b(?:espera|detente|todavia no|un momento)\b/.test(clean)) return classifyCallResumeAnswer(text);
+  const request = clean.replace(LEAD, "");
+  return ORDER.test(request) || REQUEST.test(request) ? "order" : classifyCallResumeAnswer(text);
+}
+
+export const CALL_RESUME_SETTLE_MS = 1_200;
+/** Una frase dicha con pausas («busca a… Ana») sigue siendo la misma. */
+const CALL_RESUME_GAP_MS = 3_000;
+export const CALL_RESUME_ORDER_TTL_MS = 20_000;
+/**
+ * Respuesta a «¿Retomamos?» armada con los trozos de voz: GPT-Live 1.2 casi nunca avisa que la frase terminó.
+ * Se decide cuando no llegan más palabras por un momento, para no tomar el «sí» de «sí, espera».
+ */
+export class CallResumeReply {
+  private text = ""; private at = 0; private ended = false; private asked = "";
+  reset() { this.text = ""; this.at = 0; this.ended = false; this.asked = ""; }
+  /** Voz de Niza durante la pausa: su propio eco no responde por el profesional. */
+  niza(delta: string) { this.asked = (this.asked + delta).slice(-600); }
+  partial(delta: string, now = Date.now()) {
+    if (this.ended || now - this.at > CALL_RESUME_GAP_MS) this.text = "";
+    this.text = (this.text + delta).slice(-600); this.at = now; this.ended = false;
+  }
+  final(text: string, now = Date.now()) { if (!text.trim()) return; this.text = text; this.at = now; this.ended = true; }
+  heard(now = Date.now()): boolean { return !!plainWords(this.text) && now - this.at <= CALL_RESUME_ORDER_TTL_MS && !this.echo(); }
+  settled(now = Date.now()): boolean { return this.ended || now - this.at >= CALL_RESUME_SETTLE_MS; }
+  decision(now = Date.now()): CallResumeDecision { return this.heard(now) && this.settled(now) ? decideCallResume(this.text) : null; }
+  private echo(): boolean {
+    const said = plainWords(this.text);
+    return said.includes(" ") && (" " + plainWords(this.asked) + " ").includes(" " + said + " ");
+  }
+}
+
+/**
+ * ¿Vale una llamada que llegó durante la pausa? Una orden nueva la respalda aunque sus palabras lleguen después.
+ * Un «sí» solo respalda lecturas posteriores a él: retomar nunca repite por su cuenta una escritura.
+ */
+export function callResumeAllows(decision: CallResumeDecision, heardAtCall: boolean, writes: boolean): boolean {
+  return decision === "order" || decision === "resume" && heardAtCall && !writes;
 }

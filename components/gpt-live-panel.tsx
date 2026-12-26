@@ -138,7 +138,7 @@ import { isListedBudgetControl, listedBudgetOrder, sameListedBudgetDrafts, visib
 import { santiagoToday } from "@/lib/dictation/spoken";
 import { AGENDA_WRITE_TOOLS, agendaWriteIntent, liveTaskUpdate, readLiveTask, resumeInstruction, taskIsActive, writeLiveTask, type LiveTask } from "@/lib/live-task";
 import { LiveResumeJournal } from "@/lib/live-resume-journal";
-import { CALL_DROP_AFTER_MS, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
+import { CALL_DROP_AFTER_MS, CALL_RESUME_SETTLE_MS, callResumeAllows, CallResumeReply, callStillInterrupted, classifyCallResumeAnswer, clearCallInterruptionMarker, guardedCallResumeInstruction, isMobilePhoneBrowser, markCallAudioInterrupted, markCallAudioResumed, markCallInterruptionHidden, takeCallInterruptionResume } from "@/lib/live-call-interruption";
 import { liveReminderNames, REMINDERS_UPDATED_EVENT, runLiveReminder } from "@/lib/live-reminders";
 import { liveAdminNames, runLiveAdmin } from "@/lib/live-admin";
 import { liveTeamNames, runLiveTeam } from "@/lib/live-team";
@@ -820,7 +820,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const callResumePendingRef = useRef(false);
   const callResumeConfirmationPendingRef = useRef(false);
   const [resumePromptVisible, showResumePrompt] = useState(false);
+  const callResumeReplyRef = useRef(new CallResumeReply());
+  const callResumeSettleRef = useRef<number | null>(null);
   const setCallResumePending = (pending:boolean) => {
+    callResumeReplyRef.current.reset();
+    if (callResumeSettleRef.current !== null) window.clearTimeout(callResumeSettleRef.current);
+    callResumeSettleRef.current = null;
     callResumeConfirmationPendingRef.current = pending;
     showResumePrompt(pending);
   };
@@ -835,17 +840,32 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     try { for (const event of liveResumeEvents(context, crypto.randomUUID())) channel.send(JSON.stringify(event)); }
     catch { setError("No se pudo compartir todo el contexto anterior. Verifica la tarea antes de continuar."); }
   };
-  const acceptCallResume = () => {
+  // Con qué se levantó la última pausa: las llamadas que quedaron en cola se juzgan con esa misma respuesta.
+  const callResumeAnswerRef = useRef<"resume" | "order" | null>(null);
+  const acceptCallResume = (order = false) => {
     const channel=channelRef.current;
     if (!callResumeConfirmationPendingRef.current || voiceStatusRef.current!=="connected" || !channel || channel.readyState!=="open") return;
     setCallResumePending(false);
+    callResumeAnswerRef.current=order?"order":"resume";
     resumeOfferedRef.current=false;
     awaitingAnswerRef.current=false;
     askedByVoiceRef.current=false;
     lastActivityAtRef.current=Date.now();
     setMobileProgress(null);
     setError("");
-    sendResumeContext();
+    // Con una orden nueva no se entrega la tarea anterior: Niza podría seguir con ella en vez de hacer lo pedido.
+    if(!order)sendResumeContext();
+  };
+  /** Aplica la respuesta a «¿Retomamos?». Una orden nueva se resuelve en su propia llamada. Devuelve true si terminó la conversación. */
+  const answerCallResume = (): boolean => {
+    if (!callResumeConfirmationPendingRef.current || voiceStatusRef.current !== "connected") return false;
+    const decision = callResumeReplyRef.current.decision();
+    if (decision === "resume") acceptCallResume();
+    if (decision !== "close") return false;
+    setCallResumePending(false);
+    resumeJournal.current.clear();
+    finishRef.current();
+    return true;
   };
   const callResumeGreetingRef = useRef("");
   const callResumeReadyRef = useRef(false);
@@ -1260,6 +1280,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (message.type === "session.output_transcript.delta" && typeof message.delta === "string") {
         if (now - nizaSaidAtRef.current > HANGUP_GAP_MS) nizaSaidRef.current = "";
         nizaSaidRef.current += message.delta;
+        if (callResumeConfirmationPendingRef.current) callResumeReplyRef.current.niza(message.delta);
         nizaSaidAtRef.current = now;
       }
       nizaVoiceAtRef.current = now;
@@ -1277,15 +1298,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       nizaFarewellTimerRef.current = null;
     }
     if (callResumeConfirmationPendingRef.current && (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed")) {
-      const transcript = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
-      const decision = classifyCallResumeAnswer(transcript);
-      if (decision === "resume") acceptCallResume();
-      else if (decision === "close") {
-        setCallResumePending(false);
-        resumeJournal.current.clear();
-        finishRef.current();
-        return;
-      }
+      callResumeReplyRef.current.final(typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "");
+      if (answerCallResume()) return;
+    } else if (callResumeConfirmationPendingRef.current && message.type === "session.input_transcript.delta" && typeof message.delta === "string") {
+      callResumeReplyRef.current.partial(message.delta);
+      if (callResumeSettleRef.current !== null) window.clearTimeout(callResumeSettleRef.current);
+      callResumeSettleRef.current = window.setTimeout(() => { callResumeSettleRef.current = null; answerCallResume(); }, CALL_RESUME_SETTLE_MS + 20);
     }
     if (hangUpRequestedRef.current) return;
     if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") {
@@ -1977,7 +1995,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               (lateConfirmationBound ? budgetTurnRef.current===budgetTurnAtCall && !transcriptFreshRef.current
               : speechPendingAtCall?budgetTurnRef.current===budgetTurnAtCall||budgetTurnRef.current===budgetTurnAtCall+1:budgetTurnRef.current===budgetTurnAtCall);
             const editAtCall = navigationRevision();
-            const resumeGateAtCall = callResumeConfirmationPendingRef.current;
+            let resumeGateAtCall = callResumeConfirmationPendingRef.current;
+            const resumeHeardAtCall = resumeGateAtCall && callResumeReplyRef.current.heard();
             const enqueuedAt=performance.now();
             const mode = startsInChat ? "text" : quiet ? "quiet" : nizaModeRef.current==="manos" ? "hands" : "screen";
             let operationTrace:NizaTrace|undefined;
@@ -2021,6 +2040,22 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 // La carga puede abrir la ficha del enlace: la orden parte desde esa pantalla.
                 patientAtCall=screenRef.current?.patientId;
                 originSection=screenRef.current?.section;
+              }
+              // Llamada recibida en la pausa: vale si el profesional ya respondió o dio una orden nueva, sin exigir el cierre de la frase.
+              if (resumeGateAtCall && initialItem.name !== "stop_ui_actions") {
+                const reply=callResumeReplyRef.current;
+                let decision:ReturnType<typeof reply.decision>=null;
+                for (let waited=0;callResumeConfirmationPendingRef.current&&channel.readyState==="open"&&waited<4000;waited+=50) {
+                  decision=reply.decision();
+                  if(decision||waited>=2000&&(!reply.heard()||reply.settled()))break;
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+                }
+                if(!callResumeConfirmationPendingRef.current)decision=callResumeAnswerRef.current;
+                let writes=true;
+                try{writes=executionPolicy(initialItem.name,JSON.parse(initialItem.arguments||"{}")).kind==="effect";}catch{/* Se valida más abajo. */}
+                if(decision==="order"&&callResumeConfirmationPendingRef.current)acceptCallResume(true);
+                else if(decision==="resume")acceptCallResume();
+                if(!callResumeConfirmationPendingRef.current&&callResumeAllows(decision,resumeHeardAtCall,writes))resumeGateAtCall=false;
               }
               // El respaldo solo completa la entrada vigente; no crea otra orden ni repite herramientas.
               // Las lecturas y la preparación conservan sus tiempos normales si no hay captura vinculada.
@@ -2296,7 +2331,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
                 output = JSON.stringify({ blocked: true, message: recordsMissing
                   ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
-                  : "La solicitud llegó durante una pausa y se descartó. No la repitas. Si falta confirmar y aún no preguntaste, pregunta una sola vez por voz «¿Retomamos?». Espera la confirmación verbal y una nueva orden." });
+                  : !callResumeConfirmationPendingRef.current
+                  ? "La conversación ya se retomó. Esta solicitud llegó antes de la respuesta y se descartó: no se hizo ningún cambio. Comprueba el estado y sigue con lo que pida el profesional."
+                  : "La solicitud llegó durante una pausa y se descartó. No la repitas. Si falta confirmar y aún no preguntaste, pregunta una sola vez por voz «¿Retomamos?». Basta un «sí» o una orden nueva." });
                 clinicalMeasure?.finish(output);
                 // La pausa ya consta en Diagnóstico. No convertirla en un error del motor.
                 if(recordsMissing)output=await reportFailure(output,clinicalMeasure?.terminal);
