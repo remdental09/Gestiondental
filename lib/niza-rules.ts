@@ -164,6 +164,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-coordination.test.mjs", estado: "vigente",
   },
   {
+    id:"saludo-inicio-android",tipo:"motor",motores:"base",
+    orden:["saluda al conectar"],ejemplo:"Saluda al conectar",
+    regla:"En Manos libres saluda una vez al conectar. Si el profesional ya habló, atiende su petición sin interrumpirlo.",
+    codigo:{archivo:"lib/live-greeting.ts",contiene:"function greetingAfterPlayback("},
+    origen:{fecha:"2026-12-26",motivo:"En Android se registró señal de voz recién tras la intervención del profesional."},
+    prueba:"tests/live-greeting.test.mjs",estado:"vigente",
+  },
+  {
     id:"audio-senal-android",tipo:"motor",motores:"base",
     orden:["no se oye ni aparece el halo"],ejemplo:"No se oye ni aparece el halo",
     regla:"La conexión no confirma que se oyó la voz. Recuperar el audio y el halo no repite la orden.",

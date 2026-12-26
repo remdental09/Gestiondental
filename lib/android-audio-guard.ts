@@ -35,6 +35,8 @@ export const audioStages = {
   audio_recovery_format:"Respuesta de transcripción vacía o ilegible",
   audio_recovery_incompatible:"Transcripción recuperada incompatible con el turno",
   audio_output_generated:"Evento de salida de Live (audio o transcripción)",
+  audio_greeting_sent:"Solicitud de saludo con reproductor activo",
+  audio_greeting_skipped:"Se omitió el saludo porque ya comenzó la conversación",
   audio_output_play:"Inicio de reproducción en el navegador",
   audio_output_denied:"El navegador bloqueó la reproducción automática",
   audio_output_signal:"Se midió energía en el audio recibido",

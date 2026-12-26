@@ -116,3 +116,14 @@ test("la reconexión saluda con el nombre del usuario", () => {
   assert.match(resumeGreeting("Dr. Luis Rodríguez"), /Hola, Luis, qué gusto saludarte/);
   assert.doesNotMatch(resumeGreeting(null), /undefined|null/);
 });
+
+test("solo Android compatible en Manos libres traslada el saludo al reproductor",async()=>{
+  const {greetingAfterPlayback}=await import("../lib/live-greeting.ts");
+  const start={startupVersion:1,greetOnPlayback:true,enginePlatform:"android",mode:"manos"};
+  assert.equal(greetingAfterPlayback(start,false),true);
+  for(const change of [{enginePlatform:"ios"},{enginePlatform:"pc"},{mode:"pantalla"},{resumeCall:true},
+    {greetOnPlayback:undefined},{greetOnPlayback:"true"},{startupVersion:0}]){
+    assert.equal(greetingAfterPlayback({...start,...change},false),false);
+  }
+  assert.equal(greetingAfterPlayback(start,true),false);
+});

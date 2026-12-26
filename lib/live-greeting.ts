@@ -79,3 +79,9 @@ export function resumeGreeting(fullName: string | null | undefined): string {
   const phrase = `Hola${name ? ", " + name : ""}, qué gusto saludarte. ¿En qué puedo ayudarte?`;
   return "La sesión acaba de conectarse. Saluda en voz alta con amabilidad diciendo «" + phrase + "». Si hay una tarea pendiente, ofrece retomarla. Después escucha.";
 }
+
+/** Un único responsable del saludo. Los clientes antiguos no anuncian esta capacidad. */
+export function greetingAfterPlayback(input:Record<string,unknown>,quiet:boolean):boolean {
+  return input.greetOnPlayback===true && input.startupVersion===1 &&
+    input.enginePlatform==="android" && input.mode==="manos" && input.resumeCall!==true && !quiet;
+}
