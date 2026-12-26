@@ -1825,7 +1825,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         // La orden recuperada ya quedó vacía y sin final. Un inicio remoto real
         // marca fresh por su propia vía y exige resolver la nueva intervención.
         transcriptFreshRef.current=!keep;utteranceRef.current="";
-        clearMobileClinicalOffers(keep);agendaConfirmation.clear();appointmentEmailSession.current.pending=undefined;
+        // La frase retirada no era la respuesta: la propuesta de la misma ficha sigue esperando una (`ReviewReply` juzga lo que se diga).
+        const asked=newVoice&&recoveryValid()&&recoveredAuthorityScope===recoveryScope()?voiceConfirmations.active():undefined;
+        const waiting=asked&&savesToRecord(asked.name)&&asked.args.patientId===screenRef.current?.patientId?asked.id:undefined;
+        clearMobileClinicalOffers(keep??waiting);agendaConfirmation.clear();appointmentEmailSession.current.pending=undefined;
         recentUtterancesRef.current=recentUtterancesRef.current.filter(entry=>entry.turn!==old);
       };
       const clearManualOnSpeech=()=>{localSpeechSequence++;setManualReview(null);};
@@ -4371,9 +4374,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if(message.type==="input_audio_buffer.speech_started")setManualReview(null);
         if(!startsInChat&&(message.type==="session.input_transcript.done"||message.type==="session.input_transcript.delta")){
           if(inputEvent.begin)setManualReview(null);
-          if(declinesClinicalWrite(utteranceRef.current)){
-            voiceConfirmations.revoke();setManualReview(null);
-            if(clinicalVoice)clearMobileClinicalOffers();
+          // En un guardado en la ficha, el «no» lo recuerda `ReviewReply`: la propuesta espera, por si después dice «guárdala».
+          const asked=voiceConfirmations.active(),waits=!!asked&&savesToRecord(asked.name);
+          if(declinesClinicalWrite(aboutAction(asked?.name??"",utteranceRef.current))){
+            if(!waits)voiceConfirmations.revoke();
+            setManualReview(null);
+            if(clinicalVoice)clearMobileClinicalOffers(waits?asked.id:undefined);
           }
         }
         if(!startsInChat){

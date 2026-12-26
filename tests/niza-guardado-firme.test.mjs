@@ -129,3 +129,15 @@ test("registrar una prestación con complete_task se contesta como un guardado e
   for(const text of ["Abra la boca","Guárdalo","Está bien"])assert.equal(reply(remove,text),"review_reply_not_affirmative",text);
   assert.equal(reply(remove,"No lo elimines"),"review_declined");
 });
+test("reclamar que no se guardó no es negarse a guardar",()=>{
+  const reply=(...said)=>{const r=new ReviewReply();r.offered("q",3,"¿La guardo?");said.forEach((text,i)=>r.hear(4+i,text));return r.problem("q");};
+  for(const text of ["No la guardaste, guárdala","No se guardó, guárdala","¿Por qué no la guardaste? Guárdala","Todavía no la has guardado, guárdala","¿Por qué no guardas? Guárdala","No, no la guardaste, guárdala"]){
+    assert.equal(reply(text),undefined,text);assert.equal(withdrawsReviewSave(text),false,text);
+  }
+  // El reclamo solo no autoriza; tampoco retira la propuesta.
+  assert.equal(reply("No la guardaste"),"review_turn_same");
+  for(const text of ["No la guardes","No la guardo","No la guardes, guárdala","No se guardó y no la guardes","No la guardaste, espera","No la guardaste, corrige la pieza y guárdala","No la guardaste, no guarda"])
+    assert.equal(reply(text),"review_declined",text);
+  assert.equal(reply("No, espera","Guárdala"),undefined);
+  assert.equal(reply("Guárdala","No, espera"),"review_declined");
+});

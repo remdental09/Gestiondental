@@ -37,7 +37,7 @@ export function revokeVoiceQuestion(id:string){ pending.delete(id); }
 
 export function clearMobileClinicalOffers(keepReview?:string) {
   for (const [id, offer] of pending) {
-    if (id===keepReview && offer.key.startsWith("save_clinical_review:")) continue;
+    if (id===keepReview) continue;
     if (mobileClinicalWrites.has(offer.key.split(":", 1)[0])) pending.delete(id);
   }
 }
@@ -90,7 +90,7 @@ function confirmsClinicalWrite(name: string, text: string) {
 /** Un código de confirmación identifica la pregunta, pero no sustituye la respuesta. */
 export function mobileClinicalStop(name: string, args: Record<string,unknown>, turn: number, text: string, fresh: boolean, final: boolean, audit?:ReviewGateAudit) {
   if (!mobileClinicalWrites.has(name)) return;
-  if (declinesClinicalWrite(text)) {
+  if (declinesClinicalWrite(aboutAction(name,text))) {
     audit?.("review_declined");
     clearMobileClinicalOffers();
     return {blocked:true,stopped:true,cancelled:true,executed:false,saved:false,
@@ -402,12 +402,20 @@ const editing=/^(?:edit|amend|revise|update|move|rename|manage|set|mark|fill|typ
 const reminderOrder=/^(.*?\b(?:recuerdame|recuerda que|(?:crea|creame|anota|anotame|agrega|pon|ponme|haz|hazme|programa|deja|dejame) (?:un|el|este) recordatorio))\b(.*)$/;
 // Un retiro vale aunque lo siga una explicación («no lo crees, me equivoqué»); ante la duda, detiene.
 const reminderWithdrawn=/\bno$|\b(?:esperate|detente|mejor no|ahora no|cancelal[ao]|dejal[ao]|olvidal[ao])\b|(?<!\b(?:de|me|te|le|nos|lo|la) )\bespera\b|\balto$|\b(?:no|nunca) (?:(?:quiero que|quiero|me) )*(?:(?:lo|la) (?:crees|generes|programes|guardes|registres|anotes|hagas)|(?:crear|guardar|anotar|registrar|programar)l[ao])\b|\b(?:no|nunca) (?:(?:quiero que|quiero|me) )*(?:crees|crear|generes|programes|programar|guardes|guardar|registres|registrar|anotes|anotar|hagas)(?: (?:el|ese|este|un|ningun) recordatorio\b|(?: (?:todavia|aun|ahora|por favor|gracias))*$)/;
+// «No la guardaste, guárdala» reclama por lo que ya pasó (26-dic-2026, 16:20): no es una negativa. En presente («¿por qué no la
+// guardas?») solo cuenta como reclamo si después viene la orden. «No la guardes… guárdala» sigue deteniendo.
+const before=String.raw`\b(?:no )?(?:y )?(?:por que )?(?:(?:todavia|aun) )?no (?:(?:me|se|la|lo|las|los) )*`;
+const pastComplaint=new RegExp(before+String.raw`(?:(?:guard|registr|grab)(?:aste|aron)|(?:ha|has|han|habia|quedo|esta|estaba) (?:(?:sido|quedado) )?(?:guard|registr|grab)ad[ao])\b(?: (?:todavia|aun))?`,"g");
+const presentComplaint=new RegExp(before+String.raw`(?:(?:guard|registr|grab)as|(?<=\bse (?:(?:me|la|lo) )?)(?:guard|registr|grab)a)\b(?=.*\b(?<!\bno )(?:guarda|registra|graba)(?:l[ao]s?)?\b)`,"g");
+// «Guardó» (pasado) y «guardo» (presente) solo se distinguen por la tilde, que replyWords quita.
+const pastTense=(text:string)=>text.normalize("NFC").replace(/(guard|registr|grab)ó(?!\p{L})/giu,"$1aron");
 /** Lo que se dijo sobre esta acción, sin los «no» que limitan otra cosa: «guárdalo, no lo imprimas». */
 export function aboutAction(tool:string,text:string):string{
   const words=replyWords(text);
   // «…, cancélalo» al final retira todo: la frase se evalúa entera.
   if(/\b(?:cancelal[ao]|dejal[ao]|olvidal[ao])$/.test(words))return text;
-  let said=words;
+  let said=replyWords(pastTense(text)).replace(pastComplaint," ").replace(presentComplaint," ").replace(/ +/g," ").trim();
+  if(said===replyWords(pastTense(text)))said=words;
   if(/^(?:create|update)_reminder$/.test(tool)){
     // «Recuérdame que no le cobres» dicta el contenido del aviso; solo un retiro del propio aviso lo detiene.
     const [,order,content]=reminderOrder.exec(said)??[];
