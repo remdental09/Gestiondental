@@ -43,11 +43,16 @@ try{
        const dc=this.dc=new EventTarget();
        dc.readyState="open";dc.close=()=>{};dc.send=raw=>{
          const e=JSON.parse(raw);
+         if(e.event_id==="speakdent_greeting_recovery"){
+           window.backups=(window.backups||0)+1;
+           if(profile==="android-1808")window.signal();
+           return;
+         }
          if(e.event_id!=="speakdent_greeting")return;
          window.greetings++;
          const a=document.querySelector("audio");
          if(!a?.srcObject||a.paused)window.early=true;
-         window.signal();
+         if(!profile.startsWith("android-1808"))window.signal();
        };
        return dc;
      }
@@ -66,6 +71,16 @@ try{
        this.dc.dispatchEvent(new Event("open"));
        const emit=type=>this.dc.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({type})}));
        if(profile){
+         if(profile.startsWith("android-1808")){
+           // Registro 18:08:17.970, solicitud +2 ms, salida +1358, entrada +6749,
+           // halo +8013. Falta el contenido acústico. No se reconstruyen palabras.
+           attach();await new Promise(r=>setTimeout(r,150));
+           setTimeout(()=>emit("session.output_transcript.delta"),1358);
+           setTimeout(()=>emit("session.input_transcript.delta"),6749);
+           setTimeout(()=>window.signal(),8013);
+           if(profile.endsWith("user"))setTimeout(()=>emit("input_audio_buffer.speech_started"),1600);
+           if(profile.endsWith("signal"))setTimeout(()=>window.signal(),1600);
+         }
          if(profile==="android-first"||profile==="iphone"){
            attach();await new Promise(r=>setTimeout(r,150));
          }
@@ -100,7 +115,13 @@ try{
    await page.getByTestId("niza-launcher-start").click();
    if(profile){
      await page.waitForFunction(()=>window.starts===1&&document.querySelector("audio")?.srcObject);
-     await page.waitForTimeout(550);
+     await page.waitForTimeout(profile.startsWith("android-1808")?3900:550);
+     if(profile.startsWith("android-1808")){
+       const observation=await page.evaluate(()=>({backups:window.backups||0,stages}));
+       console.log(profile,observation);
+       assert.equal(observation.backups,profile==="android-1808"?1:0);
+       if(profile==="android-1808")assert.ok(observation.stages.includes("audio_halo_signal"));
+     }
      const state=await page.evaluate(()=>{
        const a=document.querySelector("audio");
        a.dispatchEvent(new Event("playing"));
@@ -110,7 +131,7 @@ try{
      assert.equal(state.seeded,ios);assert.equal(state.early,false);
      assert.equal(state.greetings,ios||profile==="android-user"?0:1);
      assert.equal(state.starts,1);assert.equal(state.writes,0);assert.equal(state.playing,true);
-     if(profile!=="android-user")await page.waitForFunction(()=>document.querySelector("[data-testid=niza-launcher-start]")?.innerText.includes("Hablando"));
+     if(profile!=="android-user"&&profile!=="android-1808-user")await page.waitForFunction(()=>document.querySelector("[data-testid=niza-launcher-start]")?.innerText.includes("Hablando"));
      assert.deepEqual(errors,[]);
    }else{
    await page.waitForFunction(()=>window.stages.includes("audio_output_rebind"));

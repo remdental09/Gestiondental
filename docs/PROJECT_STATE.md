@@ -2,6 +2,10 @@
 
 ## Saludo de Manos libres en Android · 26 de diciembre de 2026
 
+A las 18:08 se pidió el saludo a los 2 ms. Hubo evento de salida a los 1.358 ms, entrada parcial a los 6.749 ms y señal del halo a los 8.013 ms. Las 15 revisiones de parciales no registraron solicitud de recuperación. Sin grabación ni energía original no se puede atribuir una causa única.
+
+Android comprueba la energía recibida tras 2,4 s y solo ante silencio medido pide un segundo saludo a GPT-Live 1.2 en la misma conexión sin intervención ni tarea activa. El dictado conserva el audio aislado ante un parcial ligeramente adelantado, una respuesta tras el silencio o una ampliación compatible mientras se transcribe. Verificar en teléfonos reales el saludo audible antes de hablar y el cierre del dictado.
+
 En dos de tres inicios de Android, el primer indicador del halo se registró unos ocho segundos después de conectar y tras una entrada del profesional. El tercero no tuvo medición suficiente. La versión anterior enviaba el saludo al crear la sesión, antes de conectar WebRTC. La instrucción enviada no acreditaba que el dispositivo hubiera recibido el saludo. No hay audio original para atribuir con certeza el fallo.
 
 El cliente Android compatible solicita el saludo una sola vez al coincidir sesión iniciada y reproductor activo. Si el usuario o Live ya intervino, lo omite. Si la pista está enlazada y reproduciendo pero espera datos, se evita esperar indefinidamente el primer paquete. El saludo conserva el nombre y la oferta de retomar sin autorizar acciones. iPhone, escritorio, reanudación de llamadas y clientes anteriores conservan su ruta. Probar con scripts/test-niza-android-output.mjs y PROFILE android, android-first, android-user e iphone. Canal simulado y señal de laboratorio, pendiente confirmar con voz real.

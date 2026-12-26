@@ -172,6 +172,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba:"tests/live-greeting.test.mjs",estado:"vigente",
   },
   {
+    id:"audio-saludo-silencio-android",tipo:"motor",motores:"base",
+    orden:["saludo sin voz"],ejemplo:"Saludo sin voz",
+    regla:"En Android, si llegan paquetes con silencio comprobado y nadie ha intervenido, pedir el saludo una sola vez más a GPT-Live 1.2. Conservar el audio aislado del mismo turno para completar parciales sin repetir acciones.",
+    codigo:{archivo:"lib/live-greeting.ts",contiene:"function watchAndroidGreeting("},
+    origen:{fecha:"2026-12-26",motivo:"El primer indicador de voz llegó después del primer parcial y faltaron solicitudes de recuperación."},
+    prueba:"tests/live-greeting.test.mjs",estado:"vigente",
+  },
+  {
     id:"audio-senal-android",tipo:"motor",motores:"base",
     orden:["no se oye ni aparece el halo"],ejemplo:"No se oye ni aparece el halo",
     regla:"La conexión no confirma que se oyó la voz. Recuperar el audio y el halo no repite la orden.",

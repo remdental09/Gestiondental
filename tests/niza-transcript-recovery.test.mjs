@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {TranscriptRecovery,compatibleRecovery,recoveryWave,transcribeRecovery} from "../lib/niza-transcript-recovery.ts";
 import {LiveInputTurns} from "../lib/live-transcript-turn.ts";
-const rig=()=>{
+const rig=(android=false)=>{
  let now=100,scope="ficha-101:rev1",valid=true,stamp=null,resolve,requests=0,accepted=[],events=[],activeSignal;
- const r=new TranscriptRecovery({stamp:()=>stamp,now:()=>now,scope:()=>scope,valid:()=>valid,newVoice:()=>{},suspendAuthority:()=>events.push("suspended"),observe:e=>events.push(e),
+ const r=new TranscriptRecovery({android,stamp:()=>stamp,now:()=>now,scope:()=>scope,valid:()=>valid,newVoice:()=>{},suspendAuthority:()=>events.push("suspended"),observe:e=>events.push(e),
  transcribe:async(wav,ms,signal)=>{requests++;assert.equal(wav.type,"audio/wav");assert.ok(ms>=300);activeSignal=signal;return new Promise(done=>resolve=done);},
  accept:(s,text)=>{accepted.push({s,text});return true;}});
  const frame=(voice,isolated=true)=>{now+=50;r.frame(new Int16Array(800),voice,isolated);};
@@ -202,4 +202,27 @@ test("a 44,1 kHz el micrófono y el analizador resuelven la misma pausa antes de
   partial={scope:"s",turn:2,question:"q",partial:"Sí"};recovery.partial(partial,true);
   feed(1600);await new Promise(res=>setImmediate(res));assert.equal(accepted,1);
  }finally{stop()}
+});
+
+test("Android: un parcial ordinario que precede al primer bloque de audio se vincula al mismo turno",async()=>{
+ const a=rig(true);a.frames(6);a.partial("Evolución",1,true);a.frames(6,true);a.frames(30);
+ assert.equal(a.requests,1);await a.finish("Evolución");assert.equal(a.accepted.length,1);
+ for(const action of [a=>a.move(),a=>a.r.nativeFinal(),a=>a.frames(8),a=>a.r.speechStart()]){
+   const b=rig(true);b.frames(6);b.partial("Evolución",1,true);action(b);b.frames(6,true);b.frames(30);
+   assert.equal(b.requests,0);
+ }
+});
+test("Android: si Niza contesta tras medio segundo de silencio, conserva solo el tramo aislado",async()=>{
+ const a=rig(true);a.frames(6);a.frames(8,true);a.partial("Evolución");a.frames(10);a.frames(20,false,false);
+ assert.equal(a.requests,1);await a.finish("Evolución");assert.equal(a.accepted.length,1);
+ const b=rig(true);b.frames(6);b.frames(8,true);b.partial("Evolución");b.frames(4);b.frames(20,false,false);
+ assert.equal(b.requests,0);
+});
+test("Android: ampliar el parcial mientras se transcribe exige validar la última versión una sola vez",async()=>{
+ for(const [delta,result,expected] of [["Dictar evolución","Dictar evolución",1],["Dictar evolución","Dictar",0],["No dictar","No dictar",0]]){
+   const a=rig(true);a.frames(6);a.frames(6,true);a.partial("Dictar");a.frames(24);
+   assert.equal(a.requests,1);a.partial(delta);await a.finish(result);
+   assert.equal(a.requests,1);assert.equal(a.accepted.length,expected);
+   if(expected)assert.equal(a.accepted[0].s.partial,delta);
+ }
 });

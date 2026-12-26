@@ -241,6 +241,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Consulta sin depender de la pantalla». Origen: 2026-12-24: Auditoría técnica: una búsqueda de paciente se bloqueó por cambio de ficha; el mismo filtro rechazaba lecturas directas de agenda. Prueba: `tests/niza-coordination.test.mjs`.
 - **saludo-inicio-android**: En Manos libres saluda una vez al conectar. Si el profesional ya habló, atiende su petición sin interrumpirlo.
   - Motor: todos. Ejemplo: «Saluda al conectar». Origen: 2026-12-26: En Android se registró señal de voz recién tras la intervención del profesional. Prueba: `tests/live-greeting.test.mjs`.
+- **audio-saludo-silencio-android**: En Android, si llegan paquetes con silencio comprobado y nadie ha intervenido, pedir el saludo una sola vez más a GPT-Live 1.2. Conservar el audio aislado del mismo turno para completar parciales sin repetir acciones.
+  - Motor: todos. Ejemplo: «Saludo sin voz». Origen: 2026-12-26: El primer indicador de voz llegó después del primer parcial y faltaron solicitudes de recuperación. Prueba: `tests/live-greeting.test.mjs`.
 - **audio-senal-android**: La conexión no confirma que se oyó la voz. Recuperar el audio y el halo no repite la orden.
   - Motor: todos. Ejemplo: «No se oye ni aparece el halo». Origen: 2026-12-26: En Android se registraron eventos de salida y paquetes sin oír el saludo ni ver el halo. Prueba: `tests/niza-android-output.test.mjs`.
 - **audio-transporte-verificado**: Si se interrumpe el audio en Manos libres, conserva la tarea y recupera la ruta de voz. Nunca repitas una escritura o envío para comprobar el audio. Si la sesión se cerró, solicita una nueva orden o confirmación según corresponda.

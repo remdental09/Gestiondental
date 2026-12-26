@@ -24,7 +24,8 @@ export const LIVE_MODEL_SPECS: Record<LiveVoiceModelId, LiveModelSpec> = {
   "gpt-live-1.2": { label: "GPT-Live 1.2", activeUsdPerMinute: 0.05, standbyUsdPerMinute: 0.02, activeVideoUsdPerMinute: 0.07, speechEagerness: true },
 };
 
-export const DEFAULT_PRIMARY_MODEL: LiveVoiceModelId = "gpt-live-1.2";
+export const LIVE_VOICE_12 = "gpt-live-1.2" as const;
+export const DEFAULT_PRIMARY_MODEL: LiveVoiceModelId = LIVE_VOICE_12;
 export const DEFAULT_FALLBACK_MODEL: LiveVoiceModelId = "gpt-live-1.1";
 
 export const isLiveVoiceModel = (value: unknown): value is LiveVoiceModelId =>

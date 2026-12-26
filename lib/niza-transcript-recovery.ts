@@ -35,6 +35,8 @@ export function recoveryWave(frames:readonly Int16Array[],samples:number):Blob{
   return new Blob([buf],{type:"audio/wav"});
 }
 type RecoveryEnv={
+  android?:boolean;
+  captureLoss?:(stage:CaptureLoss)=>void;
   stamp:()=>RecoveryStamp|null;
   // Solo una pregunta activa. Un segmento iniciado antes de ofrecerla nunca puede contestarla.
   question?:()=>string|undefined;
@@ -68,6 +70,7 @@ export class TranscriptRecovery {
   private lost(stage:CaptureLoss){
     const question=this.clip?.question??this.env.question?.();
     if(question)this.loss={question,stage};
+    if(this.env.android&&this.clip?.stamp)this.env.captureLoss?.(stage);
   }
   // Solo códigos cerrados. Nunca adjuntar audio, palabras ni el identificador de pregunta.
   captureStage(question?:string){
@@ -103,7 +106,7 @@ export class TranscriptRecovery {
   interrupt(){if(this.clip)this.lost("capture_interrupted");this.env.suspendAuthority();this.cancel();}
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(){this.cancel();}
-  speechStart(){if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
+  speechStart(){if(!this.early?.stamp.question)this.early=undefined;if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
   /** Respuesta cerrada a la pregunta vigente, que espera o ya tiene en curso su transcripción. */
   private sealed(){const c=this.clip;return !!c?.ended&&!!c.question&&!this.finished&&!!(c.stamp||c.isolatedAnswer)&&c.question===this.env.question?.();}
   private seal(c:Clip,now:number){
@@ -139,7 +142,10 @@ export class TranscriptRecovery {
       // Se mantiene toda la espera y una voz nueva sigue cancelando el rescate.
       if(c&&!c.ended){
         const tail=c.samples-c.lastVoice;
-        if(c.question&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
+        // En Android también puede volver la salida entre 450 y 700 ms tras un
+        // dictado ordinario. No añadir al WAV el bloque que contiene la salida.
+        const completeOrder=this.env.android&&!c.question&&c.stamp&&!c.stamp.question&&this.same(c,c.stamp);
+        if((c.question||completeOrder)&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
           this.seal(c,now+(QUIET-tail)*1000/RATE);
         }else{this.lost("capture_output");this.cancel();}
       }else if(!c)this.cancel();
@@ -173,8 +179,12 @@ export class TranscriptRecovery {
       // Para inicios rápidos también exigir palabras del proveedor en ese turno.
       this.clip={scope,question,isolatedAnswer:!fast&&question&&!this.ambiguous?this.env.isolatedAnswer?.()??undefined:undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
       const early=this.early;this.early=undefined;
-      if(question&&early?.stamp.question===question&&now-early.at<=300&&early.stamp.scope===scope)
-        this.partial(early.stamp,true);
+      if(early&&early.stamp.question===question&&early.stamp.scope===scope){
+        const current=this.env.stamp();
+        const sameOrder=this.env.android&&!this.ambiguous&&current?.turn===early.stamp.turn&&
+          current.partial===early.stamp.partial&&current.scope===scope&&!current.question;
+        if(question?now-early.at<=300:sameOrder&&now-early.at<=150)this.partial(early.stamp,true);
+      }
       this.pre=[];this.preSamples=0;
     }
     if(voice)this.quietSamples=0;
@@ -194,6 +204,13 @@ export class TranscriptRecovery {
   partial(stamp:RecoveryStamp,newTurn=false){
     const c=this.clip,now=this.env.now();
     // El navegador puede entregar el primer delta antes del primer bloque de Web Audio.
+    if(!c&&this.env.android&&!stamp.question&&!this.env.question?.()&&!this.blocked&&
+       !this.ambiguous&&this.env.valid()&&this.env.scope()===stamp.scope&&normalized(stamp.partial)){
+      // Un delta adelantado no autoriza una nueva orden ni se renueva con cada letra.
+      if(!this.early||this.early.stamp.turn!==stamp.turn)this.early={stamp:{...stamp},at:now};
+      else this.early.stamp={...stamp};
+      return;
+    }
     if(!c&&stamp.question&&(!this.blocked||this.armed?.question===stamp.question&&this.quietSamples>=ANSWER_GAP)&&this.env.valid()&&stamp.question===this.env.question?.()){
       this.early={stamp:{...stamp},at:now};return;
     }
@@ -204,7 +221,13 @@ export class TranscriptRecovery {
     }
     if(c.stamp&&c.stamp.turn!==stamp.turn){this.cancel();return;}
     if(this.requested){
-      // Un nuevo delta puede cambiar el sentido; nunca usar la respuesta de una versión anterior.
+      // El cierre asíncrono conserva esta misma copia. Exigir el prefijo más reciente
+      // al aceptar el audio, sin lanzar otra petición ni cambiar una confirmación.
+      if(this.env.android&&this.pending&&!newTurn&&c.stamp&&!stamp.question&&!stamp.review&&!c.stamp.review&&
+         normalized(stamp.partial).startsWith(normalized(c.stamp.partial)+" ")&&this.same(c,stamp)){
+        c.stamp.partial=stamp.partial;
+        return;
+      }
       if(c.stamp?.partial!==stamp.partial)this.cancel();
       return;
     }
