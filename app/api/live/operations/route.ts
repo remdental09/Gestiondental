@@ -27,6 +27,7 @@ export async function GET(request:Request){
   if(!user||!managesSpace(user)||!isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS))
     return json({error:"Acceso no permitido."},403);
   const params=new URL(request.url).searchParams;
+  if(params.get("simulation")==="access")return json({authorized:true});
   try{
     if(!env.DB)return json({error:"Diagnóstico no disponible."},503);
     if(params.get("learning")==="1")return json(await readLearning(env.DB));

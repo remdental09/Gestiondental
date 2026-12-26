@@ -9,6 +9,7 @@ import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
 import {EngineHealth} from "./niza-engine-health";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
+import {simulationScope} from "@/lib/niza-simulation-link";
 import { incident } from "@/lib/niza-incident";
 import { causalFinding, causalLabels, causalReasons, causalInvestigations, dependencyLabels } from "@/lib/niza-causal-trace";
 import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
@@ -27,6 +28,7 @@ function OperationRow({row,now}:{row:Operation;now:number}){
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
   const order=row.tool==="intent_review";
   const kind=row.points.find(p=>Object.hasOwn(kinds,p.stage));
+  const scope=simulationScope(row.tool,kind?.stage);
   return <article className="nd-row">
     <div className="nd-line"><strong>{tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":order&&row.result==="unverified"?"Resultado sin verificar":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
@@ -35,6 +37,7 @@ function OperationRow({row,now}:{row:Operation;now:number}){
       {row.points.filter(p=>p.stage==="first_call").map(p=><div key={p.stage}>Hasta la primera acción · {seconds(p.ms)}</div>)}</div>}
     {info&&<section className="nd-cause" aria-label="Diagnóstico de la operación">
       <strong>{info.area}</strong>
+      {scope&&info.problem&&<a href={"/desarrollador/simulacion?grupo="+scope} style={{display:"block",color:"#075e64",textDecoration:"underline"}}>Probar esta operación con datos ficticios ↗</a>}
       {info.evidence&&<div>{info.evidence}</div>}
       {info.step&&<div>Etapa · {info.step}</div>}
       {info.expected.length>0&&<div>Acciones posibles para la orden · {info.expected.map(name=>tools[name][1]).join(" / ")}</div>}
@@ -109,7 +112,7 @@ export function NizaOperationCenter(){
     </select></label>;
   const total=stats(report?.totals??[]);
   const rows=flow?history?.events:report?.recent;
-  return <section className="nd" aria-label="Centro de Diagnóstico de Niza" data-testid="niza-operation-center">
+  return <section className="nd" aria-label="Centro de Diagnóstico de Niza" data-testid="niza-operation-center" id="diagnostico-niza">
     <div className="nd-line">
       <div><div className="nd-overline">SpeakDent · Desarrollo</div><h3>Centro de Diagnóstico de Niza</h3></div>
       <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>

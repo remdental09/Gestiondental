@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Centro de Simulación de Niza · 26 de diciembre de 2026
+
+En /desarrollador/simulacion, separado de las operaciones reales. Requiere autorización de desarrollador. El diagnóstico enlaza por grupo del catálogo, sin transferir identificadores ni texto. La batería comprueba los cinco tipos de documento, nota de evolución y presupuesto con un transporte local, relectura e interrupciones controladas. El correo de evolución es solo un ensayo del buzón. No se habilita envío clínico nuevo.
+
+El clasificador y learningReport procesan en memoria los casos sintéticos. Solo se proponen revisiones por desviaciones frente al resultado esperado. Se conservan hasta diez resúmenes técnicos por navegador. No insertar ensayos en niza_operations, métricas de versiones, fichas ni aprendizaje clínico. Ejecutar tests/niza-simulation.test.mjs y scripts/test-niza-operation-center-browser.mjs. No prueba voz humana, entrega SMTP ni el servicio de producción.
+
 ## Continuidad de una orden de voz · 26 de diciembre de 2026
 
 Un guardado de receta fue rechazado por secuencia tras un parcial tardío. La traza no identifica palabras ni intervalos acústicos. En laboratorio se reproduce la falsa separación al intercalarse la salida del proveedor entre dos fragmentos sin identificador. El canal compartido contrasta el intervalo de audio con la primera salida, conserva la frontera siguiente y no crea permisos. El guardado directo vincula en memoria el borrador, la conversación, la ficha, el tipo y la revisión desde la entrada en cola. Pruebas en tests/niza-turno-continuo.test.mjs. Pendiente validar con voz real en consulta.
