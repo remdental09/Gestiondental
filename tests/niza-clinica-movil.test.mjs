@@ -60,7 +60,9 @@ test("la voz clínica móvil no cambia el escritorio ni depende del supervisor d
   const clinical = panel.slice(panel.indexOf("const clinicalVoice ="),panel.indexOf("if(!mobileSession && !startsInChat)"));
   assert.ok(clinical.includes("applyMobileChart(actions"));
   assert.doesNotMatch(clinical,/androidHandsFree\(|navigator\.userAgent|\bAndroid\b|\biPhone\b/);
-  assert.match(clinical,/allowText:!clinicalVoice/);
+  assert.match(clinical,/allowText:sameOrder\(\)/);
+  assert.match(clinical,/!saveConsent\.matches\(plan\)/);
+  assert.match(clinical,/order\.text===utteranceRef\.current\.trim\(\)/);
 });
 
 test("la orden clínica conserva la identificación aunque mencione una segunda tarea", () => {

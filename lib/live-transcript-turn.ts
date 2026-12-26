@@ -67,6 +67,8 @@ export class LiveInputTurns {
   private questionEnd=0;
   private answered="";
   private openSpeech:string|null=null;
+  private closedItem="";
+  closedUtterance(){return !!this.item&&this.closedItem===this.item&&this.openSpeech===null&&!this.started&&!this.staleReply;}
   answeredQuestion(question:string){
     const target=comparable(question);
     return this.openSpeech===null&&target.length>=12&&this.answered.endsWith(target)&&!this.staleReply;
@@ -195,12 +197,13 @@ export class LiveInputTurns {
       if (item && (item===this.pending || item===this.item)) return null;
       if (this.pending && item && this.pending!==item) remember(this.retired,this.pending);
       this.started=true;
-      this.openSpeech=item;
+      this.closedItem="";this.openSpeech=item;
       this.pending=item;
       return {message:m};
     }
     if (stop) {
       if (item && this.pending && item!==this.pending) return null;
+      if(item&&this.openSpeech===item)this.closedItem=item;
       if(!this.openSpeech||this.openSpeech===item)this.openSpeech=null;
       // El detector de silencio suele adelantarse a las últimas palabras.
       return {message:m};

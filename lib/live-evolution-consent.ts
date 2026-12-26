@@ -30,6 +30,9 @@ export class EvolutionSaveConsent {
   offer(plan: Offered, turn: number) {
     if (plan.reviewId) this.offered = { reviewId: plan.reviewId, content: EvolutionSaveConsent.content(plan), turn };
   }
+  matches(plan:Offered){
+    return !!this.offered&&this.offered.reviewId===plan.reviewId&&this.offered.content===EvolutionSaveConsent.content(plan);
+  }
   /** ¿Lo que se va a guardar es exactamente lo ofrecido, y el profesional habló después de la pregunta? */
   private answered(plan: Offered, turn: number) {
     return !!this.offered && this.offered.reviewId === plan.reviewId && turn > this.offered.turn && this.offered.content === EvolutionSaveConsent.content(plan);

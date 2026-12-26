@@ -59,6 +59,15 @@ function canonical(value:unknown):unknown {
 type Reservation={finish:(output:string)=>void};
 export class TurnEffects {
  private turn=-1;
+ // Ambas entradas reservan en el mismo punto, después de resolver el destino.
+ // Si cambió durante una espera, no consumir el permiso ni ocupar otra ficha.
+ reserveOrder(input:{turn:number;name:string;args:Args;patient:unknown;explicitPatient?:number;stale:boolean}){
+  const {turn,name,args,patient,explicitPatient,stale}=input;
+  if(conflictingPatient(explicitPatient,args.patientId)||conflictingPatient(explicitPatient,patient))
+    return {blocked:true as const,reason:"patient_mismatch",executed:false as const,message:"El destino cambió. Comprueba la ficha."};
+  if(stale)return {blocked:true as const,reason:"stale_turn",executed:false as const,message:"La orden o la ficha cambió antes de ejecutar. Verifica el destino."};
+  return this.reserve(turn,name,args,patient);
+ }
  private seen=new Map<string,"pending"|"done"|"uncertain">();
  reserve(turn:number,name:string,args:Args,patient:unknown):Reservation|{blocked:true;reason:string;message:string;executed:false}|undefined{
   const {tool,kind}=executionPolicy(name,args);

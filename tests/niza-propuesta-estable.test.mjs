@@ -171,3 +171,25 @@ test("la confirmación directa requiere la pregunta pronunciada y no admite voz 
    t.asked();assert.ok(!t.answeredQuestion(question));
  }
 });
+test("Guarda después de releer es una orden nueva contra la misma propuesta, sin renovar el permiso",()=>{
+ const a=create(),q=a.ask();a.next();assert.equal(a.ask().confirmationId,q.confirmationId);a.next();
+ const reply={turn:5,scope:1,stale:false,fresh:false,final:true,text:"Guarda"};
+ const order=(x={},r={})=>a.c.orderFor(name,{...args,...x},{...reply,...r});
+ assert.equal(order().id,q.confirmationId);
+ for(const text of ["No","No guardes","Guarda el presupuesto","Sí, pero agrega algo","¿Guarda?"," "])
+   assert.equal(order({},{text}),undefined);
+ for(const change of [{scope:2},{stale:true},{turn:3},{final:false},{fresh:true}])assert.equal(order({},change),undefined);
+ for(const change of [{patientId:102},{reviewId:"x"},{revision:"b"},{confirmationId:"x"},{answer:"sí"}])assert.equal(order(change),undefined);
+ assert.ok(takeVoiceConfirmation(name,{...args,confirmationId:q.confirmationId}));
+ assert.equal(order(),undefined);
+ const b=create();b.ask();b.next();b.next();assert.equal(b.c.orderFor(name,args,reply),undefined);
+});
+test("un permiso vencido, uno revocado y una autorización usada no son equivalentes",()=>{
+ const a=create(),q=a.ask(args,Date.now()-VOICE_CONFIRM_TTL_MS-5);a.next();
+ const reply={turn:4,scope:1,stale:false,fresh:false,final:true,text:"Guarda la evolución"};
+ assert.equal(a.c.orderFor(name,args,reply)?.expired,true);
+ assert.equal(a.c.orderFor(name,args,{...reply,text:"Sí"}),undefined);
+ assert.equal(takeVoiceConfirmation(name,{...args,confirmationId:q.confirmationId}),false);
+ assert.equal(a.c.orderFor(name,args,reply),undefined);
+ const b=create();b.ask();b.next();b.c.revoke();assert.equal(b.c.orderFor(name,args,reply),undefined);
+});

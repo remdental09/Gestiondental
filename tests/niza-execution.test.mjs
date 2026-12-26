@@ -119,3 +119,16 @@ test("el mismo destino implícito o explícito conserva la protección contra re
  assert.equal(ledger.reserve(4,"save_clinical_review",{reviewId:"demo"},1).executed,false);
  assert.ok(ledger.reserve(4,"save_clinical_review",{reviewId:"demo"},2).finish);
 });
+test("voz y chat pasan por una reserva común sin consumir por cambio de ficha o turno",()=>{
+ for(const name of Object.keys(tools)){
+   const ledger=new TurnEffects();
+   const input={turn:1,name,args:{patientId:101},explicitPatient:101,patient:101,stale:false};
+   assert.equal(ledger.reserveOrder({...input,patient:102}).reason,"patient_mismatch",name);
+   assert.equal(ledger.reserveOrder({...input,stale:true}).reason,"stale_turn",name);
+   const first=ledger.reserveOrder(input);
+   if(first){
+     assert.ok(first.finish,name);
+     assert.equal(ledger.reserveOrder({...input,args:{...input.args,confirmationId:"otro"}}).reason,"same_turn_retry",name);
+   }
+ }
+});
