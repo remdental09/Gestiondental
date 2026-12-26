@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Diagnóstico de las tres validaciones de evolución · 25 de diciembre de 2026
+
+El recorrido iOS 0e9d9929 de la compilación b1729da (#1228) alcanzó la propuesta y registró dos rechazos `confirmation_mismatch` con señal de voz final en los turnos. No llegó a escribir. La traza anterior no permite atribuir la causa a una condición específica. Las validaciones de respuesta tardía, autoridad recuperada y orden vinculada a la propuesta ahora registran por separado el primer predicado fallido, además de la presencia de final de entrada y la intervención pendiente en ese instante. La evidencia es un diccionario cerrado sin texto, audio, identificadores ni argumentos; conserva la clasificación genérica como etapa secundaria. No se modifican las reglas de autorización, reserva, escritura ni relectura. El caso sintético de turno posterior a la pregunta falla en la base por ausencia de causa específica y el candidato conserva el rechazo con `review_turn_after`. La causa exacta del incidente real requiere una nueva prueba de voz en producción y lectura del recorrido instrumentado.
+
 ## Órdenes completas de Niza · 25 de diciembre de 2026
 
 La reserva y el control de destino son comunes a chat y voz. La misma propuesta clínica puede confirmarse tras una relectura con la orden completa del profesional. Solo se repone un permiso omitido para una evolución identificada. Un permiso vencido exige una nueva orden explícita sobre la propuesta idéntica, nunca se recupera uno consumido o revocado. La vía sin final exige la pregunta pronunciada, una afirmación estable y el permiso explícito de Live o una orden de guardar en un segmento con inicio y cierre identificados. Se conserva la comprobación previa y la relectura posterior. La voz humana en teléfonos físicos queda pendiente.

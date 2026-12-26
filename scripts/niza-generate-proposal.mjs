@@ -7,7 +7,7 @@ import {candidates} from "./niza-budget-candidates.mjs";
 import {verifyProposal} from "./niza-verify-proposal.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const modules=["niza-budget-status","niza-budget-save","niza-budget-presentation","live-show-phrase","live-hangup",
-  "live-diagnostic-trace","live-diagnostics","niza-budget-diagnostic","niza-operations","niza-operation-voice",
+  "live-diagnostic-trace","live-diagnostics","niza-budget-diagnostic","niza-operations","niza-operation-voice","niza-review-gates",
   "android-audio-guard","niza-intent","niza-background","niza-verification","niza-ui-diagnosis","niza-universal-tools","speakdent-map"];
 
 export function installed(id){

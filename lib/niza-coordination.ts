@@ -1,4 +1,5 @@
-import { expiredReviewQuestion, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import { expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import type {ReviewGateAudit,ReviewGateReason} from "./niza-review-gates.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
 // No usar la clasificación general de "read" del modelo para autorizar una acción.
@@ -86,6 +87,17 @@ function discardVersions(args:Args,rows:unknown){
 }
 type VoiceTicket={presented?:number;versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
+// Etiquetar la primera condición fallida sin conservar valores clínicos.
+function actionProblem(ticket:VoiceTicket,name:string,args:Args):ReviewGateReason|undefined{
+  if(ticket.key===voiceActionKey(name,args))return;
+  if(ticket.name!==name)return "review_tool_mismatch";
+  if(ticket.args.patientId!==args.patientId)return "review_patient_mismatch";
+  if(ticket.args.reviewId!==args.reviewId)return "review_id_mismatch";
+  if(ticket.args.revision!==args.revision)return "review_revision_mismatch";
+  return "review_args_mismatch";
+}
+function auditReject(audit:ReviewGateAudit|undefined,reason:ReviewGateReason):undefined{audit?.(reason);return undefined;}
+
 // El origen de una orden completa no cambia su significado. No construir texto
 // a partir de argumentos del modelo ni de una respuesta de una interacción anterior.
 export function completedOrder(reply:VoiceReply){
@@ -136,30 +148,52 @@ export class VoiceConfirmationTurns {
   }
   /** El modelo no decide el destino. Solo el coordinador puede reponer un ID omitido,
    * nunca sustituir uno incorrecto, y solamente para la misma versión completa. */
-  bindReview(args:Args){
-    const o=this.active();
-    if(!o||o.name!=="save_clinical_review"||!id(args.patientId)||typeof args.reviewId!=="string"||
-       !args.reviewId||typeof args.revision!=="string"||!args.revision||args.answer!==undefined||
-       o.key!==voiceActionKey(o.name,args)||args.confirmationId!==undefined&&args.confirmationId!==o.id)return;
+  bindReview(args:Args,audit?:ReviewGateAudit){
+    const o=this.latest;
+    const reject=(reason:ReviewGateReason)=>auditReject(audit,reason);
+    if(!o)return reject("review_offer_missing");
+    if(o.scope!==this.scope())return reject("review_scope_changed");
+    const permission=voicePermissionProblem(o.name,o.args);
+    if(permission)return reject(permission);
+    if(o.name!=="save_clinical_review")return reject("review_tool_mismatch");
+    if(!id(args.patientId))return reject("review_patient_missing");
+    if(typeof args.reviewId!=="string"||!args.reviewId)return reject("review_id_missing");
+    if(typeof args.revision!=="string"||!args.revision)return reject("review_revision_missing");
+    if(args.answer!==undefined)return reject("review_model_answer");
+    const mismatch=actionProblem(o,o.name,args);
+    if(mismatch)return reject(mismatch);
+    if(args.confirmationId!==undefined&&args.confirmationId!==o.id)return reject("review_confirmation_wrong");
     return o.id;
   }
   // Una orden nueva y explícita puede seguir a una relectura. «Sí» por sí
   // solo sigue perteneciendo a la pregunta inmediatamente anterior.
-  orderFor(name:string,args:Args,reply:VoiceReply){
+  orderFor(name:string,args:Args,reply:VoiceReply,audit?:ReviewGateAudit){
     const order=completedOrder(reply),o=this.latest;
-    if(!order||!o||o.name!==name||o.scope!==this.scope()||o.scope!==order.scope||
-       order.turn!==this.turn()||order.turn<=o.turn||args.answer!==undefined||
-       (args.confirmationId!==undefined&&args.confirmationId!==o.id)||
-       voiceActionKey(name,args)!==o.key||declinesClinicalWrite(order.text)||/[¿?]/.test(order.text))return;
+    const reject=(reason:ReviewGateReason)=>auditReject(audit,reason);
+    if(!order)return reject(!reply.final?"review_final_missing":reply.fresh?"review_fresh_input":reply.stale?"review_provider_stale":!reply.text.trim()?"review_empty_reply":"review_reply_limit");
+    if(!o)return reject("review_offer_missing");
+    if(o.name!==name)return reject("review_tool_mismatch");
+    if(o.scope!==this.scope()||o.scope!==order.scope)return reject("review_scope_changed");
+    if(order.turn!==this.turn())return reject("review_turn_current");
+    if(order.turn<=o.turn)return reject(order.turn<o.turn?"review_turn_before":"review_turn_same");
+    if(args.answer!==undefined)return reject("review_model_answer");
+    if(args.confirmationId!==undefined&&args.confirmationId!==o.id)return reject("review_confirmation_wrong");
+    const mismatch=actionProblem(o,name,args);
+    if(mismatch)return reject(mismatch);
+    if(declinesClinicalWrite(order.text))return reject("review_declined");
+    if(/[¿?]/.test(order.text))return reject("review_reply_question");
     const review=name==="save_clinical_review";
     const explicit=review&&explicitReviewSave(order.text);
-    if(order.turn!==o.turn+1&&order.turn!==(o.presented??o.turn)+1)return;
-    if(!explicit&&!lateVoiceAffirmation(name,order.text))return;
+    if(order.turn!==o.turn+1&&order.turn!==(o.presented??o.turn)+1)return reject("review_turn_after");
+    if(!explicit&&!lateVoiceAffirmation(name,order.text))return reject("review_reply_not_affirmative");
     if(review){
-      if(!id(args.patientId)||!args.reviewId||!args.revision)return;
-    }else if(args.confirmationId!==o.id)return;
+      if(!id(args.patientId))return reject("review_patient_missing");
+      if(!args.reviewId)return reject("review_id_missing");
+      if(!args.revision)return reject("review_revision_missing");
+    }else if(args.confirmationId!==o.id)return reject("review_confirmation_missing");
     const expired=explicit&&expiredReviewQuestion(o.id,args);
-    if(!expired&&!pendingVoiceConfirmation(name,o.args))return;
+    const permission=expired?undefined:voicePermissionProblem(name,o.args);
+    if(permission)return reject(permission);
     return {...order,id:o.id,expired};
   }
   /** Solo la pregunta pendiente emitida en el turno recién recuperado, nunca su respuesta. */
@@ -200,19 +234,37 @@ export class VoiceConfirmationTurns {
     return /^(?:si|dale|confirmo|(?:si |dale )?(?:guarda|guardala|guarda la evolucion|registrala|confirma))(?: por favor| gracias)?$/.test(answer);
   }
   /** El rescate tampoco puede aprobar un permiso viejo que el modelo presente después de recibir el final. */
-  matchesRecovered(name:string,args:Args,reply:VoiceReply){
+  matchesRecovered(name:string,args:Args,reply:VoiceReply,audit?:ReviewGateAudit){
     const offer=this.latest;
-    if(!offer)return false;
-    if(reply.turn===offer.turn+1)return this.resolve(offer,reply,name,args)==="confirmed";
-    return name==="save_clinical_review"&&args.confirmationId===offer.id&&this.orderFor(name,args,reply)?.id===offer.id&&pendingVoiceConfirmation(name,args);
+    const reject=(reason:ReviewGateReason)=>{audit?.(reason);return false;};
+    if(!offer)return reject("review_offer_missing");
+    if(reply.turn===offer.turn+1)return this.resolve(offer,reply,name,args,audit)==="confirmed";
+    if(name!=="save_clinical_review")return reject("review_tool_mismatch");
+    if(args.confirmationId!==offer.id)return reject(args.confirmationId===undefined?"review_confirmation_missing":"review_confirmation_wrong");
+    const order=this.orderFor(name,args,reply,audit);
+    if(!order)return false;
+    if(order.id!==offer.id)return reject("review_order_binding");
+    const permission=voicePermissionProblem(name,args);
+    if(permission)return reject(permission);
+    return true;
   }
-  resolve(ticket:VoiceTicket,reply:VoiceReply,name:string,args:Args):"wait"|"confirmed"|"rejected"{
-    if(this.latest!==ticket || reply.scope!==ticket.scope || reply.stale || reply.turn<ticket.turn ||
-      reply.turn>ticket.turn+1 || args.confirmationId!==ticket.id || args.answer!==undefined ||
-      voiceActionKey(name,args)!==ticket.key || !pendingVoiceConfirmation(name,args))return "rejected";
-    if(reply.turn===ticket.turn)return "wait";
-    if(declinesClinicalWrite(reply.text))return "rejected";
-    if(reply.fresh || !reply.final)return "wait";
-    return lateVoiceAffirmation(name,reply.text)?"confirmed":"rejected";
+  resolve(ticket:VoiceTicket,reply:VoiceReply,name:string,args:Args,audit?:ReviewGateAudit):"wait"|"confirmed"|"rejected"{
+    const reject=(reason:ReviewGateReason)=>{audit?.(reason);return "rejected" as const;};
+    const wait=(reason:ReviewGateReason)=>{audit?.(reason);return "wait" as const;};
+    if(this.latest!==ticket)return reject("review_offer_replaced");
+    if(reply.scope!==ticket.scope)return reject("review_scope_changed");
+    if(reply.stale)return reject("review_provider_stale");
+    if(reply.turn<ticket.turn)return reject("review_turn_before");
+    if(reply.turn>ticket.turn+1)return reject("review_turn_after");
+    if(args.confirmationId!==ticket.id)return reject(args.confirmationId===undefined?"review_confirmation_missing":"review_confirmation_wrong");
+    if(args.answer!==undefined)return reject("review_model_answer");
+    const mismatch=actionProblem(ticket,name,args);
+    if(mismatch)return reject(mismatch);
+    const permission=voicePermissionProblem(name,args);
+    if(permission)return reject(permission);
+    if(reply.turn===ticket.turn)return wait("review_turn_same");
+    if(declinesClinicalWrite(reply.text))return reject("review_declined");
+    if(reply.fresh||!reply.final)return wait(reply.fresh?"review_fresh_input":"review_final_missing");
+    return lateVoiceAffirmation(name,reply.text)?"confirmed":reject("review_reply_not_affirmative");
   }
 }

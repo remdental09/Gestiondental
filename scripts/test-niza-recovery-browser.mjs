@@ -41,7 +41,7 @@ try{
  const cases=[
   ...["paired-chat","paired-voice"].flatMap(mode=>["Guarda","No, no guardes","Sí, pero cambia la fecha"].map(answer=>[answer,mode])),
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
-  ["Sí","recovered-order"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
+  ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
   ...["native","switch","conflict","local-new","patient","busy","quota","manual","manual-change","retry",
       "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
@@ -54,6 +54,12 @@ try{
   const recoveredOrder=scenario==="recovered-order"||scenario==="recovered-independent";
   const independent=scenario==="independent"||scenario==="recovered-independent";
   const saveStages=new Set();
+  const waitStage=async(expected)=>{
+    const deadline=Date.now()+5000;
+    const matches=()=>[expected].flat().some(stage=>saveStages.has(stage));
+    while(!matches()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50));
+    assert.ok(matches(),expected+" / "+JSON.stringify([...saveStages]));
+  };
   const chat=scenario==="paired-chat";
   let chatItem,chatResult;
   const scope="a".repeat(64),recordings=[],receipts=new Set();
@@ -211,6 +217,7 @@ try{
      const result=await call("save_clinical_review",input,answer,{final:true,start:6200,end:6800});
      const expected=answer==="Guarda"?1:0;
      assert.equal(await page.evaluate(()=>window.savedWrites),expected,JSON.stringify(result));
+     if(!chat)await waitStage(expected?"verified:review_gate_order":["blocked:review_gate_order","cancelled:review_gate_order"]);
      if(expected){
        assert.ok(result.verified);
        await call("save_clinical_review",input,answer,{final:true,start:7200,end:7800});
@@ -256,6 +263,7 @@ try{
      }
      const result=await pending;
      const expected=scenario==="direct-closed"||scenario==="direct"&&["Sí","Sí, guárdala"].includes(answer)?1:0;
+     if(!expected)await waitStage(["blocked:review_gate_late","cancelled:review_gate_late"]);
      if(expected){
        assert.equal(result.saved,true,JSON.stringify(result));
        const repeat=await call("save_clinical_review",args,"",{silent:true});
@@ -338,6 +346,15 @@ try{
      await page.evaluate(()=>window.showPatient(202));
      await page.waitForTimeout(150);
    }
+   if(scenario==="recovered-wrong-permission"){
+     // El audio se recupera, pero Live devuelve un permiso incorrecto. La validación 2
+     // debe identificarlo y jamás llega al puente de escritura.
+     const deadline=Date.now()+6000;
+     while(!uploads&&Date.now()<deadline)await page.waitForTimeout(20);
+     assert.equal(uploads,1,"la respuesta tuvo rescate");
+     await page.waitForTimeout(1500);
+     args.confirmationId="wrong-fixture-permission";
+   }
    if(scenario==="switch"){
      await page.waitForTimeout(1300);
      await page.evaluate(()=>{mock.emit({type:"input_audio_buffer.speech_started",item_id:"next"});mock.emit({type:"session.input_transcript.delta",delta:"No, abre otra ficha",item_id:"next"});});
@@ -352,6 +369,11 @@ try{
    const writes=await page.evaluate(()=>window.savedWrites);
    const shouldSave=answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","busy","retry","reread","late-reread","split","idless","early"].includes(scenario));
    assert.equal(writes,shouldSave?1:0,JSON.stringify({scenario,uploads,result}));
+   if(scenario==="recovered-wrong-permission"){
+     await waitStage("blocked:review_gate_recovered");
+     await waitStage("blocked:review_confirmation_wrong");
+     assert.equal(await page.evaluate(()=>window.saveAttempts),0);
+   }
    if(scenario==="native")assert.equal(uploads,0);
    else if(recoveredOrder)assert.equal(uploads,2,"una recuperación de la orden y otra de la respuesta");
    else if(!["change","old-delta"].includes(scenario))assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");

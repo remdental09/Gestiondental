@@ -128,9 +128,17 @@ export function expiredReviewQuestion(id:string,args:Record<string,unknown>,now=
   const offer=pending.get(id);
   return !!offer&&offer.expires<=now&&offer.key===voiceActionKey("save_clinical_review",args);
 }
+// Estado técnico de solo lectura. Un permiso ausente no permite distinguir si se consumió o revocó.
+export function voicePermissionProblem(name:string,args:Record<string,unknown>,now=Date.now()):
+  "review_confirmation_missing"|"review_permission_absent"|"review_permission_expired"|"review_permission_key"|undefined {
+  if(typeof args.confirmationId!=="string")return "review_confirmation_missing";
+  const offer=pending.get(args.confirmationId);
+  if(!offer)return "review_permission_absent";
+  if(!(offer.expires>now))return "review_permission_expired";
+  if(offer.key!==voiceActionKey(name,args))return "review_permission_key";
+}
 export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>,now=Date.now()):boolean {
-  const offer=typeof args.confirmationId==="string"?pending.get(args.confirmationId):undefined;
-  return !!offer && offer.expires>now && offer.key===voiceActionKey(name,args);
+  return voicePermissionProblem(name,args,now)===undefined;
 }
 
 /** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */

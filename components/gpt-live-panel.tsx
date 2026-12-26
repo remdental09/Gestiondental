@@ -156,6 +156,7 @@ import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } 
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
 import {executionPolicy, TurnEffects, checkReceipt, checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
 import {accountRead, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem} from "@/lib/niza-coordination";
+import {reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -2027,18 +2028,25 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const voiceInput=!startsInChat&&!textTransportRef.current;
               const reviewCall=item.name==="save_clinical_review";
               const voiceReview=voiceInput&&reviewCall;
-              const commandNow=()=>voiceConfirmations.orderFor(item.name,callArgs,{
-                turn:budgetTurnRef.current,scope:handoffScope.current,text:utteranceRef.current,
-                stale:responseOutdated()||!turnIsCurrent()||originScope!==handoffScope.current||
-                  voiceInput&&!inputTurns.replyInWindow(),fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
-              });
+              const commandNow=(audit?:ReviewGateAudit)=>{
+                const staleReason:ReviewGateReason|undefined=responseOutdated()?"review_provider_stale":!turnIsCurrent()?"review_turn_stale":
+                  originScope!==handoffScope.current?"review_scope_changed":voiceInput&&!inputTurns.replyInWindow()?"review_reply_window":undefined;
+                return voiceConfirmations.orderFor(item.name,callArgs,{
+                  turn:budgetTurnRef.current,scope:handoffScope.current,text:utteranceRef.current,
+                  stale:!!staleReason,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
+                },reason=>audit?.(reason==="review_provider_stale"&&staleReason?staleReason:reason));
+              };
               const initialOrder=parsedInput&&reviewCall?commandNow():undefined;
               const replay=reviewCall&&lastDirectSave&&lastDirectSave.scope===handoffScope.current&&
                 originScope===handoffScope.current&&lastDirectSave.patientId===patientAtCall&&patientAtCall===screenRef.current?.patientId&&
                 callArgs.patientId===patientAtCall&&callArgs.reviewId===lastDirectSave.reviewId&&callArgs.revision===lastDirectSave.revision&&
                 (callArgs.confirmationId===undefined||callArgs.confirmationId===lastDirectSave.permission)&&!responseOutdated()
                   ?alreadySavedReview(liveDictationBridge.readReview(patientAtCall,lastDirectSave.reviewId)):null;
-              const boundReview=reviewCall&&parsedInput?(initialOrder?.id??voiceConfirmations.bindReview(callArgs)):undefined;
+              const reportGate=(gate:Parameters<typeof reportReviewGate>[1],reason?:ReviewGateReason,ms=0)=>{
+                if(reviewCall&&!replay)reportReviewGate(observe,gate,reason,budgetTranscriptFinalRef.current,transcriptFreshRef.current,ms);
+              };
+              let bindingReason:ReviewGateReason|undefined;
+              const boundReview=reviewCall&&parsedInput?(initialOrder?.id??voiceConfirmations.bindReview(callArgs,reason=>{bindingReason=reason;})):undefined;
               // No ampliar el permiso a otras herramientas ni marcar como final la transcripción global.
               const explicitReview=!!boundReview&&callArgs.confirmationId===boundReview;
               let directReview=false;
@@ -2056,10 +2064,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               };
               if(lateTicket){
                 const started=performance.now();
-                const decide=()=>voiceConfirmations.resolve(lateTicket,{
-                  turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),
-                  text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
-                },item.name,callArgs);
+                let lateReason:ReviewGateReason|undefined;
+                const decide=()=>{
+                  lateReason=undefined;
+                  return voiceConfirmations.resolve(lateTicket,{
+                    turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),
+                    text:utteranceRef.current,fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
+                  },item.name,callArgs,reason=>{lateReason=reason;});
+                };
                 const canUseDirectReview=()=>(explicitReview||inputTurns.closedUtterance()&&explicitReviewSave(utteranceRef.current))&&transcriptRecovery?.captureStage(boundReview)==="capture_missing"&&speechSettled(1100)&&directStillCurrent()&&
                   inputTurns.answeredQuestion(lateTicket.offer.question)&&voiceConfirmations.directReviewAnswer(callArgs,{
                     turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),
@@ -2077,6 +2089,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   budgetTurnAtCall=budgetTurnRef.current;
                   turnAtCall=utteranceRef.current;
                   lateConfirmationBound=true;
+                  reportGate("review_gate_late",undefined,performance.now()-started);
                   observe(directReview?"confirmation_direct":"confirmation_late","ok",performance.now()-started);
                 }else{
                   lateConfirmationStop={blocked:true,executed:false,saved:false,
@@ -2088,6 +2101,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     observeCapture();
                     try{review?.unanswered(lateTicket.id,diagnosticTurn);}catch{/* Solo diagnóstico. */}
                   }
+                  reportGate("review_gate_late",(decision==="confirmed"||directReview)&&patientAtCall!==screenRef.current?.patientId?"review_screen_target":lateReason??"review_order_binding",performance.now()-started);
                   observe(decision==="wait"?"confirmation_incomplete":"confirmation_mismatch","blocked",performance.now()-started);
                 }
               }
@@ -2097,31 +2111,42 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
                   message:"La respuesta de voz todavía no llegó completa. Conserva lo preparado y espera la confirmación final."};
                 if(!replay){
+                  reportGate("review_gate_late",transcriptFreshRef.current?"review_fresh_input":"review_final_missing");
                   observeCapture();
                   observe("confirmation_incomplete","blocked");
                 }
               }
-              if(!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current&&
-                (recoveredAuthorityScope!==recoveryScope()||
-                  policy.kind==="effect"&&(declinesClinicalWrite(utteranceRef.current)||typeof callArgs.confirmationId!=="string")||
+              if(!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&recoveredAuthorityTurn===budgetTurnRef.current){
+                let recoveredReason:ReviewGateReason|undefined;
+                const recoveryRejected=recoveredAuthorityScope!==recoveryScope()?(recoveredReason="review_recovered_scope",true):
+                  policy.kind==="effect"&&declinesClinicalWrite(utteranceRef.current)?(recoveredReason="review_declined",true):
+                  policy.kind==="effect"&&typeof callArgs.confirmationId!=="string"?(recoveredReason="review_confirmation_missing",true):
                   typeof callArgs.confirmationId==="string"&&!voiceConfirmations.matchesRecovered(item.name,callArgs,{
                     turn:budgetTurnRef.current,scope:handoffScope.current,stale:responseOutdated(),text:utteranceRef.current,
                     fresh:transcriptFreshRef.current,final:budgetTranscriptFinalRef.current
-                  }))){
-                lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
-                  message:"La respuesta recuperada no confirma esta misma operación y destino con un permiso exacto. Conserva lo preparado. Pide una orden nueva explícita o la confirmación de la propuesta exacta; no repitas la escritura."};
-                observe("confirmation_mismatch","blocked");
+                  },reason=>{recoveredReason=reason;});
+                reportGate("review_gate_recovered",recoveryRejected?recoveredReason??"review_order_binding":undefined);
+                if(recoveryRejected){
+                  lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
+                    message:"La respuesta recuperada no confirma esta misma operación y destino con un permiso exacto. Conserva lo preparado. Pide una orden nueva explícita o la confirmación de la propuesta exacta; no repitas la escritura."};
+                  observe("confirmation_mismatch","blocked");
+                }
               }
               // Ni un texto de chat, ni una pregunta ajena, ni un identificador por sí solo
               // autorizan guardar por voz. La misma regla se aplica al escritorio.
-              const order=parsedInput?commandNow():undefined;
+              let orderReason:ReviewGateReason|undefined;
+              const order=parsedInput?commandNow(reason=>{orderReason=reason;}):undefined;
               const denied=policy.kind==="effect"&&typeof callArgs.confirmationId==="string"&&declinesClinicalWrite(utteranceRef.current);
               if(!lateConfirmationStop&&(denied||reviewCall&&!directReview&&(!boundReview||order?.id!==boundReview||
                 explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId))){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
                   message:"Comprueba el estado de esta revisión. Si sigue pendiente, pide solo su confirmación. No vuelvas a dictar ni guardar automáticamente."};
                 if(!replay){
-                  if(reviewCall)observe(denied?"order_declined":!boundReview?"order_proposal":!order?"order_reply":"order_target","blocked");
+                  if(reviewCall){
+                    reportGate("review_gate_order",denied?"review_declined":!boundReview?bindingReason??orderReason??"review_order_binding":
+                      !order?orderReason??"review_order_binding":order.id!==boundReview?"review_order_binding":"review_screen_target");
+                    observe(denied?"order_declined":!boundReview?"order_proposal":!order?"order_reply":"order_target","blocked");
+                  }
                   observe("confirmation_mismatch","blocked");
                 }
               }
@@ -2129,6 +2154,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 turnAtCall=order.text;
                 budgetTurnAtCall=order.turn;
                 lateConfirmationBound=true;
+                reportGate("review_gate_order");
                 observe("order_confirmed","ok");
               }
               const sameOrder=()=>!!order&&order.turn===budgetTurnRef.current&&order.scope===handoffScope.current&&

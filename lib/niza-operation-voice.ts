@@ -1,3 +1,4 @@
+import {reviewGateReasons,reviewGateStages} from "./niza-review-gates.ts";
 import {audioStages} from "./android-audio-guard.ts";
 import {uiStages} from "./niza-ui-diagnosis.ts";
 import {intentStages} from "./niza-intent.ts";
@@ -29,6 +30,7 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  ...reviewGateReasons,...reviewGateStages,
   engine_timeout:"No llegó a tiempo la confirmación de las herramientas",
   engine_size:"La configuración supera el tamaño admitido por el canal de voz",
   engine_incomplete:"Las herramientas o las instrucciones confirmadas no coinciden",
