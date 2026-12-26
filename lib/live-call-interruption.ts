@@ -112,6 +112,9 @@ const REQUEST = /^(?:quiero|necesito|puedes|podrias|quisiera|me puedes|hay que|v
 export function decideCallResume(text: string): CallResumeDecision {
   const clean = plainWords(text);
   if (!clean || /\b(?:espera|detente|todavia no|un momento)\b/.test(clean)) return classifyCallResumeAnswer(text);
+  // El retiro manda sobre la orden con que empezó la frase: «busca a Ana, no, no quiero continuar».
+  if (/\bno (?:quiero |vamos a )?(?:retom|continu|sig)/.test(clean)) return "close";
+  if (/\b(?:mejor no|dejalo|dejala|olvidalo|olvidala|no gracias)\b|\bno$/.test(clean)) return classifyCallResumeAnswer(text) === "close" ? "close" : null;
   const request = clean.replace(LEAD, "");
   return ORDER.test(request) || REQUEST.test(request) ? "order" : classifyCallResumeAnswer(text);
 }
@@ -119,27 +122,31 @@ export function decideCallResume(text: string): CallResumeDecision {
 export const CALL_RESUME_SETTLE_MS = 1_200;
 /** Una frase dicha con pausas («busca a… Ana») sigue siendo la misma. */
 const CALL_RESUME_GAP_MS = 3_000;
+const CALL_RESUME_ECHO_MS = 4_000;
 export const CALL_RESUME_ORDER_TTL_MS = 20_000;
 /**
  * Respuesta a «¿Retomamos?» armada con los trozos de voz: GPT-Live 1.2 casi nunca avisa que la frase terminó.
  * Se decide cuando no llegan más palabras por un momento, para no tomar el «sí» de «sí, espera».
  */
 export class CallResumeReply {
-  private text = ""; private at = 0; private ended = false; private asked = "";
-  reset() { this.text = ""; this.at = 0; this.ended = false; this.asked = ""; }
+  private text = ""; private at = 0; private ended = false; private asked = ""; private askedAt = 0; private since = 0;
+  reset() { this.text = ""; this.at = 0; this.ended = false; this.asked = ""; this.askedAt = 0; this.since = 0; }
   /** Voz de Niza durante la pausa: su propio eco no responde por el profesional. */
-  niza(delta: string) { this.asked = (this.asked + delta).slice(-600); }
+  niza(delta: string, now = Date.now()) { this.asked = (this.asked + delta).slice(-600); this.askedAt = now; }
   partial(delta: string, now = Date.now()) {
     if (this.ended || now - this.at > CALL_RESUME_GAP_MS) this.text = "";
+    if (!this.text) this.since = now;
     this.text = (this.text + delta).slice(-600); this.at = now; this.ended = false;
   }
-  final(text: string, now = Date.now()) { if (!text.trim()) return; this.text = text; this.at = now; this.ended = true; }
+  final(text: string, now = Date.now()) { if (!text.trim()) return; if (!this.text) this.since = now; this.text = text; this.at = now; this.ended = true; }
   heard(now = Date.now()): boolean { return !!plainWords(this.text) && now - this.at <= CALL_RESUME_ORDER_TTL_MS && !this.echo(); }
   settled(now = Date.now()): boolean { return this.ended || now - this.at >= CALL_RESUME_SETTLE_MS; }
   decision(now = Date.now()): CallResumeDecision { return this.heard(now) && this.settled(now) ? decideCallResume(this.text) : null; }
   private echo(): boolean {
     const said = plainWords(this.text);
-    return said.includes(" ") && (" " + plainWords(this.asked) + " ").includes(" " + said + " ");
+    // Una sola palabra («sigamos») también puede ser una respuesta: solo es eco si se oye junto con la pregunta.
+    if (!said.includes(" ") && (/^(?:si|claro|dale|ok|okay|ya)$/.test(said) || this.since - this.askedAt > CALL_RESUME_ECHO_MS)) return false;
+    return (" " + plainWords(this.asked) + " ").includes(" " + said + " ");
   }
 }
 

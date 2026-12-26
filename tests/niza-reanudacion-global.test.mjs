@@ -31,8 +31,8 @@ test("una respuesta corregida o ambigua no levanta la pausa de voz",()=>{
 test("al volver, una orden nueva y clara también retoma",()=>{
  for(const said of ["Busca a Ficha Ficticia","Sí, busca a Ficha Ficticia","No, busca a otra ficha","Niza, muéstrame la agenda","Quiero agendar una hora","Guárdala"])assert.equal(decideCallResume(said),"order",said);
  for(const said of ["Sí","Sí, retomemos","Quiero continuar"])assert.equal(decideCallResume(said),"resume",said);
- for(const said of ["No","No, gracias","No quiero retomar"])assert.equal(decideCallResume(said),"close",said);
- for(const said of ["Sí, espera","Busca, espera","La conversación se interrumpió","¿Retomamos?","mmm",""])assert.equal(decideCallResume(said),null,said);
+ for(const said of ["No","No, gracias","No quiero retomar","Busca a Ana, no, no quiero continuar","No, déjalo"])assert.equal(decideCallResume(said),"close",said);
+ for(const said of ["Sí, espera","Busca, espera","Busca a Ana, no","Busca a Ana, mejor no","La conversación se interrumpió","¿Retomamos?","mmm",""])assert.equal(decideCallResume(said),null,said);
 });
 test("la respuesta se arma con trozos de voz, sin exigir el cierre de la frase",()=>{
  const r=new CallResumeReply();
@@ -40,7 +40,11 @@ test("la respuesta se arma con trozos de voz, sin exigir el cierre de la frase",
  r.reset();r.partial("Sí",1000);r.partial(", espera",1500);assert.equal(r.decision(4000),null);
  r.reset();r.partial("Busca a",1000);r.partial(" Ficha Ficticia",3000);assert.equal(r.decision(4200),"order");assert.equal(r.decision(40000),null,"una orden vieja no vale");
  r.reset();r.final("Sí, retomemos",1000);assert.equal(r.decision(1000),"resume");
- r.reset();r.niza("La conversación quedó en pausa. ¿Quieres que sigamos?");r.partial("quieres que sigamos",1000);assert.equal(r.decision(3000),null,"eco de Niza");
+ r.reset();r.niza("La conversación quedó en pausa. ¿Quieres que sigamos?",900);r.partial("quieres que sigamos",1000);assert.equal(r.decision(3000),null,"eco de Niza");
+ const ask=()=>{r.reset();r.niza("¿Quieres que sigamos?",1000)};
+ ask();r.partial("sigamos",1500);assert.equal(r.decision(2800),null,"eco de una palabra");
+ ask();r.partial("Sí",1500);assert.equal(r.decision(2800),"resume");
+ ask();r.partial("sigamos",6000);assert.equal(r.decision(7300),"resume","si lo repite, es su respuesta");
 });
 test("retomar con un «sí» nunca ejecuta por su cuenta una escritura pedida en la pausa",()=>{
  assert.equal(callResumeAllows("resume",true,true),false);assert.equal(callResumeAllows("resume",false,false),false);
