@@ -31,7 +31,8 @@ export default function SimulationPage(){
   const ctl=new AbortController();
   void fetch("/api/live/operations?simulation=access",{credentials:"same-origin",cache:"no-store",signal:ctl.signal})
    .then(async r=>{
-     if(!r.ok||(await r.json()).authorized!==true)throw Error();
+     const grant:unknown=await r.json();
+     if(!r.ok||!grant||typeof grant!=="object"||!("authorized" in grant)||grant.authorized!==true)throw Error();
      if(ctl.signal.aborted)return;
      const group=new URLSearchParams(window.location.search).get("grupo");
      if(validScope(group))setScope(group);
