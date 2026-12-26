@@ -33,8 +33,7 @@ function fixture({tool="save_clinical_review", inputArgs=args, late=true, partia
  const response=event("response.output_item.done",late?"next":"old");
  const captured=state.turn;
  const call={...inputArgs,confirmationId:question.confirmationId};
- const lateCheck=()=>coordinator?.candidate(tool,call,captured,scope,input.awaitingVoice?.(response)===true,!state.final);
- const ticket=lateCheck();
+ const ticket=coordinator?.active();
  const verdict=(actual=call)=>ticket?coordinator.resolve(ticket,{...state,scope,stale:input.staleResponse(response)},tool,actual):state.turn===captured&&!input.staleResponse(response)?"current":"rejected";
  return {feed,say,call,question,tool,inputArgs,verdict,changeScope:()=>++scope};
 }
@@ -105,10 +104,9 @@ test("las tres fases de la cola conservan el mismo filtro, lecturas independient
   assert.equal(coordination.executionContextProblem({...base,scopeChanged:true}),kind==="effect"?"handoff_revision":undefined,name);
  }
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
- assert.match(panel,/voiceConfirmations\.candidate/);
- assert.match(panel,/voiceConfirmations\.resolve/);
+ assert.match(panel,/reviewReplyRef\.current\.awaits/);
  assert.ok((panel.match(/contextGate\(policy\.kind/g)||[]).length>=3);
- assert.match(panel,/reviewStands=\(\)=>!!accepted&&!!boundReview&&originScope===handoffScope\.current[\s\S]+canCommit:reviewStands/);
+ assert.match(panel,/reviewStands=\(\)=>!!accepted&&!!answerId&&originScope===handoffScope\.current[\s\S]+canCommit:reviewStands/);
 });
 test("propuesta pendiente conserva los 45 segundos; guardado verificado o descarte cierra la tarea",async()=>{
  const {liveTaskUpdate,resumeInstruction}=await import("../lib/live-task.ts");
