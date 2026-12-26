@@ -37,7 +37,12 @@ En Android, a las 12:13, `find_patient` encontró una sola ficha y después `ope
 
 ## Pausa después de una interrupción móvil · 26 de diciembre de 2026
 
-En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla explica cómo retomar por voz sin botones. Se admiten respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.
+En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla explica cómo retomar por voz sin botones. La respuesta se arma con los trozos de voz tras 1,2 s sin palabras nuevas, porque GPT-Live 1.2 casi nunca entrega `done` o `completed` (a las 14:05, tres `find_patient` quedaron bloqueados por exigirlo). Una respuesta ambigua no confirma.
+
+- «Sí» o «retomemos» levantan la pausa. Una orden nueva y clara también, y se hace sin volver a preguntar. Un «no» termina la conversación.
+- Un «sí» no ejecuta escrituras pedidas durante la pausa: retomar no reenvía la operación anterior. Las lecturas pedidas después del «sí» sí valen.
+- Sin palabras del profesional, lo pedido en pausa se descarta y queda en Diagnóstico. El eco de la pregunta de Niza no responde por el profesional.
+- Lógica en `CallResumeReply` (`lib/live-call-interruption.ts`).
 
 Prueba aislada con `CASE=reanudación node scripts/test-niza-orden-directa-browser.mjs`. Pendiente comprobar una interrupción real en teléfonos físicos.
 
