@@ -2464,6 +2464,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const coordinationStop=patientConflict||staleEffect?{blocked:true,executed:false,reason:patientConflict?"patient_mismatch":"stale_turn",
                 message:patientConflict?"La ficha resuelta no coincide con la solicitada. No ejecuté la acción.":"Cambió la orden o la ficha antes de ejecutar. Comprueba el destino."}:undefined;
               const withdrawal=()=>({blocked:true as const,executed:false as const,cancelled:true,saved:false,reason:"order_declined",
+                ...(policy.tool==="print_budget"||policy.tool==="document_print"||policy.tool==="print_local_document"?{printRequested:false}:{}),
+                ...(["send_budget_email","send_appointment_email","document_email","digest_send"].includes(policy.tool)?{sent:false}:{}),
                 message:"El profesional retiró la orden. No se ejecutó. Conserva lo preparado y espera una nueva instrucción."});
               let taskStop=retryReasoning||engineCall?undefined:blocked??coordinationStop??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               if(!retryReasoning&&!engineCall&&withdrawn()){

@@ -40,6 +40,10 @@ test("negativas y datos negativos con una o dos acciones",()=>{
   ["save_clinical_review","Sí, pero no la guardes"],["mark_teeth","No marques esa pieza"],
   ["preview_budget_pdf","No lo muestres"]
  ])assert.equal(veto(name,text),true,text);
+ assert.equal(veto("prepare_budget_email","Prepara el correo del presupuesto, pero no lo envíes"),false);
+ assert.equal(veto("prepare_appointment_whatsapp","Prepara el mensaje pero no lo envíes"),false);
+ assert.equal(veto("send_budget_email","Prepara el correo del presupuesto, pero no lo envíes"),true);
+ assert.equal(veto("print_budget","No la imprimas todavía"),true);
  assert.equal(veto("fill_clinical_document","No lo envíes",{email:true}),true);
  assert.equal(veto("create_reminder","No agendes, solo crea el recordatorio"),false);
  assert.equal(veto("create_appointment","No crees el recordatorio, solo agenda"),false);

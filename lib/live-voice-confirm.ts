@@ -408,7 +408,7 @@ export function voiceWithdrawal(tool:string,kind:string,text:string){
     }
     // «Guarda, pero no lo envíes» permite guardar y veta solo el envío.
     if(/^(?:envi|mand|reenvi)/.test(action)){
-      if(/email|whatsapp|send|manage_clinic_operations|manage_clinical_document|click|press_/.test(tool))return true;
+      if(kind==="effect"&&(control||["send_budget_email","send_appointment_email","document_email","digest_send","manage_clinic_operations","manage_clinical_document"].includes(tool)))return true;
       continue;
     }
     if(action==="muestres"||action==="abras"){
