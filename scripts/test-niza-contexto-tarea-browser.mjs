@@ -30,9 +30,10 @@ const profiles=[
  ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]
 ];
 try{
- for(const [profile,userAgent] of profiles)for(const [prior,partialOnly] of [["Envíalo por correo",true],["Mándale la hora por WhatsApp",false],["Envíalo por correo",false],["",true]]){
+ for(const [profile,userAgent] of profiles)for(const [prior,partialOnly] of [["Envíalo por correo",true],["Mándale la hora por WhatsApp",false],["Envíalo por correo",false],["",true],["motores",false]]){
   const order="Evoluciona a Ficha Ficticia",mobile=profile!=="PC";
-  const flags=[],sends=[];
+  const flags=[],sends=[],samples=[];
+  const engines=prior==="motores"?{tools:["select_engine","find_patient","structure_clinical_evolution","set_tooth_status","manage_patient_image","structure_document_dictation","structure_patient_anamnesis"].map(name=>({name,type:"function"})),instructions:{clinico:"clínico",directo:"directo"}}:null;
   const page=await browser.newPage({userAgent,viewport:{width:mobile?390:1280,height:850},isMobile:mobile,hasTouch:mobile});
   page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
@@ -40,7 +41,8 @@ try{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
    const args=request.postData()?.startsWith("{")?request.postDataJSON():{};
-   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines:null}});
+   if(path==="/api/live/engine-health"){samples.push(args);return route.fulfill({json:{recorded:true}});}
+   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines}});
    if(path==="/api/live/action"&&args.name==="find_patient"){
     const clinical=!!args.args.mobileClinical;flags.push(clinical);
     return route.fulfill({json:{...(clinical?{mobileIdentified:"name"}:{}),foundInApp:true,needsClarification:false,matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
@@ -56,6 +58,7 @@ try{
     createOffer(){return {sdp:"v=0"}}setLocalDescription(d){this.localDescription=d}
     createDataChannel(){const c=window.mock=new EventTarget();c.readyState="open";c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(m)}));c.send=s=>{
      const e=JSON.parse(s);
+     if(e.session?.delegation?.responses?.tools)window.tools=e.session.delegation.responses.tools.map(t=>t.name);
      if(e.type==="session.update")setTimeout(()=>c.emit({type:"session.updated",client_event_id:e.event_id}),50);
      if(e.item?.type==="function_call_output")window.receipt=JSON.parse(e.item.output);
     };return c}
@@ -81,6 +84,20 @@ try{
    return result;
   };
   try{
+   if(engines){
+     for(const [area,tool] of [["evolucion","structure_clinical_evolution"],["imagenes","manage_patient_image"],["ficha","structure_patient_anamnesis"],["odontograma","set_tooth_status"],["documentos","structure_document_dictation"],["completo",null]]){
+       const out=await call("select_engine",{engine:"clinico",area},"");
+       assert.equal(out.loaded,true,JSON.stringify(out));
+       assert.deepEqual((await page.evaluate(()=>window.tools)).sort(),tool?["find_patient","select_engine",tool].sort():engines.tools.map(t=>t.name).sort());
+     }
+     await page.waitForTimeout(200);
+     assert.equal(samples.length,6,JSON.stringify(samples));
+     assert.ok(samples.every(v=>v.platform===({PC:"pc",Android:"android",iPhone:"ios"})[profile]&&v.result==="ok"&&v.bytes>0));
+     assert.deepEqual(errors,[]);assert.deepEqual(sends,[]);
+     assert.equal(await page.evaluate(()=>window.savedWrites),0);
+     console.log("OK",profile,"cinco áreas, catálogo completo y mediciones");
+     continue;
+   }
    if(prior) await page.evaluate(transcript=>mock.emit({type:"session.input_transcript.done",transcript}),prior);
    await page.evaluate(()=>mock.emit({type:"input_audio_buffer.speech_started",item_id:"newturn"}));
    const find=async text=>call("find_patient",{query:"Ficha Ficticia"},text,{partialOnly});

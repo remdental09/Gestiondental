@@ -1523,3 +1523,9 @@ La creación de una sesión descuenta un minuto del cupo diario de audio (antes 
 - Al agregar o renombrar una caja de esos formularios, actualizar el mapa: `tests/niza-mapa-formularios.test.mjs` y `scripts/test-niza-form-map-browser.mjs` (manual, requiere build) lo comparan con la app. Falta probar con voz real.
 
 - Botón flotante de Niza en el teléfono (23-dic-2026, pedido de Luis: micrófono y «Niza manos libres» hacían lo mismo): queda solo «Niza manos libres», con el micrófono dentro, y abre la pantalla del micrófono. En el PC siguen los dos, porque ahí conversar con pantalla y manos libres son modos distintos.
+
+### 26 de diciembre de 2026 · Carga clínica selectiva y diagnóstico de motores
+
+Niza conserva los cuatro motores y el catálogo autorizado. El clínico permite cargar evoluciones, odontograma y periodonto, documentos, imágenes o antecedentes. Las órdenes mixtas conservan el catálogo clínico completo. La recarga de herramientas no ejecuta operaciones clínicas.
+
+El Centro de Diagnóstico muestra las últimas 24 horas de intentos de inicio HTTP y actualizaciones de sesión por motor, versión y dispositivo. La referencia de 232 kB es preventiva. Cada parte enviada por separado cuenta como un intento. La recepción de mediciones es independiente de las operaciones clínicas y puede perder muestras sin conexión. La migración 0087 añade una tabla técnica con limpieza a los 30 días al recibir mediciones. No contiene pacientes, texto ni identificadores de sesión.

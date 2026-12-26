@@ -75,7 +75,7 @@ test("el panel: carga y búsqueda en paralelo, intención según la última fras
   const panel = read("../components/gpt-live-panel.tsx");
   assert.match(panel, /const search = isEngine\(requested\) && !rutCheck\.question \? patientSearchAlongside\(callArgs\.patient/);
   const lookup = panel.indexOf("const search = isEngine");
-  assert.ok(lookup >= 0 && lookup < panel.indexOf("await engines.select(requested,observe)"), "la búsqueda parte antes de esperar al motor");
+  assert.ok(lookup >= 0 && lookup < panel.indexOf("await engines.select(requested,observe,area)"), "la búsqueda parte antes de esperar al motor");
   assert.match(panel, /applyTranscriptTurn\(state=>onDone\(state,said\)\)/);
   assert.match(panel, /if \(toolKind\(item\.name\) === "read" \|\| showAfterWrite\) \{/);
   assert.match(panel, /: \(\) => present\(true\);/, "la vista diferida no borra lo ya mostrado (coincidencias del catálogo)");

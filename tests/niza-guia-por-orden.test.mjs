@@ -92,7 +92,7 @@ test("el panel prepara cada orden al oírla y el chat escrito recibe la misma gu
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /prepareOrder\(said\)/);
   assert.match(panel, /input_audio_buffer\.speech_stopped/);
-  assert.match(panel, /engines\.prepare\(engine, guide\)/);
+  assert.match(panel, /engines\.prepare\(engine, guide, engine==="clinico"\?clinicalAreaForOrder\(text,/);
   const chat = readFileSync(new URL("../app/api/niza/chat/route.ts", import.meta.url), "utf8");
   assert.match(chat, /orderGuide\(claim\.turn\.user_text\)/);
 });
