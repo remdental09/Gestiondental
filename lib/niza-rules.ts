@@ -190,9 +190,17 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"audio-saludo-silencio-android",tipo:"motor",motores:"base",
     orden:["saludo sin voz"],ejemplo:"Saludo sin voz",
-    regla:"En Android, si llegan paquetes con silencio comprobado y nadie ha intervenido, pedir el saludo una sola vez más a GPT-Live 1.2. Conservar el audio aislado del mismo turno para completar parciales sin repetir acciones.",
+    regla:"En Android, si llegan paquetes con silencio comprobado y nadie ha intervenido, pedir el saludo hasta tres veces más a GPT-Live 1.2. Conservar el audio aislado del mismo turno para completar parciales sin repetir acciones.",
     codigo:{archivo:"lib/live-greeting.ts",contiene:"function watchPhoneGreeting("},
     origen:{fecha:"2026-12-26",motivo:"El primer indicador de voz llegó después del primer parcial y faltaron solicitudes de recuperación."},
+    prueba:"tests/live-greeting.test.mjs",estado:"vigente",
+  },
+  {
+    id:"audio-saludo-reconexion-android",tipo:"motor",motores:"base",
+    orden:["saludo llega tarde"],ejemplo:"El saludo llega tarde",
+    regla:"En Android, si llega la voz del saludo y el reproductor no avanza, reconectar solo la salida de audio, hasta cuatro veces, sin pedir otro saludo por eso ni repetir acciones.",
+    codigo:{archivo:"lib/live-greeting.ts",contiene:"env.reconnect"},
+    origen:{fecha:"2026-12-26",motivo:"La voz del saludo llegaba al teléfono y se oía unos 8 segundos después de conectar."},
     prueba:"tests/live-greeting.test.mjs",estado:"vigente",
   },
   {

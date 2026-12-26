@@ -4592,6 +4592,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting_recovery",
                       delegation_id:null,content:"Se recibió silencio. Si el profesional aún no ha hablado, di ahora únicamente el saludo inicial en voz alta. No uses herramientas ni repitas tareas."}));
                     },
+                    ...(androidVoice?{reconnect:()=>{
+                      const player=audioRef.current,remote=remoteStreamRef.current;
+                      if(!player||!remote)return;
+                      player.srcObject=null;player.srcObject=remote;
+                      bindVoiceOutput(player,remote);syncVoiceOutput();
+                      void player.play().catch(()=>undefined);
+                      monitor.audioObservation(intentMode(),"audio_output_rebind","ok");
+                    }}:{}),
                     report:(stage,code)=>monitor.audioObservation(intentMode(),stage,code),
                   });
                 }
