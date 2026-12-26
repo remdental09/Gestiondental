@@ -7,6 +7,7 @@ import { areas, browsers, issues, modes, platforms, results, signals, tools, ope
 import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/niza-operation-report";
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
+import { NizaVoiceIncidents } from "./niza-voice-incidents";
 import { incident } from "@/lib/niza-incident";
 import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
 
@@ -97,6 +98,7 @@ export function NizaOperationCenter(){
       <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
+    <NizaVoiceIncidents onFlow={setFlow}/>
     <Learning key={refresh}/>
     <div className="nd-line nd-shortcuts">
       <button type="button" onClick={()=>{setFlow("");setFilter({...initial,area:"intentions"});}}>Órdenes y ejecución</button>

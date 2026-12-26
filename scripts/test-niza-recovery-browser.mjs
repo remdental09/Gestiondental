@@ -1,11 +1,14 @@
 // Panel real, señal acústica sintética, GPT-Live y transcriptor simulados. Sin datos ni escrituras reales.
+import {createServer} from "node:http";
 import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
+import {readRecording} from "../lib/niza-audio-incident.ts";
 const require=createRequire(import.meta.url);
 const {chromium,webkit}=require("playwright-core");
 const {build}=require("esbuild");
 const {outputFiles:[app]}=await build({stdin:{contents:`
+ import {NizaVoiceIncidents} from './components/niza-voice-incidents';
  import {GptLivePanel} from './components/gpt-live-panel';
  import {liveDictationBridge} from './lib/live-dictation-bridge';
  import {createRoot} from 'react-dom/client';
@@ -22,7 +25,8 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
      return {saved:true,verified:true,patientId:101};
    }});
  const root=createRoot(document.querySelector('#app'));
- window.showPatient=id=>root.render(<GptLivePanel floating recordsReady screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:id}}/>);
+ window.showReview=()=>root.render(<NizaVoiceIncidents/>);
+ window.showPatient=id=>root.render(<GptLivePanel taskScope={"a".repeat(64)} floating recordsReady screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:id}}/>);
  window.showPatient(101);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-25T19:23:00Z"'},
  plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
@@ -34,14 +38,38 @@ const profiles=[
 try{
  for(const [profile,userAgent] of profiles.filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE))for(const [answer,scenario] of [["Sí","recover"],["Sí, no guardes","recover"],["Sí","native"],["Sí","switch"],["Sí","conflict"],["Sí","local-new"],["Sí","patient"],["Sí","busy"],["Sí","quota"],["Sí","independent"],["No, no guardes","independent"],...["manual","manual-change","retry","reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])].filter(p=>!process.env.SCENARIO||p[1]===process.env.SCENARIO)){
   let uploads=0;
+  const review=!!process.env.VOICE_INCIDENTS;
+  const scope="a".repeat(64),recordings=[],receipts=new Set();
+  let compared=0;
   const page=await browser.newPage({userAgent,viewport:{width:390,height:850},isMobile:true,hasTouch:true});
   page.setDefaultTimeout(10000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
-  await page.route("**/*",async route=>{
+  const handle=async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
    const args=request.postData()?.startsWith("{")?request.postDataJSON():{};
+   if(path==="/api/live/operations"){
+     const rows=request.postDataJSON();
+     for(const e of rows)receipts.add(e.id+e.result);
+     return route.fulfill({json:{recorded:true,receipts:rows.map(({id,result})=>({id,result}))}});
+   }
+   if(path==="/api/live/voice-incidents"){
+     const action=new URL(request.url()).searchParams.get("action");
+     if(action==="arm")return route.fulfill({json:{scope,until:Date.now()+1800000,grant:"test"}});
+     if(action==="store"){
+       assert.ok(review);assert.equal(request.headers()["x-niza-grant"],"test");
+       const body=request.postDataBuffer(),r=readRecording(body);
+       assert.ok(r);assert.ok(receipts.has(r.info.event.id+r.info.event.result));
+       recordings.push({body,info:r.info});return route.fulfill({json:{ok:true}});
+     }
+     if(action==="open")return route.fulfill({body:recordings[0].body,contentType:"application/octet-stream"});
+     if(action==="delete"){recordings.pop();return route.fulfill({json:{ok:true}});}
+     return route.fulfill({json:{scope,entries:recordings.map(r=>({id:r.info.event.id,at:r.info.event.at}))}});
+   }
    if(path==="/api/audio-transcription"){
+     if(request.postDataBuffer()?.includes(Buffer.from("niza_comparison"))){
+       compared++;return route.fulfill({json:{text:"Sí, guárdala"}});
+     }
      if(request.method()==="DELETE")return route.fulfill({json:{cancelled:true}});
      uploads++;
      const body=request.postDataBuffer();
@@ -51,12 +79,29 @@ try{
      if(scenario==="switch"||scenario==="patient")await new Promise(r=>setTimeout(r,1000));
      return route.fulfill({json:{text:answer}});
    }
-   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines:null}});
+   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
    if(path==="/api/live/action"&&args.name==="find_patient")return route.fulfill({json:{mobileIdentified:"name",matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
    if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
    return route.fulfill({json:{}});
+  };
+  // El inspector de WebKit omite adjuntos de FormData y puede alterar los bytes
+  // binarios. Recibir WAV y grabaciones en un servidor de prueba de bucle local.
+  const server=createServer(async(req,res)=>{
+    const parts=[];
+    for await(const chunk of req)parts.push(chunk);
+    const body=Buffer.concat(parts);
+    await handle({request:()=>({method:()=>req.method,url:()=>"http://localhost"+req.url,headers:()=>req.headers,
+      postData:()=>body.toString(),postDataBuffer:()=>body,postDataJSON:()=>JSON.parse(body.toString())}),
+      fulfill:({json,body,contentType,status=200})=>{res.writeHead(status,{"Content-Type":contentType||"application/json"});res.end(body??JSON.stringify(json));}});
   });
-  await page.goto("http://localhost/");
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  server.unref();
+  const base="http://127.0.0.1:"+server.address().port;
+  await page.route(/^https?:/i,route=>{
+    const url=new URL(route.request().url());
+    return url.origin===base&&["/api/audio-transcription","/api/live/voice-incidents"].includes(url.pathname)?route.continue():handle(route);
+  });
+  await page.goto(base+"/");
   await page.evaluate(()=>{
    // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
    // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
@@ -65,11 +110,14 @@ try{
      const ctx=new AudioContext();void ctx.resume().catch(()=>{});
      const oscillator=ctx.createOscillator(),gain=ctx.createGain(),mic=ctx.createMediaStreamDestination(),remote=ctx.createMediaStreamDestination();
      gain.gain.value=0;oscillator.connect(gain);gain.connect(mic);oscillator.start();
+     const out=ctx.createGain();out.gain.value=0;oscillator.connect(out);out.connect(remote);window.questionGain=out;
      window.voiceGain=gain;window.testRemote=remote.stream;window.testAudio=ctx;window.testMic=mic.stream;
      return mic.stream;
    };
    document.addEventListener("click",createLabGraph,{once:true,capture:true});
-   Object.defineProperty(navigator.mediaDevices,"getUserMedia",{value:async()=>createLabGraph(),configurable:true});
+   const devices=navigator.mediaDevices;
+   Object.defineProperty(devices,"getUserMedia",{value:async()=>createLabGraph(),configurable:true});
+   Object.defineProperty(navigator,"mediaDevices",{value:devices,configurable:true});
    window.RTCPeerConnection=class extends EventTarget {
     iceGatheringState="complete";addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}}close(){}
     createOffer(){return {sdp:"v=0"}}setLocalDescription(d){this.localDescription=d}
@@ -83,6 +131,14 @@ try{
   });
   if(process.env.PANEL_CSS)await page.addStyleTag({content:readFileSync(process.env.PANEL_CSS,"utf8")});
   await page.addScriptTag({content:app.text});
+  if(review){
+    await page.evaluate(()=>window.showReview());
+    await page.locator("summary").first().click();
+    await page.getByRole("checkbox").check();
+    await page.getByText("Activar para una sesión",{exact:false}).click();
+    await page.getByText("Desactivar captura").waitFor();
+    await page.evaluate(()=>window.showPatient(101));
+  }
   await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
   try{await page.waitForFunction(()=>window.live);}catch(e){console.log("Startup",await page.locator("body").innerText(),errors);throw e;}
   let seq=0;
@@ -105,9 +161,18 @@ try{
    const found=await call("find_patient",{fullName:"Ficha Ficticia"},"Evoluciona a Ficha Ficticia");
    assert.equal(found.matchCount,1,JSON.stringify(found));
    await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"Encontrada.",event_id:"o1",start_ms:1100,end_ms:1500}));
+   if(review){
+     await page.waitForTimeout(450);
+     await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(380);
+     await page.evaluate(()=>{voiceGain.gain.value=0});
+   }
    const plan=await call("get_clinical_review_plan",{patientId:101,reviewId:"fixture"},"Revisa la evolución");
    assert.ok(plan.saveOffer?.confirmationId,JSON.stringify(plan));
    await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,event_id:"o2",start_ms:2900,end_ms:4700}),plan.saveOffer.question);
+   if(review){
+     await page.evaluate(()=>{questionGain.gain.value=.15});await page.waitForTimeout(470);
+     await page.evaluate(()=>{questionGain.gain.value=0});
+   }
    await page.waitForTimeout(600);
    const args={patientId:101,reviewId:"fixture",revision:"rev1",confirmationId:plan.saveOffer.confirmationId};
    if(["manual","manual-change","retry"].includes(scenario)){
@@ -162,7 +227,11 @@ try{
      await page.waitForTimeout(250);
    }
    if(scenario==="patient"){
-     await page.waitForTimeout(1300);
+     // Cambiar de ficha durante la petición real al simulador, incluso si WebKit
+     // tarda más de 1,3 s en entregar todos los bloques del AudioContext.
+     const deadline=Date.now()+5000;
+     while(!uploads&&Date.now()<deadline)await page.waitForTimeout(20);
+     assert.equal(uploads,1,"la petición debe estar en curso al cambiar de ficha");
      await page.evaluate(()=>window.showPatient(202));
      await page.waitForTimeout(150);
    }
@@ -181,6 +250,30 @@ try{
    assert.equal(writes,answer==="Sí"&&["recover","native","busy","independent","retry","reread","late-reread","split","idless","early"].includes(scenario)?1:0,JSON.stringify(result));
    if(scenario==="native")assert.equal(uploads,0);
    else if(!["change","old-delta"].includes(scenario))assert.equal(uploads,scenario==="busy"?2:1,"solo se reintenta un rechazo explícito de reserva");
+   if(review){
+     await page.waitForTimeout(700);
+     if(scenario==="quota"){
+       assert.equal(recordings.length,1,await page.locator("body").innerText());
+       const {info}=recordings[0];
+       assert.equal(info.live,"Sí");assert.match(info.origin,/Revisa/);assert.equal(info.final,false);
+       assert.ok(info.sizes.every(n=>n>0));assert.equal(info.event.tool,"save_clinical_review");
+       await page.evaluate(()=>window.showReview());
+       await page.locator("summary").first().click();await page.getByText("Revisar ·",{exact:false}).click();
+       await page.locator('[data-testid="voice-comparison"]').waitFor();
+       assert.equal(await page.evaluate(()=>navigator.locks.request("speakdent-niza-voice",{mode:"shared",ifAvailable:true},lock=>!!lock)),false,"voz bloqueada al revisar");
+       await page.locator('audio[src][aria-label="Tu respuesta"]').evaluate(async a=>{await a.play();a.pause()});
+       await page.getByText("Comparar con otra transcripción").click();
+       await page.getByText("Las transcripciones difieren.",{exact:false}).waitFor();
+       assert.equal(compared,1);
+       assert.equal(await page.evaluate(()=>window.savedWrites),0);
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+       if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+"/"+profile+"-voice.png",fullPage:true});
+       await page.getByText("Cerrar revisión").click();
+       page.once("dialog",d=>d.accept());await page.getByText("Eliminar",{exact:true}).click();
+       await page.getByText("Audio y textos eliminados.").waitFor();
+       assert.equal(recordings.length,0);
+     }else assert.equal(recordings.length,0,scenario+JSON.stringify(recordings.map(r=>r.info.event)));
+   }
    if(writes){
      await page.evaluate(({args})=>{
        window.receipt=null;mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"save",item:{type:"function_call",call_id:"again",name:"save_clinical_review",arguments:JSON.stringify(args)}}});
@@ -190,6 +283,6 @@ try{
    }
    assert.deepEqual(errors,[]);
    console.log("OK perfil",profile,"/ caso",scenario,"/ respuesta simulada",answer,"/ subidas",uploads,"/ guardados",writes);
-  }finally{await page.close()}
+  }finally{await page.close();server.close()}
  }
 }finally{await browser.close()}

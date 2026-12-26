@@ -1,3 +1,4 @@
+import { needsEvidence } from "./niza-audio-incident.ts";
 import type {AudioStage,AudioCode} from "./android-audio-guard.ts";
 import { uiDiagnosis } from "./niza-ui-diagnosis.ts";
 import { checkedEffect } from "./niza-verification.ts";
@@ -15,6 +16,7 @@ const key="speakdent.operations.v1";
 const maxPending=512;
 type Ack={id:string;result:Operation["result"]};
 type Delivery=boolean|Ack[];
+export const operationReceipt=(e:Operation)=>receipts.get(e);
 const receipts=new WeakMap<Operation,Promise<boolean>>();
 const confirm=new WeakMap<Operation,(ok:boolean)=>void>();
 export function technicalFailure(event:Operation){
@@ -72,7 +74,7 @@ export class ReportQueue {
   }
   push(event:Operation){
     if(!validOperation(event))return;
-    if(technicalFailure(event))receipts.set(event,new Promise<boolean>(resolve=>confirm.set(event,resolve)));
+    if(technicalFailure(event)||needsEvidence(event)||event.mode!=="text"&&event.result==="running")receipts.set(event,new Promise<boolean>(resolve=>confirm.set(event,resolve)));
     this.pending=[...this.pending.filter(v=>v.id!==event.id),event].slice(-maxPending);
     this.persist();
     void this.flush();
@@ -266,6 +268,11 @@ export class Measure {
 }
 
 export class ClinicalMonitor {
+  observer?:(e:Operation,turn?:number)=>void;
+  private observed(e:Operation,turn?:number){
+    this.emit(e);
+    try{this.observer?.(e,turn);}catch{/* Solo observación. */}
+  }
   private flow="";
   private expires=0;
   private scope:unknown;
@@ -291,10 +298,10 @@ export class ClinicalMonitor {
   }
   constructor(emit:(event:Operation)=>void=event=>reports().push(event)){
     this.emit=emit;
-    this.intent=new IntentMonitor(report=>{
-      this.emit({...report,tool:"intent_review",id:crypto.randomUUID(),flow:report.flow??crypto.randomUUID(),
+    this.intent=new IntentMonitor((report,turn)=>{
+      this.observed({...report,tool:"intent_review",id:crypto.randomUUID(),flow:report.flow??crypto.randomUUID(),
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
-        ...device(navigator.userAgent,navigator.maxTouchPoints),requested:0,confirmed:0,checked:null});
+        ...device(navigator.userAgent,navigator.maxTouchPoints),requested:0,confirmed:0,checked:null},turn);
     },tools);
     this.voice=new VoiceTurns(this.intent);
   }
@@ -314,7 +321,7 @@ export class ClinicalMonitor {
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints)};
       const observeIntent=this.intent.call(name,start,args,turn);
-      const measure=new Measure(packet,start,snapshot,event=>{this.emit(event);observeIntent?.(event);},()=>this.open.delete(measure));
+      const measure=new Measure(packet,start,snapshot,event=>{this.observed(event,turn);observeIntent?.(event);},()=>this.open.delete(measure));
       if(tools[name][0]==="budgets")measure.step("presupuesto","ok");
       voiceContext(name,args,(s,c)=>measure.step(s,c));
       this.open.add(measure);

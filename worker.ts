@@ -1034,6 +1034,10 @@ const worker = {
     }
   },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {
+    if(controller.cron==="* * * * *" && env.BUCKET){
+      const bucket=env.BUCKET;
+      context.waitUntil(import("./lib/niza-audio-vault").then(m=>m.purgeVoiceIncidents(bucket)));
+    }
     // Trabajo independiente del guardián de voz. Nunca se escribe desde MCP.
     if(controller.cron==="* * * * *" && env.DB && typeof __NIZA_COMMIT__==="string" && typeof __BUILD_TIME__==="string"){
       const db=env.DB;
