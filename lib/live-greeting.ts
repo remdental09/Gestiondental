@@ -89,7 +89,7 @@ export function greetingAfterPlayback(input:Record<string,unknown>,quiet:boolean
 // El envío del saludo y su transcripción no prueban que hubiera sonido en el teléfono: con GPT-Live real la voz suena
 // unos 0,3 s después del primer texto, pero en un Android se generó el texto y no hubo señal en 6 s (26-dic-2026).
 // Se insiste hasta oír señal, sin pisar una voz que viene en camino ni a un profesional que está hablando.
-export const GREETING_CHECK = { first: 2400, every: 800, afterAsk: 3000, afterText: 1800, limit: 14_000, retries: 3 } as const;
+export const GREETING_CHECK = { first: 2400, every: 800, afterAsk: 3000, afterText: 1800, limit: 14_000, retries: 3, playout: 400, reconnects: 4 } as const;
 /** Energía RTP acumulada desde la que hubo voz y no solo el piso del códec. */
 const HEARD_ENERGY = 0.0005;
 export type GreetingSample = { received?: number; remoteDuration?: number; remoteEnergy?: number };
@@ -106,35 +106,54 @@ export function watchPhoneGreeting(env:{
   generatedAt:()=>number;
   sample:()=>Promise<GreetingSample>;
   retry:()=>void;
+  /** Vuelve a conectar la voz al reproductor (Android). Sin ella solo se registra la detención. */
+  reconnect?:()=>void;
   report:(stage:"audio_greeting_retry"|"audio_greeting_verified"|"audio_greeting_missing"|"audio_greeting_stalled",code:"ok"|"failed"|"uncertain")=>void;
   now:()=>number;
   delay:(fn:()=>void,ms:number)=>void;
 }){
   const started=env.now();
-  let asked=started,retries=0,previous:GreetingSample|undefined,stalled=false;
-  async function check(){
-    if(!env.active()||env.interrupted())return;
-    if(env.signal()){env.report("audio_greeting_verified","ok");return;}
+  let asked=started,retries=0,stalled=false;
+  // Android (26-dic-2026, tres registros): llegan paquetes y el reproductor no los consume, así que la voz aparecía a
+  // los 8 s, cuando el vigilante general reconectaba la salida. Se mira desde el inicio y se reconecta al detectarlo.
+  let previous:GreetingSample|undefined,frozen=0,reconnects=0,done=false;
+  async function playout(){
+    if(done||!env.active()||env.signal()||env.now()-started>GREETING_CHECK.limit)return;
     let s:GreetingSample;
     try{s=await env.sample();}catch{s={};}
-    if(!env.active()||env.interrupted())return;
-    if(env.signal()||Number(s.remoteEnergy)>HEARD_ENERGY){env.report("audio_greeting_verified","ok");return;}
-    // Llegan paquetes y el reproductor no los consume: la salida del teléfono está detenida.
-    if(!stalled&&previous&&Number(s.received)>Number(previous.received)&&s.remoteDuration!==undefined&&s.remoteDuration===previous.remoteDuration){
-      stalled=true;env.report("audio_greeting_stalled","uncertain");
-    }
+    if(done||!env.active())return;
+    const stopped=previous!==undefined&&Number(s.received)>Number(previous.received)&&
+      s.remoteDuration!==undefined&&s.remoteDuration===previous.remoteDuration;
     previous=s;
+    frozen=stopped?frozen+1:0;
+    if(frozen>=2){
+      if(!stalled){stalled=true;env.report("audio_greeting_stalled","uncertain");}
+      if(env.reconnect&&reconnects<GREETING_CHECK.reconnects){
+        reconnects++;frozen=0;
+        try{env.reconnect();}catch{/* La siguiente revisión lo intenta de nuevo. */}
+      }
+    }
+    env.delay(()=>{void playout();},GREETING_CHECK.playout);
+  }
+  async function check(){
+    if(!env.active()||env.interrupted()){done=true;return;}
+    if(env.signal()){done=true;env.report("audio_greeting_verified","ok");return;}
+    let s:GreetingSample;
+    try{s=await env.sample();}catch{s={};}
+    if(!env.active()||env.interrupted()){done=true;return;}
+    if(env.signal()||Number(s.remoteEnergy)>HEARD_ENERGY){done=true;env.report("audio_greeting_verified","ok");return;}
     const now=env.now();
-    if(now-started>GREETING_CHECK.limit){env.report("audio_greeting_missing","uncertain");return;}
+    if(now-started>GREETING_CHECK.limit){done=true;env.report("audio_greeting_missing","uncertain");return;}
     const silent=Number(s.received)>0&&(s.remoteEnergy!==undefined||env.meter());
     const generated=env.generatedAt();
     if(silent&&!env.busy()&&now-asked>=(retries?GREETING_CHECK.afterAsk:GREETING_CHECK.first)&&(!generated||now-generated>=GREETING_CHECK.afterText)){
-      if(retries>=GREETING_CHECK.retries){env.report("audio_greeting_missing","uncertain");return;}
-      try{env.retry();}catch{env.report("audio_greeting_retry","failed");return;}
+      if(retries>=GREETING_CHECK.retries){done=true;env.report("audio_greeting_missing","uncertain");return;}
+      try{env.retry();}catch{done=true;env.report("audio_greeting_retry","failed");return;}
       retries++;asked=now;
       env.report("audio_greeting_retry","ok");
     }
     env.delay(()=>{void check();},GREETING_CHECK.every);
   }
   env.delay(()=>{void check();},GREETING_CHECK.first);
+  env.delay(()=>{void playout();},GREETING_CHECK.playout);
 }

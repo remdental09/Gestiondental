@@ -8,6 +8,8 @@ Medido con GPT-Live 1.2 real, instrucciones y herramientas de producción y nadi
 
 En el Android de las 19:18 el servidor generó el texto del saludo a los 2,0 s y el teléfono no registró señal hasta 6 s después. GPT-Live real suena unos 0,3 s después del texto, así que la pérdida está en el teléfono; la causa exacta sigue sin probarse. El reintento único salía a los 2,4 s, encima de la voz en camino, y se rendía a los 4,7 s. Ahora se insiste hasta tres veces en 14 s mientras no haya señal, esperando 1,8 s desde el último texto. Un ruido aplaza y solo las palabras del profesional cancelan. `audio_greeting_stalled` indica que llegaron paquetes y el teléfono no los reprodujo.
 
+Con esa medida, a las 20:15 un Android marcó la detención y la voz apareció a los 8,0 s de quedar lista la sesión, igual que a las 18:08 y 19:18; el iPhone de las 20:14 sonó sin reintentos. El vigilante general reconecta la salida entre los 6 y 7 s, justo antes. Ahora, durante el saludo, Android compara cada 0,4 s paquetes y muestras reproducidas y reconecta el `<audio>` desde 1,2 s (hasta cuatro veces). Por qué se detiene el reproductor en Android sigue sin probarse.
+
 ## Coordinación de Niza · 26 de diciembre de 2026
 
 [Auditoría de los 162 tipos](NIZA-COORDINACION.md). Una pregunta de otro ejecutor se vincula a la recuperación de audio solo con un permiso vigente emitido localmente. Se distingue la operación efectiva de la herramienta que gestiona el permiso. La cola y la recuperación comparten política. La reserva es temporal por sesión. Los efectos conservan sus controles de destino y comprobante. Sigue pendiente la validación acústica en dispositivos físicos.

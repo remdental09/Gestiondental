@@ -131,17 +131,17 @@ test("iPhone y Android en Manos libres trasladan el saludo al reproductor",async
 
 test("Teléfono: insiste hasta oír el saludo, sin pisar la voz en camino ni al profesional",async()=>{
  const {watchPhoneGreeting,GREETING_CHECK}=await import('../lib/live-greeting.ts');
- const run=async({heardAt=Infinity,textAt=0,wordsAt=Infinity,noise=[0,0],closedAt=Infinity,energy=true,meter=true,received=5,frozen=false}={})=>{
-   let now=0;const retries=[],reports=[],tasks=[];
+ const run=async({heardAt=Infinity,textAt=0,wordsAt=Infinity,noise=[0,0],closedAt=Infinity,energy=true,meter=true,received=5,frozen=false,cure=Infinity,phone="android"}={})=>{
+   let now=0;const retries=[],reports=[],tasks=[],rebinds=[];
    watchPhoneGreeting({active:()=>now<closedAt,interrupted:()=>now>=wordsAt,busy:()=>now>=noise[0]&&now<noise[1],
      signal:()=>false,meter:()=>meter,generatedAt:()=>textAt&&now>=textAt?textAt:0,
-     sample:async()=>({received:received&&received+now,remoteDuration:frozen?1:1+now,...(energy?{remoteEnergy:now>=heardAt?0.2:0}:{})}),
-     retry:()=>retries.push(now),report:stage=>reports.push(stage),now:()=>now,delay:(fn,ms)=>tasks.push({fn,ms})});
+     sample:async()=>({received:received&&received+now,remoteDuration:frozen&&rebinds.length<cure?1:1+now,...(energy?{remoteEnergy:now>=heardAt?0.2:0}:{})}),
+     retry:()=>retries.push(now),...(phone==="android"?{reconnect:()=>rebinds.push(now)}:{}),report:stage=>reports.push(stage),now:()=>now,delay:(fn,ms)=>tasks.push({fn,ms,at:now+ms})});
    assert.equal(tasks[0].ms,GREETING_CHECK.first);
-   while(tasks.length){const {fn,ms}=tasks.shift();now+=ms;fn();await new Promise(r=>setImmediate(r));}
-   return {retries,reports};
+   while(tasks.length){tasks.sort((a,b)=>a.at-b.at);const {fn,at}=tasks.shift();now=at;fn();await new Promise(r=>setImmediate(r));}
+   return {retries,reports,rebinds};
  };
- assert.deepEqual(await run({heardAt:1500}),{retries:[],reports:["audio_greeting_verified"]});
+ assert.deepEqual(await run({heardAt:1500}),{retries:[],reports:["audio_greeting_verified"],rebinds:[]});
  // Android 19:18: el texto llegó a los 1.964 ms; el reintento a los 2.400 caía sobre la voz en camino.
  assert.deepEqual((await run({textAt:1964,heardAt:2600})).retries,[]);
  const mute=await run({textAt:1964});
@@ -156,5 +156,13 @@ test("Teléfono: insiste hasta oír el saludo, sin pisar la voz en camino ni al 
  assert.equal((await run({energy:false})).retries.length,GREETING_CHECK.retries);
  assert.deepEqual((await run({energy:false,meter:false})).retries,[]);
  assert.deepEqual((await run({received:0})).retries,[]);
- assert.ok((await run({frozen:true})).reports.includes("audio_greeting_stalled"));
+ // Reproductor detenido: se reconecta a los 1,2 s y no a los 7; si vuelve a sonar no se insiste en reconectar.
+ const stuck=await run({frozen:true});
+ assert.ok(stuck.reports.includes("audio_greeting_stalled"));
+ assert.equal(stuck.rebinds[0],1200);assert.equal(stuck.rebinds.length,GREETING_CHECK.reconnects);
+ assert.deepEqual((await run({frozen:true,cure:1,heardAt:2000})).rebinds,[1200]);
+ // iPhone reproduce bien: solo se registra. Una salida que avanza nunca se reconecta.
+ const iphone=await run({frozen:true,phone:"iphone"});
+ assert.deepEqual(iphone.rebinds,[]);assert.ok(iphone.reports.includes("audio_greeting_stalled"));
+ assert.deepEqual((await run({})).rebinds,[]);
 });

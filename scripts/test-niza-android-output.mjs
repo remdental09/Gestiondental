@@ -49,15 +49,22 @@ try{
            return;
          }
          if(e.event_id!=="speakdent_greeting")return;
-         window.greetings++;
+         window.greetings++;window.greetAt=performance.now();
          const a=document.querySelector("audio");
          if(!a?.srcObject||a.paused)window.early=true;
-         if(!profile.startsWith("android-1808"))window.signal();
+         if(!profile.startsWith("android-1808")&&profile!=="android-stalled")window.signal();
        };
        return dc;
      }
      async getStats(){
        const elapsed=performance.now()/1000;
+       if(profile==="android-stalled"){
+         const a=document.querySelector("audio");
+         if(a&&!window.watched){window.watched=true;
+           const d=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,"srcObject");
+           Object.defineProperty(a,"srcObject",{configurable:true,get(){return d.get.call(this);},set(v){if(v===null){window.rebindAt??=performance.now()-window.greetAt;}d.set.call(this,v);if(v&&window.rebindAt)window.signal();}});}
+         return [{type:"inbound-rtp",kind:"audio",totalSamplesDuration:window.rebindAt?elapsed:0.2,totalAudioEnergy:window.signalAt?0.01*(elapsed-window.signalAt):0,packetsReceived:Math.floor(50*elapsed)}];
+       }
        return [{type:"inbound-rtp",kind:"audio",totalSamplesDuration:elapsed,
          totalAudioEnergy:window.signalAt?0.01*(elapsed-window.signalAt):0,packetsReceived:Math.floor(50*elapsed)}];
      }
@@ -81,7 +88,7 @@ try{
            if(profile.endsWith("user"))setTimeout(()=>emit("input_audio_buffer.speech_started"),1600);
            if(profile.endsWith("signal"))setTimeout(()=>window.signal(),1600);
          }
-         if(profile==="android-first"||profile==="iphone"){
+         if(profile==="android-first"||profile==="android-stalled"||profile==="iphone"){
            attach();await new Promise(r=>setTimeout(r,150));
          }
          emit("session.started");
@@ -114,7 +121,7 @@ try{
    await page.getByTestId("niza-launcher-start").click();
    if(profile){
      await page.waitForFunction(()=>window.starts===1&&document.querySelector("audio")?.srcObject);
-     await page.waitForTimeout(profile.startsWith("android-1808")?4300:550);
+     await page.waitForTimeout(profile.startsWith("android-1808")?4300:profile==="android-stalled"?2600:550);
      if(profile.startsWith("android-1808")){
        const observation=await page.evaluate(()=>({backups:window.backups||0,stages}));
        console.log(profile,observation);
@@ -127,6 +134,7 @@ try{
        return {starts,writes,seeded,early,greetings,playing:!a.paused};
      });
      console.log(profile,state);
+     if(profile==="android-stalled"){const at=await page.evaluate(()=>window.rebindAt);console.log("reconexión",Math.round(at));assert.ok(at<2000);}
      assert.equal(state.seeded,false);assert.equal(state.early,false);
      assert.equal(state.greetings,profile==="android-user"?0:1);
      assert.equal(state.starts,1);assert.equal(state.writes,0);assert.equal(state.playing,true);
