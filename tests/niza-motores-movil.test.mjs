@@ -156,6 +156,8 @@ import {clinicalAreas,clinicalAreaForOrder} from "../lib/niza-clinical-areas.ts"
 import {validEngineEvent,warningBytes} from "../lib/niza-engine-health.ts";
 
 test("las cinco áreas cubren el catálogo autorizado completo, incluidos permisos reducidos",()=>{
+  assert.match(instructions.clinico,/Si cambia el área/);
+  assert.doesNotMatch(instructions.gestion,/Si cambia el área/);
   const examples=["Evoluciona la ficha","actualiza el periodontograma","consulta la dosis","busca la radiografía","revisa la anamnesis"];
   assert.deepEqual(examples.map(text=>clinicalAreaForOrder(text)),clinicalAreas);
   assert.equal(clinicalAreaForOrder("revisa la radiografía y el odontograma"),undefined);

@@ -1202,10 +1202,10 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {
-    id: "herramientas-clinicas-selectivas", tipo: "comportamiento", motores: "base",
+    id: "herramientas-clinicas-selectivas", tipo: "comportamiento", motores: "clinico",
     orden: ["evolución","odontograma","receta","imagen","anamnesis"], ejemplo: "Consulta el odontograma",
     regla: "Carga las herramientas del área clínica solicitada. Conserva la búsqueda y navegación. Si la tarea combina áreas, permite cargar el motor clínico completo sin repetir acciones ni cambiar permisos.",
-    codigo: { archivo: "lib/niza-engines.ts", contiene: "clinicalArea" },
+    codigo: { archivo: "lib/niza-instructions.ts", contiene: "Si cambia el área" },
     origen: { fecha: "2026-12-26", motivo: "Reducir el tamaño de las cargas y medir cada actualización de motor sin incluir información clínica." },
     prueba: "tests/niza-motores-movil.test.mjs", estado: "vigente",
   },

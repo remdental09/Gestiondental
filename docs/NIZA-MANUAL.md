@@ -85,7 +85,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 - **pausa-orden-expresa**: Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.
   - Motor: todos. Ejemplo: «No sigas, espera un segundo». Origen: 2026-12-22: El ruido y las frases ajenas reactivaban acciones detenidas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 - **herramientas-clinicas-selectivas**: Carga las herramientas del área clínica solicitada. Conserva la búsqueda y navegación. Si la tarea combina áreas, permite cargar el motor clínico completo sin repetir acciones ni cambiar permisos.
-  - Motor: todos. Ejemplo: «Consulta el odontograma». Origen: 2026-12-26: Reducir el tamaño de las cargas y medir cada actualización de motor sin incluir información clínica. Prueba: `tests/niza-motores-movil.test.mjs`.
+  - Motor: clinico. Ejemplo: «Consulta el odontograma». Origen: 2026-12-26: Reducir el tamaño de las cargas y medir cada actualización de motor sin incluir información clínica. Prueba: `tests/niza-motores-movil.test.mjs`.
 - **separar-tareas-comunicacion**: Al cambiar de tarea, deja atrás el canal del envío anterior. Conserva los borradores y los comprobantes. Para abrir una ficha usa una búsqueda clínica verificada y nunca repitas el envío.
   - Motor: todos. Ejemplo: «Evoluciona a Ficha Ficticia». Origen: 2026-12-26: Tras una orden de correo, la búsqueda general encontraba una ficha sin vincular su identidad clínica en voz móvil. Prueba: `tests/niza-contexto-tarea.test.mjs`.
 - **retomar-verificacion-pendiente**: Al retomar, identifica la ficha y relee el resultado incierto antes de hacer cambios. Nunca repitas automáticamente una escritura.

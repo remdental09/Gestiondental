@@ -1,6 +1,6 @@
 "use client";
 import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
-import {reportEngineLoad} from "@/lib/niza-engine-client";
+import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
 import { requestLiveClose } from "@/lib/live-close";
 
 import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
@@ -4462,7 +4462,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
+        body: JSON.stringify({ sdp: localSdp, ...(dcid === undefined ? {} : { dcid }), startupVersion: 1, enginePlatform:enginePlatform(), resumeCall: resumesMobileCall, offerResume, ...(quiet ? { quietVoice: true } : {}), mode: launcherRef.current || launcherUsedRef.current ? "manos" : nizaModeRef.current, trigger }),
       });
       if (document.hidden) throw new Error("Vuelve a SpeakDent para iniciar la voz.");
       startupTrace?.mark("request");

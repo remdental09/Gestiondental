@@ -254,7 +254,8 @@ export async function POST(request: Request) {
     // su instructivo, sin incluir la oferta WebRTC ni el saludo del profesional.
     if(engines){
       const bytes=new TextEncoder().encode(JSON.stringify({tools,instructions:nizaInstructions("directo",instructionOptions,localDate)})).length;
-      const {platform}=device(request.headers.get("user-agent")??"",0);
+      const platform=input.enginePlatform==="ios"||input.enginePlatform==="android"||input.enginePlatform==="pc"
+        ?input.enginePlatform:device(request.headers.get("user-agent")??"",0).platform;
       attempts.forEach((attempt,i)=>writes.push(recordEngine(db as unknown as D1Database,{
         engine:"inicio",bytes,count:tools.length,platform,build:Date.parse(BUILD_TIME)||0,
         result:attempt.ok?"ok":"engine_rejected",ms:attempt.latencyMs,split:false,recovered:i>0&&attempt.ok,

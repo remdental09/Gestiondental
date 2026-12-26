@@ -32,7 +32,7 @@ const profiles=[
 try{
  for(const [profile,userAgent] of profiles)for(const [prior,partialOnly] of [["Envíalo por correo",true],["Mándale la hora por WhatsApp",false],["Envíalo por correo",false],["",true],["motores",false]]){
   const order="Evoluciona a Ficha Ficticia",mobile=profile!=="PC";
-  const flags=[],sends=[],samples=[];
+  const flags=[],sends=[],samples=[],starts=[];
   const engines=prior==="motores"?{tools:["select_engine","find_patient","structure_clinical_evolution","set_tooth_status","manage_patient_image","structure_document_dictation","structure_patient_anamnesis"].map(name=>({name,type:"function"})),instructions:{clinico:"clínico",directo:"directo"}}:null;
   const page=await browser.newPage({userAgent,viewport:{width:mobile?390:1280,height:850},isMobile:mobile,hasTouch:mobile});
   page.setDefaultTimeout(25000);
@@ -42,6 +42,7 @@ try{
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
    const args=request.postData()?.startsWith("{")?request.postDataJSON():{};
    if(path==="/api/live/engine-health"){samples.push(args);return route.fulfill({json:{recorded:true}});}
+   if(path==="/api/live/session")starts.push(args.enginePlatform);
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines}});
    if(path==="/api/live/action"&&args.name==="find_patient"){
     const clinical=!!args.args.mobileClinical;flags.push(clinical);
@@ -92,6 +93,7 @@ try{
      }
      await page.waitForTimeout(200);
      assert.equal(samples.length,6,JSON.stringify(samples));
+     assert.deepEqual(starts,[samples[0].platform]);
      assert.ok(samples.every(v=>v.platform===({PC:"pc",Android:"android",iPhone:"ios"})[profile]&&v.result==="ok"&&v.bytes>0));
      assert.deepEqual(errors,[]);assert.deepEqual(sends,[]);
      assert.equal(await page.evaluate(()=>window.savedWrites),0);
