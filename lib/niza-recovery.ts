@@ -1,8 +1,8 @@
 /** Recuperación acotada. Solo se repiten lecturas expresamente permitidas. */
+import {executionPolicy} from "./niza-execution.ts";
 type Args=Record<string,unknown>;
 export type RecoveryReply={status:number;body:unknown};
 export type RecoveryCall=(name:string,args:Args)=>Promise<RecoveryReply>;
-const reads=new Set(["find_patient","get_patient_record","list_agenda","list_app_appointments","agenda_confirmations","get_appointment_availability","search_agenda_availability","list_agenda_blocks","preview_agenda_block","list_patient_evolutions","get_evolution","find_evolutions_by_date","get_dental_chart","list_patient_images","list_received_imaging","list_received_medical","list_patient_payments","list_budget_treatments"]);
 const transient=(status:number)=>[408,500,502,503,504].includes(status);
 /** Causa probable, en palabras que Niza puede decir. null = se cortó la conexión antes de recibir respuesta. */
 export function causeOf(status:number|null):{cause:string;causeText:string}{
@@ -68,14 +68,14 @@ async function checkMove(name:string,args:Args,call:RecoveryCall,current:()=>boo
 export async function recoverAction(name:string,args:Args,call:RecoveryCall,current:()=>boolean,wait:()=>Promise<void>=()=>new Promise(r=>setTimeout(r,250))):Promise<RecoveryReply>{
  const stopped=():RecoveryReply=>({status:409,body:{blocked:true,message:"Cambió la ficha o la sesión. No se reintentó la operación."}});
  let lastStatus:number|null=null;
+ const canRetry=executionPolicy(name,args).retryRead;
  const uncertain=():RecoveryReply=>{
   const why=causeOf(lastStatus);
-  return {status:200,body:reads.has(name)
+  return {status:200,body:canRetry
    ?{error:"No se pudo completar la consulta.",recovery:"unavailable",...why,message:"No pude completar la consulta: "+why.causeText+". No des cifras ni digas que no hay resultados; dile qué falló y ofrece intentar de nuevo."}
    :{uncertain:true,verificationUnavailable:true,...why,message:"La operación pudo haberse iniciado ("+why.causeText+"). Conserva el borrador y revisa el registro antes de repetir. No se reenvió la operación."}};
  };
  if(!current())return stopped();
- const canRetry=reads.has(name);
  // Antes de una cita nueva se cuenta lo que ya había en ese día y hora, para poder comprobarla si se pierde la respuesta.
  const slot=slotOf(name,args);
  const before=slot?await countSlot(slot,call,current):null;

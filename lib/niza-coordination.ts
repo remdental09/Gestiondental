@@ -1,4 +1,4 @@
-import { expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, aboutAction, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import { registeredQuestion, expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, aboutAction, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
 import type {ReviewGateAudit,ReviewGateReason} from "./niza-review-gates.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
@@ -139,6 +139,17 @@ export class VoiceConfirmationTurns {
     this.latest={versions,id:offer.confirmationId,key,turn:this.turn(),scope:this.scope(),offer,name,args:{...args,confirmationId:offer.confirmationId},misses:0};
     return offer;
   };
+  /** Una pregunta creada por un ejecutor externo también delimita la captura
+   * de audio. No crea ni consume un permiso ni renueva su caducidad. */
+  attach(name:string,offer:VoiceQuestion){
+    const id=offer.confirmationId;
+    if(this.latest?.id===id)return false;
+    const source=registeredQuestion(name,id,offer.question);
+    if(!source||name==="save_clinical_review")return false;
+    this.revoke();
+    this.latest={...source,id,offer,name,scope:this.scope(),turn:this.turn(),misses:0};
+    return true;
+  }
   revoke(){
     if(this.latest)revokeVoiceQuestion(this.latest.id);
     this.latest=undefined;

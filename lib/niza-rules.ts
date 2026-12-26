@@ -108,6 +108,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-transcript-recovery.test.mjs", estado: "vigente",
   },
   {
+    id: "coordinacion-permiso-externo", tipo: "motor", motores: "base",
+    orden: ["envía el documento por correo"], ejemplo: "Envía el documento por correo",
+    regla: "Vincular la respuesta y el audio a la pregunta vigente del ejecutor. Una cortesía no crea otra orden. Antes de enviar comprobar folio, contenido, destinatario y autorización. Nunca repetir un efecto para verificarlo.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "attach(name:string,offer:VoiceQuestion)" },
+    origen: { fecha: "2026-12-26", motivo: "A las 18:44 se bloqueó un envío con transcripción parcial después de verificar el guardado." },
+    prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
+  },
+  {
     id: "coordinacion-turno-destino-recibo", tipo: "motor", motores: "base",
     orden: ["comprueba si se guardo", "antes de volver a intentarlo", "repetir", "reintentar", "ya se guardo"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
     regla: "Mantén el destino de cada orden. Una frase posterior que no niega ni corrige no anula la orden ya aceptada. Si cambia la ficha, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",
