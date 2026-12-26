@@ -1,3 +1,4 @@
+import {causalFinding} from "./niza-causal-trace.ts";
 import {incidentSummary} from "./niza-incident.ts";
 import {outcome} from "./niza-verification.ts";
 import {issues,validOperation,retention,type Operation} from "./niza-operations.ts";
@@ -17,7 +18,8 @@ function bucket(group:Group){
 function pattern({tool,mode,platform,result,signal,points}:Operation){
   const stages=points.map(p=>p.stage+"."+p.code);
   const reason=points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic?.kind;
-  return {tool,mode,platform,result,signal,stages,reason};
+  const causal=causalFinding({result,signal,points});
+  return {tool,mode,platform,result,signal,stages,reason,...(causal.timeline?{causal}:{} )};
 }
 export function learningReport(events:(Operation|null)[],truncated=false,now=Date.now(),pair?:[number,number|null]){
   const valid=events.filter((e):e is Operation=>validOperation(e,now,retention)&&e.build>0&&e.build<=now);
@@ -60,7 +62,10 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     c.totalMs+=ms;c.flows.add(flow);
     if(build!==afterBuild||met)continue;
     if(negative&&["none","unknown","context","task_gate"].includes(signal))blind++;
-    const path=pattern({...row,result}),id=JSON.stringify(path);
+    const path=pattern({...row,result});
+    // El agrupamiento no depende del milisegundo exacto ni combina versiones o canales.
+    const id=JSON.stringify({...path,causal:path.causal?{reason:path.causal.reason,certainty:path.causal.certainty,dependencies:path.causal.dependencies,
+      model:path.causal.timeline?.model,events:path.causal.timeline?.events.map(([stage])=>stage),dropped:!!path.causal.timeline?.dropped}:undefined});
     const p=patterns.get(id)??{...path,count:0,flows:new Set<string>(),positive};
     p.count++;p.flows.add(flow);patterns.set(id,p);
   }
@@ -73,9 +78,15 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
   });
   const paths=[...patterns.values()].map(({flows,...p})=>({...p,flows:flows.size}))
     .sort((a,b)=>b.flows-a.flows||b.count-a.count);
+  const channelComparisons=comparisons.filter(c=>c.mode!=="text"&&c.tool!=="intent_review").flatMap(voice=>{
+    const chat=comparisons.find(c=>c.tool===voice.tool&&c.platform===voice.platform&&c.mode==="text");
+    if(!chat)return [];
+    return [{tool:voice.tool,platform:voice.platform,mode:voice.mode,voice:voice.after,chat:chat.after,
+      sufficient:!truncated&&valid.length===events.length&&voice.after.flows>=10&&chat.after.flows>=10}];
+  });
   const failures=paths.filter(p=>!p.positive),verified=paths.filter(p=>p.positive);
   return {incidents:incidentSummary(valid.filter(r=>r.build===afterBuild),now),voiceOrders:[...orders.values()],beforeBuild:beforeBuild??null,afterBuild:afterBuild??null,truncated,active,blind,
-    excluded:events.length-valid.length,comparisons,failures:failures.slice(0,20),verified:verified.slice(0,20),
+    excluded:events.length-valid.length,comparisons,channelComparisons,failures:failures.slice(0,20),verified:verified.slice(0,20),
     omittedPatterns:Math.max(0,failures.length-20)+Math.max(0,verified.length-20)};
 }
 export type LearningReport=ReturnType<typeof learningReport>;

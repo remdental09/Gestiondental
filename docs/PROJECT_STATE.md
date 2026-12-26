@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Reconstrucción causal de Niza · 26 de diciembre de 2026
+
+El fallo de guardado observado antes de #1233 mostró que el canal de voz y el coordinador pueden funcionar por separado pero bloquearse al combinar eventos. Se añade cronología técnica acotada por llamada (tiempo relativo a recepción, eventos del canal, llegada del final, solape y respaldo, entrada a cola, decisión previa, reserva, resultado). Usa la misma telemetría de operaciones de voz y chat, sin texto, audio, argumentos, permisos ni identificadores clínicos, sin cambios en la autorización ni migración de D1. La causa se distingue de una hipótesis; solape no demuestra eco ni causalidad. El motor agrega patrones por versión y canal, compara voz/chat de misma operación y plataforma, y prepara escenarios de prueba sin ejecutar escrituras ni promover un cambio automáticamente. Las operaciones previas a esta versión no tendrán esta cronología; la ausencia de evidencia sigue siendo indeterminada.
+
 ## Guardar evoluciones como los presupuestos · 26 de diciembre de 2026
 
 Pedido por el profesional tras un recorrido iOS con #1232: el primer intento se bloqueó a los 18 s (`capture_overlap`, `review_final_missing`) y el segundo se verificó. La voz de Niza mezclada con el micrófono cancelaba el respaldo de una respuesta ya completa. Ahora un tramo cerrado se conserva.

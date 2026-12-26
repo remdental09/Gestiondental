@@ -49,6 +49,7 @@ type RecoveryEnv={
   /** Respuesta a una pregunta pendiente que no calza letra por letra con lo parcial. */
   sameAnswer?:(partial:string,full:string)=>boolean;
   unverifiedVoice?:()=>void;
+  observeOverlap?:(state:"observed"|"preserved"|"discarded")=>void;
   suspendAuthority:()=>void;
 };
 /** Un solo segmento candidato, sin cola, sin almacenamiento y una sola solicitud por segmento. */
@@ -116,6 +117,7 @@ export class TranscriptRecovery {
     const now=this.env.now(),scope=this.env.scope();
     if(!this.env.valid()){this.interrupt();return;}
     if(!isolated&&!knownOutput){
+      if(voice&&!this.overlap)try{this.env.observeOverlap?.(this.clip?"discarded":"observed");}catch{/* Solo diagnóstico. */}
       if(voice)this.env.unverifiedVoice?.();
       this.interrupt();this.overlap=true;return;
     }
@@ -126,6 +128,7 @@ export class TranscriptRecovery {
       this.pre=[];this.preSamples=0;this.blocked=true;this.quietSamples=0;
       const c=this.clip;
       if(voice){
+        if(!this.overlap)try{this.env.observeOverlap?.(this.sealed()?"preserved":c?"discarded":"observed");}catch{/* Solo diagnóstico. */}
         this.overlap=true;this.env.unverifiedVoice?.();
         // La frase ya se grabó completa: que Niza empiece a hablar, o su eco, no obliga a botarla.
         if(this.sealed()){this.tick();return;}

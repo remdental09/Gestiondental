@@ -1,3 +1,5 @@
+import {runCausalLab} from "../lib/niza-causal-lab.ts";
+import {causalFinding,causalReplay,validCausalTimeline,causalInvestigations} from "../lib/niza-causal-trace.ts";
 // Entrada JSON agregada de read_niza_diagnostics. Sin red, credenciales ni escritura clínica.
 // Los comandos y propuestas proceden del repositorio, nunca del informe.
 import {spawnSync} from "node:child_process";
@@ -61,8 +63,15 @@ export function proposals(report){
       ["mail_failed","mail_unknown"].includes(result)?"mail":tools[tool][0]==="documents"?"document":"generic";
     const [suite,proposal]=suites[kind];
     const replay=replayEvidence(p,report);
+    // El informe solo aporta códigos; se recalcula la causa y nunca se ejecuta una orden real.
+    const timeline=p.causal?.timeline;
+    const causal=validCausalTimeline(timeline)&&replay.observed?causalFinding({result,signal,points:[
+      ...replay.observed.map(s=>{const [stage,code]=s.split(".");return {stage,code,ms:0};}),
+      {stage:"causal_trace",code:"ok",ms:0,timeline}]}):null;
+    const scenario=causal?.timeline?causalReplay(causal.timeline):null;
+    const lab=causal?.reason==="final_missing"&&causal.timeline&&mode!=="text"?runCausalLab(tool,causal.timeline):null;
     const repair=replay.observed&&matchRepair({...p,stages:replay.observed});
-    plans.push({tool,signal,result,platform,mode,flows,proposal,...(repair?{repair,...repairs[repair]}:{}),test:"tests/"+suite+".test.mjs",replay});
+    plans.push({tool,signal,result,platform,mode,flows,proposal:causal?causalInvestigations[causal.reason].next:proposal,...(repair?{repair,...repairs[repair]}:{}),test:"tests/"+suite+".test.mjs",replay,...(causal?{causal,scenario,lab,investigation:causalInvestigations[causal.reason],causalTest:"tests/niza-causal-replay.test.mjs"}:{})});
   }
   return plans.sort((a,b)=>b.flows-a.flows).slice(0,5);
 }
@@ -98,7 +107,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const report=input.structuredContent??input;
   const plans=proposals(report);
   const expression=expressionSummary(report.expression);
-  const cases=[...new Set(["tests/niza-learning.test.mjs","tests/niza-expression.test.mjs",...plans.map(p=>p.test)])];
+  const cases=[...new Set(["tests/niza-learning.test.mjs","tests/niza-expression.test.mjs",...plans.flatMap(p=>[p.test,...(p.causalTest?[p.causalTest]:[])])])];
   const run=spawnSync(process.execPath,["--experimental-strip-types","--test",...cases],
     {cwd:fileURLToPath(new URL("../",import.meta.url)),shell:false,timeout:120000,env:{NODE_ENV:"test"}});
   const synthetic=process.argv.includes("--synthetic");
@@ -108,7 +117,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const ids=[...new Set(eligible.map(p=>p.repair))].slice(0,synthetic?2:1);
   const generated=run.status===0&&report.truncated===false&&report.excluded===0
     ?ids.map(id=>generate(id)):[];
-  const outcome=decision(report,run.status===0&&generated.every(g=>g.fixed));
+  const outcome=decision(report,run.status===0&&generated.every(g=>g.fixed)&&plans.every(p=>p.lab?.safetyPassed!==false));
   if(synthetic){outcome.passed=false;outcome.decision="Ensayo sintético. No promover.";}
   console.log(JSON.stringify({plans,expression,cases,synthetic,generated,...outcome},null,2));
   if(!outcome.passed)process.exitCode=outcome.testsPassed?2:1;
