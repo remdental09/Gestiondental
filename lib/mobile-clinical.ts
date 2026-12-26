@@ -64,7 +64,7 @@ export class MobileClinicalScope {
     this.reset();
     if (!data || typeof data !== "object") return;
     const result = data as Args;
-    if (!["name","rut","birth"].includes(String(result.mobileIdentified)) || result.needsClarification || result.matchCount !== 1 ||
+    if (result.error || result.foundInApp===false || !["name","rut","birth"].includes(String(result.mobileIdentified)) || result.needsClarification || result.matchCount !== 1 ||
         !Array.isArray(result.matches) || result.matches.length !== 1) return;
     const row = result.matches[0] as Args;
     if (typeof row?.id !== "number" || !Number.isSafeInteger(row.id) || row.id <= 0 ||
@@ -113,8 +113,8 @@ export class MobileClinicalScope {
     if ((args.identityRut && patient.identityRut && String(args.identityRut).replace(/[^0-9k]/gi,"").toUpperCase() !== patient.identityRut) ||
         (args.identityBirthDate && patient.identityBirthDate && args.identityBirthDate !== patient.identityBirthDate))
       return block(identify);
-    if (reads.has(name) || open) return {args:resolved,directId:patient.id};
     if (args.fullName && !storedNameMatchScore(args.fullName,patient.name)) return block(identify);
+    if (reads.has(name) || open) return {args:resolved,directId:patient.id};
     if (chart.has(name) || name === "structure_clinical_evolution" || name === "append_clinical_evolution") {
       resolved.fullName = patient.name;
       if (patient.identityRut) resolved.identityRut = patient.identityRut;

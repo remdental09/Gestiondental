@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Cambio de tarea en Niza · 26 de diciembre de 2026
+
+Dos búsquedas únicas en Android precedieron a dos aperturas y una evolución bloqueadas por identidad. El registro anterior no indica si se solicitó verificación clínica. En el panel aislado, una orden anterior de correo reprodujo la secuencia sin solapamiento.
+
+La cola compartida retira el canal anterior ante una orden independiente. Un parcial puede retirar contexto pero no conceder permisos de envío. Se conservan los comprobantes, las reservas y los borradores. La búsqueda de voz móvil mantiene la verificación del servidor. Diagnóstico distingue cambio de tarea, tipo de búsqueda y vinculación sin guardar datos personales.
+
+Pruebas en tests/niza-contexto-tarea.test.mjs y scripts/test-niza-contexto-tarea-browser.mjs. Pendiente contrastar una conversación real tras la publicación.
+
 ## Evolucionar una atención pasada por voz · 26 de diciembre de 2026
 
 En Android, a las 12:13, `find_patient` encontró una sola ficha y después `open_patient_record` y `structure_clinical_evolution` se bloquearon con `record_identity`. No se llegó a leer la fecha. La búsqueda salía sin `mobileClinical` si la frase decía «cita» o si seguía activo un envío («Envíalo por correo»). El registro no guarda palabras: no se sabe cuál de las dos ocurrió.
