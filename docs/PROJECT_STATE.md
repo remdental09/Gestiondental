@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Pausa después de una interrupción móvil · 26 de diciembre de 2026
+
+En iOS manos libres, dos intentos de seleccionar motor quedaron en `resume_pending` antes de cargar herramientas. La traza no identifica qué interrumpió el audio ni qué dijo el profesional. La pantalla ofrece Retomar y la voz admite respuestas finales tanto `done` como `completed`. Los fragmentos y las respuestas ambiguas no confirman. Las solicitudes recibidas en pausa se descartan y quedan en Diagnóstico. Retomar no reenvía la operación anterior.
+
+Prueba aislada con `CASE=reanudación node scripts/test-niza-orden-directa-browser.mjs`. Pendiente comprobar una interrupción real en teléfonos físicos.
+
 ## Presupuestos tiene su propio motor de voz · 26 de diciembre de 2026
 
 En el PC, de 10:21 a 10:47, `select_engine`, `edit_budget_draft` y `save_budget_draft` fallaron con `engine_timeout`; en Android pasó lo mismo con `list_reminders`. En el registro fallan órdenes de `gestion`, mientras `clinico` sigue confirmando. Cada `session.update` recibió un `error` sin identificador y ningún `session.updated`.

@@ -802,6 +802,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const personalCloseRequestedRef = useRef(false);
   const callResumePendingRef = useRef(false);
   const callResumeConfirmationPendingRef = useRef(false);
+  const [resumePromptVisible, showResumePrompt] = useState(false);
+  const setCallResumePending = (pending:boolean) => {
+    callResumeConfirmationPendingRef.current = pending;
+    showResumePrompt(pending);
+  };
   const resumeOfferedRef = useRef(false);
   const resumeContextSentRef = useRef(false);
   const sendResumeContext = () => {
@@ -812,6 +817,24 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     resumeContextSentRef.current = true;
     try { for (const event of liveResumeEvents(context, crypto.randomUUID())) channel.send(JSON.stringify(event)); }
     catch { setError("No se pudo compartir todo el contexto anterior. Verifica la tarea antes de continuar."); }
+  };
+  const acceptCallResume = (byTap=false) => {
+    const channel=channelRef.current;
+    if (!callResumeConfirmationPendingRef.current || voiceStatusRef.current!=="connected" || !channel || channel.readyState!=="open") return;
+    if(byTap){
+      try {
+        channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_resume_tap",delegation_id:null,
+          content:"El profesional tocó Retomar. Solo reabre la conversación. Espera una nueva orden y no repitas acciones anteriores."}));
+      } catch { setError("No se pudo retomar. Vuelve a intentarlo."); return; }
+    }
+    setCallResumePending(false);
+    resumeOfferedRef.current=false;
+    awaitingAnswerRef.current=false;
+    askedByVoiceRef.current=false;
+    lastActivityAtRef.current=Date.now();
+    setMobileProgress(null);
+    setError("");
+    sendResumeContext();
   };
   const callResumeGreetingRef = useRef("");
   const callResumeReadyRef = useRef(false);
@@ -1075,7 +1098,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     if (voiceStatusRef.current === "closing") return;
     clearCallInterruptionMarker();
     callResumePendingRef.current = false;
-    callResumeConfirmationPendingRef.current = false;
+    setCallResumePending(false);
     callResumeReadyRef.current = false;
     voiceStatusRef.current = "closing";
     quietQuestions.current?.stop();
@@ -1242,18 +1265,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (nizaFarewellTimerRef.current !== null) window.clearTimeout(nizaFarewellTimerRef.current);
       nizaFarewellTimerRef.current = null;
     }
-    if (callResumeConfirmationPendingRef.current && message.type === "session.input_transcript.done") {
+    if (callResumeConfirmationPendingRef.current && (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed")) {
       const transcript = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : "";
       const decision = classifyCallResumeAnswer(transcript);
-      if (decision === "resume") {
-        callResumeConfirmationPendingRef.current = false;
-        awaitingAnswerRef.current = false;
-    askedByVoiceRef.current = false;
-        setError("");
-        sendResumeContext();
-      }
+      if (decision === "resume") acceptCallResume();
       else if (decision === "close") {
-        callResumeConfirmationPendingRef.current = false;
+        setCallResumePending(false);
         resumeJournal.current.clear();
         finishRef.current();
         return;
@@ -1494,7 +1511,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     startupResponseSeenRef.current = false;
     setStartupTiming(null);
     setServerTiming(null);
-    callResumeConfirmationPendingRef.current = resumesMobileCall;
+    setCallResumePending(resumesMobileCall);
     claps.pause();
     wake.pause();
     if (quiet) window.speechSynthesis?.getVoices();
@@ -2258,16 +2275,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(!opening)observe(recordsMissing?"loading_records":"resume_pending","blocked");
                 output = JSON.stringify({ blocked: true, message: recordsMissing
                   ? "Las fichas aún no terminan de cargar. No hice ningún cambio. Pide al profesional que espere unos segundos y lo intente de nuevo."
-                  : "No ejecutaré acciones hasta que el profesional confirme que quiere retomar la conversación." });
+                  : "La solicitud llegó durante una pausa y se descartó. No la repitas. Si aún falta confirmar, espera a que el profesional diga «retomemos» o toque Retomar. Después espera una nueva orden." });
                 clinicalMeasure?.finish(output);
-                output=await reportFailure(output,clinicalMeasure?.terminal);
+                // La pausa ya consta en Diagnóstico. No convertirla en un error del motor.
+                if(recordsMissing)output=await reportFailure(output,clinicalMeasure?.terminal);
                 if (channelRef.current===channel&&channel.readyState === "open") {
                   channel.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: item.call_id, output } }));
                   awaitingToolReplyRef.current = true;
                   responseBusyRef.current = true;
                   continuation.request();
                 }
-                if (mobileStep) setMobileProgress(mobileToolResult(mobileStep, output));
+                if (recordsMissing && mobileStep) setMobileProgress(mobileToolResult(mobileStep, output));
                 releaseOutput();
                 return;
               }
@@ -4485,7 +4503,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if(!orchestratorRef.current.isCurrent(operationEpoch))return;
       if (resumesMobileCall) {
         callResumePendingRef.current = true;
-        callResumeConfirmationPendingRef.current = false;
+        setCallResumePending(false);
       }
       const timing = startupTimingRef.current?.mark("failed");
       if (timing) setStartupTiming(timing);
@@ -4548,7 +4566,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       const interrupted = takeCallInterruptionResume();
       if (!interrupted && !callResumePendingRef.current) { callResumeReadyRef.current = false; return; }
       callResumeReadyRef.current = false;
-      callResumeConfirmationPendingRef.current = true;
+      setCallResumePending(true);
       // El contexto extenso se entrega solo después de que el profesional confirme retomar.
       const resumePrompt = guardedCallResumeInstruction(callResumeGreetingRef.current, "");
       resumeOfferedRef.current = true;
@@ -4557,7 +4575,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (status === "connected" && channel?.readyState === "open") {
         lastActivityAtRef.current = Date.now();
         try { channel.send(JSON.stringify({ type: "session.instructions.append", event_id: "speakdent_call_resume", delegation_id: null, content: resumePrompt })); }
-        catch { callResumeConfirmationPendingRef.current = false; setError("La conversación se interrumpió. Toca el botón de Niza para retomar."); }
+        catch { setError("La conversación se interrumpió. Toca Retomar para continuar."); }
         return;
       }
       if (["unconfirmed","closed","idle","error"].includes(status)) {
@@ -4565,7 +4583,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         startSessionRef.current();
         return;
       }
-      callResumeConfirmationPendingRef.current = false;
+      setCallResumePending(false);
     };
     callResumeCheckRef.current = attemptResume;
     const onVisible = () => {
@@ -4892,7 +4910,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       {credit?.blocked ? "Niza está temporalmente bloqueada. Contacta al administrador." : creditView.level === "agotado" && credit?.period === "saldo" ? "Sin minutos disponibles. Solicita una nueva asignación." : creditView.level === "agotado" ? "Se usaron los " + creditView.limitMinutes + " minutos de " + periodText + ". Niza no se activará hasta que se renueven." : "Quedan " + formatLiveRemaining(creditView.remainingSeconds) + " de conversación"}
     </p>
   </div>;
-  const mobileActivity = phoneWake && sessionOpen && mobileProgress && <div role="status" aria-live="polite" data-testid="niza-mobile-progress" className="min-w-0 w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white/95 px-3 py-2 text-left text-[#473a6d]">
+  const waitingToResume = resumePromptVisible && voiceStatus==="connected" && !chatOpen;
+  const mobileActivity = waitingToResume ? <div data-testid="niza-call-resume" className="w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white p-3 text-center text-sm text-[#473a6d]">
+    <p role="status">La conversación se interrumpió. Di «retomemos» o toca Retomar. Después, vuelve a dar tu orden.</p>
+    <button type="button" className="mt-2 min-h-11 rounded-full bg-[#473a6d] px-6 font-semibold text-white" onClick={()=>acceptCallResume(true)}>Retomar</button>
+  </div> : phoneWake && sessionOpen && mobileProgress && <div role="status" aria-live="polite" data-testid="niza-mobile-progress" className="min-w-0 w-full max-w-sm rounded-xl border border-[#e2dfea] bg-white/95 px-3 py-2 text-left text-[#473a6d]">
     <div className="flex items-center gap-2"><span aria-hidden="true" className={"size-2 shrink-0 rounded-full " + (mobileProgress.phase === "working" || mobileProgress.phase === "thinking" ? "bg-[#594775] motion-safe:animate-pulse" : mobileProgress.phase === "error" ? "bg-[#b42332]" : "bg-[#777777]")}/><p className="break-words text-sm font-semibold">{mobileProgress.label}</p></div>
     <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
   </div>;
@@ -5022,7 +5044,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         {wakeControl()}
         <div className="space-y-1">
           <h2 id="niza-launcher-title" className="text-2xl font-semibold leading-tight text-[#2b2540]">Hablar con Niza</h2>
-          <p className="mx-auto max-w-xs text-base leading-snug text-[#5d5a6e] [@media(max-height:760px)]:max-w-sm [@media(max-height:760px)]:text-sm" role="status" aria-live="polite" data-testid="niza-launcher-status">{chatOpen ? "Chat escrito. La voz está desactivada." : listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : <>Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?»<span className="[@media(max-height:600px)]:hidden"> o «¿confirmó la paciente de las diez?»</span>.</>}</p>
+          <p className="mx-auto max-w-xs text-base leading-snug text-[#5d5a6e] [@media(max-height:760px)]:max-w-sm [@media(max-height:760px)]:text-sm" role="status" aria-live="polite" data-testid="niza-launcher-status">{chatOpen ? "Chat escrito. La voz está desactivada." : waitingToResume ? "¿Retomamos la conversación?" : listening ? (phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Niza está trabajando en tu solicitud." : "Niza te escucha. Pregunta con calma.") : voiceStatus === "starting" ? "Conectando con Niza…" : voiceStatus === "closing" ? "Cerrando la conversación…" : <>Toca el botón y pregunta, por ejemplo: «¿qué tengo hoy?»<span className="[@media(max-height:600px)]:hidden"> o «¿confirmó la paciente de las diez?»</span>.</>}</p>
         </div>
         <NizaHandsFreeControls volume={<VoiceVolumeBar percent={voicePercent} onChange={(value, dragging) => { void changeVoiceVolume("set", value, { dragging }).then(result => { if (!result.done) setError(result.message); }); }} />}>
         <div className={"relative isolate flex aspect-square w-full max-w-[min(15rem,34dvh)] min-w-0 items-center justify-center justify-self-center " + (listening ? "" : "-my-6")} data-testid="niza-halo-stage">
@@ -5036,7 +5058,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         }} onPointerCancel={() => localOffer.current?.cancel()}
           onClick={event => listening ? finishSession() : void startSession("button","voice",event.isTrusted)} disabled={chatOpen || busyState || (exhausted && !listening)} aria-label={listening ? "Terminar conversación con Niza" : "Hablar con Niza"} className={"relative z-10 flex aspect-square w-[73.333%] max-w-44 flex-col items-center justify-center gap-1 rounded-full border shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#473a6d] disabled:opacity-60 " + (listening ? "border-[#8f2230] bg-[#b42332] text-white" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d] hover:from-[#f6efe7] hover:to-[#e2d2c0]")} data-testid="niza-launcher-start">
           <Mic className="size-10 sm:size-16" aria-hidden="true" />
-          <span className="text-lg font-semibold">{listening ? (audioNotice ? "Audio pausado" : typeof navigator!=="undefined" && /Android/i.test(navigator.userAgent) && !audioRouteReady ? "Comprobando audio" : chatOpen ? "Chat activo" : !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
+          <span className="text-lg font-semibold">{listening ? (audioNotice ? "Audio pausado" : typeof navigator!=="undefined" && /Android/i.test(navigator.userAgent) && !audioRouteReady ? "Comprobando audio" : chatOpen ? "Chat activo" : !waitingToResume && !haloSpeaking && phoneWake && mobileProgress && ["thinking","working"].includes(mobileProgress.phase) ? "Trabajando" : haloSpeaking ? "Hablando" : "Escuchando") : "Hablar"}</span>
           {listening && <span className="text-sm [@media(max-height:620px)]:text-xs">Toca para terminar</span>}
           <audio ref={audioRef} autoPlay playsInline className="sr-only" aria-label="Audio de GPT-Live" />
         </button>
@@ -5076,7 +5098,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         {wakeControl()}
         {captureControl}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
-        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
+        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{waitingToResume ? <button type="button" className="min-h-11 font-semibold underline" onClick={()=>acceptCallResume(true)}>Retomar</button> : phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
           {attachedImage ? "Adjunto" : "Adjuntar"}
           <input type="file" className="sr-only" accept={NIZA_ATTACHMENT_ACCEPT} onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
