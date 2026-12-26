@@ -74,3 +74,16 @@ test("bloqueo de reproducción en Android, toque y reanudación sin duplicar ses
   s.audio.play=async()=>{s.audio.paused=false;};s.guard.retry();await s.tick(2);
   assert.ok(s.has("audio_output_play"));assert.equal(s.notice,null);
 });
+test("cancelar después del rescate retira el aviso sin exigir voz ni reintentar al tocar",async()=>{
+  const s=route();s.responseAt=s.now;await s.tick(8);assert.equal(s.notice,"voice");
+  s.responseAt=0;await s.tick(2);assert.equal(s.notice,null);
+  s.guard.retry();assert.deepEqual(s.repairs,["audio_output_silent"]);
+  assert.ok(!s.has("audio_output_recovered"));
+  s.responseAt=s.now;await s.tick(8);
+  assert.deepEqual(s.repairs,["audio_output_silent","audio_output_silent"]);
+});
+test("el toque manual retira el aviso de señal ausente sin afirmar que se oyó",async()=>{
+  const s=route();s.responseAt=s.now;await s.tick(8);assert.equal(s.notice,"voice");
+  s.guard.retry();await s.tick(3);assert.equal(s.notice,null);
+  assert.equal(s.repairs.length,2);assert.ok(!s.has("audio_output_recovered"));
+});

@@ -1917,9 +1917,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           }
           const voiceEvent=expectedVoiceEvent(message);
           const outputType=message.type==="response.event"?(message.event as {type?:string}|undefined)?.type:message.type;
-          if(outputType==="output_audio_buffer.cleared"||outputType==="response.cancelled")
-            outputEvidence.current.responseAt=0;
-          else if(!chatOpenRef.current&&(voiceEvent==="begin"||stage==="audio_output_generated"))
+          if(outputType==="output_audio_buffer.cleared"||outputType==="response.cancelled"){
+            outputEvidence.current.responseAt=expectedVoiceAt.current=0;
+            androidGuard.current?.withdrawOutput();
+          }else if(!chatOpenRef.current&&(voiceEvent==="begin"||stage==="audio_output_generated"))
             outputEvidence.current.responseAt=Date.now();
           if(voiceEvent==="begin")expectedVoiceAt.current=Date.now();
           else if(voiceEvent==="end")expectedVoiceAt.current=0;

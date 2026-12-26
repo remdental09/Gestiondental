@@ -78,6 +78,9 @@ function outputProbe(report:(stage:AudioStage,code:AudioCode)=>void){
   function reset(at:number){
     seen=at;pending=signalAt=silenceSince=measuredAt=repairedAt=haloRepairAt=0;
   }
+  function withdraw(){
+    pending=repairedAt=0;
+  }
   function observe(state:OutputState,next?:RtpSample,prev?:RtpSample){
     const {now,responseAt,haloAt}=state;
     if(haloAt>0)report("audio_halo_signal","ok");
@@ -95,10 +98,10 @@ function outputProbe(report:(stage:AudioStage,code:AudioCode)=>void){
         }else silenceSince=0;
       }else silenceSince=0;
     }
+    if(!responseAt)withdraw();
     if(repairedAt&&Math.max(signalAt,haloAt)>repairedAt){
       repairedAt=0;report("audio_output_recovered","ok");
     }
-    if(!responseAt)pending=0; // El proveedor retiró la respuesta.
     if(responseAt>seen){
       if(!pending&&now-responseAt<5000)pending=responseAt;
       seen=responseAt;
@@ -122,7 +125,7 @@ function outputProbe(report:(stage:AudioStage,code:AudioCode)=>void){
     report("audio_output_rebind","ok");
     return "audio_output_silent";
   }
-  return {observe,reset,needsGesture:(now:number)=>!!repairedAt&&now-repairedAt>=2000};
+  return {observe,reset,withdraw,needsGesture:(now:number)=>!!repairedAt&&now-repairedAt>=2000};
 }
 
 export function androidAudioGuard(env: {
@@ -254,7 +257,14 @@ export function androidAudioGuard(env: {
   function retry(){
     if(!active())return;
     if(previous==="mic")replace();
-    else if(previous==="voice")play(issue??"audio_output_silent");
+    else if(previous==="voice"){
+      if(!issue){
+        if(!env.output?.().responseAt)return;
+        probe.withdraw();
+        previous=null;env.notify(null);
+      }
+      play(issue??"audio_output_silent");
+    }
   }
-  return {check,retry,stop(){stopped=true;generation++;}};
+  return {check,retry,withdrawOutput:probe.withdraw,stop(){stopped=true;generation++;}};
 }
