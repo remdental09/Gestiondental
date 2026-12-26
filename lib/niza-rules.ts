@@ -70,9 +70,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "confirmacion-propuesta-estable", tipo: "confirmacion", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
-    regla: "Una propuesta lista conserva su pregunta al releerla y al terminar un dictado recuperado. Usa su saveOffer una vez. Si falta el final y no hay grabación de respaldo, solo vale una afirmación inequívoca inmediatamente después de la pregunta exacta, con el permiso original devuelto por Live y sin correcciones. Desde la primera respuesta incompleta, conserva el dictado y pide solo la confirmación. El profesional también puede confirmar personalmente la misma revisión con el botón. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
+    regla: "En voz y chat, «Guarda» después de releer la misma propuesta confirma esa revisión. Una negativa o una corrección anula la autorización aunque traigas un código. Una propuesta lista conserva su pregunta al releerla y al terminar un dictado recuperado. Usa su saveOffer una vez. Si falta el final y no hay grabación de respaldo, solo vale una afirmación inequívoca inmediatamente después de la pregunta exacta, sin correcciones y con el permiso original devuelto por Live o una orden explícita de guardar en un segmento de voz cerrado e identificado. Desde la primera respuesta incompleta, conserva el dictado y pide solo la confirmación. El profesional también puede confirmar personalmente la misma revisión con el botón. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "bindReview" },
-    origen: { fecha: "2026-12-25", motivo: "La pregunta se perdía al releer y el guardado se bloqueaba incluso con un sí claro y el permiso exacto de la evolución." },
+    origen: { fecha: "2026-12-25", motivo: "Tras releer la propuesta, voz rechazaba Guarda y el chat podía aceptar un permiso pese a una negativa." },
     prueba: "tests/niza-propuesta-estable.test.mjs", estado: "vigente",
   },
   {
@@ -478,9 +478,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "movil-evolucion-segundo-plano", tipo: "vista", motores: "clinico",
     orden: ["evoluciona", "dicta la evolucion"], ejemplo: "Evoluciona la ficha desde el teléfono",
-    regla: "En Android e iPhone, por chat o voz, prepara y corrige la evolución sin mostrar la ventana, salvo petición expresa de verla. Mantén la revisión y la confirmación clínica.",
+    regla: "En Android e iPhone, por chat o voz, prepara y corrige la evolución sin mostrar la ventana, salvo petición expresa de verla. Mantén la revisión y la confirmación clínica. Al tocar el micrófono de la ficha o «Esta sesión», muestra la revisión pendiente con su relato y atención originales. Abrirla no inicia una grabación ni guarda.",
     codigo: { archivo: "components/clinical-dictation.tsx", contiene: "open && !voiceBackground" },
-    origen: { fecha: "2026-12-23", motivo: "El revisor aparecía sin que el profesional solicitara verlo." },
+    origen: { fecha: "2026-12-25", motivo: "Una revisión oculta de Niza impedía abrir el dictado manual y el riel podía cambiar la atención de destino." },
     prueba: "tests/niza-mobile-evolution-background.test.mjs", estado: "vigente",
   },
   {

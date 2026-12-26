@@ -1,4 +1,4 @@
-import { revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import { expiredReviewQuestion, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
 // No usar la clasificación general de "read" del modelo para autorizar una acción.
@@ -84,8 +84,19 @@ function discardVersions(args:Args,rows:unknown){
       d.patientId===args.patientId&&typeof d.revision==="string"&&d.revision))return;
   return JSON.stringify(rows.map(d=>[d.draftId,d.revision]));
 }
-type VoiceTicket={versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
+type VoiceTicket={presented?:number;versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
+// El origen de una orden completa no cambia su significado. No construir texto
+// a partir de argumentos del modelo ni de una respuesta de una interacción anterior.
+export function completedOrder(reply:VoiceReply){
+  const text=reply.text.trim();
+  if(!reply.final||reply.fresh||reply.stale||!text||text.length>=600)return;
+  return {text,turn:reply.turn,scope:reply.scope};
+}
+export function explicitReviewSave(text:string){
+  const words=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[,.!]+/g," ").replace(/\s+/g," ").trim();
+  return /^(?:niza )?(?:si |por favor )?(?:guarda|guardala|guarda la evolucion|registra la evolucion|registrala)(?: por favor| ahora| gracias)?$/.test(words);
+}
 export class VoiceConfirmationTurns {
   private latest?:VoiceTicket;
   private question:typeof askVoiceConfirmation;
@@ -104,7 +115,12 @@ export class VoiceConfirmationTurns {
     const versioned=discard?!!versions&&prior?.versions===versions:typeof args.revision==="string"&&!!args.revision;
     if(prior&&id(args.patientId)&&versioned&&
        prior.scope===this.scope()&&prior.key===key&&prior.offer.question===question.replace(/\s+/g," ").trim().slice(0,400)&&
-       pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now))return prior.offer;
+       pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now)){
+      // Una relectura no renueva ni consume el permiso. Conserva el turno original
+      // para una respuesta ya recibida y el de la presentación más reciente.
+      if(name==="save_clinical_review")prior.presented=this.turn();
+      return prior.offer;
+    }
     this.revoke();
     const offer=this.question(name,args,question,now);
     this.latest={versions,id:offer.confirmationId,key,turn:this.turn(),scope:this.scope(),offer,name,args:{...args,confirmationId:offer.confirmationId},misses:0};
@@ -127,6 +143,25 @@ export class VoiceConfirmationTurns {
        o.key!==voiceActionKey(o.name,args)||args.confirmationId!==undefined&&args.confirmationId!==o.id)return;
     return o.id;
   }
+  // Una orden nueva y explícita puede seguir a una relectura. «Sí» por sí
+  // solo sigue perteneciendo a la pregunta inmediatamente anterior.
+  orderFor(name:string,args:Args,reply:VoiceReply){
+    const order=completedOrder(reply),o=this.latest;
+    if(!order||!o||o.name!==name||o.scope!==this.scope()||o.scope!==order.scope||
+       order.turn!==this.turn()||order.turn<=o.turn||args.answer!==undefined||
+       (args.confirmationId!==undefined&&args.confirmationId!==o.id)||
+       voiceActionKey(name,args)!==o.key||declinesClinicalWrite(order.text)||/[¿?]/.test(order.text))return;
+    const review=name==="save_clinical_review";
+    const explicit=review&&explicitReviewSave(order.text);
+    if(order.turn!==o.turn+1&&order.turn!==(o.presented??o.turn)+1)return;
+    if(!explicit&&!lateVoiceAffirmation(name,order.text))return;
+    if(review){
+      if(!id(args.patientId)||!args.reviewId||!args.revision)return;
+    }else if(args.confirmationId!==o.id)return;
+    const expired=explicit&&expiredReviewQuestion(o.id,args);
+    if(!expired&&!pendingVoiceConfirmation(name,o.args))return;
+    return {...order,id:o.id,expired};
+  }
   /** Solo la pregunta pendiente emitida en el turno recién recuperado, nunca su respuesta. */
   reviewForNextVoice(recoveredTurn:number,patientId?:number|null){
     const o=this.active();
@@ -138,15 +173,20 @@ export class VoiceConfirmationTurns {
    * autorización ni prolonga el plazo. El mismo evento duplicado no cuenta dos veces. */
   retryReply(args:Args,clip?:number){
     const o=this.active(),turn=this.turn();
-    if(!o||this.bindReview(args)!==o.id||turn<o.turn||turn>o.turn+1)return;
+    if(!o||this.bindReview(args)!==o.id||turn<o.turn||turn>(o.presented??o.turn)+1)return;
     const newClip=clip!==undefined&&clip>(o.lastClip??0);
     if(newClip||turn>o.turn&&o.lastMiss!==turn){
-      this.latest={...o,turn,lastMiss:turn,lastClip:clip??o.lastClip,misses:o.misses+1};
+      this.latest={...o,turn,presented:turn,lastMiss:turn,lastClip:clip??o.lastClip,misses:o.misses+1};
     }
     return this.latest!.misses;
   }
   candidate(name:string,args:Args,turn:number,scope:number,early:boolean,unfinished=false):VoiceTicket|undefined{
     const offer=this.latest;
+    if(offer?.presented!==undefined&&offer.presented>offer.turn&&turn===offer.presented+1&&
+       (early||unfinished)&&offer.scope===scope&&this.bindReview(args)===offer.id&&args.confirmationId===offer.id&&name===offer.name){
+      this.latest={...offer,turn:offer.presented};
+      return this.latest;
+    }
     if(!offer || !(early && offer.turn===turn || (early || unfinished) && offer.turn+1===turn) || offer.scope!==scope || args.confirmationId!==offer.id ||
       args.answer!==undefined || offer.key!==voiceActionKey(name,args) || !pendingVoiceConfirmation(name,args))return;
     return offer;
@@ -162,7 +202,9 @@ export class VoiceConfirmationTurns {
   /** El rescate tampoco puede aprobar un permiso viejo que el modelo presente después de recibir el final. */
   matchesRecovered(name:string,args:Args,reply:VoiceReply){
     const offer=this.latest;
-    return !!offer&&reply.turn===offer.turn+1&&this.resolve(offer,reply,name,args)==="confirmed";
+    if(!offer)return false;
+    if(reply.turn===offer.turn+1)return this.resolve(offer,reply,name,args)==="confirmed";
+    return name==="save_clinical_review"&&args.confirmationId===offer.id&&this.orderFor(name,args,reply)?.id===offer.id&&pendingVoiceConfirmation(name,args);
   }
   resolve(ticket:VoiceTicket,reply:VoiceReply,name:string,args:Args):"wait"|"confirmed"|"rejected"{
     if(this.latest!==ticket || reply.scope!==ticket.scope || reply.stale || reply.turn<ticket.turn ||

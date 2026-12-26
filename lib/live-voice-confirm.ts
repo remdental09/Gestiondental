@@ -124,6 +124,10 @@ export function askVoiceConfirmation(name: string, args: Record<string, unknown>
 }
 
 /** Consulta sin consumir. Una confirmación tardía siempre debe pasar después por takeVoiceConfirmation. */
+export function expiredReviewQuestion(id:string,args:Record<string,unknown>,now=Date.now()){
+  const offer=pending.get(id);
+  return !!offer&&offer.expires<=now&&offer.key===voiceActionKey("save_clinical_review",args);
+}
 export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>,now=Date.now()):boolean {
   const offer=typeof args.confirmationId==="string"?pending.get(args.confirmationId):undefined;
   return !!offer && offer.expires>now && offer.key===voiceActionKey(name,args);
