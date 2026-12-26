@@ -281,10 +281,14 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
       disconnect();mic=s.mic;remote=s.remote;
       try{
         source=ctx.createMediaStreamSource(mic!);
-        processor=ctx.createScriptProcessor(2048,1,1);
+        // Alinear la ventana del micrófono con la del analizador remoto.
+        // A 44,1 kHz dos bloques de 2048 apenas dan 93 ms y pueden ocultar
+        // una pausa real de 170 ms. Más resolución conserva el margen exigido.
+        const windowSamples=1024;
+        processor=ctx.createScriptProcessor(windowSamples,1,1);
         mute=ctx.createGain();mute.gain.value=0;
         processor.connect(mute);mute.connect(ctx.destination);source.connect(processor);
-        if(remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=1024;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
+        if(remote&&!s.quiet){remoteSource=ctx.createMediaStreamSource(remote);analyser=ctx.createAnalyser();analyser.fftSize=windowSamples;remoteSource.connect(analyser);remoteSamples=new Float32Array(analyser.fftSize);}
         if(review&&remoteSource)try{
           output=ctx.createScriptProcessor(2048,1,1);
           remoteSource.connect(output);output.connect(mute);

@@ -173,3 +173,33 @@ test("un inicio y un delta con el mismo ID nuevo pueden adelantarse al primer bl
  for(const item_id of ["orden","desconocido",undefined])assert.ok(t.recoveredConflict({...delta,item_id}));
  assert.equal(t.recoveredConflict(delta),false);assert.equal(t.read(delta).begin,true);
 });
+test("a 44,1 kHz el micrófono y el analizador resuelven la misma pausa antes del sí",async t=>{
+ const {attachTranscriptRecovery}=await import("../lib/niza-transcript-recovery.ts");
+ const track={enabled:true,readyState:"live",muted:false},stream=()=>({getAudioTracks:()=>[track]});
+ const mic=stream(),remote=stream(),node={connect(){},disconnect(){}},processor={...node};
+ let size=0,output=true,now=1,heard=true,partial=null,accepted=0;
+ const analyser={...node,getFloatTimeDomainData:data=>data.fill(output ? .2 : 0)};
+ const ctx={state:"running",createMediaStreamSource:()=>node,createAnalyser:()=>analyser,
+  createScriptProcessor:n=>{size=n;return processor;},createGain:()=>({...node,gain:{value:0}}),close(){}};
+ const previous=globalThis.document;
+ globalThis.document={addEventListener(){},removeEventListener(){}};
+ t.after(()=>{if(previous)globalThis.document=previous;else delete globalThis.document});
+ const recovery=new TranscriptRecovery({scope:()=>"s",question:()=>"q",now:()=>now,valid:()=>true,stamp:()=>partial,
+  isolatedAnswer:()=>heard?{scope:"s",turn:1,question:"q",partial:""}:null,newVoice(){},suspendAuthority(){},
+  transcribe:async()=>"Sí",accept:()=>{accepted++;return true},observe(){}});
+ const stop=attachTranscriptRecovery(ctx,()=>({mic,remote,valid:true,quiet:false}),recovery);
+ try{
+  assert.equal(size,analyser.fftSize);assert.ok(size>0&&size<=1024);
+  function feed(ms,voice=false){
+   for(let i=0;i<Math.floor(ms*44.1/size);i++){
+    now+=size/44.1;
+    processor.onaudioprocess({inputBuffer:{sampleRate:44100,getChannelData:()=>new Float32Array(size).fill(voice ? .15 : 0)}});
+   }
+  }
+  feed(460);output=false;
+  // De una pausa de 171 ms se pueden perder hasta dos tramas en los bordes.
+  feed(171-2*size/44.1);heard=false;feed(300,true);
+  partial={scope:"s",turn:2,question:"q",partial:"Sí"};recovery.partial(partial,true);
+  feed(1600);await new Promise(res=>setImmediate(res));assert.equal(accepted,1);
+ }finally{stop()}
+});
