@@ -118,10 +118,18 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "envio-aceptado-sigue-en-pie", tipo: "motor", motores: "base",
     orden: ["envía el documento por correo", "para que lo firme"], ejemplo: "Envía el consentimiento al paciente para que lo firme",
-    regla: "Pregunta una sola vez por envío y repite la llamada con su confirmationId. Lo que se oiga después de aceptarlo no lo cambia, salvo una negativa u otro destinatario. Si quedó emitido sin enviar, dilo.",
+    regla: "Pregunta una vez por envío y repite la llamada con su confirmationId. Tras aceptarlo, solo lo cambia una negativa u otro destinatario. Si quedó emitido sin enviar, dilo.",
     codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "stands(id:string|undefined)" },
     origen: { fecha: "2026-12-26", motivo: "A las 18:43 la continuación de la frase anuló un envío; a las 19:16 se preguntó dos veces; un ruido podía dejar el documento emitido y sin enviar (Luis: «Ok termina todo»)." },
     prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
+  },
+  {
+    id: "pausa-breve-una-pregunta", tipo: "motor", motores: "base",
+    orden: ["elimina ese recordatorio", "guardala pero cambia"], ejemplo: "Elimina ese recordatorio",
+    regla: "No repitas una pregunta ya contestada. Si corrige la frase, atiende la versión corregida.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "const phraseDone=" },
+    origen: { fecha: "2026-12-26", motivo: "GPT-Live 1.2 no avisó el fin de la frase en ninguna de 241 llamadas; los controles que lo esperaban bloqueaban o repetían la pregunta (Luis: «Ok el 1 y el 3 y veamos que pasa con precaución»)." },
+    prueba: "tests/niza-pausa-y-una-pregunta.test.mjs", estado: "vigente",
   },
   {
     id: "coordinacion-turno-destino-recibo", tipo: "motor", motores: "base",
