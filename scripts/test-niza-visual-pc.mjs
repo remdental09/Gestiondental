@@ -12,7 +12,10 @@ const {outputFiles:[bundle]}=await build({stdin:{resolveDir:process.cwd(),conten
   import {runLiveUi} from "./lib/live-ui.ts";
   Object.assign(window,{VisualRescue,reserveRescue,runLiveComputer,preciseControl,runLiveUi});
 `},bundle:true,write:false,define:{"process.env.NODE_ENV":'"production"'}});
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:["--no-sandbox","--allow-loopback-in-peer-connection","--disable-features=WebRtcHideLocalIpsWithMdns","--autoplay-policy=no-user-gesture-required"]});
+// El Chromium reducido de Playwright en Linux puede carecer de H264.
+// El entorno de integración tiene Chrome y debe comprobar la recepción en el segundo par.
+const ci=process.env.GITHUB_ACTIONS==="true";
+const browser=await chromium.launch({...(ci?{channel:"chrome"}:{executablePath:process.env.CHROMIUM}),args:["--no-sandbox","--allow-loopback-in-peer-connection","--disable-features=WebRtcHideLocalIpsWithMdns","--autoplay-policy=no-user-gesture-required"]});
 try{
  for(const desktop of [false,true]){
   const page=await browser.newPage({viewport:{width:960,height:540}});
@@ -22,11 +25,8 @@ try{
     <button>Editar</button><button>Editar</button></main>`}):route.abort());
   await page.goto("https://speakdent.cl/",{waitUntil:"domcontentloaded",timeout:6000});
   await page.addScriptTag({content:bundle.text});
-  if(!await page.evaluate(()=>RTCRtpSender.getCapabilities("video")?.codecs.some(c=>c.mimeType.toLowerCase()==="video/h264"))){
-    console.log("Sin H264 en este Chromium. No se pudo probar el transporte de video.");
-    await page.close();
-    break;
-  }
+  assert.ok(await page.evaluate(()=>RTCRtpSender.getCapabilities("video")?.codecs.some(c=>c.mimeType.toLowerCase()==="video/h264")),
+    "Se requiere un navegador con H264 para comprobar el rescate visual");
   const jpeg=(await page.screenshot({type:"jpeg"})).toString("base64");
 
   const result=await page.evaluate(async({desktop,jpeg})=>{
@@ -62,6 +62,7 @@ try{
       };
     }
     reserveRescue(left,false,true);
+    left.getTransceivers()[0].setCodecPreferences(RTCRtpReceiver.getCapabilities("video").codecs.filter(c=>c.mimeType.toLowerCase()==="video/h264"));
     const negotiate=async(from,to,description)=>{
       await from.setLocalDescription(description);
       if(from.iceGatheringState!=="complete")await new Promise(resolve=>{setTimeout(resolve,2500);from.onicegatheringstatechange=()=>{if(from.iceGatheringState==="complete")resolve();};});
@@ -126,6 +127,7 @@ try{
   assert.equal(result.alias,"Número de teléfono");assert.equal(result.button,"Imaginología");
   assert.equal(result.before,false);assert.ok(!result.ambiguous&&!result.wrong&&result.empty);
   assert.ok(result.localBlue);
+  if(ci)assert.ok(result.network,"El laboratorio de integración debe establecer WebRTC local");
   if(result.network)assert.ok(result.video&&result.blue&&result.log.includes("video_frames.ok"));
   else assert.ok(!result.video&&!result.blue&&result.log.includes("video_frames.failed"));
   assert.equal(result.clicks,1);assert.equal(result.stopped,true);
