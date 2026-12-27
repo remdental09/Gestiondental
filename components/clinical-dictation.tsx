@@ -1538,7 +1538,7 @@ export function ClinicalDictation({
         message:done?"Odontograma marcado y releído, ligado a la evolución. Di en una frase qué piezas quedaron; no preguntes nada más."
           :result.pending.length?"No quedó todo marcado. Di qué pieza faltó y por qué: "+result.pending.join(" "):"No se pudo comprobar el odontograma. Reléelo antes de repetir."};
     }catch{
-      return {saved:false,verified:false,...(written?{verificationFailed:true}:{}),message:written?"No se pudo comprobar el odontograma. Reléelo antes de repetir.":"No se pudo leer la ficha. No se marcó nada."};
+      return {saved:false,verified:false,...(written?{verificationFailed:true}:{retry:true}),message:written?"No se pudo comprobar el odontograma. Reléelo antes de repetir.":"No se pudo leer la ficha. No se marcó nada."};
     }
   };
   // Propuesta de Niza sin guardar: aunque su ventana esté oculta o cerrada, su relato ocupa el revisor.

@@ -51,13 +51,14 @@ const cases=[
  {name:"dos preguntas y las marcas ligadas",say:crown,first:"Sí",second:"Sí",marks:true},
  {name:"«No, con odontograma» guarda y pregunta después",say:crown,first:"No, con odontograma",second:"Sí",marks:true},
  {name:"repite la marca sin decir a qué responde",say:crown,first:"Sí",second:"Sí",marks:true,loose:true},
+ {name:"falla la lectura: vuelve a ofrecer las mismas piezas",say:crown,first:"Sí",second:"Sí",marks:true,flaky:true},
  {name:"«Entonces solo como texto» no pregunta por el odontograma",say:crown,first:"Entonces solo como texto"},
  {name:"«No» al odontograma deja solo la evolución",say:crown,first:"Sí",second:"No"},
  {name:"«No» a la evolución no guarda nada",say:crown,first:"No",nothing:true},
  {name:"sin piezas no hay segunda pregunta",say:"Evoluciona a Alba Ejemplo, se realiza control y se indica higiene oral.",first:"Sí",plain:true},
 ];
 let failed=0;
-async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,plain}){
+async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,plain,flaky}){
  const phone=profile!=="PC";
  const page=await browser.newPage({userAgent,viewport:phone?{width:390,height:850}:{width:1280,height:850},isMobile:phone,hasTouch:phone});page.setDefaultTimeout(20000);
  const errors=[];page.on("pageerror",error=>errors.push(error.message));
@@ -67,6 +68,7 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
   if(path==="/api/audio-transcription")return route.fulfill({json:{text:""}});
   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true}});
   if(path==="/api/dictation/structure")return route.fulfill({json:await page.evaluate(text=>window.propose(text),body.transcript)});
+  if(path==="/api/clinical"&&await page.evaluate(()=>window.offline))return route.fulfill({status:503,json:{error:"simulado"}});
   if(path==="/api/clinical")return route.fulfill({json:await page.evaluate(()=>window.db)});
   // Como el servidor: solo una búsqueda clínica devuelve la identidad verificada.
   if(path==="/api/live/action"&&body.name==="find_patient")return route.fulfill({json:{foundInApp:true,matchCount:1,needsClarification:false,
@@ -138,7 +140,16 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
    else{
     assert.match(saved.nextQuestion,/^¿Marco en el odontograma: .*corona de zirconio\?$/);
     await answer(saved.nextQuestion,second);
-    const mark=await call("mark_teeth",loose?{patientId:42,fullName:"Alba Ejemplo",changes:[{tooth:"16",numbering:"fdi",status:"Corona"}]}:{...saved.arguments,confirmationId:saved.confirmationId});
+    let mark;
+    if(flaky){
+     await page.evaluate(()=>{window.offline=true;});
+     mark=await call("mark_teeth",{...saved.arguments,confirmationId:saved.confirmationId});
+     await page.evaluate(()=>{window.offline=false;});
+     assert.notEqual(mark.saved,true);assert.equal(mark.nextQuestion,saved.nextQuestion);assert.notEqual(mark.confirmationId,saved.confirmationId);
+     assert.equal((await saves()).length,1,"la lectura fallida no escribe");
+     await answer(mark.nextQuestion,second);
+     mark=await call("mark_teeth",{...mark.arguments,confirmationId:mark.confirmationId});
+    }else mark=await call("mark_teeth",loose?{patientId:42,fullName:"Alba Ejemplo",changes:[{tooth:"16",numbering:"fdi",status:"Corona"}]}:{...saved.arguments,confirmationId:saved.confirmationId});
     const written=(await saves()).slice(1);
     if(marks){
      assert.equal(mark.verified,true,JSON.stringify(mark).slice(0,500));

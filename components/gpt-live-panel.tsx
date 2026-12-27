@@ -1815,7 +1815,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday(),plan.clinicalTime)});
       };
       // Piezas dictadas en la evolución recién guardada, esperando su propia pregunta (lib/niza-review-chart.ts).
-      let dictatedChart: { id: string; args: Record<string, unknown>; patientId: number; evolutionId: number } | undefined;
+      let dictatedChart: { id: string; args: Record<string, unknown>; patientId: number; evolutionId: number; question: string } | undefined;
       let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
       const speechItems=new VoiceItemOrigins();
       // Qué se había dicho y en qué ficha cuando Niza empezó cada respuesta: la orden aceptada se compara con eso.
@@ -3785,7 +3785,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   if (typeof result.total === "number") clinicalMeasure?.marks(result.total, result.total, typeof result.applied === "number" ? result.applied : null);
                   if (result.verified === true) trace.add("post_read", "ok");
                   setNavigationMessage(result.saved === true ? "Odontograma actualizado." : "Revisa el odontograma.");
-                  output = JSON.stringify(result);
+                  // Falló la lectura antes de escribir: las piezas siguen listas y se ofrecen de nuevo, sin dictarlas otra vez.
+                  const again = result.retry === true && !stopLedgerRef.current.stopped && !declinesHere() ? askVoiceConfirmation(item.name, step.args, step.question) : undefined;
+                  if (again) dictatedChart = { ...step, id: again.confirmationId };
+                  output = JSON.stringify({ ...result, ...(again ? { nextQuestion: again.question, confirmationId: again.confirmationId, action: item.name, arguments: step.args,
+                    message: `No se marcó nada: falló la lectura de la ficha. Dilo y pregunta si lo intentas otra vez: «${again.question}» Con el «sí», mark_teeth con arguments y este confirmationId.` } : {}) });
                 } else if (liveChartNames.has(item.name)) {
                   // Odontograma por piezas: solo las que nombró y todo junto. La orden basta; si borra un hallazgo o no se le oyó pedirlo, un solo «sí».
                   const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";
@@ -4163,7 +4167,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       if(chartNext&&!chartOrder&&![turnAtCall,utteranceRef.current].some(textOnly)&&typeof result.evolutionId==="number"){
                         const args={patientId,fullName:plan.patientName??"",changes:[]};
                         const offer=chartNext.question?askVoiceConfirmation("mark_teeth",args,chartNext.question):undefined;
-                        if(offer)dictatedChart={id:offer.confirmationId,args,patientId,evolutionId:result.evolutionId};
+                        if(offer)dictatedChart={id:offer.confirmationId,args,patientId,evolutionId:result.evolutionId,question:chartNext.question};
                         follow={...(offer?{nextQuestion:offer.question,confirmationId:offer.confirmationId,action:"mark_teeth",arguments:args}:{}),message:(result.stage==="verified"?"":`${String(result.message??"")} `)+chartOfferMessage(chartNext.question,chartNext.needs)};
                       }
                       output=JSON.stringify({...saved,...view.fields,...follow});
