@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {IncidentCapture} from "../lib/niza-audio-capture.ts";
+import {packRecording,readRecording} from "../lib/niza-audio-incident.ts";
+import {recoveryWave} from "../lib/niza-transcript-recovery.ts";
+import {automaticGoal,goalChoices,libraryReport,libraryRetention,mainEvent,pickForNight,readRun,runMeta,score} from "../lib/niza-voice-library.ts";
+import {liveLab,startLab} from "../lib/niza-live-lab.ts";
+import {engineHomes} from "../lib/niza-engines.ts";
+
+const frame=new Int16Array(3200).fill(400),wave=recoveryWave([frame],frame.length);
+const bytes=async blob=>new Uint8Array(await blob.arrayBuffer());
+const event=(o={})=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now(),build:Date.now()-1000,platform:"ios",browser:"safari",
+  mode:"hands",tool:"open_patient_record",result:"selected",signal:"none",ms:10,requested:0,confirmed:0,checked:null,points:[],...o});
+function harness(t,library=true){
+  const sent=[],state={scope:"on"};
+  const cap=new IncidentCapture(Date.now()+30000,()=>state.scope,()=>undefined,async(e,body,signal)=>{sent.push({e,body,signal});return true;},()=>{},library);
+  t.after(()=>cap.stop());cap.model="gpt-live-1.2";
+  const say=(id,text)=>{cap.frame(frame,true,true);cap.words(id,text,true);};
+  return {sent,state,cap,say};
+}
+test("la biblioteca guarda también lo que salió bien, una grabación por turno",async t=>{
+  const {cap,sent,say}=harness(t),at=Date.now();
+  say(1,"abre la ficha de prueba");
+  cap.observe(event({tool:"intent_review",result:"intent_met",at:at+5}),1);
+  cap.observe(event({at:at+1}),1);cap.observe(event({tool:"get_dental_chart",result:"read",at:at+3}),1);
+  assert.equal(sent.length,0);
+  cap.finish();assert.equal(sent.length,1);
+  assert.equal(sent[0].e.tool,"open_patient_record");assert.equal(sent[0].signal.aborted,false);
+  const data=await bytes(sent[0].body);
+  assert.equal(readRecording(data),null,"el depósito de atascos sigue rechazando éxitos");
+  assert.equal(readRecording(data,Date.now(),true).info.live,"abre la ficha de prueba");
+  assert.equal(readRecording(data,at+libraryRetention+10,true),null);
+});
+test("sin permiso de biblioteca un éxito no se guarda",t=>{
+  const {cap,sent,say}=harness(t,false);
+  say(1,"abre");cap.observe(event(),1);cap.finish();assert.equal(sent.length,0);
+});
+test("detener descarta lo pendiente y otra cuenta no hereda la voz",t=>{
+  const a=harness(t);a.say(1,"uno");a.cap.observe(event(),1);a.cap.stop();a.cap.finish();assert.equal(a.sent.length,0);
+  const b=harness(t);b.say(1,"uno");b.cap.observe(event(),1);b.state.scope="";b.cap.finish();assert.equal(b.sent.length,0);
+});
+test("una conversación larga entrega los turnos que salen de memoria",t=>{
+  const {cap,sent,say}=harness(t);
+  for(let i=1;i<=6;i++){say(i,"orden "+i);cap.observe(event(),i);cap.frame(new Int16Array(11200),false,true);}
+  cap.finish();assert.equal(sent.length,6);
+});
+test("el chat escrito y las comprobaciones de audio nunca se graban",()=>{
+  assert.equal(mainEvent([event({mode:"text"}),event({tool:"audio_route_check"}),event({result:"running"})]),undefined);
+  assert.equal(mainEvent([event({tool:"intent_review",result:"intent_unclear"})]),undefined,"conversación de fondo");
+  const bad=event({tool:"mark_teeth",result:"blocked"});
+  assert.equal(mainEvent([event(),bad]),bad);
+});
+test("solo una orden terminada bien sirve de ejemplo automático",()=>{
+  assert.equal(automaticGoal("open_patient_record","selected",false),"open_patient_record");
+  for(const args of [["open_patient_record","selected",true],["open_patient_record","blocked",false],["select_engine","executed",false],["inventada","read",false]])
+    assert.equal(automaticGoal(...args),undefined);
+  assert.ok(goalChoices().every(([name])=>engineHomes(name).length));
+  assert.ok(goalChoices().some(([name])=>name==="save_clinical_review"));
+});
+test("puntaje, regresión y prioridad nocturna",()=>{
+  assert.equal(score("mark_teeth","mark_teeth"),"ok");assert.equal(score("mark_teeth","find_patient"),"step");
+  assert.equal(score("mark_teeth","create_reminder"),"other");assert.equal(score("mark_teeth"),"none");
+  const run=(o={})=>({id:crypto.randomUUID(),at:Date.now(),expected:"mark_teeth",manual:false,build:1,ranAt:1,...o});
+  const runs=[run({outcome:"ok",previous:"other"}),run({outcome:"other",heard:"create_reminder",previous:"ok"}),run({ranAt:0,build:0}),run({outcome:"error"})];
+  const r=libraryReport(runs);
+  assert.deepEqual([r.examples,r.simulated,r.ok,r.other,r.regressions,r.recovered],[4,2,1,1,1,1]);
+  assert.deepEqual(r.confusions,[{expected:"mark_teeth",heard:"create_reminder",count:1}]);
+  assert.deepEqual(pickForNight(runs,2,2).map(x=>x.outcome),["other","error"]);
+  assert.deepEqual(pickForNight(runs,1,9).map(x=>x.outcome),["error",undefined]);
+  for(const x of runs)assert.deepEqual(readRun(x.at+"-"+x.id,runMeta(x)),{heard:undefined,outcome:undefined,previous:undefined,...x});
+});
+test("el ensayo usa las funciones reales, anota la primera y no devuelve ningún resultado",async()=>{
+  const kind={tools:[{name:"mark_teeth"},{name:"find_patient"}],instructions:"guía real",intelligence:{model:"m",reasoning:{effort:"low"}}};
+  const start=startLab(kind).session.delegation.responses;
+  assert.deepEqual([start.instructions,start.tools.length,start.reasoning.effort],["guía real",2,"low"]);
+  const sent=[],on={};
+  const emit=m=>on.message({data:JSON.stringify(m)});
+  const socket={accept(){},close(){},addEventListener(n,f){on[n]=f;},send(raw){
+    const m=JSON.parse(raw);sent.push(m.type);
+    if(m.type==="session.start")queueMicrotask(()=>emit({type:"session.started",session:{model:"gpt-live-1.2"}}));
+    if(m.type==="session.input_audio.append"&&sent.filter(x=>x===m.type).length===2)queueMicrotask(()=>{
+      emit({type:"response.event",event:{type:"response.output_item.done",item:{type:"function_call",name:"mark_teeth",arguments:"{}"}}});
+      emit({type:"response.event",event:{type:"response.output_item.done",item:{type:"function_call",name:"find_patient",arguments:"{}"}}});});
+    if(m.type==="session.close")queueMicrotask(()=>emit({type:"session.closed",session:{model:"gpt-live-1.2"},usage:{seconds:3}}));
+  }};
+  const result=await liveLab("k","o",new Uint8Array(9600),kind,null,{platform:"pc",browser:"other"},async()=>({status:101,webSocket:socket}));
+  assert.deepEqual(result,{state:"ok",picked:"mark_teeth",seconds:3,closed:true});
+  assert.deepEqual([...new Set(sent)],["session.start","session.input_audio.append","session.close"]);
+});

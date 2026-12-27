@@ -66,9 +66,10 @@ import { ClinicalMonitor, connectReports, withDiagnostic, diagnosticNotice } fro
 import { NizaTrace, postReadCode, recordNizaTrace, traceHttp } from "@/lib/live-diagnostic-trace";
 import { incidentFromTrace } from "@/lib/live-diagnostic-history";
 import { diagnosticSample } from "@/lib/live-diagnostics";
+import { libraryEndpoint } from "@/lib/niza-voice-library";
 import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
 import { isLiveVoiceModel, LIVE_VOICE_12 } from "@/lib/live-models";
-import { IncidentCapture, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
+import { IncidentCapture, libraryPermit, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
 import { startSideband } from "@/lib/niza-sideband-client";
 import { operationReceipt } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
@@ -416,6 +417,22 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     window.addEventListener("focus",sync);
     return ()=>{window.removeEventListener("focus",sync);rescue.backup=undefined;backup.close();};
   },[browserDeveloper,taskScope,backup,rescue]);
+  // Permiso permanente para la biblioteca de voz. Se consulta antes de hablar: nunca demora el inicio de la llamada.
+  const libraryGrant=useRef<Awaited<ReturnType<typeof libraryPermit>>>(undefined);
+  const [libraryOn,setLibraryOn]=useState(false);
+  useEffect(()=>{
+    if(!browserDeveloper||!taskScope)return;
+    let request=new AbortController();
+    const ask=()=>{
+      if(document.hidden)return;
+      request.abort();const mine=request=new AbortController();
+      void libraryPermit(mine.signal).then(grant=>{if(!mine.signal.aborted)libraryGrant.current=grant;});
+    };
+    ask();
+    document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);
+    return ()=>{request.abort();libraryGrant.current=undefined;
+      document.removeEventListener("visibilitychange",ask);window.removeEventListener("focus",ask);};
+  },[browserDeveloper,taskScope]);
   const browserDeveloperRef=useRef(browserDeveloper);
   useLayoutEffect(()=>{
     browserDeveloperRef.current=browserDeveloper;
@@ -1014,6 +1031,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     onGreetingPlayback.current=null;
     rescue.endCall();
     monitorRef.current?.stop("closed");
+    recording.current?.hangUp();
     localOffer.current?.cancel();
     accessRef.current?.stop();
     accessRef.current=null;
@@ -1822,7 +1840,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         ()=>budgetTurnRef.current,()=>handoffScope.current);
       let review:IncidentCapture|undefined;
       const grant=directTap&&recoveryContext?pendingConsent(taskScope,true):undefined;
-      if(grant){
+      const library=!grant&&!startsInChat&&recoveryContext?libraryGrant.current:undefined;
+      if(library&&library.until>Date.now()){
+        review=new IncidentCapture(library.until,()=>taskScopeRef.current===taskScope?"on":"",
+          ()=>voiceConfirmations.active()?.id,
+          (event,body,signal)=>uploadIncident(library,operationReceipt(event),body,signal,libraryEndpoint),setCaptureStatus,true);
+        const observer=review;
+        recording.current=review;
+        monitor.observer=(event,turn)=>observer.observe(event,turn);
+        channel.addEventListener("close",()=>observer.finish());
+        setLibraryOn(true);
+        setCaptureStatus("on");
+      }else if(grant){
+        setLibraryOn(false);
         review=new IncidentCapture(grant.until,
           ()=>taskScopeRef.current===grant.scope&&!document.hidden&&!chatOpenRef.current&&monitorRef.current===monitor?
             JSON.stringify([handoffScope.current,screenRef.current?.patientId??null]):"",
@@ -5514,7 +5544,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     {attachedImage&&<><span className="break-all">{attachedImage.name}</span><button type="button" onClick={()=>attachImage(null)} className="underline">Quitar</button></>}
   </div>;
   const captureControl=captureStatus!=="off"&&<button type="button" onClick={()=>recording.current?.stop()} className="rounded-lg bg-amber-50 px-2 py-2 text-xs font-semibold text-amber-950">
-    {captureStatus==="missing"?"No se guardó el último audio":captureStatus==="saved"?"Audio de atasco guardado":"Diagnóstico de voz activo"} · Detener captura
+    {captureStatus==="missing"?"No se guardó el último audio":libraryOn?"● Grabando tus órdenes":captureStatus==="saved"?"Audio de atasco guardado":"Diagnóstico de voz activo"} · {libraryOn?"Detener en esta sesión":"Detener captura"}
   </button>;
   const chatPanel = <div className={expandedChat ? "flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden text-left" : "w-full max-w-sm space-y-2 text-left"} data-testid="niza-chat">
     {captureControl}

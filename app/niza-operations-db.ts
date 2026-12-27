@@ -11,6 +11,15 @@ export const upsert = `INSERT INTO niza_operations
 export const bindings=(v:Operation)=>[v.id,v.flow,v.at,chileDay(v.at),v.build,v.platform,v.browser,v.mode,v.tool,
   v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points.map(({stage,code,ms,budgetDiagnostic,timeline})=>({stage,code,ms,...(budgetDiagnostic?{budgetDiagnostic}:{}),...(timeline?{timeline}:{})})))];
 
+/** ¿Existe en D1 exactamente este evento? Acredita que un audio corresponde a una operación registrada. */
+export async function operationExists(db:D1Database,event:Operation){
+  // «stalled» es la misma proyección de una operación sin cierre que usa el Centro.
+  const row=event.result==="stalled"?{...event,result:"running" as const}:event;
+  return !!await db.prepare(`SELECT 1 FROM niza_operations WHERE id=? AND flow=? AND at_ms=? AND day=? AND build=?
+    AND platform=? AND browser=? AND mode=? AND tool=? AND result=? AND signal=? AND ms=? AND requested=?
+    AND confirmed=? AND checked IS ? AND points=?`).bind(...bindings(row)).first();
+}
+
 export async function recordOperations(db:D1Database,batch:Operation[],now=Date.now()){
   const statements=batch.map(v=>db.prepare(upsert).bind(...bindings(v)));
   statements.push(db.prepare("DELETE FROM niza_operations WHERE rowid IN (SELECT rowid FROM niza_operations WHERE at_ms<? LIMIT 500)").bind(now-retention));

@@ -1,4 +1,5 @@
 import {isLiveVoiceModel} from "./live-models.ts";
+import {libraryEvent,libraryRetention} from "./niza-voice-library.ts";
 import { issues, validOperation, type Operation } from "./niza-operations.ts";
 
 export const audioRetention=7*86400000;
@@ -51,7 +52,8 @@ export function packRecording(info:Omit<Evidence,"sizes">,clips:Recording["clips
   new DataView(prefix.buffer).setUint32(0,header.length);
   return new Blob([prefix,header,...parts],{type:"application/octet-stream"});
 }
-export function readRecording(bytes:Uint8Array,now=Date.now()):Recording|null{
+export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Recording|null{
+  const keep=library?libraryRetention:audioRetention;
   try{
     if(bytes.length<4||bytes.length>maxIncidentBytes)return null;
     const n=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
@@ -63,7 +65,7 @@ export function readRecording(bytes:Uint8Array,now=Date.now()):Recording|null{
       keys.push("state");
     }
     if(!info||Object.keys(info).length!==keys.length||keys.some(k=>!Object.hasOwn(info,k))||
-       !validOperation(info.event,now,audioRetention)||!needsEvidence(info.event)||info.event.at<=now-audioRetention||
+       !validOperation(info.event,now,keep)||!(library?libraryEvent(info.event):needsEvidence(info.event))||info.event.at<=now-keep||
        ![info.live,info.reference,info.origin,info.question,info.offer].every(t=>typeof t==="string"&&t.length<=4000)||
        info.model!==""&&!isLiveVoiceModel(info.model)||typeof info.final!=="boolean"||
        !Array.isArray(info.sizes)||info.sizes.length!==3||!info.sizes[0]&&!info.sizes[2]||

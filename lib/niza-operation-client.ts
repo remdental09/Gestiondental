@@ -1,3 +1,4 @@
+import {libraryEvent} from "./niza-voice-library.ts";
 import { CausalJournal, causalFinding, causalReasons, causalModel, type CausalModel, type CausalStage } from "./niza-causal-trace.ts";
 import { needsEvidence } from "./niza-audio-incident.ts";
 import type {AudioStage,AudioCode,AudioMeasure} from "./android-audio-guard.ts";
@@ -80,7 +81,7 @@ export class ReportQueue {
   }
   push(event:Operation){
     if(!validOperation(event))return;
-    if(event.tool.startsWith("stall_")||technicalFailure(event)||needsEvidence(event)||event.mode!=="text"&&event.result==="running")receipts.set(event,new Promise<boolean>(resolve=>confirm.set(event,resolve)));
+    if(event.tool.startsWith("stall_")||technicalFailure(event)||needsEvidence(event)||libraryEvent(event)||event.mode!=="text"&&event.result==="running")receipts.set(event,new Promise<boolean>(resolve=>confirm.set(event,resolve)));
     this.pending=[...this.pending.filter(v=>v.id!==event.id),event].slice(-maxPending);
     this.persist();
     void this.flush();
