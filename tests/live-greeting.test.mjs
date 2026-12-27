@@ -191,3 +191,13 @@ test("las mediciones del saludo distinguen voz vacía de voz descartada y caben 
  const seen=[];new ClinicalMonitor(e=>seen.push(e)).audioObservation("hands","audio_greeting_retry","ok",undefined,measures);
  assert.equal(seen[0].points.length,10);assert.ok(validOperation(seen[0]));
 });
+
+test("si la sesión se cierra durante la lectura, el vigilante no toca la salida de otra",async()=>{
+ const {watchPhoneGreeting}=await import("../lib/live-greeting.ts");
+ let now=0,reads=0,open=true;const tasks=[],actions=[];
+ watchPhoneGreeting({active:()=>open,interrupted:()=>false,busy:()=>false,signal:()=>false,meter:()=>true,generatedAt:()=>1,
+  sample:async()=>{if(++reads===3)open=false;return {received:reads,remoteDuration:1,remoteEnergy:0};},
+  retry:()=>actions.push("retry"),reconnect:()=>actions.push("reconnect"),report:stage=>actions.push(stage),now:()=>now,delay:(fn,ms)=>tasks.push({fn,at:now+ms})});
+ while(tasks.length){tasks.sort((a,b)=>a.at-b.at);const {fn,at}=tasks.shift();now=at;fn();await new Promise(r=>setImmediate(r));}
+ assert.deepEqual(actions,[]);
+});

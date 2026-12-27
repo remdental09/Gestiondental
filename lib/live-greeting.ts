@@ -151,6 +151,8 @@ export function watchPhoneGreeting(env:{
     let s:GreetingSample;
     try{s=await env.sample();}catch{s={};}
     if(done)return;
+    // La sesión pudo cerrarse o cambiar durante la lectura: no tocar la salida con datos de la anterior.
+    if(away()){env.delay(()=>{void playout();},GREETING_CHECK.playout);return;}
     const stopped=previous!==undefined&&Number(s.received)>Number(previous.received)&&
       s.remoteDuration!==undefined&&s.remoteDuration===previous.remoteDuration;
     previous=s;
@@ -162,7 +164,7 @@ export function watchPhoneGreeting(env:{
         try{env.reconnect();}catch{/* La siguiente revisión lo intenta de nuevo. */}
       }
     }
-    if(env.active())lost(s);
+    lost(s);
     env.delay(()=>{void playout();},GREETING_CHECK.playout);
   }
   async function check(){
@@ -173,8 +175,8 @@ export function watchPhoneGreeting(env:{
     try{s=await env.sample();}catch{s={};}
     if(done)return;
     if(env.interrupted()){done=true;return;}
+    if(away()){env.delay(()=>{void check();},GREETING_CHECK.every);return;}
     if(env.signal()||Number(s.remoteEnergy)>HEARD_ENERGY){done=true;env.report("audio_greeting_verified","ok",s);return;}
-    if(!env.active()){env.delay(()=>{void check();},GREETING_CHECK.every);return;}
     const now=env.now();
     if(now-started>GREETING_CHECK.limit){done=true;env.report("audio_greeting_missing","uncertain",s);return;}
     const silent=Number(s.received)>0&&(s.remoteEnergy!==undefined||env.meter());
