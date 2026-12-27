@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {audioRetention,type Entry} from "@/lib/niza-audio-incident";
 import {visualRequest,validMark,type SnapshotPair,type Annotation,type Lesson} from "@/lib/niza-visual-evidence";
+import {attempts,reasons,forgetAttempt} from "@/lib/niza-visual-attempts";
 import {results,signals,tools,type Tool} from "@/lib/niza-operations";
 
 const time=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -9,6 +10,7 @@ type RecordView={pair:SnapshotPair;lesson:Lesson|null};
 type List={scope:string;entries:Entry[]};
 
 export function NizaVisualIncidents({onFlow}:{onFlow:(flow:string)=>void}){
+  const [localScope,setLocalScope]=useState("");
   const [index,setIndex]=useState<List>();
   const [view,setView]=useState<RecordView>();
   const [mark,setMark]=useState<Annotation>();
@@ -37,9 +39,12 @@ export function NizaVisualIncidents({onFlow}:{onFlow:(flow:string)=>void}){
     try{
       const body={scope:index?.scope,id:entry?.id??event?.id,at:entry?.at??event?.at};
       if(action==="list"||action==="delete"){
-        if(action==="delete")await visualRequest("delete",body,undefined,signal);
+        if(action==="delete"){
+          await visualRequest("delete",body,undefined,signal);
+          if(index&&body.id)forgetAttempt(index.scope,body.id);
+        }
         if(signal.aborted)return;
-        setView(undefined);setIndex(undefined);setTeaching(false);setMark(undefined);
+        setView(undefined);setIndex(undefined);setLocalScope("");setTeaching(false);setMark(undefined);
         const data=await visualRequest<List>("list",{},undefined,signal);
         if(!signal.aborted)setIndex(data);
       }else if(action==="open"){
@@ -55,18 +60,34 @@ export function NizaVisualIncidents({onFlow}:{onFlow:(flow:string)=>void}){
         await visualRequest("forget",body,undefined,signal);
         if(!signal.aborted){setView({...view,lesson:null});setMessage("Corrección retirada.");}
       }
-    }catch{if(!signal.aborted)setMessage("No se pudo completar la operación. Actualiza la lista y verifica tu acceso.");}
+    }catch(error){
+      if(signal.aborted)return;
+      if(action==="list"&&error instanceof Error&&error.message==="503"){
+        try{
+          const {scope}=await visualRequest<{scope:string}>("scope",{},undefined,signal);
+          if(!signal.aborted)setLocalScope(scope);
+        }catch{/* No mostrar intentos de una cuenta sin verificar. */}
+      }
+      if(!signal.aborted)setMessage("No se pudo completar la operación. Actualiza la lista y verifica tu acceso.");
+    }
     finally{if(!signal.aborted)setBusy(false);}
   }
   const point=lesson||mark;
+  const recent=index||localScope?attempts(index?.scope??localScope):[];
   return <details ref={panel} className="my-3 rounded-xl border border-[#dcd9ed] bg-white px-4 py-2 print:hidden" data-testid="niza-visual-history"
-    onToggle={e=>{if(e.currentTarget.open)void run("list");else{clear();setIndex(undefined);}}}>
+    onToggle={e=>{if(e.currentTarget.open)void run("list");else{clear();setIndex(undefined);setLocalScope("");}}}>
     <summary>Rescates visuales de Niza</summary>
     <p className="nd-meta">En PC, activa «Respaldar rescates · 30 min» en el panel de voz y autoriza la vista. Solo tú puedes revisar tus capturas cifradas. Las imágenes y correcciones vencen a los 7 días.</p>
     {message&&<p role="status" className="my-2 font-semibold">{message}</p>}
     {busy&&<p role="status">Procesando…</p>}
     {!view&&<div className="space-y-2 py-2">
       <button type="button" disabled={busy} onClick={()=>void run("list")}>Actualizar rescates</button>
+      {recent.length>0&&<div className="nd-meta">
+        <strong>Intentos recientes en este navegador · últimos 7 días</strong>
+        {recent.map(a=><p key={a.id}>{time.format(a.at)} · {a.id.slice(0,8)} · {a.video==="failed"?"Falló el envío de video":a.video==="ok"?"Video enviado":"Video sin verificar"} · {index?.entries.some(e=>e.id===a.id)?
+          (a.reason==="initial"?reasons.initial:"Captura disponible"):
+          a.reason==="initial"||a.reason==="pair"?"Captura fuera de la lista":a.reason==="pending"&&Date.now()-a.at>60000?"Guardado sin confirmar":reasons[a.reason]}</p>)}
+      </div>}
       {index?.entries.length===0&&<p>Aún no tienes capturas de rescates.</p>}
       {index?.entries.map(e=><div key={e.id} className="nd-line border-t py-2">
         <span>{time.format(e.at)} · {e.id.slice(0,8)}</span>
@@ -82,7 +103,7 @@ export function NizaVisualIncidents({onFlow}:{onFlow:(flow:string)=>void}){
       <p><b>Atasco </b>{tools[event.tool][1]} · {signals[event.signal]}</p>
       <p><b>Después </b>{pair.next?tools[pair.next as Tool][1]+(pair.nextLabel?" · "+pair.nextLabel:"")+(pair.effect?" · Paso ejecutado":" · Paso sin verificar"):"Sin acción posterior registrada"}</p>
       <p><b>Resultado del rescate </b>{results[event.result]} · {event.points.some(p=>p.stage==="video_frames"&&p.code==="ok")?"Fotogramas enviados":"Envío sin comprobar"}</p>
-      {teaching&&<p>Señala el control en una de las dos imágenes y escribe su etiqueta tal como se ve en pantalla.</p>}
+      {teaching&&<p>Señala el control en la imagen disponible y escribe su etiqueta tal como se ve en pantalla.</p>}
       <div className="grid min-w-0 gap-3 lg:grid-cols-2">
         {(["before","after"] as const).map(side=><div key={side} className="min-w-0">
           <strong>{side==="before"?"Al iniciar el rescate":pair.next?"Después del intento":"Al finalizar la observación"}</strong>

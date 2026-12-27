@@ -68,6 +68,7 @@ export class VisualRescue {
     if(!this.live)this.set(enabled?"desktopReady":"desktopOff");
   };
   private source?:TabTrack;
+  private local?:MediaStreamTrack;
   private live?:MediaStreamTrack;
   private video?:RTCRtpTransceiver;
   private timer?:ReturnType<typeof setTimeout>;
@@ -132,7 +133,11 @@ export class VisualRescue {
     this.incident=undefined;
     incident?.measure.endStall(status);
     const capture=this.capture;this.capture=undefined;
-    try{capture?.finish(incident?.measure.terminal);}catch{/* El video siempre debe cerrarse. */}
+    try{
+      if(capture)capture.finish(incident?.measure.terminal);
+      else if(this.live)this.backup?.missed(incident?.measure.terminal);
+    }catch{/* El video siempre debe cerrarse. */}
+    this.local?.stop();this.local=undefined;
     const track=this.live;
     if(!track)return;
     this.live=undefined;
@@ -234,17 +239,36 @@ export class VisualRescue {
       track.addEventListener("ended",()=>{if(this.live===track)this.stop();},{once:true});
       this.timer=setTimeout(()=>this.stop("rescue_timeout"),maxMs);
       if(frames&&(!await frames.ready||this.live!==track))return output;
+      const safe=()=>this.live===track&&current()&&!document.hidden&&valid()&&
+        !document.querySelector('input[type="password"]:not([hidden])');
+      if(!safe()){this.stop();return output;}
+      // Una pista local independiente nunca se adjunta al emisor.
+      if(this.incident&&this.backup?.authorized())try{
+        const local=this.local=track.clone();
+        local.enabled=true;
+        this.capture=this.backup.start(local,tool,args??{},safe,frames?.canvas);
+        if(this.capture)this.incident.measure.step("video_local","ok");
+        else local.stop();
+      }catch{this.local?.stop();}
       const sender=this.video.sender;
+      const failed=async()=>{
+        if(this.live!==track)return output;
+        this.incident?.measure.step("video_frames","failed");
+        await this.capture?.first();
+        if(this.live===track)this.stop();
+        return output;
+      };
       // No se envían píxeles durante la conexión ni tras una cancelación tardía.
-      const attached=await Promise.race([sender.replaceTrack(track).then(()=>true),new Promise<boolean>(resolve=>setTimeout(()=>resolve(false),1200))]);
+      const attached=await Promise.race([sender.replaceTrack(track).then(()=>true,()=>false),new Promise<boolean>(resolve=>setTimeout(()=>resolve(false),1200))]);
       if(this.live!==track)return output;
-      if(!attached||!current()||document.hidden||!valid()){this.stop();return output;}
+      if(!attached)return failed();
+      if(!safe()){this.stop();return output;}
       const initial=await framesSent(sender);
       if(this.live!==track)return output;
       if(!current()||document.hidden||!valid()){this.stop();return output;}
       track.enabled=true;
       this.incident?.measure.step("video_on","ok");
-      if(this.incident)try{this.capture=this.backup?.start(track,tool,args??{},()=>current()&&valid());}catch{}
+      (frames?.track as CanvasCaptureMediaStreamTrack|undefined)?.requestFrame?.();
       this.tell?.("Se comparte temporalmente la vista de SpeakDent. "+hint+" No anuncies este cambio.");
       // Deja pasar los primeros fotogramas antes de continuar la delegación.
       await new Promise(resolve=>setTimeout(resolve,650));
@@ -257,8 +281,29 @@ export class VisualRescue {
           sent=await framesSent(sender);
         }
         if(this.live!==track)return output;
-        if(sent!==undefined && sent<=initial){
-          this.incident?.measure.step("video_frames","failed");this.stop();return output;
+        if(sent!==undefined&&sent<=initial){
+          // Edge puede dejar el codificador inactivo entre dos rescates. Rearmar una vez
+          // sin renegociar audio, abrir otro permiso ni renovar el límite de 12 segundos.
+          if(!safe()){this.stop();return output;}
+          const rearm=async()=>{
+            await sender.replaceTrack(null);
+            if(!safe())return false;
+            await sender.replaceTrack(track);
+            if(!safe())return false;
+            (frames?.track as CanvasCaptureMediaStreamTrack|undefined)?.requestFrame?.();
+            return true;
+          };
+          const ready=await Promise.race([rearm().catch(()=>false),new Promise<false>(r=>setTimeout(()=>r(false),600))]);
+          if(this.live!==track)return output;
+          if(!ready)return failed();
+          for(let i=0;i<4&&this.live===track;i++){
+            await new Promise(resolve=>setTimeout(resolve,200));
+            if(this.live!==track)return output;
+            sent=await framesSent(sender);
+            if(sent!==undefined&&sent>initial)break;
+          }
+          if(this.live!==track)return output;
+          if(sent===undefined||sent<=initial)return failed();
         }
       }
       if(!current()||document.hidden||track.readyState!=="live"||!valid()){this.stop();return output;}

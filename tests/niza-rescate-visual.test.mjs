@@ -264,3 +264,12 @@ test("PC: buscar localmente antes del video y documentar los fotogramas sin guar
   assert.ok(rows.every(row=>validOperation(row)));
   assert.ok(!JSON.stringify(rows).includes("campo solicitado"));
 });
+
+test("Edge · un solo rearme cuando el contador se congela y vuelve a enviar",async t=>{
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  x.sender.getStats=async()=>new Map([[0,{type:"outbound-rtp",kind:"video",framesSent:x.sent.length===3?2:1}]]);
+  assert.ok(JSON.parse(await x.run()).visualRescue);
+  assert.deepEqual(x.sent,[x.sent[0],null,x.sent[0]]);
+  x.rescue.stop();
+  assert.equal(x.sent.at(-1),null);
+});

@@ -85,8 +85,8 @@ try{
      if(msg.startsWith("niza.start:"))window.emit=setInterval(()=>send({id:msg.slice(11),jpeg:canvas.toDataURL("image/jpeg").split(",")[1]}),90);
      if(msg.startsWith("niza.end:"))clearInterval(window.emit);
    };
-   let count=0;
-   const peer={addTransceiver:()=>({currentDirection:"sendonly",sender:{replaceTrack:async()=>{},getStats:async()=>new Map([[1,{type:"outbound-rtp",kind:"video",framesSent:++count}]])}})};
+   let count=0,fail="";
+   const peer={addTransceiver:()=>({currentDirection:"sendonly",sender:{replaceTrack:async t=>{if(t&&fail==="attach")throw Error("offline");},getStats:async()=>new Map([[1,{type:"outbound-rtp",kind:"video",framesSent:fail?count:++count}]])}})};
    const native=RTCRtpSender.getCapabilities;
    RTCRtpSender.getCapabilities=()=>({codecs:[{mimeType:"video/H264"}]});
    reserveRescue(peer,false,true);RTCRtpSender.getCapabilities=native;
@@ -101,12 +101,37 @@ try{
    color="green";await pause(340);
    await rescue.outcome("click",JSON.stringify({done:true,pressed:true}),4,()=>true,report,{label:"Imaginología"});
    for(let i=0;i<45&&notes.filter(m=>m.includes("guardados")).length<2;i++)await pause(100);
-   clearInterval(clock);track.stop();rescue.close();backup.revoke();
+   for(const [i,mode] of ["stalled","attach"].entries()){
+     fail=mode;
+     const outcome=await rescue.outcome(tool,JSON.stringify({done:true,total:0}),5+i,()=>true,report,args);
+     if(JSON.parse(outcome).visualRescue)throw Error("Falso envío");
+     for(let j=0;j<45&&notes.filter(m=>m.includes("guardad")).length<3+i;j++)await pause(100);
+   }
+   // Pestaña lenta: el primer fotograma llega después de un fallo inmediato de WebRTC.
+   const tab=document.createElement("canvas");
+   const delayed=tab.captureStream(0).getVideoTracks()[0];
+   const waiting=backup.start(delayed,tool,args,()=>true);
+   setTimeout(()=>{tab.getContext("2d").fillRect(0,0,200,90);delayed.requestFrame();},440);
+   await waiting.first();
+   backup.revoke();
+   if(delayed.readyState!=="ended")throw Error("Pista local activa tras revocar");
+   clearInterval(clock);track.stop();rescue.close();
    return notes;
  },scope);
  console.log(notice);assert.ok(notice.some(m=>m.includes("guardados")));
- assert.equal(data.size,2);
- const [e,observed]=(await (await call("list",{})).json()).entries;
+ assert.equal(data.size,4);
+ const [attach,stalled,e,observed]=(await (await call("list",{})).json()).entries;
+ await page.locator("summary").click();
+ await page.getByText(/Falló el envío de video/).first().waitFor();
+ assert.equal(await page.getByText(/Falló el envío de video/).count(),2);
+ await page.locator("summary").click();
+ for(const entry of [attach,stalled]){
+   const body={...entry,scope};
+   const {pair}=await (await call("open",body)).json();
+   assert.ok(pair.before&&pair.event.points.some(p=>p.stage==="video_frames"&&p.code==="failed"));
+   assert.ok((await call("teach",{...body,alias:"visor radiográfico",mark:{label:"Imaginología",frame:"before",x:.22,y:.32}})).ok);
+   assert.ok((await call("delete",body)).ok);
+ }
  const observation={...observed,scope};
  const {pair:observedPair}=await (await call("open",observation)).json();
  assert.ok(observedPair.after);assert.notEqual(observedPair.before,observedPair.after);

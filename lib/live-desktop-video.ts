@@ -58,5 +58,5 @@ export function desktopFrames(bridge:Bridge,current:()=>boolean,stop:()=>void){
   bridge.addEventListener("message",receive);
   window.addEventListener("blur",stop);
   try{bridge.postMessage("niza.start:"+id);}catch{close();throw Error();}
-  return {track,ready,close};
+  return {track,ready,close,canvas};
 }
