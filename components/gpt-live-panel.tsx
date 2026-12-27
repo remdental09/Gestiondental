@@ -94,7 +94,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, declinesClinicalWrite, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -1836,6 +1836,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       let recoveredAuthorityScope="";
       let recoveryRevoked=false;
       let localVoiceAt=-Infinity;
+      // Orden completa que retiró una voz sin palabras. Si las palabras no llegan, era un ruido y la orden sigue en pie.
+      let revokedOrder:{turn:number;text:string;patient?:number;at:number}|undefined;
       const invalidateRecoveredAuthority=(newVoice=false)=>{
         const old=recoveredAuthorityTurn;
         if(old===null||budgetTurnRef.current!==old)return;
@@ -1843,12 +1845,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         // la orden anterior sin borrar la pregunta. Solo las palabras avanzan el turno.
         const keep=newVoice&&recoveryValid()&&recoveredAuthorityScope===recoveryScope()
           ?voiceConfirmations.reviewForNextVoice(old,screenRef.current?.patientId):undefined;
+        const said=newVoice&&!voiceConfirmations.active()?utteranceRef.current:"";
         recoveredAuthorityTurn=null;recoveryRevoked=true;
         if(!keep)budgetTurnRef.current++;
         budgetTranscriptFinalRef.current=false;heldFinalRef.current=false;
         // La orden recuperada ya quedó vacía y sin final. Un inicio remoto real
         // marca fresh por su propia vía y exige resolver la nueva intervención.
         transcriptFreshRef.current=!keep;utteranceRef.current="";
+        revokedOrder=said.trim()?{turn:budgetTurnRef.current,text:said,patient:screenRef.current?.patientId,at:performance.now()}:undefined;
         // La frase retirada no era la respuesta: la propuesta de la misma ficha sigue esperando una (`ReviewReply` juzga lo que se diga).
         const asked=newVoice&&recoveryValid()&&recoveredAuthorityScope===recoveryScope()?voiceConfirmations.active():undefined;
         const waiting=asked&&savesToRecord(asked.name)&&asked.args.patientId===screenRef.current?.patientId?asked.id:undefined;
@@ -2151,6 +2155,23 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   patientAtCall===screenRef.current?.patientId&&channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch));
                 clinicalMeasure?.causal("wait_end");
                 if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+              }
+              // Un ruido no borra la orden que el respaldo ya había completado (27-dic-2026, 02:03: odontograma bloqueado). Si trae
+              // palabras, ellas deciden; una respuesta a una pregunta nunca se restituye.
+              const revoked=revokedOrder;
+              if(revoked&&!startsInChat&&(()=>{
+                  try{const args=JSON.parse(initialItem.arguments||"{}"),kind=executionPolicy(initialItem.name,args).kind;
+                    return (kind==="effect"||kind==="draft")&&args.confirmationId===undefined;
+                  }catch{return false;}
+                })()){
+                const wordless=()=>revokedOrder===revoked&&budgetTurnRef.current===revoked.turn&&!utteranceRef.current.trim()&&
+                  turnIsCurrent()&&(revoked.patient===undefined||revoked.patient===screenRef.current?.patientId)&&performance.now()-revoked.at<=30000;
+                const settling=()=>performance.now()-localVoiceAt<SEARCH_QUIET_MS||!!transcriptRecovery?.has(budgetTurnRef.current);
+                for(let waited=0;wordless()&&settling()&&waited<4000;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+                if(wordless()&&!settling()){
+                  utteranceRef.current=turnAtCall=revoked.text;transcriptFreshRef.current=false;recoveryRevoked=false;revokedOrder=undefined;
+                }
               }
               // Resolver al ejecutar, también cuando la lista anterior estaba en cola.
               const statusCall=requestedItem?.name==="get_budget_operation_status";
@@ -4037,7 +4058,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   }
                 } else if (item.name === "save_periodontal_exam") {
                   const plan=periodontalVoicePlan(callArgs,screenRef.current?.patientId);
-                  if (draftRef.current || liveDictationBridge.isReviewOpen()) {
+                  const heard=[utteranceRef.current,...recentUtterancesRef.current.map(entry=>entry.text)];
+                  const pending=liveDictationBridge.pendingReview();
+                  // «Odontograma» no es «periodontograma» (27-dic-2026, Luis): sin haberlo nombrado, no se registra un examen periodontal.
+                  if(voiceInput&&!voiceApproved&&!heard.some(asksPeriodontal)&&(pending||heard.some(text=>/\bodontograma\b/i.test(text)))){
+                    output=JSON.stringify({blocked:true,saved:false,reason:"not_requested",message:"No pidió un periodontograma y no se registró nada. "+(pending
+                      ?`Falta guardar la evolución: llama get_clinical_review_plan con patientId ${pending.patientId} y reviewId ${pending.reviewId}, y haz su pregunta. `:"")+"Para el odontograma usa mark_teeth."});
+                  } else if (draftRef.current || liveDictationBridge.isReviewOpen()) {
                     output=JSON.stringify({saved:false,message:"Hay una revisión clínica abierta. Si incluye periodonto, guarda allí; no crees un segundo examen independiente."});
                   } else if (!plan.ready) {
                     output=JSON.stringify({saved:false,message:plan.message});
@@ -4378,8 +4405,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 }
               }
               // Estado común, sin sustituir el resultado específico de cada motor ni afirmar verificación inexistente.
+              // Evolución y odontograma pedidos juntos: al terminar uno, SpeakDent recuerda el que falta.
+              const nextOrder=(value:Record<string,unknown>)=>{
+                if(!voiceInput||value.verified!==true||value.saved!==true)return {};
+                const pending=["mark_teeth","set_tooth_status","set_tooth_surface"].includes(item.name)?liveDictationBridge.pendingReview():null;
+                if(pending&&pending.patientId===screenRef.current?.patientId)return {nextStep:`Falta guardar la evolución: llama ahora get_clinical_review_plan con reviewId ${pending.reviewId} y haz su pregunta.`};
+                if(item.name==="save_clinical_review"&&[turnAtCall,utteranceRef.current].some(asksChart))
+                  return {nextStep:"También pidió marcar el odontograma: hazlo ahora con mark_teeth y lo que dictó. No es un periodontograma."};
+                return {};
+              };
               const handChange = retryReasoning || engineCall ? undefined : handWatchRef.current.take();
-              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, ...(handChange ? { handChange } : {}), visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
+              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, ...(handChange ? { handChange } : {}), ...nextOrder(value), visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
               if(!retryReasoning&&!engineCall){
                 try{
                   const result=outcome(JSON.parse(output));

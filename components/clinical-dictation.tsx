@@ -985,6 +985,7 @@ export function ClinicalDictation({
     setResult(null);
     const before = odontogram;
     let after = odontogram;
+    let readBack: Reload | undefined;
     let savedNote: { id?: number; title: string; body: string; clinicalDate?: string } | null = null;
     const savedBudgetByProposal = new Map<string, number>();
     // Lo que el odontograma rechazó se informa aunque falle un paso posterior del guardado.
@@ -1039,7 +1040,8 @@ export function ClinicalDictation({
           savedNote = { id: saved.note?.id, title: evolutionTitle.trim() || "Evolución dictada", body: saved.note?.body ?? finalBody, clinicalDate: saved.note?.clinicalDate };
           if (saved.note?.id && dxTags.length) await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: saved.note.id, tags: dxTags });
         }
-        const readBack = await reload();
+        if (savedNote?.id && lines.length) await persist({ action: "saveEvolutionPieces", patientId, evolutionId: savedNote.id, pieces: pieceChips(lines) }).catch(() => undefined);
+        readBack = await reload();
         after = readBack.toothStatuses[patientId] ?? before;
         onApplied(readBack);
       }
@@ -1106,10 +1108,6 @@ export function ClinicalDictation({
           lineMessages.push(`${items.length} prestación(es) presupuestada(s) ${target ? `en «${openBudgets.find((b) => b.id === target)?.title}»` : "en un presupuesto nuevo"}${noPrice ? `; ${noPrice} sin valor en tu arancel (complétalo en el presupuesto)` : ""}.`);
         } catch (lineError) { lineBudgetFailed = true; lineMessages.push(`No se pudo presupuestar: ${lineError instanceof Error ? lineError.message : "error"}`); }
       }
-      if (savedNote?.id && lines.length) {
-        const evolutionId = savedNote.id;
-        await persist({ action: "saveEvolutionPieces", patientId, evolutionId, pieces: pieceChips(lines) }).catch(() => undefined);
-      }
       // Un plan por opción dictada (la primera es el principal, las demás son alternativas), con todas sus prestaciones y fases.
       const budgetGroups = new Map<string, typeof acceptedBudgets>();
       for (const item of acceptedBudgets) budgetGroups.set(item.option ?? "", [...(budgetGroups.get(item.option ?? "") ?? []), item]);
@@ -1152,7 +1150,10 @@ export function ClinicalDictation({
         // Solo alergias y antecedentes: la identidad (nombre, RUT, teléfono, correo) no se reenvía ni se revalida desde el dictado.
         await persist({ action: "updatePatient", patientId, allergies: fichaUpdate.allergies, history: fichaUpdate.history });
       }
-      const finalRead = await reload();
+      // Solo la nota: la relectura hecha después de escribirla ya la comprueba. Otra descarga completa sumaba unos 3 segundos por voz.
+      const onlyNote = !!voiceOriginRef.current && !chartPlan.length && !acceptedBudgets.length && !acceptedPayments.length && !acceptedAppointments.length &&
+        !acceptedControl && !acceptedPriorEndo.length && !savePerio && !fichaUpdate;
+      const finalRead = onlyNote && readBack ? readBack : await reload();
       const noteConfirmed = !!savedNote && finalRead.notes.some((note) => note.patientId === patientId && (savedNote?.id ? note.id === savedNote.id : note.title === savedNote?.title) && note.body === savedNote?.body);
       let check = verifyDictationSave({
         patientId,

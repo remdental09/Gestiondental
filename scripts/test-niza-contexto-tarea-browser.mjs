@@ -89,7 +89,7 @@ try{
      for(const [area,tool] of [["evolucion","structure_clinical_evolution"],["imagenes","manage_patient_image"],["ficha","structure_patient_anamnesis"],["odontograma","set_tooth_status"],["documentos","structure_document_dictation"],["completo",null]]){
        const out=await call("select_engine",{engine:"clinico",area},"");
        assert.equal(out.loaded,true,JSON.stringify(out));
-       assert.deepEqual((await page.evaluate(()=>window.tools)).sort(),tool?["find_patient","select_engine",tool].sort():engines.tools.map(t=>t.name).sort());
+       assert.deepEqual((await page.evaluate(()=>window.tools)).sort(),tool?["find_patient","select_engine",tool,...(area==="evolucion"?["set_tooth_status"]:[])].sort():engines.tools.map(t=>t.name).sort());
      }
      await page.waitForTimeout(200);
      assert.equal(samples.length,6,JSON.stringify(samples));

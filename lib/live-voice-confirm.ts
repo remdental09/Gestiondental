@@ -420,6 +420,24 @@ const complaint=new RegExp(String.raw`\b(?:y )?(?:por que )?(?:(?:todavia|aun) )
 /** Quita los reclamos. Antes de perder tildes y comas, separa «guardó» (pasado) de «guardo» y marca el «no» que va solo. */
 const withoutComplaint=(text:string)=>replyWords(text.normalize("NFC").replace(/(guard|registr|grab)ó(?!\p{L})/giu,"$1aron")
   .replace(/(?<!\p{L})no(?=\s*[,.;:!…])/giu,"negativa")).replace(complaint," ").replace(/\bnegativa\b/g,"no").replace(/ +/g," ").trim();
+// «Guarda la evolución y agrega la 16 en el odontograma» son dos órdenes (27-dic-2026, Luis). «Agrega» no corrige la evolución.
+// Solo se separan si nombra el odontograma y no hay una negativa ni un «pero» en esa parte.
+const chartVerb="(?:(?:marca|anota|agrega|pon|actualiza|cambia|pinta)(?:me|le|l[ao]s?)*|(?:guarda|registra)(?= (?:(?:tambien|en) )*el odontograma))";
+const link="(?:(?:y|e|despues|luego|tambien|ademas) )";
+const chartLast=new RegExp(`^(.+?) (?:y )?(?:(?:despues|luego|tambien|ademas) )*(${chartVerb} .*\\bodontograma\\b.*)$`);
+const chartFirst=new RegExp(`^(${chartVerb} .*\\bodontograma\\b.*?) ${link}+((?:guarda|registra)(?:l[ao])?\\b.*)$`);
+const chartAlone=new RegExp(`^(?:(?:y|e|despues|luego|tambien|ademas|ahora|niza) )*${chartVerb} .*\\bodontograma\\b`);
+// Después del verbo que abre la orden dental, cualquier otra corrección («corrige la fecha») puede ser de la evolución: no se separa.
+const chartBreak=/\b(?:no|pero|espera\w*|mejor|detente|alto|cancel\w*|evolucion|nota|fecha|corrig\w*|corrij\w*|cambi\w*|agreg\w*|anad\w*|falt\w*|quit\w*|borr\w*|modific\w*|equivo\w*|error|incorrect\w*|descart\w*|otr[ao])\b/;
+function twoOrders(said:string):{own:string;chart:string}|undefined{
+  const last=chartLast.exec(said),first=last&&ordered.test(last[1])?undefined:chartFirst.exec(said);
+  const found=first?{own:first[2],chart:first[1]}:last&&ordered.test(last[1])?{own:last[1],chart:last[2]}:undefined;
+  return found&&!chartBreak.test(found.chart.replace(/^\S+/,""))?found:undefined;
+}
+/** Pidió marcar algo en el odontograma, solo o junto con guardar la evolución. */
+export const asksChart=(text:string)=>{const said=replyWords(text);return !!twoOrders(said)||chartAlone.test(said)&&!/\b(?:no|nunca)\b/.test(said);};
+/** Nombró algo del examen periodontal. */
+export const asksPeriodontal=(text:string)=>/\b(?:periodon\w*|sondaj\w*|sangrado|supuracion|bolsas?|recesion\w*|movilidad|furca\w*|encias?|epb|milimetros?|mm)\b/.test(replyWords(text));
 /** Lo que se dijo sobre esta acción, sin los «no» que limitan otra cosa: «guárdalo, no lo imprimas». */
 export function aboutAction(tool:string,text:string):string{
   const words=replyWords(text);
@@ -431,6 +449,7 @@ export function aboutAction(tool:string,text:string):string{
     const [,order,content]=reminderOrder.exec(said)??[];
     if(order&&!reminderWithdrawn.test(content.trim()))said=order;
   }
+  if(tool==="save_clinical_review")said=twoOrders(said)?.own??said;
   if(!genericControl.test(tool))said=said.replace(negated,(clause,action)=>
     namedActions.some(([verb,own])=>verb.test(action)&&!own.test(tool))?" ":clause);
   const limit=(pattern:RegExp)=>{said=said.replace(pattern,(clause,at)=>ordered.test(said.slice(0,at as number))?" ":clause);};
