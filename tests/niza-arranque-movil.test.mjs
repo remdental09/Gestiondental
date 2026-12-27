@@ -52,7 +52,7 @@ test("el teléfono muestra Manos libres al conocer el rol y las funciones espera
   assert.match(home, /if\(isPhoneUserAgent\(navigator\.userAgent\)\)void readAccess\(\);\s*void refresh\(\);/);
   assert.match(home, /if\(!active\|\|recordsLoaded\|\|/, "la carga completa manda sobre la inicial");
   assert.match(home, /\(!recordsReady && loadError\) \|\| needsRegistration/, "si las fichas no cargan se ve el error con «Reintentar»");
-  const gate = panel.indexOf("if (!recordsReadyRef.current && initialItem.name");
+  const gate = panel.indexOf("if (!recordsReadyRef.current && queued.requiresRecords");
   assert.ok(gate > 0 && gate < panel.indexOf("const recordsMissing"));
   assert.match(panel, /if \(recordsMissing \|\| resumeGateAtCall/);
 });

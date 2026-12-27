@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {dispatchPlan} from "../lib/niza-dispatch.ts";
 import {accountRead, coordinationScope, detachedRead, screenChangeBlocks} from "../lib/niza-coordination.ts";
 import {recoverAction} from "../lib/niza-recovery.ts";
 import {LiveStopLedger} from "../lib/live-stop-ledger.ts";
@@ -35,8 +36,10 @@ test("una lectura sin pantalla no espera la carga de fichas, ni cambia un formul
   assert.equal(accountRead("manage_clinic_operations",{action:"capabilities"}),true);
   assert.equal(accountRead("manage_clinic_operations",{action:"prepare",operation:"digest_send"}),false);
   assert.equal(accountRead("manage_clinic_operations",{action:"apply",reviewId:"r"}),false);
-  assert.match(panel,/!recordsReadyRef\.current[^\n]+!accountReadAtCall\)/);
-  assert.match(panel,/const recordsMissing = !recordsReadyRef\.current[^\n]+!accountReadAtCall;/);
+  assert.equal(dispatchPlan("manage_clinic_operations",{action:"list",area:"aranceles"}).requiresRecords,false);
+  assert.equal(dispatchPlan("manage_clinic_operations",{action:"apply"}).requiresRecords,true);
+  assert.match(panel,/!recordsReadyRef\.current && queued\.requiresRecords/);
+  assert.match(panel,/const recordsMissing = !recordsReadyRef\.current && dispatch\.requiresRecords/);
   assert.match(panel,/\(!independentRead \|\| originalView\(\)\)/);
   assert.match(panel,/const present = async[^\n]+\n\s*if \(independentRead && !originalView\(\)\) return;/);
 });

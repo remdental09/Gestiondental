@@ -148,6 +148,8 @@ export class EngineSwitch {
   private guideText = "";
   private lock: Promise<unknown> = Promise.resolve();
   private waiting = 0;
+  private selection?: {engine:NizaEngine; area?:ClinicalArea; tail:Promise<unknown>;
+    result:Promise<{loaded:boolean;engine:NizaEngine|"todos";message:string}>; observers:Set<Report>};
   constructor(send: Send, all: readonly Named[], timeoutMs = ENGINE_CONFIRM_MS, instructions: Partial<Record<NizaEngine | "todos", string>> = {}) {
     this.send = send;
     this.all = all;
@@ -157,6 +159,7 @@ export class EngineSwitch {
   }
   /** Reescribe los instructivos guardados (p. ej. al pasar de modo con pantalla a manos libres), para que el próximo select_engine no los revierta. */
   mapInstructions(change: (text: string) => string): void {
+    this.selection=undefined;
     this.instructions = Object.fromEntries(Object.entries(this.instructions).map(([engine, text]) => [engine, typeof text === "string" ? change(text) : text]));
   }
   /** Entrega ya a la sesión abierta los instructivos cambiados con mapInstructions, sin cambiar de motor. */
@@ -308,17 +311,31 @@ export class EngineSwitch {
   }
   /** Carga un motor y devuelve el resultado para el modelo. */
   select(engine: NizaEngine, report?: Report, area?:ClinicalArea): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
-    return this.exclusive(async () => {
+    // Compartir solo solicitudes contiguas e idénticas. Una guía, recarga u otro
+    // motor cambia la cola y exige un acuse propio, incluso si luego se vuelve al primero.
+    const group=engine==="clinico"?area:undefined;
+    const previous=this.selection;
+    if(previous&&previous.tail===this.lock&&previous.engine===engine&&previous.area===group){
+      if(report)previous.observers.add(report);
+      return previous.result;
+    }
+    const observers=new Set<Report>();
+    if(report)observers.add(report);
+    const result=this.exclusive(async () => {
       const attempts: Parameters<Report>[]=[];
-      const group=engine==="clinico"?area:undefined;
       this.target=group??engine;
-      const result=await this.selectNow(engine,(stage,code)=>attempts.push([stage,code]),group);
-      if(result.loaded)this.area=result.engine==="clinico"?group:undefined;
-      // El reintento intermedio no invalida un acuse final correcto.
-      attempts.forEach(([stage,code],index)=>report?.(stage,
-        code==="failed" && (result.loaded || index<attempts.length-1) ? "waiting" : code));
-      return result;
+      const selected=await this.selectNow(engine,(stage,code)=>attempts.push([stage,code]),group);
+      if(selected.loaded)this.area=selected.engine==="clinico"?group:undefined;
+      for(const observer of observers)try{
+        attempts.forEach(([stage,code],index)=>observer(stage,
+          code==="failed" && (selected.loaded || index<attempts.length-1) ? "waiting" : code));
+      }catch{/* Un observador no decide el resultado de la carga. */}
+      return selected;
     });
+    this.selection={engine,area:group,tail:this.lock,result,observers};
+    const clear=()=>{if(this.selection?.result===result)this.selection=undefined;};
+    void result.then(clear,clear);
+    return result;
   }
   private async selectNow(engine: NizaEngine, report?: Report, area?:ClinicalArea): Promise<{ loaded: boolean; engine: NizaEngine | "todos"; message: string }> {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
