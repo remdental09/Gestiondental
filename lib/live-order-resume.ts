@@ -47,6 +47,7 @@ export class OrderAfterStop {
   private boundary=false;
   // Solo un turno con palabras aceptado por LiveInputTurns, nunca speech_started.
   beginPhrase(){ if(this.stopped)this.boundary=true; }
+  get settledText(){ return this.text; }
   get hasWordsAfterStop(){return this.fresh;}
   complete(text:string,now:number){
     if(!this.stopped||!text.trim())return;
@@ -81,4 +82,15 @@ export class OrderAfterStop {
    * la frase; la que venía de la orden detenida sigue cancelada aunque la orden nueva reanude.
    */
   mayBelong(responseStartedAt: number): boolean { return this.stopped && this.fresh && responseStartedAt >= this.startedAt; }
+}
+
+// Una orden de continuación por sí sola permite un único paso relativo.
+// Nunca recuperar clics, referencias de elementos, argumentos libres ni escrituras.
+export function continueMotion(text:string){
+  return /^(?:(?:niza|nisa|oye|ya|ahora|por favor) )*(?:continua|sigue|reanuda|retoma)(?: (?:por favor|porfa|ahora|niza))?$/.test(normalizeHangUp(text));
+}
+export function relativeStep(args:Record<string,unknown>){
+  const direction=args.direction;
+  if(args.ref || !(direction==="down"||direction==="up"||direction==="left"||direction==="right"))return;
+  return {direction,amount:"little"};
 }

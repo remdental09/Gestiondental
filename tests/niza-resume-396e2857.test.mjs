@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {OrderAfterStop,resumesWork,ORDER_SETTLE_MS} from "../lib/live-order-resume.ts";
+import {OrderAfterStop,resumesWork,ORDER_SETTLE_MS,continueMotion,relativeStep} from "../lib/live-order-resume.ts";
 import {LiveStopLedger} from "../lib/live-stop-ledger.ts";
 import {isStopUiOrder} from "../lib/live-scroll-control.ts";
 import {validCausalTimeline} from "../lib/niza-causal-trace.ts";
@@ -89,4 +89,28 @@ test("El límite del informe no recicla una escritura cancelada ni su permiso",(
  assert.equal(ledger.blocks("old","write","save_budget_draft"),true);
  assert.equal(ledger.uninterrupted(before),false);
  assert.equal(ledger.uninterrupted(ledger.pauseId),true);
+});
+
+import {LiveOrchestrator} from "../lib/live-orchestrator.ts";
+
+test("d26247fc · antes de queue_enter no se ejecuta list_buttons si cambia la sesión o se pierde el canal",async()=>{
+ for(const changeSession of [true,false]){
+  const queue=new LiveOrchestrator(),epoch=queue.beginSession();
+  let open=true,entered=false;
+  const pending=queue.enqueue(epoch,()=>open,async()=>{entered=true;},true);
+  if(changeSession)queue.endSession();
+  else open=false;
+  await pending;
+  assert.equal(entered,false);
+  const next=queue.beginSession();
+  await queue.enqueue(next,()=>true,async()=>{entered=true;});
+  assert.equal(entered,true);
+ }
+});
+test("Continúa sin herramienta solo admite el desplazamiento relativo sin destino",()=>{
+ for(const s of ["Continúa","Niza, sigue por favor","Reanuda"])assert.ok(continueMotion(s));
+ for(const s of ["no continúes","si te digo continúa","continúa guardando","espera",""])assert.equal(continueMotion(s),false);
+ for(const args of [{ref:"r1",direction:"down"},{direction:"bottom"},{direction:"top"},{name:"press_button"}])
+   assert.equal(relativeStep(args),undefined);
+ assert.deepEqual(relativeStep({direction:"down",amount:"page",other:123}),{direction:"down",amount:"little"});
 });

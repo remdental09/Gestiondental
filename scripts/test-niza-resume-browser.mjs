@@ -27,10 +27,16 @@ const profiles=[
 import rows from '../tests/fixtures/niza-resume-396e2857.json' with {type:"json"};
 try{for(const [profile,options] of profiles){
  const page=await browser.newPage(options);
+ const events=[];
  const errors=[];page.setDefaultTimeout(20000);
  page.on("pageerror",e=>errors.push(e.message));
  await page.route("**/*",async route=>{
  const path=new URL(route.request().url()).pathname;
+ if(path==="/api/live/operations"){
+   const batch=route.request().postDataJSON();
+   events.push(...batch);
+   return route.fulfill({json:{recorded:true,receipts:batch.map(({id,result})=>({id,result}))}});
+ }
  if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta charset="utf-8"><meta name="viewport" content="width=device-width"><main style="height:4500px"><button>Imaginología</button></main><div id="app"></div>'});
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
    if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
@@ -102,7 +108,53 @@ try{for(const [profile,options] of profiles){
  const again=await call('scroll_screen',down,'Continúa',true);
  assert(again.y>blocked.y&&!again.blocked);
  await call("stop_ui_actions",{},"Detente",true);
+ // Reproducir una causa posible de d26247fc. El canal deja de estar disponible
+ // entre la recepción y la microtarea de ejecución. La voz siguiente
+ // es un control de laboratorio, sin una llamada de desplazamiento del modelo.
+ const say=(id,voice,final=true)=>page.evaluate(({id,voice,final})=>{
+    mock.emit({type:'input_audio_buffer.speech_started',item_id:id});
+    mock.emit({type:'session.input_transcript.delta',delta:voice,item_id:id,event_id:id+'d'});
+    if(final)mock.emit({type:'session.input_transcript.done',transcript:voice,item_id:id,event_id:id+'f'});
+ },{id,voice,final});
+ await page.evaluate(()=>{
+   mock.emit({type:"response.event",event:{type:"response.created",response:{id:"drop"}}});
+   mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"drop",item:{type:"function_call",call_id:"drop",name:"list_buttons",arguments:"{}"}}});
+   mock.readyState="closing";
+ });
+ await page.waitForTimeout(200);
+ await page.evaluate(()=>{mock.readyState="open";mock.emit({type:"response.event",event:{type:"response.done",response:{id:"drop"}}})});
+ await say('deny','No continúes');
+ await page.waitForTimeout(1100);
+ assert.equal(await page.evaluate(()=>scrollY),again.y);
+ await say('resume','Continúa',profile!=="Android");
+ await page.waitForFunction(y=>scrollY>y,again.y,{timeout:3500});
+ await page.waitForTimeout(650);
+ const y=await page.evaluate(()=>scrollY);
+ console.log(profile,"Continúa sin segunda llamada",again.y,y);
+ const late=await call("scroll_screen",down);
+ assert.equal(late.y,y);
+ assert.equal(late.done,true);
+ const opposite=await call("scroll_screen",{direction:"up"});
+ assert.equal(opposite.y,y);
+ assert.equal(opposite.done,false);
+ await call("stop_ui_actions",{},"Detente",true);
+ await say("repeated","Continúa");
+ await say("override","Detente");
+ await page.waitForTimeout(750);
+ assert.equal(await page.evaluate(()=>scrollY),y);
+ await call("stop_ui_actions",{},"Detente",true);
+ // El final llega después de estabilizar el parcial, antes del paso local.
+ await say("correction","Continúa",false);
+ await page.waitForTimeout(1050);
+ await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Continúa subiendo",item_id:"correction",event_id:"correctionf"}));
+ await page.waitForTimeout(650);
+ assert.equal(await page.evaluate(()=>scrollY),y);
+ const corrected=await call("scroll_screen",{direction:"up",amount:"little"});
+ assert(corrected.y<y&&corrected.done);
+ await call("stop_ui_actions",{},"Detente",true);
  const newSection=await call("open_section",{section:"Inicio"},"Muéstrame inicio en pantalla",true);
  assert(!newSection.blocked&&newSection.section==="Inicio");
+ const lost=events.find(e=>e.tool==="list_buttons"&&e.result==="interrupted");
+ assert.equal(lost?.signal,"connection",JSON.stringify(events.map(e=>[e.tool,e.result,e.signal]).slice(-20)));
  assert.deepEqual(errors,[]);await page.close();
 }}finally{await browser.close()}

@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Continuación por voz · 27 de diciembre de 2026
+
+En d26247fc la lectura list_buttons terminó antes de entrar en cola. No consta una orden de parada ni la causa exacta. Se distinguen sesión reemplazada, canal cerrado y espera de cola. Tras una pausa, «continúa» permite un paso corto de desplazamiento relativo reciente en la misma vista si Live no envía la herramienta. La orden nueva pasa por la cola y no repite clics ni escrituras. El ensayo de navegador usa transcripciones simuladas.
+
 ## Reanudación del control de pantalla · 27 de diciembre de 2026
 
 En el recorrido 396e2857 de PC, stop_ui_actions precedió a cuatro bloqueos en 66 segundos. Faltan eventos y la transcripción completa. No se deduce de esa llamada que el profesional haya dicho «detente». La pausa se ejecuta de inmediato una sola vez. La lectura sigue disponible y el diagnóstico registra el origen observado. Un turno nuevo con palabras puede reactivar el control, incluso con una orden de desplazamiento sin final de transcripción. El silencio por sí mismo no lo reactiva. Las órdenes canceladas no se restauran al reanudar.
