@@ -114,3 +114,18 @@ export function releaseVerdict(report:LearningReport){
   }
   return !seen||missing?"insufficient":improved?"candidate":"unchanged";
 }
+
+// Correcciones visuales privadas. Solo se propone una etiqueta para volver a buscar
+// en el DOM. El punto marcado nunca se convierte en un clic ni se exporta por MCP.
+import type {Lesson,Target} from "./niza-visual-evidence.ts";
+import {normalizeLabel,unaskedDestructive} from "./live-labels.ts";
+import {audioRetention} from "./niza-audio-incident.ts";
+export function learnedControl(lessons:Lesson[],target:Target,now=Date.now()){
+  const q=normalizeLabel(target.query);
+  if(q.length<2||!target.section||target.query.length>120)return;
+  const hits=lessons.filter(l=>l.at>now-audioRetention&&l.at<=now+60000&&l.section===target.section&&
+    l.tab===target.tab&&l.tool===target.tool&&l.context===target.context&&normalizeLabel(l.query)===q);
+  if(!hits.length||new Set(hits.map(h=>normalizeLabel(h.label))).size!==1)return;
+  const label=hits[0].label;
+  if(!unaskedDestructive(label,q))return label;
+}

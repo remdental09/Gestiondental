@@ -1,3 +1,4 @@
+import type {VisualBackup} from "./niza-visual-backup.ts";
 import { desktopBridge, desktopFrames } from "./live-desktop-video.ts";
 import type { Measure } from "./niza-operation-client.ts";
 import { isLiveVoiceModel, LIVE_MODEL_SPECS } from "./live-models.ts";
@@ -123,11 +124,15 @@ export class VisualRescue {
       if(epoch===this.epoch){this.disarm();this.set("denied");}
     }
   }
+  backup?:VisualBackup;
+  private capture?:ReturnType<VisualBackup["start"]>;
   private incident?:{tool:string;turn:number;measure:Measure};
   stop(status:"unresolved"|"retry_ok"|"rescue_timeout"="unresolved"){
     const incident=this.incident;
     this.incident=undefined;
     incident?.measure.endStall(status);
+    const capture=this.capture;this.capture=undefined;
+    try{capture?.finish(incident?.measure.terminal);}catch{/* El video siempre debe cerrarse. */}
     const track=this.live;
     if(!track)return;
     this.live=undefined;
@@ -186,6 +191,11 @@ export class VisualRescue {
         const ok=pending.turn===turn&&pending.tool===tool&&!obstacle&&!result.blocked&&!result.error&&!result.partial&&
           !result.inProgress&&!result.uncertain&&!result.needsConfirmation&&!result.needsVoiceConfirmation&&!result.needsClarification&&
           (tool==="find_ui_element"?Number(result.total)>0:result.done===true||result.pressed===true);
+        if(this.capture&&pending.turn===turn&&tool!=="stop_ui_actions"&&!result.cancelled&&!result.blocked&&!result.needsVoiceConfirmation){
+          try{await this.capture.follow(tool,args??{},!obstacle&&!result.error&&!result.partial&&!result.uncertain&&
+            !result.inProgress&&result.verified!==false&&(result.done===true||result.pressed===true));}catch{}
+          if(this.incident!==pending||!current()){if(this.incident===pending)this.stop();return output;}
+        }
         this.stop(ok?"retry_ok":"unresolved");
         if(!obstacle)return output;
       }
@@ -234,6 +244,7 @@ export class VisualRescue {
       if(!current()||document.hidden||!valid()){this.stop();return output;}
       track.enabled=true;
       this.incident?.measure.step("video_on","ok");
+      if(this.incident)try{this.capture=this.backup?.start(track,tool,args??{},()=>current()&&valid());}catch{}
       this.tell?.("Se comparte temporalmente la vista de SpeakDent. "+hint+" No anuncies este cambio.");
       // Deja pasar los primeros fotogramas antes de continuar la delegación.
       await new Promise(resolve=>setTimeout(resolve,650));

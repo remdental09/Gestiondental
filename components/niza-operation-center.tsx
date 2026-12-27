@@ -8,6 +8,7 @@ import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/n
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
 import {EngineHealth} from "./niza-engine-health";
+import { NizaVisualIncidents } from "./niza-visual-incidents";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
 
 import { incident } from "@/lib/niza-incident";
@@ -120,6 +121,7 @@ export function NizaOperationCenter(){
       <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
+    <NizaVisualIncidents onFlow={setFlow}/>
     <EngineHealth key={refresh}/>
     <NizaVoiceIncidents onFlow={setFlow}/>
     <Learning key={refresh}/>

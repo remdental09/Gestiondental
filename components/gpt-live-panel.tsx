@@ -78,7 +78,8 @@ import { dictationWithNumbering, getNizaNumbering, numberingInstruction, numberi
 import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
-import { liveComputerNames, preciseControl, runLiveComputer } from "@/lib/live-computer";
+import { VisualBackup } from "@/lib/niza-visual-backup";
+import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { QuietQuestions, requiredQuestion } from "@/lib/niza-quiet-voice";
 import { NizaDesktopTask } from "@/components/niza-desktop-task";
 import { TaskMemory } from "@/lib/niza-desktop-task";
@@ -403,6 +404,16 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const enginesRef = useRef<EngineSwitch | null>(null);
   const [rescueState,setRescueState]=useState<RescueState>("off");
   const [rescue]=useState(()=>new VisualRescue(setRescueState));
+  const [backupState,setBackupState]=useState({message:"",until:0});
+  const [backup]=useState(()=>new VisualBackup((message,until)=>setBackupState({message,until})));
+  useEffect(()=>{
+    if(!browserDeveloper||!taskScope||isMobilePhoneBrowser()||isPhoneUserAgent(navigator.userAgent))return;
+    backup.connect(taskScope,()=>({section:screenRef.current?.section,tab:screenRef.current?.tab}));
+    rescue.backup=backup;
+    const sync=()=>void backup.refresh();
+    window.addEventListener("focus",sync);
+    return ()=>{window.removeEventListener("focus",sync);rescue.backup=undefined;backup.close();};
+  },[browserDeveloper,taskScope,backup,rescue]);
   const browserDeveloperRef=useRef(browserDeveloper);
   useLayoutEffect(()=>{
     browserDeveloperRef.current=browserDeveloper;
@@ -4491,7 +4502,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     if(search)stall?.step(item.name==="look_at_screen"?"visual_view":"visual_list","ok");
                     stall?.startStall(reason);
                     return stall;
-                  },callArgs,()=>preciseControl(callArgs,item.name));
+                  },callArgs,()=>backup.lookup(item.name,callArgs));
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
               }
               // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.
@@ -5529,9 +5540,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     <div data-testid="gpt-live-rescue" style={rescueState==="sharing" && floating?{visibility:"visible",position:"fixed",bottom:16,right:16,maxWidth:"min(22rem,90vw)"}:undefined} className={"max-w-sm rounded-xl border px-3 py-2 text-left text-xs "+(rescueState==="sharing"?"border-red-500 bg-red-50 text-red-900":"border-[#d9d5e4] bg-white text-[#473a6d]")}>
       <p role="status" className="font-semibold">{rescueState==="standby"?"Pestaña autorizada · sin enviar video":rescueState==="sharing"?"Enviando video a GPT-Live 1.2 · máximo 12 s":rescueState==="desktopOff"?"Rescate desactivado · habilítalo en la barra de SpeakDent":rescueState==="desktopReady"||rescueState==="armed"?"Rescate visual listo · sin enviar video":rescueState==="asking"?"Elige esta pestaña de SpeakDent":rescueState==="denied"?"Sin captura. Elige solo esta pestaña.":"Rescate visual automático"}</p>
       {rescueState==="desktopOff"||rescueState==="desktopReady"?null:rescueState==="standby"||rescueState==="armed"||rescueState==="sharing"||rescueState==="asking"?
-        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>rescue.disarm()}>Detener rescate y quitar permiso</button>:
+        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>{backup.revoke();rescue.disarm();}}>Detener rescate y quitar permiso</button>:
         <><p className="mt-1">Solo si falla un control, GPT-Live verá esta pestaña, incluidos los datos visibles. El permiso se conserva entre llamadas hasta que lo retires, cierres sesión o recargues o cierres la pestaña. Chrome mantendrá visible el indicador. El video tiene costo adicional.</p>
         <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={e=>{if(e.isTrusted)void rescue.authorize();}}>Autorizar esta pestaña</button></>}
+      {browserDeveloper&&taskScope&&<div className="mt-1 border-t pt-1">
+        {backupState.message&&<p role="status" className="break-words">{backupState.message}</p>}
+        {backupState.until>0?<button type="button" className="min-h-8 underline" onClick={()=>backup.revoke()}>Desactivar respaldo · hasta {new Date(backupState.until).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"})}</button>:
+          <details>
+            <summary className="min-h-8 cursor-pointer font-semibold underline">Respaldar rescates · 30 min</summary>
+            <p>Se guardarán capturas al inicio y al final de cada rescate. Pueden incluir datos clínicos visibles. Se cifran durante 7 días para tu cuenta de desarrollo. Puedes borrarlas en el Centro de Diagnóstico.</p>
+            <button type="button" className="min-h-8 font-semibold underline" onClick={e=>{if(e.isTrusted)void backup.arm();}}>Autorizar respaldo privado por 30 min</button>
+          </details>}
+      </div>}
       {rescueState==="sharing" && floating && <button type="button" onClick={finishSession} className="ml-3 min-h-8 font-semibold underline">Colgar</button>}
     </div>
   );
