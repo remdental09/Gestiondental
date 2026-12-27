@@ -56,17 +56,18 @@ export class VisualBackup{
       if(n===this.generation&&Array.isArray(r.lessons))this.lessons=r.lessons;
     }catch{/* La búsqueda normal funciona sin correcciones. */}
   }
-  async arm(){
+  async arm(expired?:()=>void){
     const scope=this.scope,signal=this.abort.signal;
-    if(!scope||this.grant)return;
+    if(!scope||this.grant)return false;
     try{
-      const g=await visualRequest<Grant>("arm",{scope,consent:true},undefined,signal);
-      if(signal.aborted||g.scope!==scope||g.until<=Date.now()||!g.grant)return;
+      const g=await visualRequest<Grant>("shift",{scope,consent:true},undefined,signal);
+      if(signal.aborted||this.scope!==scope||g.scope!==scope||!Number.isSafeInteger(g.until)||g.until<=Date.now()||!g.grant?.startsWith("day."))return false;
       this.grant=g;
       clearTimeout(this.timer);
-      this.timer=setTimeout(()=>this.revoke(),g.until-Date.now());
+      this.timer=setTimeout(()=>{if(this.grant===g){this.revoke();expired?.();}},g.until-Date.now());
       this.notify("Respaldo privado activo",g.until);
-    }catch{if(!signal.aborted)this.notify("No se pudo activar el respaldo.",0);}
+      return true;
+    }catch{if(!signal.aborted)this.notify("No se pudo activar el respaldo.",0);return false;}
   }
   revoke(){
     clearTimeout(this.timer);this.abort.abort();this.abort=new AbortController();

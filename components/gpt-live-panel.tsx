@@ -79,6 +79,7 @@ import { dictationWithNumbering, getNizaNumbering, numberingInstruction, numberi
 import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
+import { NizaRescueControl } from "@/components/niza-rescue-control";
 import { VisualBackup } from "@/lib/niza-visual-backup";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
 import { QuietQuestions, requiredQuestion } from "@/lib/niza-quiet-voice";
@@ -5584,25 +5585,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   </div>;
   // Pantalla del micrófono (app instalada): se queda ahí mientras Niza escucha, para consultar sin tocar la app (p. ej. manejando).
   // Solo «Ir a SpeakDent» (con la conversación terminada) entra a la aplicación.
-  const rescueControl=wakeDevice==="desktop" && !chatOpen && (voiceStatus==="connected"||rescueState==="standby") && rescueState!=="off" && (
-    <div data-testid="gpt-live-rescue" style={rescueState==="sharing" && floating?{visibility:"visible",position:"fixed",bottom:16,right:16,maxWidth:"min(22rem,90vw)"}:undefined} className={"max-w-sm rounded-xl border px-3 py-2 text-left text-xs "+(rescueState==="sharing"?"border-red-500 bg-red-50 text-red-900":"border-[#d9d5e4] bg-white text-[#473a6d]")}>
-      <p role="status" className="font-semibold">{rescueState==="standby"?"Pestaña autorizada · sin enviar video":rescueState==="sharing"?"Enviando video a GPT-Live 1.2 · máximo 12 s":rescueState==="desktopOff"?"Rescate desactivado · habilítalo en la barra de SpeakDent":rescueState==="desktopReady"||rescueState==="armed"?"Rescate visual listo · sin enviar video":rescueState==="asking"?"Elige esta pestaña de SpeakDent":rescueState==="denied"?"Sin captura. Elige solo esta pestaña.":"Rescate visual automático"}</p>
-      {rescueState==="desktopOff"||rescueState==="desktopReady"?null:rescueState==="standby"||rescueState==="armed"||rescueState==="sharing"||rescueState==="asking"?
-        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={()=>{backup.revoke();rescue.disarm();}}>Detener rescate y quitar permiso</button>:
-        <><p className="mt-1">Solo si falla un control, GPT-Live verá esta pestaña, incluidos los datos visibles. El permiso se conserva entre llamadas hasta que lo retires, cierres sesión o recargues o cierres la pestaña. Chrome mantendrá visible el indicador. El video tiene costo adicional.</p>
-        <button type="button" className="mt-1 min-h-8 font-semibold underline" onClick={e=>{if(e.isTrusted)void rescue.authorize();}}>Autorizar esta pestaña</button></>}
-      {browserDeveloper&&taskScope&&<div className="mt-1 border-t pt-1">
-        {backupState.message&&<p role="status" className="break-words">{backupState.message}</p>}
-        {backupState.until>0?<button type="button" className="min-h-8 underline" onClick={()=>backup.revoke()}>Desactivar respaldo · hasta {new Date(backupState.until).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"})}</button>:
-          <details>
-            <summary className="min-h-8 cursor-pointer font-semibold underline">Respaldar rescates · 30 min</summary>
-            <p>Se guardarán capturas al inicio y al final de cada rescate. Pueden incluir datos clínicos visibles. Se cifran durante 7 días para tu cuenta de desarrollo. Puedes borrarlas en el Centro de Diagnóstico.</p>
-            <button type="button" className="min-h-8 font-semibold underline" onClick={e=>{if(e.isTrusted)void backup.arm();}}>Autorizar respaldo privado por 30 min</button>
-          </details>}
-      </div>}
-      {rescueState==="sharing" && floating && <button type="button" onClick={finishSession} className="ml-3 min-h-8 font-semibold underline">Colgar</button>}
-    </div>
-  );
+  const canRescue=browserDeveloper&&!!taskScope&&wakeDevice==="desktop"&&!isMobilePhoneBrowser();
+  const rescueControl=wakeDevice==="desktop"&&(canRescue||rescueState!=="off")&&
+    <NizaRescueControl rescue={rescue} state={rescueState} developer={canRescue} floating={floating}
+      message={backupState.message} until={backupState.until} finish={finishSession}/>;
   if (floating && launcher && !draft) {
     const exhausted = creditView?.level === "agotado";
     const listening = voiceStatus === "connected" && !chatOpen;
@@ -5658,6 +5644,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           {audioNotice === "mic" ? "Reactivar micrófono" : audioNotice==="connection"?"Cerrar conexión interrumpida":"Reanudar voz de Niza"}
         </button>}
         </>}
+        {rescueControl}
         {reviewFallback}
         {chatPanel}
         {!expandedChat && <>
@@ -5666,7 +5653,6 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         {reportMissing && voiceStatus === "connected" && <p role="status" className="max-w-xs rounded-lg bg-white p-2 text-sm text-[#473a6d]">Aún no se oye el resultado. Revisa la pantalla antes de repetir la operación.</p>}
         {idleNotice && !sessionOpen && <p role="status" className="max-w-xs text-sm text-[#473a6d]" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         {handoffStatus}
-        {rescueControl}
         {!chatOpen && startupDetails}
         {!chatOpen && creditBar && <div className="w-full max-w-sm text-left">{creditBar}</div>}
         <p className={"max-w-sm text-xs text-[#6b6a7c]" + (anyWakeArmed ? "" : " [@media(max-height:700px)]:hidden")} data-testid="niza-launcher-screen-note">{phoneWake && claps.armed ? "Los aplausos funcionan con la app abierta y la pantalla encendida." : phoneWake && wake.armed ? "«Niza, despierta» funciona con la app abierta y la pantalla encendida. Al desbloquear el teléfono vuelve a escuchar sola." : "Niza escucha solo con la app abierta y la pantalla encendida."}</p>
@@ -5683,6 +5669,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   if (compactView) {
     return (
       <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
+        {rescueControl&&<div className="absolute bottom-full right-0 mb-2 max-w-xs">{rescueControl}</div>}
         {wakeControl()}
         {captureControl}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
@@ -5700,6 +5687,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   if (floating && !sessionOpen && !draft && !error && !chatOpen) {
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
+        {rescueControl}
         {reviewFallback}{handoffStatus}
         {wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
           <NizaDesktopTask start={() => { quietRequested.current = true; void startSession(); }} />}

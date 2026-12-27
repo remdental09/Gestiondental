@@ -8,7 +8,9 @@ const prefix=(at:number,owner:string)=>root+day(at)+"/"+owner+"/";
 const key=(e:Entry,owner:string)=>prefix(e.at,owner)+e.at+"-"+e.id;
 const valid=(e:Entry,now:number)=>Number.isSafeInteger(e.at)&&e.at>now-audioRetention&&e.at<=now+60000&&evidenceId(e.id);
 
-export async function incidentVault(bucket:R2Bucket,secret:string,owner:string){
+export async function incidentVault(bucket:R2Bucket,secret:string,owner:string,visualDayEnd?:(issued:number)=>number){
+  const consent=visualDayEnd?"visual-day-v1":"consent";
+  const expires=visualDayEnd??((issued:number)=>issued+consentWindow);
   if(!/^[a-f0-9]{64}$/.test(owner)||secret.length<24)throw Error("unavailable");
   const material=await crypto.subtle.importKey("raw",encoder.encode(secret),"HKDF",false,["deriveKey"]);
   const aes=await crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:encoder.encode(owner),info:encoder.encode(root)},
@@ -25,14 +27,14 @@ export async function incidentVault(bucket:R2Bucket,secret:string,owner:string){
   }
   return {
     async arm(now=Date.now()){
-      const bytes=await seal(encoder.encode(String(now)),"consent");
-      return {scope:owner,grant:btoa(String.fromCharCode(...bytes)),until:now+consentWindow};
+      const bytes=await seal(encoder.encode(String(now)),consent);
+      return {scope:owner,grant:btoa(String.fromCharCode(...bytes)),until:expires(now)};
     },
     async authorized(token:string,now=Date.now()){
       try{
         if(!token||token.length>120)return false;
-        const issued=Number(new TextDecoder().decode(await decode(Uint8Array.from(atob(token),v=>v.charCodeAt(0)),"consent")));
-        return issued<=now&&issued>now-consentWindow?issued:0;
+        const issued=Number(new TextDecoder().decode(await decode(Uint8Array.from(atob(token),v=>v.charCodeAt(0)),consent)));
+        return issued<=now&&now<expires(issued)?issued:0;
       }catch{return 0;}
     },
     async store(e:Entry,bytes:Uint8Array,now=Date.now()){

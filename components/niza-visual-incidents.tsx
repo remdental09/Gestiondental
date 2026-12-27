@@ -77,7 +77,7 @@ export function NizaVisualIncidents({onFlow}:{onFlow:(flow:string)=>void}){
   return <details ref={panel} className="my-3 rounded-xl border border-[#dcd9ed] bg-white px-4 py-2 print:hidden" data-testid="niza-visual-history"
     onToggle={e=>{if(e.currentTarget.open)void run("list");else{clear();setIndex(undefined);setLocalScope("");}}}>
     <summary>Rescates visuales de Niza</summary>
-    <p className="nd-meta">En PC, activa «Respaldar rescates · 30 min» en el panel de voz y autoriza la vista. Solo tú puedes revisar tus capturas cifradas. Las imágenes y correcciones vencen a los 7 días.</p>
+    <p className="nd-meta">En PC, activa «Activar rescate visual con respaldo» y elige esta pestaña. El permiso dura hasta medianoche de Chile o hasta que salgas o recargues. Solo tú puedes revisar tus capturas cifradas. Las imágenes y correcciones vencen a los 7 días.</p>
     {message&&<p role="status" className="my-2 font-semibold">{message}</p>}
     {busy&&<p role="status">Procesando…</p>}
     {!view&&<div className="space-y-2 py-2">

@@ -31,17 +31,22 @@ const {outputFiles:[server]}=await build({stdin:{resolveDir:process.cwd(),conten
 }}]});
 const {POST,bindings,upsert}=await import("data:text/javascript;base64,"+Buffer.from(server.text).toString("base64"));
 const {outputFiles:[client]}=await build({stdin:{loader:"tsx",resolveDir:process.cwd(),contents:`
+  import {NizaRescueControl} from "./components/niza-rescue-control";
   import {createRoot} from "react-dom/client";
   import {NizaVisualIncidents} from "./components/niza-visual-incidents";
   import {VisualBackup} from "./lib/niza-visual-backup";
   import {ClinicalMonitor,ReportQueue} from "./lib/niza-operation-client";
   import {VisualRescue,reserveRescue} from "./lib/live-visual-rescue";
   createRoot(document.querySelector("#root")).render(<NizaVisualIncidents onFlow={f=>window.flow=f}/>);
-  Object.assign(window,{VisualBackup,ClinicalMonitor,ReportQueue,VisualRescue,reserveRescue});
+  Object.assign(window,{NizaRescueControl,createRoot,renderShift:(root,props)=>root.render(<NizaRescueControl {...props}/>),VisualBackup,ClinicalMonitor,ReportQueue,VisualRescue,reserveRescue});
 `},nodePaths:[resolve(root,"node_modules")],bundle:true,platform:"browser",jsx:"automatic",write:false});
 const origin="https://speakdent.cl";
 const call=(action,body,grant="")=>POST(new Request(origin+"/api/live/visual-incidents?action="+action,{method:"POST",headers:{origin,"content-type":"application/json","x-niza-grant":grant},body:JSON.stringify(body)}));
 const {scope}=await (await call("list",{})).json();
+const tick=Date.now();
+const legacy=await (await call("arm",{scope,consent:true},"day.invalid")).json();
+assert.ok(legacy.until>=tick+1800000&&legacy.until<=Date.now()+1800000);
+assert.equal((await call("shift",{scope})).status,403);
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:["--no-sandbox","--autoplay-policy=no-user-gesture-required"]});
 try{
  const page=await browser.newPage({viewport:{width:1320,height:890}});
@@ -60,6 +65,60 @@ try{
    return route.fulfill({status:res.status,contentType:"application/json",body:await res.text()});
  });
  await page.goto(origin);await page.addScriptTag({content:client.text});
+ // Edge o Chromium real, selector de pestaña simulado. Un único clic antes de la llamada.
+ await page.evaluate(scope=>{
+   const host=document.createElement("div");document.body.prepend(host);
+   const root=window.createRoot(host);
+   const props={developer:true,until:0,message:"",state:"off",floating:false,finish:()=>{}};
+   const paint=()=>window.renderShift(root,props);
+   const rescue=props.rescue=new VisualRescue(state=>{props.state=state;paint();});
+   const backup=rescue.backup=new VisualBackup((message,until)=>{Object.assign(props,{message,until});paint();});
+   backup.connect(scope,()=>({}));
+   let handle;
+   window.picks=0;
+   navigator.mediaDevices.setCaptureHandleConfig=o=>{handle=o.handle;};
+   navigator.mediaDevices.getDisplayMedia=async()=>{
+     if(window.cancelPick){window.cancelPick=false;throw new DOMException("Cancel","NotAllowedError");}
+     window.picks++;
+     const stream=document.createElement("canvas").captureStream(3);
+     const t=window.dayTrack=stream.getVideoTracks()[0];
+     t.getSettings=()=>({displaySurface:"browser"});
+     t.getCaptureHandle=()=>({handle,origin:location.origin});
+     return stream;
+   };
+   window.shift={root,rescue,backup,props};
+   paint();
+ },scope);
+ const activate=page.getByRole("button",{name:"Activar rescate visual con respaldo"});
+ await page.evaluate(()=>window.cancelPick=true);
+ await activate.click();
+ await page.getByText(/Activación incompleta/).waitFor();
+ assert.equal(await page.evaluate(()=>shift.backup.authorized()),false);
+ await activate.click();
+ await page.getByText(/Respaldo activo hasta medianoche/).waitFor();
+ assert.equal(await page.evaluate(()=>{
+   const {rescue,backup,props}=window.shift;
+   const peer={addTransceiver:()=>({currentDirection:"sendonly",sender:{}})};
+   const capabilities=RTCRtpSender.getCapabilities;
+   RTCRtpSender.getCapabilities=()=>({codecs:[{mimeType:"video/H264"}]});
+   reserveRescue(peer,false,true);RTCRtpSender.getCapabilities=capabilities;
+   for(let i=0;i<2;i++){
+     rescue.connect(peer,"gpt-live-1.2",()=>{},true);
+     if(props.state!=="armed"||!backup.authorized())return false;
+     rescue.endCall();
+     if(props.state!=="standby"||dayTrack.enabled||!backup.authorized())return false;
+   }
+   return window.picks===1;
+ }),true);
+ await page.getByRole("button",{name:"Detener rescate y respaldo"}).click();
+ await page.getByText("Respaldo desactivado").waitFor();
+ assert.ok(await page.evaluate(()=>!shift.backup.authorized()&&dayTrack.readyState==="ended"));
+ await activate.click();
+ await page.getByText(/Respaldo activo hasta medianoche/).waitFor();
+ await page.evaluate(()=>dayTrack.dispatchEvent(new Event("ended")));
+ await page.getByText("Respaldo desactivado").waitFor();
+ await page.evaluate(()=>{shift.rescue.close();shift.backup.close();shift.root.unmount();});
+ console.log("Jornada OK · un clic, dos llamadas, estado visible y revocación por botón o navegador");
  const notice=await page.evaluate(async scope=>{
    const pause=ms=>new Promise(r=>setTimeout(r,ms));
    const notes=[];

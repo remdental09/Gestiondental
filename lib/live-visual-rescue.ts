@@ -64,7 +64,7 @@ export class VisualRescue {
   private permission=(event:Event)=>{
     const enabled=(event as MessageEvent).data?.nizaEnabled;
     if(typeof enabled!=="boolean"||!this.bridge)return;
-    if(!enabled)this.stop();
+    if(!enabled){this.backup?.revoke();this.stop();}
     if(!this.live)this.set(enabled?"desktopReady":"desktopOff");
   };
   private source?:TabTrack;
@@ -101,8 +101,27 @@ export class VisualRescue {
         handle?.origin===location.origin&&handle.handle===this.key;
     }catch{return false;}
   }
-  async authorize(){
-    if(!this.video||!["available","denied"].includes(this.state)||document.hidden)return;
+  private combined=false;
+  async activateDay(){
+    if(!this.backup||this.state==="asking"||this.combined)return;
+    if(this.bridge){
+      if(this.state!=="desktopReady")return;
+      const bridge=this.bridge;
+      const ok=await this.backup.arm();
+      if(ok&&this.bridge!==bridge)this.backup?.revoke();
+      return;
+    }
+    if(desktopBridge())return;
+    await this.authorize(true);
+  }
+  deactivateDay(){
+    this.backup?.revoke();
+    if(!this.bridge)this.disarm();
+    else this.stop();
+  }
+  async authorize(day=false){
+    const beforeCall=day&&this.backup&&["off","denied"].includes(this.state);
+    if(document.hidden||(!beforeCall&&(!this.video||!["available","denied"].includes(this.state))))return;
     const epoch=++this.epoch;
     this.set("asking");
     let stream:MediaStream|undefined;
@@ -115,11 +134,18 @@ export class VisualRescue {
       const track=stream.getVideoTracks()[0] as TabTrack;
       if(track)track.enabled=false;
       if(epoch!==this.epoch || !track || !this.valid(track)||stream.getTracks().length!==1||document.hidden)throw Error();
+      if(day){
+        if(!await this.backup?.arm(()=>{if(this.source===track)this.disarm();}))throw Error();
+        if(epoch!==this.epoch||document.hidden||!this.valid(track)){
+          this.backup?.revoke();throw Error();
+        }
+        this.combined=true;
+      }
       this.source=track;
       const revoke=()=>{if(this.source===track)this.disarm();};
       track.addEventListener("ended",revoke,{once:true});
       track.addEventListener("capturehandlechange",revoke,{once:true});
-      this.set("armed");
+      this.set(this.video?"armed":"standby");
     }catch{
       stream?.getTracks().forEach(t=>t.stop());
       if(epoch===this.epoch){this.disarm();this.set("denied");}
@@ -150,7 +176,9 @@ export class VisualRescue {
     this.tell?.("Video detenido. Las imágenes anteriores son históricas. No anuncies este cambio.");
   }
   disarm(){
-    ++this.epoch;this.stop();
+    ++this.epoch;
+    if(this.combined||this.state==="asking")this.backup?.revoke();
+    this.combined=false;this.stop();
     if(this.bridge){
       this.bridge.removeEventListener("message",this.permission);
       this.bridge=undefined;
@@ -173,6 +201,7 @@ export class VisualRescue {
     }else if(this.bridge||this.source||this.key||this.state!=="off")this.disarm();
   }
   close(){
+    this.backup?.revoke();
     this.endCall();
     if(this.source)this.disarm();
   }
@@ -217,11 +246,12 @@ export class VisualRescue {
         const measure=report(reason);
         if(measure)this.incident={tool,turn,measure};
       }
+      if(this.combined&&!this.backup?.authorized()){this.disarm();return output;}
       const source=this.source;
       const bridge=this.bridge;
       if(!this.video||(!source&&!bridge))return output;
       if(bridge&&this.state!=="desktopReady"&&!this.live){this.stop();return output;}
-      const valid=()=>source?this.valid(source):!!bridge&&this.bridge===bridge&&document.hasFocus();
+      const valid=()=>source?this.valid(source)&&(!this.combined||this.backup?.authorized()===true):!!bridge&&this.bridge===bridge&&document.hasFocus();
       if(document.hidden||document.querySelector('input[type="password"]:not([hidden])')||
         !valid()){this.stop();return output;}
       if(this.live){
