@@ -151,7 +151,7 @@ test("jornada clínica: ningún paso depende de clic o teclado y lo que escribe 
   const source = readFileSync(new URL("../lib/live-clinical.ts", import.meta.url), "utf8");
   const writes = source.match(/export const liveWrites = \[([^\]]*)\]/)[1];
   for (const tool of ["set_tooth_surface", "set_appointment_status", "register_budget_payment"].filter(name => writes.includes(name) || name === "register_budget_payment")) assert.ok(engineHomes(tool).length > 0, tool);
-  assert.match(source, /fn\.name === "mark_teeth"/, "marcar el odontograma pide el sí hablado");
+  assert.match(source, /const direct = \[[^\]]*"mark_teeth"/, "marcar el odontograma vale con la orden y se relee");
   assert.match(source, /fn\.name === "save_clinical_review"/, "guardar una revisión clínica pide el sí hablado");
   const budget = readFileSync(new URL("../lib/live-budget.ts", import.meta.url), "utf8");
   assert.match(budget, /register_budget_payment con reviewId exacto, lee su pregunta y solo tras el sí repite con confirmationId/, "el cobro pide revisión y confirmación hablada");

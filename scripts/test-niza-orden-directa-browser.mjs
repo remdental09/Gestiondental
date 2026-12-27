@@ -41,6 +41,20 @@ const recipe=["fill_clinical_document",{kind:"receta",patientId:101,save:true}];
 const consent={tool:["fill_clinical_document",{kind:"consentimiento",patientId:101,documentId:9,email:true}]};
 const erase=["delete_reminder",{id:7}];
 const cases=[
+ // 27-dic: marcar piezas vale con la orden. `runs`: piezas escritas; sin orden oída o si borra un hallazgo, una pregunta (`asks`).
+ ...[["Marca la 16 con corona","",1],["Marca la 16 con corona"," gracias",1],["Marca la 16 con corona"," no, espera",0],["Abre un poco más la boca","",0,true],["Marca la 16 sana","",0,true,"Sin hallazgos"]].map(([order,rest,runs,asks,status="Corona"])=>
+  ({name:"odontograma con la orden: «"+order+rest+"»",tool:["mark_teeth",{patientId:101,fullName:"Ficha Ficticia",changes:[{tooth:"1.6",status}]}],chart:true,order,rest,runs,asks:!!asks})),
+ // Lo que se oye en la misma frase mientras se relee la ficha, justo antes de escribir (solo el teléfono relee antes).
+ ...[[", no marques nada",0],[", mejor la 15",0],[" gracias",1]].map(([meanwhile,runs])=>
+  ({name:"odontograma con la orden, al releer: «"+meanwhile+"»",tool:["mark_teeth",{patientId:101,fullName:"Ficha Ficticia",changes:[{tooth:"1.6",status:"Corona"}]}],chart:true,order:"Marca la 16 con corona",rest:"",meanwhile,runs,asks:false,phoneOnly:true})),
+ ...[
+  ["corregir una imagen","Corrige la nota de esa imagen",["manage_patient_image",{patientId:101,imageId:5,operation:"update",metadata:{note:"Nota ficticia"}}],1],
+  ["eliminar una imagen","Elimina esa imagen",["manage_patient_image",{patientId:101,imageId:5,operation:"delete"}],0],
+  ["bloquear una hora","Bloquea el box mañana de diez a once",["create_agenda_block",{boxId:1,boxName:"Box 1",day:"2030-01-10",start:"10:00",end:"11:00",repeat:"none",previewToken:"fixture"}],1],
+  ["bloquear cada semana","Bloquea el box todas las semanas",["create_agenda_block",{boxId:1,boxName:"Box 1",day:"2030-01-10",start:"10:00",end:"11:00",repeat:"weekly",until:"2030-02-10",previewToken:"fixture"}],0],
+  ["crear un box","Crea un box",["manage_clinic_operations",{action:"prepare",operation:"box_create",fields:{name:"Box ficticio",kind:"box",color:"#112233"}}],1],
+  ["cambiar un precio","Cambia el precio",["manage_clinic_operations",{action:"prepare",operation:"tariff_price",fields:{code:"A1",price:1000}}],0]
+ ].map(([label,order,tool,runs])=>({name:"la orden basta: "+label,tool,chart:true,order,rest:"",runs,asks:!runs})),
  // Sin aviso de «frase terminada» en ningún momento. Niza repite la eliminación sin decir a qué pregunta responde. `runs`: eliminaciones.
  ...[["Sí, elimínalo",1],["Sí",1],["Abre un poco más la boca",0],["No, déjalo",0],["-",0]].map(([heard,runs])=>({name:"una sola pregunta: «"+heard+"»",tool:erase,erase:true,heard,runs})),
  {name:"una sola pregunta: otro recordatorio",tool:erase,erase:true,heard:"Sí",other:true,runs:0},
@@ -97,14 +111,14 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({erase:erasing,says,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+ for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({chart,order,asks,meanwhile,erase:erasing,says,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
   if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=["save_clinical_review","save_periodontal_exam"].includes(toolName);
   const delivery=args.email===true;
   const to="test@example.invalid";
-  let sent=0,previews=0,issued=0,deleted=0;
+  let sent=0,previews=0,issued=0,deleted=0,marks=0,note="",heardMeanwhile=false;
   // Voz nueva en el micrófono entre la autorización y el envío; con palabras, salvo el ruido.
   const interrupt=async()=>{
    await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(400);
@@ -121,6 +135,21 @@ try{
    }
    const body=request.postData()?.startsWith("{")?request.postDataJSON():{};
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck||resume?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
+   if(chart&&path==="/api/clinical")return route.fulfill({json:{clinicalImages:[{id:5,patientId:101,name:"Foto ficticia",kind:"Radiografía",tooth:null,note}]}});
+   if(chart&&path==="/api/images/5"){marks++;note=body.metadata?.note??note;return route.fulfill({json:{ok:true}});}
+   if(chart&&path==="/api/box"){if(request.method()!=="GET")marks++;return route.fulfill({json:{boxes:marks?[{id:1,name:"Box ficticio",kind:"box",color:"#112233",enabled:true}]:[],box:{id:1,name:"Box ficticio",kind:"box",color:"#112233",enabled:true}}});}
+   if(chart&&path==="/api/live/action"&&body.name==="create_agenda_block"){marks++;return route.fulfill({json:{ok:true,saved:true,verified:true,block:{id:1}}});}
+   if(meanwhile&&!heardMeanwhile&&path==="/api/live/action"&&body.name==="get_dental_chart"){
+    heardMeanwhile=true;
+    await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+200}),meanwhile);
+    await page.waitForTimeout(150);
+   }
+   if(chart&&path==="/api/live/action"&&body.name==="get_dental_chart")
+    return route.fulfill({json:{found:true,patient:{id:101,name:"Ficha Ficticia"},odontogram:{teeth:marks?{16:"Corona"}:{}},odontogramUpdatedAt:marks?"v2":"v1"}});
+   if(chart&&path==="/api/live/action"&&body.name==="set_tooth_status"){
+    assert.equal(body.args.toothFDI,16);assert.equal(body.approved,true);marks++;
+    return route.fulfill({json:{saved:true,verified:true,patientId:101,chartVersion:"v2"}});
+   }
    if(path==="/api/live/action"&&body.name==="find_patient")return route.fulfill({json:{mobileIdentified:"name",matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
    if(path==="/api/recordatorios"){
     if(body.action==="remove")deleted++;
@@ -164,7 +193,9 @@ try{
   });
   try{
    await page.goto(base+"/");
-  if(isRecipe||isReview)await page.evaluate(pending=>{window.recipe=true;window.pendingEvolution=pending},!!says);
+  // La página real envuelve fetch (app/page.tsx): sin eso, las herramientas que lo guardan no pueden llamarlo.
+  if(chart)await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>original(...args);});
+  if(isRecipe||isReview||chart)await page.evaluate(pending=>{window.recipe=true;window.pendingEvolution=pending},!!says);
   await page.evaluate(noAck=>{
    // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
    // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
@@ -278,11 +309,22 @@ try{
     },{id,tool:toolName,data});
     const receipt=async()=>{await page.waitForFunction(()=>!!window.receipt,null,{timeout:12000});return page.evaluate(()=>window.receipt);};
     const say=delta=>page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+200}),delta);
+    if(chart){
+     // En el teléfono la ficha se identifica antes de marcar, igual que en la consulta.
+     await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Busca a Ficha Ficticia"}));
+     await page.evaluate(()=>{window.receipt=null;
+      mock.emit({type:"response.event",event:{type:"response.created",response:{id:"find"}}});
+      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"find",item:{type:"function_call",call_id:"find",name:"find_patient",arguments:JSON.stringify({query:"Ficha Ficticia"})}}});
+      mock.emit({type:"response.event",event:{type:"response.completed",response:{id:"find"}}});
+     });
+     await receipt();await page.evaluate(()=>mock.emit({type:"session.output_transcript.delta",delta:"Listo"}));
+    }
     if(!erasing){
-     await say("Recuérdame la prueba");await send("r1",args);
+     await say(order??"Recuérdame la prueba");await send("r1",args);
      if(rest){await page.waitForTimeout(300);await say(rest);}
      const result=await receipt();
-     assert.equal(reminders,runs,JSON.stringify(result));
+     assert.equal(chart?marks:reminders,runs,JSON.stringify(result));
+     if(chart)assert.equal(!!result.needsVoiceConfirmation,asks,JSON.stringify(result));
     }else{
      await say("Elimina ese recordatorio");await send("ask",args);
      const offer=await receipt();assert.ok(offer.needsVoiceConfirmation,JSON.stringify(offer));assert.equal(deleted,0);
