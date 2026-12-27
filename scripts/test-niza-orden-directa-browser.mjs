@@ -13,7 +13,8 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  import {createRoot} from 'react-dom/client';
  import {liveDictationBridge} from './lib/live-dictation-bridge';
  window.saved=0;
- if(window.recipe)liveDictationBridge.register({patientId:101,isOpen:()=>false,
+ if(window.recipe)liveDictationBridge.register({patientId:101,isOpen:()=>!!window.pendingEvolution&&window.saved===0,
+  pending:()=>window.pendingEvolution&&window.saved===0?{patientId:101,reviewId:'fixture',patientName:'Ficha Ficticia'}:null,
   prepare:async()=>({prepared:true,shown:false,saved:false,message:'Propuesta'}),
   plan:()=>({found:true,ready:window.saved===0,reviewId:'fixture',revision:'rev1',patientName:'Ficha Ficticia',clinicalDate:'2026-12-24',title:'Control',body:'Relato de prueba',changes:{},message:'Propuesta'}),
   save:async request=>{
@@ -85,18 +86,22 @@ const cases=[
  // Recorrido real del iPhone, 16:19: una frase completada por el respaldo dejó sin permiso la propuesta y «guárdala» se bloqueó.
  ...[["¿Qué pieza anotaste?","Guárdala",1],["¿Qué pieza anotaste?","No| la guarda|ste,| guárdala",1],["¿Qué pieza anotaste?","No, espera| Guárdala",0],["¿Qué pieza anotaste?","Guárdala| No, espera",0],["¿Qué pieza anotaste?","No la guardaste, guárdala",1],["¿Qué pieza anotaste?","No la guardes",0],["¿Qué pieza anotaste?","No, la guardaste antes",0],["¿Qué pieza anotaste?","Corrige la pieza",0]].map(([heard,after,runs])=>
   ({name:"evolución: «"+heard+"» y luego «"+after+"»",tool:review,heard,backup:heard,after,runs})),
+ // Recorrido real del iPhone, 27-dic 02:03: evolución y odontograma en la misma orden, y Niza llamó a guardar un periodontograma.
+ {name:"dos órdenes: evolución y odontograma",tool:review,heard:"Guárdala y agrega la pieza 16 en el odontograma",backup:"Guárdala y agrega la pieza 16 en el odontograma",runs:1,says:/odontograma: hazlo ahora con mark_teeth/},
+ {name:"dos órdenes: el «no» sigue deteniendo",tool:review,heard:"No la guardes y marca el odontograma",backup:"No la guardes y marca el odontograma",runs:0},
+ {name:"dos órdenes: periodontograma que nadie pidió",tool:["save_periodontal_exam",{patientId:101,fullName:"Ficha Ficticia",teeth:{}}],heard:"Marca la 16 en el odontograma",backup:"Marca la 16 en el odontograma",runs:0,says:/No pidió un periodontograma.*get_clinical_review_plan.*fixture/},
  // Recorrido real de Android, 18:10: tras guardar, Niza llamó a mostrar la aplicación y se bloqueó por no reconocer la petición.
  ...[["¿Me muestras la evolución?",1],["Perfecto| muéstra|mela",1],["Me gustaría ver cómo quedó",1],["Muéstrame la evolución",1],["No me la muestres",0],["Gracias",0],["Abre la ficha y dime la última evolución",0]].map(([heard,runs])=>
   ({name:"vista: «"+heard+"»",tool:["show_app",{}],heard,backup:heard.replaceAll("|",""),runs,phoneOnly:true})),
- {name:"recordatorio sin palabras vigentes",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:0}
+ {name:"recordatorio y luego un ruido sin palabras",tool:reminder,heard:"Recuérdame la prueba",backup:"Recuérdame la prueba",after:"",runs:1}
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({erase:erasing,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+ for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({erase:erasing,says,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
   if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
-  let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=toolName==="save_clinical_review";
+  let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=["save_clinical_review","save_periodontal_exam"].includes(toolName);
   const delivery=args.email===true;
   const to="test@example.invalid";
   let sent=0,previews=0,issued=0,deleted=0;
@@ -159,7 +164,7 @@ try{
   });
   try{
    await page.goto(base+"/");
-  if(isRecipe||isReview)await page.evaluate(()=>{window.recipe=true});
+  if(isRecipe||isReview)await page.evaluate(pending=>{window.recipe=true;window.pendingEvolution=pending},!!says);
   await page.evaluate(noAck=>{
    // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
    // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
@@ -376,7 +381,7 @@ try{
     });
     await page.waitForFunction(()=>!!window.receipt);
     const offer=(await page.evaluate(()=>window.receipt)).saveOffer;assert.ok(offer?.confirmationId,"propuesta con pregunta");
-    args={...args,confirmationId:offer.confirmationId};
+    if(toolName==="save_clinical_review")args={...args,confirmationId:offer.confirmationId};
     await page.evaluate(delta=>{window.receipt=undefined;mock.emit({type:"session.output_transcript.delta",delta,event_id:"oq",start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+300});},offer.question);
     await page.waitForTimeout(900);
    }
@@ -415,7 +420,7 @@ try{
    await page.waitForFunction(()=>!!window.receipt);
    const result=await page.evaluate(()=>window.receipt),count=toolName==="show_app"?Number(result.shown===true&&result.changed===true):isRecipe?folios:isReview?await page.evaluate(()=>window.saved):toolName==="create_reminder"?reminders:await page.evaluate(()=>window.intakes.length);
    assert.deepEqual(errors,[]);
-   const ok=count===runs;if(!ok)failed++;
+   const ok=count===runs&&(!says||says.test(JSON.stringify(result)));if(!ok)failed++;
    console.log(ok?"OK":"FALLA",profile,"/",name,"/ ejecuciones simuladas",count,ok?"":JSON.stringify(result).slice(0,300));
   }catch(error){failed++;console.log("FALLA",profile,"/",name,"/",String(error).slice(0,300));}
   finally{await page.close();server.close();}

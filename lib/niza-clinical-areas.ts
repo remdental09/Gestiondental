@@ -1,8 +1,10 @@
 /** Solo se filtran herramientas clínicas especializadas. Lo compartido, lo nuevo
  * y la navegación permanecen disponibles. Esto nunca concede permisos. */
 export const areaTools={
- evolucion:["list_patient_evolutions","get_evolution","find_evolutions_by_date","append_clinical_evolution","structure_clinical_evolution","get_clinical_review_plan","save_clinical_review","get_clinical_review_status","amend_clinical_review","get_evolution_guide","get_current_evolution_draft","save_reviewed_evolution","revise_current_draft","revise_existing_evolution","remove_existing_evolution","get_dental_chart","list_budget_treatments"],
- odontograma:["get_dental_chart","set_tooth_status","set_tooth_surface","mark_teeth","save_periodontal_exam","manage_periodontal_reading","manage_implant_record","list_budget_treatments"],
+ evolucion:["list_patient_evolutions","get_evolution","find_evolutions_by_date","append_clinical_evolution","structure_clinical_evolution","get_clinical_review_plan","save_clinical_review","get_clinical_review_status","amend_clinical_review","get_evolution_guide","get_current_evolution_draft","save_reviewed_evolution","revise_current_draft","revise_existing_evolution","remove_existing_evolution","get_dental_chart","mark_teeth","set_tooth_status","set_tooth_surface","list_budget_treatments"],
+ odontograma:["get_dental_chart","set_tooth_status","set_tooth_surface","mark_teeth","save_periodontal_exam","manage_periodontal_reading","manage_implant_record","list_budget_treatments",
+  // Evolución y odontograma se piden juntos (27-dic-2026, Luis): con solo el odontograma cargado, el único «guardar» era el periodontal.
+  "get_clinical_review_plan","save_clinical_review","get_clinical_review_status","amend_clinical_review"],
  documentos:["structure_document_dictation","consult_vademecum","consult_reviewed_regimen","assess_reviewed_regimen","list_patient_evolutions","get_evolution"],
  imagenes:["upload_patient_image","manage_patient_image","list_patient_images","list_received_imaging","list_received_medical","review_patient_image","get_dental_chart"],
  ficha:["structure_patient_anamnesis","consult_specialty_record","manage_specialty_record","manage_implant_record","list_patient_evolutions","get_evolution","get_dental_chart"],
