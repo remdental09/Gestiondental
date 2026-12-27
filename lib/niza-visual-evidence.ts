@@ -18,7 +18,7 @@ export function validPair(p:SnapshotPair){
   return !!e&&evidenceId(e.id)&&e.platform==="pc"&&e.mode!=="text"&&tools[e.tool]?.[0]==="stalls"&&
     (e.tool==="stall_"+p.tool||e.tool==="stall_find_ui_element"&&["look_at_screen","list_buttons"].includes(p.tool))&&
     ["retry_ok","unresolved","rescue_timeout","interrupted"].includes(e.result)&&
-    e.points.some(v=>v.stage==="video_on"&&v.code==="ok")&&picture(p.before)&&
+    e.points.some(v=>(v.stage==="video_on"||v.stage==="video_local")&&v.code==="ok")&&picture(p.before)&&
     (p.after===undefined||picture(p.after))&&[p.query,p.context,p.section,p.tab,p.tool,p.nextLabel??""].every(v=>typeof v==="string"&&v.length<=120)&&
     (p.next===undefined||Object.hasOwn(tools,p.next))&&(p.effect===undefined||typeof p.effect==="boolean");
 }

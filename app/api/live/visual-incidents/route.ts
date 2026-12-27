@@ -32,9 +32,11 @@ export async function POST(req:Request){
   if(!user||!managesSpace(user)||!isDeveloperEmail(user.email,settings.DEVELOPER_EMAILS))return fail(403);
   try{
     const secret=settings.NIZA_INCIDENT_SECRET||settings.SESSION_SECRET||settings.GOOGLE_DRIVE_CLIENT_SECRET;
-    if(!secret||!env.DB||!env.BUCKET)return fail(503);
     const scope=await budgetPdfDigest(encode([user.userId,personalIdOf(user)]));
     const action=url.searchParams.get("action");
+    // Permite consultar solo estados locales si la bóveda no responde.
+    if(action==="scope")return json({scope});
+    if(!secret||!env.DB||!env.BUCKET)return fail(503);
     // Espacios cifrados independientes del audio. Comparten el borrado programado a los siete días.
     const vault=await incidentVault(env.BUCKET,secret,await budgetPdfDigest(encode(["visual-v1",scope])));
     const lessons=await incidentVault(env.BUCKET,secret,await budgetPdfDigest(encode(["visual-lessons-v1",scope])));

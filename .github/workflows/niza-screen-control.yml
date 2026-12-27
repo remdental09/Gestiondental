@@ -40,3 +40,24 @@ jobs:
           path: artifacts/niza-diagnostico/
           retention-days: 3
           if-no-files-found: ignore
+  edge:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar rescate y respaldo en Microsoft Edge
+        shell: pwsh
+        run: |
+          $env:NIZA_BROWSER_MODULES = Join-Path $env:RUNNER_TEMP "niza-edge"
+          npm install --prefix "$env:NIZA_BROWSER_MODULES" --no-save --package-lock=false esbuild@0.28.0 playwright@1.56.1 react@19.2.9 react-dom@19.2.9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROMIUM = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"
+          (Get-Item $env:CHROMIUM).VersionInfo.ProductVersion
+          node scripts/test-niza-visual-history.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/test-niza-visual-pc.mjs

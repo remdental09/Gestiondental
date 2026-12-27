@@ -15,7 +15,7 @@ const {outputFiles:[bundle]}=await build({stdin:{resolveDir:process.cwd(),conten
 // El Chromium reducido de Playwright en Linux puede carecer de H264.
 // El entorno de integración tiene Chrome y debe comprobar la recepción en el segundo par.
 const ci=process.env.GITHUB_ACTIONS==="true";
-const browser=await chromium.launch({...(ci?{channel:"chrome"}:{executablePath:process.env.CHROMIUM}),args:["--no-sandbox","--allow-loopback-in-peer-connection","--disable-features=WebRtcHideLocalIpsWithMdns","--autoplay-policy=no-user-gesture-required"]});
+const browser=await chromium.launch({...(ci&&!process.env.CHROMIUM?{channel:"chrome"}:{executablePath:process.env.CHROMIUM}),args:["--no-sandbox","--allow-loopback-in-peer-connection","--disable-features=WebRtcHideLocalIpsWithMdns","--autoplay-policy=no-user-gesture-required"]});
 try{
  for(const desktop of [false,true]){
   const page=await browser.newPage({viewport:{width:960,height:540}});

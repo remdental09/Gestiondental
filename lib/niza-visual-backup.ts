@@ -1,3 +1,4 @@
+import {remember,reasons} from "./niza-visual-attempts.ts";
 import {operationReceipt} from "./niza-operation-client.ts";
 import type {Operation} from "./niza-operations.ts";
 import {imageLimit,visualRequest,type Target,type Lesson} from "./niza-visual-evidence.ts";
@@ -10,7 +11,13 @@ type Grant={scope:string;grant:string;until:number};
 type Next={next:string;nextLabel:string;effect:boolean};
 const short=(value:unknown)=>typeof value==="string"?value.trim().slice(0,120):"";
 const targetLabel=(args:Record<string,unknown>)=>short(args.query??args.label??(typeof args.ref==="string"?refNote(args.ref)?.label:""));
-function frame(video:HTMLVideoElement){
+function frame(video:HTMLVideoElement,source?:HTMLCanvasElement){
+  if(source&&source.width&&source.height){
+    for(const quality of [0.82,0.62,0.42]){
+      const url=source.toDataURL("image/jpeg",quality);
+      if(url.length<=imageLimit)return url;
+    }
+  }
   if(!video.videoWidth||!video.videoHeight||video.readyState<2)return;
   const canvas=document.createElement("canvas");
   try{
@@ -78,28 +85,47 @@ export class VisualBackup{
     const match=preciseControl({...args,label,query:label},tool);
     if(match&&normalizeLabel(match.label)===normalizeLabel(label))return match;
   }
-  start(track:MediaStreamTrack,tool:string,args:Record<string,unknown>,current:()=>boolean){
+  authorized(){return !!this.grant&&this.grant.until>Date.now();}
+  missed(event?:Operation){
+    if(!event)return;
+    const reason=this.grant?"source":"off";
+    remember(this.scope,event,reason);
+    this.notify(reasons[reason],this.grant?.until??0);
+  }
+  start(track:MediaStreamTrack,tool:string,args:Record<string,unknown>,current:()=>boolean,source?:HTMLCanvasElement){
     const grant=this.grant,signal=this.abort.signal;
     if(!grant||grant.until<=Date.now()||!this.scope)return;
-    const target=this.target(tool,args);
+    const target=this.target(tool,args),scope=this.scope;
     const safe=()=>!signal.aborted&&this.grant===grant&&Date.now()<grant.until&&current()&&!document.hidden&&
       !document.querySelector('input[type="password"]:not([hidden])')&&track.readyState==="live"&&track.enabled;
     if(!safe())return;
     const video=document.createElement("video");
     video.muted=true;video.playsInline=true;video.srcObject=new MediaStream([track]);
     let before:string|undefined,after:string|undefined,step:Next|undefined,ended=false;
-    const release=()=>{ended=true;video.pause();video.srcObject=null;};
+    let ready!:()=>void;
+    const first=new Promise<void>(resolve=>{ready=resolve;});
+    const release=()=>{ended=true;ready();track.stop();video.pause();video.srcObject=null;};
     signal.addEventListener("abort",release,{once:true});
-    const snap=()=>{try{if(!ended&&safe())return frame(video);}catch{}};
+    const snap=()=>{try{if(!ended&&safe())return frame(video,source);}catch{}};
+    // El primer JPEG del puente ya está decodificado aunque WebRTC siga detenido.
+    const initial=()=>{
+      if(!step&&!before)before=snap();
+      if(before)ready();
+    };
+    initial();
     let newerFrame=false;
-    video.requestVideoFrameCallback(()=>{
+    const sample=()=>{
       if(ended||step)return;
-      before=snap();
-      if(before)video.requestVideoFrameCallback(()=>{newerFrame=true;});
-    });
-    void video.play().catch(release);
+      if(before){newerFrame=true;return;}
+      initial();
+      video.requestVideoFrameCallback?.(sample);
+    };
+    video.requestVideoFrameCallback?.(sample);
+    video.onloadeddata=initial;
+    void video.play().catch(()=>{});
     this.notify("Buscando "+(target.query||"el control")+" · "+target.section,grant.until);
     return {
+      first:()=>Promise.race([first,new Promise<void>(resolve=>setTimeout(resolve,1000))]),
       async follow(next:string,nextArgs:Record<string,unknown>,effect:boolean){
         if(ended||!safe())return;
         step={next,nextLabel:targetLabel(nextArgs),effect};
@@ -113,20 +139,32 @@ export class VisualBackup{
       finish:(event?:Operation)=>{
         // Si solo observó, usar la última vista disponible sin atribuirle una acción.
         if(!step&&before&&newerFrame&&(event?.result==="rescue_timeout"||event?.result==="unresolved"))after=snap();
+        if(!step&&!before)before=snap();
         const valid=safe()&&!ended;
         signal.removeEventListener("abort",release);release();
-        if(!valid||!event||!before){
-          if(!signal.aborted)this.notify("Sin respaldo disponible para este rescate.",grant.until);
+        if(!event)return;
+        const status=(reason:keyof typeof reasons)=>{
+          remember(scope,event,reason);
+          if(!signal.aborted)this.notify(reasons[reason],grant.until);
+        };
+        if(!valid||!before){
+          status(signal.aborted?"expired":!valid?"context":"frame");
           return;
         }
         const pair={...target,event,before,after,...step};
+        status("pending");
         void (async()=>{
           try{
             const ack=await Promise.race([operationReceipt(event),new Promise<false>(r=>setTimeout(()=>r(false),15000))]);
-            if(!ack||signal.aborted||this.grant!==grant||Date.now()>=grant.until)throw Error();
+            if(signal.aborted||this.grant!==grant||Date.now()>=grant.until)return status("expired");
+            if(!ack)return status("receipt");
             await visualRequest("store",{scope:grant.scope,pair},grant.grant,signal);
-            if(!signal.aborted)this.notify(after?"Antes y después guardados · Centro de Diagnóstico":"Solo se guardó la imagen inicial.",grant.until);
-          }catch{if(!signal.aborted)this.notify("No se pudo guardar el respaldo.",grant.until);}
+            status(after?"pair":"initial");
+          }catch(error){
+            const code=error instanceof Error?error.message:"";
+            status(signal.aborted?"expired":code==="403"?"denied":code==="409"?"conflict":
+              code==="400"?"invalid":code==="503"?"unavailable":"network");
+          }
         })();
       }
     };
