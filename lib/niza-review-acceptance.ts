@@ -186,6 +186,10 @@ export class ReviewReply {
   get wordless(){return this.spoke&&!this.heardWords;}
   /** Ya hay una respuesta con palabras que permite guardar esta propuesta. */
   accepted(id:string){return this.heardWords&&!this.problem(id);}
+  /** Se oyó un «sí» claro a esta pregunta, con palabras y después de hacerla. */
+  agreed(id:string|undefined){return this.heardWords&&this.affirmed&&!this.problem(id);}
+  /** Contestó con palabras una pregunta que pide un texto, sin negarse. */
+  dictated(id:string){return this.awaits(id)&&this.heardWords&&!declinesClinicalWrite(this.last);}
   /** La pregunta vigente guarda en la ficha: basta una respuesta que no niegue ni corrija. */
   savesRecord(id:unknown){return this.awaits(id)&&savesToRecord(this.name);}
   awaits(id:unknown){return !!this.id&&id===this.id;}

@@ -1610,3 +1610,7 @@ El Centro de Diagnóstico muestra las últimas 24 horas de intentos de inicio HT
 ### 26 de diciembre de 2026 · Pedir ver la pantalla en el teléfono
 
 En Android, después de guardar una evolución, `show_app` quedó bloqueado con «Vista no solicitada». `explicitMobileDisplay` solo aceptaba la petición al comienzo de una frase y en pocas formas; «¿me muestras la evolución?» o «perfecto muéstramela» no se reconocían. Ahora vale en cualquier punto de lo oído y en sus formas habituales. Una negativa sigue frenando y «abre la ficha» sigue siendo acceso interno. El registro no guarda las palabras, así que la frase exacta de ese recorrido no consta. Pruebas: tests/niza-mobile-explicit-display.test.mjs y casos «vista» de scripts/test-niza-orden-directa-browser.mjs.
+
+### 26 de diciembre de 2026 · Pausa breve en vez de «frase terminada» y una sola pregunta
+
+GPT-Live 1.2 casi nunca avisa que la frase terminó. `phraseDone` acepta ese aviso o una pausa breve de la voz para leer la orden (listas, RUT, vistas, correos, documentos y presupuestos). No autoriza por sí sola. Una orden directa que escribe espera hasta 0,6 s de silencio, con un máximo de 1,5 s, y se detiene si la misma frase sigue con una corrección. Si Niza repite la misma orden sin identificador tras un «sí» claro, se usa la pregunta ya hecha. El respaldo de audio se conserva. Falta probar con voz real.

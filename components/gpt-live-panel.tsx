@@ -127,7 +127,7 @@ import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
 import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
-import { onlyCourtesy, orderStands, rememberHeard, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
+import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
@@ -1856,6 +1856,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         recentUtterancesRef.current=recentUtterancesRef.current.filter(entry=>entry.turn!==old);
       };
       const clearManualOnSpeech=()=>{localSpeechSequence++;setManualReview(null);};
+      // GPT-Live 1.2 casi nunca avisa que la frase terminó. Vale ese aviso o una pausa breve de la voz, medida también en el
+      // micrófono. No autoriza por sí sola: un «no», una corrección o el cambio de ficha se siguen comprobando aparte.
+      const phraseDone=(quietMs=SEARCH_QUIET_MS)=>budgetTranscriptFinalRef.current||!startsInChat&&!textTransportRef.current&&
+        noiseTimerRef.current===null&&performance.now()-localVoiceAt>=quietMs&&speechSettled(quietMs);
       const settleSpeech=async()=>{
         // El respaldo de audio corre mientras se relee la ficha: si oyó un «no», llega antes de escribir.
         const answering=()=>!!transcriptRecovery&&(transcriptRecovery.has(budgetTurnRef.current)||
@@ -2160,10 +2164,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const waitStatus=statusCall&&(!!recoveredStatusDraft||listedAtCall.length>0)&&
                 !budgetTranscriptFinalRef.current&&(speechPendingAtCall||!!utteranceRef.current.trim())&&waitedForSpeech!==speechCountRef.current;
               if(waitStatus)waitedForSpeech=speechCountRef.current;
-              if(waitStatus||!statusCall&&listedAtCall.length)for(let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<6000;waited+=50)
+              if(waitStatus||!statusCall&&listedAtCall.length)for(let waited=0;turnIsCurrent()&&!phraseDone()&&waited<6000;waited+=50)
                 await new Promise(resolve=>window.setTimeout(resolve,50));
               const attempted=budgetSaveAttemptTurnRef.current===budgetTurnRef.current;
-              const currentOrder=turnIsCurrent()&&budgetTranscriptFinalRef.current;
+              const currentOrder=turnIsCurrent()&&phraseDone();
               // Una confirmación ya identifica borrador y revisión. La lista visible no
               // debe reemplazar esos argumentos ni eliminar su confirmationId.
               const explicitBudgetConfirmation=requestedItem?.name==="save_budget_draft"&&(()=>{
@@ -2201,6 +2205,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               let parsedInput=false;
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {parsedInput=true;callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
+              const requestedArgs=callArgs;
               const policy=executionPolicy(item.name,callArgs);
               // La respuesta puede llegar antes de que el proveedor entregue las palabras.
               // La excepción es central y solo se permite para el permiso exacto de esta
@@ -2251,6 +2256,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(voiceInput&&parsedInput&&isDelivery(policy.tool)){
                 const asked=voiceConfirmations.repeatedDelivery(item.name,callArgs,patientAtCall);
                 if(asked&&reviewReplyRef.current.answered(asked))callArgs={...callArgs,confirmationId:asked};
+              }
+              // Cobrar, eliminar, anular…: si Niza repite la misma orden sin decir que ya preguntó, vale el «sí» ya oído a esa pregunta.
+              // Sin un «sí» claro no se vincula nada y se pregunta como siempre.
+              if(voiceInput&&parsedInput&&!reviewCall&&!isDelivery(policy.tool)&&item.name!=="save_budget_draft"&&item.name!=="make_budget"){
+                const repeated=voiceConfirmations.repeatedOrder(item.name,callArgs,patientAtCall);
+                // La llamada puede adelantarse a las palabras de la respuesta.
+                for(let waited=0;repeated&&reviewReplyRef.current.answered(repeated.confirmationId)&&reviewReplyRef.current.wordless&&waited<1500;waited+=50)
+                  await new Promise(resolve=>window.setTimeout(resolve,50));
+                if(repeated&&reviewReplyRef.current.agreed(repeated.confirmationId))callArgs=repeated;
               }
               const deliveryReply=voiceInput&&isDelivery(policy.tool)&&typeof callArgs.confirmationId==="string";
               const answerCall=deliveryReply||voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
@@ -2333,7 +2347,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const directOrder=policy.kind==="effect"&&typeof callArgs.confirmationId!=="string";
               const orderWithdrawn=directOrder&&(withdrawn()||(!["fill_new_patient_form","update_patient_contact"].includes(item.name)&&declinesHere()));
               // Las preguntas que no pasan por la compuerta conservan su requisito de final.
-              if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&
+              // Un texto dictado («Motivo del rechazo») basta con que la respuesta a esa pregunta se haya oído y asentado.
+              const dictatedAnswer=()=>callArgs.answer!==undefined&&reviewReplyRef.current.dictated(String(callArgs.confirmationId))&&phraseDone();
+              if(voiceInput&&callArgs.answer!==undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId))
+                for(let waited=0;waited<2500&&turnIsCurrent()&&!phraseDone();waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+              if(!voiceReview&&!answerCall&&!lateConfirmationStop&&voiceInput&&!priceAudioConfirmation&&!budgetTranscriptFinalRef.current&&!dictatedAnswer()&&
                 (pendingVoiceConfirmation(item.name,callArgs)||recoveryRevoked&&policy.kind==="effect"&&
                   (!directOrder||orderWithdrawn||transcriptFreshRef.current||!utteranceRef.current.trim()))){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
@@ -2444,11 +2462,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   // Al ingresar o corregir datos, el cierre casi nunca llega: basta que lo dicho se asiente. El RUT igual se valida.
                   if(["fill_new_patient_form","update_patient_contact","fill_field"].includes(item.name)&&speechSettled(SEARCH_QUIET_MS))break;
                   if(rutGuard.current.namedWithNumbers(item.name,callArgs,budgetTurnRef.current,utteranceRef.current) && speechSettled(SEARCH_QUIET_MS))break;
+                  // El RUT ya se oyó entero y valida, o ya se contestó «¿es correcto?»: no falta nada que esperar.
+                  if(phraseDone()&&rutGuard.current.heardEnough(budgetTurnRef.current,utteranceRef.current,previousUtterances()))break;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
                 if(item.name==="find_patient" || item.name===SELECT_ENGINE)trace.add("input","ok",performance.now()-waitStart);
               }
-              const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && budgetTranscriptFinalRef.current, screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
+              const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && (budgetTranscriptFinalRef.current || phraseDone() && rutGuard.current.heardEnough(budgetTurnRef.current,utteranceRef.current,previousUtterances())), screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
               callArgs = rutCheck.args;
               const phoneCheck = rutCheck.question ? { args: callArgs } : phoneGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, screenRef.current?.patientId, previousUtterances());
               callArgs = phoneCheck.args;
@@ -2550,7 +2570,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
               if (!agendaRead && !statusCall && !directReview && !background && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
-                for (let waited = 0; sameTurnAtCall() && !budgetTranscriptFinalRef.current && !canViewDraft() && !canPreview() && !(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)) && waited < (budgetDisplayCall ? 6000 : emailAction ? 3000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                for (let waited = 0; sameTurnAtCall() && !phraseDone() && !canViewDraft() && !canPreview() && !(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)) && waited < (budgetDisplayCall ? 6000 : emailAction ? 3000 : 1500); waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
@@ -2560,7 +2580,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const internalAgenda=mobileSession && item.name==="open_agenda_date" && !displayAllowed;
               const mailTurn=budgetTurnRef.current;
               const mailCurrent=()=>sameTurnAtCall() && mailTurn===budgetTurnRef.current && !transcriptFreshRef.current;
-              const settledMail=()=>mobileSession && !textTransportRef.current &&
+              const settledMail=()=>voiceInput &&
                 settledAppointmentMail(hangUpRef.current.settled(Date.now()),utteranceRef.current,userVoiceAtRef.current??0,Date.now());
               const mobileMail=emailAction&&mobileSession&&!textTransportRef.current;
               const mailInput=userVoiceAtRef.current??0;
@@ -2605,10 +2625,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
                 }
               }
+              // El guardado de presupuestos tenía su propia pausa: descuenta esta para no esperar dos veces.
+              let pausedMs=0;
+              // Antes de escribir, una pausa breve: «guárdala… pero cambia la pieza» alcanza a oírse entera.
               // Se oyó otra frase después de la orden: dejar que termine, porque puede ser un «no» que todavía no llega completo.
               // Un trozo suelto («…para») todavía no dice si la orden cambia: se juzga la frase asentada.
-              if(voiceInput&&policy.kind==="effect"&&typeof callArgs.confirmationId!=="string"&&(!turnIsCurrent()||responseOutdated()))
-                for(let waited=0;waited<1500&&!withdrawn()&&!budgetTranscriptFinalRef.current&&!speechSettled(600);waited+=50){
+              if(voiceInput&&policy.kind==="effect"&&typeof callArgs.confirmationId!=="string"&&(!!utteranceRef.current.trim()||!turnIsCurrent()||responseOutdated()))
+                for(;pausedMs<1500&&!withdrawn()&&!phraseDone(600);pausedMs+=50){
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                   if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
                 }
@@ -2630,7 +2653,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               let clinicalStopReason:ReviewGateReason|undefined;
               const clinicalStop = clinicalVoice && sameTurnAtCall() && !retryReasoning && !engineCall
-                ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,budgetTranscriptFinalRef.current||directReview,reason=>{clinicalStopReason=reason;}) : undefined;
+                ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,phraseDone()||directReview,reason=>{clinicalStopReason=reason;}) : undefined;
               const stoppedByHuman = clinicalStop?.stopped || (!retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name));
               if (stoppedByHuman) stopLedgerRef.current.skipped(item.call_id); else stopLedgerRef.current.started(item.call_id);
               const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
@@ -2661,8 +2684,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 checkedVoiceAt=localVoiceAt;
               };
+              // En un ingreso o contacto dictado, «cambia» o «falta» pueden ser parte del dato: ahí decide `withdrawn`.
+              const amended=()=>voiceInput&&policy.kind==="effect"&&typeof callArgs.confirmationId!=="string"&&budgetTurnRef.current===budgetTurnAtCall&&
+                !["fill_new_patient_form","update_patient_contact"].includes(item.name)&&correctsMeanwhile(turnAtCall,utteranceRef.current);
               const contextGate=(kind:string,scopeChanged:boolean)=>executionContextProblem({
-                kind,turnCurrent:(turnIsCurrent()||orderHolds()||deliveryStands())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds()&&!deliveryStands(),scopeChanged
+                kind,turnCurrent:(turnIsCurrent()&&!amended()||orderHolds()||deliveryStands())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds()&&!deliveryStands(),scopeChanged
               });
               const staleEffect = accepted ? (reviewStands()?undefined:"turn_sequence" as const) : contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current&&patientAtCall===screenRef.current?.patientId);
               const budgetNotSaved=item.name==="save_budget_draft"||item.name==="make_budget"?{saved:false}:undefined;
@@ -2758,10 +2784,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const exitApproved = !taskStop && !retryReasoning && !engineCall && navigationTool && takeVoiceConfirmation(item.name,scopeNavigation());
               if (clinicOperationsNames.has(item.name) && !taskStop && !engineCall && !retryReasoning) {
                 if (clinicOperations.current.leavesScreenAlone(callArgs)) {
-                  for(let waited=0;turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)
+                  for(let waited=0;turnIsCurrent()&&!phraseDone()&&waited<1500;waited+=50)
                     await new Promise(resolve=>window.setTimeout(resolve,50));
                   if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
-                  const words=turnIsCurrent() && budgetTranscriptFinalRef.current && !transcriptFreshRef.current ? utteranceRef.current : "";
+                  const words=turnIsCurrent() && phraseDone() && !transcriptFreshRef.current ? utteranceRef.current : "";
                   // Reutilizar solo la pregunta vigente y su respuesta afirmativa ya validada.
                   const activeOffer=voiceConfirmations.active();
                   const reply=activeOffer?.name===item.name&&activeOffer.id===callArgs.confirmationId&&directReview&&
@@ -3294,7 +3320,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     (screenRef.current?.patientId===patientId||budgetDraftPatientRef.current===patientId||lastBudgetPatientRef.current===patientId||
                       ["preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name));
                   if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
-                  else if(item.name==="preview_budget_pdf"&&!budgetTranscriptFinalRef.current&&!canPreview())
+                  else if(item.name==="preview_budget_pdf"&&!phraseDone()&&!canPreview())
                     output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. La vista no se abrió; vuelve a pedirla."});
                   else if(item.name==="preview_budget_pdf"&&!isBudgetDisplayRequest(utteranceRef.current,true))
                     output=JSON.stringify({shown:false,displayNotRequested:true,message:"La vista previa se abrirá cuando el profesional pida verla."});
@@ -3397,7 +3423,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   }
                   if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
-                    if(item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current&&!canViewDraft())
+                    if(item.name==="show_budget_draft"&&!phraseDone()&&!canViewDraft())
                       output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
                     else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()))
                       output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
@@ -3416,7 +3442,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         }
                         return p;
                       };
-                      const pricesAnswered=(draftId:unknown,revision:unknown)=>turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&
+                      const pricesAnswered=(draftId:unknown,revision:unknown)=>turnIsCurrent()&&phraseDone()&&!transcriptFreshRef.current&&
                         budgetPriceAnswerForDraft(utteranceRef.current,pendingBudgetPrice(),draftId,revision,budgetTurnRef.current);
                       const offerBudgetSave=(input:Record<string,unknown>)=>{
                         const question=askVoiceConfirmation("save_budget_draft",input,input.allowUndefinedValues===true?priceQuestion:"¿Confirmas guardar este borrador como presupuesto?");
@@ -3452,10 +3478,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const variantConflict=()=>turnIsCurrent()&&!transcriptFreshRef.current&&crownVariantMismatch(utteranceRef.current,input.items,getNizaNumbering());
                         const conflictAtCall=variantConflict();
                         // Si el modelo añadió una indicación al nombre, espera brevemente el resto de la voz antes de rechazar esa composición.
-                        for(let waited=0;current()&&variantConflict()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                        for(let waited=0;current()&&variantConflict()&&!phraseDone()&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
                         if(input.save===true){
                           // Igual que save_budget_draft: la llamada basta; solo una negativa explícita deja el borrador sin guardar.
-                          for(let waited=0;current()&&turnIsCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                          for(let waited=pausedMs;current()&&turnIsCurrent()&&!phraseDone()&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
                           if(isBudgetSaveDenied(utteranceRef.current))delete input.save;
                         }
                         const pendingPrice=pendingBudgetPrice();
@@ -3466,7 +3492,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const uncorrelatedDecision=turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceDecisionUncorrelated(utteranceRef.current,pendingPrice,priceCorrelated);
                         const uncorrelatedNewFinal=uncorrelatedDecision&&!!priceTicket&&finalTranscriptSeqRef.current>priceTicket.finalSeq;
                         // La autorización de una revisión pendiente queda reservada al guardado exacto. No la hereda una composición.
-                        if(input.save===true&&!pendingPrice&&!priceReply&&turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&isBudgetUndefinedValueAuthorization(utteranceRef.current))input.allowUndefinedValues=true;
+                        if(input.save===true&&!pendingPrice&&!priceReply&&turnIsCurrent()&&phraseDone()&&!transcriptFreshRef.current&&isBudgetUndefinedValueAuthorization(utteranceRef.current))input.allowUndefinedValues=true;
                         else delete input.allowUndefinedValues;
                         const composeTurn=budgetTurnRef.current;
                         result=!current()||args.save===true&&!turnIsCurrent()&&!orderHolds()?{ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden antes de preparar y guardar. No se cambió nada; conserva el borrador identificado y sigue la orden vigente."}
@@ -3494,9 +3520,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const baseCurrent=()=>current()&&channel.readyState==="open"&&(turnIsCurrent()||orderHolds())&&originScope===handoffScope.current&&screenRef.current?.patientId===patientAtCall;
                         // Live puede emitir la llamada mientras termina el reconocimiento del turno.
                         const waitStartedAt=performance.now();
-                        for(let waited=0;baseCurrent()&&!budgetTranscriptFinalRef.current&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
+                        for(let waited=pausedMs;baseCurrent()&&!phraseDone()&&waited<1500;waited+=50)await new Promise(resolve=>window.setTimeout(resolve,50));
                         // Diagnóstico: si la transcripción llegó a tiempo para comprobar una negativa explícita (la llamada de Niza basta para guardar, como en la receta).
-                        trace.add("input",budgetTranscriptFinalRef.current?"ok":"timeout",performance.now()-waitStartedAt);
+                        trace.add("input",phraseDone()?"ok":"timeout",performance.now()-waitStartedAt);
                         const newFinal=budgetPriceFinalAfterOffer(ticket,finalTranscriptSeqRef.current,budgetTurnRef.current,finalTranscriptOriginRef.current,chatOpenRef.current);
                         const nativeFinal=budgetPriceFinalAuthorized(budgetTranscriptFinalRef.current?utteranceRef.current:"",newFinal,chatOpenRef.current,ticket?.finalItem??null,finalTranscriptItemRef.current);
                         const matchingTicket=ticket!==null&&ticket.id===callArgs.confirmationId&&
@@ -3511,12 +3537,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         const exactAudioCall=!nativeFinal&&!budgetTranscriptFinalRef.current&&audioContextCurrent()&&
                           isExactPendingPriceConfirmation(callArgs,ticket,audioPending);
                         const clip=exactAudioCall?await priceAudio.current?.take():"";
-                        const refused=exactAudioCall&&audioContextCurrent()&&(priceAudio.current||!transcriptFreshRef.current&&partial.trim()||isBudgetSaveDenied(partial))
+                        // Sin audio propio de la respuesta, vale el «sí» claro oído después de esa pregunta exacta. Un «no» oído por cualquiera lo impide.
+                        const spokenPrice=exactAudioCall&&clip!==null&&!clip&&audioContextCurrent()&&phraseDone()&&
+                          reviewReplyRef.current.agreed(ticket?.id)&&!isBudgetSaveDenied(utteranceRef.current);
+                        const refused=!spokenPrice&&exactAudioCall&&audioContextCurrent()&&(priceAudio.current||!transcriptFreshRef.current&&partial.trim()||isBudgetSaveDenied(partial))
                           ?budgetClipFailure(clip,isBudgetSaveDenied(partial)||isBudgetSaveDenied(utteranceRef.current)):null;
                         const audioText=!refused&&clip&&audioContextCurrent()&&partial===utteranceRef.current?clip:"";
-                        const hasNewFinal=nativeFinal||!!audioText;
-                        const complete=!!audioText||budgetTranscriptFinalRef.current;
-                        const ticketMatches=!!audioText||matchingTicket&&(!deferredBudgetPriceConfirmation||hasNewFinal);
+                        const hasNewFinal=nativeFinal||!!audioText||spokenPrice;
+                        const complete=!!audioText||spokenPrice||budgetTranscriptFinalRef.current;
+                        const ticketMatches=!!audioText||spokenPrice||matchingTicket&&(!deferredBudgetPriceConfirmation||hasNewFinal);
                         const saveTurn=turnIsCurrent()?budgetTurnRef.current:budgetTurnAtCall;
                         budgetSaveAttemptTurnRef.current=saveTurn;
                         const prior=budgetSaveReceiptRef.current;
@@ -3568,7 +3597,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           else if(priceTargetMismatch){trace.add("context","failed");result={ok:false,saved:false,reason:"price_reply_target_mismatch",message:"La decisión de precio estaba vinculada a otro borrador o revisión. No se guardó nada. Usa únicamente el borrador de la pregunta pendiente.",arguments:{draftId:pendingPrice!.draftId,patientId:pendingPrice!.patientId,revision:pendingPrice!.revision,allowUndefinedValues:true}};}
                           else if(ambiguous&&!priceReply){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"Las referencias del presupuesto no coinciden. Identifica el borrador y su paciente."};}
                           else result=await runBudgetSave({
-                            text:()=>audioText||(budgetTranscriptFinalRef.current?utteranceRef.current:""),denied:()=>!transcriptFreshRef.current&&isBudgetSaveDenied(utteranceRef.current),supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
+                            text:()=>audioText||(phraseDone()?utteranceRef.current:""),denied:()=>!transcriptFreshRef.current&&isBudgetSaveDenied(utteranceRef.current),supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
                             handler:handler?(name,input,approved)=>{
                               const run=()=>editorKey
                                 ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
@@ -3595,7 +3624,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         if(result.discarded===true||voiceApproved)discardOrderTurnRef.current=null;
                       }else if(item.name==="get_budget_operation_status"){
                         result=await statusReader({turn:budgetTurnRef.current,
-                          order:turnIsCurrent()&&budgetTranscriptFinalRef.current?utteranceRef.current:"",
+                          order:turnIsCurrent()&&phraseDone()?utteranceRef.current:"",
                           patient:args.patientId,visible:screenRef.current?.patientId,attempted},
                           async()=>await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."}));
                       }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
@@ -4397,6 +4426,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     // Identidad interna para el permiso, operación efectiva para interpretar la voz.
                     const offer={needsVoiceConfirmation:true as const,done:false as const,confirmationId:asked.confirmationId,question:asked.question,message:""};
                     if(voiceConfirmations.attach(item.name,offer))inputTurns.asked();
+                    voiceConfirmations.askedFor(asked.confirmationId,item.name,requestedArgs,patientAtCall);
                     reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,policy.tool);
                   }
                 }catch{/* Un texto que no es JSON no trae preguntas. */}

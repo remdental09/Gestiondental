@@ -38,7 +38,13 @@ const review=["save_clinical_review",{patientId:101,reviewId:"fixture",revision:
 const recipe=["fill_clinical_document",{kind:"receta",patientId:101,save:true}];
 // heard: palabras parciales. backup: lo que completa el respaldo. after: palabras nuevas tras retirarse la frase recuperada.
 const consent={tool:["fill_clinical_document",{kind:"consentimiento",patientId:101,documentId:9,email:true}]};
+const erase=["delete_reminder",{id:7}];
 const cases=[
+ // Sin aviso de «frase terminada» en ningún momento. Niza repite la eliminación sin decir a qué pregunta responde. `runs`: eliminaciones.
+ ...[["Sí, elimínalo",1],["Sí",1],["Abre un poco más la boca",0],["No, déjalo",0],["-",0]].map(([heard,runs])=>({name:"una sola pregunta: «"+heard+"»",tool:erase,erase:true,heard,runs})),
+ {name:"una sola pregunta: otro recordatorio",tool:erase,erase:true,heard:"Sí",other:true,runs:0},
+ // Niza llama apenas oye la orden y el profesional sigue hablando.
+ ...[["",1],["gracias",1],[" pero cambia la fecha",0],["no, espera",0]].map(([rest,runs])=>({name:"pausa antes de guardar: «"+rest+"»",tool:reminder,rest,runs})),
  // Tras aceptar el envío se oye algo más, con el respaldo de audio completando la respuesta. `issued`: documentos emitidos.
  ...[["ruido",1],["gracias",1],["Abre un poco más la boca",1],["No lo mandes",0]].flatMap(([during,runs])=>[
   {name:"envío aceptado y luego «"+during+"»",...consent,heard:"Mándaselo",backup:"Mándaselo",during,runs},
@@ -86,14 +92,14 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+ for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({erase:erasing,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
   if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=toolName==="save_clinical_review";
   const delivery=args.email===true;
   const to="test@example.invalid";
-  let sent=0,previews=0,issued=0;
+  let sent=0,previews=0,issued=0,deleted=0;
   // Voz nueva en el micrófono entre la autorización y el envío; con palabras, salvo el ruido.
   const interrupt=async()=>{
    await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(400);
@@ -112,6 +118,7 @@ try{
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:noAck||resume?{tools:["select_engine","create_reminder"].map(name=>({type:"function",name})),instructions:{directo:"d",clinico:"c",gestion:"g",presupuestos:"p",todos:"t"}}:null}});
    if(path==="/api/live/action"&&body.name==="find_patient")return route.fulfill({json:{mobileIdentified:"name",matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
    if(path==="/api/recordatorios"){
+    if(body.action==="remove")deleted++;
     if(body.action==="create"){if(queued&&!reminders)await new Promise(resolve=>setTimeout(resolve,1300));reminders++;item={id:1,text:body.text};}
     return route.fulfill({json:{ok:true,item,items:item?[item]:[]}});
    }
@@ -257,6 +264,31 @@ try{
     }else await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().waitFor({timeout:4000});
     assert.equal(reminders,0);assert.deepEqual(errors,[]);
     console.log("OK",profile,name);return;
+   }
+   if(erasing||rest!==undefined){
+    const send=(id,data)=>page.evaluate(({id,tool,data})=>{
+     window.receipt=null;
+     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
+     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item:{type:"function_call",call_id:id,name:tool,arguments:JSON.stringify(data)}}});
+    },{id,tool:toolName,data});
+    const receipt=async()=>{await page.waitForFunction(()=>!!window.receipt,null,{timeout:12000});return page.evaluate(()=>window.receipt);};
+    const say=delta=>page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+200}),delta);
+    if(!erasing){
+     await say("Recuérdame la prueba");await send("r1",args);
+     if(rest){await page.waitForTimeout(300);await say(rest);}
+     const result=await receipt();
+     assert.equal(reminders,runs,JSON.stringify(result));
+    }else{
+     await say("Elimina ese recordatorio");await send("ask",args);
+     const offer=await receipt();assert.ok(offer.needsVoiceConfirmation,JSON.stringify(offer));assert.equal(deleted,0);
+     await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta,start_ms:Math.round(performance.now())}),offer.question);
+     await page.waitForTimeout(700);if(heard!=="-")await voice(400,heard);
+     await send("reply",other?{id:8}:args);
+     const result=await receipt();
+     assert.equal(deleted,runs,JSON.stringify(result));
+     if(runs){assert.ok(!result.needsVoiceConfirmation);await send("again",args);await receipt();assert.equal(deleted,1,"un permiso sirve una vez");}
+    }
+    assert.deepEqual(errors,[]);console.log("OK",profile,name);return;
    }
    if(delivery){
     const invoke=async(id,tool,data)=>{

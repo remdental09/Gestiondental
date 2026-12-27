@@ -86,7 +86,7 @@ function discardVersions(args:Args,rows:unknown){
       d.patientId===args.patientId&&typeof d.revision==="string"&&d.revision))return;
   return JSON.stringify(rows.map(d=>[d.draftId,d.revision]));
 }
-type VoiceTicket={presented?:number;versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
+type VoiceTicket={origin?:{key:string;patient:unknown};presented?:number;versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
 // Etiquetar la primera condición fallida sin conservar valores clínicos.
 function actionProblem(ticket:VoiceTicket,name:string,args:Args):ReviewGateReason|undefined{
@@ -167,6 +167,19 @@ export class VoiceConfirmationTurns {
     if(o.args.action!=="email")return o.key===voiceActionKey(name,args)?o.id:undefined;
     const same=(value:unknown,expected:unknown)=>value===undefined||value===null||value===expected;
     return args.email===true&&same(args.patientId??patient,o.args.patientId)&&same(args.documentId,o.args.documentId)?o.id:undefined;
+  }
+  /** Con qué orden se llegó a la pregunta, tal como la pidió Niza. */
+  askedFor(id:string,name:string,args:Args,patient:unknown){
+    if(this.latest?.id===id&&this.latest.name===name)this.latest={...this.latest,origin:{key:voiceActionKey(name,args),patient}};
+  }
+  /** La misma orden, repetida sin decir a qué pregunta responde. Devuelve los datos con ese permiso; no autoriza:
+   * quien llama exige un «sí» claro y el ejecutor vuelve a cotejar. Otro dato u otra ficha es otra orden. */
+  repeatedOrder(name:string,args:Args,patient:unknown):Args&{confirmationId:string}|undefined{
+    const o=this.active();
+    if(!o?.origin||o.name!==name||args.confirmationId!==undefined||args.answer!==undefined||
+      o.origin.patient!==patient||o.origin.key!==voiceActionKey(name,args))return;
+    // Una operación de la clínica se prepara con unos datos y se aplica con el número de su revisión.
+    return {...(o.args.action==="apply"&&args.action==="prepare"?o.args:args),confirmationId:o.id};
   }
   /** El modelo no decide el destino. Solo el coordinador puede reponer un ID omitido,
    * nunca sustituir uno incorrecto, y solamente para la misma versión completa. */

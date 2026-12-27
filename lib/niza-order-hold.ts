@@ -49,6 +49,12 @@ function added(before:string,after:string):string {
   if(a===b)return "";
   return b[a.length]===" "?b.slice(a.length+1):b.slice(a.lastIndexOf(" ")+1);
 }
+/** La misma frase siguió después de que Niza llamó y corrige o niega: «guárdala… pero cambia la pieza».
+ * Un dato que solo se agrega no detiene: puede ser la transcripción, que llega algo después que la orden. */
+export function correctsMeanwhile(before:string,after:string):boolean {
+  const extra=added(before,after);
+  return !!extra&&(withdrawsReviewSave(extra)||correction.test(extra));
+}
 function changedSince(mark:OrderMark,heard:HeardTurn[],tool:string):boolean {
   if(heard.length>=HEARD_TURNS&&heard[0].turn>mark.turn)return true;
   return heard.some(({turn,text})=>turn>=mark.turn&&changesOrder(turn===mark.turn?added(mark.text,text):text,tool));

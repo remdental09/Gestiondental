@@ -97,6 +97,13 @@ export class LiveRutGuard {
     return 200;
   }
 
+  /** Lo dicho ya trae un RUT que valida, o contesta «¿es correcto?» o el dígito que faltaba. */
+  heardEnough(turn:number,heard:string,previous:string[]=[]):boolean {
+    const pending=this.evidence;
+    if(pending && turn===pending.turn+1 && (pending.awaiting && (affirmative(heard)||negative(heard)) || pending.body && spokenVerifier(heard)!==null))return true;
+    return joinedRut(heard,previous).status==="ok";
+  }
+
   /** Búsqueda por nombre en la que las cifras oídas son del relato («pieza 36»), no de un RUT: basta que la frase se asiente. */
   namedWithNumbers(name:string,args:Args,turn:number,heard:string):boolean {
     return this.transcriptWaitMs(name,args,turn,heard)===6000 && this.transcriptWaitMs(name,args,turn,"")===200 &&
