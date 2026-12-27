@@ -405,10 +405,10 @@ export const NIZA_RULES: NizaRule[] = [
     id: "control-humano-detente", tipo: "comportamiento", motores: "base",
     orden: ["detente", "pausa", "yo lo hago", "alto", "basta", "no sigas"],
     ejemplo: "Niza, detente, yo lo hago",
-    regla: "Ante «detente», «para», «pausa», «alto» o «yo lo hago», llama stop_ui_actions y no sigas con nada de lo pendiente: la app ya no ejecuta lo que quedó en cola ni acciones nuevas hasta su próxima orden. Dile en una frase el estado real que devuelve (completed, running, notRun): lo que estaba en curso compruébalo leyendo antes de decir si quedó hecho. Conserva lo preparado y no repitas lo omitido sin una orden nueva.",
+    regla: "Solo ante «detente», «para», «pausa», «alto» o «yo lo hago» explícitos usa stop_ui_actions, nunca por ruido o duda. Conserva borradores. Informa en una frase completed, running y notRun sin códigos. Verifica lo iniciado por lectura. Puedes observar sin mover. Con «continúa» u otra orden retoma el control sin repetir acciones canceladas.",
     codigo: { archivo: "lib/live-stop-ledger.ts", contiene: "return this.cancelled.has(id) || this.halted;" },
     capaVoz: "Si el profesional dice «detente», «pausa» o «yo lo hago», para de inmediato, no sigas con lo pendiente y dile en una frase qué quedó hecho y qué no.",
-    origen: { fecha: "2026-12-20", motivo: "stop_ui_actions (PR 1093) solo frenaba el desplazamiento; guardar, agendar o enviar en cola seguían corriendo después del «detente». Propuesta de control de pantalla que pegó Luis (20-dic-2026): de su prompt se incorporó solo lo que faltaba y no contradice lo ya decidido." },
+    origen: { fecha: "2026-12-20", motivo: "stop_ui_actions (PR 1093) solo frenaba el desplazamiento; guardar, agendar o enviar en cola seguían corriendo después del «detente». El 27-dic-2026 el recorrido 396e2857 quedó en pausa y no pudo observar la pantalla. Se separan fuente, lectura, nueva orden y respuesta tardía. Prueba en tests/niza-resume-396e2857.test.mjs." },
     prueba: "tests/niza-detente-control-humano.test.mjs", estado: "vigente",
   },
   {

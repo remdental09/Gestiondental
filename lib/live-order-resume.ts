@@ -21,7 +21,12 @@ export function resumesWork(text: string): boolean {
   const request = s.replace(/ (?:por favor|porfa)$/, "").replace(/ en pantalla$/, "");
   if (/^(?:abrela|abremela|muestramela|ensenamela|(?:me )?(?:puedes|podrias) (?:abrirla|abrirmela|mostrarmela|ensenarmela)|(?:quiero|necesito) que (?:me )?(?:abras|muestres|ensenes) (?:la|su|esa|esta) ficha(?: clinica)?)$/.test(request)) return true;
   if (directDraftView(s)) return true;
-  if (/^(?:reanuda|continua|retoma|sigue)(?: (?:con |desde |donde |lo |el |la |por |aqui|adelante).*)?$/.test(s)) return true;
+  // Mandatos de pantalla breves. No aceptar una mera mención ni una frase condicional.
+  const move=request.replace(/^(?:puedes|podrias) /,"");
+  if (/^(?:vuelve a moverte|muevete|continua moviendote|sigue moviendote|reanuda el control|retoma el control|vuelve a funcionar|puedes continuar|continuar|seguir|retomar|reanudar)$/.test(move)) return true;
+  if (/^(?:(?:sigue|continua) (?:bajando|subiendo|desplazandote)|(?:vuelve a )?(?:baja|sube|bajar|subir|desplazate|desplazarte|muevete|moverte|haz scroll|scroll))(?: (?:un poco|mas|otro poco|hacia|para|hasta|al|el|arriba|abajo|la derecha|la izquierda|final|inicio|fondo|de la pagina|de la pantalla))*$/.test(move)) return true;
+  if (/^(?:abre|abrir|abreme|muestrame|ve|ir|anda|vuelve|regresa|entra|llevame|sal|cierra|revisa|vamos|pasemos)(?: (?:a|al|la|el|de|del|los|las|centro|modulo|seccion|bandeja|panel|principal|otra vez|por favor))* (?:imaginologia|imagenologia|diagnostico|diagnosticos|imagenes|inicio|agenda|documentos medicos|atras)$/.test(move)) return true;
+  if (/^(?:reanuda|continua|retoma|sigue)(?: (?:con |desde |donde |lo |el |la |por |aqui|adelante).*)?$/.test(request)) return true;
   if (/^(?:guardalo|guardala|muestramelo|ensenamelo|abrel[oa]|vuelve|sube|baja|acercate|alejate|cierra la ventana)$/.test(s)) return true;
   const command = s.replace(/^(?:(?:me )?(?:puedes|podrias)|quiero que|necesito que) /, "");
   return /^(?:abre|abrir|abreme|muestra|muestrame|ensename|busca|buscar|encuentra|edita|editar|agrega|agregar|anota|registra|guarda|guardar|descarta|envia|imprime|haz|hazme|prepara|preparar|crea|crear|cambia|corrige|revisa|lee|actualiza|selecciona|marca|pulsa|presiona|escribe|ingresa|completa|bloquea|desbloquea|ve|vuelve|baja|sube|agenda|agendame|reagenda|programa|quiero|necesito)\b/.test(command)
@@ -39,15 +44,26 @@ export class OrderAfterStop {
   private fresh = false;
   private text = "";
   private startedAt = 0;
+  private boundary=false;
+  // Solo un turno con palabras aceptado por LiveInputTurns, nunca speech_started.
+  beginPhrase(){ if(this.stopped)this.boundary=true; }
+  get hasWordsAfterStop(){return this.fresh;}
+  complete(text:string,now:number){
+    if(!this.stopped||!text.trim())return;
+    if(this.boundary)this.heard(text,now);
+    // Un final que corrige un parcial sustituye la frase antes de que venza su temporizador.
+    if(this.fresh){this.text=text.slice(-600);this.lastAt=now;}
+  }
 
   /** Niza quedó detenida: lo dicho hasta aquí ya no reanuda. */
-  stop(): void { this.stopped = true; this.fresh = false; this.text = ""; }
-  resume(): void { this.stopped = false; this.fresh = false; this.text = ""; }
+  stop(): void { this.boundary=false; this.stopped = true; this.fresh = false; this.text = ""; }
+  resume(): void { this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
 
   /** Trozo de la voz del profesional. Se llama siempre, también sin pausa, para saber cuándo habló por última vez. */
   heard(delta: string, now: number): void {
     if (!/[\p{L}\p{N}]/u.test(delta)) { if (this.fresh) this.text += delta; return; }
-    const newPhrase = now - this.lastAt > NEW_ORDER_GAP_MS;
+    const newPhrase = this.boundary || now - this.lastAt > NEW_ORDER_GAP_MS;
+    this.boundary=false;
     this.lastAt = now;
     if (!this.stopped) return;
     if (newPhrase) { this.fresh = true; this.text = ""; this.startedAt = now; }
