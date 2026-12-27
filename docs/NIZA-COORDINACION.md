@@ -183,3 +183,9 @@ Diez trazas técnicas reales alimentan el laboratorio. Ocho permiten probar el c
 | validate_budget_draft | Lectura | — | — | 0 | 0 | 0 | 0 |
 | voice_volume | Interfaz | — | — | 0 | 0 | 0 | 0 |
 | zoom_screen | Interfaz | — | — | 0 | 0 | 0 | 0 |
+
+## La orden basta (27-dic-2026)
+
+Lo que agrega o corrige un dato y se puede deshacer se hace con la orden, se relee y Niza dice qué quedó: piezas del odontograma, implantes, imágenes, borradores de documentos, especialidades, bloqueos de una vez, controles, bandeja, inventario y boxes. La lista está en `lib/niza-direct-order.ts` y en `canExecuteDirectly`.
+
+Conservan una sola pregunta: eliminar, anular, cobrar o mover dinero, cambiar precios, firmar, enviar, permisos del equipo, y guardar una evolución o un examen periodontal. También se pregunta al marcar piezas si no se oyó la orden o si el cambio borra un hallazgo. Un «no», una corrección u otra ficha detienen la orden directa antes de escribir.

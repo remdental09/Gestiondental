@@ -3,7 +3,7 @@ import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
 import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
 import { requestLiveClose } from "@/lib/live-close";
 
-import { clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
+import { canExecuteDirectly, clinicOperationsNames, NizaClinicOperations } from "@/lib/live-clinic-operations";
 
 import { NizaSpecialtyActions } from "@/lib/live-specialty-actions";
 import { VoiceMeter, measure, outcome } from "@/lib/visit-usage";
@@ -127,6 +127,7 @@ import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
 import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
+import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
@@ -2226,6 +2227,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               let parsedInput=false;
               let callArgs: Record<string, unknown> = {};
               try { const parsed = JSON.parse(item.arguments || "{}"); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {parsedInput=true;callArgs = parsed;trace.add("input","ok");} else trace.add("input","blocked"); } catch { callArgs = {};trace.add("input","blocked"); }
+              // Pedir «prepare» para un cambio que la orden ya autoriza no agrega una pregunta.
+              if(item.name==="manage_clinic_operations"&&callArgs.action==="prepare"&&canExecuteDirectly(String(callArgs.operation),callArgs.fields&&typeof callArgs.fields==="object"?callArgs.fields as Record<string,unknown>:{}))
+                callArgs={...callArgs,action:"execute"};
               const requestedArgs=callArgs;
               const policy=executionPolicy(item.name,callArgs);
               // La respuesta puede llegar antes de que el proveedor entregue las palabras.
@@ -2575,6 +2579,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name,redirectedBy,observe) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
+              // Lo que se puede deshacer se hace con la orden (lib/niza-direct-order.ts). Un «no», una corrección u otra ficha la detienen.
+              const orderAlive=()=>!voiceInput||(orderHolds()||turnIsCurrent())&&!withdrawn()&&!declinesHere();
+              const heardOrder=()=>[...heardTurnsRef.current.filter(entry=>entry.turn!==budgetTurnRef.current).map(entry=>entry.text),utteranceRef.current];
+              const chartOrdered=(actions:{args:Record<string,unknown>}[])=>typeof callArgs.confirmationId!=="string"&&
+                !patientTasks.awaitingConfirmation(item.name)&&orderAlive()&&chartOrderIsEnough(actions,heardOrder());
               // Teléfono: solo una petición expresa abre vistas; computador: siempre pudo (lib/live-display-gate.ts).
               // Si la llamada llegó antes de que terminara la transcripción, se espera (como en el guardado) para leer la orden completa.
               const budgetDisplayCall=item.name==="show_budget_draft"||item.name==="preview_budget_pdf";
@@ -3186,7 +3195,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   if(callArgs.action!=="list"&&navigationBlocked(document)){
                     output=JSON.stringify({error:"Hay un formulario abierto o cambios sin guardar. Termínalo antes de modificar este registro."});
                   }else{
-                    const result=await specialtyActions.current.run(item.name,withoutVoiceConfirmation(callArgs),active,voiceApproved);
+                    let result=await specialtyActions.current.run(item.name,withoutVoiceConfirmation(callArgs),active,voiceApproved);
+                    // Preparar y guardar en la misma orden: antes Niza leía la revisión, preguntaba y al aplicar volvía a preguntar.
+                    if(callArgs.action==="prepare"&&specialtyOrderIsEnough(item.name,callArgs)&&typeof result.reviewId==="string"&&active()&&orderAlive())
+                      result=await specialtyActions.current.run(item.name,{...withoutVoiceConfirmation(callArgs),action:"apply",reviewId:result.reviewId},()=>active()&&orderAlive(),true);
                     if(typeof result.question==="string"&&!voiceApproved)output=JSON.stringify(askVoiceConfirmation(item.name,callArgs,result.question+" ¿Confirmas?"));
                     else {
                       if(result.verified===true){
@@ -3417,7 +3429,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const current=()=>typeof patientId==="number"&&
                     (homeOperation ? currentHome() && (callArgs.operation==="list" || (!hasPendingWork() && sameTurnAtCall())) : item.name==="manage_clinical_document" ? screenRef.current?.patientId===patientAtCall : screenRef.current?.patientId===patientId)&&
                     orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                  const result=await runRecordManagement(item.name,callArgs,{request:item.name==="manage_clinical_document"?docRequest:fetch,conversation:channel,current,today:santiagoToday(),home:target});
+                  const direct=typeof callArgs.confirmationId!=="string"&&recordOrderIsEnough(item.name,callArgs);
+                  const result=await runRecordManagement(item.name,callArgs,{request:item.name==="manage_clinical_document"?docRequest:fetch,conversation:channel,current:direct?()=>current()&&orderAlive():current,today:santiagoToday(),home:target,direct});
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
@@ -3751,10 +3764,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   clinicalMeasure?.marks(1,0);
                   const question = chartProblem([action]);
                   if (question) output = JSON.stringify({saved:false,nextQuestion:question,message:question});
-                  else if (!voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name,callArgs,describeLiveWrite(item.name,callArgs)));
+                  else if (!voiceApproved&&!chartOrdered([action])) output = JSON.stringify(askVoiceConfirmation(item.name,callArgs,describeLiveWrite(item.name,callArgs)));
                   else output = await applyMarks([action]);
                 } else if (liveChartNames.has(item.name)) {
-                  // Odontograma por piezas: solo las que nombró, todo junto y con un solo «sí» hablado.
+                  // Odontograma por piezas: solo las que nombró y todo junto. La orden basta; si borra un hallazgo o no se le oyó pedirlo, un solo «sí».
                   const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";
                   const openPatient = screenRef.current;
                   const targetArgs = missingId && openPatient?.patientId ? { ...callArgs, patientId: openPatient.patientId, ...(typeof callArgs.fullName === "string" && callArgs.fullName.trim() ? {} : { fullName: openPatient.patient ?? "" }) } : callArgs;
@@ -3764,7 +3777,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   clinicalContext.current.remember(chartArgs.patientId,[],"pendiente");
                   if (!Number.isSafeInteger(Number(chartArgs.patientId)) || Number(chartArgs.patientId) <= 0) output = JSON.stringify({ saved: false, message: "Falta el paciente: identifícalo con find_patient o abre su ficha." });
                   else if (plan.questions.length) output = JSON.stringify({ saved: false, ...(clinicalVoice?{nextQuestion:plan.questions[0]}:{}), questions: plan.questions, ready: plan.lines, message: "Pregunta solo esto y vuelve a llamar con todas las piezas: " + plan.questions.join(" ") });
-                  else if (!takeVoiceConfirmation(item.name, chartArgs)) {
+                  else if (!takeVoiceConfirmation(item.name, chartArgs) && !chartOrdered(plan.actions)) {
                     // El «sí» queda atado al paciente resuelto: si se abrió otra ficha entremedio, se vuelve a preguntar.
                     const question = describeToothMarks(plan, typeof chartArgs.fullName === "string" ? chartArgs.fullName : "");
                     output = JSON.stringify(question.length > TOOTH_MARKS_MAX_QUESTION
@@ -4248,7 +4261,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
-                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && orderIsEnough(item.name, args)) || DIRECT_WRITES.has(item.name));
+                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
                 // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (item.name === "create_appointment" && appointmentMissingFields(args).length) {

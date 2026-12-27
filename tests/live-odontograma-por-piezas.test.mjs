@@ -80,7 +80,7 @@ test('odontograma por piezas: tras guardar dice qué pieza falló y por qué', (
   const ok = summarizeToothMarks(plan.actions, [{ saved: true }, { saved: true }]);
   assert.equal(ok.saved, true);
   assert.equal(ok.applied, 2);
-  assert.match(ok.message, /Marcadas/);
+  assert.match(ok.message, /qué piezas quedaron/);
   const partial = summarizeToothMarks(plan.actions, [{ saved: true }, { saved: false, error: 'No encontré esa ficha.' }]);
   assert.equal(partial.saved, false);
   assert.deepEqual(partial.failed, [{ tooth: '6 (FDI 1.3)', message: 'No encontré esa ficha.' }]);

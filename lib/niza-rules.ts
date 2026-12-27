@@ -1088,12 +1088,12 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-agenda-confirm.test.mjs", estado: "vigente",
   },
   {
-    id: "operaciones-directas-reversibles", tipo: "comportamiento", motores: "base",
-    orden: ["favorit", "contactado", "nomenclatura"], ejemplo: "Marca esta prestación como favorita",
-    regla: "Ejecuta las preferencias y marcas reversibles autorizadas con execute y verifica el resultado. Para envíos y acciones sensibles conserva la revisión y no repitas la pregunta.",
-    codigo: { archivo: "lib/live-clinic-operations.ts", contiene: "canExecuteDirectly" },
-    origen: { fecha: "2026-12-23", motivo: "El profesional pidió menos confirmaciones para tareas sin daño clínico." },
-    prueba: "tests/niza-operaciones-directas.test.mjs", estado: "vigente",
+    id: "operaciones-directas-reversibles", tipo: "confirmacion", motores: "base",
+    orden: ["favorit", "contactado", "nomenclatura", "marca la", "inventario", "bloquea"], ejemplo: "Marca la 16 con corona",
+    regla: "Agregar o corregir se hace con la orden: odontograma, implantes, especialidades, imágenes, borradores, bloqueos, controles, inventario. Una sola pregunta para eliminar, anular, cobrar, firmar, enviar o guardar evoluciones.",
+    codigo: { archivo: "lib/niza-direct-order.ts", contiene: "chartOrderIsEnough" },
+    origen: { fecha: "2026-12-27", motivo: "Luis: «Niza tiene una excesiva cantidad de confirmaciones, podemos cambiar eso en general en SpeakDent». El 23-dic ya valía para favoritos, contactos y nomenclatura." },
+    prueba: "tests/niza-orden-basta.test.mjs", estado: "vigente",
   },
   {
     id: "agenda-correo-de-turno", tipo: "comportamiento", motores: "base",

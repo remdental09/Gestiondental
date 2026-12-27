@@ -18,7 +18,7 @@ const error = (message: string) => ({ ok: false as const, message });
 
 export const recordManagementTools = [
   {type:"function" as const,name:"manage_implant_record",strict:false,
-    description:"Gestiona implantes de la ficha identificada por orden del profesional. Para crear indica fields.tooth FDI con punto y solo datos conocidos. Para modificar, marcar etapa, agregar nota, vincular/quitar imagen o eliminar usa implantId exacto de consult_specialty_record. En stage indica phase y date (fecha real o vacío sin fecha); removeStage solo si pide quitar la marca. En note indica phase y text para agregar. En linkImage indica imageId y view; unlinkImage solo quita el vínculo. Primero devuelve la revisión y pide el sí; repite los mismos datos con confirmationId. No inventes datos ni confundas quitar ficha con retirar implante clínicamente. No reintentes una escritura incierta.",
+    description:"Gestiona implantes de la ficha identificada por orden del profesional. Para crear indica fields.tooth FDI con punto y solo datos conocidos. Para modificar, marcar etapa, agregar nota, vincular/quitar imagen o eliminar usa implantId exacto de consult_specialty_record. En stage indica phase y date (fecha real o vacío sin fecha); removeStage solo si pide quitar la marca. En note indica phase y text para agregar. En linkImage indica imageId y view; unlinkImage solo quita el vínculo. Si devuelve una pregunta, repite los mismos datos con confirmationId tras el sí. No inventes datos ni confundas quitar ficha con retirar implante clínicamente. No reintentes una escritura incierta.",
     parameters:{type:"object",additionalProperties:false,required:["patientId","operation"],properties:{
       patientId:{type:"integer",minimum:1},operation:{type:"string",enum:["create","update","stage","removeStage","note","linkImage","unlinkImage","delete"]},
       implantId:{type:"integer",minimum:1},fields:{type:"object",description:"Solo campos expresamente indicados",properties:{
@@ -29,7 +29,7 @@ export const recordManagementTools = [
       date:{type:"string",description:"AAAA-MM-DD o vacío si expresamente sin fecha"},text:{type:"string"},imageId:{type:"integer",minimum:1},view:{type:"string"}
     }}},
   {type:"function" as const,name:"manage_periodontal_reading",strict:false,
-    description:"Lista, corrige o quita mediciones periodontales existentes. Con list y patientId consulta los ID de exámenes y piezas; con offset continúa la lista, y con examId y toothFDI opcionales consulta una pieza exacta. Para update envía solo mediciones dictadas en reading, conservando el resto. Cada sitio requiere depth, margin, bleeding y suppuration explícitos; no infieras ausencias. Para remove elimina la medición de esa pieza, lo que puede eliminar el examen si era la última. Primero solicita el sí y repite con confirmationId. Para examen nuevo usa save_periodontal_exam.",
+    description:"Lista, corrige o quita mediciones periodontales existentes. Con list y patientId consulta los ID de exámenes y piezas; con offset continúa la lista, y con examId y toothFDI opcionales consulta una pieza exacta. Para update envía solo mediciones dictadas en reading, conservando el resto. Cada sitio requiere depth, margin, bleeding y suppuration explícitos; no infieras ausencias. Para remove elimina la medición de esa pieza, lo que puede eliminar el examen si era la última: primero solicita el sí y repite con confirmationId. Para examen nuevo usa save_periodontal_exam.",
     parameters:{type:"object",additionalProperties:false,required:["patientId","operation"],properties:{
       patientId:{type:"integer",minimum:1},examId:{type:"integer",minimum:1},toothFDI:{type:"integer",description:"FDI compacto, por ejemplo 36 = 3.6"},offset:{type:"integer",minimum:0},
       operation:{type:"string",enum:["list","update","remove"]},reading:{type:"object",properties:{
@@ -44,7 +44,7 @@ export const recordManagementTools = [
       metadata:{type:"object",additionalProperties:false,properties:{kind:{type:"string",enum:[...CLINICAL_IMAGE_KINDS]},tooth:{type:["integer","null"]},note:{type:"string"}}}
     }}},
   {type:"function" as const,name:"manage_clinical_document",strict:false,
-    description:"Gestiona un documento clínico existente de la ficha por folio exacto. Para corregir un borrador usa update y content con los campos dictados. Para recetas, medicamentos debe ser una cadena JSON con la lista estructurada completa de medicamentos existente y corregida. Para corregir uno emitido usa replace para crear un borrador de reemplazo; se anula el anterior solo cuando se emite el nuevo. delete borra solo borradores, annul anula solo emitidos. Lee la revisión y espera el sí. Para emitir, imprimir o enviar usa fill_clinical_document. No repitas resultados inciertos.",
+    description:"Gestiona un documento clínico existente de la ficha por folio exacto. Para corregir un borrador usa update y content con los campos dictados. Para recetas, medicamentos debe ser una cadena JSON con la lista estructurada completa de medicamentos existente y corregida. Para corregir uno emitido usa replace para crear un borrador de reemplazo; se anula el anterior solo cuando se emite el nuevo. delete borra solo borradores, annul anula solo emitidos. delete y annul esperan el sí. Para emitir, imprimir o enviar usa fill_clinical_document. No repitas resultados inciertos.",
     parameters:{type:"object",additionalProperties:false,required:["patientId","documentId","operation"],properties:{
       patientId:{type:"integer",minimum:1},documentId:{type:"integer",minimum:1},operation:{type:"string",enum:["update","replace","delete","annul"]},
       content:{type:"object",description:"Solo campos del documento expresamente corregidos"}
@@ -227,7 +227,7 @@ export function planDocumentChange(args: Data, data: Data): Plan | ReturnType<ty
         try{return sameClinicalValue(JSON.parse(String(r.content)),content);}catch{return false;}});}};
 }
 
-type ManagementDeps = {home?:{name:string;scope:string}; request:typeof fetch; conversation:object; current:()=>boolean; today:string};
+type ManagementDeps = {home?:{name:string;scope:string}; request:typeof fetch; conversation:object; current:()=>boolean; today:string; /** La orden basta: no se pregunta (lib/niza-direct-order.ts). */ direct?:boolean};
 export async function runRecordManagement(name:string, raw:Data, deps:ManagementDeps):Promise<Data> {
   const args=withoutVoiceConfirmation(raw), patientId=args.patientId;
   if(!recordManagementNames.has(name)||!positive(patientId)||!deps.current())return error("Abre y verifica la ficha correcta.");
@@ -253,12 +253,12 @@ export async function runRecordManagement(name:string, raw:Data, deps:Management
       name==="manage_clinical_document"?planDocumentChange(args,data):planPeriodontalChange(args,data);
     if(!("path" in plan))return plan;
     const fingerprint=deps.home ? stable([deps.home.scope,deps.home.name,patientId,plan.fingerprint]) : plan.fingerprint;
-    if(!confirmationId){
+    if(!confirmationId&&!deps.direct){
       const question=askVoiceConfirmation(name,args,deps.home ? "Ficha de "+deps.home.name+(name==="manage_clinical_document"?". ":" (ID "+patientId+"). ")+plan.question : plan.question);
       getMap(deps.conversation).set(question.confirmationId,fingerprint);
       return {...question,review:plan.body??{operation:args.operation,implantId:args.implantId}};
     }
-    if(savedFingerprint!==fingerprint||!deps.current())return error("El registro cambió desde la revisión. Solicita una nueva revisión.");
+    if(confirmationId&&savedFingerprint!==fingerprint||!deps.current())return error("El registro cambió desde la revisión. Solicita una nueva revisión.");
     const implantRows=Array.isArray(data.implants)?data.implants.map(record):[];
     const implant=implantRows.find(i=>i?.id===args.implantId);
     const body=name==="manage_implant_record"&&implant&&typeof implant.updatedAt==="string"
@@ -271,6 +271,6 @@ export async function runRecordManagement(name:string, raw:Data, deps:Management
     return verified?{ok:true,saved:true,verified:true,patientId,message:"Cambio guardado y verificado."}
       :{ok:false,verified:false,uncertain:true,message:"No pude verificar el resultado. Relee la ficha antes de repetir."};
   } catch {
-    return {ok:false,verified:false,uncertain:!!confirmationId,message:"Se interrumpió la conexión. Revisa la ficha antes de repetir."};
+    return {ok:false,verified:false,uncertain:!!confirmationId||deps.direct===true,message:"Se interrumpió la conexión. Revisa la ficha antes de repetir."};
   }
 }
