@@ -49,20 +49,38 @@ export class LiveStopLedger {
   get stopSource(): StopSource { return this.halted ? this.source : "stop_queue"; }
 
   private halted = false;
+  private generation=0;
+  private blockedMoves=0;
+  private resumedAt=Number.NEGATIVE_INFINITY;
+  get pauseId(){return this.generation;}
+  uninterrupted(id:number){return !this.halted&&id===this.generation;}
+  get modelPause(){return this.halted&&this.source==="stop_tool";}
+  // Una respuesta antigua jamás debe volver a detener una orden posterior.
+  acceptsToolStop(started:number|undefined){return started===undefined||started>=this.resumedAt;}
+  blocksScreen(name:string){
+    return this.halted&&name!=="stop_ui_actions"&&!SCREEN_READS.has(name);
+  }
+  recoveryHint(){
+    if(!this.halted||++this.blockedMoves!==1)return "";
+    return " Si aún necesitas aclaración, pregunta una vez si quiere continuar. Acepta «continúa» o una nueva orden. No repitas lo cancelado.";
+  }
   private entries = new Map<string, Entry>();
   /** Llamadas que ya no deben correr nunca: esperaban en cola al oírse «detente» o llegaron durante la pausa. */
   private cancelled = new Set<string>();
 
   /** Se oyó «detente»: lo que estaba en cola ya no corre y nada que escriba corre hasta la próxima orden. */
   stop(source: StopSource = "stop_tool"): StopReport {
-    if (!this.halted) this.source = source;
+    if (!this.halted) {this.source=source;this.blockedMoves=0;}
+    else if(this.modelPause&&source!=="stop_tool")this.source=source;
+    this.generation++;
     for (const [id, entry] of this.entries) if (entry.state === "queued") { entry.state = "notRun"; this.cancelled.add(id); }
     this.halted = true;
     return this.report();
   }
 
   /** Una orden nueva (que no es «detente») reanuda; el registro empieza de cero, salvo lo que sigue en cola sin poder correr. */
-  newOrder(): void {
+  newOrder(now=performance.now()): void {
+    if(this.halted)this.resumedAt=now;
     this.halted = false;
     for (const [id, entry] of this.entries) if (entry.state !== "running" && !this.cancelled.has(id)) this.entries.delete(id);
   }
@@ -74,7 +92,8 @@ export class LiveStopLedger {
     this.entries.set(id, { name, state: "queued" });
     if (this.halted && name !== "stop_ui_actions") this.cancelled.add(id);
     while (this.entries.size > MAX_ENTRIES) this.entries.delete(this.entries.keys().next().value as string);
-    while (this.cancelled.size > MAX_ENTRIES) this.cancelled.delete(this.cancelled.values().next().value as string);
+    // MAX_ENTRIES limita el informe, nunca las cancelaciones que esperan su turno.
+    // skipped y started liberan los identificadores al resolver la llamada.
   }
 
   /**
@@ -87,7 +106,7 @@ export class LiveStopLedger {
   }
 
   /** Llegó durante la pausa, pero pertenece a la orden nueva que la levantó: vuelve a poder correr. */
-  release(id: string): void { const entry = this.entries.get(id); if (!this.halted && entry?.state === "queued") this.cancelled.delete(id); }
+  release(id: string, pauseId=this.generation): void { if(pauseId!==this.generation)return; const entry = this.entries.get(id); if (!this.halted && entry?.state === "queued") this.cancelled.delete(id); }
 
   started(id: string): void { this.cancelled.delete(id); const entry = this.entries.get(id); if (entry) entry.state = "running"; }
   skipped(id: string): void { this.cancelled.delete(id); const entry = this.entries.get(id); if (entry) entry.state = "notRun"; }
@@ -112,7 +131,7 @@ export class LiveStopLedger {
 }
 
 /** Resultado de stop_ui_actions: el estado real para que Niza lo diga en una frase. */
-export function stopOutcome(report: StopReport, scrollStopped: boolean): Record<string, unknown> {
+export function stopOutcome(report: StopReport, scrollStopped: boolean, unconfirmed=false): Record<string, unknown> {
   const parts = [scrollStopped ? "Detuve el desplazamiento." : "Me detuve."];
   if (report.notRun.length) parts.push("Quedó sin hacer: " + report.notRun.join(", ") + ".");
   if (report.running.length) parts.push("Estaba en curso y puede haberse completado: " + report.running.join(", ") + "; compruébalo leyendo antes de decir si quedó hecho.");
@@ -120,6 +139,7 @@ export function stopOutcome(report: StopReport, scrollStopped: boolean): Record<
   if (report.pending.length) parts.push("Quedó preparado pero NO hecho (esperaba un «sí» o un dato): " + report.pending.join(", ") + ".");
   if (report.failed.length) parts.push("Falló o quedó sin verificar: " + report.failed.join(", ") + ".");
   parts.push(STOP_PRESERVED, "No hagas nada más hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.");
+  if(unconfirmed) parts.push("La pausa vino de una herramienta sin orden de detención corroborada. No atribuyas la pausa al profesional. Si quiere seguir, basta «continúa» o una instrucción nueva.");
   return { done: true, stopped: true, ...report, message: parts.join(" ") };
 }
 

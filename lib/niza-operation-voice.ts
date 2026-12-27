@@ -85,12 +85,13 @@ export const checkpoints={
   edit_doc:"Editar borrador",replace_doc:"Reemplazar documento",annul_doc:"Anular documento",delete_doc:"Eliminar borrador",
 };
 const stopSources = {
-  stop_voice:"Orden de voz", stop_chat:"Orden escrita", stop_tool:"Herramienta de pausa",
+  stop_voice:"Orden de voz", stop_chat:"Orden escrita", stop_tool:"Pausa solicitada por el modelo, sin orden corroborada",
   stop_button:"Botón Detener", stop_escape:"Doble Escape", stop_pointer:"Pulsación en pantalla",
   stop_wheel:"Rueda de desplazamiento", stop_key:"Teclado", stop_queue:"Llamada anterior cancelada",
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  pause_released:"Control reanudado con otra orden",pause_ignored:"Pausa anterior ya superada",pause_inspect:"Lectura durante la pausa",
   causal_trace:"Cronología causal del canal y coordinador",causal_final_required:"El coordinador exige el final de la respuesta",
   capture_unavailable:"Captura local inactiva o interrumpida",
   capture_missing:"Sin tramo local vinculado a la respuesta",

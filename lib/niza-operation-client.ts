@@ -321,6 +321,18 @@ export class ClinicalMonitor {
       for(const m of this.open)m.causal(stage,at);
     }catch{/* Nunca participa en la autorización. */}
   }
+  // Un botón o una orden directa puede detener la vista sin generar una llamada de Live.
+  // No crear una intención nueva, no adjuntar texto ni alterar la ejecución.
+  pauseObservation(mode:Operation["mode"],stage:import("./niza-operation-voice.ts").StopSource|"pause_released"){
+    try{
+      const at=Date.now();
+      if(!this.flow||at>=this.expires){this.flow=crypto.randomUUID();this.expires=at+600000;this.scope=undefined;}
+      this.emit({id:crypto.randomUUID(),flow:this.flow,at,mode,tool:"stop_ui_actions",
+        build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
+        ...device(navigator.userAgent,navigator.maxTouchPoints),result:stage==="pause_released"?"continued":"executed",
+        signal:"none",ms:0,points:[{stage,code:"ok",ms:0}],requested:0,confirmed:0,checked:null});
+    }catch{/* Solo diagnóstico. */}
+  }
   audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode,recovery?:{id:string;ms:number},measures:Partial<Record<AudioMeasure,number>>={}){
     if(mode==="text"||mode==="quiet"&&!stage.startsWith("audio_recovery_"))return;
     if(stage.startsWith("audio_recovery_"))this.channelEvent(stage==="audio_recovery_requested"?"backup_requested":stage==="audio_recovery_completed"?"backup_completed":stage.includes("overlap")?"backup_overlap":"backup_lost");

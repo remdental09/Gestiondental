@@ -416,10 +416,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     return ()=>{document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",leave);leave();};
   },[rescue]);
   useEffect(()=>{rescue.stop();},[rescue,screen?.patientId,taskScope]);
-  const uiPausedRef = useRef(false);
+
   const [uiStopNotice, setUiStopNotice] = useState("");
   // «Detente»: además del desplazamiento, frena lo que quedó en cola y lleva la cuenta de lo hecho (lib/live-stop-ledger.ts).
   const stopLedgerRef = useRef(new LiveStopLedger());
+  // Una sola fuente de pausa. Una herramienta que termina tarde no puede rearmarla.
+  const uiPausedRef = {get current(){return stopLedgerRef.current.stopped;}};
+  const notePause=(stage:StopSource|"pause_released")=>monitorRef.current?.pauseObservation(
+    textTransportRef.current?"text":nizaModeRef.current==="manos"?"hands":"screen",stage);
   const scrollStoppedRef = useRef(false);
   // La orden nueva también cuenta cuando GPT-Live la entrega solo por trozos, sin transcripción final (lib/live-order-resume.ts).
   const orderAfterStopRef = useRef(new OrderAfterStop());
@@ -429,18 +433,19 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const pauseUiControl = (source: StopSource = "stop_tool") => {
     rescue.stop();
     appointmentEmailSession.current.pending=undefined;
-    uiPausedRef.current = true;
-    orderAfterStopRef.current.stop();
+    const prior=stopLedgerRef.current.stopSource;
     stopLedgerRef.current.stop(source);
     cancelPendingAct();
+    orderAfterStopRef.current.stop();
     const result = stopUiActions();
+    if(source!=="stop_tool"&&prior!==source)notePause(source);
     if (result.stopped) scrollStoppedRef.current = true;
     return result;
   };
-  const resumeUiControl = () => { setUiStopNotice(""); uiPausedRef.current = false; scrollStoppedRef.current = false; orderAfterStopRef.current.resume(); stopLedgerRef.current.newOrder(); };
-  const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready(Date.now())) resumeUiControl(); };
+  const resumeUiControl = () => { if(uiPausedRef.current)notePause("pause_released"); setUiStopNotice(""); scrollStoppedRef.current = false; orderAfterStopRef.current.resume(); stopLedgerRef.current.newOrder(); };
+  const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready(performance.now())) resumeUiControl(); };
   const hearOrderAfterStop = (delta: string) => {
-    orderAfterStopRef.current.heard(delta, Date.now());
+    orderAfterStopRef.current.heard(delta, performance.now());
     if (!uiPausedRef.current) return;
     if (orderResumeTimerRef.current !== null) window.clearTimeout(orderResumeTimerRef.current);
     orderResumeTimerRef.current = window.setTimeout(() => { orderResumeTimerRef.current = null; resumeIfNewOrder(); }, ORDER_SETTLE_MS + 20);
@@ -455,7 +460,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const prepareOrder = (order: string) => {
     const engines = enginesRef.current;
     const text = order.trim();
-    if (uiPausedRef.current && !isStopUiOrder(text) && !resumesWork(text)) return;
+    if (uiPausedRef.current && !isStopUiOrder(text) && (!orderAfterStopRef.current.hasWordsAfterStop || !resumesWork(text))) return;
     if (isStopUiOrder(text)) pauseUiControl("stop_voice");
     else if (text) resumeUiControl();
     if (!engines || !text || preparedOrderRef.current === text) return;
@@ -1978,6 +1983,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         }
         if(!inputEvent)return;
         message=inputEvent.message;
+        if(inputEvent.begin&&!recovered)orderAfterStopRef.current.beginPhrase();
         if(review)try{
           if(message.type==="session.output_transcript.delta")review.output(message.delta,false);
           if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed")
@@ -1992,9 +1998,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           const inner = message.event as {type?:string;response?:{id?:string};item?:{type:string;call_id:string;name:string;arguments:string}} | undefined;
           const output = message.event as {type?:string;delta?:unknown;text?:unknown} | undefined;
           if (chatBusyRef.current && output?.type==="response.output_text.delta" && typeof output.delta==="string") chatReplyRef.current=chatReplyRef.current+output.delta;
-            responseStartedAtRef.current = Date.now();
+
           if (chatBusyRef.current && output?.type==="response.output_text.done" && typeof output.text==="string" && !chatReplyRef.current) chatReplyRef.current=output.text;
           if (inner?.type === "response.created") {
+            responseStartedAtRef.current=performance.now();
             const created=responseKey(message);
             if(created&&!orderMarks.has(created)){
               orderMarks.set(created,markOrder());
@@ -2049,12 +2056,17 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             const item=initialItem;
             handledCalls.add(initialItem.call_id);
             // Niza ya entendió la orden y la está cumpliendo: si es nueva, la pausa termina antes de decidir si esta llamada corre.
+            const responseStart=orderMarks.get(responseKey(message))?.at;
+            const staleStop=item.name==="stop_ui_actions"&&!stopLedgerRef.current.acceptsToolStop(responseStart);
             if (item.name !== "stop_ui_actions") resumeIfNewOrder();
             // La frase aún no termina: se decide al terminar (puede ser otro «detente»), justo antes de ejecutar.
-            const awaitsOrder = uiPausedRef.current && item.name !== "stop_ui_actions" && orderAfterStopRef.current.mayBelong(responseStartedAtRef.current);
+            const awaitsOrder = uiPausedRef.current && item.name !== "stop_ui_actions" && orderAfterStopRef.current.mayBelong(responseStart??responseStartedAtRef.current);
             // La orden de detenerse no espera su turno en la cola: frena de inmediato lo que viene detrás.
-            if (item.name === "stop_ui_actions" && !uiPausedRef.current) pauseUiControl();
+            if (item.name === "stop_ui_actions" && !staleStop && !uiPausedRef.current) pauseUiControl();
             stopLedgerRef.current.queued(item.call_id, item.name);
+            const pauseAtCall=stopLedgerRef.current.pauseId;
+            const uninterrupted=()=>stopLedgerRef.current.uninterrupted(pauseAtCall);
+            const pauseSource=stopLedgerRef.current.stopSource;
             if (AGENDA_WRITE_TOOLS.has(item.name)) setTask({ kind: "agenda", at: Date.now() });
             pendingCallsRef.current += 1;
             pendingOutputs += 1;
@@ -2112,6 +2124,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               return offer;
             };
             let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints,diagnosticTurn);
+            if(item.name==="stop_ui_actions")clinicalMeasure?.step(staleStop?"pause_ignored":pauseSource,"ok");
             try{
               if(review&&clinicalMeasure)review.snapshot(clinicalMeasure.incidentKey(),diagnosticTurn,explicitScope,screenRef.current,item.arguments||"{}");
             }catch{/* La captura privada nunca interviene en la operación. */}
@@ -2303,7 +2316,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               let accepted:ReviewAnswer|undefined;
               const acceptReview=()=>{accepted={turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current};};
               const reviewStands=()=>!!accepted&&!!answerId&&originScope===handoffScope.current&&
-                patientAtCall===screenRef.current?.patientId&&!stopLedgerRef.current.stopped&&
+                patientAtCall===screenRef.current?.patientId&&uninterrupted()&&
                 reviewSaveStands(accepted,{turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current});
               if(boundReview&&callArgs.confirmationId===undefined)callArgs={...callArgs,confirmationId:boundReview};
               const observeCapture=()=>{
@@ -2641,10 +2654,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if (shownMove && enqueuedAt >= shownMove.startedAt && enqueuedAt <= shownMove.endedAt && patientAtCall === shownMove.from &&
                 screenRef.current?.patientId === shownMove.to && typeof callArgs.patientId === "number") patientAtCall = shownMove.to;
               if (awaitsOrder) {
-                for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(Date.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
+                for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(performance.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
                 resumeIfNewOrder();
-                stopLedgerRef.current.release(item.call_id);
+                stopLedgerRef.current.release(item.call_id,pauseAtCall);
               }
               // Dar cabida a la cola de la frase, incluido un «no» tardío, también en PC.
               // Si no hay cierre, basta que se estabilice. Nunca se vuelve a llamar al modelo.
@@ -2680,17 +2693,22 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   !sameTurnAtCall() && (liveUiNames.has(item.name)||!orderHolds()) && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name)),
                 editChanged:(liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision(),
               });
-              const uiPaused = uiPausedRef.current && (liveUiNames.has(item.name) || visibleAction) && item.name !== "stop_ui_actions";
+              const uiPaused = (liveUiNames.has(item.name) || visibleAction) && stopLedgerRef.current.blocksScreen(item.name);
+              if(uiPausedRef.current&&!uiPaused&&["get_screen_state","look_at_screen","list_buttons"].includes(item.name))
+                observe("pause_inspect","ok");
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
               let clinicalStopReason:ReviewGateReason|undefined;
               const clinicalStop = clinicalVoice && sameTurnAtCall() && !retryReasoning && !engineCall
                 ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,phraseDone()||directReview,reason=>{clinicalStopReason=reason;}) : undefined;
               const stoppedByHuman = clinicalStop?.stopped || (!retryReasoning && !engineCall && stopLedgerRef.current.blocks(item.call_id, toolKind(item.name), item.name));
               if (stoppedByHuman) stopLedgerRef.current.skipped(item.call_id); else stopLedgerRef.current.started(item.call_id);
+              const pauseMessage=()=> (stopLedgerRef.current.modelPause
+                ? "Pausa del modelo sin orden de detención corroborada. No ejecuté la acción. No la repitas automáticamente."
+                : STOPPED_CALL_MESSAGE)+stopLedgerRef.current.recoveryHint();
               const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
-                ? { blocked: true, stopped: true, executed: false, message: STOPPED_CALL_MESSAGE }
+                ? { blocked: true, stopped: true, executed: false, message: pauseMessage() }
                 : uiPaused
-                ? { blocked: true, message: "El profesional pausó el control de pantalla. Espera una nueva orden." }
+                ? { blocked: true, message: pauseMessage() }
                 : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
                 : visibleAction && !displayAllowed && !internalRecord
@@ -2852,7 +2870,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 if(guarded)await hearOut();
                 if(guarded&&
                   (!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||
-                   channel.readyState!=="open"||stopLedgerRef.current.stopped||uiPausedRef.current||
+                   channel.readyState!=="open"||!uninterrupted()||
                    patientAtCall!==screenRef.current?.patientId||originScope!==handoffScope.current||
                    withdrawn()||withdrawalsAtCall!==reviewWithdrawalsRef.current||!reviewReplyRef.current.stands(answerId))){
                   observe("confirmation_mismatch","blocked");deliveryWithdrawn=true;
@@ -2870,6 +2888,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     message:(emitted?"El documento está emitido, pero no se envió":"No se envió el documento")+": se retiró o cambió la autorización. Dilo así y espera una nueva instrucción."});
                 }catch{return text;}
               };
+              // Una pausa que llegó durante la espera invalida esta orden aunque ya se haya reanudado.
+              if(!taskStop&&!engineCall&&!retryReasoning&&(policy.kind==="effect"||policy.kind==="draft")&&!uninterrupted()){
+                observe("stop_queue","blocked");
+                const cancelled={blocked:true,executed:false,message:"La pausa canceló esta operación. No se repitió al reanudar."};
+                taskStop=cancelled;
+              }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
                 turn:budgetTurnRef.current,name:item.name,args:callArgs,patient:effectPatient,explicitPatient:explicitScope,
@@ -2976,9 +3000,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   uiPaused?"record_pause":contextChanged?(patientAtCall!==screenRef.current?.patientId?"record_changed":"record_edit"):
                   !displayAllowed&&!internalRecord?"record_display":rutCheck.question||phoneCheck.question?"record_identity":
                   communicationBlocked?"record_communication":"record_task");
-                if (opening && stoppedByHuman && !unavailable && !recordScope.problem) observe(stopLedgerRef.current.stopSource,"blocked");
+                if ((stoppedByHuman||uiPaused)&&!clinicalStop?.stopped&&!unavailable&&!recordScope.problem)
+                  observe(stopLedgerRef.current.stopSource,"ok");
                 if(!opening&&!rutCheck.question&&!phoneCheck.question&&!lateConfirmationStop)observe(
-                  unavailable?"engine_missing":recordScope.problem?recordSignal:stoppedByHuman?"human_stop":uiPaused?"screen_pause":contextChanged?"context_change":
+                  unavailable?"engine_missing":recordScope.problem?recordSignal:stoppedByHuman&&!stopLedgerRef.current.modelPause?"human_stop":stoppedByHuman||uiPaused?"screen_pause":contextChanged?"context_change":
                   visibleAction&&!displayAllowed&&!internalRecord?"display_gate":listStop?"task_gate":mailIncomplete?"appointment_voice":
                   communicationBlocked?(emailAction?"appointment_channel":"communication_gate"):"task_gate","blocked");
                 if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");
@@ -2991,7 +3016,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
                 const authorizedText=utteranceRef.current;
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&
-                  channelEpoch===communicationEpoch.current && mailComplete() && !uiPausedRef.current && !stopLedgerRef.current.stopped &&
+                  channelEpoch===communicationEpoch.current && mailComplete() && !uiPausedRef.current && !stopLedgerRef.current.stopped && uninterrupted() &&
                   authorizedText===utteranceRef.current && (directAgendaAction || originScope===handoffScope.current);
                 const mailRequest:typeof fetch=async (url,init)=>{
                   const stage=init?.method==="POST"?"appointment_submit":"appointment_check";
@@ -3269,14 +3294,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   setNavigationMessage(result.needsVoiceConfirmation && result.question ? result.question : result.nextQuestion ?? result.message);
                   output = JSON.stringify({ ...result, state: screenState() });
                 } else if (liveUiNames.has(item.name)) {
+                  if (item.name === "stop_ui_actions") {
+                    // Ya se frenó al recibir la llamada. Al salir de la cola solo se informa.
+                    if(staleStop||pauseAtCall!==stopLedgerRef.current.pauseId||!uiPausedRef.current){
+                      output=JSON.stringify({done:true,stopped:false,message:"La pausa anterior ya fue sustituida. Respeta la orden vigente sin repetir acciones."});
+                    }else{
+                      const outcome = stopOutcome(stopLedgerRef.current.report(),scrollStoppedRef.current,stopLedgerRef.current.modelPause);
+                      setNavigationMessage(stopNoticeForScreen(stopLedgerRef.current.report()));
+                      output = JSON.stringify({ ...outcome, state: screenState() });
+                    }
+                  } else {
                   const uiArgs = callArgs;
                   const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
-                  if (item.name === "stop_ui_actions") {
-                    uiPausedRef.current = true;
-                    const outcome = stopOutcome(stopLedgerRef.current.report(), scrollStoppedRef.current || "stopped" in result && result.stopped === true);
-                    setNavigationMessage(stopNoticeForScreen(stopLedgerRef.current.report()));
-                    output = JSON.stringify({ ...outcome, state: screenState() });
-                  } else {
                   setNavigationMessage(result.message);
                   // Las acciones «como persona» ya esperaron a que la pantalla se asentara (afterAction): no se suma otra pausa.
                   if (!liveComputerNames.has(item.name) && item.name !== "list_buttons") await settleScreen({ minMs: QUIET_MS });
@@ -3435,7 +3464,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
-                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel;
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&(policy.kind==="read"||uninterrupted());
                   let tariff:VoiceTariff|undefined;
                   let protocolRows:unknown;
                   const row=args.row&&typeof args.row==="object"?args.row as Record<string,unknown>:null;
@@ -3775,7 +3804,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     ? { saved: false, message: "Esa pregunta ya no está vigente o cambió la ficha. Pregunta de nuevo qué marcar." }
                     : await trace.run("write", () => liveDictationBridge.saveChart({ patientId: step.patientId, evolutionId: step.evolutionId,
                         isCurrent: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && screenRef.current?.patientId === step.patientId,
-                        canCommit: () => !stopLedgerRef.current.stopped && (accepted ? reviewStands() : !declinesHere()) }), v => v.saved === true ? "ok" : v.verificationFailed === true ? "uncertain" : "blocked");
+                        canCommit: () => uninterrupted() && (accepted ? reviewStands() : !declinesHere()) }), v => v.saved === true ? "ok" : v.verificationFailed === true ? "uncertain" : "blocked");
                   if (typeof result.total === "number") clinicalMeasure?.marks(result.total, result.total, typeof result.applied === "number" ? result.applied : null);
                   if (result.verified === true) trace.add("post_read", "ok");
                   setNavigationMessage(result.saved === true ? "Odontograma actualizado." : "Revisa el odontograma.");
@@ -4585,13 +4614,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           // Un ruido sin palabras no puede reanudar la orden anterior tras «detente».
           draftSpeechEndRef.current = Date.now();
           draftEndTurnRef.current = budgetTurnRef.current + (transcriptFreshRef.current ? 1 : 0);
-          if (!transcriptFreshRef.current && !budgetTranscriptFinalRef.current) prepareOrder(utteranceRef.current);
+          if (!transcriptFreshRef.current && !budgetTranscriptFinalRef.current && !uiPausedRef.current) prepareOrder(utteranceRef.current);
           // Un ruido o el eco de Niza puede abrir voz sin que llegue ninguna transcripción: no deja la orden vigente en suspenso para siempre.
           clearNoiseTimer();
           if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; inputTurns.noise(); applyTranscriptTurn(onNoise); }, WORDLESS_NOISE_MS);
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); const stamp=recoveryStamp();if(stamp)transcriptRecovery?.partial(stamp,inputEvent.begin===true); }
-        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (isNewFinalTranscript({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current},said)){finalTranscriptSeqRef.current++;finalTranscriptItemRef.current=typeof message.item_id==="string"&&message.item_id?message.item_id:null;finalTranscriptOriginRef.current=finalTranscriptItemRef.current?speechItems.get(finalTranscriptItemRef.current)??null:null;} if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); applyTranscriptTurn(state=>onDone(state,said)); if(budgetTranscriptFinalRef.current&&said.trim())recoveryRevoked=false; if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); routeCommunication(said,true); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (isNewFinalTranscript({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current},said)){finalTranscriptSeqRef.current++;finalTranscriptItemRef.current=typeof message.item_id==="string"&&message.item_id?message.item_id:null;finalTranscriptOriginRef.current=finalTranscriptItemRef.current?speechItems.get(finalTranscriptItemRef.current)??null:null;} if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); if(!recovered)orderAfterStopRef.current.complete(said,performance.now()); applyTranscriptTurn(state=>onDone(state,said)); if(budgetTranscriptFinalRef.current&&said.trim())recoveryRevoked=false; if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; if(!recovered||!uiPausedRef.current||isStopUiOrder(said))prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); routeCommunication(said,true); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         // Un «no» también retira la oferta cuando el modelo no invoca la herramienta.
         if(message.type==="input_audio_buffer.speech_started")setManualReview(null);
         if(!startsInChat&&(message.type==="session.input_transcript.done"||message.type==="session.input_transcript.delta")){

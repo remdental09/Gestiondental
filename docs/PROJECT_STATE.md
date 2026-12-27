@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Reanudación del control de pantalla · 27 de diciembre de 2026
+
+En el recorrido 396e2857 de PC, stop_ui_actions precedió a cuatro bloqueos en 66 segundos. Faltan eventos y la transcripción completa. No se deduce de esa llamada que el profesional haya dicho «detente». La pausa se ejecuta de inmediato una sola vez. La lectura sigue disponible y el diagnóstico registra el origen observado. Un turno nuevo con palabras puede reactivar el control, incluso con una orden de desplazamiento sin final de transcripción. El silencio por sí mismo no lo reactiva. Las órdenes canceladas no se restauran al reanudar.
+
+El laboratorio usa las cinco llamadas técnicas originales y controles de voz simulados independientes. En Chromium con perfiles PC, Android e iPhone se verificaron dos lecturas en pausa, desplazamiento, detención, reanudación y salida a Inicio. Ver tests/niza-resume-396e2857.test.mjs y scripts/test-niza-resume-browser.mjs. Falta validación acústica en equipos físicos.
+
 ## Coordinación de las 162 rutas · 27 de diciembre de 2026
 
 [Inventario reproducible](NIZA-DESPACHO.md). La cola y el control de carga usan la misma política con argumentos. Se conserva el control específico de permisos, ficha, revisión y relectura. Las lecturas con identidad explícita usan las rutas ya autorizadas. Una acción convertible espera la escritura anterior y no se autoriza con un simple «retomamos». La carga de fichas despierta por evento. Nueve esperas de voz comparten señales y plazos de reloj, con comprobación periódica cuando puede haber silencio. Las selecciones idénticas simultáneas comparten un solo intento con su recuperación. Un acuse ausente sigue siendo incierto. La respuesta y la reserva reciben el mismo comprobante validado. La reserva de sesión no garantiza unicidad entre dispositivos.
