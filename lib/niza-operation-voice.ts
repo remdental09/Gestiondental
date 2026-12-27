@@ -110,7 +110,7 @@ export const extraStages={
   engine_split:"Instrucciones y herramientas confirmadas por separado",
   turn_sequence:"Cambió la secuencia de la orden",response_origin:"Respuesta de otra orden",handoff_revision:"Cambió la revisión del contexto",
   task_detached:"Cambio de tarea: canal anterior retirado",lookup_clinical:"Búsqueda con verificación clínica",
-  lookup_general:"Búsqueda general",identity_bound:"Identidad clínica vinculada",identity_unbound:"Sin identidad clínica vinculada",
+  lookup_general:"Búsqueda general",identity_bound:"Identidad clínica vinculada",identity_explicit:"Identidad vinculada solo a su identificador: la orden seguía",identity_unbound:"Sin identidad clínica vinculada",
   ...audioStages,...sideStages,
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",

@@ -76,3 +76,15 @@ export const ORDER_ARRIVAL_MS=15_000;
 export function orderStands(mark:OrderMark,arrived:number,now:{heard:HeardTurn[];withdrawals:number;scope:number},tool=""):boolean {
   return arrived-mark.at<=ORDER_ARRIVAL_MS&&mark.withdrawals===now.withdrawals&&mark.scope===now.scope&&!changedSince(mark,now.heard,tool);
 }
+
+const anotherPatient=/^no\b|\b(?:espera\w*|equivo\w*|cancel\w*|otr[ao]s? (?:paciente|ficha|persona)|(?:es[ae]|ella|el) no)\b/;
+/** Lo que se sigue oyendo mientras se busca o se abre una ficha casi siempre es la misma orden («…y evoluciona la pieza 22»):
+ * no cambia de paciente. La búsqueda se descarta con un «no», una corrección, otra paciente u otra ficha en pantalla. */
+export function searchStands(mark:OrderMark,now:{heard:HeardTurn[];scope:number}):boolean {
+  if(mark.scope!==now.scope||now.heard.length>=HEARD_TURNS&&now.heard[0].turn>mark.turn)return false;
+  return !now.heard.some(({turn,text})=>{
+    if(turn<mark.turn)return false;
+    const said=words(turn===mark.turn?added(mark.text,text):text);
+    return anotherPatient.test(said)||correction.test(said);
+  });
+}

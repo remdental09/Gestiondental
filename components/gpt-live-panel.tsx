@@ -131,7 +131,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
-import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
+import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
@@ -1882,6 +1882,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",question:voiceConfirmations.active()?.id}:null;
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
+      // Niza está abriendo la ficha que se pidió: ese cambio de pantalla es parte de la orden y no la anula.
+      let openingRecord=false;
       let recoveryRevoked=false;
       let localVoiceAt=-Infinity;
       // Orden completa que retiró una voz sin palabras. Si las palabras no llegan, era un ruido y la orden sigue en pie.
@@ -1971,7 +1973,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       }):null;
       const handleMessage=(message:Record<string,unknown>,recovered?:{message:Record<string,unknown>;begin:boolean})=>{
         if(channelRef.current!==channel)return;
-        if(recoveredAuthorityTurn!==null&&recoveredAuthorityScope!==recoveryScope())invalidateRecoveredAuthority();
+        if(recoveredAuthorityTurn!==null&&!openingRecord&&recoveredAuthorityScope!==recoveryScope())invalidateRecoveredAuthority();
         if(!recovered&&inputTurns.recoveredConflict(message)){
           invalidateRecoveredAuthority();
           // Un envío ya aceptado solo se retira si lo que llegó niega o cambia el destinatario.
@@ -2127,6 +2129,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             const orderArrived=performance.now(),orderMark=orderMarks.get(responseKey(message))??markOrder();
             const orderUnchanged=(tool:string)=>!startsInChat&&!textTransportRef.current&&
               orderStands(orderMark,orderArrived,{heard:heardTurnsRef.current,withdrawals:reviewWithdrawalsRef.current,scope:handoffScope.current},tool);
+            // La orden siguió mientras se buscaba o se abría la ficha, sin negar ni corregir.
+            const searchContinues=(scope=handoffScope.current)=>!startsInChat&&!textTransportRef.current&&
+              searchStands(orderMark,{heard:heardTurnsRef.current,scope});
             let lateConfirmationBound=false;
             const turnIsCurrent=()=>!(recoveredAuthorityTurn===budgetTurnRef.current&&(!recoveryValid()||recoveredAuthorityScope!==recoveryScope()))&&
               (lateConfirmationBound ? budgetTurnRef.current===budgetTurnAtCall && !transcriptFreshRef.current
@@ -2577,11 +2582,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if (clinicalVoice && ["save_reviewed_evolution","revise_current_draft","get_current_evolution_draft"].includes(item.name) &&
                   draftRef.current && draftRef.current.args.patientId !== callArgs.patientId)
                 recordScope.problem = {blocked:true,message:"La evolución pendiente pertenece a otra ficha. Verifica el paciente."};
-              const rememberClinicalSearch = (data:unknown) => {
-                if (clinicalVoice && channelEpoch===communicationEpoch.current && turnIsCurrent() && !responseOutdated() && handoffScope.current===originScope && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current===channel) {
-                  const id = clinicalVoice.found(data,originScope);
-                  if (id) mobileRecord.accept(id,originScope);
-                  observe(id?"identity_bound":"identity_unbound","ok");
+              const rememberClinicalSearch = (data:unknown, note:Observe=observe) => {
+                if (clinicalVoice && handoffScope.current===originScope && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current===channel) {
+                  const settled = channelEpoch===communicationEpoch.current && turnIsCurrent() && !responseOutdated();
+                  // Se siguió hablando: la ficha hallada sirve solo si Niza pide después ese mismo identificador.
+                  const id = settled || searchContinues() ? clinicalVoice.found(data,originScope,!settled) : undefined;
+                  if (id && settled) mobileRecord.accept(id,originScope);
+                  note(!id?"identity_unbound":settled?"identity_bound":"identity_explicit","ok");
                 }
               };
               if (recordScope.problem) clinicalMeasure?.step("context","blocked");
@@ -2616,11 +2623,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 const engineMs=performance.now()-engineStart;
                 const patientSearch = rutCheck.question ?? (search ? await search : undefined);
                 clinicalMeasure?.step("motor",loaded.loaded?"ok":"failed",engineMs);
+                if (search) rememberClinicalSearch(patientSearch,(stage,code,ms)=>{try{lookup?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}});
                 clinicalMeasure?.finish({loaded:loaded.loaded,engineMatched:isEngine(requested)&&(engines?.engine===requested||engines?.engine==="todos")});
                 lookup?.step("motor",loaded.loaded?"ok":"failed",engineMs);
                 lookup?.finish(patientSearch ?? {ok:false});
                 if(search)rememberSearch(patientSearch);
-                if (search) rememberClinicalSearch(patientSearch);
                 output = JSON.stringify({ ...loaded, ...(loaded.loaded && engines?.clinicalArea?{area:engines.clinicalArea}:{}), ...(patientSearch ? {patientSearch} : {}), ...(loadingWarning && loaded.loaded ? {toolsRecovered:true} : {}) });
                 } finally {selectingTools=false;lookup?.abandon();clinicalMeasure?.abandon();}
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
@@ -3960,7 +3967,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   output = JSON.stringify({ ...result, ...(pending ? { message: result.message + " " + pending, leftOpen: tidy?.left } : {}), state: screenState() });
                 } else if (internalRecord) {
                   const target = parseLiveNavigation(item.name, callArgs);
-                  const current = () => sameTurnAtCall() && orchestratorRef.current.isCurrent(operationEpoch) &&
+                  // El cambio de ficha que produce esta misma apertura cuenta como la pantalla de origen; cualquier otro la detiene.
+                  const ownScope = () => target?.kind === "patient" && screenRef.current?.patientId === target.patientId && handoffScope.current === originScope + 1 ? originScope : handoffScope.current;
+                  const current = () => (sameTurnAtCall() || searchContinues(ownScope())) && orchestratorRef.current.isCurrent(operationEpoch) &&
                     channelRef.current === channel && channel.readyState === "open";
                   if (target?.kind !== "patient" || !current()) {
                     rejectRecord(!target?recordProblem(callArgs):"record_turn");
@@ -3981,6 +3990,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     };
                     // Solo montar contexto detrás del micrófono. No abrir visores, desplazar la pantalla ni descartar trabajo.
                     if (launcherRef.current && !hasPendingWork() && navigateRef.current && screenRef.current?.patientId !== id) {
+                      const orderedFrom = recoveryScope();
+                      openingRecord = true;
+                      try {
                       const opened = navigateRef.current({kind:"patient",patientId:id,tab:"evoluciones"});
                       if (!opened.shown) {
                         rejectRecord(opened.recordReason??"record_route");
@@ -3988,7 +4000,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                         return;
                       }
                       for (let i=0; i<15 && current() && screenRef.current?.patientId !== id; i++) await new Promise(resolve => window.setTimeout(resolve,100));
-                      output = JSON.stringify(accessed(screenRef.current?.patientId,current()));
+                      const access = accessed(screenRef.current?.patientId,current());
+                      // La frase que completó el respaldo de audio pidió esta ficha: sigue valiendo en ella.
+                      if (access.internalAccess && recoveredAuthorityTurn===budgetTurnRef.current && recoveredAuthorityScope===orderedFrom) recoveredAuthorityScope=recoveryScope();
+                      output = JSON.stringify(access);
+                      } finally { openingRecord = false; }
                     } else if (screenRef.current?.patientId === id) {
                       output = JSON.stringify(accessed(screenRef.current.patientId,current()));
                     } else {

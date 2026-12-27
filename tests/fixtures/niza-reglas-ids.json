@@ -152,5 +152,6 @@
   "orden-directa-sin-cierre",
   "motor-presupuestos-propio",
   "evolucion-fecha-pasada",
-  "envio-si-natural"
+  "envio-si-natural",
+  "ficha-hallada-orden-sigue"
 ]

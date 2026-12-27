@@ -61,7 +61,7 @@ let failed=0;
 async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,plain,flaky}){
  const phone=profile!=="PC";
  const page=await browser.newPage({userAgent,viewport:phone?{width:390,height:850}:{width:1280,height:850},isMobile:phone,hasTouch:phone});page.setDefaultTimeout(20000);
- const errors=[];page.on("pageerror",error=>errors.push(error.message));
+ const errors=[],reads=[];page.on("pageerror",error=>errors.push(error.message));
  await page.route(/^https?:/i,async route=>{
   const request=route.request(),path=new URL(request.url()).pathname,body=request.postData()?.startsWith("{")?request.postDataJSON():{};
   if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -69,7 +69,9 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true}});
   if(path==="/api/dictation/structure")return route.fulfill({json:await page.evaluate(text=>window.propose(text),body.transcript)});
   if(path==="/api/clinical"&&await page.evaluate(()=>window.offline))return route.fulfill({status:503,json:{error:"simulado"}});
-  if(path==="/api/clinical")return route.fulfill({json:await page.evaluate(()=>window.db)});
+  // Como el servidor: con ?paciente responde solo esa ficha.
+  if(path==="/api/clinical"){const only=new URL(request.url()).searchParams.get("paciente");reads.push(only);
+   return route.fulfill({json:{...await page.evaluate(()=>window.db),...(only?{onlyPatient:Number(only)}:{})}});}
   // Como el servidor: solo una búsqueda clínica devuelve la identidad verificada.
   if(path==="/api/live/action"&&body.name==="find_patient")return route.fulfill({json:{foundInApp:true,matchCount:1,needsClarification:false,
    ...(body.args.mobileClinical===true?{mobileIdentified:"name"}:{}),matches:[{id:42,name:"Alba Ejemplo",rut:""}]}});
@@ -159,6 +161,8 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
    }
    assert.equal((await saves()).filter(item=>item.action==="addNote").length,1,"una sola evolución");
   }
+  assert.ok(reads.every(only=>only==="42"),"guardar por voz relee solo la ficha: "+reads.join());
+  if(!nothing)assert.ok(reads.length>=2,"lee antes y después de guardar");
   assert.deepEqual(errors,[]);
   console.log("OK",profile,"/",name);
  }catch(error){failed++;console.log("FALLA",profile,"/",name,"/",String(error).slice(0,500),errors.join());}

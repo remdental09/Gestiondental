@@ -291,6 +291,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Necesito una nueva receta». Origen: PR 1066, 2026-12-18: Listaba los documentos anteriores en vez de abrir uno nuevo. Prueba: `tests/niza-new-document.test.mjs`.
 - **presupuesto-en-un-paso**: Un presupuesto se arma con make_budget en una sola llamada con todas las prestaciones dichas; no busques el arancel ni agregues fila por fila. Haz solo la pregunta que devuelva y di el resumen una vez.
   - Motor: todos. Ejemplo: «Hazle un presupuesto a Juan: corona de zirconio en la 3.6 por 350 mil y resina en 1.4 y 1.5». Origen: 2026-12-21: Luis: «hay que simplificar los presupuestos, la ruta es complicada, no salen bien». Cada prestación pedía buscar arancel, leer revisión y editar; ningún borrador de Niza pasó de una prestación. Prueba: `tests/niza-presupuesto-un-paso.test.mjs`.
+- **ficha-hallada-orden-sigue**: Tras find_patient usa su patientId exacto, aunque la orden siga.
+  - Motor: clinico. Ejemplo: «Abre la ficha de Ana y evoluciona la pieza 22». Origen: 2026-12-27: La ficha se halló y se bloqueó al abrirla: otro trozo de la orden descartaba la búsqueda y la propia apertura anulaba la frase completada por el respaldo de audio. Recorrido: scripts/test-niza-abrir-ficha-browser.mjs. Prueba: `tests/niza-abrir-ficha-orden-sigue.test.mjs`.
 
 ### Qué se muestra en pantalla
 
