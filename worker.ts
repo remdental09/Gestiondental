@@ -74,6 +74,7 @@ const TECH_ISSUER = SPEAKDENT_OAUTH_ISSUER + "/niza-oauth";
 const TECH_RESOURCE = SPEAKDENT_OAUTH_ISSUER + "/niza-mcp";
 const TECH_AUTHORIZE = "/niza-oauth/authorize";
 const DIAGNOSTICS_SCOPE = "niza:diagnostics:read";
+const DIAGNOSTICS_DETAIL_SCOPE = "niza:diagnostics:detail";
 const OAUTH_SCOPES = ["dental:access", "offline_access", DIAGNOSTICS_SCOPE];
 const MCP_RETURN_COOKIE = "sd_mcp_return";
 
@@ -681,6 +682,7 @@ function escapeHtml(value: string) {
 
 function scopeLabel(scope: string) {
   if (scope === DIAGNOSTICS_SCOPE) return "Solo leer estadísticas técnicas agregadas de Niza. Sin acceso clínico.";
+  if (scope === DIAGNOSTICS_DETAIL_SCOPE) return "Leer recorridos técnicos detallados, fallos, motores y automejora de Niza. Sin acceso a fichas, capturas, audio ni dictados.";
   if (scope === "dental:access") return "Consultar y gestionar las fichas del espacio vinculado a esta cuenta.";
   if (scope === "offline_access") return "Mantener y renovar la conexión de forma segura.";
   return scope;
@@ -871,7 +873,7 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     if (technical && !technicalScopes(approved.request.scope)) return denied();
     const diagnosticsOnly = approved.request.scope.includes(DIAGNOSTICS_SCOPE);
     if (!diagnosticsOnly && !approved.request.scope.includes("dental:access")) return denied();
-    if (diagnosticsOnly && approved.request.scope.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access"))
+    if (diagnosticsOnly && approved.request.scope.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access" && !(technical && s === DIAGNOSTICS_DETAIL_SCOPE)))
       return new Response("Conecta el diagnóstico por separado del acceso clínico.", { status: 400 });
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
@@ -908,7 +910,7 @@ const mcpHandler = {
     const {ownerId, diagnosticOwner} = (context as WorkerContext).props ?? {};
     const scopes = (context as WorkerContext).auth?.scope ?? [];
     // La concesión técnica no puede convertirse en clínica al renovar o reducir permisos.
-    if (diagnosticOwner || scopes.includes(DIAGNOSTICS_SCOPE)) {
+    if (diagnosticOwner || scopes.includes(DIAGNOSTICS_SCOPE) || scopes.includes(DIAGNOSTICS_DETAIL_SCOPE)) {
       if (ownerId || !diagnosticOwner || !scopes.includes(DIAGNOSTICS_SCOPE) ||
           scopes.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access")) return denied();
       const { diagnosticMcp } = await import("./app/niza-learning-db");
@@ -985,12 +987,12 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
 
 // Emisor, audiencia y consentimiento propios. No cambia la conexión histórica de /mcp.
 function technicalScopes(scopes: readonly string[]) {
-  return scopes.includes(DIAGNOSTICS_SCOPE) && scopes.every(s=>s===DIAGNOSTICS_SCOPE || s==="offline_access");
+  return scopes.includes(DIAGNOSTICS_SCOPE) && scopes.every(s=>s===DIAGNOSTICS_SCOPE || s===DIAGNOSTICS_DETAIL_SCOPE || s==="offline_access");
 }
 const technicalAuth = new OAuthAuthorizationServer<OAuthEnv>({
   issuer: TECH_ISSUER, resources: [TECH_RESOURCE], defaultResource: TECH_RESOURCE,
   clientRegistrationEndpoint: TECH_ISSUER + "/register",
-  scopesSupported: [DIAGNOSTICS_SCOPE, "offline_access"],
+  scopesSupported: [DIAGNOSTICS_SCOPE, DIAGNOSTICS_DETAIL_SCOPE, "offline_access"],
   cookiePrefix: "__Host-niza-diagnostics",
   clientIdMetadataDocumentEnabled: true,
 });
@@ -1001,7 +1003,7 @@ const technicalMcp = new OAuthResourceServer<OAuthEnv,DentalOAuthProps>({
   handler: {async fetch(request,env,ctx){
     if (!ctx.props?.diagnosticOwner || ctx.props.ownerId || !technicalScopes(ctx.auth.scope??[])) return denied();
     const { diagnosticMcp } = await import("./app/niza-learning-db");
-    return diagnosticMcp(request,env,ctx.props.diagnosticOwner);
+    return diagnosticMcp(request,env,ctx.props.diagnosticOwner,ctx.auth.scope?.includes(DIAGNOSTICS_DETAIL_SCOPE)===true);
   }},
 });
 const legacyOauthProvider = createOAuthProvider(MCP_RESOURCE, OAUTH_ISSUER, false);
@@ -1015,6 +1017,13 @@ const worker = {
     if (assets && isBuildAssetPath(new URL(request.url).pathname)) return serveBuildAsset(request, assets);
     const {hostname,origin,pathname} = new URL(request.url);
     if (origin === SPEAKDENT_OAUTH_ISSUER) {
+      if (pathname === "/.well-known/oauth-protected-resource/niza-mcp" && request.method === "GET")
+        return technicalMcp.fetch(request,env,context).then(async response=>{
+          if(!response.ok)return response;
+          const metadata=await response.json() as Record<string,unknown>;
+          // El recurso admite un permiso adicional optativo; el requisito mínimo sigue siendo read.
+          return Response.json({...metadata,scopes_supported:[DIAGNOSTICS_SCOPE,DIAGNOSTICS_DETAIL_SCOPE]}, {headers:response.headers});
+        });
       if (pathname === "/niza-mcp" || pathname === "/.well-known/oauth-protected-resource/niza-mcp")
         return technicalMcp.fetch(request,env,context);
       if (pathname === TECH_AUTHORIZE) return authorize(request,env,context,true);

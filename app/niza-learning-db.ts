@@ -1,6 +1,7 @@
 import {expressionMetrics} from "../lib/dictation/expression-store.ts";
 import {learningReport,releaseVerdict} from "../lib/niza-learning.ts";
 import {modes,platforms,retention,type Operation} from "../lib/niza-operations.ts";
+import {detailTool,parseDetailArgs,readDiagnosticDetail} from "./niza-diagnostic-detail.ts";
 import {developerEmails} from "../lib/developer-dashboard.ts";
 import {resolveOwnerWithRegistration,type OwnerConfig} from "./access-owners.ts";
 
@@ -84,8 +85,8 @@ export async function measureRelease(db:D1Database,build:number,sha:string,now=D
 const tool={name:"read_niza_diagnostics",description:"Incluye actividad por plataforma de las últimas 24 horas y compara señales técnicas agregadas de la versión activa y su referencia técnica. Incluye indicadores agregados de revisión de dictados de 30 días. Sin fichas, texto libre ni identificadores de recorrido.",
   inputSchema:{type:"object",properties:{},additionalProperties:false},
   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}};
-type Config=OwnerConfig&{DB?:D1Database;DEVELOPER_EMAILS?:string};
-export async function diagnosticMcp(request:Request,env:Config,ownerId:string){
+type Config=OwnerConfig&{DB?:D1Database;BUCKET?:R2Bucket;DEVELOPER_EMAILS?:string;NIZA_INCIDENT_SECRET?:string;SESSION_SECRET?:string;GOOGLE_DRIVE_CLIENT_SECRET?:string};
+export async function diagnosticMcp(request:Request,env:Config,ownerId:string,detail=false){
   const headers={"Cache-Control":"private, no-store"};
   let developer=false;
   for(const email of developerEmails(env.DEVELOPER_EMAILS)){
@@ -105,10 +106,20 @@ export async function diagnosticMcp(request:Request,env:Config,ownerId:string){
   const reply=(result:unknown)=>Response.json({jsonrpc:"2.0",id,result},{headers});
   const error=(code:number,message:string)=>Response.json({jsonrpc:"2.0",id,error:{code,message}},{headers});
   if(method==="initialize")return reply({protocolVersion:["2025-03-26","2025-06-18","2025-11-25"].includes(params?.protocolVersion)?params.protocolVersion:"2025-06-18",
-    capabilities:{tools:{listChanged:false}},serverInfo:{name:"niza-diagnostics",version:"1.0.0"}});
+    capabilities:{tools:{listChanged:false}},serverInfo:{name:"niza-diagnostics",version:"1.1.0"}});
   if(method==="ping")return reply({});
-  if(method==="tools/list")return reply({tools:[tool]});
-  if(method!=="tools/call"||params?.name!==tool.name)return error(-32601,"Método no disponible.");
+  if(method==="tools/list")return reply({tools:detail?[tool,detailTool]:[tool]});
+  if(method!=="tools/call")return error(-32601,"Método no disponible.");
+  if(params?.name===detailTool.name){
+    // El permiso de agregados no se amplía de forma retroactiva al renovar el token.
+    if(!detail)return error(-32601,"Método no disponible. Autoriza el permiso técnico detallado.");
+    const args=parseDetailArgs(params.arguments===undefined?{}:params.arguments);
+    if(!args)return error(-32602,"Filtros técnicos inválidos.");
+    try{const report=await readDiagnosticDetail(env.DB!,env.BUCKET,args,Date.now(),{ownerId,secret:env.NIZA_INCIDENT_SECRET||env.SESSION_SECRET||env.GOOGLE_DRIVE_CLIENT_SECRET});
+      return reply({content:[{type:"text",text:JSON.stringify(report)}],structuredContent:report});
+    }catch{return error(-32603,"Diagnóstico detallado no disponible.");}
+  }
+  if(params?.name!==tool.name)return error(-32601,"Método no disponible.");
   const args=params.arguments===undefined?{}:params.arguments;
   if(!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).length)return error(-32602,"No admite parámetros.");
   try{

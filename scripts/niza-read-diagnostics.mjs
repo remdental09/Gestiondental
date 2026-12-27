@@ -21,7 +21,8 @@ export async function readDiagnostics(token,request=fetch){
   if(init.serverInfo?.name!=="niza-diagnostics")throw Error("La conexión no es de diagnóstico.");
   await rpc("notifications/initialized",{});
   const {tools}=await rpc("tools/list",{});
-  if(!Array.isArray(tools)||tools.length!==1||tools[0]?.name!=="read_niza_diagnostics"||tools[0]?.annotations?.readOnlyHint!==true)
+  if(!Array.isArray(tools)||tools.length<1||tools.length>2||new Set(tools.map(t=>t?.name)).size!==tools.length||
+    !tools.some(t=>t?.name==="read_niza_diagnostics")||tools.some(t=>!["read_niza_diagnostics","read_niza_diagnostic_detail"].includes(t?.name)||t?.annotations?.readOnlyHint!==true))
     throw Error("Se requiere el acceso exclusivo de lectura técnica.");
   const result=await rpc("tools/call",{name:"read_niza_diagnostics",arguments:{}});
   if(!Array.isArray(result.structuredContent?.failures))throw Error("Faltan agregados de diagnóstico.");
