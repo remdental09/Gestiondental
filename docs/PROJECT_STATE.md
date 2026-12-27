@@ -1,5 +1,15 @@
 # Estado del proyecto
 
+## Piloto Sideband de Niza · 27 de diciembre de 2026
+
+El Centro de Diagnóstico permite a desarrolladores en su espacio personal elegir observación o recuperación en este navegador. Por defecto está apagado. Hay 30 minutos para iniciar una sesión de GPT-Live 1.2. El piloto sigue hasta terminar la sesión o desconectarlo en el Centro. El cierre de consumo usa su vía previa. Se conserva WebRTC y un único ejecutor en el dispositivo para las 162 rutas.
+
+El Worker comprueba origen, cuenta y reserva activa. Recibe eventos y audio reflejado. Descarta el audio y el texto y registra solo etapas técnicas en D1. Los eventos del servidor se agrupan por conexión y los cotejos del dispositivo por recorrido. Una llamada sin pareja en tres segundos puede ser tardía. La causa no queda demostrada por esa señal. La pérdida del WebSocket admite cuatro reconexiones con espera creciente.
+
+En recuperación, solo si el envío por el canal habitual no se pudo efectuar, el dispositivo puede devolver un comprobante ya verificado de save_clinical_review o save_budget_draft. El Worker coteja llamada, tipo, ficha, revisión o borrador y presencia del registro. La relectura de contenido corresponde al ejecutor original. La migración 0088 reserva un hash por sesión y llamada durante 24 horas para evitar reenvíos. Se vuelve a validar el contexto antes del retorno. El Worker solo envía un resultado mínimo y solicita continuar. Ningún evento de diagnóstico inicia ni repite una acción clínica. Si el envío habitual fue aceptado o si se perdió la sesión completa, no hay devolución alternativa.
+
+Verificación aislada en scripts/test-niza-sideband.mjs con Chromium, workerd, D1 efímera y proveedor simulado. Para validar el piloto con voz real comparar por plataforma las etapas de Audio y transporte, los guardados verificados sin envío habitual, los retornos y las respuestas posteriores. Confirmar por separado lo oído, el contenido releído y la ausencia de duplicados. Una respuesta posterior no acredita reproducción ni causalidad. Desconectar desde el Centro ante una anomalía. Revertir el cambio de código deja inactiva la tabla técnica, sin revertir fichas ni borrar datos.
+
 ## MCP de diagnóstico detallado · 27 de diciembre de 2026
 
 El recurso `https://speakdent.cl/niza-mcp` conserva `read_niza_diagnostics` con `niza:diagnostics:read`. Para añadir `read_niza_diagnostic_detail`, el desarrollador debe otorgar también `niza:diagnostics:detail` en un nuevo consentimiento; los tokens previos no reciben más permisos al renovar. No se mezclan con `dental:access`. El cliente de análisis periódico conserva la llamada de agregados y admite únicamente estas dos herramientas de lectura en el catálogo.

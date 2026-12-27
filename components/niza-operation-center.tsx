@@ -8,6 +8,7 @@ import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/n
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
 import {EngineHealth} from "./niza-engine-health";
+import { SidebandPilot } from "./niza-sideband-pilot";
 import { NizaVisualIncidents } from "./niza-visual-incidents";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
 
@@ -28,10 +29,11 @@ function OperationRow({row,now}:{row:Operation;now:number}){
   const stalled=row.result==="running"&&now-row.at>=180000;
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
   const order=row.tool==="intent_review";
+  const side=row.points.find(point=>point.stage.startsWith("side_"));
   const kind=row.points.find(p=>Object.hasOwn(kinds,p.stage));
 
   return <article className="nd-row">
-    <div className="nd-line"><strong>{tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":order&&row.result==="unverified"?"Resultado sin verificar":results[row.result]}</span></div>
+    <div className="nd-line"><strong>{side?operationStages[side.stage]:tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":order&&row.result==="unverified"?"Resultado sin verificar":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
     {order&&<div className="nd-note">{row.points.filter(p=>p.stage.startsWith("want_")).map(p=>
       <div key={p.stage}>{operationStages[p.stage]} · {p.code==="ok"?"Con evidencia":p.code==="uncertain"?"Intento sin comprobar":"Sin acción asociada"}</div>)}
@@ -121,6 +123,7 @@ export function NizaOperationCenter(){
       <button type="button" onClick={()=>setRefresh(n=>n+1)}>Actualizar</button>
     </div>
     <p className="nd-meta">Actividad técnica de los últimos 30 días · Hora de Chile{report?" · Actualizado "+stamp.format(report.now):""}</p>
+    <SidebandPilot inspect={step=>{setFlow("");setFilter({...initial,step,area:"audio_health",platform:filter.platform,period:filter.period});}}/>
     <NizaVisualIncidents onFlow={setFlow}/>
     <EngineHealth key={refresh}/>
     <NizaVoiceIncidents onFlow={setFlow}/>

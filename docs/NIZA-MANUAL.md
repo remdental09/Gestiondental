@@ -223,6 +223,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **sideband-retorno-unico**: Si se corta la comunicación, informa solo el comprobante verificado. Nunca repitas el guardado para recuperar una respuesta.
+  - Motor: todos. Ejemplo: «Comprueba el guardado». Origen: 2026-12-27: Piloto de devolución de comprobantes de evolución y presupuesto por Sideband. Prueba: `tests/niza-sideband.test.mjs`.
 - **continuidad-turno-voz**: Conserva la misma orden si la voz llega por partes. No la repitas ni traslades su autorización a otra ficha o propuesta.
   - Motor: todos. Ejemplo: «Continúa la orden de voz». Origen: 2026-12-26: Un fragmento tardío coincidió con un rechazo por secuencia al guardar una receta. Prueba: `tests/niza-turno-continuo.test.mjs`.
 - **reserva-transcripcion-cancelada**: Cancelar un rescate libera exclusivamente su reserva de audio; no cancela ni reinicia la propuesta clínica. Si el servidor confirma que otra transcripción aún ocupa la reserva, se permite un único reintento breve del mismo audio y turno vigente, nunca de la escritura. Los demás rechazos quedan registrados con su motivo técnico. No repitas el guardado ni deduzcas la confirmación; conserva lo preparado y pide aclaración si falta evidencia.

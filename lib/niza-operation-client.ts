@@ -181,6 +181,7 @@ export class Measure {
   private providerError=false;
   errorDuringCall(){this.providerError=true;}
   // El inicio y el desenlace comparten SIEMPRE el recorrido que D1 recibirá.
+  flowId(){return this.packet.flow;}
   incidentKey(){return this.packet.id;}
   changeFlow(flow:string){if(!this.sentStart)this.packet.flow=flow;}
   constructor(packet:Packet,start:number,snapshot:()=>TracePoint[],emit:(event:Operation)=>void,forget:()=>void){
@@ -332,6 +333,19 @@ export class ClinicalMonitor {
         ...device(navigator.userAgent,navigator.maxTouchPoints),result:stage==="pause_released"?"continued":"executed",
         signal:"none",ms:0,points:[{stage,code:"ok",ms:0}],requested:0,confirmed:0,checked:null});
     }catch{/* Solo diagnóstico. */}
+  }
+  sideObservation(mode:Operation["mode"],stage:import("./niza-sideband.ts").SideStage,flow?:string){
+    if(mode==="text"||mode==="quiet")return;
+    try{
+      if(!flow&&this.audioSeen.has(stage))return;
+      if(!flow)this.audioSeen.add(stage);
+      this.audioFlow??=crypto.randomUUID();
+      const uncertain=["side_missing","side_unavailable","side_uncertain","side_error","side_lost"].includes(stage);
+      this.emit({id:crypto.randomUUID(),flow:flow??this.audioFlow,at:Date.now(),mode,tool:"audio_route_check",
+        build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
+        ...device(navigator.userAgent,navigator.maxTouchPoints),result:uncertain?"waiting":"read",signal:"none",
+        ms:0,points:[{stage,code:uncertain?"uncertain":"ok",ms:0}],requested:0,confirmed:0,checked:null});
+    }catch{/* Solo códigos técnicos. */}
   }
   audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode,recovery?:{id:string;ms:number},measures:Partial<Record<AudioMeasure,number>>={}){
     if(mode==="text"||mode==="quiet"&&!stage.startsWith("audio_recovery_"))return;

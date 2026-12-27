@@ -1,5 +1,6 @@
 import type { CausalTimeline } from "./niza-causal-trace.ts";
 import {reviewGateReasons,reviewGateStages} from "./niza-review-gates.ts";
+import {sideStages} from "./niza-sideband.ts";
 import {audioStages} from "./android-audio-guard.ts";
 import {uiStages} from "./niza-ui-diagnosis.ts";
 import {intentStages} from "./niza-intent.ts";
@@ -110,7 +111,7 @@ export const extraStages={
   turn_sequence:"Cambió la secuencia de la orden",response_origin:"Respuesta de otra orden",handoff_revision:"Cambió la revisión del contexto",
   task_detached:"Cambio de tarea: canal anterior retirado",lookup_clinical:"Búsqueda con verificación clínica",
   lookup_general:"Búsqueda general",identity_bound:"Identidad clínica vinculada",identity_unbound:"Sin identidad clínica vinculada",
-  ...audioStages,
+  ...audioStages,...sideStages,
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",
   background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",visual_view:"Búsqueda en pantalla",visual_list:"Filtro de botones y campos",video_frames:"Envío de fotogramas",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};

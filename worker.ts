@@ -660,6 +660,11 @@ async function privateAppFetch(request: Request, env: OAuthEnv, context: Executi
   const denied = apiDenied(space.role, request.method, new URL(request.url).pathname);
   if (denied) return Response.json({ error: denied }, { status: 403, headers: { "Cache-Control": "no-store" } });
 
+  if(new URL(request.url).pathname==="/api/live/sideband"){
+    const {openPilot}=await import("./app/niza-sideband-server");
+    return openPilot(request,{owner:identity.owner.ownerId,space:space.spaceId,role:space.role,
+      email:identity.email,developers:env.DEVELOPER_EMAILS},env.DB,env.OPENAI_API_KEY?.trim()??"");
+  }
   const headers = new Headers(request.headers);
   clearInboundIdentityHeaders(headers);
   headers.set(ACCESS_EMAIL_HEADER, identity.email);
@@ -1046,6 +1051,8 @@ const worker = {
     if(controller.cron==="* * * * *" && env.BUCKET){
       if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()%15===5)
         context.waitUntil(import("./app/niza-lab").then(m=>m.tick(env as unknown as Parameters<typeof m.tick>[0],controller.scheduledTime)));
+      if(env.DB&&new Date(controller.scheduledTime).getUTCMinutes()===15)
+        context.waitUntil(env.DB.prepare("DELETE FROM niza_sideband_returns WHERE expires_at<=?").bind(Date.now()).run().catch(()=>undefined));
       const bucket=env.BUCKET;
       context.waitUntil(import("./lib/niza-audio-vault").then(m=>m.purgeVoiceIncidents(bucket)));
     }

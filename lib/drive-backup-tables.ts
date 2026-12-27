@@ -150,6 +150,7 @@ export const NOT_IN_PATIENT_COPY: Record<string, string> = {
   pharmacology_validation_events: "revisión global de referencias farmacológicas, sin datos de pacientes; no pertenece a la ficha",
   visit_usage_daily: "métricas globales de uso sin identidad ni contenido clínico",
   niza_expression_signals: "indicadores temporales de estilo del profesional. La evolución confirmada se respalda en evolutions",
+  niza_sideband_returns: "reserva temporal de devolución de un comprobante, sin documentos ni datos clínicos",
   niza_engine_health: "mediciones técnicas temporales de motores sin datos clínicos",
   niza_operations: "diagnóstico técnico temporal de Niza, sin información de pacientes ni contenido clínico",
   niza_release_metrics: "métricas técnicas de versiones de Niza, sin información clínica, con retención propia",

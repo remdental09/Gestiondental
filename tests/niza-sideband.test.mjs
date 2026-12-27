@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import {activeSession,allowedSideband,supervise,reserveReturn} from "../app/niza-sideband-server.ts";
+import {verifiedProof,sideStages} from "../lib/niza-sideband.ts";
+import {validOperation} from "../lib/niza-operations.ts";
+import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
+import {completeReviewReceipt} from "../lib/live-review-receipt.ts";
+
+const scope={owner:"one",space:"one",role:"titular",email:"dev@example.test",developers:"dev@example.test"};
+const note="save_clinical_review",budget="save_budget_draft";
+const receipt=completeReviewReceipt("review",15,true,0);
+const proof=verifiedProof("call",note,7,JSON.stringify(receipt));
+const budgetProof=verifiedProof("call2",budget,7,JSON.stringify({saved:true,verified:true,draftId:"draft",patientId:7,budgetId:16}));
+function dbMock(){
+  const sql=new DatabaseSync(":memory:");
+  sql.exec(readFileSync("drizzle/0088_niza_sideband_returns.sql","utf8"));
+  sql.exec(`CREATE TABLE live_session_guard(owner_id,session_id,state,lease_until,hard_until);
+    CREATE TABLE evolutions(owner_id,patient_id,id,status);
+    CREATE TABLE budgets(owner_id,patient_id,id);
+    CREATE TABLE budget_drafts(space_id,user_id,patient_id,saved_budget_id,id,status);
+    INSERT INTO live_session_guard VALUES('one','live_a','active',5000,5000);
+    INSERT INTO evolutions VALUES('one',7,15,'vigente');
+    INSERT INTO budgets VALUES('one',7,16);
+    INSERT INTO budget_drafts VALUES('one','one',7,16,'draft','saved');`);
+  return {sql,prepare(q){const stmt=sql.prepare(q);return {bind(...values){return {first:()=>stmt.get(...values),run:()=>({meta:stmt.run(...values)})};}};}};
+}
+test("solo origen propio y desarrollador en espacio personal con reserva vigente",async()=>{
+  const request=(origin="https://local.test")=>new Request("https://local.test/api/live/sideband",{headers:{origin,upgrade:"websocket"}});
+  assert.ok(allowedSideband(request(),scope));
+  assert.ok(!allowedSideband(request("https://other.test"),scope));
+  for(const bad of [{space:"two"},{role:"asistente"},{email:"x@example.test"}])assert.ok(!allowedSideband(request(),{...scope,...bad}));
+  const db=dbMock();
+  assert.ok(await activeSession(db,"one","live_a",1));
+  assert.ok(!await activeSession(db,"two","live_a",1));
+  assert.ok(!await activeSession(db,"one","live_a",5001));
+});
+test("D1 comprueba ficha, documento y borrador antes de reservar una única devolución",async()=>{
+  const db=dbMock();
+  const claim=p=>reserveReturn(db,"one","live_a",p,1);
+  for(const wrong of [{...proof,patient:9},{...proof,record:9},{...budgetProof,source:"otro"}])assert.equal(await claim(wrong),false);
+  assert.equal(await reserveReturn(db,"two","live_a",proof,1),false);
+  assert.deepEqual((await Promise.all([claim(proof),claim(proof)])).sort(),[false,true]);
+  assert.ok(await claim(budgetProof));
+  db.sql.exec("UPDATE evolutions SET status='anulada'");
+  assert.ok(!await claim({...proof,call:"other"}));
+  assert.equal(db.sql.prepare("SELECT count(*) n FROM niza_sideband_returns").get().n,2);
+});
+test("negativas, lecturas parciales y destinos incompatibles no son comprobantes",()=>{
+  for(const patch of [{blocked:true},{verified:false},{patientId:8},{partial:true},{uncertain:true},{pendingCount:1},{stage:"partial"},{verificationFailed:true}]){
+    assert.equal(verifiedProof("call",note,7,JSON.stringify({...receipt,...patch})),undefined);
+  }
+  assert.equal(verifiedProof("call","mark_teeth",7,JSON.stringify(receipt)),undefined);
+});
+class Wire{
+  handlers={};sent=[];closed=false;
+  addEventListener(name,fn){this.handlers[name]=fn;}
+  accept(){}
+  send(s){this.sent.push(JSON.parse(s));}
+  emit(msg){return this.handlers.message({data:JSON.stringify(msg)});}
+  close(){this.closed=true;}
+}
+async function session(t,mode="recover",claim=async()=>true){
+  const browser=new Wire(),live=new Wire();
+  const stop=supervise(browser,{active:async id=>id==="live_a",attach:async()=>live,claim});
+  t.after(stop);
+  await browser.emit({id:"live_a",mode});
+  const event=(event,event_id=crypto.randomUUID())=>live.emit({type:"response.event",event_id,delegation_id:"del",event});
+  function call(p){
+    event({type:"response.created",response:{id:"resp"}});
+    const item={type:"function_call",call_id:p.call,name:p.kind,arguments:JSON.stringify({patientId:7,reviewId:"review",draftId:"draft"})};
+    event({type:"response.output_item.done",item},"evt");
+    event({type:"response.output_item.done",item},"evt");
+    event({type:"response.completed",response:{id:"resp",status:"completed",output:[]}});
+  }
+  return {live,browser,event,call};
+}
+test("modo observación descarta audio y texto, deduplica y jamás envía comandos",async t=>{
+  const {live,browser,call}=await session(t,"observe");
+  live.emit({type:"session.input_audio.append",audio:"privado"});
+  live.emit({type:"session.input_transcript.delta",delta:"privado"});
+  call(proof);
+  assert.deepEqual(browser.sent.map(e=>e.type),["ready","partial","call"]);
+  assert.doesNotMatch(JSON.stringify(browser.sent),/privado|patientId|review/);
+  await browser.emit({proof});
+  assert.deepEqual(live.sent,[]);
+});
+for(const p of [proof,budgetProof])test(p.kind+" · canal de datos caído, un comprobante y una continuación",async t=>{
+  const {live,browser,call,event}=await session(t);
+  call(p);
+  await browser.emit({proof:p});
+  assert.equal(browser.sent.at(-1).type,"checked");
+  await browser.emit({commit:p.call});
+  event({type:"response.created",response:{id:"next"}});
+  assert.equal(browser.sent.at(-1).type,"response");
+  await browser.emit({commit:p.call});
+  assert.deepEqual(live.sent.map(x=>x.type),["response.item.create","response.create"]);
+  assert.equal(live.sent[0].item.call_id,p.call);
+  assert.doesNotMatch(JSON.stringify(live.sent),/patientId|reviewId|draftId|session.close/);
+});
+test("el comprobante puede adelantarse al segundo canal sin repetir la solicitud",async t=>{
+  const {live,browser,call}=await session(t);
+  const wait=browser.emit({proof});
+  call(proof);
+  await wait;
+  assert.equal(browser.sent.at(-1).type,"checked");
+  assert.deepEqual(live.sent,[]);
+});
+test("no se devuelve a otra propuesta ni a otra ficha y no se envía session.close",async t=>{
+  const {live,browser,call}=await session(t);
+  call(proof);
+  for(const change of [{patient:9},{source:"otra"},{kind:budget}]){
+    await browser.emit({proof:{...proof,...change}});
+    assert.equal(browser.sent.at(-1).type,"uncertain");
+  }
+  browser.handlers.close();
+  assert.ok(live.closed);
+  assert.deepEqual(live.sent,[]);
+});
+test("voz nueva mientras se coteja en D1 invalida el retorno",async t=>{
+  let finish;
+  const {live,browser,call}=await session(t,"recover",()=>new Promise(resolve=>finish=resolve));
+  call(proof);
+  const wait=browser.emit({proof});
+  live.emit({type:"session.input_transcript.delta",delta:"no"});
+  finish(true);await wait;
+  await browser.emit({commit:proof.call});
+  assert.deepEqual(live.sent,[]);
+});
+test("el Centro acepta los códigos y enlaza el recorrido sin almacenar identificadores de Live",()=>{
+  globalThis.__BUILD_TIME__="2026-12-26T12:00:00Z";
+  const events=[],monitor=new ClinicalMonitor(e=>events.push(e),true);
+  const flow=crypto.randomUUID();
+  for(const stage of Object.keys(sideStages))monitor.sideObservation("hands",stage,flow);
+  assert.equal(events.length,Object.keys(sideStages).length);
+  assert.ok(events.every(e=>validOperation(e)&&e.flow===flow));
+});
+test("los recorridos históricos de los tres dispositivos sin comprobante nunca justifican un reenvío",()=>{
+  const rows=JSON.parse(readFileSync("tests/fixtures/niza-dispatch-events.json","utf8"));
+  assert.deepEqual([...new Set(rows.map(r=>r.platform))].sort(),["android","ios","pc"]);
+  for(const row of rows){
+    assert.equal(verifiedProof("call",row.tool,7,JSON.stringify(row)),undefined);
+  }
+});
