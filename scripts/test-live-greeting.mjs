@@ -29,9 +29,9 @@ async function production(){
   delegation:m.baseNizaInstructions("directo",{vademecum:false,engines:true,mode:"manos"},"hoy")+who,
   greet:now+m.greetingInstructions("Prueba Uno",1),resume:now+m.resumeGreeting("Prueba Uno")+" Si hay una tarea pendiente, ofrece retomarla y espera confirmación antes de actuar."};
 }
-const RETRY=readFileSync("components/gpt-live-panel.tsx","utf8").match(/speakdent_greeting_recovery",\s*delegation_id:null,content:"([^"]+)"/)?.[1]??"";
+const RETRY=readFileSync("components/gpt-live-panel.tsx","utf8").match(/speakdent_greeting_recovery",\s*delegation_id:null,content:lost\?GREETING_RESTART:"([^"]+)"/)?.[1]??"";
 // Pide empezar otra vez, para cuando la voz se generó y en el teléfono no se oyó.
-const RESTART="El profesional no oyó nada de tu saludo: se perdió en el teléfono. Dilo de nuevo ahora, completo, desde el principio y en voz alta. No uses herramientas ni repitas tareas.";
+const {GREETING_RESTART:RESTART}=await import("../lib/live-greeting.ts");
 const prod=await production();
 const server=createServer((_,res)=>{res.setHeader("Content-Type","text/html");res.end("<html></html>");});
 await new Promise(r=>server.listen(0,"127.0.0.1",r));

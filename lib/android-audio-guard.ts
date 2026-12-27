@@ -56,8 +56,42 @@ export const audioStages = {
   audio_output_rebind:"Reactivación de la salida local solicitada",
   audio_output_recovered:"Se detectó señal tras reactivar la salida",
   audio_stats_unavailable:"Estadísticas de audio no disponibles",
+  audio_measure_packets:"Paquetes de voz recibidos",
+  audio_measure_bytes:"Bytes de voz recibidos",
+  audio_measure_lost:"Paquetes de voz perdidos en la red",
+  audio_measure_discarded:"Paquetes de voz descartados por el teléfono",
+  audio_measure_played:"Audio entregado al reproductor (ms)",
+  audio_measure_concealed:"Audio rellenado por falta de paquetes (ms)",
+  audio_measure_silence:"Relleno en silencio (ms)",
+  audio_measure_energy:"Energía recibida (millonésimas)",
+  audio_measure_sent:"Paquetes del micrófono enviados",
 } as const;
 export type AudioStage = keyof typeof audioStages;
+export type AudioMeasure = Extract<AudioStage,`audio_measure_${string}`>;
+/** Contadores numéricos para saber si la voz llegó vacía o si el teléfono la descartó. Sin audio, texto ni identificadores. */
+export function audioMeasures(stats: Iterable<Record<string,unknown>>): Partial<Record<AudioMeasure,number>> {
+  const result:Partial<Record<AudioMeasure,number>>={};
+  const put=(key:AudioMeasure,value:unknown,scale=1)=>{
+    if(typeof value!=="number"||!Number.isFinite(value*scale))return;
+    result[key]=Math.min(300_000,(result[key]??0)+Math.max(0,Math.round(value*scale)));
+  };
+  for(const row of stats){
+    if((row.kind??row.mediaType)!=="audio")continue;
+    if(row.type==="outbound-rtp")put("audio_measure_sent",row.packetsSent);
+    if(row.type!=="inbound-rtp")continue;
+    put("audio_measure_packets",row.packetsReceived);
+    put("audio_measure_bytes",row.bytesReceived);
+    put("audio_measure_lost",row.packetsLost);
+    put("audio_measure_discarded",row.packetsDiscarded);
+    put("audio_measure_played",row.totalSamplesDuration,1000);
+    put("audio_measure_energy",row.totalAudioEnergy,1_000_000);
+    // Las muestras se pasan a tiempo con la frecuencia que declara el propio navegador.
+    const samples=Number(row.totalSamplesReceived),ms=samples>0?Number(row.totalSamplesDuration)*1000/samples:NaN;
+    put("audio_measure_concealed",row.concealedSamples,ms);
+    put("audio_measure_silence",row.silentConcealedSamples,ms);
+  }
+  return result;
+}
 export type AudioCode = "ok" | "failed" | "uncertain";
 export type RtpSample = { sent?:number; received?:number; energy?:number; remoteEnergy?:number; remoteDuration?:number };
 // Usar solo audio, sin SSRC, identificadores, direcciones IP ni valores de texto.
