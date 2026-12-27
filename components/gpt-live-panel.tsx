@@ -89,7 +89,7 @@ import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { showStopButton } from "@/lib/live-stop-button";
 import { type StopSource, LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
-import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork } from "@/lib/live-order-resume";
+import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork, continueMotion, relativeStep } from "@/lib/live-order-resume";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
@@ -430,20 +430,37 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   /** Cuándo empezó la última respuesta del modelo. */
   const responseStartedAtRef = useRef(0);
   const orderResumeTimerRef = useRef<number | null>(null);
+  const lastMotion = useRef<{at:number; resume:(turn:number,pause:number)=>void}|null>(null);
+  const localStep = useRef<{turn:number; direction:string; result:Awaited<ReturnType<typeof runLiveUi>>}|null>(null);
   const pauseUiControl = (source: StopSource = "stop_tool") => {
     rescue.stop();
     appointmentEmailSession.current.pending=undefined;
     const prior=stopLedgerRef.current.stopSource;
     stopLedgerRef.current.stop(source);
     cancelPendingAct();
+    localStep.current=null;
     orderAfterStopRef.current.stop();
     const result = stopUiActions();
     if(source!=="stop_tool"&&prior!==source)notePause(source);
     if (result.stopped) scrollStoppedRef.current = true;
     return result;
   };
-  const resumeUiControl = () => { if(uiPausedRef.current)notePause("pause_released"); setUiStopNotice(""); scrollStoppedRef.current = false; orderAfterStopRef.current.resume(); stopLedgerRef.current.newOrder(); };
-  const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready(performance.now())) resumeUiControl(); };
+  const resumeUiControl = (words="") => {
+    if(uiPausedRef.current){
+      notePause("pause_released");
+      const motion=lastMotion.current;
+      if(motion && performance.now()-motion.at<120000 && continueMotion(words)){
+        const turn=budgetTurnRef.current,pause=stopLedgerRef.current.pauseId;
+        // La herramienta de Live tiene prioridad. Si solo llegó la voz, usar la misma cola.
+        window.setTimeout(()=>{if(lastMotion.current===motion)motion.resume(turn,pause);},450);
+      }
+    }
+    setUiStopNotice("");
+    scrollStoppedRef.current = false;
+    orderAfterStopRef.current.resume();
+    stopLedgerRef.current.newOrder();
+  };
+  const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready(performance.now())) resumeUiControl(orderAfterStopRef.current.settledText); };
   const hearOrderAfterStop = (delta: string) => {
     orderAfterStopRef.current.heard(delta, performance.now());
     if (!uiPausedRef.current) return;
@@ -462,7 +479,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     const text = order.trim();
     if (uiPausedRef.current && !isStopUiOrder(text) && (!orderAfterStopRef.current.hasWordsAfterStop || !resumesWork(text))) return;
     if (isStopUiOrder(text)) pauseUiControl("stop_voice");
-    else if (text) resumeUiControl();
+    else if (text) resumeUiControl(text);
     if (!engines || !text || preparedOrderRef.current === text) return;
     preparedOrderRef.current = text;
     const engine = continuesEvolution(text, previousUtterances()) ? "clinico" : engineForOrder(text);
@@ -688,7 +705,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (isMobilePhoneBrowser() && mobileDisplayRequestRef.current && showCurrentClinicalReview(text)) window.dispatchEvent(new Event("gd-niza-show-clinical-review"));
       if (!uiPausedRef.current || isStopUiOrder(text) || resumesWork(text)) {
         if (isStopUiOrder(text)) pauseUiControl("stop_chat");
-        else resumeUiControl();
+        else resumeUiControl(text);
       }
       if(isBudgetDiscardRequest(text))discardOrderTurnRef.current=budgetTurnRef.current;
       routeCommunication(text,true);
@@ -976,6 +993,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   }, []);
 
   const releaseMedia = useCallback(() => {
+    lastMotion.current=null;
+    localStep.current=null;
     onGreetingPlayback.current=null;
     rescue.endCall();
     monitorRef.current?.stop("closed");
@@ -2130,10 +2149,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             }catch{/* La captura privada nunca interviene en la operación. */}
             clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"call_final":"call_partial");
             const observe:Observe=(stage,code,ms)=>{try{clinicalMeasure?.step(stage,code,ms);}catch{/* Solo diagnóstico. */}};
+            let enteredQueue=false;
             let activityToken = 0;
             let referenceShown = false;
             let stepId = 0;
             void orchestratorRef.current.enqueue(operationEpoch, () => channelRef.current === channel && channel.readyState === "open", async () => {
+              enteredQueue=true;
               clinicalMeasure?.causal("queue_enter");
               if (!recordsReadyRef.current && queued.requiresRecords) {
                 await readiness.current.wait(()=>!recordsReadyRef.current&&channel.readyState==="open",16000,false);
@@ -2906,7 +2927,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const discardOffer=item.name==="discard_budget_draft"?voiceConfirmations.active():undefined;
               const discardVersions=discardOffer?.name==="discard_budget_draft"&&discardOffer.id===callArgs.confirmationId?discardOffer.versions:undefined;
               if(duplicate)clinicalMeasure?.causal("duplicate");
-              else if(!taskStop&&!retryReasoning&&!engineCall)clinicalMeasure?.causal("dispatch");
+              else if(!taskStop&&!retryReasoning&&!engineCall){
+                clinicalMeasure?.causal("dispatch");
+                if(!["stop_ui_actions","list_buttons","get_screen_state","look_at_screen","scroll_screen"].includes(item.name))
+                  lastMotion.current=null;
+              }
               const voiceApproved = !taskStop && !duplicate && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (deferredBudgetPriceConfirmation||liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs) || reviewCall && reviewStands()));
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
@@ -3305,7 +3330,39 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     }
                   } else {
                   const uiArgs = callArgs;
-                  const result = liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
+                  const step=item.name==="scroll_screen"?relativeStep(uiArgs):undefined;
+                  const receipt=item.name==="scroll_screen"&&localStep.current?.turn===budgetTurnRef.current?localStep.current:null;
+                  if(receipt){
+                    clinicalMeasure?.causal("duplicate");
+                    clinicalMeasure?.redirect();
+                  }
+                  if(item.name==="scroll_screen"&&!receipt){
+                    lastMotion.current=null;
+                    if(step){
+                      const dialog=activeDialog(),section=screenRef.current?.section;
+                      const motion={at:performance.now(),resume:(turn:number,pause:number)=>{
+                        const current=()=>lastMotion.current===motion && channelRef.current===channel && channel.readyState==="open" &&
+                          budgetTurnRef.current===turn && stopLedgerRef.current.uninterrupted(pause) && !document.hidden &&
+                          !callResumeConfirmationPendingRef.current && !transcriptFreshRef.current &&
+                          originScope===handoffScope.current && patientAtCall===screenRef.current?.patientId &&
+                          section===screenRef.current?.section && editAtCall===navigationRevision() && dialog===activeDialog();
+                        void orchestratorRef.current.enqueue(operationEpoch,current,async()=>{
+                          const result=await monitor.nested("scroll_screen",mode,patientAtCall,()=>runLiveUi("scroll_screen",step));
+                          if(!current())return;
+                          localStep.current={turn,direction:step.direction,result};
+                          setNavigationMessage(result.message);
+                          if(result.done)motion.at=performance.now();
+                          else lastMotion.current=null;
+                        }).catch(()=>{if(current())lastMotion.current=null;});
+                      }};
+                      lastMotion.current=motion;
+                    }
+                  }
+                  const result = receipt
+                    ? step?.direction===receipt.direction ? receipt.result
+                      : {done:false,message:"Ya procesé la continuación en otra dirección. No repetí el desplazamiento."}
+                    : liveComputerNames.has(item.name) ? await runLiveComputer(item.name, uiArgs, voiceApproved) : await runLiveUi(item.name, uiArgs, voiceApproved);
+                  if(item.name==="scroll_screen"&&!result.done&&!("cancelled" in result&&result.cancelled))lastMotion.current=null;
                   setNavigationMessage(result.message);
                   // Las acciones «como persona» ya esperaron a que la pantalla se asentara (afterAction): no se suma otra pausa.
                   if (!liveComputerNames.has(item.name) && item.name !== "list_buttons") await settleScreen({ minMs: QUIET_MS });
@@ -4551,6 +4608,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if (orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open") { try { channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}})); continuation.request(); } catch { /* canal cerrado */ } }
               if (mobileSession) setMobileProgress(previous => mobileResponseFinished(previous, true));
             } }).finally(() => {
+              // d26247fc: distinguir el descarte previo al despacho del fallo de una herramienta.
+              if(!enteredQueue)clinicalMeasure?.interrupt(!orchestratorRef.current.isCurrent(operationEpoch)||
+                channelRef.current!==channel?"closed":channel.readyState!=="open"?"connection":"queue");
               clinicalMeasure?.abandon();
               if (stepId && panelMounted.current) setSteps(previous => endStep(previous, stepId, "failed"));
               if (activityToken && activityToken === activitySequence.current && panelMounted.current) {
