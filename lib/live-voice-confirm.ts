@@ -427,11 +427,12 @@ const link="(?:(?:y|e|despues|luego|tambien|ademas) )";
 const chartLast=new RegExp(`^(.+?) (?:y )?(?:(?:despues|luego|tambien|ademas) )*(${chartVerb} .*\\bodontograma\\b.*)$`);
 const chartFirst=new RegExp(`^(${chartVerb} .*\\bodontograma\\b.*?) ${link}+((?:guarda|registra)(?:l[ao])?\\b.*)$`);
 const chartAlone=new RegExp(`^(?:(?:y|e|despues|luego|tambien|ademas|ahora|niza) )*${chartVerb} .*\\bodontograma\\b`);
-const chartBreak=/\b(?:no|pero|espera\w*|mejor|detente|alto|cancel\w*|evolucion)\b/;
+// Después del verbo que abre la orden dental, cualquier otra corrección («corrige la fecha») puede ser de la evolución: no se separa.
+const chartBreak=/\b(?:no|pero|espera\w*|mejor|detente|alto|cancel\w*|evolucion|nota|fecha|corrig\w*|corrij\w*|cambi\w*|agreg\w*|anad\w*|falt\w*|quit\w*|borr\w*|modific\w*|equivo\w*|error|incorrect\w*|descart\w*|otr[ao])\b/;
 function twoOrders(said:string):{own:string;chart:string}|undefined{
   const last=chartLast.exec(said),first=last&&ordered.test(last[1])?undefined:chartFirst.exec(said);
   const found=first?{own:first[2],chart:first[1]}:last&&ordered.test(last[1])?{own:last[1],chart:last[2]}:undefined;
-  return found&&!chartBreak.test(found.chart)?found:undefined;
+  return found&&!chartBreak.test(found.chart.replace(/^\S+/,""))?found:undefined;
 }
 /** Pidió marcar algo en el odontograma, solo o junto con guardar la evolución. */
 export const asksChart=(text:string)=>{const said=replyWords(text);return !!twoOrders(said)||chartAlone.test(said)&&!/\b(?:no|nunca)\b/.test(said);};

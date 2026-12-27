@@ -17,7 +17,9 @@ test("pedir también el odontograma no corrige ni retira la evolución",()=>{
 });
 test("un «no», una corrección o dejarlo para después siguen deteniendo la evolución",()=>{
  for(const said of ["Guárdala y agrega la pieza 16","No la guardes y marca el odontograma","Sí, pero cambia la pieza y marca el odontograma",
-  "Guárdala y marca el odontograma, no, espera","Guárdala después y marca el odontograma"])
+  "Guárdala y marca el odontograma, no, espera","Guárdala después y marca el odontograma",
+  "Guárdala y marca la 16 en el odontograma, corrige la fecha a ayer","Guárdala y marca la 16 en el odontograma y agrega que hubo dolor",
+  "Marca la 16 en el odontograma, cambia la fecha y guarda la evolución"])
   assert.equal(withdrawsReviewSave(said),true,said);
 });
 test("odontograma no es periodontograma",()=>{
