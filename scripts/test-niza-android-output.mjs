@@ -45,14 +45,14 @@ try{
          const e=JSON.parse(raw);
          if(e.event_id==="speakdent_greeting_recovery"){
            window.backups=(window.backups||0)+1;
-           if(profile==="android-1808")window.signal();
+           if(profile==="android-1808"||profile==="android-silent"){window.recoverAt??=performance.now()-window.greetAt;window.recoverText??=e.content;window.signal();}
            return;
          }
          if(e.event_id!=="speakdent_greeting")return;
          window.greetings++;window.greetAt=performance.now();
          const a=document.querySelector("audio");
          if(!a?.srcObject||a.paused)window.early=true;
-         if(!profile.startsWith("android-1808")&&profile!=="android-stalled")window.signal();
+         if(!profile.startsWith("android-1808")&&profile!=="android-stalled"&&profile!=="android-silent")window.signal();
        };
        return dc;
      }
@@ -88,10 +88,11 @@ try{
            if(profile.endsWith("user"))setTimeout(()=>emit("input_audio_buffer.speech_started"),1600);
            if(profile.endsWith("signal"))setTimeout(()=>window.signal(),1600);
          }
-         if(profile==="android-first"||profile==="android-stalled"||profile==="iphone"){
+         if(profile==="android-first"||profile==="android-stalled"||profile==="android-silent"||profile==="iphone"){
            attach();await new Promise(r=>setTimeout(r,150));
          }
          emit("session.started");
+         if(profile==="android-silent")for(let at=500;at<2300;at+=200)setTimeout(()=>emit("session.output_transcript.delta"),at);
          if(profile==="android-user")emit("input_audio_buffer.speech_started");
          if(profile==="android"||profile==="android-user")setTimeout(attach,180);
          return;
@@ -121,7 +122,7 @@ try{
    await page.getByTestId("niza-launcher-start").click();
    if(profile){
      await page.waitForFunction(()=>window.starts===1&&document.querySelector("audio")?.srcObject);
-     await page.waitForTimeout(profile.startsWith("android-1808")?4300:profile==="android-stalled"?2600:550);
+     await page.waitForTimeout(profile.startsWith("android-1808")?4300:profile==="android-stalled"||profile==="android-silent"?2600:550);
      if(profile.startsWith("android-1808")){
        const observation=await page.evaluate(()=>({backups:window.backups||0,stages}));
        console.log(profile,observation);
@@ -134,6 +135,7 @@ try{
        return {starts,writes,seeded,early,greetings,playing:!a.paused};
      });
      console.log(profile,state);
+     if(profile==="android-silent"){const [at,text]=await page.evaluate(()=>[window.recoverAt,window.recoverText]);console.log("nuevo saludo",Math.round(at));assert.ok(at<2300);assert.match(text,/desde el principio/);}
      if(profile==="android-stalled"){const at=await page.evaluate(()=>window.rebindAt);console.log("reconexión",Math.round(at));assert.ok(at<2000);}
      assert.equal(state.seeded,false);assert.equal(state.early,false);
      assert.equal(state.greetings,profile==="android-user"?0:1);

@@ -69,7 +69,7 @@ function OperationRow({row,now}:{row:Operation;now:number}){
     <details><summary>Etapas y versión</summary>
       <p className="nd-meta">Compilación del {version(row.build)} · Operación {row.id.slice(0,8)}</p>
       {row.points.length?<ol>{row.points.filter(p=>!p.stage.startsWith("want_")&&p.stage!=="first_call").map((point,i)=><li key={i}>
-        <span>{operationStages[point.stage]}{!order&&" · "+traceCodeLabels[point.code]}</span>{!order&&<b>{seconds(point.ms)}</b>}
+        <span>{operationStages[point.stage]}{!order&&" · "+traceCodeLabels[point.code]}</span>{!order&&<b>{point.stage.startsWith("audio_measure_")?point.ms.toLocaleString("es-CL"):seconds(point.ms)}</b>}
       </li>)}</ol>:<p>Sin etapas adicionales recibidas.</p>}
       {row.result==="mismatch"&&<p className="nd-note">Alta prioridad. La relectura contradice el resultado. Revisar antes de repetir.</p>}
     </details>

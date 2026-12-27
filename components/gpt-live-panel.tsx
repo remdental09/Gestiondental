@@ -32,7 +32,7 @@ import { createHalfDuplex, type HalfDuplex } from "@/lib/live-half-duplex";
 import { NizaHandsFreeControls, VoiceVolumeBar } from "@/components/voice-volume-bar";
 import { bindVoiceOutput, changeVoiceVolume, voiceVolume, VOICE_VOLUME_EVENT, syncVoiceOutput, voiceOutputAmplified } from "@/lib/live-voice-volume";
 import { voiceEventStage, expectedVoiceEvent } from "@/lib/niza-audio-events";
-import { androidHandsFree, androidAudioGuard, audioRtpSample, type AudioNotice } from "@/lib/android-audio-guard";
+import { androidHandsFree, androidAudioGuard, audioMeasures, audioRtpSample, type AudioNotice } from "@/lib/android-audio-guard";
 import { setCallAudioSession, showNizaInMediaSession, watchAudioRoute, type AudioRouteWatch } from "@/lib/live-audio-route";
 import { cameFromLogin, isInstalledDisplay, LEGACY_NIZA_MODE_KEY, NIZA_LAUNCHER_KEY, NIZA_BUTTON_VOLUME_KEY, NIZA_MODE_KEY, NIZA_VISIT_MODE_KEY, publishNizaMode, startupNizaMode, storedNizaMode, type NizaMode, searchWithoutNizaLaunch, shouldRelaunchNiza, shouldShowNizaLauncher, wantsNizaLaunch } from "@/lib/install-app";
 import { asksToDiscard, evolutionStep, pendingReviewBlock, settledSpeech, SEARCH_QUIET_MS, STEP_QUIET_MS } from "@/lib/live-evolution-flow";
@@ -58,7 +58,7 @@ import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { evolutionSavedView } from "@/lib/live-evolution-return";
-import { watchPhoneGreeting } from "@/lib/live-greeting";
+import { GREETING_RESTART, watchPhoneGreeting } from "@/lib/live-greeting";
 import { unlockSpeech } from "@/lib/dictation/speech";
 import { recordNizaDiagnostic } from "@/lib/live-diagnostic-memory";
 import { observeDocumentRequest, type Observe } from "@/lib/niza-operation-voice";
@@ -4698,14 +4698,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     sample:async()=>{
                       const rows:Record<string,unknown>[]=[];
                       (await receiver.getStats()).forEach(row=>rows.push(row));
-                      return audioRtpSample(rows);
+                      return {...audioRtpSample(rows),measures:audioMeasures(rows)};
                     },
-                    retry:()=>{
+                    retry:lost=>{
                       const player=audioRef.current;
                       syncVoiceOutput();
                       if(player?.paused)void player.play().catch(()=>undefined);
                       channel.send(JSON.stringify({type:"session.instructions.append",event_id:"speakdent_greeting_recovery",
-                      delegation_id:null,content:"Se recibió silencio. Si el profesional aún no ha hablado, di ahora únicamente el saludo inicial en voz alta. No uses herramientas ni repitas tareas."}));
+                      delegation_id:null,content:lost?GREETING_RESTART:"Se recibió silencio. Si el profesional aún no ha hablado, di ahora únicamente el saludo inicial en voz alta. No uses herramientas ni repitas tareas."}));
                     },
                     ...(androidVoice?{reconnect:()=>{
                       const player=audioRef.current,remote=remoteStreamRef.current;
@@ -4715,7 +4715,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       void player.play().catch(()=>undefined);
                       monitor.audioObservation(intentMode(),"audio_output_rebind","ok");
                     }}:{}),
-                    report:(stage,code)=>monitor.audioObservation(intentMode(),stage,code),
+                    report:(stage,code,sample)=>monitor.audioObservation(intentMode(),stage,code,undefined,sample?.measures),
                   });
                 }
               }catch{
