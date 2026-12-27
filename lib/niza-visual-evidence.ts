@@ -29,3 +29,16 @@ export async function visualRequest<T>(action:string,body:object,grant?:string,s
   if(!r.ok)throw Error(String(r.status));
   return r.json();
 }
+
+// Primer cambio de fecha en Chile, incluso si el horario de verano salta la medianoche.
+const chile=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",dateStyle:"short"});
+export function visualDayEnd(issued:number){
+  const day=chile.format(issued);
+  let low=Math.floor(issued/60000),high=low+26*60;
+  while(high-low>1){
+    const mid=Math.floor((high+low)/2);
+    if(chile.format(mid*60000)===day)low=mid;
+    else high=mid;
+  }
+  return high*60000;
+}

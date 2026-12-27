@@ -36,3 +36,19 @@ test("un rescate exitoso también espera el acuse de la operación exacta",async
   const q=new ReportQueue(async batch=>batch.map(({id,result})=>({id,result})));
   q.push(event);assert.equal(await operationReceipt(event),true);q.stop();
 });
+
+import {incidentVault} from "../lib/niza-audio-vault.ts";
+import {visualDayEnd} from "../lib/niza-visual-evidence.ts";
+test("jornada visual en Chile sin extender permisos anteriores o de audio",async()=>{
+  const start=Date.parse("2026-12-27T10:00Z");
+  const args=[{},crypto.randomUUID(),"a".repeat(64)];
+  const day=await incidentVault(...args,visualDayEnd),legacy=await incidentVault(...args);
+  const g=await day.arm(start),old=await legacy.arm(start);
+  assert.equal(g.until,Date.parse("2026-12-28T03:00Z"));
+  assert.equal(visualDayEnd(Date.parse("2026-07-13T12:00Z")),Date.parse("2026-07-14T04:00Z"));
+  assert.ok(await day.authorized(g.grant,g.until-1));
+  assert.ok(!await day.authorized(g.grant,g.until));
+  assert.ok(!await legacy.authorized(g.grant,start));
+  assert.ok(!await day.authorized(old.grant,start));
+  assert.ok(!await legacy.authorized(old.grant,start+1800000));
+});

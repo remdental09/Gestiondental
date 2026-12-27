@@ -6,7 +6,7 @@ import {incidentVault} from "@/lib/niza-audio-vault";
 import {evidenceId,type Entry} from "@/lib/niza-audio-incident";
 import {validOperation} from "@/lib/niza-operations";
 import {bindings} from "@/app/niza-operations-db";
-import {imageLimit,validMark,validPair,type Annotation,type SnapshotPair,type Lesson} from "@/lib/niza-visual-evidence";
+import {visualDayEnd,imageLimit,validMark,validPair,type Annotation,type SnapshotPair,type Lesson} from "@/lib/niza-visual-evidence";
 export const runtime="edge";
 export const dynamic="force-dynamic";
 const json=(v:unknown,status=200)=>Response.json(v,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"}});
@@ -38,15 +38,22 @@ export async function POST(req:Request){
     if(action==="scope")return json({scope});
     if(!secret||!env.DB||!env.BUCKET)return fail(503);
     // Espacios cifrados independientes del audio. Comparten el borrado programado a los siete días.
-    const vault=await incidentVault(env.BUCKET,secret,await budgetPdfDigest(encode(["visual-v1",scope])));
+    const owner=await budgetPdfDigest(encode(["visual-v1",scope]));
+    // Compatibilidad con pestañas anteriores sin ampliar su autorización de 30 minutos.
+    const vault=await incidentVault(env.BUCKET,secret,owner,action==="shift"||(action==="store"&&req.headers.get("x-niza-grant")?.startsWith("day."))?visualDayEnd:undefined);
     const lessons=await incidentVault(env.BUCKET,secret,await budgetPdfDigest(encode(["visual-lessons-v1",scope])));
     const body=await input(req,action==="store"?2*imageLimit+40000:2048);
     if(!body)return fail(400);
     if(action==="list")return json({scope,entries:(await vault.list()).entries});
     if(body.scope!==scope)return fail(403);
+    if(action==="shift"){
+      if(body.consent!==true)return fail(403);
+      const g=await vault.arm();
+      return json({...g,scope,grant:"day."+g.grant});
+    }
     if(action==="arm"&&body.consent===true)return json({...await vault.arm(),scope});
     if(action==="store"){
-      const token=req.headers.get("x-niza-grant")||"";
+      const token=(req.headers.get("x-niza-grant")||"").replace(/^day\./,"");
       const issued=await vault.authorized(token);
       if(!issued)return fail(403);
       const p:SnapshotPair=body.pair,e=p?.event;
