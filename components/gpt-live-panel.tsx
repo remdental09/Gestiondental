@@ -3342,7 +3342,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       const dialog=activeDialog(),section=screenRef.current?.section;
                       const motion={at:performance.now(),resume:(turn:number,pause:number)=>{
                         const current=()=>lastMotion.current===motion && channelRef.current===channel && channel.readyState==="open" &&
-                          budgetTurnRef.current===turn && stopLedgerRef.current.uninterrupted(pause) && !document.hidden &&
+                          budgetTurnRef.current===turn && continueMotion(utteranceRef.current) &&
+                          stopLedgerRef.current.uninterrupted(pause) && !document.hidden &&
                           !callResumeConfirmationPendingRef.current && !transcriptFreshRef.current &&
                           originScope===handoffScope.current && patientAtCall===screenRef.current?.patientId &&
                           section===screenRef.current?.section && editAtCall===navigationRevision() && dialog===activeDialog();

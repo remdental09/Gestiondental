@@ -143,6 +143,15 @@ try{for(const [profile,options] of profiles){
  await page.waitForTimeout(750);
  assert.equal(await page.evaluate(()=>scrollY),y);
  await call("stop_ui_actions",{},"Detente",true);
+ // El final llega después de estabilizar el parcial, antes del paso local.
+ await say("correction","Continúa",false);
+ await page.waitForTimeout(1050);
+ await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Continúa subiendo",item_id:"correction",event_id:"correctionf"}));
+ await page.waitForTimeout(650);
+ assert.equal(await page.evaluate(()=>scrollY),y);
+ const corrected=await call("scroll_screen",{direction:"up",amount:"little"});
+ assert(corrected.y<y&&corrected.done);
+ await call("stop_ui_actions",{},"Detente",true);
  const newSection=await call("open_section",{section:"Inicio"},"Muéstrame inicio en pantalla",true);
  assert(!newSection.blocked&&newSection.section==="Inicio");
  const lost=events.find(e=>e.tool==="list_buttons"&&e.result==="interrupted");
