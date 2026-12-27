@@ -44,7 +44,7 @@ const cases=[
  ...[["Sí, elimínalo",1],["Sí",1],["Abre un poco más la boca",0],["No, déjalo",0],["-",0]].map(([heard,runs])=>({name:"una sola pregunta: «"+heard+"»",tool:erase,erase:true,heard,runs})),
  {name:"una sola pregunta: otro recordatorio",tool:erase,erase:true,heard:"Sí",other:true,runs:0},
  // Niza llama apenas oye la orden y el profesional sigue hablando.
- ...[["",1],["gracias",1],[" pero cambia la fecha",0],["no, espera",0]].map(([rest,runs])=>({name:"pausa antes de guardar: «"+rest+"»",tool:reminder,rest,runs})),
+ ...[["",1],["gracias",1],[" pero cambia la fecha",0],["no, espera",0],[" que cambie el filtro",1]].map(([rest,runs])=>({name:"pausa antes de guardar: «"+rest+"»",tool:reminder,rest,runs})),
  // Tras aceptar el envío se oye algo más, con el respaldo de audio completando la respuesta. `issued`: documentos emitidos.
  ...[["ruido",1],["gracias",1],["Abre un poco más la boca",1],["No lo mandes",0]].flatMap(([during,runs])=>[
   {name:"envío aceptado y luego «"+during+"»",...consent,heard:"Mándaselo",backup:"Mándaselo",during,runs},

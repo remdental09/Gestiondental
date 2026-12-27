@@ -12,6 +12,12 @@ test("la frase que sigue después de la llamada solo detiene si corrige o niega"
   assert.equal(correctsMeanwhile(said,said+more),true,more);
  for(const more of [""," gracias"," a las once"," para mañana"," abre un poco más la boca"])
   assert.equal(correctsMeanwhile(said,said+more),false,more);
+ // Contenido dictado que llega después de la llamada.
+ for(const more of [" que cambie el filtro"," que falta una placa"," llamar a Ana porque no vino"," no tiene hora"])
+  assert.equal(correctsMeanwhile("Recuérdame mañana","Recuérdame mañana"+more,"create_reminder"),false,more);
+ // Algo ya preparado no lleva contenido nuevo: cualquier cambio lo detiene.
+ for(const more of [" y agrega otra caja"," con un cambio, corrige la dosis"])
+  assert.equal(correctsMeanwhile("Guárdala","Guárdala"+more,"document_save"),true,more);
 });
 
 const asked=(name,args,question,made=args)=>{

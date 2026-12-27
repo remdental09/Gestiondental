@@ -33,6 +33,7 @@ export function onlyCourtesy(heard:string):boolean {
   return !!said&&said.split(" ").every(word=>polite.has(word));
 }
 
+const leadsCorrection=/^(?:pero|mejor|perdon|digo|quise decir|en realidad|me referia|espera\w*|alto|deten\w*|cancel\w*|corrig\w*|corrij\w*|no(?:$| (?:no|espera\w*|gracias|mejor|pero|perdon|cancel\w*|lo|la|todavia|ahora)\b))/;
 export type HeardTurn={turn:number;text:string};
 export const HEARD_TURNS=64;
 /** Guarda una sola versión por intervención: la frase llega en trozos y solo cuenta cómo quedó. */
@@ -49,11 +50,19 @@ function added(before:string,after:string):string {
   if(a===b)return "";
   return b[a.length]===" "?b.slice(a.length+1):b.slice(a.lastIndexOf(" ")+1);
 }
+/** Dos frases pueden llegar pegadas («prueba» + «no, espera»). Una sola palabra puede ser la mitad de otra («ma» + «no»). */
+function glued(before:string,after:string):string {
+  const a=words(before),b=words(after);
+  const rest=a&&b.startsWith(a)?b.slice(a.length):"";
+  return /^\S+ /.test(rest)?rest:"";
+}
 /** La misma frase siguió después de que Niza llamó y corrige o niega: «guárdala… pero cambia la pieza».
  * Un dato que solo se agrega no detiene: puede ser la transcripción, que llega algo después que la orden. */
-export function correctsMeanwhile(before:string,after:string):boolean {
+export function correctsMeanwhile(before:string,after:string,tool=""):boolean {
   const extra=added(before,after);
-  return !!extra&&(withdrawsReviewSave(extra)||correction.test(extra));
+  if(!extra)return false;
+  // En lo que se dicta («Recuérdame mañana… que cambie el filtro») esas palabras son contenido: corrige solo lo que empieza corrigiendo.
+  return actsOnPrepared(tool)?withdrawsReviewSave(extra)||correction.test(extra):leadsCorrection.test(extra)||leadsCorrection.test(glued(before,after));
 }
 function changedSince(mark:OrderMark,heard:HeardTurn[],tool:string):boolean {
   if(heard.length>=HEARD_TURNS&&heard[0].turn>mark.turn)return true;

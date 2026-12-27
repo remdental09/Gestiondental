@@ -2686,7 +2686,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               };
               // En un ingreso o contacto dictado, «cambia» o «falta» pueden ser parte del dato: ahí decide `withdrawn`.
               const amended=()=>voiceInput&&policy.kind==="effect"&&typeof callArgs.confirmationId!=="string"&&budgetTurnRef.current===budgetTurnAtCall&&
-                !["fill_new_patient_form","update_patient_contact"].includes(item.name)&&correctsMeanwhile(turnAtCall,utteranceRef.current);
+                !["fill_new_patient_form","update_patient_contact"].includes(item.name)&&correctsMeanwhile(turnAtCall,utteranceRef.current,policy.tool);
               const contextGate=(kind:string,scopeChanged:boolean)=>executionContextProblem({
                 kind,turnCurrent:(turnIsCurrent()&&!amended()||orderHolds()||deliveryStands())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds()&&!deliveryStands(),scopeChanged
               });
