@@ -846,3 +846,8 @@ export const nizaEngineHealth = sqliteTable("niza_engine_health", {
   bytes:integer("bytes").notNull(), ms:integer("ms").notNull(), toolCount:integer("tool_count").notNull(),
   split:integer("split").notNull(), recovered:integer("recovered").notNull(), result:text("result").notNull(),
 }, t=>[index("niza_engine_health_at").on(t.atMs)]);
+
+/** Reserva técnica de devolución, sin contenido ni claves clínicas. */
+export const sidebandReturns=sqliteTable("niza_sideband_returns",{
+  token:text("token").primaryKey(),expiresAt:integer("expires_at").notNull(),
+}, t=>[index("niza_sideband_expiry").on(t.expiresAt)]);

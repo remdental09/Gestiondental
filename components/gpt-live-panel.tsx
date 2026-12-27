@@ -69,6 +69,7 @@ import { diagnosticSample } from "@/lib/live-diagnostics";
 import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
 import { isLiveVoiceModel, LIVE_VOICE_12 } from "@/lib/live-models";
 import { IncidentCapture, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
+import { startSideband } from "@/lib/niza-sideband-client";
 import { operationReceipt } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
@@ -1003,7 +1004,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     if (!response.ok) throw new Error("No se pudo registrar el consumo de la sesión.");
   }, []);
 
+  const pilotRef=useRef<ReturnType<typeof startSideband>>(undefined);
   const releaseMedia = useCallback(() => {
+    pilotRef.current?.close();
+    pilotRef.current=undefined;
     lastMotion.current=null;
     localStep.current=null;
     onGreetingPlayback.current=null;
@@ -1609,6 +1613,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     monitorRef.current?.stop("closed");
     expectedVoiceAt.current=0;
     outputEvidence.current={responseAt:0,haloAt:0};
+    let pilot:ReturnType<typeof startSideband>;
     const monitor = new ClinicalMonitor(undefined,true);
     monitor.sourceScope=taskScope;
     monitorRef.current = monitor;
@@ -2154,6 +2159,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               return offer;
             };
             let clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,explicitScope,hints,diagnosticTurn);
+            if(clinicalMeasure)pilot?.received(item.call_id,clinicalMeasure.flowId());
             if(item.name==="stop_ui_actions")clinicalMeasure?.step(staleStop?"pause_ignored":pauseSource,"ok");
             try{
               if(review&&clinicalMeasure)review.snapshot(clinicalMeasure.incidentKey(),diagnosticTurn,explicitScope,screenRef.current,item.arguments||"{}");
@@ -4595,6 +4601,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if (quiet && channelRef.current === channel && sameTurnAtCall() && voiceStatusRef.current === "connected")
                 quietQuestions.current?.ask(requiredQuestion(output));
               if(!retryReasoning)output=await reportFailure(output,clinicalMeasure?.terminal);
+              let delivered=false;
               if (channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&channel.readyState === "open") {
                 // Las preguntas que arma otro módulo (documentos, clics, correos) también esperan su respuesta aquí.
                 if(voiceInput&&output.includes('"needsVoiceConfirmation":true'))try{
@@ -4608,9 +4615,26 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,policy.tool);
                   }
                 }catch{/* Un texto que no es JSON no trae preguntas. */}
-                channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
+                try{
+                  channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
+                  delivered=true;
+                }catch(error){if(!pilot?.recovering()||!["save_clinical_review","save_budget_draft"].includes(item.name))throw error;}
+              }
+              if(pilot)try{
+                const target=receiptPatient??patientAtCall;
+                pilot.result(item.call_id,item.name,target,output,delivered,()=>
+                  voiceInput&&!textTransportRef.current&&!chatOpenRef.current&&!document.hidden&&
+                  peerRef.current?.connectionState==="connected"&&voiceStatusRef.current==="connected"&&
+                  channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&
+                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                  (patientAtCall===undefined||target===patientAtCall)&&sameTurnAtCall()&&
+                  !uiPausedRef.current&&uninterrupted()&&
+                  !callResumeConfirmationPendingRef.current&&reviewWithdrawalsRef.current===withdrawalsAtCall&&
+                  !duplicate&&!withdrawn()&&!responseOutdated()&&pendingOutputs<=1);
+              }catch{/* La entrega secundaria no afecta a la cola. */}
+              if(delivered){
                 awaitingToolReplyRef.current = true;
-                responseBusyRef.current = true; // esperando la respuesta final tras la función
+                responseBusyRef.current = true;
                 continuation.request();
               }
               releaseOutput();
@@ -4983,6 +5007,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.
       sessionIdRef.current = data.sessionId;
+      if(data.browserVisualRescue&&live12&&!quiet)try{
+        const id=data.sessionId;
+        pilotRef.current?.close();
+        pilot=pilotRef.current=startSideband(id,()=>sessionIdRef.current===id&&channelRef.current===channel&&
+          taskScopeRef.current===taskScope&&orchestratorRef.current.isCurrent(operationEpoch)&&
+          !["closing","closed","error","unconfirmed"].includes(voiceStatusRef.current),
+          (stage,flow)=>monitor.sideObservation(intentMode(),stage,flow),intentMode()==="hands");
+      }catch{/* El piloto nunca condiciona el arranque. */}
       if (data.credit) startCreditTimer(data.credit);
       await waitForLiveTrack(micReady);
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || sessionIdRef.current !== data.sessionId) return;
