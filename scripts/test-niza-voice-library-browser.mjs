@@ -23,7 +23,7 @@ const devices={
 };
 async function run(name,allowed){
   const page=await browser.newPage({...devices[name],deviceScaleFactor:2});page.setDefaultTimeout(9000);
-  const errors=[],stored=[],receipts=new Set();let on=allowed,runs=[];page.on("pageerror",e=>errors.push(e.message));
+  const errors=[],stored=[],receipts=new Set();let on=allowed,runs=[],failedOpen=false;page.on("pageerror",e=>errors.push(e.message));
   await page.route(/^https?:/,async route=>{
     const req=route.request(),url=new URL(req.url()),json=v=>route.fulfill({json:v});
     if(url.pathname==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -43,6 +43,7 @@ async function run(name,allowed){
         stored.push({body,info:r.info});return json({ok:true});
       }
       if(action==="enable"){assert.equal(req.postDataJSON().consent,true);on=true;return json({ok:true});}
+      if(action==="open"&&!failedOpen){failedOpen=true;return route.fulfill({status:503,body:"{}"});}
       if(action==="open")return route.fulfill({body:stored.find(s=>s.info.event.id===req.postDataJSON().id).body,contentType:"application/octet-stream"});
       if(action==="goal"||action==="replay"){
         const {id,at,expected}=req.postDataJSON(),old=runs.find(r=>r.id===id);
@@ -101,8 +102,11 @@ async function run(name,allowed){
     if(shots)await page.screenshot({path:shots+"/activar-"+name+".png"});
     await box.getByRole("checkbox").check();await start.click();await box.getByText("Grabación activada").first().waitFor();
   }else{
-    await box.locator("details.record > summary").first().click();
-    await page.waitForTimeout(500);
+    const row=box.locator("details.record > summary").first(),held=()=>page.evaluate(async()=>(await navigator.locks.query()).held.some(l=>l.name==="speakdent-niza-voice"&&l.mode==="exclusive"));
+    await row.click();await box.getByText("No se pudo abrir la grabación.").waitFor();
+    assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
+    await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    assert.equal(await held(),true,"mientras se escucha, Niza no inicia");
     await box.locator("select").selectOption("find_patient");await box.getByRole("button",{name:"Usar como ejemplo"}).click();
     await box.getByRole("button",{name:"Simular ahora"}).click();await box.getByText("Última simulación").waitFor();
     if(shots)await box.screenshot({path:shots+"/grabaciones-"+name+".png"});

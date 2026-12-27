@@ -84,6 +84,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-audio-incident.test.mjs", estado: "vigente",
   },
   {
+    id: "permiso-biblioteca-voz", tipo: "permiso", motores: "base",
+    orden: ["graba mis sesiones"], ejemplo: "Graba mis sesiones",
+    regla: "Solo cada desarrollador activa o detiene su grabación, en su cuenta. Un ensayo nunca ejecuta la orden.",
+    codigo: { archivo: "lib/niza-voice-library.ts", contiene: "export const libraryEvent=" },
+    origen: { fecha: "2026-12-27", motivo: "Luis pidió guardar las sesiones de los desarrolladores para que el simulador las use." },
+    prueba: "tests/niza-biblioteca-voz.test.mjs", estado: "vigente",
+  },
+  {
     id: "evolucion-relectura-lenta", tipo: "clic-espera", motores: "clinico",
     orden: ["guarda la evolucion"], ejemplo: "Guarda la evolución que preparaste",
     regla: "Espera la relectura sin repetir el guardado. Si cambia la ficha, la orden o la revisión, detente.",

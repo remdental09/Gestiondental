@@ -44,10 +44,11 @@ function Row({item,run,goals,onRun,onDelete}:{item:Item;run?:Run;goals:Status["g
     if(!release){setMessage("Termina la conversación con Niza antes de escuchar.");return;}
     if(!alive.current){release();return;}
     unlock.current=release;
-    const data=readRecording(new Uint8Array(await (await call("open",key)).arrayBuffer()),Date.now(),true);
-    if(!alive.current)return;
-    if(!data){shut();throw Error();}
-    setRecord(data);
+    try{
+      const data=readRecording(new Uint8Array(await (await call("open",key)).arrayBuffer()),Date.now(),true);
+      if(!data)throw Error();
+      if(unlock.current===release)setRecord(data); // Cerrada mientras cargaba: ya no hay reserva.
+    }catch(error){shut();throw error;} // Sin grabación abierta, Niza debe poder iniciar.
   },"No se pudo abrir la grabación.").then(()=>{if(!alive.current)unlock.current?.();});
   const mark=(expected:string)=>act(async()=>{
     onRun((await (await call("goal",{...key,expected})).json() as {run:Run}).run);setMessage("Quedó como ejemplo para el simulador.");
