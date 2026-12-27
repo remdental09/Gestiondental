@@ -1,5 +1,6 @@
 "use client";
 
+import { assertPatientLoad } from "@/lib/patient-load";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { dxStartsChecked, reviewableDiagnoses, withoutAutoProposal } from "@/lib/dictation/diagnosis-review";
 import { icd10For } from "@/lib/icd10";
@@ -99,6 +100,8 @@ import { EvolutionLinesBlock } from "@/components/evolution-lines";
 import { budgetVersionData } from "@/lib/budget-plans";
 
 type Reload = {
+  /** Lectura de una sola ficha. Sin este campo, los datos son de toda la clínica. */
+  onlyPatient?: number;
   patients: { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; reason: string; status: string; allergies: string; history: string }[];
   notes: { id: number; patientId: number; date: string; clinicalDate?: string; status?: string; title: string; body: string; backupStatus?: string; sourceDocumentId?: string | null; recordedAt?: string; diagnoses?: (EvolutionDiagnosisTag & { id?: number })[] }[];
   budgets: { id: number; patientId: number; title: string; items: { label: string; amount: number }[]; status: string; date: string; isAlternative: boolean; parentBudgetId: number | null }[];
@@ -752,14 +755,16 @@ export function ClinicalDictation({
     void structure(next);
   };
 
-  const reload = async (onScopeChange?:()=>void) => {
-    const response = await fetch("/api/clinical", { cache: "no-store" });
+  // Por voz se relee solo esta ficha: esperar a toda la clínica sumaba varios segundos a cada guardado (27-dic-2026).
+  const reload = async (onScopeChange?:()=>void, everything = !voiceOriginRef.current) => {
+    const response = await fetch(everything ? "/api/clinical" : "/api/clinical?paciente=" + patientId, { cache: "no-store" });
     const data = await response.json() as Reload & { error?: string; viewer?:{budgetCreationScope?:string} };
     if(voiceOriginRef.current&&(!professionalScope||data.viewer?.budgetCreationScope!==professionalScope)){
       if(response.ok)onScopeChange?.();
       throw new Error("Cambió el profesional o el espacio. Verifica la ficha de origen.");
     }
     if (!response.ok) throw new Error(data.error || "No se pudo releer la ficha.");
+    assertPatientLoad(data, patientId);
     return data;
   };
 
@@ -1156,7 +1161,8 @@ export function ClinicalDictation({
       // Solo la nota: la relectura hecha después de escribirla ya la comprueba. Otra descarga completa sumaba unos 3 segundos por voz.
       const onlyNote = !!voiceOriginRef.current && !chartPlan.length && !acceptedBudgets.length && !acceptedPayments.length && !acceptedAppointments.length &&
         !acceptedControl && !acceptedPriorEndo.length && !savePerio && !fichaUpdate;
-      const finalRead = onlyNote && readBack ? readBack : await reload();
+      // Una cita o un control también cambian la agenda: ahí sí se relee todo.
+      const finalRead = onlyNote && readBack ? readBack : await reload(undefined, !voiceOriginRef.current || acceptedAppointments.length > 0 || !!acceptedControl);
       const noteConfirmed = !!savedNote && finalRead.notes.some((note) => note.patientId === patientId && (savedNote?.id ? note.id === savedNote.id : note.title === savedNote?.title) && note.body === savedNote?.body);
       let check = verifyDictationSave({
         patientId,
@@ -1516,7 +1522,7 @@ export function ClinicalDictation({
     const current=()=>request.isCurrent()&&request.canCommit();
     let written=0;
     try{
-      const fresh=await reload();
+      const fresh=await reload(undefined,false);
       if(!current()||!fresh.notes.some(note=>note.id===step.evolutionId&&note.patientId===patientId&&note.status!=="anulada"))
         return {saved:false,verified:false,blocked:true,message:"La orden o la ficha cambió. No se marcó nada."};
       const before=fresh.toothStatuses[patientId]??odontogram;
@@ -1526,7 +1532,7 @@ export function ClinicalDictation({
         await persist(action as unknown as Record<string,unknown>);
         return {};
       }});
-      const after=await reload();
+      const after=await reload(undefined,false);
       onApplied(after);
       const accepted=step.items.filter(item=>result.applied.includes(item.tooth));
       const check=verifyDictationSave({patientId,before,note:null,accepted,budgets:[]},{notes:[],budgets:[],toothStatuses:after.toothStatuses});

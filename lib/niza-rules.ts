@@ -1337,6 +1337,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-23", motivo: "Luis: Niza debe regirse en voz y chat por la nomenclatura elegida en Configuración; leía siempre el número suelto como chileno." },
     prueba: "tests/niza-nomenclatura-configurada.test.mjs", estado: "vigente",
   },
+  {
+    id: "ficha-hallada-orden-sigue", tipo: "motor", motores: "clinico",
+    orden: ["abre la ficha"], ejemplo: "Abre la ficha de Ana y evoluciona la pieza 22",
+    regla: "Tras find_patient usa su patientId exacto, aunque la orden siga.",
+    codigo: { archivo: "lib/niza-order-hold.ts", contiene: "export function searchStands" },
+    origen: { fecha: "2026-12-27", motivo: "La ficha se halló y se bloqueó al abrirla: otro trozo de la orden descartaba la búsqueda y la propia apertura anulaba la frase completada por el respaldo de audio. Recorrido: scripts/test-niza-abrir-ficha-browser.mjs." },
+    prueba: "tests/niza-abrir-ficha-orden-sigue.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

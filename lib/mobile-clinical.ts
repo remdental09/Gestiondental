@@ -4,7 +4,7 @@ import { spokenTooth } from "./live-chart.ts";
 import { clearMobileClinicalOffers } from "./live-voice-confirm.ts";
 
 type Args = Record<string, unknown>;
-type Patient = { id: number; name: string; scope: number; identityRut?: string; identityBirthDate?: string };
+type Patient = { id: number; name: string; scope: number; /** Se siguió hablando durante la búsqueda: vale solo si Niza repite este identificador exacto. */ explicit?: boolean; identityRut?: string; identityBirthDate?: string };
 type Decision = { args: Args; problem?: { blocked: true; message: string }; directId?: number; recordSignal?: "record_identity" | "record_changed" };
 const reads = new Set(["get_patient_record","get_evolution","list_patient_evolutions","get_dental_chart","read_patient_anamnesis"]);
 const review = new Set(["structure_clinical_evolution","get_clinical_review_plan","amend_clinical_review","save_clinical_review",
@@ -60,7 +60,7 @@ export class MobileClinicalScope {
   handles(name: string) {
     return name === "open_patient_record" || reads.has(name) || review.has(name) || chart.has(name);
   }
-  found(data: unknown, scope: number) {
+  found(data: unknown, scope: number, explicit = false) {
     this.reset();
     if (!data || typeof data !== "object") return;
     const result = data as Args;
@@ -70,7 +70,7 @@ export class MobileClinicalScope {
     if (typeof row?.id !== "number" || !Number.isSafeInteger(row.id) || row.id <= 0 ||
         typeof row.name !== "string" || !row.name.trim()) return;
     this.needsIdentity = false;
-    this.selected = {id: row.id, name: row.name, scope,
+    this.selected = {id: row.id, name: row.name, scope, ...(explicit ? {explicit} : {}),
       ...(result.mobileIdentified === "rut" && typeof row.rut === "string" ? {identityRut:row.rut} : {}),
       ...(result.mobileIdentified === "birth" && typeof row.birthDate === "string" ? {identityBirthDate:row.birthDate} : {})};
     return row.id;
@@ -79,6 +79,7 @@ export class MobileClinicalScope {
   arrived(id: number, scope: number, name?: string) {
     if (this.selected?.id === id && (!name || normalizePatientName(this.selected.name) === normalizePatientName(name))) {
       this.selected.scope = scope;
+      delete this.selected.explicit;
     } else if (!this.searched && name && normalizePatientName(name)) {
       this.selected = {id,name,scope};
     } else this.reset();
@@ -99,6 +100,10 @@ export class MobileClinicalScope {
       return block(identify, "record_identity");
     }
     const missing = args.patientId == null || args.patientId === "";
+    if (patient?.explicit && missing) {
+      this.needsIdentity = true;
+      return block(identify, "record_identity");
+    }
     if (patient && !missing && patient.id !== args.patientId)
       return block("El identificador no corresponde al paciente consultado. Para cambiar de paciente usa find_patient.");
     if (open && args.tooth !== undefined) {
