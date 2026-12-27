@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Búsqueda de controles en PC · 27 de diciembre de 2026
+
+Las lecturas de las 16:02 y 16:04 no acreditan un envío de video. En voz de escritorio se comprueba el nombre y contexto de un control, incluidos alias de campos, sin pulsar ni escribir. Una búsqueda filtrada vacía, varios destinos de find_ui_element o un destino que sigue fuera de vista pueden activar el video previamente autorizado, una vez por turno y hasta 12 segundos. Se conservan las restricciones de Chrome para desarrolladores y el permiso de Windows. La lectura genérica y una detención no lo activan.
+
+El Centro registra las búsquedas bajo stall_find_ui_element con la etapa de origen. video_frames distingue avance del contador de envío, ausencia de avance y estadísticas no disponibles. No acredita recepción ni interpretación. El ensayo scripts/test-niza-visual-pc.mjs usa una página aislada y fuentes sustituidas. Sin candidatos de red, comprueba la imagen local y el fallo del transporte. Falta probar la autorización nativa y la interpretación de una sesión de voz real con GPT-Live 1.2.
+
 ## Continuación por voz · 27 de diciembre de 2026
 
 En d26247fc la lectura list_buttons terminó antes de entrar en cola. No consta una orden de parada ni la causa exacta. Se distinguen sesión reemplazada, canal cerrado y espera de cola. Tras una pausa, «continúa» permite un paso corto de desplazamiento relativo reciente en la misma vista si Live no envía la herramienta. La orden nueva pasa por la cola y no repite clics ni escrituras. El ensayo de navegador usa transcripciones simuladas.

@@ -78,7 +78,7 @@ import { dictationWithNumbering, getNizaNumbering, numberingInstruction, numberi
 import { toothPick } from "@/lib/tooth-selection";
 import { activeDialog, liveUiNames, readFormOutline, readScreenDetails, runLiveUi } from "@/lib/live-ui";
 import { FormOutlineGate } from "@/lib/niza-form-map";
-import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
+import { liveComputerNames, preciseControl, runLiveComputer } from "@/lib/live-computer";
 import { QuietQuestions, requiredQuestion } from "@/lib/niza-quiet-voice";
 import { NizaDesktopTask } from "@/components/niza-desktop-task";
 import { TaskMemory } from "@/lib/niza-desktop-task";
@@ -4483,13 +4483,15 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(!mobileSession && !startsInChat){
                 if(taskStop || retryReasoning || engineCall || outputAwaitsAnswer(output))rescue.stop();
                 else output=await rescue.outcome(item.name,output,budgetTurnRef.current,()=>
-                  sameTurnAtCall() && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
+                  sameTurnAtCall() && screenRef.current?.patientId===patientAtCall && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
                   orchestratorRef.current.isCurrent(operationEpoch) && voiceStatusRef.current==="connected" &&
                   handoffScope.current===originScope && !chatOpenRef.current, (reason)=>{
-                    const stall=monitor.begin("stall_"+item.name,mode,performance.now(),()=>[],explicitScope??patientAtCall,{},diagnosticTurn);
+                    const search=item.name==="look_at_screen"||item.name==="list_buttons";
+                    const stall=monitor.begin(search?"stall_find_ui_element":"stall_"+item.name,mode,performance.now(),()=>[],explicitScope??patientAtCall,{},diagnosticTurn);
+                    if(search)stall?.step(item.name==="look_at_screen"?"visual_view":"visual_list","ok");
                     stall?.startStall(reason);
                     return stall;
-                  });
+                  },callArgs,()=>preciseControl(callArgs,item.name));
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
               }
               // Una llamada devuelta para pensarla de nuevo no es un resultado: no entra al diagnóstico.

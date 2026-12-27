@@ -1,6 +1,6 @@
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
-import { normalizeLabel, pickButton } from "./live-labels.ts";
+import { normalizeLabel, pickButton, unaskedDestructive } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
   activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
@@ -378,11 +378,41 @@ async function look(args: Record<string, unknown>): Promise<ComputerResult> {
   const view = [...viewHead(), ...shot.lines];
   received = { url: location.pathname + location.search, dialog: layerTitle(), lines: new Set(shot.lines) };
   if (check) return { done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: check.note.trim() };
-  return { done: true, view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
+  return { done: true, ...(args.query && !shot.lines.length ? {uiIssue:"ui_missing" as const} : {}), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
 }
 
 // ——— Encontrar el elemento pedido ———
 const KIND_WORDS = /^\s*(?:(?:el|la|los|las|en|al)\s+)*(?:bot[oó]n|pestaña|[ií]cono|casilla|men[uú]|campo|enlace|link|opci[oó]n|secci[oó]n)\s+(?:(?:de|del|que dice)\s+)?(?:(?:la|el)\s+)?/i;
+
+/** Segunda lectura local y sin efectos. Solo se propone una referencia del contexto solicitado. */
+export function preciseControl(args:Record<string,unknown>,tool:string) {
+  const raw=args.query??args.label;
+  if(typeof raw!=="string"||raw.length>120||args.ref||args.expect||
+    (args.kind && args.kind!=="control" && args.kind!=="any"))return;
+  const label=raw.replace(KIND_WORDS,"").trim();
+  if(!normalizeLabel(label)||isPaymentVoidControl(label))return;
+  const context=normalizeLabel(typeof args.context==="string"?args.context:"");
+  const fields=["fill_field","type_text","select_option","choose_option","focus_field"].includes(tool);
+  const controls=new Map<HTMLElement,{el:HTMLElement;label:string;context:string}>();
+  for(const root of scopes())for(const el of root.querySelectorAll<HTMLElement>(INTERACTIVE)){
+    if(controls.has(el)||own(el)||!visible(el)||!isInteractive(el)||el.matches('input[type=password],input[type=file]'))continue;
+    if(fields && !el.matches(CONTROL) && !isTextTarget(el) && !opensAsList(el))continue;
+    const name=elementLabel(el);
+    if(!name||protectedControl(el,name)||unaskedDestructive(name,label))continue;
+    const group=contextLabel(el);
+    if(context&&!normalizeLabel(group).includes(context))continue;
+    controls.set(el,{el,label:name,context:group});
+  }
+  const items=[...controls.values()];
+  const exact=items.filter(item=>normalizeLabel(item.label)===normalizeLabel(label));
+  if(exact.length>1)return;
+  const hit=exact[0]??(tool==="press_button"?undefined:pickByFieldName(label,items.filter(({el})=>el.matches(CONTROL)||isTextTarget(el))).match);
+  if(!hit||hit.el.matches(":disabled")||hit.el.closest('[aria-disabled=true]'))return;
+  const ref=refFor(hit.el);
+  noteRef(ref,{label:hit.label,context:hit.context,kind:kindOf(hit.el),place:placeNow()});
+  return {ref,label:hit.label,context:hit.context,kind:"control",
+    inView:uiElementInView(hit.el,activeDialog()??null)};
+}
 
 /** Nombres que comparten alguna palabra con lo pedido: ayudan a Niza a corregirse sin volver a mirar toda la pantalla. */
 export function similarLabels(wanted: string, labels: string[]): string[] {
