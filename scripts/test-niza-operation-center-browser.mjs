@@ -160,3 +160,5 @@ const sqlite=new DatabaseSync(':memory:');
  }
  }finally{await browser.close()}
 sqlite.close();
+
+await import("./test-niza-visual-history.mjs");
