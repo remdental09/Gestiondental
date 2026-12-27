@@ -78,13 +78,12 @@ test("espera al revisor de la ficha exacta, conserva el relato y lo entrega una 
   assert.equal((await new LiveDictationBridge().prepare(req,async()=>{})).prepared,false);
 });
 
-test("un revisor activo con controles deshabilitados no se cierra y la pregunta distingue el alcance",()=>{
+test("un revisor activo con controles deshabilitados no se cierra y la pregunta es solo por el texto",()=>{
   const dialog={getAttribute:k=>k==="data-mobile-voice-review"?"active":"open",querySelector:s=>s.includes("dialog-close"),querySelectorAll:()=>[]};
   assert.equal(isFinishedDialog(dialog),false);
   assert.equal(hasUnsavedTyping(dialog),true);
-  assert.match(evolutionSaveQuestion({noteOnly:true},true),/solo como texto/);
-  assert.match(evolutionSaveQuestion({changes:{odontogram:[{}]}},true),/con los cambios/);
-  assert.match(evolutionSaveQuestion({changes:{odontogram:[]}},true),/sin modificar/);
+  assert.equal(evolutionSaveQuestion({noteOnly:true}),"¿Guardo la evolución?");
+  assert.equal(evolutionSaveQuestion({chartNext:true}),"Primero guardo el texto y después te pregunto por el odontograma. ¿Guardo la evolución?");
 });
 
 test("el marcado y la navegación interpretan la misma pieza o piden aclaración",()=>{

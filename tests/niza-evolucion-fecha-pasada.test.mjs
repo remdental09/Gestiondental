@@ -59,8 +59,8 @@ test("la hora dictada queda una vez en el texto, sin aviso de cifra sin respaldo
 });
 
 test("la pregunta de guardar dice el día y la hora, y el revisor los conserva", () => {
-  assert.equal(evolutionSaveQuestion({ patientName: "Alba Ejemplo", atDate: "23 de diciembre a las 10:00" }, true),
-    "¿Guardo la evolución de Alba Ejemplo del 23 de diciembre a las 10:00 sin modificar el odontograma?");
+  assert.equal(evolutionSaveQuestion({ patientName: "Alba Ejemplo", atDate: "23 de diciembre a las 10:00" }),
+    "¿Guardo la evolución de Alba Ejemplo del 23 de diciembre a las 10:00?");
   const review = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
   // La hora entra antes de setOutcome: es parte de la propuesta y no cuenta como corrección del profesional.
   assert.ok(review.indexOf("body = withAttentionTime(") < review.indexOf("setOutcome(data);"));

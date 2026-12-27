@@ -33,6 +33,6 @@ test("usa el guardado existente, no un clic, y relee antes de escribir",()=>{
  assert.match(review,/const problem=checkReread\(request,latest,patientId,fresh,before/);
  assert.ok(review.indexOf("fresh=await readReviewSnapshot")<review.indexOf("const problem=checkReread")&&review.indexOf("const problem=checkReread")<review.indexOf("await confirm(false,approvedIds"));
  assert.match(revision,/chartReviewState\(fresh.toothStatuses\[patientId\]\)!==before/);
- assert.match(review,/await confirm\(false,approvedIds,undefined,mobileVoiceReview\.current\?request\.isCurrent:undefined,request\.onMarks\)/);
+ assert.match(review,/await confirm\(false,approvedIds,undefined,mobileVoiceReview\.current\?request\.isCurrent:undefined,request\.onMarks,true\)/);
  assert.match(review,/card.review\|\|card.askMaterial/);
 });

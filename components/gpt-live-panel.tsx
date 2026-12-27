@@ -54,7 +54,7 @@ import type { ReasoningProfile } from "@/lib/live-reasoning-policy";
 import { EngineSwitch, isEngine, patientSearchAlongside, SELECT_ENGINE } from "@/lib/niza-engines";
 import { verifiedWriteNames, verifyWrite } from "@/lib/live-write-verify";
 import { verifyDocumentWrite } from "@/lib/live-document-verify";
-import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE } from "@/lib/live-evolution-guide";
+import { evolutionGuide, evolutionSaveQuestion as formatSaveQuestion, EVOLUTION_SAVE_OFFER_MESSAGE, chartOfferMessage } from "@/lib/live-evolution-guide";
 import { EVOLUTION_MIC_EVENT, evolutionMicActive, nizaMicOpen } from "@/lib/live-evolution-mic";
 import { DICTATION_HANDOFF_ENABLED, DictationHandoff, HANDOFF_TEXT, handoffPhase, type HandoffNotice } from "@/lib/live-dictation-handoff";
 import { evolutionSavedView } from "@/lib/live-evolution-return";
@@ -126,6 +126,7 @@ import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
 import { channelCausalStage } from "@/lib/niza-causal-trace";
+import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
@@ -1811,8 +1812,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         const agendaConfirmation = new AgendaConfirmation();
       const evolutionSaveQuestion = (plan: VoiceReviewPlan) => {
         saveConsent.offer(plan,budgetTurnRef.current);
-        return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday(),plan.clinicalTime)},!!clinicalVoice);
+        return formatSaveQuestion({...plan,atDate:spokenVisitDate(plan.clinicalDate,santiagoToday(),plan.clinicalTime)});
       };
+      // Piezas dictadas en la evolución recién guardada, esperando su propia pregunta (lib/niza-review-chart.ts).
+      let dictatedChart: { id: string; args: Record<string, unknown>; patientId: number; evolutionId: number; question: string } | undefined;
       let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
       const speechItems=new VoiceItemOrigins();
       // Qué se había dicho y en qué ficha cuando Niza empezó cada respuesta: la orden aceptada se compara con eso.
@@ -2278,6 +2281,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // Un texto dictado («Motivo del rechazo») viaja en `answer`: es contenido, no un «sí», y sigue por sus controles.
               // Si la transcripción sí cerró, lo que no se guarda en la ficha sigue por sus controles de siempre.
               const recordSave=savesToRecord(item.name)||reviewReplyRef.current.savesRecord(callArgs.confirmationId);
+              // Contestó «sí» a las piezas dictadas y Niza repitió la marca sin decir a qué pregunta responde.
+              if(item.name==="mark_teeth"&&parsedInput&&dictatedChart&&callArgs.confirmationId===undefined&&patientAtCall===dictatedChart.patientId&&
+                reviewReplyRef.current.agreed(dictatedChart.id))callArgs={...callArgs,confirmationId:dictatedChart.id};
               if(voiceInput&&parsedInput&&isDelivery(policy.tool)){
                 const asked=voiceConfirmations.repeatedDelivery(item.name,callArgs,patientAtCall);
                 if(asked&&reviewReplyRef.current.answered(asked))callArgs={...callArgs,confirmationId:asked};
@@ -3766,6 +3772,24 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   if (question) output = JSON.stringify({saved:false,nextQuestion:question,message:question});
                   else if (!voiceApproved&&!chartOrdered([action])) output = JSON.stringify(askVoiceConfirmation(item.name,callArgs,describeLiveWrite(item.name,callArgs)));
                   else output = await applyMarks([action]);
+                } else if (item.name === "mark_teeth" && dictatedChart && callArgs.confirmationId === dictatedChart.id) {
+                  // Son las piezas de la pregunta, no las que Niza repita: quedan ligadas a su evolución.
+                  const step = dictatedChart;
+                  dictatedChart = undefined;
+                  const approved = takeVoiceConfirmation(item.name, { ...step.args, confirmationId: step.id });
+                  const result: Record<string, unknown> = !approved || screenRef.current?.patientId !== step.patientId
+                    ? { saved: false, message: "Esa pregunta ya no está vigente o cambió la ficha. Pregunta de nuevo qué marcar." }
+                    : await trace.run("write", () => liveDictationBridge.saveChart({ patientId: step.patientId, evolutionId: step.evolutionId,
+                        isCurrent: () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && screenRef.current?.patientId === step.patientId,
+                        canCommit: () => !stopLedgerRef.current.stopped && (accepted ? reviewStands() : !declinesHere()) }), v => v.saved === true ? "ok" : v.verificationFailed === true ? "uncertain" : "blocked");
+                  if (typeof result.total === "number") clinicalMeasure?.marks(result.total, result.total, typeof result.applied === "number" ? result.applied : null);
+                  if (result.verified === true) trace.add("post_read", "ok");
+                  setNavigationMessage(result.saved === true ? "Odontograma actualizado." : "Revisa el odontograma.");
+                  // Falló la lectura antes de escribir: las piezas siguen listas y se ofrecen de nuevo, sin dictarlas otra vez.
+                  const again = result.retry === true && !stopLedgerRef.current.stopped && !declinesHere() ? askVoiceConfirmation(item.name, step.args, step.question) : undefined;
+                  if (again) dictatedChart = { ...step, id: again.confirmationId };
+                  output = JSON.stringify({ ...result, ...(again ? { nextQuestion: again.question, confirmationId: again.confirmationId, action: item.name, arguments: step.args,
+                    message: `No se marcó nada: falló la lectura de la ficha. Dilo y pregunta si lo intentas otra vez: «${again.question}» Con el «sí», mark_teeth con arguments y este confirmationId.` } : {}) });
                 } else if (liveChartNames.has(item.name)) {
                   // Odontograma por piezas: solo las que nombró y todo junto. La orden basta; si borra un hallazgo o no se le oyó pedirlo, un solo «sí».
                   const missingId = callArgs.patientId === undefined || callArgs.patientId === null || callArgs.patientId === "";
@@ -4135,7 +4159,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       // Manos libres: tras «muéstrame» y guardar, vuelve sola a la pantalla del micrófono (lib/live-evolution-return.ts).
                       const view=evolutionSavedView({saved:result.saved===true,windowClosed:result.windowClosed===true,handsFree:floating&&nizaModeRef.current==="manos"&&launcherUsedRef.current,micVisible:launcherRef.current,pendingDraft:!!draftRef.current});
                       if(view.returnToMic){viewingRef.current=false;returnToMicRef.current=false;setLauncher(true);await settle();}
-                      output=JSON.stringify({...result,...view.fields});
+                      const {chartNext,...saved}=result as Record<string,unknown>&{chartNext?:{question:string;needs:string[]}};
+                      const chartOrder=[turnAtCall,utteranceRef.current].some(asksChart);
+                      dictatedChart=undefined;
+                      let follow:Record<string,unknown>={};
+                      // Segundo paso, aparte: el odontograma. Si ya ordenó la marca en la misma frase, sigue `nextOrder`; si pidió solo texto, nada.
+                      if(chartNext&&!chartOrder&&![turnAtCall,utteranceRef.current].some(textOnly)&&typeof result.evolutionId==="number"){
+                        const args={patientId,fullName:plan.patientName??"",changes:[]};
+                        const offer=chartNext.question?askVoiceConfirmation("mark_teeth",args,chartNext.question):undefined;
+                        if(offer)dictatedChart={id:offer.confirmationId,args,patientId,evolutionId:result.evolutionId,question:chartNext.question};
+                        follow={...(offer?{nextQuestion:offer.question,confirmationId:offer.confirmationId,action:"mark_teeth",arguments:args}:{}),message:(result.stage==="verified"?"":`${String(result.message??"")} `)+chartOfferMessage(chartNext.question,chartNext.needs)};
+                      }
+                      output=JSON.stringify({...saved,...view.fields,...follow});
                     }
                   }
                 } else if (item.name === "get_evolution_guide") {

@@ -18,7 +18,7 @@ import { createAudioTranscription, AUDIO_DICTATION_NOTICE, hasLivePreview, MAX_D
 import { checkPatientMentions, patientVariantNote, patientWarning } from "@/lib/dictation/patient-check";
 import { reviewRecovery, reviewDetailMatches } from "@/lib/mobile-review-chart";
 import { writeReviewNote } from "@/lib/niza-review-write";
-import { readReviewSnapshot, checkReviewRequest, checkReread, reviewBlock, ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceSaveRequest } from "@/lib/live-review-revision";
+import { readReviewSnapshot, checkReviewRequest, checkReread, reviewBlock, ReviewRevision, chartReviewState, type VoiceReviewPlan, type VoiceChartRequest, type VoiceSaveRequest } from "@/lib/live-review-revision";
 import { compareExpression, reviewDigest } from "@/lib/dictation/expression";
 import { completeReviewReceipt, completeNoteOnlyReceipt, exactReviewNote, reviewStatusOutput, voiceSavedClosesWindow, type ReviewReceipt } from "@/lib/live-review-receipt";
 import { announceEvolutionMic } from "@/lib/live-evolution-mic";
@@ -28,7 +28,7 @@ import { ageFrom, inferSexFromName } from "@/lib/dictation/clinical-items";
 import { WordDiffView } from "@/components/text-correction";
 import { VoiceCommandCard, type AnnulHandler } from "@/components/evolution-annul";
 import { EvolutionChangesSheet, type ChangesDecision } from "@/components/evolution-changes-sheet";
-import { cardsFromChanges, type ChangeCard, withCrownMaterials } from "@/lib/evolution-changes";
+import { applyAcceptedChanges, cardsFromChanges, type ChangeCard, withCrownMaterials } from "@/lib/evolution-changes";
 import { chileTodayIso, parseVoiceCommand, type CommandNote } from "@/lib/dictation/voice-command";
 import { parseControlFromText, type ControlSuggestion } from "@/lib/next-control";
 import { saveControl, WeekendHint } from "@/components/next-controls";
@@ -86,6 +86,7 @@ import { procedureSessions } from "@/lib/tooth-evolution-milestones";
 import { treatmentAdvances, type PlannedLink } from "@/lib/tooth-treatments";
 import { sameDiagnosisTags, sanitizeDiagnosisTags, type EvolutionDiagnosisTag } from "@/lib/evolution-diagnoses";
 import { evolutionNotices, type EvolutionNoticeKey } from "@/lib/dictation/evolution-notices";
+import { chartStep, type ChartStep } from "@/lib/niza-review-chart";
 import { FIDELITY_LABEL, noteFidelity } from "@/lib/dictation/note-fidelity";
 import { buildFeedback, type ReviewGroup } from "@/lib/dictation/feedback";
 import { teachPersonalGlossary } from "@/lib/dictation/personal-glossary-client";
@@ -788,7 +789,8 @@ export function ClinicalDictation({
     } catch { /* El registro clínico es independiente. */ }
   };
 
-  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>, mobileVoiceCurrent?:()=>boolean, onMarks?:VoiceSaveRequest["onMarks"]) => {
+  // `chartLater`: Niza guarda la evolución y pregunta aparte por el odontograma; aquí no se escribe ninguna pieza.
+  const confirm = async (budgetize = true, approvedIds?: Set<string>, materials?: Record<number, string>, mobileVoiceCurrent?:()=>boolean, onMarks?:VoiceSaveRequest["onMarks"], chartLater = false) => {
     if (!outcome || outcome.aiError || literalFallback || saving || saveInFlightRef.current || result?.ok || noteOnlyAttempt.current || savedSinceOpen.current || structuring) return;
     if (patientBlocked) {
       updateVoiceReceipt("awaiting_review","Confirma la identidad del paciente antes de guardar.");
@@ -1035,7 +1037,7 @@ export function ClinicalDictation({
         } else {
           const title=evolutionTitle.trim()||"Evolución dictada";
           const saved = voiceOriginRef.current
-            ? await writeReviewNote({patientId,title,body:finalBody,requestId:requestId.current,clinicalDate:expectedReviewDate},professionalScope??"",persist)
+            ? await writeReviewNote({patientId,title,body:finalBody,requestId:requestId.current,clinicalDate:expectedReviewDate,...(chartLater&&acceptedTeeth.length?{noteOnly:true}:{})},professionalScope??"",persist)
             : await persist({action:"addNote",patientId,title,body:finalBody,requestId:requestId.current,...(attentionDate?{clinicalDate:attentionDate}:{})});
           savedNote = { id: saved.note?.id, title: evolutionTitle.trim() || "Evolución dictada", body: saved.note?.body ?? finalBody, clinicalDate: saved.note?.clinicalDate };
           if (saved.note?.id && dxTags.length) await persist({ action: "setEvolutionDiagnoses", patientId, evolutionId: saved.note.id, tags: dxTags });
@@ -1046,8 +1048,9 @@ export function ClinicalDictation({
         onApplied(readBack);
       }
       // Cada cambio del odontograma se intenta por separado: uno rechazado no deja sin guardar lo demás del dictado.
-      const chartPlan = planChartWrites(patientId, before, after, acceptedTeeth);
-      onMarks?.(acceptedTeeth.length,null);
+      const writtenTeeth = chartLater ? [] : acceptedTeeth;
+      const chartPlan = planChartWrites(patientId, before, after, writtenTeeth);
+      onMarks?.(writtenTeeth.length,null);
       for (const [index, action] of chartPlan.entries()) {
         if (mobileVoiceCurrent && !mobileVoiceCurrent()) {
           chartFailures.push("La sesión cambió. Verifica las piezas pendientes sin repetir la evolución.");
@@ -1159,7 +1162,7 @@ export function ClinicalDictation({
         patientId,
         before,
         note: savedNote,
-        accepted: acceptedTeeth,
+        accepted: writtenTeeth,
         budgets: acceptedBudgets,
         savedBudgetIds: acceptedBudgets.map((entry) => savedBudgetByProposal.get(entry.id)),
         payments: savedPayments,
@@ -1193,13 +1196,13 @@ export function ClinicalDictation({
         }
       }
       // Un comprobante parcial puede deberse a otra sección. Verificar el conjunto dental por separado.
-      if(onMarks && acceptedTeeth.length){
+      if(onMarks && writtenTeeth.length){
         try {
-          const dental=verifyDictationSave({patientId,before,note:null,accepted:acceptedTeeth,budgets:[]},
+          const dental=verifyDictationSave({patientId,before,note:null,accepted:writtenTeeth,budgets:[]},
             {notes:[],budgets:[],toothStatuses:finalRead.toothStatuses});
           const complete=dental.ok && !chartFailures.length && chartPlan.every(step=>
             reviewDetailMatches(step,finalRead.toothStatuses[patientId] ?? {teeth:{},surfaces:{}}));
-          onMarks(acceptedTeeth.length,complete?acceptedTeeth.length:null);
+          onMarks(writtenTeeth.length,complete?writtenTeeth.length:null);
         }catch{/* La medición no condiciona el guardado. */}
       }
       if (chartFailures.length) check = { ok: false, messages: [...check.messages, ...chartFailures] };
@@ -1217,7 +1220,7 @@ export function ClinicalDictation({
       // se mostraron antes de guardar no se repiten aquí: demasiadas alertas le suman carga (principio de diseño 1).
       const pendingReviewItems = [
         ...reviewWarnings,
-        ...teeth.filter((item) => item.decision !== "accepted" && item.incompleteCaries).map((item) => `${item.numberingLabel}${item.surface ? ` · ${surfaceLabel[item.surface]}` : ""}: ${item.kind === "surface" ? findingText(item.finding) : item.kind === "crown" ? "Corona" : item.status} — incompleto.`),
+        ...(chartLater ? [] : teeth).filter((item) => item.decision !== "accepted" && item.incompleteCaries).map((item) => `${item.numberingLabel}${item.surface ? ` · ${surfaceLabel[item.surface]}` : ""}: ${item.kind === "surface" ? findingText(item.finding) : item.kind === "crown" ? "Corona" : item.status} — incompleto.`),
         ...fichaItems.filter((item) => item.decision === "accepted" && !patient).map((item) => `${fichaLabel[item.field]}: ${item.text} — no se pasó a la ficha.`),
         ...perioItems.filter((item) => item.decision !== "accepted" && item.pending).map((item) => `Sondaje FDI ${item.toothText}${item.site ? ` ${item.site}` : ""}${item.depthText ? ` ${item.depthText} mm` : ""} — incompleto, no se guardó.`),
         ...(!saveEvolution && dxPlan?.tags.length ? ["Los diagnósticos aceptados no se guardaron porque no se generó evolución."] : []),
@@ -1233,7 +1236,7 @@ export function ClinicalDictation({
           voiceReceiptRef.current.message += " No repitas la nota. " + chartFailures.join(" ");
         if(voiceReceiptRef.current.verified){
           const checked:NonNullable<ReviewReceipt["checkedSteps"]>=[];
-          if(acceptedTeeth.length)checked.push("odontograma");
+          if(writtenTeeth.length)checked.push("odontograma");
           if(savedPayments.length&&savedPayments.every(row=>row.savedId))checked.push("pago");
           if(savedAppointments.length&&savedAppointments.every(row=>row.savedId))checked.push("cita");
           if(acceptedBudgets.length&&acceptedBudgets.every(row=>savedBudgetByProposal.get(row.id)))checked.push("presupuesto");
@@ -1305,6 +1308,7 @@ export function ClinicalDictation({
     mobileVoiceReview.current = request.mobileHandsFree === true;
     setVoiceBackground(request.mobileBackground === true);
     voiceRevisionRef.current.clear();
+    voiceChartRef.current = null;
     const reviewId = crypto.randomUUID();
     voiceReceiptRef.current = {reviewId,stage:"processing",saved:false,verified:false,message:"El motor está preparando la revisión."};
     voiceTargetRef.current = sessionNote ? { id: sessionNote.id, title: sessionNote.title, body: sessionNote.body, clinicalDate: sessionNote.clinicalDate, label: sessionLabel(sessionNote) } : null;
@@ -1384,6 +1388,7 @@ export function ClinicalDictation({
       setSaving(false);
     }
   };
+  const voiceChartRef = useRef<{evolutionId:number;items:ChartStep["items"];shown:typeof odontogram}|null>(null);
   const voicePlanRef = useRef<()=>VoiceReviewPlan>(()=>({found:false,ready:false,reviewId:"",message:"Sin revisión."}));
   const voiceSaveRef = useRef<(request:VoiceSaveRequest)=>Promise<Record<string,unknown>>>(async()=>({saved:false,message:"Sin revisión."}));
   const getVoicePlan = (): VoiceReviewPlan => {
@@ -1429,14 +1434,16 @@ export function ClinicalDictation({
     const diagnoses=diagnosisPlan(corrected);
     if ("error" in diagnoses) blockedReasons.push(diagnoses.error);
     if (perioItems.some(item=>item.decision==="accepted"&&(!parseDisplayedFdi(item.toothText)||!item.site||item.depthText.trim()===""||!Number.isInteger(Number(item.depthText))||Number(item.depthText)<0||Number(item.depthText)>20))) blockedReasons.push("Hay sondajes incompletos.");
-    const changes={odontogram:cards,...(reviewRestorations.length?{restorations:reviewRestorations,budgetReadOnly:true}:{}),diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
+    // Las piezas no van en esta propuesta: se preguntan aparte cuando la evolución ya está guardada.
+    const next=chartStep(teeth,odontogram as never,contradictions);
+    const changes={odontogram:[],...(reviewRestorations.length?{restorations:reviewRestorations,budgetReadOnly:true}:{}),diagnoses:"error" in diagnoses?[]:diagnoses.tags,periodontal:perioItems.filter(item=>item.decision==="accepted"),mobility:mobilityItems.filter(item=>item.decision==="accepted"),recessions:recessionItems.filter(item=>item.decision==="accepted"),classification:classItem?.decision==="accepted"?classItem:null,ficha:fichaItems.filter(item=>item.decision==="accepted"),priorEndo:priorEndoItems.filter(item=>item.decision==="accepted"),prestaciones:prestItems.filter(item=>item.decision==="accepted"),excludedChart:teeth.filter(item=>item.decision!=="accepted").length};
     const clinicalDate=amend?.clinicalDate||attentionDate||chileTodayIso();
     const title=amend?.title||evolutionTitle.trim()||"Evolución dictada";
     const snapshot={professionalScope,reviewId:receipt.reviewId,patientId,clinicalDate,title,body:evolutionBody,changes,teeth,dxItems,perioItems,mobilityItems,recessionItems,classItem,fichaItems,priorEndoItems,prestItems,patientConfirmed,chart:chartReviewState(odontogram),history:patient?.history,allergies:patient?.allergies,blockedReasons,warnings};
     const noteOnly = hardBlockCount === 0 && (warnings.length > 0 || blockedReasons.length > 0);
     const allWarnings = noteOnly ? [...new Set([...warnings,...blockedReasons])] : warnings;
     const revision=voiceRevisionRef.current.issue({...snapshot,noteOnly,allWarnings});
-    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,...(attentionTime&&evolutionBody.includes(attentionTimeLine(attentionTime))?{clinicalTime:attentionTime}:{}),...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución y todos los cambios aceptados, incluida cualquier exclusión; pide confirmación para esta revisión exacta."};
+    return {found:true,reviewId:receipt.reviewId,revision,ready:hardBlockCount===0,patientName,clinicalDate,...(attentionTime&&evolutionBody.includes(attentionTimeLine(attentionTime))?{clinicalTime:attentionTime}:{}),...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body:evolutionBody,changes:noteOnly?{noteOnly:true}:changes,noteOnly,...(next.question||next.needs.length?{chartNext:true}:{}),warnings:allWarnings,blockedReasons:hardBlockCount?blockedReasons.slice(0,hardBlockCount):[],message:hardBlockCount?"Hay un bloqueo de identidad, estado o validez.":noteOnly?"Lee la nota y los avisos. Ofrece corregir o guardar igualmente SOLO la evolución, sin aplicar campos estructurados.":"Lee la evolución; pide confirmación para esta revisión exacta. El odontograma se pregunta después."};
   };
   voicePlanRef.current=getVoicePlan;
   // Corrección por voz del relato de la revisión que abrió Niza: mismo reviewId, el motor la vuelve a ordenar (efecto de arriba).
@@ -1478,23 +1485,61 @@ export function ClinicalDictation({
     const problem=checkReread(request,latest,patientId,fresh,before,patient?.history??"",patient?.allergies??"");
     if(problem)return reviewBlock(request,problem,"Cambió la ficha, la propuesta o la orden antes de guardar. Relee la revisión antes de confirmar.");
     request.audit?.("review_commit_check","ok");
+    const next=literalFallback?null:chartStep(teeth,(fresh.toothStatuses[patientId]??odontogram) as never,contradictions);
+    const shown=fresh.toothStatuses[patientId]??odontogram;
+    voiceChartRef.current=null;
     const approvedIds=new Set(teeth.filter(item=>item.decision==="accepted").map(item=>item.id));
     // El mismo guardado clínico: IDs de la propuesta exacta ya confirmada, sin abrir la hoja de confirmación de odontograma.
     voiceCommitContext.current=request.isCurrent;
     try{
       if (latest.noteOnly) await saveNoteWithWarnings(request.isCurrent, fresh);
-      else await confirm(false,approvedIds,undefined,mobileVoiceReview.current?request.isCurrent:undefined,request.onMarks);
+      else await confirm(false,approvedIds,undefined,mobileVoiceReview.current?request.isCurrent:undefined,request.onMarks,true);
     }finally{voiceCommitContext.current=undefined;}
     const receipt=voiceReceiptRef.current;
     if (!receipt || receipt.reviewId!==request.reviewId || !["verified","partial","uncertain","failed"].includes(receipt.stage)) return {...reviewBlock(request,"review_commit_receipt","No se confirmó el guardado. Lee el estado de la revisión antes de repetirlo."),verified:false,verificationFailed:true};
     if(receipt.stage==="failed"||receipt.stage==="uncertain")request.audit?.(receipt.stage==="failed"?"review_commit_failed":"review_commit_uncertain","blocked");
-    const output=reviewStatusOutput(receipt);
+    // Segundo paso: las piezas dictadas quedan esperando su propia pregunta, ligadas a la evolución recién guardada.
+    if(receipt.saved&&receipt.evolutionId&&next?.items.length)voiceChartRef.current={evolutionId:receipt.evolutionId,items:next.items,shown};
+    const output={...reviewStatusOutput(receipt),...(receipt.saved&&next&&(next.question||next.needs.length)?{chartNext:{question:next.question,needs:next.needs}}:{})};
     // Guardada por voz (aunque queden avisos o cambios pendientes, que Niza ya dice desde este comprobante): la ventana se cierra
     // sola para no tapar la ficha ni el micrófono (Luis, 14-dic-2026: «Niza no sabe cerrar ventanas emergentes después de guardar»).
     // El comprobante sigue disponible en get_clinical_review_status. Si no se pudo verificar, la ventana queda abierta para revisarla.
     if (!voiceSavedClosesWindow(receipt.stage)) return output;
     setTimeout(()=>closeRef.current(), VOICE_SAVED_CLOSE_MS);
     return {...output,windowClosed:true};
+  };
+  // El «sí» al segundo paso: escribe solo esas piezas, sin pisar las que cambiaron, y las relee.
+  const voiceApplyChartRef = useRef<(request:VoiceChartRequest)=>Promise<Record<string,unknown>>>(async()=>({saved:false,message:"Sin cambios pendientes."}));
+  voiceApplyChartRef.current=async request=>{
+    const step=voiceChartRef.current;
+    if(!step||step.evolutionId!==request.evolutionId||!request.isCurrent())return {saved:false,verified:false,message:"Esos cambios ya no están pendientes. Relee el odontograma antes de repetir."};
+    const current=()=>request.isCurrent()&&request.canCommit();
+    let written=0;
+    try{
+      const fresh=await reload();
+      if(!current()||!fresh.notes.some(note=>note.id===step.evolutionId&&note.patientId===patientId&&note.status!=="anulada"))
+        return {saved:false,verified:false,blocked:true,message:"La orden o la ficha cambió. No se marcó nada."};
+      const before=fresh.toothStatuses[patientId]??odontogram;
+      const result=await applyAcceptedChanges({patientId,noteId:step.evolutionId,shown:step.shown as never,chart:before as never,accepted:step.items,save:async action=>{
+        if(!current())throw new Error("Se detuvo antes de marcar esta pieza.");
+        written++;
+        await persist(action as unknown as Record<string,unknown>);
+        return {};
+      }});
+      const after=await reload();
+      onApplied(after);
+      const accepted=step.items.filter(item=>result.applied.includes(item.tooth));
+      const check=verifyDictationSave({patientId,before,note:null,accepted,budgets:[]},{notes:[],budgets:[],toothStatuses:after.toothStatuses});
+      const done=accepted.length>0&&check.ok&&!result.pending.length;
+      if(done)voiceChartRef.current=null;
+      const teeth=[...new Set(step.items.map(item=>item.tooth))].length;
+      return {saved:done,verified:done,patientId,evolutionId:step.evolutionId,total:teeth,applied:check.ok?result.applied.length:0,...(result.pending.length?{failed:result.pending}:{}),
+        ...(!done&&written?{partial:true}:{}),
+        message:done?"Odontograma marcado y releído, ligado a la evolución. Di en una frase qué piezas quedaron; no preguntes nada más."
+          :result.pending.length?"No quedó todo marcado. Di qué pieza faltó y por qué: "+result.pending.join(" "):"No se pudo comprobar el odontograma. Reléelo antes de repetir."};
+    }catch{
+      return {saved:false,verified:false,...(written?{verificationFailed:true}:{retry:true}),message:written?"No se pudo comprobar el odontograma. Reléelo antes de repetir.":"No se pudo leer la ficha. No se marcó nada."};
+    }
   };
   // Propuesta de Niza sin guardar: aunque su ventana esté oculta o cerrada, su relato ocupa el revisor.
   const voicePendingRef = useRef<()=>PendingReview|null>(()=>null);
@@ -1523,7 +1568,7 @@ export function ClinicalDictation({
   };
   useEffect(() => {
     if (!prominent) return;
-    return liveDictationBridge.register({patientId, pending:()=>voicePendingRef.current(),discard:reviewId=>voiceDiscardRef.current(reviewId),resume:background=>voiceResumeRef.current(background),isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current,plan:()=>voicePlanRef.current(),save:request=>voiceSaveRef.current(request),amend:request=>voiceAmendRef.current(request)});
+    return liveDictationBridge.register({patientId, pending:()=>voicePendingRef.current(),discard:reviewId=>voiceDiscardRef.current(reviewId),resume:background=>voiceResumeRef.current(background),isOpen:()=>voiceReviewOpenRef.current, prepare:request=>prepareVoiceReviewRef.current(request),receipt:()=>voiceReceiptRef.current,plan:()=>voicePlanRef.current(),save:request=>voiceSaveRef.current(request),chart:request=>voiceApplyChartRef.current(request),amend:request=>voiceAmendRef.current(request)});
   }, [prominent, patientId]);
   // Guardado limpio (releído y sin avisos): la hoja se cierra sola tras unos segundos; así el profesional no tiene que pulsar «Cerrar»
   // (principio de diseño 2). Si quedó algo que revisar, la hoja sigue abierta. Cerrar a mano sigue funcionando igual.

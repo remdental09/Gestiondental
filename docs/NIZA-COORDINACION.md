@@ -189,3 +189,9 @@ Diez trazas técnicas reales alimentan el laboratorio. Ocho permiten probar el c
 Lo que agrega o corrige un dato y se puede deshacer se hace con la orden, se relee y Niza dice qué quedó: piezas del odontograma, implantes, imágenes, borradores de documentos, especialidades, bloqueos de una vez, controles, bandeja, inventario y boxes. La lista está en `lib/niza-direct-order.ts` y en `canExecuteDirectly`.
 
 Conservan una sola pregunta: eliminar, anular, cobrar o mover dinero, cambiar precios, firmar, enviar, permisos del equipo, y guardar una evolución o un examen periodontal. También se pregunta al marcar piezas si no se oyó la orden o si el cambio borra un hallazgo. Un «no», una corrección u otra ficha detienen la orden directa antes de escribir.
+
+## Evolución y odontograma en dos pasos (27-dic-2026)
+
+La pregunta de guardar la evolución es solo por el texto. Con la evolución ya guardada y comprobada, `save_clinical_review` trae `nextQuestion` con las piezas dictadas (`lib/niza-review-chart.ts`) y su propio `confirmationId` para `mark_teeth`. Con el «sí» se escriben solo esas piezas, ligadas a la evolución, sin pisar las que cambiaron entretanto, y se releen. Con un «no» la evolución queda guardada y el odontograma no cambia. Una pieza dudosa se nombra como pendiente y no frena a las demás.
+
+«No, con odontograma» y «solo como texto» contestan cómo guardarla; no son una negativa. «Solo como texto» omite la segunda pregunta. Si la orden ya trae la marca («guárdala y marca la 16…»), Niza sigue con ella sin preguntar aparte.

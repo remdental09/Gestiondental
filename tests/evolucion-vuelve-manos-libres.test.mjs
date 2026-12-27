@@ -30,7 +30,7 @@ test("el panel aplica la regla al guardar y conserva el comprobante (parcial inc
   const save = panel.slice(panel.indexOf("liveDictationBridge.saveReview"), panel.indexOf('item.name === "get_evolution_guide"'));
   assert.match(save, /evolutionSavedView\(\{saved:result\.saved===true,windowClosed:result\.windowClosed===true,handsFree:floating&&nizaModeRef\.current==="manos"&&launcherUsedRef\.current,micVisible:launcherRef\.current/);
   assert.match(save, /if\(view\.returnToMic\)\{viewingRef\.current=false;returnToMicRef\.current=false;setLauncher\(true\)/);
-  assert.match(save, /output=JSON\.stringify\(\{\.\.\.result,\.\.\.view\.fields\}\)/);
+  assert.match(save, /output=JSON\.stringify\(\{\.\.\.saved,\.\.\.view\.fields,\.\.\.follow\}\)/);
   assert.match(read("../lib/live-review-receipt.ts"), /voiceSavedClosesWindow = \(stage: ReviewReceipt\["stage"\]\): boolean => stage === "verified" \|\| stage === "partial"/);
 });
 
