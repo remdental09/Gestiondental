@@ -1,3 +1,5 @@
+import {withdrawsReviewSave} from "../lib/niza-review-acceptance.ts";
+import {isBudgetSaveDenied} from "../lib/niza-budget-presentation.ts";
 import {recordOperations} from "./niza-operations-db.ts";
 import {device} from "../lib/niza-operations.ts";
 declare const __BUILD_TIME__:string;
@@ -42,7 +44,7 @@ export async function reserveReturn(db:D1Database,owner:string,id:string,p:Proof
   return row.meta.changes===1;
 }
 
-type Candidate={kind:string;call:string;source:unknown;patient:unknown;at:number;response:string;done:boolean;phase:"seen"|"checking"|"checked"};
+type Candidate={tail:string;kind:string;call:string;source:unknown;patient:unknown;at:number;response:string;done:boolean;phase:"seen"|"checking"|"checked"};
 export function supervise(browser:Wire,deps:Dependencies){
   let hands=false,id="",recover=false,up:Wire|undefined,closed=false,checking=false;
   let candidate:Candidate|undefined,awaiting="",waiting=false;
@@ -83,11 +85,22 @@ export function supervise(browser:Wire,deps:Dependencies){
         seen.add(event.event_id);
       }
       const e=event.type==="response.event"?event.event:event;
-      if(e.type==="session.input_transcript.delta"||e.type==="input_audio_buffer.speech_started"){
-        candidate=undefined;
-        if(!partial&&e.type==="session.input_transcript.delta"){partial=true;tell("partial");}
-      }else if(e.type==="session.input_transcript.done"||e.type==="session.input_transcript.completed"){
-        partial=false;candidate=undefined;tell("final");
+      if(e.type==="input_audio_buffer.speech_started"){
+        // Una señal acústica no retira el comprobante. Solo evaluar palabras posteriores.
+        if(candidate)candidate.tail="";
+      }else if(["session.input_transcript.delta","session.input_transcript.done","session.input_transcript.completed"].includes(e.type)){
+        const fragment=e.type==="session.input_transcript.delta";
+        if(candidate){
+          const text=fragment?e.delta:e.transcript??e.text;
+          // Sufijo efímero para negativas partidas. Nunca se emite ni se persiste.
+          if(typeof text==="string"){
+            const heard=fragment?(candidate.tail+text).slice(-512):text;
+            candidate.tail=fragment?heard:"";
+            if(withdrawsReviewSave(heard)||candidate.kind==="save_budget_draft"&&isBudgetSaveDenied(heard))candidate=undefined;
+          }
+        }
+        if(fragment){if(!partial)tell("partial");partial=true;}
+        else{partial=false;tell("final");}
       }else if(e.type==="error"||e.type==="response.failed"){
         candidate=undefined;tell("error");
         if(awaiting){tell("uncertain",awaiting);awaiting="";}
@@ -103,7 +116,7 @@ export function supervise(browser:Wire,deps:Dependencies){
         const response=e.response_id??event.response_id??(stream&&stream.delegation===event.delegation_id?stream.response:undefined);
         if(!recover||!safeId(response)||!["save_clinical_review","save_budget_draft"].includes(kind))return;
         const args=JSON.parse(e.item.arguments);
-        candidate={kind,call,at:Date.now(),source:kind==="save_budget_draft"?args.draftId:args.reviewId,
+        candidate={tail:"",kind,call,at:Date.now(),source:kind==="save_budget_draft"?args.draftId:args.reviewId,
           patient:args.patientId,response,done:false,phase:"seen"};
       }else if(["response.done","response.completed","response.incomplete","response.cancelled","response.canceled"].includes(e.type)&&candidate&&candidate.response===e.response?.id){
         if(e.type==="response.completed"&&(!e.response.status||e.response.status==="completed")||e.type==="response.done"&&e.response.status==="completed")candidate.done=true;
@@ -146,7 +159,12 @@ export function supervise(browser:Wire,deps:Dependencies){
       if(closed||!c||c.call!==call||!c.done||Date.now()-c.at>30000||awaiting)return tell("uncertain",call);
       if(msg.proof&&c.phase==="seen"){
         const p=msg.proof;
-        if(!validProof(p)||c.source!==p.source||c.kind!==p.kind||c.patient!==p.patient)return tell("uncertain",call);
+        // En presupuestos el editor puede haber resuelto ficha y borrador. La reserva
+        // exige en D1 el vínculo completo de ambos con el profesional y el folio.
+        const budget=c.kind==="save_budget_draft";
+        if(!validProof(p)||c.kind!==p.kind||
+          ((!budget||c.source!==undefined)&&c.source!==p.source)||
+          ((!budget||c.patient!==undefined)&&c.patient!==p.patient))return tell("uncertain",call);
         c.phase="checking";
         if(!await deps.claim(id,p)||candidate!==c||closed)return tell("uncertain",call);
         c.phase="checked";tell("checked",call);

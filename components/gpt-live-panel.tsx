@@ -4621,13 +4621,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 }catch(error){if(!pilot?.recovering()||!["save_clinical_review","save_budget_draft"].includes(item.name))throw error;}
               }
               if(pilot)try{
-                pilot.result(item.call_id,item.name,receiptPatient,output,delivered,()=>
+                const target=receiptPatient??patientAtCall;
+                pilot.result(item.call_id,item.name,target,output,delivered,()=>
                   voiceInput&&!textTransportRef.current&&!chatOpenRef.current&&!document.hidden&&
                   peerRef.current?.connectionState==="connected"&&voiceStatusRef.current==="connected"&&
                   channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&
                   originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
-                  (patientAtCall===undefined||receiptPatient===patientAtCall)&&sameTurnAtCall()&&
-                  !transcriptFreshRef.current&&!uiPausedRef.current&&uninterrupted()&&
+                  (patientAtCall===undefined||target===patientAtCall)&&sameTurnAtCall()&&
+                  !uiPausedRef.current&&uninterrupted()&&
                   !callResumeConfirmationPendingRef.current&&reviewWithdrawalsRef.current===withdrawalsAtCall&&
                   !duplicate&&!withdrawn()&&!responseOutdated()&&pendingOutputs<=1);
               }catch{/* La entrega secundaria no afecta a la cola. */}

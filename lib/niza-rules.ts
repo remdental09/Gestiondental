@@ -63,7 +63,7 @@ export const NIZA_RULES: NizaRule[] = [
     id:"sideband-retorno-unico",tipo:"motor",motores:"base",
     orden:["comprueba el guardado"],ejemplo:"Comprueba el guardado",
     regla:"Si se corta la comunicación, informa solo el comprobante verificado. Nunca repitas el guardado para recuperar una respuesta.",
-    origen:{fecha:"2026-12-27",motivo:"Piloto de devolución de comprobantes de evolución y presupuesto por Sideband."},
+    origen:{fecha:"2026-12-27",motivo:"Sideband conserva el comprobante ante ruido y coteja en D1 la ficha y el borrador resueltos por el editor."},
     codigo:{archivo:"app/niza-sideband-server.ts",contiene:"reserveReturn"},
     prueba:"tests/niza-sideband.test.mjs",estado:"vigente",
   },

@@ -67,9 +67,9 @@ async function session(t,mode="recover",claim=async()=>true){
   t.after(stop);
   await browser.emit({id:"live_a",mode});
   const event=(event,event_id=crypto.randomUUID())=>live.emit({type:"response.event",event_id,delegation_id:"del",event});
-  function call(p){
+  function call(p,args={patientId:7,reviewId:"review",draftId:"draft"}){
     event({type:"response.created",response:{id:"resp"}});
-    const item={type:"function_call",call_id:p.call,name:p.kind,arguments:JSON.stringify({patientId:7,reviewId:"review",draftId:"draft"})};
+    const item={type:"function_call",call_id:p.call,name:p.kind,arguments:JSON.stringify(args)};
     event({type:"response.output_item.done",item},"evt");
     event({type:"response.output_item.done",item},"evt");
     event({type:"response.completed",response:{id:"resp",status:"completed",output:[]}});
@@ -142,4 +142,49 @@ test("los recorridos históricos de los tres dispositivos sin comprobante nunca 
   for(const row of rows){
     assert.equal(verifiedProof("call",row.tool,7,JSON.stringify(row)),undefined);
   }
+});
+
+test("P1 · ruido y un final tardío sin negativa conservan el retorno antes y después del cotejo",async t=>{
+  const {live,browser,call}=await session(t);
+  call(proof);
+  live.emit({type:"input_audio_buffer.speech_started"});
+  live.emit({type:"session.input_transcript.delta",delta:"sí"});
+  await browser.emit({proof});
+  assert.equal(browser.sent.at(-1).type,"checked");
+  live.emit({type:"session.input_transcript.done",transcript:"Sí, guárdalo"});
+  live.emit({type:"input_audio_buffer.speech_started"});
+  await browser.emit({commit:proof.call});
+  assert.deepEqual(live.sent.map(x=>x.type),["response.item.create","response.create"]);
+});
+test("P1 · una corrección o una negativa final retira la devolución ya cotejada",async t=>{
+  for(const transcript of ["No, no guardes","Detente","Corrige la pieza","Cambia de paciente"]){
+    const {live,browser,call}=await session(t);
+    call(budgetProof);
+    await browser.emit({proof:budgetProof});
+    live.emit({type:"session.input_transcript.completed",transcript});
+    await browser.emit({commit:budgetProof.call});
+    assert.deepEqual(live.sent,[]);
+  }
+});
+test("P2 · se resuelven los campos opcionales solo con el comprobante y el vínculo real en D1 local",async t=>{
+  for(const args of [{draftId:"draft"},{patientId:7},{},{patientId:8},{draftId:"otro"},{patientId:null}]){
+    const db=dbMock();
+    const {live,browser,call}=await session(t,"recover",(id,p)=>reserveReturn(db,"one",id,p,1));
+    call(budgetProof,args);
+    await browser.emit({proof:budgetProof});
+    await browser.emit({commit:budgetProof.call});
+    assert.equal(live.sent.length,args.patientId===8||args.patientId===null||args.draftId==="otro"?0:2,JSON.stringify(args));
+  }
+});
+test("P2 · ni un borrador ajeno ni una ficha contradictoria habilitan el retorno",async t=>{
+  const db=dbMock();
+  db.sql.exec("UPDATE budget_drafts SET user_id='two'");
+  const {live,browser,call}=await session(t,"recover",(id,p)=>reserveReturn(db,"one",id,p,1));
+  call(budgetProof,{});
+  await browser.emit({proof:budgetProof});
+  await browser.emit({commit:budgetProof.call});
+  assert.deepEqual(live.sent,[]);
+  const output=JSON.stringify({saved:true,verified:true,draftId:"draft",patientId:7,budgetId:16});
+  assert.equal(verifiedProof("call2",budget,8,output),undefined);
+  assert.deepEqual(verifiedProof("call2",budget,undefined,output),budgetProof);
 });

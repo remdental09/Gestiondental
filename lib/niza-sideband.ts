@@ -45,6 +45,7 @@ export function validProof(p:Partial<Proof>):p is Proof {
 export function verifiedProof(call:string,kind:string,patient:unknown,output:string):Proof|undefined {
   try {
     const v=JSON.parse(output);
+    if(kind==="save_budget_draft"&&patient===undefined)patient=v.patientId;
     if(!positive(patient)||v.saved!==true||v.verified!==true||v.partial||v.uncertain||v.error||v.blocked||
        v.failed||v.verificationFailed||v.verificationUnavailable||v.ok===false||v.cancelled||
        v.patientId!=null&&v.patientId!==patient)return;
