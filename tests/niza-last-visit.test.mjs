@@ -57,7 +57,7 @@ test("la fecha se dice una sola vez, dentro de la pregunta de guardar y solo si 
   assert.equal(spokenVisitDate(today,today),undefined);
   assert.equal(spokenVisitDate(undefined,today),undefined);
   assert.equal(evolutionSaveQuestion({patientName:"Ana Prueba",atDate:"21 de diciembre"}),"¿Guardo la evolución de Ana Prueba del 21 de diciembre?");
-  assert.match(evolutionSaveQuestion({noteOnly:true,atDate:"21 de diciembre"},true),/del 21 de diciembre solo como texto/);
+  assert.match(evolutionSaveQuestion({noteOnly:true,atDate:"21 de diciembre"}),/del 21 de diciembre\?$/);
 });
 test("reglas y panel: sin preguntas sobre la cita antes de evolucionar, y la fecha se puede corregir",()=>{
   assert.match(nizaInstructions("clinico",{},"hoy"),/No preguntes por la fecha, la hora ni la asistencia de la cita/);

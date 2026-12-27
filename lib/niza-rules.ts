@@ -542,7 +542,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "android-evolucion-revisor", tipo: "vista", motores: "clinico",
     orden: ["dicta la evolucion"], ejemplo: "Dicta la evolución en el teléfono",
-    regla: "En el teléfono (Android e iPhone) la app espera al revisor. En Manos libres conserva el relato y lee la pregunta exacta de guardado, incluido si es solo texto o con odontograma. No repitas la nota ya guardada.",
+    regla: "En el teléfono (Android e iPhone) la app espera al revisor. En Manos libres conserva el relato y lee la pregunta exacta de guardado. No repitas la nota ya guardada.",
     codigo: { archivo: "lib/live-dictation-bridge.ts", contiene: "request.mobileHandsFree || request.waitForReviewer" },
     origen: { fecha: "2026-12-23", motivo: "La orden llegaba antes de cargar el revisor y se cerraba el dictado activo. 25-dic-2026: iPhone no esperaba al revisor." },
     prueba: "tests/niza-android-clinical.test.mjs", estado: "vigente",
@@ -1236,9 +1236,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "evolucion-y-odontograma", tipo: "confirmacion", motores: "clinico",
     orden: ["en el odontograma"], ejemplo: "Guarda la evolución y marca la 16 en el odontograma",
-    regla: "Evolución y odontograma: guarda primero la evolución, luego mark_teeth. Sigue nextStep. No es periodontograma.",
+    regla: "Evolución y odontograma, por separado: guarda primero la evolución; luego haz nextQuestion o sigue nextStep con mark_teeth. No es periodontograma.",
     codigo: { archivo: "lib/live-voice-confirm.ts", contiene: "function twoOrders" },
-    origen: { fecha: "2026-12-27", motivo: "Luis pidió evolución y odontograma. Con el área odontograma no estaba la función de guardar la evolución y Niza llamó dos veces a guardar un periodontograma." },
+    origen: { fecha: "2026-12-27", motivo: "Luis pidió evolución y odontograma. Con el área odontograma no estaba la función de guardar la evolución y Niza llamó dos veces a guardar un periodontograma. El mismo día pidió dos pasos: primero el texto y después, aparte, el odontograma." },
     prueba: "tests/niza-evolucion-y-odontograma.test.mjs", estado: "vigente",
   },
   {

@@ -40,8 +40,8 @@ for (const [device, ua, androidAudio] of devices) {
     const plan = mobileMarks(marks.args);
     assert.equal(plan.actions[0].args.patientId,42);
     assert.equal(plan.actions[0].args.toothFDI,36);
-    const question = evolutionSaveQuestion({patientName:patient.name,changes:{odontogram:plan.actions}},!!session);
-    assert.match(question,/Alba Ejemplo con los cambios del odontograma/);
+    const question = evolutionSaveQuestion({patientName:patient.name,chartNext:plan.actions.length>0});
+    assert.match(question,/después te pregunto por el odontograma\. ¿Guardo la evolución de Alba Ejemplo\?$/);
     const save = {patientId:42,reviewId:"ejemplo",revision:"r1"};
     const offer = askVoiceConfirmation("save_clinical_review",save,question);
     session.found({...found,matchCount:2,needsClarification:true},2);

@@ -1,4 +1,4 @@
-import {checkReviewRequest,reviewBlock,type VoiceReviewPlan,type VoiceSaveRequest} from "./live-review-revision.ts";
+import {checkReviewRequest,reviewBlock,type VoiceChartRequest,type VoiceReviewPlan,type VoiceSaveRequest} from "./live-review-revision.ts";
 import { pendingReviewBlock, type PendingReview } from "./live-evolution-flow.ts";
 import { reviewStatusOutput, type ReviewReceipt } from "./live-review-receipt.ts";
 
@@ -12,7 +12,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
 /** evolutionId: sumar a esa atención ya guardada («Sumar a esta sesión»), con el mismo motor de dictado. */
 export type LiveDictationRequest = { originalTranscript?: string; mobileHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; /** HH:MM solo si el profesional dijo a qué hora fue la atención. */ clinicalTime?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
-export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown>; /** Propuesta de Niza sin guardar que se puede guardar o descartar. */ pending?: () => PendingReview | null; discard?: (reviewId:string) => boolean; resume?: (background:boolean) => void };
+export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; /** Piezas dictadas en la evolución ya guardada, tras su propia pregunta. */ chart?: (request:VoiceChartRequest) => Promise<Record<string,unknown>>; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown>; /** Propuesta de Niza sin guardar que se puede guardar o descartar. */ pending?: () => PendingReview | null; discard?: (reviewId:string) => boolean; resume?: (background:boolean) => void };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
 export type LiveAmendRequest = { patientId: number; reviewId: string; transcript: string; clinicalDate?: string; clinicalTime?: string };
 const blocked = (message: string): LiveDictationResult => ({ prepared: false, shown: false, saved: false, message });
@@ -53,6 +53,13 @@ export class LiveDictationBridge {
       }
       return result;
     } finally {this.busy=false;}
+  }
+  async saveChart(request:VoiceChartRequest):Promise<Record<string,unknown>> {
+    const handler=this.handler;
+    if(this.busy||!handler?.chart||handler.patientId!==request.patientId)return {saved:false,verified:false,message:"Abre la ficha de esa evolución y vuelve a pedir la marca. No se marcó nada."};
+    this.busy=true;
+    try{return await handler.chart({...request,isCurrent:()=>this.handler===handler&&request.isCurrent()});}
+    finally{this.busy=false;}
   }
   amendReview(request: LiveAmendRequest): Record<string,unknown> {
     const handler=this.handler;

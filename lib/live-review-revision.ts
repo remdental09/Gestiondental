@@ -24,7 +24,10 @@ export type VoiceReviewPlan = {
   title?: string; body?: string; changes?: unknown; warnings?: string[]; noteOnly?: boolean; blockedReasons?: string[]; message: string;
   /** «Sumar a esta sesión»: fecha/hora de la atención guardada a la que se suma lo dictado. */
   addsToSession?: string;
+  /** Hay piezas dictadas: se pregunta por ellas después de guardar el texto. */
+  chartNext?: boolean;
 };
+export type VoiceChartRequest = {patientId:number;evolutionId:number;isCurrent:()=>boolean;canCommit:()=>boolean};
 export type VoiceSaveRequest = {
   audit?:(stage:ReviewGateReason|"review_pre_read"|"review_commit_check"|"review_read_retry",code:"blocked"|"ok",ms?:number)=>void;
   commitProblem?:()=>ReviewGateReason;

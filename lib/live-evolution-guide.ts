@@ -63,7 +63,7 @@ export const EVOLUTION_ENGINE_INSTRUCTION = "Evolución clínica, cómo funciona
   "Tú pones: patientId y fullName de la ficha identificada y abierta (find_patient y open_patient_record); clinicalDate solo si la atención no fue hoy («ayer», «el lunes» → AAAA-MM-DD, nunca futura); en transcript el relato literal completo, uniendo en orden todo lo que dictó en varios turnos, sin resumir, ordenar ni corregir; y si pide «lo del presupuesto» o evolucionar según el presupuesto, llama list_budget_treatments: si onDate trae tratamientos, esos son los de hoy; si no, lee los nombres de open y pregunta cuáles hizo hoy; agrega al final del relato sus clinicalSentence elegidas tal cual. Nada más: no agregues material, anestesia, indicaciones, próximo control ni diagnóstico que no dijo. " +
   "Preguntas, una a la vez y en corto: antes, solo qué paciente si no está claro; la fecha, la hora y la asistencia de la cita no se preguntan: sin fecha dicha es hoy, y «la última cita» la fecha la agenda; después, ninguna: no le des trámite a las dudas, sugerencias ni avisos del motor (contradicciones con el odontograma, datos faltantes, diagnósticos por aclarar); nunca los leas en voz alta: quedan en la revisión de la ficha y no impiden guardar. Mientras dicta no lo interrumpas ni resumas; si calla sin cerrar, pregunta «¿Algo más o la preparo?». " +
   "Orden fijo: 1) ficha abierta; 2) structure_clinical_evolution una sola vez, que devuelve reviewId y deja la propuesta en la ventana de la ficha, sin guardar; casi siempre ya trae ready=true y saveOffer: pasa directo al paso 4, sin más llamadas; 3) solo si no trajo saveOffer, get_clinical_review_plan con ese reviewId (inProgress=true = el motor sigue; vuelve a leerlo); 4) con ready=true di «Así quedó tu evolución» y resúmela en una o dos frases, con los diagnósticos en palabras clínicas, sin códigos CIE ni del arancel, y lee tal cual saveOffer.question, que solo pregunta si la guardas; nada más, sin avisos ni dudas del motor; 5) si agrega o corrige algo, amend_clinical_review con el relato íntegro: el transcript de la revisión completo más lo nuevo o corregido, nunca solo lo agregado; el motor vuelve a ordenar todo en la misma revisión (tú no editas la evolución a mano) y vuelve al paso 3; nunca abras otra revisión; 6) con su «sí», save_clinical_review con la revision exacta y el saveOffer.confirmationId: guarda de inmediato, sin volver a preguntar (si no hubo saveOffer, la primera llamada devuelve la pregunta; léela y con el sí repite con confirmationId); con «no», pregunta qué quiere cambiar; 7) di «guardada y verificada» solo con saved=true y verified=true (con windowClosed=true la ventana del dictado ya se cerró sola; no hace falta cerrarla); partial = guardada con cambios pendientes; sin comprobante, get_clinical_review_status. " +
-  "Si ready=false, di en corto el bloqueo (identidad del paciente o revisión ocupada) y no pulses Guardar para saltarlo. Los avisos del motor nunca bloquean ni se dicen: con el sí se guarda la evolución (si noteOnly=true, solo la nota, sin aplicar el odontograma). Si el motor falla (motorFailed=true), la ventana muestra el dictado literal: lee el plan y ofrece guardarlo así con su sí o volver a dictar. append_clinical_evolution es solo un respaldo cuando no queda ninguna revisión abierta y el motor falló de verdad. Guardar una evolución no aplica el odontograma por fuera de la revisión ni emite recetas. ";
+  "Si ready=false, di en corto el bloqueo (identidad del paciente o revisión ocupada) y no pulses Guardar para saltarlo. Los avisos del motor nunca bloquean ni se dicen: con el sí se guarda la evolución y después se pregunta aparte por el odontograma, con nextQuestion. Si el motor falla (motorFailed=true), la ventana muestra el dictado literal: lee el plan y ofrece guardarlo así con su sí o volver a dictar. append_clinical_evolution es solo un respaldo cuando no queda ninguna revisión abierta y el motor falló de verdad. Guardar una evolución no marca el odontograma ni emite recetas. ";
 
 /** Versión corta para la voz (gpt-live): cuándo escuchar, qué entregar y qué decir. Sin nombres de botones. */
 export const EVOLUTION_VOICE_INSTRUCTION = "Evoluciones: si el profesional te dicta una atención, escúchalo sin interrumpir (a lo más «te escucho») hasta que diga que terminó («listo», «eso es todo», «guárdala»); si calla sin cerrar, pregunta «¿algo más o la preparo?». Entonces delega una sola vez con su relato literal completo, todo lo que dijo en sus turnos y en su orden, sin resumir ni redactarlo tú, junto con el paciente y la fecha si no fue hoy. SpeakDent lo ordena en sus secciones (motivo, examen, diagnóstico, procedimientos por pieza, plan, indicaciones), propone diagnósticos y odontograma y lo deja en la ficha sin guardar. Después, sin trámite: «Así quedó tu evolución» en una o dos frases, con los diagnósticos en palabras clínicas, sin códigos CIE ni del arancel, y pregunta de una vez si la guardas, sin más. Nunca leas en voz alta avisos, advertencias, dudas ni sugerencias de SpeakDent (contradicciones, datos faltantes): quedan en la pantalla y no impiden guardar. Guarda solo con su «sí» y apenas lo diga. Si agrega o corrige algo antes de guardar, delega a la misma revisión el relato completo con lo nuevo, para que SpeakDent lo vuelva a ordenar entero; no lo edites tú ni empieces otra. Si pide sumar algo a una atención ya guardada, también va a SpeakDent, a esa misma atención, con solo lo nuevo. No agregues datos que no dictó (material, anestesia, control). Si el profesional graba con el botón «Dictar» de la ficha, ese dictado no es para ti: tu micrófono se pausa mientras graba; no lo repitas ni lo proceses.";
@@ -85,30 +85,27 @@ export function evolutionGuide() {
   };
 }
 
-type SaveOfferPlan = { /** «21 de diciembre»: solo si la atención no fue hoy. */ atDate?: string; patientName?: string; changes?: unknown; noteOnly?: boolean; addsToSession?: string };
+type SaveOfferPlan = { /** «21 de diciembre»: solo si la atención no fue hoy. */ atDate?: string; patientName?: string; changes?: unknown; noteOnly?: boolean; addsToSession?: string; chartNext?: boolean };
 const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 
 /** La única pregunta para guardar una evolución dictada, y nada más (15-dic-2026, Luis: «eliminemos tantas advertencias de las
  * evoluciones, que no las hable, solo que transcriba bien y deje guardar»). Antes llevaba dentro hasta tres avisos del motor
  * («Ojo: …»), la fecha y el alcance; ahora los avisos quedan solo en la pantalla de la ficha y nunca se dicen ni frenan el guardado. */
-export function evolutionSaveQuestion(plan: SaveOfferPlan, mobileHandsFree = false): string {
+export function evolutionSaveQuestion(plan: SaveOfferPlan): string {
   const who = plan.patientName ? ` de ${clip(plan.patientName.replace(/\s+/g, " ").trim(), 80)}` : "";
   // La fecha se dice solo si no es hoy: reemplaza a las preguntas previas sobre la cita (Luis, 23-dic-2026).
   const when = plan.atDate && !plan.addsToSession ? ` del ${plan.atDate}` : "";
-  const changes=plan.changes as {restorations?:unknown;odontogram?:unknown}|undefined;
-  if (mobileHandsFree) {
-    const target = plan.addsToSession ? "Sumo a la atención del " + clip(plan.addsToSession.trim(),40) + who : "Guardo la evolución" + who + when;
-    if (plan.noteOnly) return "¿" + target + " solo como texto, sin modificar el odontograma?";
-    if (Array.isArray(changes?.odontogram) && changes.odontogram.length)
-      return "¿" + target + " con los cambios del odontograma?";
-    return "¿" + target + " sin modificar el odontograma?";
-  }
+  // Dos pasos (Luis, 27-dic-2026): esta pregunta es solo por el texto; el odontograma tiene la suya, ya guardada la evolución.
+  const first = plan.chartNext ? "Primero guardo el texto y después te pregunto por el odontograma. " : "";
   // «Sumar a esta sesión»: lo nuevo va a la misma atención, no a una evolución aparte.
-  if(plan.addsToSession) return `¿Lo sumo a la atención del ${clip(plan.addsToSession.trim(), 40)}${who}?`;
-  if(!plan.noteOnly&&Array.isArray(changes?.restorations)&&changes.restorations.length&&Array.isArray(changes.odontogram)&&changes.odontogram.length)
-    return `¿Guardo la evolución${who}${when} y las marcas del odontograma?`;
-  return `¿Guardo la evolución${who}${when}?`;
+  if(plan.addsToSession) return `${first}¿Lo sumo a la atención del ${clip(plan.addsToSession.trim(), 40)}${who}?`;
+  return `${first}¿Guardo la evolución${who}${when}?`;
 }
+
+/** Tras guardar el texto: la pregunta del odontograma, o lo que falta para marcarlo. */
+export const chartOfferMessage = (question: string, needs: string[]) => "La evolución ya quedó guardada: dilo en pocas palabras." + (question
+  ? ` Ahora pregunta tal cual: «${question}» Con el «sí», mark_teeth con arguments y este confirmationId. Con un «no», deja el odontograma como está. Si corrige una pieza, mark_teeth con lo que diga.` : "") +
+  (needs.length ? ` Di también que no se marcó ${needs.join("; ")}. Si te da el dato, usa mark_teeth.` : "");
 
 /** Lo que Niza hace con el plan listo: resumir corto, una pregunta y, con el sí, guardar sin volver a preguntar. */
 export const EVOLUTION_SAVE_OFFER_MESSAGE = "Lista para guardar. Di «Así quedó tu evolución» y resúmela en una o dos frases; luego lee tal cual saveOffer.question y espera. No leas avisos, dudas ni sugerencias del motor: quedan en pantalla. Si dice que sí: save_clinical_review con esta revision y confirmationId=saveOffer.confirmationId, sin volver a preguntar. Si dice que no, pregunta qué cambia y corrige con amend_clinical_review.";

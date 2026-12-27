@@ -434,6 +434,8 @@ function twoOrders(said:string):{own:string;chart:string}|undefined{
   const found=first?{own:first[2],chart:first[1]}:last&&ordered.test(last[1])?{own:last[1],chart:last[2]}:undefined;
   return found&&!chartBreak.test(found.chart.replace(/^\S+/,""))?found:undefined;
 }
+/** «No, con odontograma» o «solo como texto» contesta cómo guardarla; no es un «no guardes». El odontograma se pregunta aparte. */
+const chartAnswer=/^(?!no (?:la |lo |quiero )*(?:guard|registr))(?:(?:no|si|ya|bueno|dale|entonces|mejor|que|la|lo|quiero|guardal[ao]|guarda|hazl[ao]) )*(?:con (?:el |los cambios (?:en el |del ))?odontograma|(?:solo|solamente) (?:(?:como|el|en) )?texto(?: sin (?:el )?odontograma)?|sin (?:(?:tocar|modificar|cambiar) )?(?:el )?odontograma)(?: (?:por favor|nomas|gracias|niza|tambien))*$/;
 /** Pidió marcar algo en el odontograma, solo o junto con guardar la evolución. */
 export const asksChart=(text:string)=>{const said=replyWords(text);return !!twoOrders(said)||chartAlone.test(said)&&!/\b(?:no|nunca)\b/.test(said);};
 /** Nombró algo del examen periodontal. */
@@ -449,7 +451,7 @@ export function aboutAction(tool:string,text:string):string{
     const [,order,content]=reminderOrder.exec(said)??[];
     if(order&&!reminderWithdrawn.test(content.trim()))said=order;
   }
-  if(tool==="save_clinical_review")said=twoOrders(said)?.own??said;
+  if(tool==="save_clinical_review")said=chartAnswer.test(words)?"guardala":twoOrders(said)?.own??said;
   if(!genericControl.test(tool))said=said.replace(negated,(clause,action)=>
     namedActions.some(([verb,own])=>verb.test(action)&&!own.test(tool))?" ":clause);
   const limit=(pattern:RegExp)=>{said=said.replace(pattern,(clause,at)=>ordered.test(said.slice(0,at as number))?" ":clause);};

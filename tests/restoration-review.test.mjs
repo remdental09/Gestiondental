@@ -20,9 +20,9 @@ for(const mode of ['basic','full'])test('una nota, dos superficies y anestesia l
  const [row]=restorationReview(p.odontogram,[budget(9,item)]);
  assert.deepEqual([row.chile,row.fdi,row.faces,row.materials],['3','1.6',['oclusal','mesial'],['Resina compuesta']]);
  assert.equal(row.matches[0].folio,9);
- const changes={odontogram:p.odontogram,restorations:[row]};
- assert.match(evolutionSaveQuestion({changes}),/odontograma/);
- assert.doesNotMatch(evolutionSaveQuestion({changes,noteOnly:true}),/odontograma/);
+ // El odontograma se pregunta aparte, después de guardar el texto (27-dic-2026).
+ assert.match(evolutionSaveQuestion({chartNext:true}),/^Primero guardo el texto y después te pregunto por el odontograma/);
+ assert.doesNotMatch(evolutionSaveQuestion({}),/odontograma/);
 });
 test('se muestran coincidencias sin elegir, cobrar ni cerrar prestaciones',async()=>{
  const p=await parse(phrase);
