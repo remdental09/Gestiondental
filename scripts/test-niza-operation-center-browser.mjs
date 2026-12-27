@@ -74,6 +74,9 @@ const sqlite=new DatabaseSync(':memory:');
       if(op==="retain")assert.equal(route.request().headers()["x-lab-consent"],"nightly-7d");
       enrolled=op==="retain";return route.fulfill({json:{}});
     }
+    // Al abrir el Centro solo se lee el estado de la biblioteca de voz. Cualquier otra acción es inesperada.
+    if(lab&&f==='/api/live/voice-library'&&u.search==='?action=status'&&route.request().method()==='POST')
+      return authorized?route.fulfill({json:{on:false,since:null,entries:[],runs:[],goals:[],report:{examples:0,simulated:0,ok:0,step:0,other:0,none:0,regressions:0,recovered:0,confusions:[]}}}):route.fulfill({status:403,json:{}});
     if(lab&&!['/desarrollador/simulacion','/root'].includes(f)){
       unexpected.push(f);return route.abort();
     }
