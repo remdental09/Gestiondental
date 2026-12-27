@@ -226,3 +226,41 @@ test("revocación de Chrome y pérdida del rol liberan la captura entre llamadas
   assert.equal(x.state(),"off");
   assert.equal(x.source().readyState,"ended");
 });
+
+test("PC: la lectura genérica de las 16:04 no prueba un atasco, ni lo autoriza una detención",async t=>{
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  const run=(name,result,args={},current=true)=>x.rescue.outcome(name,JSON.stringify(result),4,()=>current,undefined,args);
+  await run("list_buttons",{buttons:[],fields:[],selects:[]});
+  await run("look_at_screen",{done:true,view:[]});
+  await run("look_at_screen",{done:true,uiIssue:"ui_missing"},{query:"  "});
+  await run("look_at_screen",{done:false,verified:false,uiIssue:"ui_missing"},{query:"Guardar",expect:"Guardado"});
+  await run("find_ui_element",{done:true,total:0},{query:"campo"},false);
+  await run("scroll_screen",{done:false,blocked:true,signal:"context_change"});
+  for(const extra of [{cancelled:true},{pressed:true},{written:["x"]},{uiIssue:"ui_restricted"},{uiIssue:"human_stop"},{uiIssue:"ui_wrong_context"},{needsConfirmation:true},{verified:false}]){
+    await run("click",{...missing,...extra});
+  }
+  assert.equal(x.sent.length,0);
+});
+
+test("PC: buscar localmente antes del video y documentar los fotogramas sin guardar etiquetas",async t=>{
+  const x=setup(t),rows=[],monitor=new ClinicalMonitor(row=>rows.push(row));
+  x.connect();await x.rescue.authorize();
+  let count=0;
+  x.sender.getStats=async()=>new Map([[0,{type:"outbound-rtp",kind:"video",framesSent:count++}]]);
+  const run=(name,result,turn,lookup)=>x.rescue.outcome(name,JSON.stringify(result),turn,()=>true,reason=>{
+    const m=monitor.begin(turn<=2?"stall_find_ui_element":"stall_"+name,"hands",performance.now(),()=>[]);m.startStall(reason);return m;
+  },{query:"campo solicitado"},lookup);
+  const empty={buttons:[],selects:[],fields:[]};
+  const hit=JSON.parse(await run("list_buttons",empty,1,()=>({ref:"e2",label:"campo solicitado"})));
+  assert.equal(hit.matches[0].ref,"e2");assert.equal(x.sent.length,0);
+  for(const [turn,name,result] of [[1,"list_buttons",empty],[2,"look_at_screen",{done:true,uiIssue:"ui_missing"}],[3,"find_ui_element",{done:true,total:2}],[4,"scroll_to_element",{done:false,moved:false,inView:false}]]){
+    assert.ok(JSON.parse(await run(name,result,turn)).visualRescue);
+    x.rescue.stop();
+    assert.equal(rows.at(-1).tool,turn<=2?"stall_find_ui_element":"stall_"+name);
+    assert.equal(rows.at(-1).result,"unresolved");
+    assert.ok(rows.at(-1).points.some(p=>p.stage==="video_frames"&&p.code==="ok"));
+    assert.ok(!JSON.parse(await run(name,result,turn)).visualRescue);
+  }
+  assert.ok(rows.every(row=>validOperation(row)));
+  assert.ok(!JSON.stringify(rows).includes("campo solicitado"));
+});

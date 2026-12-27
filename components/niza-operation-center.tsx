@@ -61,7 +61,9 @@ function OperationRow({row,now}:{row:Operation;now:number}){
     </section>}
     {row.signal!=="none"&&info?.evidence!==signals[row.signal]&&<div className="nd-note">{signals[row.signal]}</div>}
     {row.points.filter(p=>p.budgetDiagnostic).map((p,i)=><div key={i} className="nd-note">{budgetDiagnosticText(p.budgetDiagnostic!)}</div>)}
-    {tools[row.tool][0]==="stalls"&&row.result!=="running"&&<div>{row.points.some(p=>p.stage==="video_on")?"Video activado":"Sin activación de video"}</div>}
+    {tools[row.tool][0]==="stalls"&&row.result!=="running"&&<div>{row.points.some(p=>p.stage==="video_frames"&&p.code==="ok")?"Fotogramas enviados desde el PC":
+      row.points.some(p=>p.stage==="video_frames"&&p.code==="failed")?"Sin fotogramas enviados en la comprobación":
+      row.points.some(p=>p.stage==="video_on")?"Video activado · Envío sin comprobar":"Sin activación de video"}</div>}
     {row.points.some(p=>p.stage==="issued_check"&&p.code==="ok")&&<div>Documento emitido y releído</div>}
     {row.points.some(p=>p.stage==="mail_ack"&&p.code==="ok")&&<div>Envío aceptado · Recepción sin comprobar</div>}
     {row.result==="mail_unknown"&&<div className="nd-note">Comprobar en Enviados antes de repetir.</div>}

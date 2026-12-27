@@ -252,3 +252,6 @@ try{
     await page.close();
   }
 }finally{await turnBrowser.close()}
+
+// Prueba local del rescate de botones y campos con la misma instalación de Chromium.
+await import("./test-niza-visual-pc.mjs");
