@@ -2601,7 +2601,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
               if (!agendaRead && !statusCall && !directReview && !background && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
-                await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone()&&!canViewDraft()&&!canPreview()&&!(evolutionStep(item.name)&&speechSettled(STEP_QUIET_MS)),budgetDisplayCall?6000:emailAction?3000:1500);
+                await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone()&&!canViewDraft()&&!canPreview()&&!(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)),budgetDisplayCall?6000:emailAction?3000:1500);
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
