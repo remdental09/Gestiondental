@@ -77,7 +77,8 @@ export function orderStands(mark:OrderMark,arrived:number,now:{heard:HeardTurn[]
   return arrived-mark.at<=ORDER_ARRIVAL_MS&&mark.withdrawals===now.withdrawals&&mark.scope===now.scope&&!changedSince(mark,now.heard,tool);
 }
 
-const anotherPatient=/^no\b|\b(?:espera\w*|equivo\w*|cancel\w*|otr[ao]s? (?:paciente|ficha|persona)|(?:es[ae]|ella|el) no)\b/;
+// Un «no» que abre la frase, aunque venga con cortesía, o que niega abrir o buscar en cualquier parte de ella.
+const anotherPatient=/^(?:(?:por favor|porfa|porfavor|niza|oye|ay|eh|mira|pero|ya|gracias|disculpa|perfecto|bueno|ah|mmm) )*no\b|\bno (?:(?:me|la|lo|le|se|te) )*(?:abr\w+|busq\w+|entr\w+|muestr\w+|quier\w+|sig\w+|hag\w+)\b|\b(?:olvid\w*|dej(?:a|e|emos)(?:l[ao])?|espera\w*|equivo\w*|cancel\w*|otr[ao]s? (?:paciente|ficha|persona)|(?:es[ae]|ella|el) no)\b/;
 /** Lo que se sigue oyendo mientras se busca o se abre una ficha casi siempre es la misma orden («…y evoluciona la pieza 22»):
  * no cambia de paciente. La búsqueda se descarta con un «no», una corrección, otra paciente u otra ficha en pantalla. */
 export function searchStands(mark:OrderMark,now:{heard:HeardTurn[];scope:number}):boolean {

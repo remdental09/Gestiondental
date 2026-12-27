@@ -62,6 +62,8 @@ const cases=[
  {name:"orden completada por el respaldo de audio",backup:true,opens:true},
  {name:"voz nueva mientras se abre",moving:" y evoluciona la pieza 22",opens:true},
  {name:"«No, espera» mientras se abre",moving:" No, espera"},
+ {name:"«por favor no abras esa ficha» mientras se abre",moving:" por favor no abras esa ficha"},
+ {name:"«por favor no abras esa ficha» mientras se busca",engine:true,during:" por favor no abras esa ficha"},
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 async function run(profile,userAgent,{name,engine,during,moving,backup,args={patientId:42},tool="open_patient_record",opens}){

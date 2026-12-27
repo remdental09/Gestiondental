@@ -7,8 +7,8 @@ const mark = { turn: 3, text: "abre la ficha de Alba Ejemplo", withdrawals: 0, s
 const stands = (turn, text, scope = 1) => searchStands(mark, { heard: [{ turn: 3, text: mark.text }, { turn, text }], scope });
 
 test("seguir hablando no descarta la búsqueda; negar, corregir u otra ficha sí", () => {
-  for (const text of ["y evoluciona la pieza 22", "agrega un sondaje de seis", "gracias", "en la 16 cambia la corona", "de la última cita"]) assert.equal(stands(4, text), true, text);
-  for (const text of ["No", "no, espera", "espera", "perdón, Juana", "digo, Juana Ejemplo", "es otra paciente", "la otra ficha", "me equivoqué", "esa no"]) assert.equal(stands(4, text), false, text);
+  for (const text of ["y evoluciona la pieza 22", "agrega un sondaje de seis", "gracias", "en la 16 cambia la corona", "de la última cita", "y no tiene dolor", "la pieza 22 no sangra"]) assert.equal(stands(4, text), true, text);
+  for (const text of ["No", "no, espera", "espera", "perdón, Juana", "digo, Juana Ejemplo", "es otra paciente", "la otra ficha", "me equivoqué", "esa no", "por favor no abras esa ficha", "Niza, por favor, no", "ya gracias no la abras", "oye esa ficha no la busques", "déjalo", "olvídalo"]) assert.equal(stands(4, text), false, text);
   assert.equal(stands(3, mark.text + " no, espera"), false, "también si se pega a la misma frase");
   assert.equal(stands(4, "gracias", 2), false, "cambió la ficha en pantalla");
 });
