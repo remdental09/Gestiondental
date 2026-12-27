@@ -2580,7 +2580,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
               // Lo que se puede deshacer se hace con la orden (lib/niza-direct-order.ts). Un «no», una corrección u otra ficha la detienen.
-              const orderAlive=()=>!voiceInput||(orderHolds()||turnIsCurrent())&&!withdrawn()&&!declinesHere();
+              const orderAlive=()=>!voiceInput||(orderHolds()||turnIsCurrent())&&!amended()&&!withdrawn()&&!declinesHere();
               const heardOrder=()=>[...heardTurnsRef.current.filter(entry=>entry.turn!==budgetTurnRef.current).map(entry=>entry.text),utteranceRef.current];
               const chartOrdered=(actions:{args:Record<string,unknown>}[])=>typeof callArgs.confirmationId!=="string"&&
                 !patientTasks.awaitingConfirmation(item.name)&&orderAlive()&&chartOrderIsEnough(actions,heardOrder());
@@ -3048,7 +3048,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   clinicalMeasure?.marks(actions.length,actions.length);
                   const result = await applyMobileChart(actions, {
                     current:()=>channelRef.current===channel && channel.readyState==="open" &&
-                      orchestratorRef.current.isCurrent(operationEpoch) && handoffScope.current===originScope && !uiPausedRef.current&&(accepted?reviewStands():turnIsCurrent()||orderHolds()),
+                      orchestratorRef.current.isCurrent(operationEpoch) && handoffScope.current===originScope && !uiPausedRef.current&&(accepted?reviewStands():typeof callArgs.confirmationId==="string"?turnIsCurrent()||orderHolds():orderAlive()),
                     read:async patientId=>{
                       const response = await trace.run("http",()=>fetch("/api/live/action",{
                         method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
@@ -3789,6 +3789,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     const results: unknown[] = [];
                     clinicalMeasure?.marks(plan.actions.length,plan.actions.length);
                     for (const action of plan.actions) {
+                      if(typeof callArgs.confirmationId!=="string"&&!orderAlive()){results.push({saved:false,message:"El profesional detuvo o cambió la orden; no se marcó."});continue;}
                       const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})}),r=>traceHttp(r.status));
                       results.push(response.ok ? await response.json().catch(() => null) : null);
                     }

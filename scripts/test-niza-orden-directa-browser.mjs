@@ -44,6 +44,9 @@ const cases=[
  // 27-dic: marcar piezas vale con la orden. `runs`: piezas escritas; sin orden oída o si borra un hallazgo, una pregunta (`asks`).
  ...[["Marca la 16 con corona","",1],["Marca la 16 con corona"," gracias",1],["Marca la 16 con corona"," no, espera",0],["Abre un poco más la boca","",0,true],["Marca la 16 sana","",0,true,"Sin hallazgos"]].map(([order,rest,runs,asks,status="Corona"])=>
   ({name:"odontograma con la orden: «"+order+rest+"»",tool:["mark_teeth",{patientId:101,fullName:"Ficha Ficticia",changes:[{tooth:"1.6",status}]}],chart:true,order,rest,runs,asks:!!asks})),
+ // Lo que se oye en la misma frase mientras se relee la ficha, justo antes de escribir (solo el teléfono relee antes).
+ ...[[", no marques nada",0],[", mejor la 15",0],[" gracias",1]].map(([meanwhile,runs])=>
+  ({name:"odontograma con la orden, al releer: «"+meanwhile+"»",tool:["mark_teeth",{patientId:101,fullName:"Ficha Ficticia",changes:[{tooth:"1.6",status:"Corona"}]}],chart:true,order:"Marca la 16 con corona",rest:"",meanwhile,runs,asks:false,phoneOnly:true})),
  ...[
   ["corregir una imagen","Corrige la nota de esa imagen",["manage_patient_image",{patientId:101,imageId:5,operation:"update",metadata:{note:"Nota ficticia"}}],1],
   ["eliminar una imagen","Elimina esa imagen",["manage_patient_image",{patientId:101,imageId:5,operation:"delete"}],0],
@@ -108,14 +111,14 @@ const cases=[
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 try{
- for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({chart,order,asks,erase:erasing,says,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
+ for(const [profile,options] of profiles.filter(([p])=>!process.env.PROFILE||p===process.env.PROFILE))for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map(async({chart,order,asks,meanwhile,erase:erasing,says,other,rest,during,draft,issued:issues=0,omitId,tail,name,tool:[toolName,args],heard,backup,after,runs,noAck,resume,late,queued,again,phoneOnly})=>{
   if((resume||phoneOnly)&&profile==="PC")return;
   const page=await browser.newPage(options);page.setDefaultTimeout(25000);
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let uploads=0,reminders=0,item=null,folios=0,document=null;const isRecipe=toolName==="fill_clinical_document",isReview=["save_clinical_review","save_periodontal_exam"].includes(toolName);
   const delivery=args.email===true;
   const to="test@example.invalid";
-  let sent=0,previews=0,issued=0,deleted=0,marks=0,note="";
+  let sent=0,previews=0,issued=0,deleted=0,marks=0,note="",heardMeanwhile=false;
   // Voz nueva en el micrófono entre la autorización y el envío; con palabras, salvo el ruido.
   const interrupt=async()=>{
    await page.evaluate(()=>{voiceGain.gain.value=.15});await page.waitForTimeout(400);
@@ -136,6 +139,11 @@ try{
    if(chart&&path==="/api/images/5"){marks++;note=body.metadata?.note??note;return route.fulfill({json:{ok:true}});}
    if(chart&&path==="/api/box"){if(request.method()!=="GET")marks++;return route.fulfill({json:{boxes:marks?[{id:1,name:"Box ficticio",kind:"box",color:"#112233",enabled:true}]:[],box:{id:1,name:"Box ficticio",kind:"box",color:"#112233",enabled:true}}});}
    if(chart&&path==="/api/live/action"&&body.name==="create_agenda_block"){marks++;return route.fulfill({json:{ok:true,saved:true,verified:true,block:{id:1}}});}
+   if(meanwhile&&!heardMeanwhile&&path==="/api/live/action"&&body.name==="get_dental_chart"){
+    heardMeanwhile=true;
+    await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta,start_ms:Math.round(performance.now()),end_ms:Math.round(performance.now())+200}),meanwhile);
+    await page.waitForTimeout(150);
+   }
    if(chart&&path==="/api/live/action"&&body.name==="get_dental_chart")
     return route.fulfill({json:{found:true,patient:{id:101,name:"Ficha Ficticia"},odontogram:{teeth:marks?{16:"Corona"}:{}},odontogramUpdatedAt:marks?"v2":"v1"}});
    if(chart&&path==="/api/live/action"&&body.name==="set_tooth_status"){
