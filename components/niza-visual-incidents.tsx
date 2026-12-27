@@ -85,7 +85,7 @@ export function NizaVisualIncidents({onFlow}:{onFlow:(flow:string)=>void}){
       {teaching&&<p>Señala el control en una de las dos imágenes y escribe su etiqueta tal como se ve en pantalla.</p>}
       <div className="grid min-w-0 gap-3 lg:grid-cols-2">
         {(["before","after"] as const).map(side=><div key={side} className="min-w-0">
-          <strong>{side==="before"?"Antes del reintento":"Después del intento"}</strong>
+          <strong>{side==="before"?"Al iniciar el rescate":pair.next?"Después del intento":"Al finalizar la observación"}</strong>
           {pair[side]?<button type="button" style={{position:"relative",display:"block",padding:0,width:"100%",border:0,cursor:teaching?"crosshair":"default",overflow:"hidden"}}
             aria-label={side==="before"?"Imagen inicial":"Imagen posterior"} disabled={!teaching||busy}
             onClick={e=>{

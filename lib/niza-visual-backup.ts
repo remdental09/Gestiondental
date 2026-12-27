@@ -91,13 +91,19 @@ export class VisualBackup{
     const release=()=>{ended=true;video.pause();video.srcObject=null;};
     signal.addEventListener("abort",release,{once:true});
     const snap=()=>{try{if(!ended&&safe())return frame(video);}catch{}};
-    video.requestVideoFrameCallback(()=>{before=snap();});
+    let newerFrame=false;
+    video.requestVideoFrameCallback(()=>{
+      if(ended||step)return;
+      before=snap();
+      if(before)video.requestVideoFrameCallback(()=>{newerFrame=true;});
+    });
     void video.play().catch(release);
     this.notify("Buscando "+(target.query||"el control")+" · "+target.section,grant.until);
     return {
       async follow(next:string,nextArgs:Record<string,unknown>,effect:boolean){
-        if(!before||ended||!safe())return;
+        if(ended||!safe())return;
         step={next,nextLabel:targetLabel(nextArgs),effect};
+        if(!before)return;
         // Esperar una imagen posterior al resultado. Nunca prolongar el límite de 12 s.
         await new Promise<void>(resolve=>{
           const timeout=setTimeout(resolve,460);
@@ -105,8 +111,8 @@ export class VisualBackup{
         });
       },
       finish:(event?:Operation)=>{
-        // Un vencimiento puede dejar una vista final sin demostrar que hubo una acción.
-        if(event?.result==="rescue_timeout"&&before&&!after)after=snap();
+        // Si solo observó, usar la última vista disponible sin atribuirle una acción.
+        if(!step&&before&&newerFrame&&(event?.result==="rescue_timeout"||event?.result==="unresolved"))after=snap();
         const valid=safe()&&!ended;
         signal.removeEventListener("abort",release);release();
         if(!valid||!event||!before){

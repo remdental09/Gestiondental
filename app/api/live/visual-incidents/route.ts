@@ -80,7 +80,9 @@ export async function POST(req:Request){
     if(action==="teach"){
       const mark:Annotation=body.mark;
       if(!validMark(mark)||!validMark({...mark,label:body.alias})||!pair[mark.frame])return fail(400);
-      const {section,tab,context,tool}=pair;
+      const {section,tab,context}=pair;
+      // El desplazamiento y las órdenes sin nombre no resuelven etiquetas por sí solos.
+      const tool=!pair.query||pair.tool==="scroll_to_element"||pair.tool==="scroll_screen"?"find_ui_element":pair.tool;
       const query=body.alias.trim();
       const lesson:Lesson={...e,query,section,tab,context,tool,frame:mark.frame,x:mark.x,y:mark.y,label:mark.label.trim()};
       if(!await lessons.store(e,encode(lesson)))return fail(409);

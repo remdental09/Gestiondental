@@ -2,7 +2,7 @@
 
 ## Rescates visuales y enseñanza privada · 27 de diciembre de 2026
 
-En PC de desarrollo la autorización de video sigue separada del respaldo opcional de 30 minutos. La pista ya autorizada aporta la imagen del atasco antes del reintento y otra al observar el paso posterior o vencer el plazo, si está disponible. Al perder el alcance, ocultar la pestaña, revocar o cambiar de ficha se descarta el intento en curso. Nunca se recuperan imágenes anteriores a la autorización. La ficha técnica puede existir sin imágenes. El Centro muestra el motivo, la sección, el destino buscado y el paso que siguió, sin atribuir causalidad al video.
+En PC de desarrollo la autorización de video sigue separada del respaldo opcional de 30 minutos. La pista ya autorizada aporta la imagen del atasco antes del reintento y otra tras el intento o al finalizar la observación, si está disponible. Al perder el alcance, ocultar la pestaña, revocar o cambiar de ficha se descarta el intento en curso. Nunca se recuperan imágenes anteriores a la autorización. La ficha técnica puede existir sin imágenes. El Centro muestra el motivo, la sección, el destino buscado y el paso que siguió, sin atribuir causalidad al video.
 
 Las imágenes y correcciones usan espacios personales separados en el almacén cifrado de incidentes, con vencimiento y purga compartida a siete días. No se escriben en fichas, MCP, exportaciones ni la cola local. El motor de automejora comprueba la expresión y la vista en búsquedas futuras. Solo una etiqueta inequívoca que exista en la vista actual puede sugerirse. El punto anotado no ejecuta clics. Al volver al PC se actualizan las últimas 30 enseñanzas. Prueba reproducible en scripts/test-niza-visual-history.mjs. La prueba en consulta con voz real sigue pendiente.
 
