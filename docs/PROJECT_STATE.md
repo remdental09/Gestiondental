@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Coordinación de las 162 rutas · 27 de diciembre de 2026
+
+[Inventario reproducible](NIZA-DESPACHO.md). La cola y el control de carga usan la misma política con argumentos. Se conserva el control específico de permisos, ficha, revisión y relectura. Las lecturas con identidad explícita usan las rutas ya autorizadas. Una acción convertible espera la escritura anterior y no se autoriza con un simple «retomamos». La carga de fichas despierta por evento. Nueve esperas de voz comparten señales y plazos de reloj, con comprobación periódica cuando puede haber silencio. Las selecciones idénticas simultáneas comparten un solo intento con su recuperación. Un acuse ausente sigue siendo incierto. La respuesta y la reserva reciben el mismo comprobante validado. La reserva de sesión no garantiza unicidad entre dispositivos.
+
+Se conservaron solo secuencias técnicas sin texto ni identificadores de 44 incidentes de GPT-Live 1.2 desde el 25 de diciembre. El laboratorio pudo evaluar el contrato temporal de 31 (7 PC, 6 Android, 18 iOS). Faltan eventos para 13. Chromium con perfiles de escritorio, Pixel 7 y iPhone 15 ejecutó las políticas y secuencias. No se ha medido el resultado acústico de la nueva versión en teléfonos físicos.
+
 ## Saludo igual en iPhone y Android · 26 de diciembre de 2026
 
 Pedido de Luis: que el saludo funcione igual en ambos para saber que Niza está activa. iPhone y Android en Manos libres usan la misma ruta: el saludo se pide una vez con el reproductor activo, con comprobación y un reintento. Esto reemplaza lo que se dice abajo sobre la ruta propia de iPhone.

@@ -60,6 +60,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id: "coordinacion-carga-unica", tipo: "motor", motores: "base",
+    orden: ["carga el motor"], ejemplo: "Carga el motor de gestión",
+    regla: "Si una carga ya está en curso, espera su resultado sin repetir la orden.",
+    origen: {fecha: "2026-12-27", motivo: "Se observaron esperas agotadas de motor en PC y Android y confirmaciones tardías en iOS."},
+    codigo: {archivo: "lib/niza-dispatch.ts", contiene: "dispatchPlan"},
+    prueba: "tests/niza-dispatch.test.mjs", estado: "vigente",
+  },
+  {
     id: "continuidad-turno-voz", tipo: "motor", motores: "base",
     orden: ["continua la orden"], ejemplo: "Continúa la orden de voz",
     regla: "Conserva la misma orden si la voz llega por partes. No la repitas ni traslades su autorización a otra ficha o propuesta.",
