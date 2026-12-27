@@ -1,0 +1,125 @@
+"use client";
+
+import {useEffect,useRef,useState} from "react";
+import {readRecording,type Entry,type Recording} from "@/lib/niza-audio-incident";
+import {voiceLock} from "@/lib/niza-audio-capture";
+import {libraryEndpoint,libraryRetention,outcomes,type LibraryReport,type Run} from "@/lib/niza-voice-library";
+import {platforms,results,tools,type Tool} from "@/lib/niza-operations";
+
+type Item=Entry&{meta?:Record<string,string>};
+type Status={on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
+const time=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const name=(key?:string)=>key&&Object.hasOwn(tools,key)?tools[key as Tool][1]:"Ninguna acción";
+async function call(action:string,body:object={},signal?:AbortSignal){
+  const res=await fetch(libraryEndpoint+action,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",signal,
+    body:JSON.stringify(body),headers:{"Content-Type":"application/json"}});
+  if(!res.ok)throw Error(String(res.status));
+  return res;
+}
+function Clip({clip,label}:{clip?:Blob;label:string}){
+  const [url,setUrl]=useState("");
+  useEffect(()=>{
+    if(!clip)return;
+    const src=URL.createObjectURL(clip);setUrl(src);
+    return ()=>URL.revokeObjectURL(src);
+  },[clip]);
+  return url?<div><b>{label}</b><audio controls controlsList="nodownload" preload="none" aria-label={label} src={url}/></div>:null;
+}
+function Row({item,run,goals,onRun,onDelete}:{item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
+  const [record,setRecord]=useState<Recording>(),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const [goal,setGoal]=useState<string>(run?.expected??""),unlock=useRef<(()=>void)|undefined>(undefined);
+  const alive=useRef(true);
+  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;unlock.current?.();unlock.current=undefined;};},[]);
+  const reply=item.meta?.reply==="1",key={id:item.id,at:item.at};
+  function shut(){unlock.current?.();unlock.current=undefined;setRecord(undefined);}
+  async function act(work:()=>Promise<void>,problem:string){
+    if(busy)return;
+    setBusy(true);setMessage("");
+    try{await work();}catch(error){if(alive.current)setMessage(error instanceof Error&&error.message==="429"?"Espera 20 segundos antes de simular otra vez.":problem);}
+    finally{if(alive.current)setBusy(false);}
+  }
+  const open=()=>act(async()=>{
+    // Escuchar con Niza abierta haría que se oyera a sí misma.
+    const release=await voiceLock("exclusive");
+    if(!release){setMessage("Termina la conversación con Niza antes de escuchar.");return;}
+    if(!alive.current){release();return;}
+    unlock.current=release;
+    const data=readRecording(new Uint8Array(await (await call("open",key)).arrayBuffer()),Date.now(),true);
+    if(!alive.current)return;
+    if(!data){shut();throw Error();}
+    setRecord(data);
+  },"No se pudo abrir la grabación.").then(()=>{if(!alive.current)unlock.current?.();});
+  const mark=(expected:string)=>act(async()=>{
+    onRun((await (await call("goal",{...key,expected})).json() as {run:Run}).run);setMessage("Quedó como ejemplo para el simulador.");
+  },"No se pudo guardar la respuesta correcta.");
+  const simulate=()=>act(async()=>{onRun((await (await call("replay",key)).json() as {run:Run}).run);},"No se pudo simular.");
+  return <details className="record" onToggle={e=>{if(e.target!==e.currentTarget)return;if(e.currentTarget.open)void open();else shut();}}>
+    <summary><span>{name(item.meta?.tool)} · {results[item.meta?.result as keyof typeof results]??"Sin resultado"}</span>
+      <small>{time.format(item.at)} · {platforms[item.meta?.platform as keyof typeof platforms]??""}{reply?" · Respuesta a Niza":""}
+        {run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
+    {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
+    {record&&<>
+      <Clip clip={record.clips.order} label="Tu orden"/>
+      <Clip clip={record.clips.question} label="Pregunta de Niza"/>
+      <Clip clip={record.clips.reply} label="Tu respuesta"/>
+      <p><b>Lo que entendió Niza</b> · {record.info.live||"Sin palabras recibidas"}</p>
+    </>}
+    {run?.outcome&&<p><b>Última simulación</b> · {outcomes[run.outcome]}{run.heard&&run.outcome!=="ok"?" · "+name(run.heard):""} · {time.format(run.ranAt)}</p>}
+    {reply?<p>Las respuestas dependen de la conversación, por eso no se simulan sueltas.</p>:<>
+      <label>Acción correcta
+        <select value={goal} disabled={busy} onChange={e=>setGoal(e.target.value)}>
+          <option value="">Elige qué debía hacer Niza</option>
+          {goals.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select></label>
+      <button disabled={busy||!goal||goal===run?.expected} onClick={()=>void mark(goal)}>Usar como ejemplo</button>
+      {run&&<button disabled={busy} onClick={()=>void simulate()}>Simular ahora</button>}
+    </>}
+    <button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar esta grabación?"))void act(async()=>{await call("delete",key);onDelete();},"No se pudo eliminar.");}}>Eliminar</button>
+  </details>;
+}
+export default function NizaVoiceLibrary(){
+  const [status,setStatus]=useState<Status>(),[agreed,setAgreed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const [shown,setShown]=useState(20);
+  async function load(signal?:AbortSignal){
+    try{const data=await (await call("status",{},signal)).json() as Status;if(!signal?.aborted)setStatus(data);}
+    catch{if(!signal?.aborted)setMessage("No se pudieron leer las grabaciones. Vuelve a actualizar.");}
+  }
+  useEffect(()=>{const c=new AbortController();queueMicrotask(()=>void load(c.signal));return ()=>c.abort();},[]);
+  async function change(action:"enable"|"disable"|"clear",done:string){
+    if(busy)return;
+    setBusy(true);setMessage("");
+    try{await call(action,{consent:action==="enable"});setMessage(done);setAgreed(false);await load();}
+    catch{setMessage("No se pudo completar el cambio. Actualiza y revisa el estado.");}
+    finally{setBusy(false);}
+  }
+  const r=status?.report,runs=new Map(status?.runs.map(x=>[x.id,x]));
+  return <section data-testid="niza-voice-library"><h2>Grabaciones de mis sesiones</h2>
+    {!status?<p role="status">{message||"Consultando…"}</p>:<>
+      {status.on?<>
+        <p role="status"><b>● Grabación activada</b> desde el {time.format(status.since??0)}. Cada orden y respuesta que le des a Niza se guarda sola, en todos tus equipos.</p>
+        <button disabled={busy} onClick={()=>void change("disable","Grabación desactivada. Lo ya guardado sigue aquí hasta que venza o lo borres.")}>Dejar de grabar</button>
+      </>:<>
+        <p>Guarda cada orden y respuesta que le das a Niza, con lo que entendió y lo que hizo. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
+        <label className="consent"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
+          <span>Autorizo guardar mi voz por {libraryRetention/86400000} días, cifrada y solo para mi cuenta, y enviarla de noche a OpenAI para simular mis órdenes con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
+        <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
+      </>}
+      {message&&<p role="status">{message}</p>}
+      <h3>Simulación con mi voz</h3>
+      <p>Cada noche a las 03:05 Niza vuelve a escuchar hasta 12 órdenes con la versión publicada y se anota qué acción elige. No ejecuta nada.</p>
+      {r&&(r.simulated?<>
+        <p><b>{r.ok} de {r.simulated}</b> con la acción correcta · {r.step} con una consulta previa · {r.other+r.none} con error</p>
+        {!!r.regressions&&<p role="alert"><b>{r.regressions}</b> {r.regressions===1?"orden que antes entendía y ahora no":"órdenes que antes entendía y ahora no"}.</p>}
+        {!!r.recovered&&<p>{r.recovered} {r.recovered===1?"orden corregida":"órdenes corregidas"} respecto de la simulación anterior.</p>}
+        {r.confusions.map(c=><p key={c.expected+c.heard}>Debía «{name(c.expected)}» y eligió «{name(c.heard)}» · {c.count}</p>)}
+      </>:<p>{r.examples?r.examples+" ejemplos listos. Aún no hay simulaciones.":"Aún no hay ejemplos. Las órdenes que terminan bien entran solas; las que fallan puedes marcarlas abajo."}</p>)}
+      <h3>{status.entries.length} {status.entries.length===1?"grabación":"grabaciones"}</h3>
+      <button disabled={busy} onClick={()=>{setMessage("");void load();}}>Actualizar</button>
+      {!!status.entries.length&&<button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar todas tus grabaciones? No se pueden recuperar."))void change("clear","Grabaciones eliminadas.");}}>Eliminar todas</button>}
+      {status.entries.slice(0,shown).map(item=><Row key={item.id} item={item} run={runs.get(item.id)} goals={status.goals}
+        onRun={run=>setStatus(s=>s&&{...s,runs:[...s.runs.filter(x=>x.id!==run.id),run]})}
+        onDelete={()=>setStatus(s=>s&&{...s,entries:s.entries.filter(x=>x.id!==item.id),runs:s.runs.filter(x=>x.id!==item.id)})}/>)}
+      {shown<status.entries.length&&<button onClick={()=>setShown(shown+20)}>Ver más</button>}
+    </>}
+  </section>;
+}

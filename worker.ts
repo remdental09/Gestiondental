@@ -1051,10 +1051,14 @@ const worker = {
     if(controller.cron==="* * * * *" && env.BUCKET){
       if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()%15===5)
         context.waitUntil(import("./app/niza-lab").then(m=>m.tick(env as unknown as Parameters<typeof m.tick>[0],controller.scheduledTime)));
+      // Biblioteca de voz autorizada: ensayo de las 03:05 de Chile, en su propia pasada para no demorar el informe.
+      if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()===5)
+        context.waitUntil(import("./app/niza-replay").then(m=>m.replayNight(env as unknown as Parameters<typeof m.replayNight>[0],controller.scheduledTime)).catch(()=>undefined));
       if(env.DB&&new Date(controller.scheduledTime).getUTCMinutes()===15)
         context.waitUntil(env.DB.prepare("DELETE FROM niza_sideband_returns WHERE expires_at<=?").bind(Date.now()).run().catch(()=>undefined));
       const bucket=env.BUCKET;
       context.waitUntil(import("./lib/niza-audio-vault").then(m=>m.purgeVoiceIncidents(bucket)));
+      context.waitUntil(import("./app/niza-replay").then(m=>m.purgeLibrary(bucket)).catch(()=>undefined));
     }
     // Trabajo independiente del guardián de voz. Nunca se escribe desde MCP.
     if(controller.cron==="* * * * *" && env.DB && typeof __NIZA_COMMIT__==="string" && typeof __BUILD_TIME__==="string"){

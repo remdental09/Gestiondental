@@ -3,6 +3,7 @@
 import {useEffect,useState} from "react";
 import type {realPanel} from "@/app/niza-real-incidents";
 import {NizaVoiceIncidents} from "@/components/niza-voice-incidents";
+import NizaVoiceLibrary from "@/components/niza-voice-library";
 import ConversationLab from "@/components/niza-conversation-lab";
 import {operationStages,tools,results,signals,browsers,modes,platforms,type Operation} from "@/lib/niza-operations";
 import {traceCodeLabels} from "@/lib/live-diagnostic-trace";
@@ -91,6 +92,7 @@ export default function SimulationPage(){
    <button onClick={()=>refresh(n=>n+1)}>Actualizar incidentes</button>
    {selection&&<button onClick={()=>{history.replaceState(null,"",location.pathname);select("");page(0);}}>Ver últimas 24 horas</button>}
   </header>
+  {!selection&&<NizaVoiceLibrary/>}
   <section><h2>{selection?"Operación seleccionada":"Últimas 24 horas"}</h2>
    {error?<p role="alert">{error}</p>:!report?<p>Consultando operaciones…</p>:<>
     <p>{report.total} {report.total===1?"registro":"registros"} para revisar · {report.flows} {report.flows===1?"recorrido":"recorridos"} · {when(report.at)}</p>
@@ -103,8 +105,8 @@ export default function SimulationPage(){
     {offset+60<report.total&&<button onClick={()=>page(offset+60)}>Siguiente</button>}
    </>}
   </section>
-  <section><h2>Mis grabaciones privadas</h2>
-   <p>Activa la captura antes de iniciar la voz en esta pestaña. Solo se conserva el tramo de un atasco autorizado. Las grabaciones se vinculan por operación exacta.</p>
+  <section><h2>Captura de un solo atasco</h2>
+   <p>Alternativa si no grabas todas tus sesiones. Activa la captura antes de iniciar la voz en esta pestaña. Solo se conserva el tramo de un atasco autorizado. Las grabaciones se vinculan por operación exacta.</p>
    <NizaVoiceIncidents/>
   </section>
   <details className="record"><summary>Seguimiento nocturno y grabaciones manuales</summary><ConversationLab/></details>
@@ -118,7 +120,8 @@ export default function SimulationPage(){
    .nsim header small{color:#92ead5;letter-spacing:.08em}.nsim .record small{color:#446676}
    .nsim button,.nsim select{font:600 15px system-ui;background:#d9f4ee;border:1px solid #a4dace;color:#103e3c;margin:5px 5px 5px 0;padding:11px 13px;border-radius:10px;min-height:44px;cursor:pointer;white-space:normal}
    .nsim summary,.nsim a{cursor:pointer;color:#185669;font-weight:700}.nsim .trace{margin:14px 0;padding:12px;background:#f2f6f8;border-radius:12px}
-   .nsim input[type=range],.nsim select{display:block;width:100%}.nsim audio{width:100%}
+   .nsim input[type=range],.nsim select{display:block;width:100%}.nsim audio{width:100%}.nsim h3{font-weight:700;font-size:18px;margin:18px 0 6px}
+   .nsim .consent{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.nsim .consent input{width:20px;height:20px;flex:none;margin-top:3px}.nsim button:disabled{opacity:.5;cursor:default}
   `}</style>
  </main>;
 }

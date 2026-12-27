@@ -6,6 +6,8 @@ import {engineLabels} from "../lib/niza-engine-health.ts";
 import {engineReport} from "./niza-engine-health-db.ts";
 import {budgetPdfDigest} from "../lib/budget-document-proof.ts";
 import {incidentVault} from "../lib/niza-audio-vault.ts";
+import {libraryOwner,readRuns} from "./niza-replay.ts";
+import {libraryReport} from "../lib/niza-voice-library.ts";
 import {readReal,summarizeReal} from "./niza-real-incidents.ts";
 
 const limitRows=25;
@@ -109,11 +111,17 @@ export async function ownVisualStatus(bucket:R2Bucket|undefined,secret:string|un
    note:"Solo metadatos de tu espacio personal durante la retención. Las capturas y enseñanzas se revisan en SpeakDent."};
  }catch{return {scope,status:"unavailable"};}
 }
+/** Resultado de los ensayos con la voz del propio desarrollador: solo nombres de acciones y conteos. */
+export async function ownVoiceReplays(bucket:R2Bucket|undefined,ownerId:string){
+ if(!bucket||!ownerId)return {status:"unavailable"};
+ try{return {status:"available",...libraryReport(await readRuns(bucket,await libraryOwner(ownerId)))};}
+ catch{return {status:"unavailable"};}
+}
 export async function readDiagnosticDetail(db:D1Database,bucket:R2Bucket|undefined,args:DetailArgs,now=Date.now(),visual?:{secret?:string;ownerId:string}){
- const [journeys,engines,incidents,night,privateVisual]=await Promise.all([
+ const [journeys,engines,incidents,night,privateVisual,voiceReplays]=await Promise.all([
   detailJourneys(db,args,now),detailEngines(db,now),readReal(db,now).then(r=>summarizeReal(r,now)),readNight(bucket,now),
-  ownVisualStatus(bucket,visual?.secret,visual?.ownerId??"",now),
+  ownVisualStatus(bucket,visual?.secret,visual?.ownerId??"",now),ownVoiceReplays(bucket,visual?.ownerId??""),
  ]);
- return {checkedAt:now,...journeys,engines:{period:"24h",...engines},automejora:{period:"24h",incidents,night,proposalsMeaning:"patrones de reparación sugeridos, no parches verificados"},
+ return {checkedAt:now,...journeys,engines:{period:"24h",...engines},automejora:{period:"24h",incidents,night,voiceReplays,proposalsMeaning:"patrones de reparación sugeridos, no parches verificados"},
   visual:{...privateVisual,description:"Los atascos, reintentos y etapas de rescate están en los recorridos. Capturas y audio no se exportan por este MCP."}};
 }

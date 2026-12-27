@@ -1,5 +1,15 @@
 # Estado del proyecto
 
+## Grabaciones de voz para el simulador · 27 de diciembre de 2026
+
+Cada desarrollador puede activar en el Centro de Simulación la grabación permanente de sus órdenes. Apagada por defecto; exige autorización expresa y solo vale en un espacio que administre. Se guarda un audio por turno con lo que recibió Live y la acción resultante, también si salió bien. No se guarda la sesión corrida, las pausas ni las frases sin acción ni fallo. Una conversación cercana tomada como orden sí puede quedar. El panel muestra «Grabando tus órdenes» con opción de detener.
+
+El depósito R2 `niza-voice/v1/` es distinto del de atascos: cifrado por cuenta, 30 días, sin acceso del otro desarrollador. El servidor exige permiso vigente y el acuse exacto en `niza_operations`. Retirar el permiso invalida los pases ya entregados. `niza-voice-runs/v1/` guarda solo nombres de acciones y resultados.
+
+A las 03:05 de Chile, `app/niza-replay.ts` ensaya hasta 12 órdenes por desarrollador con las instrucciones y funciones publicadas; una orden ya ensayada con la misma versión no se repite. Se anota la primera función elegida y se cierra sin ejecutarla. El ensayo no tiene la ficha ni la conversación previa, por eso las respuestas («sí») no se ensayan y las consultas previas se cuentan aparte. Sirve para comparar versiones. No corrige código ni reglas: el resumen se entrega al MCP de diagnóstico y toda corrección pasa por un PR.
+
+Pruebas: `tests/niza-biblioteca-voz.test.mjs`, `scripts/test-niza-voice-library-worker.mjs`, `scripts/test-niza-voice-library-browser.mjs`. Falta voz real y el ensayo contra GPT-Live real.
+
 ## Piloto Sideband de Niza · 27 de diciembre de 2026
 
 El Centro de Diagnóstico permite a desarrolladores en su espacio personal elegir observación o recuperación en este navegador. Por defecto está apagado. Hay 30 minutos para iniciar una sesión de GPT-Live 1.2. El piloto sigue hasta terminar la sesión o desconectarlo en el Centro. El cierre de consumo usa su vía previa. Se conserva WebRTC y un único ejecutor en el dispositivo para las 162 rutas.

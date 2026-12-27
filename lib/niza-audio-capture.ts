@@ -1,5 +1,6 @@
 import {needsEvidence,packRecording,type Recording,type PrivateState} from "./niza-audio-incident.ts";
 import type {Operation} from "./niza-operations.ts";
+import {libraryEndpoint,libraryEvent,mainEvent} from "./niza-voice-library.ts";
 import {recoveryWave} from "./niza-transcript-recovery.ts";
 
 export const incidentEndpoint="/api/live/voice-incidents?action=";
@@ -57,19 +58,30 @@ class Segment{
   wave(){return this.voiced>=1920?recoveryWave(this.frames,this.n):undefined;}
 }
 type Question={id:string;offer:string;said:string;audio?:Segment;order?:Segment;origin:string;turn:number};
-type Utterance={turn:number;live:string;final:boolean;reference:string;audio:Segment;question?:Question;sent?:boolean};
+type Utterance={turn:number;live:string;final:boolean;reference:string;audio:Segment;question?:Question;sent?:boolean;
+  calls?:Operation[];timer?:ReturnType<typeof setTimeout>};
 type Delivery=(e:Operation,body:Blob,signal:AbortSignal)=>Promise<boolean>;
 
-export async function uploadIncident(grant:Grant,receipt:Promise<boolean>|undefined,body:Blob,signal:AbortSignal){
+export async function uploadIncident(grant:Grant,receipt:Promise<boolean>|undefined,body:Blob,signal:AbortSignal,endpoint=incidentEndpoint){
   if(!receipt||signal.aborted)return false;
   let timeout:ReturnType<typeof setTimeout>|undefined;
   try{
     if(!await Promise.race([receipt,new Promise<false>(resolve=>{timeout=setTimeout(()=>resolve(false),15000);})])||
        signal.aborted||Date.now()>=grant.until)return false;
   }finally{clearTimeout(timeout);}
-  const res=await fetch(incidentEndpoint+"store",{method:"POST",body,cache:"no-store",signal,redirect:"error",
+  const res=await fetch(endpoint+"store",{method:"POST",body,cache:"no-store",signal,redirect:"error",
     headers:{"x-niza-grant":grant.grant}});
   return res.ok&&(await res.json() as {ok?:boolean}).ok===true;
+}
+
+/** Permiso permanente del desarrollador, si lo activó en el Centro de Simulación. Sin él no se graba. */
+export async function libraryPermit(signal:AbortSignal):Promise<Grant|undefined>{
+  try{
+    const res=await fetch(libraryEndpoint+"arm",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",signal,
+      body:"{}",headers:{"Content-Type":"application/json"}});
+    const data=res.ok?await res.json() as Partial<Grant>:undefined;
+    if(data?.grant&&data.scope&&Number(data.until)>Date.now())return data as Grant;
+  }catch{/* Una falla de red nunca enciende la grabación. */}
 }
 
 // Observador pasivo. Nunca accede a herramientas ni entrega texto al coordinador.
@@ -91,8 +103,11 @@ export class IncidentCapture{
   private current:()=>string;
   private question:()=>string|undefined;
   private send:Delivery;
+  // Biblioteca autorizada: se guarda cada turno y no solo los atascos.
+  private library:boolean;
   private notice:(state:"off"|"saved"|"missing")=>void;
-  constructor(until:number,scope:()=>string,question:()=>string|undefined,send:Delivery,notice:IncidentCapture["notice"]){
+  constructor(until:number,scope:()=>string,question:()=>string|undefined,send:Delivery,notice:IncidentCapture["notice"],library=false){
+    this.library=library;
     this.current=scope;this.question=question;this.send=send;this.notice=notice;
     this.expires=setTimeout(()=>this.stop(),Math.max(0,until-Date.now()));
   }
@@ -103,18 +118,29 @@ export class IncidentCapture{
     if(this.context!==context){this.clear();this.context=context;}
     if(this.pending&&this.pending.id!==this.question())this.pending=undefined;
     const now=Date.now();
-    for(const [turn,u] of this.turns)if(now-u.audio.created>200000&&!this.waiting(turn))this.turns.delete(turn);
+    for(const [turn,u] of this.turns)if(now-u.audio.created>200000&&!this.waiting(turn)){this.flush(u);this.turns.delete(turn);}
     if(this.pending?.order&&now-this.pending.order.created>200000)this.pending=undefined;
     return true;
   }
   clear(){
+    for(const u of this.turns.values())clearTimeout(u.timer);
     this.turns.clear();this.pending=undefined;this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
     for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
   }
-  stop(){
+  private uploads=new AbortController();
+  stop(deliver=false){
     if(this.cancel.signal.aborted)return;
+    if(!deliver)this.uploads.abort();
     this.cancel.abort();clearTimeout(this.expires);this.clear();this.notice("off");
+  }
+  /** Al colgar, el navegador no siempre avisa el cierre del canal: la biblioteca no depende de ese aviso. */
+  hangUp(){if(this.library)this.finish();}
+  /** Fin normal de la conversación: entrega lo ya oído. «Detener» descarta lo pendiente. */
+  finish(){
+    if(this.cancel.signal.aborted)return;
+    if(this.library&&this.current())for(const u of this.turns.values())this.flush(u);
+    this.stop(true);
   }
   frame(samples:Int16Array,voice:boolean,isolated:boolean){
     if(!this.valid())return;
@@ -155,8 +181,8 @@ export class IncidentCapture{
       this.turns.set(turn,u);
       if(this.turns.size>3){
         const free=[...this.turns.keys()].find(id=>id!==turn&&!this.waiting(id));
-        if(free!==undefined)this.turns.delete(free);
-        else if(this.turns.size>6)this.turns.delete(this.turns.keys().next().value!);
+        const old=free??(this.turns.size>6?this.turns.keys().next().value:undefined);
+        if(old!==undefined){this.flush(this.turns.get(old));this.turns.delete(old);}
       }
     }else if(!recovered&&!u.final&&!u.reference&&!this.pending&&!this.activeQuestion&&
        this.mic&&this.mic!==u.audio&&text!==u.live&&[...this.turns.values()].at(-1)===u&&
@@ -220,9 +246,26 @@ export class IncidentCapture{
     this.store(e,turn,e);
   }
   private store(e:Operation,turn:number,receipt:Operation){
-    if(!this.valid()||!needsEvidence(e)||this.skipped.has(turn))return;
+    if(!this.valid()||!(this.library?libraryEvent(e):needsEvidence(e))||this.skipped.has(turn))return;
     const u=this.turns.get(turn);
     if(!u||u.sent)return;
+    if(this.library){
+      // Un turno puede tener varias acciones: esperar a que se asiente y guardar una sola grabación.
+      (u.calls??=[]).push(e);this.receipts.set(e,receipt);
+      clearTimeout(u.timer);u.timer=setTimeout(()=>this.flush(u),8000);
+      return;
+    }
+    this.deliver(u,e,receipt);
+  }
+  private receipts=new WeakMap<Operation,Operation>();
+  private flush(u?:Utterance){
+    if(!u)return;
+    clearTimeout(u.timer);
+    const e=u.sent?undefined:mainEvent(u.calls??[]);
+    if(e)this.deliver(u,e,this.receipts.get(e)??e);
+  }
+  private deliver(u:Utterance,e:Operation,receipt:Operation){
+    const turn=u.turn;
     const q=u.question,clip=u.audio.wave();
     if(!clip){this.notice("missing");return;}
     const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:{order:clip};
@@ -230,7 +273,8 @@ export class IncidentCapture{
     const body=packRecording({...(state?.turn===turn?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
       origin:q?.origin??"",question:q?.said??"",offer:q?.offer??""},clips);
     u.sent=true;
-    const signal=this.cancel.signal;
-    void this.send(receipt,body,signal).catch(()=>false).then(ok=>{if(!signal.aborted)this.notice(ok?"saved":"missing");});
+    // En la biblioteca, colgar no corta una entrega ya preparada: el servidor vuelve a comprobar el permiso.
+    const signal=this.library?this.uploads.signal:this.cancel.signal;
+    void this.send(receipt,body,signal).catch(()=>false).then(ok=>{if(!this.cancel.signal.aborted)this.notice(ok?"saved":"missing");});
   }
 }

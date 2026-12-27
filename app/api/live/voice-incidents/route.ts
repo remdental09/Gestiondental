@@ -1,12 +1,13 @@
 import {env} from "cloudflare:workers";
 import {getChatGPTUser,personalIdOf,spaceRoleOf} from "@/app/chatgpt-auth";
 import {budgetPdfDigest} from "@/lib/budget-document-proof";
-import {bindings} from "@/app/niza-operations-db";
+import {operationExists} from "@/app/niza-operations-db";
 import {maxIncidentBytes,readRecording,type Entry} from "@/lib/niza-audio-incident";
 import {claim} from "@/app/niza-lab";
 import {aiLimitResponse,trackAi} from "@/app/ai-guard";
 import {pcm16} from "@/lib/niza-conversation";
 import {liveLab} from "@/lib/niza-live-lab";
+import {limitedBody as limited} from "@/lib/limited-body";
 import {incidentVault} from "@/lib/niza-audio-vault";
 
 export const runtime="edge";
@@ -15,17 +16,6 @@ const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nos
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers});
 const fail=(status:number)=>json({ok:false},status);
 
-async function limited(request:Request,max:number){
-  if(!request.body||Number(request.headers.get("Content-Length"))>max)return;
-  const reader=request.body.getReader(),buf=new Uint8Array(max);
-  let length=0;
-  for(;;){
-    const {done,value}=await reader.read();
-    if(done)return buf.subarray(0,length);
-    if(length+value.length>max){await reader.cancel();return;}
-    buf.set(value,length);length+=value.length;
-  }
-}
 export async function POST(request:Request){
   const url=new URL(request.url);
   if(request.headers.get("origin")!==url.origin)return fail(403);
@@ -47,12 +37,8 @@ export async function POST(request:Request){
       if(!bytes)return fail(413);
       const event=readRecording(bytes)?.info.event;
       if(!event||event.at<issued-60000||event.at>Date.now()+60000)return fail(400);
-      // «stalled» es la misma proyección de una operación sin cierre que usa el Centro.
       if(event.result==="stalled"&&Date.now()-event.at<180000)return fail(409);
-      const row=event.result==="stalled"?{...event,result:"running" as const}:event;
-      const match=await env.DB.prepare(`SELECT 1 FROM niza_operations WHERE id=? AND flow=? AND at_ms=? AND day=? AND build=?
-        AND platform=? AND browser=? AND mode=? AND tool=? AND result=? AND signal=? AND ms=? AND requested=?
-        AND confirmed=? AND checked IS ? AND points=?`).bind(...bindings(row)).first();
+      const match=await operationExists(env.DB,event);
       if(!match||!await vault.authorized(token))return fail(409);
       return await vault.store(event,bytes)?json({ok:true}):fail(409);
     }
