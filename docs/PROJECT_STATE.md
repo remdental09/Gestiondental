@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Manos libres al mostrar una pantalla en el teléfono · 28 de diciembre de 2026
+
+Al pedir «muéstrame», la franja inferior mantiene el regreso a Manos libres por voz o tocando Niza, el control para detener la grabación si está activa, el adjunto y el cierre. Los avisos ocupan una fila propia de hasta dos líneas. El resultado habitual queda disponible para lectores de pantalla sin tapar la agenda. Se conservan las advertencias de sincronización con Google. Regresión en `tests/niza-mobile-progress.test.mjs`.
+
 ## Recuperación de transcripción común a PC, iOS y Android · 28 de diciembre de 2026
 
 El último recorrido individual 4e89228d (27-dic, 23:32:50 Chile, iOS Safari, compilación 1798414477441) quedó en intent_unclear tras 4131 ms, solo voice_partial, sin herramienta nueva ni final registrado. El anterior 15e7096e también quedó parcial, y d9f7bc49 sí verificó la receta y envió el correo antes de esos dos recorridos. No se atribuye al audio perdido la causa exacta de 4e89228d sin una cronología propia. La regla existente recuperacion-transcripcion-turno se actualiza sin añadir otra regla al instructivo ni subir el límite del motor clínico.

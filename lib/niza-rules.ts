@@ -520,7 +520,7 @@ export const NIZA_RULES: NizaRule[] = [
     ancla: { texto: "Solo una petición expresa de ver, mostrar o abrir una vista autoriza mostrarla", modos: ["manos"] },
     codigo: { archivo: "lib/live-show-phrase.ts", contiene: "export function explicitMobileDisplay" },
     capaVoz: "En el teléfono «abre la ficha» significa consulta interna. Si internalAccess es true, comenta lo solicitado por voz sin decir que falló. Muestra la ficha solo si pide verla.",
-    origen: { fecha: "2026-12-18", motivo: "Manos libres: la pantalla del micrófono no se retira sola mientras el profesional maneja o atiende (fecha: primer registro en el historial actual)." },
+    origen: { fecha: "2026-12-18", motivo: "Manos libres: la pantalla del micrófono no se retira sola mientras el profesional maneja o atiende (fecha: primer registro en el historial actual). El 28-dic-2026 la franja de grabación tapaba la agenda al mostrarla. Se separan avisos y controles y se puede volver tocando Niza o por voz (tests/niza-mobile-progress.test.mjs)." },
     prueba: "tests/niza-mobile-explicit-display.test.mjs", estado: "vigente",
   },
   {

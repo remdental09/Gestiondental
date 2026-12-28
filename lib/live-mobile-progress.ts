@@ -1,6 +1,6 @@
 import { operationPhase } from "./live-orchestrator.ts";
 import { screenActivity } from "./live-screen-activity.ts";
-export type MobileProgress = { label: string; phase: "thinking" | "working" | "waiting" | "finished" | "error"; status: string };
+export type MobileProgress = { label: string; phase: "thinking" | "working" | "waiting" | "finished" | "error"; status: string; calendarWarning?: boolean };
 export const mobileThinking = (): MobileProgress => ({ label: "Preparar respuesta", phase: "thinking", status: "Niza está procesando tu solicitud" });
 const extra: Record<string, string> = {
   select_engine: "Preparar herramientas", fill_new_patient_form: "Completar ficha de ingreso",
@@ -59,7 +59,10 @@ export function mobileToolResult(current: MobileProgress, output: string): Mobil
     case "proposal": return { ...current, phase: "waiting", status: "Propuesta preparada; pendiente de revisión" };
     case "failed": return { ...current, phase: "error", status: "No se completó la acción" };
     case "partial": return { ...current, phase: "error", status: "Acción parcialmente completada" };
-    case "verified_success": return { ...current, phase: "finished", status: value.created === true && value.calendar === "pending" ? "Cita verificada · Google pendiente" : value.created === true && value.calendar === "queue-error" ? "Cita verificada · revisar Google" : "Resultado verificado" };
+    case "verified_success":
+      if (value.created === true && (value.calendar === "pending" || value.calendar === "queue-error"))
+        return { ...current, phase: "finished", calendarWarning: true, status: value.calendar === "pending" ? "Cita verificada · Google pendiente" : "Cita verificada · revisar Google" };
+      return { ...current, phase: "finished", status: "Resultado verificado" };
     default: return { ...current, phase: "finished", status: "Resultado recibido; Niza te informa" };
   }
 }
