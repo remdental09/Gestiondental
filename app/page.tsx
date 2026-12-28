@@ -91,6 +91,7 @@ import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { dictationWithNumbering, nizaToothLabel, numberingMatters } from "@/lib/dental-numbering-preference";
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
+import { localBudgetRows } from "@/lib/niza-budget-revision";
 import { DRAFT_TOOL_OPS, draftItems, draftRequest, type DraftResponse } from "@/lib/budget-draft-client";
 import { readDocumentProof, verifyBudgetDocument } from "@/lib/budget-document-proof";
 import { printBudgetLocally } from "@/lib/live-local-print";
@@ -1761,7 +1762,7 @@ export default function Home(){
     if(gone.length)setReleasedDraft(current=>current&&gone.includes(current.draftId)?null:current);
     if(gone.length&&shownDraft.current&&gone.includes(shownDraft.current.draftId)){shownDraft.current=null;if(budgetOriginRef.current)clearDraftOrigin();if(modalRef.current==="budget"||modalRef.current==="editBudget")setModal(null);}
     // Niza recibe las filas cortas (rows) y el resumen; las completas son solo para el editor abierto.
-    if(op==="compose"){const {items:_items,...short}=result;return short;}
+    if(op==="compose"){const {items:_items,...short}=result;return {...short,[localBudgetRows]:_items};}
     if(op==="create"||op==="get"||op==="edit")return {...result,numbering:voiceNumbering};
     return result;
   };

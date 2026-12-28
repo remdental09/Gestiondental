@@ -126,6 +126,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
+import { bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
 import { discreetBudgetOutput, dictatedAmount } from "@/lib/niza-budget-discretion";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
@@ -222,6 +223,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   const specialtyRef=useRef(onSpecialty);
   useEffect(()=>{specialtyRef.current=onSpecialty},[onSpecialty]);
   const budgetDraftPatientRef=useRef<number|null>(null);
+  const budgetHistory=useRef<BudgetHistory>([]);
   const budgetDraftIdRef=useRef<string|null>(null);
   const lastBudgetPatientRef=useRef<number|null>(null);
   const budgetActionRef = useRef(onBudgetAction);
@@ -3605,6 +3607,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     if(voiceInput&&("priceInput" in patch||"unitPrice" in patch))await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
                     for(const k of ["priceInput","unitPrice"])if(k in patch&&(!turnIsCurrent()||!dictatedAmount(patch[k],utteranceRef.current)))delete patch[k];
                     args.row=patch;
+                    if(current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftPatientRef.current===args.patientId&&budgetDraftIdRef.current===args.draftId)
+                      bindBudgetRevision(budgetHistory.current,args,originScope,true);
                   }
                   const tariffLookup=item.name==="search_budget_tariffs"||item.name==="edit_budget_draft"&&typeof row?.tariffKey==="string";
                   let lookupError="";
@@ -3707,7 +3711,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           :uncorrelatedDecision?{ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
-                          :await (budgetActionRef.current?.(item.name,input,undefined,input.save===true)??{ok:false,message:"Editor de presupuestos no disponible."});
+                          :await composeWithRevision(turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftIdRef.current===input.draftId&&budgetDraftPatientRef.current===input.patientId?budgetHistory.current:[],input,originScope,
+                            ()=>current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetTurnRef.current===composeTurn&&
+                              patientAtCall===screenRef.current?.patientId&&budgetDraftIdRef.current===input.draftId&&
+                              !isBudgetActionDenied(utteranceRef.current)&&!isBudgetSaveDenied(utteranceRef.current)&&!correctsMeanwhile(turnAtCall,utteranceRef.current,policy.tool),
+                            async body=>await (budgetActionRef.current?.(item.name,body,undefined,body.save===true)??{ok:false,message:"Editor de presupuestos no disponible."}));
                         result=checkedReceiptData(result,input.patientId);
                         if(priceReply&&pendingPrice&&result.reason==="price_reply_save_only"&&current()&&turnIsCurrent())
                           budgetPricesAskedRef.current={...pendingPrice,redirectTurn:composeTurn};
@@ -3843,6 +3851,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           spokenList={draft:singleListedBudget(result,args.patientId??patientAtCall)};
                       }
                       if(turnIsCurrent()&&originScope===handoffScope.current&&result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
+                      if(current()&&turnIsCurrent()&&originScope===handoffScope.current)
+                        budgetHistory.current=item.name==="list_budget_drafts"||item.name==="discard_budget_draft"?[]:rememberBudget(budgetHistory.current,result,originScope);
                       const previousPrice=budgetPricesAskedRef.current;
                       if(turnIsCurrent()&&originScope===handoffScope.current&&previousPrice&&(item.name==="list_budget_drafts"||result.discarded===true||result.ok===true&&typeof result.draftId==="string"&&(result.draftId!==previousPrice.draftId||typeof result.revision==="string"&&previousPrice.revision!==result.revision))){
                         budgetPricesAskedRef.current=null;

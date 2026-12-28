@@ -338,7 +338,7 @@ try{
    {patientId:1,target:'nuevo',save:true,items:[{treatment:'corona de zirconio',where:'3.6'},{treatment:'exodoncia simple',where:'4.8'}]});
   assert.equal(one.needsPriceDecision,true,JSON.stringify(one));assert.equal(one.items,undefined,'Niza recibe solo las filas cortas');assert.equal(one.rows.length,2);assert.equal(store.writes,writes1);
   assert.equal(await s.p.locator('[role=dialog]').count(),0,'no abre ventanas');
-  const priced=await s.run('350 mil, y guárdalo','make_budget',{patientId:1,target:'en_curso',save:true,revision:one.revision,items:[{index:0,price:'350 mil'}]});
+  const priced=await s.run('Trescientos cincuenta mil, y guárdalo','make_budget',{patientId:1,target:'en_curso',save:true,...(voice?{}:{revision:one.revision}),items:[{index:0,price:'350 mil'}]});
   assert.equal(priced.verified,true,JSON.stringify(priced));assert.equal(store.budgets.find(b=>b.id===priced.budgetId).items.reduce((s,i)=>s+i.amount,0),390000);
   if(voice){assert.equal(priced.totals,undefined);assert.doesNotMatch(JSON.stringify(priced),/350[.]?000|390[.]?000/);}else assert.equal(priced.totals.total,390000);assert.equal(priced.draftId,one.draftId);assert.equal(store.writes,writes1+1);
   const follow=await s.run('Guárdalo','save_budget_draft',{draftId:one.draftId});
