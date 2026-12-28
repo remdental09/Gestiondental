@@ -159,5 +159,11 @@
   "audio-revision-desarrolladores",
   "arancel-continuo",
   "voz-revision-unica",
-  "voz-inicio-aislado"
+  "voz-inicio-aislado",
+  "pieza-aislada",
+  "prestacion-fragmentada",
+  "fin-de-dictado",
+  "via-dudosa",
+  "caras-por-pieza",
+  "reintento-verificable"
 ]

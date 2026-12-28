@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Órdenes de voz incompletas · 28 de diciembre de 2026
+
+El panel comprueba la pieza, el tipo de prestación y las caras antes de aplicar una orden de voz. Espera el final de una evolución y distingue la petición de certificado. Dos avisos aclaran una vía dudosa o un reintento sin llamada. No sustituyen la autorización ni acreditan una escritura. Pruebas en niza-voz-completa.
+
 ## Revisión de turnos de voz · 28 de diciembre de 2026
 
 La rueda interrumpe el desplazamiento automático, sin pausar la cola de Niza. En composición, «según arancel» no equivale a buscar precios. Una coincidencia exacta conserva la prestación canónica. Los importes pendientes se mantienen al agregar filas y se revisan al guardar. La cita rectificada requiere revisión y la misma pregunta conserva su autorización pendiente, nunca la renueva. Un reintento idéntico de la misma pieza en el mismo turno tampoco genera otro permiso.

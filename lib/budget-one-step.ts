@@ -27,6 +27,15 @@ const better = (a: CatalogTariff, b: CatalogTariff) => Number(b.favorite) - Numb
 // implante, una provisoria y un retiro son prestaciones distintas, aunque compartan casi todo el nombre.
 const crownName = (s: string) => plain(s).replace(/\b(?:protesis fija unitaria|corona fija unitaria|pfu)\b/g, "corona unitaria")
   .replace(/\b(?:sobre|en|de) (?:un |el )?diente natural\b/g, "sobre diente natural").replace(/\bcirconio\b/g, "zirconio");
+// Una precisión del material puede referirse a la misma corona. No sustituir ni cobrar dos veces.
+function possibleCrownRevision(before:BudgetItem,next:BudgetItem){
+  if(before.teeth?.length!==1||next.teeth?.length!==1||before.teeth[0]!==next.teeth[0]||before.phase!==next.phase)return false;
+  const a=crownName(before.label),b=crownName(next.label);
+  const onImplant=/^corona\b.*\b(?:sobre implante|implanto ?soportada)\b/;
+  const generic=/^corona(?: unitaria)? (?:sobre implante|implanto ?soportada)(?: cad ?cam)?$/;
+  return onImplant.test(a)&&onImplant.test(b)&&(generic.test(a)||generic.test(b))
+    &&!/\b(provisoria|temporal|provisional|retiro|reparacion)\b/.test(a+" "+b);
+}
 function compatibleCrownTariff(query: string, tariff: CatalogTariff): boolean {
   const said = plain(query);
   if (!isCrownTreatment(said)) return true;
@@ -126,11 +135,11 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
     const treatment = canonical ?? spoken, where = text(row.where), saidPrice = text(row.price);
     const name = treatment || (typeof row.index === "number" ? items[row.index]?.label ?? "" : "") || "prestación";
     const price = saidPrice ? spokenPesos(saidPrice) : null;
-    if (saidPrice && price === null) problems.push({ treatment: name, reason: `no me quedó claro el valor «${saidPrice}»: ¿cuántos pesos son?` });
+    if (saidPrice && price === null && !/^(?:segun |usar |aplicar )?(?:(?:el|mi|tu) )?arancel$/.test(plain(saidPrice))) problems.push({ treatment: name, reason: `no me quedó claro el valor «${saidPrice}»: ¿cuántos pesos son?` });
     if (row.index !== undefined) {
       if (typeof row.index !== "number" || !items[row.index]?.label.trim()) problems.push({ treatment: name, reason: "esa prestación no está en el borrador" });
       else if (price !== null || discount !== undefined) patchRow(row.index, price, discount, name);
-      else if (!saidPrice) problems.push({ treatment: name, reason: "¿qué valor tiene?" });
+      else if (!saidPrice || /\barancel$/.test(plain(saidPrice))) problems.push({ treatment: name, reason: "¿qué valor tiene?" });
       continue;
     }
     if (!treatment) { problems.push({ treatment: name, reason: "¿qué tratamiento es?" }); continue; }
@@ -182,6 +191,10 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
       const index = items.findIndex((item) => itemKey(item) === itemKey(next));
       if (index >= 0) {
         patchRow(index, price, discount, treatment);
+        continue;
+      }
+      if(items.some(item=>possibleCrownRevision(item,next))){
+        problems.push({treatment,reason:"Ya hay una corona sobre implante en "+whereText(next)+". ¿Quieres editar la existente o agregar otra?"});
         continue;
       }
       items = [...items.filter((item) => item.label.trim() || item.amount), next];
