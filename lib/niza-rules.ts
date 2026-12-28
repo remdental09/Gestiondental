@@ -319,9 +319,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"rescate-visual-pc",tipo:"motor",motores:"base",
     orden:["rescate visual","no encuentro el botón"],ejemplo:"No encuentro el botón en esta ventana",
-    regla:"En PC usa find_ui_element por nombre y contexto. Exige referencia única vigente o pregunta. Video autorizado solo para orientarte. Solo desarrolladores autorizan pestaña y respaldo por jornada. Al colgar corta el video. Windows inicia y corta con permiso previo. Un reintento de video en 12 s. El respaldo autorizado conserva la imagen inicial aunque falle el envío. Enseñar solo sugiere etiquetas. Respeta permisos y confirmaciones. No repitas escrituras ni envíos.",
+    regla:"En PC usa find_ui_element por nombre y contexto. Exige referencia única vigente o pregunta. Video autorizado solo para orientarte. Solo desarrolladores autorizan pestaña y respaldo por jornada. Minimizar conserva el permiso. Selector y transmisión siempre visibles. Al colgar corta el video. Windows inicia y corta con permiso previo. Un reintento de video en 12 s. El respaldo autorizado conserva la imagen inicial aunque falle el envío. Enseñar solo sugiere etiquetas. Respeta permisos y confirmaciones. No repitas escrituras ni envíos.",
     codigo:{archivo:"lib/live-visual-rescue.ts",contiene:"visualObstacle"},
-    origen:{fecha:"2026-12-27",motivo:"Luis pidió un botón de rescate y respaldo por jornada con estado visible en Edge, sin transmitir entre llamadas. Tras 13 fallos de video en Edge, el PR #1272 separa la captura autorizada del envío y registra cada intento. Prueba de respaldo en scripts/test-niza-visual-history.mjs."},
+    origen:{fecha:"2026-12-27",motivo:"Luis pidió un botón de rescate y respaldo por jornada con estado visible en Edge, sin transmitir entre llamadas. Tras 13 fallos de video en Edge, el PR #1272 separa la captura autorizada del envío y registra cada intento. El 28-dic-2026 se pidió liberar espacio en pantalla. La X minimiza sin detener el respaldo y el aviso vuelve al transmitir. Prueba de minimización, transmisión y revocación en scripts/test-niza-visual-history.mjs."},
     prueba:"tests/niza-rescate-visual.test.mjs",estado:"vigente",
   },
   {
