@@ -25,6 +25,13 @@ export function compatibleRecovery(partial:string,full:string){
   const a=normalized(partial),b=normalized(full);
   return !!a&&!!b&&full.length<=600&&(b===a||b.startsWith(a+" "));
 }
+// A continuation of an ordinary dictation is not a new permission. An isolated
+// affirmative or the beginning of a correction must be resolved as a new input.
+function extendsOrdinaryPartial(previous:string,next:string){
+  const a=normalized(previous),b=normalized(next);
+  return !!a&&a!=="si"&&a!=="s"&&b.startsWith(a+" ")&&
+    !/^(?:no|pero|esper\w*|corrig\w*|cambi\w*|mejor|deten\w*|cancel\w*)\b/.test(b.slice(a.length+1));
+}
 export function recoveryWave(frames:readonly Int16Array[],samples:number):Blob{
   const buf=new ArrayBuffer(44+samples*2),v=new DataView(buf);
   const ascii=(offset:number,s:string)=>{for(let i=0;i<s.length;i++)v.setUint8(offset+i,s.charCodeAt(i));};
@@ -70,7 +77,7 @@ export class TranscriptRecovery {
   private lost(stage:CaptureLoss){
     const question=this.clip?.question??this.env.question?.();
     if(question)this.loss={question,stage};
-    if(this.env.android&&this.clip?.stamp)this.env.captureLoss?.(stage);
+    if(this.clip?.stamp)this.env.captureLoss?.(stage);
   }
   // Solo códigos cerrados. Nunca adjuntar audio, palabras ni el identificador de pregunta.
   captureStage(question?:string){
@@ -103,9 +110,9 @@ export class TranscriptRecovery {
     this.finished=false;
   }
   cancel(){this.armed=undefined;this.erase();this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
-  interrupt(){if(this.clip)this.lost("capture_interrupted");this.env.suspendAuthority();this.cancel();}
+  interrupt(stage:CaptureLoss="capture_interrupted"){if(this.clip||stage!=="capture_interrupted")this.lost(stage);this.env.suspendAuthority();this.cancel();}
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
-  nativeFinal(){this.cancel();}
+  nativeFinal(hasWords=true){if(hasWords)this.cancel();}
   speechStart(){if(!this.early?.stamp.question)this.early=undefined;if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
   /** Respuesta cerrada a la pregunta vigente, que espera o ya tiene en curso su transcripción. */
   private sealed(){const c=this.clip;return !!c?.ended&&!!c.question&&!this.finished&&!!(c.stamp||c.isolatedAnswer)&&c.question===this.env.question?.();}
@@ -135,16 +142,16 @@ export class TranscriptRecovery {
         this.overlap=true;this.env.unverifiedVoice?.();
         // La frase ya se grabó completa: que Niza empiece a hablar, o su eco, no obliga a botarla.
         if(this.sealed()){this.tick();return;}
-        this.interrupt();this.lost("capture_overlap");return;
+        this.interrupt("capture_overlap");return;
       }
       // La salida puede volver justo antes del cierre ordinario. Un tramo de
       // respuesta ya silencioso queda sellado sin copiar ni una muestra remota.
       // Se mantiene toda la espera y una voz nueva sigue cancelando el rescate.
       if(c&&!c.ended){
         const tail=c.samples-c.lastVoice;
-        // En Android también puede volver la salida entre 450 y 700 ms tras un
-        // dictado ordinario. No añadir al WAV el bloque que contiene la salida.
-        const completeOrder=this.env.android&&!c.question&&c.stamp&&!c.stamp.question&&this.same(c,c.stamp);
+        // La salida puede volver entre 450 y 700 ms tras un dictado ordinario
+        // en cualquier dispositivo. No añadir al WAV el bloque de salida.
+        const completeOrder=!c.question&&c.stamp&&!c.stamp.question&&this.same(c,c.stamp);
         if((c.question||completeOrder)&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
           this.seal(c,now+(QUIET-tail)*1000/RATE);
         }else{this.lost("capture_output");this.cancel();}
@@ -162,7 +169,7 @@ export class TranscriptRecovery {
       if(!armed||this.quietSamples<ANSWER_GAP||armed.scope!==scope||armed.question!==this.env.question?.()){
         // Aunque la voz nueva sea inutilizable, puede estar rectificando
         // una respuesta ya sellada. Tampoco debe sobrevivir el botón anterior.
-        this.overlap=true;this.env.unverifiedVoice?.();this.interrupt();this.lost("capture_early");return;
+        this.overlap=true;this.env.unverifiedVoice?.();this.interrupt("capture_early");return;
       }
       this.blocked=false;
     }
@@ -181,7 +188,7 @@ export class TranscriptRecovery {
       const early=this.early;this.early=undefined;
       if(early&&early.stamp.question===question&&early.stamp.scope===scope){
         const current=this.env.stamp();
-        const sameOrder=this.env.android&&!this.ambiguous&&current?.turn===early.stamp.turn&&
+        const sameOrder=!this.ambiguous&&current?.turn===early.stamp.turn&&
           current.partial===early.stamp.partial&&current.scope===scope&&!current.question;
         if(question?now-early.at<=300:sameOrder&&now-early.at<=150)this.partial(early.stamp,true);
       }
@@ -204,7 +211,7 @@ export class TranscriptRecovery {
   partial(stamp:RecoveryStamp,newTurn=false){
     const c=this.clip,now=this.env.now();
     // El navegador puede entregar el primer delta antes del primer bloque de Web Audio.
-    if(!c&&this.env.android&&!stamp.question&&!this.env.question?.()&&!this.blocked&&
+    if(!c&&!stamp.question&&!this.env.question?.()&&!this.blocked&&
        !this.ambiguous&&this.env.valid()&&this.env.scope()===stamp.scope&&normalized(stamp.partial)){
       // Un delta adelantado no autoriza una nueva orden ni se renueva con cada letra.
       if(!this.early||this.early.stamp.turn!==stamp.turn)this.early={stamp:{...stamp},at:now};
@@ -223,12 +230,12 @@ export class TranscriptRecovery {
     if(this.requested){
       // El cierre asíncrono conserva esta misma copia. Exigir el prefijo más reciente
       // al aceptar el audio, sin lanzar otra petición ni cambiar una confirmación.
-      if(this.env.android&&this.pending&&!newTurn&&c.stamp&&!stamp.question&&!stamp.review&&!c.stamp.review&&
-         normalized(stamp.partial).startsWith(normalized(c.stamp.partial)+" ")&&this.same(c,stamp)){
+      if(this.pending&&!newTurn&&c.stamp&&!stamp.question&&!stamp.review&&!c.stamp.review&&
+         extendsOrdinaryPartial(c.stamp.partial,stamp.partial)&&this.same(c,stamp)){
         c.stamp.partial=stamp.partial;
         return;
       }
-      if(c.stamp?.partial!==stamp.partial)this.cancel();
+      if(c.stamp?.partial!==stamp.partial){this.lost("capture_turn");this.cancel();}
       return;
     }
     c.stamp={...stamp};

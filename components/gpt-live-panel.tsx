@@ -2057,7 +2057,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed")
             review.output(message.transcript??message.text,true);
         }catch{/* Solo diagnóstico. */}
-        if(!recovered&&message.type==="session.input_transcript.done")transcriptRecovery?.nativeFinal();
+        if(!recovered&&message.type==="session.input_transcript.done")transcriptRecovery?.nativeFinal(heardWords(message));
         reasoningRef.current?.handle(message);
         enginesRef.current?.handle(message);
         silenceTraceRef.current.push(traceLabel(message));

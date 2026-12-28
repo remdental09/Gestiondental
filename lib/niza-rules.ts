@@ -118,7 +118,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "recuperacion-transcripcion-turno", tipo: "motor", motores: "base",
     orden: ["transcripcion incompleta", "recupera la orden"], ejemplo: "Recupera la orden si la transcripción incompleta no termina",
-    regla: "Conserva la propuesta si falta el final de voz. Recupera solo audio aislado del mismo turno. Una respuesta rápida exige la pregunta exacta y palabras vinculadas. Una nueva intervención cancela el respaldo anterior. Si hay discrepancias, cambia la ficha o falta evidencia, pide aclaración sin repetir la escritura.",
+    regla: "Si falta el final o llega vacío, conserva la propuesta. En todo dispositivo, rescata solo audio aislado del mismo turno. Respuesta rápida: pregunta exacta y palabras vinculadas. Nueva voz, discrepancia, otra ficha o falta de evidencia: pide aclaración sin repetir escrituras.",
     codigo: { archivo: "lib/niza-transcript-recovery.ts", contiene: "TranscriptRecovery" },
     origen: { fecha: "2026-12-25", motivo: "Android e iOS registraron fragmentos sin final. En laboratorio una respuesta breve se perdía antes de solicitar el respaldo." },
     prueba: "tests/niza-transcript-recovery.test.mjs", estado: "vigente",
