@@ -117,7 +117,7 @@ import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/li
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { runListClinicalDocuments } from "@/lib/live-document-catalog";
-import { directDocumentTarget, pinDocumentDraft, draftStillCurrent, documentSaveHint, documentDictationFields, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
+import { directDocumentTarget, pinDocumentDraft, draftStillCurrent, dictationStillCurrent, documentSaveHint, documentDictationFields, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
 import { LivePhoneGuard } from "@/lib/live-phone-guard";
@@ -4150,8 +4150,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                     const target=fields&&id?directDocumentTarget({...fields,patientId:id},screenRef.current?.patientId,live?.patientId,channel):undefined;
                     // Continuar en el editor original. Una respuesta tardía del estructurador no puede cambiar de propuesta.
                     const current=()=>samePatient(id)&&originScope===handoffScope.current&&channelRef.current===channel&&
-                      (draftAtCall?draftStillCurrent(draftAtCall,channel,getLiveDocumentHandler(),{kind:specialistArgs.kind,patientId:id,
-                        expectedRevision:draftAtCall.revision,save:true}):!pinDocumentDraft(channel,getLiveDocumentHandler(),id,specialistArgs.kind));
+                      dictationStillCurrent(draftAtCall,channel,getLiveDocumentHandler(),id,specialistArgs.kind);
                     let filled:Record<string,unknown>={blocked:true,reason:"doc_missing",message:"Verifica la ficha y el borrador antes de aplicar el dictado."};
                     const direct=target?.mode==="direct"&&(draftAtCall?.mode==="direct"||!displayAllowed);
                     if(fields&&id&&target&&target.mode!=="blocked"&&current()){

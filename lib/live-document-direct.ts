@@ -67,8 +67,9 @@ export function pinDirectDraft(conversation:object,explicitPatient?:number){
   const draft=alive(live.session,conversation);
   if(!draft||explicitPatient!==undefined&&draft.patientId!==explicitPatient)return;
   const {patientId,kind,revision}=draft;
-  return {patientId, kind, revision, mode:"direct" as const, matches:(args:Record<string,unknown>)=>
-    alive(live.session,conversation)===draft&&draft.revision===revision&&args.kind===kind&&
+  const unchanged=()=>alive(live.session,conversation)===draft&&draft.revision===revision;
+  return {patientId, kind, revision, mode:"direct" as const, unchanged, matches:(args:Record<string,unknown>)=>
+    unchanged()&&args.kind===kind&&
     (args.patientId===undefined||args.patientId===patientId)&&args.expectedRevision===revision&&
     args.save===true&&args.newDraft!==true};
 }
@@ -272,12 +273,24 @@ export function pinDocumentDraft(conversation:object,handler:LiveDocumentHandler
   const useDirect=direct && (!requestedKind||requestedKind===direct.kind);
   if(!handler||!visible||requestedKind&&visible.kind!==requestedKind)return useDirect?direct:undefined;
   if(useDirect)return; // Dos propuestas posibles: nunca escoger por coincidencia de número.
-  const {revision,kind}=visible;
-  return {mode:"screen" as const,patientId:handler.patientId,revision,kind,handler,matches:(args:Record<string,unknown>)=>{
+  const {revision,kind,version}=visible;
+  const unchanged=()=>{
     const now=handler.draft?.();
-    return !!now?.current&&now.kind===kind&&now.revision===revision&&args.expectedRevision===revision&&
+    return now?.kind===kind&&now.revision===revision&&now.version===version;
+  };
+  return {mode:"screen" as const,patientId:handler.patientId,revision,kind,handler,unchanged,matches:(args:Record<string,unknown>)=>{
+    return unchanged()&&!!handler.draft?.()?.current&&args.expectedRevision===revision&&
       args.kind===kind&&(args.patientId===undefined||args.patientId===handler.patientId)&&args.save===true&&args.newDraft!==true;
   }};
+}
+/** Aplicar el dictado solo requiere el mismo editor sin cambios. Guardar exige además una revisión leída. */
+export function dictationStillCurrent(pin:ReturnType<typeof pinDocumentDraft>,conversation:object,handler:LiveDocumentHandler|null,
+  patientId:number|undefined,kind:unknown){
+  if(!patientId||!isLiveDocumentKind(kind))return false;
+  const now=pinDocumentDraft(conversation,handler,patientId,kind);
+  if(!pin)return !now && !(handler?.patientId===patientId&&handler.draft?.()?.kind===kind);
+  return pin.patientId===patientId&&pin.kind===kind&&pin.unchanged()&&now?.mode===pin.mode&&
+    (pin.mode==="direct"||pin.handler===handler);
 }
 export function draftStillCurrent(pin:ReturnType<typeof pinDocumentDraft>,conversation:object,handler:LiveDocumentHandler|null,args:Record<string,unknown>){
   if(!pin||!pin.matches(args))return false;

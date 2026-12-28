@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {runDirectDocument,resetDirectDocument,documentDictationFields,directDocumentTarget,
- pinDocumentDraft,draftStillCurrent,documentSaveHint} from "../lib/live-document-direct.ts";
+ pinDocumentDraft,draftStillCurrent,dictationStillCurrent,documentSaveHint} from "../lib/live-document-direct.ts";
 import {ReviewReply,withdrawsReviewSave} from "../lib/niza-review-acceptance.ts";
 import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {validOperation} from "../lib/niza-operations.ts";
@@ -9,7 +9,8 @@ import {verifyDocumentWrite} from "../lib/live-document-verify.ts";
 
 const patient={id:1,name:"",email:""};
 const certificate={kind:"certificado",patientId:1,save:true,expectedRevision:1};
-const screen={patientId:1,draft:()=>({kind:"certificado",revision:1,current:true})};
+const version={};
+const screen={patientId:1,draft:()=>({version,kind:"certificado",revision:1,current:true})};
 function stored(init){const {kind,patientId,content}=JSON.parse(init.body);
  return {id:5,kind,patientId,status:"borrador",content:JSON.stringify(content)};}
 
@@ -135,5 +136,23 @@ test("Centro de Diagnóstico distingue propuesta, motivo de rechazo y ausencia d
    const row=finish("fill_clinical_document",{reason});
    assert.ok(row.points.some(p=>p.stage===reason),reason);
    assert.equal(row.result,reason==="doc_unknown"?"unverified":["doc_busy","doc_incomplete"].includes(reason)?"waiting":"blocked");
+ }
+});
+
+test("editor manual sin lectura de voz admite dictado sin autorizar guardado ni sobrescribir cambios posteriores",()=>{
+ resetDirectDocument();
+ const conversation={};
+ for(const revision of [0,1]){
+   let version={};
+   const handler={patientId:1,draft:()=>({version,kind:"certificado",revision,current:false})};
+   const pin=pinDocumentDraft(conversation,handler,1,"certificado");
+   const current=()=>dictationStillCurrent(pin,conversation,handler,1,"certificado");
+   assert.ok(current());
+   assert.ok(!draftStillCurrent(pin,conversation,handler,{...certificate,expectedRevision:revision}));
+   assert.ok(!dictationStillCurrent(pin,conversation,{...handler},1,"certificado"));
+   assert.ok(!dictationStillCurrent(pin,conversation,handler,2,"certificado"));
+   assert.ok(!dictationStillCurrent(pin,conversation,handler,1,"receta"));
+   version={};
+   assert.ok(!current());
  }
 });

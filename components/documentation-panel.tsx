@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Calculator, CheckCircle2, PenLine, Mail, FileDown, Search, ArrowLeft, ChevronRight, ClipboardCheck, ClipboardList, FlaskConical, Pill, FileCheck2, FilePlus2, FileText, LoaderCircle, Pencil, Printer, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
 import Image from "next/image";
@@ -534,13 +534,16 @@ function PatientDocuments({ patients, budgetCounts, onOpenBudgets, embeddedPatie
   useEffect(() => {
     if(!composing){voiceRef.current.key="";voiceRef.current.skipped=[];}
   },[composing]);
-  useEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
+  // Identidad opaca del contenido, incluso antes de la primera lectura de voz.
+  const editorVersion=useRef({});
+  useLayoutEffect(()=>{editorVersion.current={};},[content,patientId,kind,composing,editingDraftId,replacingId]);
+  useLayoutEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
   useEffect(() => {
     if (!patient) return;
     const handler: LiveDocumentHandler = { patientId: patient.id, draft:()=>{
       if(!composingRef.current)return;
       const voice=voiceRef.current;
-      return {kind:kindRef.current,revision:voice.revision,current:voice.key===JSON.stringify([patient.id,kindRef.current,contentRef.current,voice.skipped])};
+      return {version:editorVersion.current,kind:kindRef.current,revision:voice.revision,current:voice.key===JSON.stringify([patient.id,kindRef.current,contentRef.current,voice.skipped])};
     }, run: (args,request) => runVoiceRef.current(args,request) };
     setLiveDocumentHandler(handler);
     return () => clearLiveDocumentHandler(handler);
