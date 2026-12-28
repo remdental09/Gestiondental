@@ -130,12 +130,20 @@ test('«lo mismo» para los demás documentos: orden, receta magistral y consent
   assert.equal(liveDocumentNext('consentimiento', consent.content, consent.skipped).field, 'descripcion');
 });
 
+// Delimitar el ejecutor por su registro, sin incluir los controles manuales del JSX.
+function documentVoiceSource() {
+  const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
+  const start = panel.indexOf('const runVoice:');
+  const end = panel.indexOf('runVoiceRef.current = runVoice;', start);
+  assert.ok(start >= 0 && end > start, 'falta el ejecutor de documentos por voz o su registro');
+  return panel.slice(start, end);
+}
+
 test('emitir con QR e imprimir también por voz: pide el sí hablado y no usa cuadros de confirmación', () => {
   const [tool] = liveDocumentFunctions;
   for (const key of ['emit', 'print', 'documentId']) assert.ok(tool.parameters.properties[key], key);
   assert.match(tool.description, /emit=true/);
-  const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
-  const voice = panel.slice(panel.indexOf('const runVoice'), panel.indexOf('useEffect(() => { contentRef.current'));
+  const voice = documentVoiceSource();
   assert.match(voice, /\/api\/documentos\/emitir/);
   assert.match(voice, /printNode\(/);
   assert.ok(!/window\.confirm/.test(voice), 'la voz no debe abrir cuadros de confirmación');
@@ -144,8 +152,7 @@ test('emitir con QR e imprimir también por voz: pide el sí hablado y no usa cu
 });
 
 test('emitir o enviar por voz reconoce una receta guardada antes o desde la pantalla, no solo la guardada en esa llamada', () => {
-  const panel = readFileSync(new URL('../components/documentation-panel.tsx', import.meta.url), 'utf8');
-  const voice = panel.slice(panel.indexOf('const runVoice'), panel.indexOf('useEffect(() => { contentRef.current'));
+  const voice = documentVoiceSource();
   assert.match(voice, /selectDocumentByFolio\(known, patient\.id, docKind/);
   assert.match(voice, /params\.set\("id", String\(args\.documentId\)\)/);
   assert.match(voice, /anulado o reemplazado/);

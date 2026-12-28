@@ -117,7 +117,7 @@ import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/li
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { runListClinicalDocuments } from "@/lib/live-document-catalog";
-import { directDocumentTarget, pinDirectDraft, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
+import { directDocumentTarget, pinDocumentDraft, draftStillCurrent, dictationStillCurrent, documentSaveHint, documentDictationFields, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
 import { LivePhoneGuard } from "@/lib/live-phone-guard";
@@ -2184,7 +2184,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(input)hints={...hints,direction:input.direction,section:input.section,kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
                 print:input.print,downloadPdf:input.downloadPdf,emit:input.emit,resume:input.resume,differentPerson:input.differentPerson};
 
-            const draftAtCall=!startsInChat&&item.name==="fill_clinical_document"?pinDirectDraft(channel,explicitScope):undefined;
+            const draftAtCall=item.name==="fill_clinical_document"||item.name==="structure_document_dictation"
+              ?pinDocumentDraft(channel,getLiveDocumentHandler(),explicitScope,input?.kind):undefined;
             const responseOutdated=()=>!startsInChat&&inputTurns.staleResponse(message);
             const diagnosticTurn=monitor.voice.bind(message,mode);
             try{review?.target(diagnosticTurn,explicitScope);}catch{/* Solo diagnóstico. */}
@@ -2336,10 +2337,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               // El destino implícito de un guardado por voz pertenece a la llamada,
               // no al borrador que pueda quedar activo cuando salga de la cola.
               const savingDocument=voiceInput&&policy.tool==="document_save";
-              const documentCurrent=()=>!savingDocument||(
+              const sameDraft=()=>draftStillCurrent(draftAtCall,channel,getLiveDocumentHandler(),callArgs);
+              const documentCurrent=()=>policy.tool!=="document_save"||sameDraft()&&(!savingDocument||
                 withdrawalsAtCall===reviewWithdrawalsRef.current&&!transcriptFreshRef.current&&
-                !withdrawsReviewSave(utteranceRef.current)&&
-                (draftAtCall?draftAtCall.matches(callArgs):!pinDirectDraft(channel,explicitScope)));
+                !withdrawsReviewSave(utteranceRef.current));
               const reviewCall=item.name==="save_clinical_review";
               const voiceReview=voiceInput&&reviewCall;
               const commandNow=(audit?:ReviewGateAudit)=>{
@@ -2823,13 +2824,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 ...(policy.tool==="print_budget"||policy.tool==="document_print"||policy.tool==="print_local_document"?{printRequested:false}:{}),
                 ...(["send_budget_email","send_appointment_email","document_email","digest_send"].includes(policy.tool)?{sent:false}:{}),
                 message:"El profesional retiró la orden. No se ejecutó. Conserva lo preparado y espera una nueva instrucción."});
-              let taskStop=retryReasoning||engineCall?undefined:blocked??coordinationStop??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              const draftStop=policy.tool==="document_save"&&!sameDraft()?{blocked:true,executed:false,saved:false,
+                reason:draftAtCall?"revision":"doc_missing",message:"Verifica el borrador activo, su ficha, tipo y revisión con fill_clinical_document. No pulses botones ni repitas el guardado."}:undefined;
+              const documentHint=!activeDialog()?documentSaveHint(item.name,callArgs,channel,getLiveDocumentHandler(),screenRef.current?.patientId,elementForRef):undefined;
+              let taskStop=retryReasoning||engineCall?undefined:blocked??draftStop??coordinationStop??documentHint??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               if(!retryReasoning&&!engineCall&&withdrawn()){
                 observe("order_declined","blocked");taskStop=withdrawal();
               }
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"gate_final":transcriptFreshRef.current?"gate_fresh":"gate_partial");
               clinicalMeasure?.causal(taskStop?"gate_block":"gate_pass");
+              if(taskStop&&taskStop===draftStop)observe(draftAtCall?"revision":"doc_missing","blocked");
+              if(taskStop&&taskStop===documentHint)observe("doc_route","blocked");
               if(taskStop&&taskStop===clinicalStop&&clinicalStopReason)observe(clinicalStopReason,"blocked");
               if(taskStop&&taskStop===coordinationStop)observe(patientConflict?"patient_mismatch":staleEffect||"stale_turn","blocked");
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
@@ -3838,13 +3844,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const found = documentPatientRef.current?.(directDoc) ?? { ok: false as const, message: "Los documentos no están disponibles." };
                   const stillHere = () => orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel && channel.readyState === "open" && screenRef.current?.patientId === patientAtCall;
                   if (!found.ok) output = JSON.stringify({ done: false, message: found.message });
-                  else if (!stillHere()||!documentCurrent()||savingDocument&&(!orderHolds()&&(!turnIsCurrent()||responseOutdated())||withdrawn()||draftAtCall&&draftAtCall.patientId!==directDoc)) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
+                  else if (!stillHere()||!documentCurrent()||policy.tool==="document_save"&&draftAtCall?.mode!=="direct"||savingDocument&&(!orderHolds()&&(!turnIsCurrent()||responseOutdated())||withdrawn()||draftAtCall&&draftAtCall.patientId!==directDoc)) output = JSON.stringify({ done: false, message: "La pantalla o la sesión cambió. Confirma el paciente antes de continuar. No se escribió nada." });
                   else {
                     const result = await runDirectDocument(callArgs, found.patient, { alerts: found.alerts, conversation: channel, request:docRequest });
                     if (typeof result.message === "string") setNavigationMessage(result.message);
                     const { contentSent, ...shown } = result as Record<string, unknown>;
                     output = JSON.stringify({ ...shown, state: screenState() });
-                    output = await trace.run("post_read", () => verifyDocumentWrite(callArgs, output, directDoc, async (patientId, documentId) => {
+                    if(shown.saved===true||shown.emitted===true)output = await trace.run("post_read", () => verifyDocumentWrite(callArgs, output, directDoc, async (patientId, documentId) => {
                       const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
                       if (!response.ok) throw new Error("lectura");
                       return response.json();
@@ -3859,13 +3865,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const handler = registered && screenRef.current?.patientId === registered.patientId && samePatient(registered.patientId) ? registered : null;
                   observe("form",handler?"ok":"blocked");
                   if(clinicalMeasure&&handler)monitor.scopeFor(clinicalMeasure,handler.patientId);
-                  const result = handler && (!savingDocument||documentCurrent()&&(orderHolds()||turnIsCurrent()&&!responseOutdated())&&!withdrawn()&&originScope===handoffScope.current&&!stopLedgerRef.current.stopped) ? await handler.run(docArgs,docRequest) : { done: false, message: opened.opened ? "No se alcanzó a abrir el formulario de documentos. Intenta de nuevo." : opened.message };
+                  const result = handler && documentCurrent() && (policy.tool!=="document_save"||draftAtCall?.mode==="screen"&&draftAtCall.handler===handler) && (!savingDocument||(orderHolds()||turnIsCurrent()&&!responseOutdated())&&!withdrawn()&&originScope===handoffScope.current&&!stopLedgerRef.current.stopped) ? await handler.run(docArgs,docRequest) : { done: false, blocked:true, reason:handler?"revision":"doc_missing", message: handler?"Cambió la propuesta. Revisa el documento antes de continuar.":opened.message };
                   if (typeof result.message === "string") setNavigationMessage(result.message);
                   await settle();
                   const { contentSent, ...shown } = result as Record<string, unknown>;
                   output = JSON.stringify({ ...shown, state: screenState() });
                   // Relectura del folio guardado o emitido: «verificado» solo si la base lo confirma.
-                  output = await trace.run("post_read", () => verifyDocumentWrite(docArgs, output, opened.patientId ?? screenRef.current?.patientId, async (patientId, documentId) => {
+                  if(shown.saved===true||shown.emitted===true)output = await trace.run("post_read", () => verifyDocumentWrite(docArgs, output, opened.patientId ?? screenRef.current?.patientId, async (patientId, documentId) => {
                     const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
                     if (!response.ok) throw new Error("lectura");
                     return response.json();
@@ -4138,21 +4144,30 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       ? {motor:item.name,prepared:true,shown:true,saved:false,doubtful:result.doubtful ?? [],warning:result.warning ?? null,message:"Propuesta abierta directamente en Anamnesis para revisión. Los campos en ámbar requieren confirmación. Todavía no se guardó."}
                       : {motor:item.name,prepared:true,shown:false,saved:false,message:"Primero abre la ficha del paciente identificado y vuelve a pedir la propuesta; el formulario no estaba disponible o ya tenía cambios en edición."});
                   } else if (item.name === "structure_document_dictation" && response.ok && result.content && typeof result.content === "object") {
-                    const opened = openDocumentsRef.current?.() ?? {opened:false,message:"Abre primero la ficha del paciente."};
-                    const registered = opened.opened && opened.patientId ? await waitLiveDocumentHandler(opened.patientId, 8000) : null;
-                  const handler = registered && screenRef.current?.patientId === registered.patientId && samePatient(registered.patientId) ? registered : null;
-                    observe("form",handler?"ok":"blocked");
-                    if (!handler) output = JSON.stringify({motor:item.name,prepared:false,shown:false,message:opened.message || "El formulario de documentos no se abrió."});
-                    else {
-                      const content = result.content as Record<string, unknown>;
-                      let medications: unknown = undefined;
-                      if (specialistArgs.kind === "receta" && typeof content.medicamentos === "string") {
-                        try { const parsed:unknown = JSON.parse(content.medicamentos); if (Array.isArray(parsed)) medications = parsed; } catch { /* conservar prescripción libre */ }
+                    const fields=documentDictationFields(specialistArgs.kind,result.content as Record<string,unknown>);
+                    const id=explicitScope??patientAtCall;
+                    const live=getLiveDocumentHandler();
+                    const target=fields&&id?directDocumentTarget({...fields,patientId:id},screenRef.current?.patientId,live?.patientId,channel):undefined;
+                    // Continuar en el editor original. Una respuesta tardía del estructurador no puede cambiar de propuesta.
+                    const current=()=>samePatient(id)&&originScope===handoffScope.current&&channelRef.current===channel&&
+                      dictationStillCurrent(draftAtCall,channel,getLiveDocumentHandler(),id,specialistArgs.kind);
+                    let filled:Record<string,unknown>={blocked:true,reason:"doc_missing",message:"Verifica la ficha y el borrador antes de aplicar el dictado."};
+                    const direct=target?.mode==="direct"&&(draftAtCall?.mode==="direct"||!displayAllowed);
+                    if(fields&&id&&target&&target.mode!=="blocked"&&current()){
+                      if(direct){
+                        const found=documentPatientRef.current?.(id);
+                        observe("direct",found?.ok?"ok":"blocked");
+                        if(found?.ok)filled=await runDirectDocument({...fields,patientId:id},found.patient,{alerts:found.alerts,conversation:channel,request:docRequest});
+                      }else{
+                        const opened=live?.patientId===id?{opened:true,patientId:id}:openDocumentsRef.current?.();
+                        const handler=opened?.opened&&opened.patientId===id?await waitLiveDocumentHandler(id,8000):null;
+                        const valid=handler&&current()&&getLiveDocumentHandler()===handler;
+                        observe("form",valid?"ok":"blocked");
+                        if(valid)filled=await handler.run({...fields,patientId:id},docRequest);
                       }
-                      const {medicamentos: _medications, ...fields} = content;
-                      const filled = await handler.run({kind:specialistArgs.kind,...fields,...(medications ? {medications} : {}),save:false});
-                      output = JSON.stringify({motor:item.name,...filled,prepared:true,shown:true,saved:false,warning:result.warning ?? null,message:"Propuesta escrita en el formulario de documentos. Revisa el contenido y las preguntas pendientes antes de guardar."});
                     }
+                    const prepared=filled.revision!==undefined&&!filled.blocked&&filled.done!==false&&!filled.problems;
+                    output=JSON.stringify({motor:item.name,...filled,prepared,shown:prepared&&!direct,saved:false,warning:result.warning??null});
                   } else output = JSON.stringify(response.ok ? {motor:item.name,prepared:true,saved:false,...result,message:"Propuesta de SpeakDent para revisar; confirma los datos antes de incorporarlos a la ficha."}
                     : {motor:item.name,prepared:false,saved:false,message:typeof result.error === "string" ? result.error : "El motor especializado no respondió. Usa las herramientas de SpeakDent para completar solo lo que el profesional dictó."});
                 } else if (item.name === "list_patient_evolutions" && callArgs.lastVisit === true) {

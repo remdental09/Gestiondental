@@ -956,10 +956,10 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "motor-documento-nuevo-abre", tipo: "motor", motores: "base",
     orden: ["nueva receta", "nuevo certificado", "nueva orden", "nuevo consentimiento", "necesito una"], ejemplo: "Necesito una nueva receta",
-    regla: "«Nueva receta», «nuevo certificado», «nueva orden», «nuevo consentimiento» son órdenes de apertura: fill_clinical_document con newDraft=true, sin listar los documentos anteriores.",
+    regla: "Nuevo documento: fill_clinical_document con newDraft=true, sin listar. Guarda en el mismo editor, ficha, tipo y revisión, sin buscar botones.",
     ancla: { texto: "son órdenes de apertura, no consultas" },
     codigo: { archivo: "lib/live-document.ts", contiene: "export function explicitNewDocumentKind" },
-    origen: { pr: 1066, fecha: "2026-12-18", motivo: "Listaba los documentos anteriores en vez de abrir uno nuevo." },
+    origen: { pr: 1066, fecha: "2026-12-18", motivo: "Listaba los documentos anteriores en vez de abrir uno nuevo. El 28-dic-2026 un folio de receta desvió el guardado del certificado visible." },
     prueba: "tests/niza-new-document.test.mjs", estado: "vigente",
   },
 

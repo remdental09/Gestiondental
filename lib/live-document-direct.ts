@@ -4,6 +4,8 @@
 // formulario en pantalla (components/documentation-panel.tsx): mismas preguntas, mismas reglas de guardado,
 // mismo «sí» único para el correo. Solo imprimir necesita la pantalla (el diálogo de impresión es del dispositivo).
 // Si la Documentación de ese paciente está abierta, se avisa con un evento para que se actualice sola.
+import { writeDraftOnce, type DraftWrite } from "./live-document-write.ts";
+import type { LiveDocumentHandler } from "./live-document-bridge.ts";
 import { parseMedications, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent } from "./clinical-documents.ts";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "./document-folio.ts";
 import { prepareLiveDocumentDelivery } from "./live-document-delivery.ts";
@@ -35,11 +37,11 @@ const FIELD_KEYS: Record<LiveDocumentKind, string[]> = {
 export const blankDocumentContent = (): ClinicalDocumentContent => ({ medicamentos: "", diagnostico: "", examenes: "", indicacion: "", prescripcion: "", instrucciones: "", motivo: "", observaciones: "", vigencia: "", procedimiento: "", descripcion: "", riesgos: "", alternativas: "", declaracion: "" });
 const contentHas = (kind: LiveDocumentKind, content: ClinicalDocumentContent) => FIELD_KEYS[kind].some(key => content[key]?.trim()) || (kind === "receta" && parseMedications(content.medicamentos).length > 0);
 
-type Session = { conversation: object | undefined; patientId: number; patientName: string; kind: LiveDocumentKind; content: ClinicalDocumentContent; skipped: string[]; revision: number; key: string; composing: boolean; at: number };
+type Session = DraftWrite & { conversation: object | undefined; patientId: number; patientName: string; kind: LiveDocumentKind; content: ClinicalDocumentContent; skipped: string[]; revision: number; key: string; composing: boolean; at: number };
 type Workspace = {
   session:Session|null;
   parked:Map<string,Session>;
-  delivery:{conversation:object|undefined;patientId:number;at:number}|null;
+  delivery:{conversation:object|undefined;patientId:number;kind:LiveDocumentKind;documentId:number;at:number}|null;
 };
 const workspace=():Workspace=>({session:null,parked:new Map(),delivery:null});
 const live=workspace();
@@ -65,8 +67,9 @@ export function pinDirectDraft(conversation:object,explicitPatient?:number){
   const draft=alive(live.session,conversation);
   if(!draft||explicitPatient!==undefined&&draft.patientId!==explicitPatient)return;
   const {patientId,kind,revision}=draft;
-  return {patientId, matches:(args:Record<string,unknown>)=>
-    alive(live.session,conversation)===draft&&draft.revision===revision&&args.kind===kind&&
+  const unchanged=()=>alive(live.session,conversation)===draft&&draft.revision===revision;
+  return {patientId, kind, revision, mode:"direct" as const, unchanged, matches:(args:Record<string,unknown>)=>
+    unchanged()&&args.kind===kind&&
     (args.patientId===undefined||args.patientId===patientId)&&args.expectedRevision===revision&&
     args.save===true&&args.newDraft!==true};
 }
@@ -132,7 +135,7 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
         if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
         doc = data.document;
         if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return {...direct,done:false,emitted:true,emailed:false,documentId:doc.id,message:"La receta cambió durante la emisión. No se envió; revisa el documento."};
-        scope.delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
+        scope.delivery = { conversation: deps.conversation, patientId: patient.id, kind:docKind, documentId:doc.id, at: Date.now() };
         notify(patient.id);
       } catch (failure) { return { ...direct, done: false, emitted: false, message: failure instanceof Error ? failure.message : "No se pudo emitir el documento." }; }
     }
@@ -168,12 +171,15 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
   const stored = alive(parked.get(keyForDocument) ?? null, deps.conversation);
   const same = active?.patientId === patient.id && active.kind === docKind ? active : null;
   const current = same ?? stored;
+  if(args.patientId!==undefined&&args.patientId!==patient.id)return {...direct,saved:false,blocked:true,reason:"patient_mismatch",message:"Verifica la ficha del documento."};
+  if(active?.pending||current?.pending)return {...direct,saved:false,blocked:true,reason:"doc_busy",message:"Ya se está guardando un documento."};
+  if(current?.uncertain)return {...direct,saved:false,uncertain:true,reason:"doc_unknown",message:"Consulta los documentos de esta ficha. No repitas un guardado sin verificar."};
+  if(args.save===true&&!same)return {...direct,saved:false,blocked:true,reason:"doc_missing",message:"No hay un borrador abierto de ese tipo. Reanúdalo y revisa el contenido antes de confirmar."};
   if (args.newDraft===true && current && contentHas(current.kind,current.content))
     return {...direct,done:false,blocked:true,message:"Ya hay un borrador de este tipo para este paciente. Reanúdalo antes de abrir otro."};
   if (active && !same) park(active,scope);
   parked.delete(keyForDocument);
   const opening = args.newDraft===true || !current;
-  if (opening && args.save === true) return { ...direct, saved: false, message: "No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar." };
   const state: Session = opening || !current
     ? { conversation: deps.conversation, patientId: patient.id, patientName: patient.name, kind: docKind, content: blankDocumentContent(), skipped: [], revision: current?.patientId === patient.id ? current.revision : 0, key: "", composing: true, at: Date.now() }
     : current;
@@ -181,7 +187,7 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
   const change = applyLiveDocument(docKind, base, args, state.skipped);
   const key = JSON.stringify([patient.id, docKind, change.content, change.skipped]);
   if (args.save === true && (Number(args.expectedRevision) !== state.revision || key !== state.key)) {
-    return { ...direct, saved: false, revision: state.revision, summary: liveDocumentSummary(docKind, base, patient.name), message: briefPrescription(docKind) ? "La receta cambió. Verifica que esté completa antes de continuar." : "El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar." };
+    return { ...direct, saved: false, reason:"revision", revision: state.revision, summary: liveDocumentSummary(docKind, base, patient.name), message: briefPrescription(docKind) ? "La receta cambió. Verifica que esté completa antes de continuar." : "El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar." };
   }
   state.skipped = change.skipped; state.content = change.content; state.at = Date.now();
   if (key !== state.key) { state.key = key; state.revision += 1; }
@@ -193,18 +199,17 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
   const info = { ...direct, kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: deps.alerts ?? [], revision: state.revision, ready, summary, canSaveDraft: contentHas(docKind, change.content) };
   if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: lead + "Pregunta: " + change.problems[0] };
   if (args.save === true) {
-    if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
-    if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
-    let saved: SavedDocument;
-    try {
-      const response = await request("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind: docKind, content: change.content }) });
-      const data = await readJson<{ document?: SavedDocument; error?: string }>(response);
-      if (!response.ok || !data.document) throw new Error(data.error || "No se pudo guardar el borrador.");
-      saved = data.document;
-    } catch (failure) { return { ...info, saved: false, message: failure instanceof Error ? failure.message : "No se pudo guardar." }; }
-    scope.session = null;
-    parked.delete(keyForDocument);
-    scope.delivery = { conversation: deps.conversation, patientId: patient.id, at: Date.now() };
+    if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, reason:"doc_incomplete", nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
+    if (!ready && !info.canSaveDraft) return { ...info, saved: false, reason:"doc_empty", message: "El documento está vacío; dicta al menos un dato." };
+    const receipt=await writeDraftOnce<SavedDocument>(state,request,{patientId:patient.id,kind:docKind,content:change.content});
+    if(!receipt.document)return {...info,saved:false,reason:receipt.reason,uncertain:receipt.reason==="doc_unknown",message:receipt.error};
+    const saved=receipt.document;
+    state.composing=false;
+    if(scope.session===state){
+      scope.session = null;
+      parked.delete(keyForDocument);
+      scope.delivery = { conversation: deps.conversation, patientId: patient.id, kind:docKind, documentId:saved.id, at: Date.now() };
+    }
     notify(patient.id);
     const folio = documentFolio(saved.id);
     if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: saved.id, folio, message: "Borrador pendiente guardado en la ficha. Puedes completarlo y editarlo después. No se emitió ni se envió." };
@@ -225,7 +230,14 @@ const validId = (value: unknown): value is number => typeof value === "number" &
 export type DirectTarget = { mode: "direct"; patientId: number } | { mode: "screen"; patientId?: number } | { mode: "blocked"; message: string };
 export function directDocumentTarget(args: Record<string, unknown>, screenPatientId: number | undefined, panelPatientId: number | undefined, conversation?: object, preferScreen=false): DirectTarget {
   if (args.patientId !== undefined && !validId(args.patientId)) return args.newDraft===true ? {mode:"blocked",message:"Identifica primero al paciente del nuevo documento."} : { mode: "screen" };
-  const pending = directDocumentPatientId(conversation);
+  // Un folio solo identifica una operación sobre ese folio. No participa al editar otro documento.
+  const active=alive(live.session,conversation);
+  const delivery=deliverable(conversation);
+  const receipt=delivery && delivery.kind===args.kind &&
+    (args.documentId===delivery.documentId || args.documentId===undefined && (args.emit||args.email||args.downloadPdf||args.print));
+  if(args.patientId===undefined&&receipt&&active&&active.patientId!==delivery.patientId)
+    return {mode:"blocked",message:"El folio y el borrador corresponden a fichas distintas. Identifica al paciente."};
+  const pending = receipt ? delivery.patientId : active?.patientId;
   const id = (args.patientId as number | undefined) ?? (args.newDraft===true ? screenPatientId : pending ?? screenPatientId);
   if (!validId(id)) return args.newDraft===true ? {mode:"blocked",message:"Identifica primero al paciente del nuevo documento."} : { mode: "screen" };
   if (screenPatientId !== undefined && screenPatientId !== id) {
@@ -248,8 +260,71 @@ export function directDocumentTarget(args: Record<string, unknown>, screenPatien
   }
   // La impresión física tiene prioridad sobre el motor de borradores sin pantalla.
   if (args.print === true && args.email !== true && args.downloadPdf !== true) return { mode: "screen", patientId: id };
-  if (hasDirectDocument(id, conversation)) return { mode: "direct", patientId: id };
+  if ((receipt && delivery.patientId===id) || (active?.patientId===id && active.kind===args.kind)) return { mode: "direct", patientId: id };
   if (panelPatientId === id) return { mode: "screen" };
   if (args.print === true && screenPatientId === id) return { mode: "screen" };
   return { mode: "direct", patientId: id };
+}
+
+// Capturar la instancia antes de encolar. Dos revisiones "1" en editores distintos no son intercambiables.
+export function pinDocumentDraft(conversation:object,handler:LiveDocumentHandler|null,patientId?:number,requestedKind?:unknown){
+  const direct=pinDirectDraft(conversation,patientId);
+  const visible=handler && (patientId===undefined||patientId===handler.patientId) ? handler.draft?.() : undefined;
+  const useDirect=direct && (!requestedKind||requestedKind===direct.kind);
+  if(!handler||!visible||requestedKind&&visible.kind!==requestedKind)return useDirect?direct:undefined;
+  if(useDirect)return; // Dos propuestas posibles: nunca escoger por coincidencia de número.
+  const {revision,kind,version}=visible;
+  const unchanged=()=>{
+    const now=handler.draft?.();
+    return now?.kind===kind&&now.revision===revision&&now.version===version;
+  };
+  return {mode:"screen" as const,patientId:handler.patientId,revision,kind,handler,unchanged,matches:(args:Record<string,unknown>)=>{
+    return unchanged()&&!!handler.draft?.()?.current&&args.expectedRevision===revision&&
+      args.kind===kind&&(args.patientId===undefined||args.patientId===handler.patientId)&&args.save===true&&args.newDraft!==true;
+  }};
+}
+/** Aplicar el dictado solo requiere el mismo editor sin cambios. Guardar exige además una revisión leída. */
+export function dictationStillCurrent(pin:ReturnType<typeof pinDocumentDraft>,conversation:object,handler:LiveDocumentHandler|null,
+  patientId:number|undefined,kind:unknown){
+  if(!patientId||!isLiveDocumentKind(kind))return false;
+  const now=pinDocumentDraft(conversation,handler,patientId,kind);
+  if(!pin)return !now && !(handler?.patientId===patientId&&handler.draft?.()?.kind===kind);
+  return pin.patientId===patientId&&pin.kind===kind&&pin.unchanged()&&now?.mode===pin.mode&&
+    (pin.mode==="direct"||pin.handler===handler);
+}
+export function draftStillCurrent(pin:ReturnType<typeof pinDocumentDraft>,conversation:object,handler:LiveDocumentHandler|null,args:Record<string,unknown>){
+  if(!pin||!pin.matches(args))return false;
+  const now=pinDocumentDraft(conversation,handler,pin.patientId,pin.kind);
+  return now?.mode===pin.mode&&(pin.mode==="direct"||pin.handler===handler);
+}
+
+/** Solo datos del tipo solicitado. Un dictado nunca aporta identidad, revisión ni comandos. */
+export function documentDictationFields(kind:unknown,content:Record<string,unknown>){
+  if(!isLiveDocumentKind(kind))return;
+  const args:Record<string,unknown>={kind,save:false};
+  for(const key of FIELD_KEYS[kind])if(typeof content[key]==="string")args[key]=content[key];
+  if(kind==="receta"&&typeof content.medicamentos==="string"){
+    try{const list=JSON.parse(content.medicamentos);if(Array.isArray(list))args.medications=list;}catch{/* texto libre */}
+  }
+  return args;
+}
+
+// Buscar no autoriza guardar. Devolver el método exacto sin pulsar ni prestar un permiso de otra acción.
+export function documentSaveHint(name:string,args:Record<string,unknown>,conversation:object,handler:LiveDocumentHandler|null,
+  screenId:number|undefined,resolve:(ref:string)=>Element|null|undefined){
+  if(args.hover||!["press_button","find_ui_element","click","scroll_to_element"].includes(name))return;
+  const pin=pinDocumentDraft(conversation,handler);
+  if(!pin||screenId!==undefined&&screenId!==pin.patientId||args.patientId!==undefined&&args.patientId!==pin.patientId)return;
+  const button=typeof args.ref==="string"?resolve(args.ref)?.closest("[data-niza-document-save]"):null;
+  const label=String(args.label??args.query??"").toLowerCase().trim().replace(/\s+/g," ");
+  const context=String(args.context??"").toLowerCase();
+  const documentLabel=label.replace(/^(?:botón |boton )?guardar (?:el |la )?/,"");
+  const exact=label!==documentLabel&&documentLabel===pin.kind.replace("_"," ");
+  const form=pin.mode==="screen"&&(!context||/document|certificado|receta|consentimiento|orden/.test(context));
+  if(!button&&(name==="click"||!(exact||form&&/^(?:bot[oó]n )?guardar(?: (?:cambios del )?borrador)?$/.test(label))))return;
+  if(button&&pin.mode!=="screen")return;
+  const proposal={kind:pin.kind,patientId:pin.patientId,expectedRevision:pin.revision,save:true};
+  if(!pin.matches(proposal))return {blocked:true,executed:false,reason:"revision",message:"Consulta el borrador actualizado con fill_clinical_document antes de confirmar."};
+  return {blocked:true,executed:false,reason:"doc_route",nextAction:"fill_clinical_document",proposal,
+    message:"No busques ni pulses botones. Solo con orden de guardar usa fill_clinical_document con esta propuesta. Si falta autorización, pregunta. No emitas ni envíes."};
 }
