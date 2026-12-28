@@ -165,6 +165,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Sigue estos pasos en la ficha». Origen: 2026-12-22: Las secuencias de pantalla se detenían en diez pasos y no distinguían la fila del control. Prueba: `tests/niza-tarea-ampliada.test.mjs`.
 - **controles-contexto-clinico**: Ante controles de distintas piezas o filas pregunta cuál. Si la pantalla tarda, comprueba otra vez sin repetir el clic.
   - Motor: todos. Ejemplo: «Editar la prestación». Origen: 2026-12-22: La visibilidad podía desempatar botones de distintas filas clínicas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
+- **correo-presupuesto-primer-si**: Tras el primer sí al correo preparado, envía una vez sin repetir la pregunta.
+  - Motor: presupuestos. Ejemplo: «Envía el presupuesto por correo». Origen: 2026-12-28: Repetir la solicitud de envío podía desplazar la confirmación al turno de la respuesta. Prueba: `tests/niza-coordination-all.test.mjs`.
 
 ### Confirmaciones por voz
 

@@ -2386,8 +2386,18 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               if(item.name==="mark_teeth"&&parsedInput&&dictatedChart&&callArgs.confirmationId===undefined&&patientAtCall===dictatedChart.patientId&&
                 reviewReplyRef.current.agreed(dictatedChart.id))callArgs={...callArgs,confirmationId:dictatedChart.id};
               if(voiceInput&&parsedInput&&isDelivery(policy.tool)){
-                const asked=voiceConfirmations.repeatedDelivery(item.name,callArgs,patientAtCall);
-                if(asked&&reviewReplyRef.current.answered(asked))callArgs={...callArgs,confirmationId:asked};
+                if(item.name==="send_budget_email"){
+                  const mail=voiceConfirmations.pendingBudgetMail(callArgs,patientAtCall);
+                  if(mail){
+                    // La herramienta puede llegar antes de la respuesta o de su transcripción.
+                    if(callArgs.confirmationId===undefined)await speechSignal.wait(()=>!reviewReplyRef.current.answered(mail.confirmationId),1500);
+                    if(reviewReplyRef.current.answered(mail.confirmationId))callArgs=mail;
+                    else callArgs={...callArgs,reviewId:mail.reviewId};
+                  }
+                }else{
+                  const asked=voiceConfirmations.repeatedDelivery(item.name,callArgs,patientAtCall);
+                  if(asked&&reviewReplyRef.current.answered(asked))callArgs={...callArgs,confirmationId:asked};
+                }
               }
               // Cobrar, eliminar, anular…: si Niza repite la misma orden sin decir que ya preguntó, vale el «sí» ya oído a esa pregunta.
               // Sin un «sí» claro no se vincula nada y se pregunta como siempre.

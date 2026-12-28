@@ -1446,6 +1446,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-28", motivo: "Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live." },
     prueba: "tests/niza-voz-completa.test.mjs", estado: "vigente",
   },
+  {
+    id: "correo-presupuesto-primer-si", tipo: "clic-espera", motores: "presupuestos",
+    orden: ["correo", "presupuest"], ejemplo: "Envía el presupuesto por correo",
+    regla: "Tras el primer sí al correo preparado, envía una vez sin repetir la pregunta.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "pendingBudgetMail" },
+    origen: { fecha: "2026-12-28", motivo: "Repetir la solicitud de envío podía desplazar la confirmación al turno de la respuesta." },
+    prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

@@ -129,13 +129,14 @@ export class VoiceConfirmationTurns {
     // Un reintento idéntico del odontograma en el mismo turno no cambia la pregunta.
     const sameMark=prior?.turn===this.turn()&&Number.isInteger(args.toothFDI)&&
       (name==="set_tooth_status"||name==="set_tooth_surface");
-    if(prior&&id(args.patientId)&&(versioned||sameMark)&&
+    const sameMail=name==="send_budget_email"&&id(args.budgetId)&&typeof args.reviewId==="string"&&!!args.reviewId;
+    if(prior&&id(args.patientId)&&(versioned||sameMark||sameMail)&&
        prior.scope===this.scope()&&prior.key===key&&prior.offer.question===question.replace(/\s+/g," ").trim().slice(0,400)&&
        pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now)){
       // Una relectura no renueva ni consume el permiso. Conserva el turno original
       // para una respuesta ya recibida y el de la presentación más reciente.
       if(name==="save_clinical_review")prior.presented=this.turn();
-      return sameMark?{...prior.offer,alreadyAsked:true,message:"La misma pregunta sigue pendiente. Escucha la respuesta sin volver a preguntar."}:prior.offer;
+      return sameMark||sameMail?{...prior.offer,alreadyAsked:true,message:"La misma pregunta sigue pendiente. Escucha la respuesta sin volver a preguntar."}:prior.offer;
     }
     this.revoke();
     const offer=this.question(name,args,question,now);
@@ -164,6 +165,15 @@ export class VoiceConfirmationTurns {
   /** Niza repitió el envío sin decir a qué pregunta responde (26-dic-2026, 19:16: se preguntó dos veces).
    * Solo ubica la pregunta vigente del mismo documento, paciente y ficha: no autoriza. El ejecutor vuelve a cotejar folio,
    * contenido y destinatario con ese permiso, y si algo cambió pregunta de nuevo. */
+  pendingBudgetMail(args:Args,patient:unknown){
+    const o=this.active();
+    if(!o||o.name!=="send_budget_email"||!id(args.patientId)||!id(args.budgetId)||
+      (patient!=null&&patient!==args.patientId)||typeof o.args.reviewId!=="string"||!o.args.reviewId||
+      (args.confirmationId!==undefined&&args.confirmationId!==o.id)||
+      Object.keys(args).some(k=>!["patientId","budgetId","reviewId","confirmationId"].includes(k)))return;
+    const exact={...args,reviewId:args.reviewId===undefined?o.args.reviewId:args.reviewId};
+    if(voiceActionKey(o.name,exact)===o.key)return {...exact,confirmationId:o.id};
+  }
   repeatedDelivery(name:string,args:Args,patient:unknown){
     const o=this.active();
     if(!o||o.name!==name||args.confirmationId!==undefined)return;

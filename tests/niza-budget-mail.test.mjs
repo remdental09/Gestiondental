@@ -1,3 +1,6 @@
+import { VoiceConfirmationTurns } from "../lib/niza-coordination.ts";
+import { ReviewReply } from "../lib/niza-review-acceptance.ts";
+import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NizaBudgetMail } from "../lib/niza-budget-mail.ts";
@@ -80,4 +83,32 @@ test("recibo reutilizado acredita el anterior sin contar otro envío",async()=>{
  deps.request=async(_,opts)=>Response.json({ok:true,...JSON.parse(opts.body).confirmation,receiptId:crypto.randomUUID(),replayed:true});
  const r=await m.run("send_budget_email",{reviewId:prepared.reviewId},true,deps);
  assert.equal(r.previouslyVerified,true);assert.equal(r.sent,false);
+});
+
+test("correo por voz: un sí tras preparar basta, incluso si se repite la llamada antes de la transcripción",async()=>{
+  for(const text of ["Sí","No","Sí, pero espera","",null]){
+    const mail=new NizaBudgetMail(), f=fixture(), name="send_budget_email";
+    const ids={patientId:7,budgetId:13};
+    const {reviewId}=await mail.run("prepare_budget_email",ids,false,f.deps);
+    const args={...ids,reviewId};
+    let turn=1;
+    const c=new VoiceConfirmationTurns(askVoiceConfirmation,()=>turn,()=>1), reply=new ReviewReply();
+    const {question}=await mail.run(name,args,false,f.deps);
+    const {confirmationId:id}=c.ask(name,args,question);
+    reply.offered(id,turn,question,name);
+    turn++;
+    const retry=c.pendingBudgetMail(ids,7);
+    const repeated=await mail.run(name,retry,false,f.deps);
+    const again=c.ask(name,args,repeated.question);
+    assert.ok(again.alreadyAsked);
+    reply.offered(again.confirmationId,turn,again.question,name);
+    reply.hear(turn,text??question);
+    if(reply.agreed(id)){
+      reply.grant(id);
+      const result=await mail.run(name,retry,reply.stands(id)&&takeVoiceConfirmation(name,retry),f.deps);
+      assert.equal(result.sent,true);
+    }
+    assert.equal(f.calls.filter(c=>c.url==="/api/presupuesto/enviar").length,text==="Sí"?1:0);
+    c.revoke();
+  }
 });
