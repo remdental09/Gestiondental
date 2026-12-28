@@ -77,6 +77,9 @@ export const checkpoints={
   intake_create:"Creación de ficha",intake_update:"Actualización del ingreso",intake_check:"Relectura de identidad",
   intake_context:"Contexto del ingreso",intake_busy:"Guardado en curso",intake_role:"Permiso para ingresar",
   direct:"Sin abrir formulario",form:"Formulario en pantalla",select_doc:"Selección de folio",content:"Validación del documento",
+  doc_missing:"Falta un borrador activo inequívoco",doc_conflict:"Otro documento en edición",doc_busy:"Guardado en curso",
+  doc_empty:"Borrador vacío",doc_incomplete:"Faltan campos del documento",doc_unknown:"Guardado sin recibo verificable",
+  doc_rejected:"Guardado rechazado por el servidor",doc_route:"Guardado por herramienta de documentos",
   draft:"Guardado del borrador",issue:"Emisión y QR",qualification:"Habilitación del profesional",author:"Profesional emisor",
   doc_check:"Relectura del documento",issued_check:"Documento emitido verificado",recipient:"Destinatario",
   sender:"Remitente",recipient_changed:"Destinatario modificado",pdf:"Generación del PDF",
@@ -180,7 +183,14 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
     if(v.reason==="stale_revision"||v.reason==="source_changed")step("revision","blocked");
     return;
   }
-  if(v.saved===false&&v.revision!=null&&!v.nextQuestion&&!points.some(p=>p.stage==="draft"))step("revision","blocked");
+  if(tool==="document_save"||tool==="fill_clinical_document"||tool==="structure_document_dictation"){
+    switch(v.reason){
+      case "doc_missing":case "doc_conflict":case "doc_empty":case "doc_rejected":case "revision":step(v.reason,"blocked");break;
+      case "doc_busy":case "doc_incomplete":step(v.reason,"waiting");break;
+      case "doc_unknown":step("doc_unknown","uncertain");break;
+      default:if(tool==="document_save"&&v.saved===false&&v.revision!=null&&!v.nextQuestion&&!v.problems&&!points.some(p=>p.stage==="draft"))step("revision","blocked");
+    }
+  }
   if(v.done===false&&Array.isArray(v.candidates)&&!v.needsVoiceConfirmation)step("select_doc","blocked");
   if(Array.isArray(v.problems)&&v.problems.length)step("content","blocked");
   if(v.printRequested===true||v.printed===false)step("doc_print",v.printRequested===true?"ok":"failed");
@@ -197,6 +207,9 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
   if(!Object.hasOwn(voiceTools,tool))return;
   const has=(stage:Point["stage"],code?:TraceCode)=>points.some(p=>p.stage===stage&&(!code||p.code===code));
   if(v.cancelled===true)return "cancelled";
+  if(has("doc_unknown"))return "unverified";
+  if(has("doc_busy")||has("doc_incomplete"))return "waiting";
+  if(has("doc_empty")||has("doc_rejected")||has("doc_missing")||has("doc_conflict"))return "blocked";
   if(v.verificationFailed===true)return "mismatch";
   if(tool==="make_budget"||tool==="save_budget_draft"){
     if(v.uncertain===true||v.verificationUnavailable===true)return "unverified";
@@ -242,7 +255,7 @@ export function voiceResult(tool:Tool,v:Data,points:Point[]):Result|undefined{
   if(v.downloadRequested===true)return "download";
   if(v.done===false||v.ok===false||v.saved===false&&tool==="document_save"||v.printed===false||v.downloadRequested===false)return "failed";
   if(tool==="document_issue"&&v.emitted===true)return v.verified===true?"verified":"unverified";
-  if(tool==="structure_document_dictation"&&v.shown===false)return "failed";
+  if(tool==="structure_document_dictation")return v.prepared===true?"ready":"failed";
   if(tool==="fill_clinical_document"&&v.ready===true)return "ready";
   if(tool==="list_clinical_documents"&&Array.isArray(v.documents))return "read";
 }

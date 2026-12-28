@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Continuidad de documentos de Niza · 28 de diciembre de 2026
+
+El dictado y el guardado siguen al mismo borrador, ficha, tipo, editor y revisión. El último folio directo sirve para su entrega. Buscar el botón de guardado devuelve la vía de documentos y no autoriza escribir. Si se pierde el recibo, el borrador en memoria impide repetir el envío. Verificar en el historial antes de continuar. Diagnóstico separa propuesta, rechazo previo al envío y escritura sin recibo.
+
 ## Bloqueos visibles en Día por box · 28 de diciembre de 2026
 
 Los cierres del profesional se pintan en rojo durante todo el intervalo, en todos sus boxes aunque no haya horarios base. Si solo hay un profesional activo se usa el ancho completo, igual que al filtrarlo. Cuando se ven varios se reserva una franja para cada profesional bloqueado y se mantienen disponibles los demás. Se conservan la vista de detalle, las excepciones de series y las validaciones al guardar.

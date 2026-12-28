@@ -32,6 +32,7 @@ import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
 import { consentTemplateProblem, newDocumentConflict, applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
+import { writeDraftOnce, type DraftWrite } from "@/lib/live-document-write";
 import { DIRECT_DOCUMENT_EVENT } from "@/lib/live-document-direct";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
@@ -111,14 +112,19 @@ const qrSvg = (url: string) => { const qr = qrcode(0, "M"); qr.addData(url); qr.
 /** Documento nuevo abierto desde otra pantalla (riel de la evolución): paciente, tipo y datos iniciales. Se monta con `key` = nonce. */
 export type DocumentStart = { patientId: number; kind: ClinicalDocumentKind; content?: Partial<ClinicalDocumentContent>; nonce: number };
 
-export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embeddedPatientId, start }: {
+type DocumentationProps = {
   patients: Patient[];
   budgetCounts: Record<number, number>;
   onOpenBudgets: (patientId: number) => void;
   /** Cuando se indica, el panel vive dentro de la ficha de ese paciente y no muestra selector. */
   embeddedPatientId?: number;
   start?: DocumentStart | null;
-}) {
+};
+export function DocumentationPanel(props:DocumentationProps) {
+  // Una ficha incrustada nueva no puede reutilizar campos, revisiones ni respuestas del editor anterior.
+  return <PatientDocuments key={props.embeddedPatientId??"selector"} {...props}/>;
+}
+function PatientDocuments({ patients, budgetCounts, onOpenBudgets, embeddedPatientId, start }:DocumentationProps) {
   const embedded = embeddedPatientId !== undefined;
   const [requestedPatientId, setPatientId] = useState(start?.patientId ?? embeddedPatientId ?? 0);
   const patientId = embedded ? (patients.some(item => item.id === embeddedPatientId) ? embeddedPatientId : 0) : patients.some(item => item.id === requestedPatientId) ? requestedPatientId : 0;
@@ -365,17 +371,21 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const contentHas = (k: ClinicalDocumentKind, c: ClinicalDocumentContent) => fields[k].some(field => c[field.key]?.trim()) || (k === "receta" && parseMedications(c.medicamentos).length > 0);
   const hasContent = contentHas(kind, content);
   const savingRef = useRef(false);
+  const writeRef=useRef<DraftWrite>({});
+  useEffect(()=>{writeRef.current={};},[patientId,composing,editingDraftId,replacingId,kind]);
   /** Guarda el borrador y abre su vista de impresión. Niza pasa el contenido y el tipo que acaba de escribir (el estado aún no se dibuja). */
-  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }, fetch:typeof globalThis.fetch=globalThis.fetch): Promise<{ document?: SavedDocument; error?: string }> => {
+  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }, fetch:typeof globalThis.fetch=globalThis.fetch): Promise<{ document?: SavedDocument; error?: string; reason?:string }> => {
     const docKind = voice?.kind ?? kind, docContent = voice?.content ?? content;
     if (!patient || !contentHas(docKind, docContent) || savingRef.current) return { error: !patient ? "No hay paciente elegido." : savingRef.current ? "Ya se está guardando." : "El documento está vacío." };
     savingRef.current = true;
     setSaving(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind: docKind, content: docContent, replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {}) }) });
-      const data = await response.json() as { document?: SavedDocument; error?: string };
-      if (!response.ok || !data.document) throw new Error(data.error || "No se pudo guardar el borrador.");
-      const saved = data.document;
+      const lock=writeRef.current;
+      const data=await writeDraftOnce<SavedDocument>(lock,fetch,{patientId:patient.id,kind:docKind,content:docContent,
+        replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {})});
+      if(lock!==writeRef.current)return {reason:"doc_unknown",error:"Cambió el formulario. Verifica la ficha original antes de continuar."};
+      if(!data.document){setError(data.error??"No se pudo guardar.");return data;}
+      const saved=data.document;
       const wasEditing = editingDraftId !== null;
       setDocumentsState(previous => {
         const others = previous.patientId === patient.id ? previous.documents : [];
@@ -398,6 +408,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const runVoiceRef = useRef<LiveDocumentHandler["run"]>(async () => ({}));
   const runVoice: LiveDocumentHandler["run"] = async (args,fetch=globalThis.fetch) => {
     if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
+    if(args.patientId!==undefined&&args.patientId!==patient.id)return {done:false,blocked:true,reason:"patient_mismatch",message:"Verifica la ficha del documento."};
     if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica el tipo de documento: receta, receta magistral, orden, certificado o consentimiento." };
     const docKind = args.kind;
     const templateProblem = consentTemplateProblem(args);
@@ -476,9 +487,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     }
     let base = contentRef.current;
     if(args.newDraft===true && (savingRef.current || composingRef.current && (editingDraftId!==null || replacingId!==null || contentHas(kindRef.current,contentRef.current))))return {done:false,blocked:true,message:"Hay un documento en edición. Guarda o cierra el borrador antes de abrir otro."};
-    if (args.templateId !== undefined && composingRef.current && kindRef.current !== docKind && contentHas(kindRef.current, contentRef.current)) return { done: false, blocked: true, message: "Hay otro borrador en curso. Guárdalo o ciérralo antes de aplicar la plantilla." };
+    if(savingRef.current)return {done:false,blocked:true,reason:"doc_busy",message:"Ya se está guardando el documento."};
+    if(composingRef.current&&kindRef.current!==docKind&&(editingDraftId!==null||replacingId!==null||contentHas(kindRef.current,contentRef.current)))
+      return {done:false,blocked:true,reason:"doc_conflict",message:"Hay otro borrador en curso. Guárdalo o ciérralo antes de cambiar de tipo."};
     const opening = args.newDraft===true || !composingRef.current || kindRef.current !== docKind;
-    if (opening && args.save === true) return {saved:false,message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
+    if (opening && args.save === true) return {saved:false,blocked:true,reason:"doc_missing",message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
     if (opening) {
       base = blankContent(); voice.skipped = []; voice.key = "";
     }
@@ -486,7 +499,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const key = JSON.stringify([patient.id, docKind, change.content, change.skipped]);
     // Una petición de guardado obsoleta no debe editar ni abrir un borrador.
     if (args.save === true && (Number(args.expectedRevision) !== voice.revision || key !== voice.key)) {
-      return {saved:false,revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:briefPrescription(docKind) ? "La receta cambió. Verifica que esté completa antes de continuar." : "El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
+      return {saved:false,reason:"revision",revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:briefPrescription(docKind) ? "La receta cambió. Verifica que esté completa antes de continuar." : "El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
     }
     voice.skipped = change.skipped;
     contentRef.current = change.content; kindRef.current = docKind; composingRef.current = true;
@@ -504,11 +517,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready, summary, canSaveDraft: contentHas(docKind, change.content) };
     if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: "Pregunta: " + change.problems[0] };
     if (args.save === true) {
-      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
+      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, reason:"doc_incomplete", nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
       if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: briefPrescription(docKind) ? "La receta cambió. Verifica los campos y confirma de nuevo." : "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
-      if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
+      if (!ready && !info.canSaveDraft) return { ...info, saved: false, reason:"doc_empty", message: "El documento está vacío; dicta al menos un dato." };
       const result = await saveDraft({ kind: docKind, content: change.content }, fetch);
-      if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
+      if (!result.document) return { ...info, saved: false, reason:result.reason, uncertain:result.reason==="doc_unknown", message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.skipped = []; voice.revision += 1;
       contentRef.current = blankContent(); composingRef.current = false;
       if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
@@ -518,13 +531,20 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }
       : { ...info, summary, message: liveDocumentSavePrompt(docKind, ready) + " Si autoriza guardar, llama save=true con expectedRevision " + voice.revision + "." + (briefPrescription(docKind) ? " Si ya pidió enviar, guarda sin otra pregunta y solicita email=true con el documentId devuelto. No recites el resumen." : "") };
   };
+  useEffect(() => {
+    if(!composing){voiceRef.current.key="";voiceRef.current.skipped=[];}
+  },[composing]);
   useEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
   useEffect(() => {
     if (!patient) return;
-    const handler: LiveDocumentHandler = { patientId: patient.id, run: (args,request) => runVoiceRef.current(args,request) };
+    const handler: LiveDocumentHandler = { patientId: patient.id, draft:()=>{
+      if(!composingRef.current)return;
+      const voice=voiceRef.current;
+      return {kind:kindRef.current,revision:voice.revision,current:voice.key===JSON.stringify([patient.id,kindRef.current,contentRef.current,voice.skipped])};
+    }, run: (args,request) => runVoiceRef.current(args,request) };
     setLiveDocumentHandler(handler);
     return () => clearLiveDocumentHandler(handler);
-  }, [patient]);
+  }, [patient?.id]);
 
   const activeContent = useMemo(() => {
     if (!activeDocument) return null;
@@ -747,7 +767,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {notice && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
         {kind === "receta" && (() => { const incomplete = editableMedications(content.medicamentos ?? "").filter(row => missingMedicationParts(row).length).length; return incomplete > 0 ? <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm font-semibold text-rose-800 ring-1 ring-rose-300" role="alert" data-testid="medication-incomplete">{incomplete === 1 ? "Hay 1 medicamento con datos por completar (marcado en rojo)." : `Hay ${incomplete} medicamentos con datos por completar (marcados en rojo).`} Complétalos antes de guardar la receta.</p> : null; })()}
-        <button type="button" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" data-niza-document-save="" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:cursor-not-allowed disabled:opacity-50">
           {saving ? <LoaderCircle className="size-4 animate-spin"/> : <FileCheck2 className="size-4"/>}{saving ? "Guardando…" : editingDraftId ? "Guardar cambios del borrador" : "Guardar borrador"}
         </button>
         </>}

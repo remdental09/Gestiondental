@@ -12,11 +12,14 @@ const tailPart=/(?:^| )(?:(?:a|al|para|de|del) (?:(?:el|la|mismo|misma) )*pacien
 const dropTail=(said:string)=>{let text=said;while(tailPart.test(text))text=text.replace(tailPart,"");return text;};
 export const neutralTail=(said:string)=>!!said&&!dropTail(said);
 
+const saveDraftReply=/^(?:(?:si|ya|dale|niza|por favor) )*(?:guardalo|guarda (?:el |este )?borrador|guarda el documento)(?: por favor| porfa| gracias)?$/;
 /** Lo que se dijo después de aceptar retira o cambia la propuesta. Ruido, «gracias» u otra conversación no lo hacen. */
 export function withdrawsReviewSave(heard:string):boolean {
   const text=aboutAction("save_clinical_review",heard);
   const said=words(text);
   if(!said)return false;
+  // Solo exceptuar una orden inequívoca. «Otro borrador» sigue retirando la propuesta.
+  if(!/[¿?]/.test(text)&&saveDraftReply.test(said))return false;
   return declinesClinicalWrite(text)||/^no\b/.test(said)||
     /\b(?:pero|espera\w*|corrig\w*|corrij\w*|cambi\w*|agreg\w*|anad\w*|falt\w*|quit\w*|borr\w*|modific\w*|equivo\w*|error|incorrect\w*|descart\w*|cancel\w*|detente|otr[ao] (?:pieza|paciente|ficha))\b/.test(said);
 }
@@ -123,6 +126,12 @@ export class ReviewReply {
   private affirms(text:string){
     const said=words(text);
     if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
+    // Una instrucción de guardado solo contesta al control de borrador que acaba de nombrarse.
+    if((this.name==="click"||this.name==="press_button")&&/^voy a pulsar guardar (?:cambios del )?borrador lo hago$/.test(this.question)){
+      if(/[¿?]/.test(text)||withdrawsReviewSave(text))return false;
+      return lateVoiceAffirmation(this.name,text)||
+        saveDraftReply.test(said);
+    }
     if(sends.has(this.name)){
       // «Sí» con tilde: «si mañana viene…» no es una respuesta.
       const first=said.replace(/^(?:(?:ya|po|bueno|niza|gracias) )+/,"");
