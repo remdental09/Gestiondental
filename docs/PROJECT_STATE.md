@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Confirmación manual después de la cita · 28 de diciembre de 2026
+
+En la agenda semanal, activar envío o reenvío de una cita terminada abre la vista previa. Solo la confirmación manual envía el mismo correo habitual con enlaces vencidos. Conserva las respuestas previas y la asistencia. No modifica el agendamiento ni los recordatorios automáticos.
+
 ## Rescate visual en escritorio · 28 de diciembre de 2026
 
 El control flotante se puede minimizar sin revocar el acceso ni interrumpir el respaldo. Al transmitir, el aviso vuelve a mostrarse y permite detener el rescate. El navegador gestiona su propio indicador de pestaña compartida.

@@ -67,8 +67,16 @@ export async function insertReminder(ownerId: string, eventId: number, startAt: 
   } catch { return false; }
 }
 /** Envío manual: reemplaza el recordatorio anterior de la misma cita (el enlace antiguo deja de valer). */
-export async function replaceReminder(ownerId: string, eventId: number, startAt: string, tokenHash: string, toEmail: string) {
+export async function replaceReminder(ownerId: string, eventId: number, startAt: string, tokenHash: string, toEmail: string, past = false) {
   const db = need(); await ensureMailTables(db);
+  if (past) {
+    // Conservar la respuesta original, su hora y cualquier aviso pendiente al profesional.
+    await db.prepare(`INSERT INTO appointment_reminders (owner_id,event_id,start_at,token_hash,to_email,sent_at)
+      VALUES (?,?,?,?,?,?) ON CONFLICT(owner_id,event_id,start_at) DO UPDATE SET
+      token_hash=excluded.token_hash,to_email=excluded.to_email,sent_at=excluded.sent_at`)
+      .bind(ownerId,eventId,startAt,tokenHash,toEmail,new Date().toISOString()).run();
+    return;
+  }
   await db.prepare("INSERT OR REPLACE INTO appointment_reminders (owner_id, event_id, start_at, token_hash, to_email, sent_at, response, responded_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)").bind(ownerId, eventId, startAt, tokenHash, toEmail, new Date().toISOString()).run();
 }
 export async function deleteReminder(ownerId: string, eventId: number, startAt: string) {
