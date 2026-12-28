@@ -130,7 +130,7 @@ async function sendCandidates(sender: MailSender, candidates: Awaited<ReturnType
 }
 
 /** A quién iría el correo manual de una cita: paciente reconocido, su correo y la hora. Lanza un error claro si no se puede. */
-async function manualTarget(ownerId: string, eventId: number) {
+async function manualTarget(ownerId: string, eventId: number, past = false) {
   const sender = await getSender(ownerId);
   if (!sender) throw new Error("Primero conecta el correo de envío.");
   const db = mailDb();
@@ -138,7 +138,13 @@ async function manualTarget(ownerId: string, eventId: number) {
   await ensureMailTables(db);
   const event = await eventForMail(db, ownerId, eventId);
   if (!event || event.status !== "confirmed") throw new Error("No encontré esa cita en la agenda.");
-  if (new Date(event.endAt).getTime() < Date.now()) throw new Error("Esa cita ya pasó.");
+  const end = Date.parse(event.endAt);
+  if (!Number.isFinite(end) || event.allDay) throw new Error("La cita no tiene un horario válido.");
+  if ((end <= Date.now()) !== past) throw new Error(past ? "La cita cambió. Revisa el horario." : "Esa cita ya pasó. Activa el envío desde la agenda.");
+  if (past && eventId > 0) {
+    const status = (await loadAttendance(ownerId))[`cal:${eventId}`];
+    if (status === "cancelada" || status === "reagendada") throw new Error("La cita está cancelada o reagendada.");
+  }
   const [patients, hints, profile] = await Promise.all([
     db.prepare("SELECT id, name, rut, phone, email FROM patients WHERE owner_id = ?").bind(ownerId).all<PatientRow>(),
     loadHints(ownerId).catch(() => ({} as Record<number, string>)),
@@ -151,18 +157,19 @@ async function manualTarget(ownerId: string, eventId: number) {
 }
 
 /** Vista previa para que el clínico vea a quién le enviará el correo antes de hacerlo. */
-export async function previewReminder(ownerId: string, eventId: number) {
-  const { event, patient, email, sender } = await manualTarget(ownerId, eventId);
+export async function previewReminder(ownerId: string, eventId: number, past = false) {
+  const { event, patient, email, sender } = await manualTarget(ownerId, eventId, past);
   const { day, time } = whenParts(event.startAt);
   const previous = await mailDb()?.prepare("SELECT sent_at, response FROM appointment_reminders WHERE owner_id = ? AND event_id = ? AND start_at = ?").bind(ownerId, event.id, event.startAt).first<{ sent_at: string; response: string | null }>();
-  return { eventId: event.id, patientId: patient.id, startAt: event.startAt, patientName: patient.name, email, day, time, from: sender.google_email, previousSentAt: previous?.sent_at ?? null, previousResponse: previous?.response ?? null };
+  return { past, eventId: event.id, patientId: patient.id, startAt: event.startAt, patientName: patient.name, email, day, time, from: sender.google_email, previousSentAt: previous?.sent_at ?? null, previousResponse: previous?.response ?? null };
 }
 
 /** Envía ya el correo de una cita (de cualquier día) con enlaces reales: al responder, la cita queda marcada en la agenda.
  * toSelf: llega al correo de envío del clínico (prueba) en vez del paciente. */
 export type AppointmentMailExpectation = { patientId: number; startAt: string; email: string; from: string; previousSentAt: string | null };
-export async function sendReminderNow(ownerId: string, eventId: number, toSelf = false, resend?: { previousSentAt: string }, expected?: AppointmentMailExpectation): Promise<string> {
-  const { sender, event, patient, email, profile } = await manualTarget(ownerId, eventId);
+export async function sendReminderNow(ownerId: string, eventId: number, toSelf = false, resend?: { previousSentAt: string }, expected?: AppointmentMailExpectation, past = false): Promise<string> {
+  if (past && (!expected || toSelf)) throw new Error("Abre la vista previa desde la agenda antes de enviar.");
+  const { sender, event, patient, email, profile } = await manualTarget(ownerId, eventId, past);
   const previous = await mailDb()?.prepare("SELECT sent_at FROM appointment_reminders WHERE owner_id = ? AND event_id = ? AND start_at = ?").bind(ownerId, event.id, event.startAt).first<{ sent_at: string }>();
   if (expected && (expected.patientId !== patient.id || expected.startAt !== event.startAt || expected.email !== email ||
       expected.from !== sender.google_email || expected.previousSentAt !== (previous?.sent_at ?? null))) {
@@ -172,12 +179,13 @@ export async function sendReminderNow(ownerId: string, eventId: number, toSelf =
   if (!toSelf && !previous && resend) throw new Error("El estado del correo cambió. Vuelve a abrir la vista previa.");
   const to = toSelf ? sender.google_email : email;
   const token = newToken();
-  const hash = await hashToken(token);
+  // El correo conserva su plantilla. El token tardío nunca es canjeable, incluso si cambia la hora de fin.
+  const hash = (past ? "expired:" : "") + await hashToken(token);
   const link = (answer: "si" | "no") => `${sender.base_url}/api/confirmar?t=${token}&a=${answer}`;
   const mail = reminderEmail({ patientName: patient.name, startAt: event.startAt, clinicName: profile?.clinicName, confirmUrl: link("si"), declineUrl: link("no"), message: sender.custom_message ?? undefined });
   await sendMailWithSender(sender, buildRawMessage({ from: sender.google_email, fromName: profile?.clinicName || undefined, to, replyTo: sender.google_email, ...mail, subject: (toSelf ? "[Prueba] " : "") + mail.subject }));
   // Gmail aceptó el mensaje. Ahora registramos el enlace sin borrar el anterior si Gmail falló.
-  try { await replaceReminder(ownerId, event.id, event.startAt, hash, to); }
+  try { await replaceReminder(ownerId, event.id, event.startAt, hash, to, past); }
   catch { throw new Error("Gmail aceptó el mensaje, pero no se pudo registrar el envío. Revisa la cita antes de volver a enviar."); }
   return toSelf ? `Prueba con la cita real de ${patient.name} (sus botones sí la confirman)` : `Correo enviado a ${patient.name} (${to})`;
 }
