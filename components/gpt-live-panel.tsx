@@ -126,6 +126,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
+import { discreetBudgetOutput, dictatedAmount } from "@/lib/niza-budget-discretion";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
@@ -3587,6 +3588,12 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   let tariff:VoiceTariff|undefined;
                   let protocolRows:unknown;
                   const row=args.row&&typeof args.row==="object"?args.row as Record<string,unknown>:null;
+                  if(item.name==="edit_budget_draft"&&row){
+                    const patch={...row};
+                    if(voiceInput&&("priceInput" in patch||"unitPrice" in patch))await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
+                    for(const k of ["priceInput","unitPrice"])if(k in patch&&(!turnIsCurrent()||!dictatedAmount(patch[k],utteranceRef.current)))delete patch[k];
+                    args.row=patch;
+                  }
                   const tariffLookup=item.name==="search_budget_tariffs"||item.name==="edit_budget_draft"&&typeof row?.tariffKey==="string";
                   let lookupError="";
                   if(tariffLookup){
@@ -3656,6 +3663,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                       if(redirectPrice)result=redirectPrice;
                       else if(item.name==="make_budget"){
                         const input:Record<string,unknown>={...args};
+                        const hasPrice=Array.isArray(input.items)&&input.items.some(raw=>raw&&typeof raw==="object"&&"price" in raw);
                         if(input.target==="en_curso"&&typeof input.draftId!=="string"&&input.budgetId===undefined&&budgetDraftIdRef.current&&budgetDraftPatientRef.current===input.patientId)input.draftId=budgetDraftIdRef.current;
                         const variantConflict=()=>turnIsCurrent()&&!transcriptFreshRef.current&&crownVariantMismatch(utteranceRef.current,input.items,getNizaNumbering());
                         const conflictAtCall=variantConflict();
@@ -3666,6 +3674,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                           await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500-pausedMs);
                           if(isBudgetSaveDenied(utteranceRef.current))delete input.save;
                         }
+                        if(hasPrice&&voiceInput)await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
+                        if(Array.isArray(input.items))input.items=input.items.map(raw=>{
+                          if(!raw||typeof raw!=="object"||!("price" in raw)||turnIsCurrent()&&dictatedAmount(raw.price,utteranceRef.current))return raw;
+                          const clean={...raw};delete clean.price;delete clean.priceIsTotal;delete input.save;return clean;
+                        });
                         const pendingPrice=pendingBudgetPrice();
                         const priceReply=turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceReplyRequiresSave(utteranceRef.current,pendingPrice,budgetTurnRef.current);
                         const priceTicket=budgetSaveConfirmationRef.current;
@@ -4659,6 +4672,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 }
               }
               if (mobileStep && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) setMobileProgress(mobileToolResult(mobileStep, output));
+              const discreet=voiceInput&&(budgetDraftTools.has(item.name)||["search_budget_tariffs","list_budget_protocols","list_patient_budgets","list_budget_treatments","send_budget_email","preview_budget_pdf","print_budget","get_visible_budget_draft"].includes(item.name));
+              if(discreet)output=discreetBudgetOutput(output);
               if (outputAwaitsAnswer(output)) awaitingAnswerRef.current = true;
               if (quiet && channelRef.current === channel && sameTurnAtCall() && voiceStatusRef.current === "connected")
                 quietQuestions.current?.ask(requiredQuestion(output));

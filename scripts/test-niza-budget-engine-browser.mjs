@@ -301,6 +301,7 @@ try{
      const done=await partial('Guárdalo','save_budget_draft',target);
      assert.equal(done.verified,true,JSON.stringify(done));
      assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.patientId,patientId);
+     assert.equal(store.budgets.find(b=>b.id===done.budgetId).items[0].amount,40000,'Niza no impone los 65 mil que la persona no dictó');
      ids.add(done.budgetId);
      assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.items.length,1);
      const retry=await partial('','save_budget_draft',target);
@@ -338,7 +339,8 @@ try{
   assert.equal(one.needsPriceDecision,true,JSON.stringify(one));assert.equal(one.items,undefined,'Niza recibe solo las filas cortas');assert.equal(one.rows.length,2);assert.equal(store.writes,writes1);
   assert.equal(await s.p.locator('[role=dialog]').count(),0,'no abre ventanas');
   const priced=await s.run('350 mil, y guárdalo','make_budget',{patientId:1,target:'en_curso',save:true,revision:one.revision,items:[{index:0,price:'350 mil'}]});
-  assert.equal(priced.verified,true,JSON.stringify(priced));assert.equal(priced.totals.total,390000);assert.equal(priced.draftId,one.draftId);assert.equal(store.writes,writes1+1);
+  assert.equal(priced.verified,true,JSON.stringify(priced));assert.equal(store.budgets.find(b=>b.id===priced.budgetId).items.reduce((s,i)=>s+i.amount,0),390000);
+  if(voice){assert.equal(priced.totals,undefined);assert.doesNotMatch(JSON.stringify(priced),/350[.]?000|390[.]?000/);}else assert.equal(priced.totals.total,390000);assert.equal(priced.draftId,one.draftId);assert.equal(store.writes,writes1+1);
   const follow=await s.run('Guárdalo','save_budget_draft',{draftId:one.draftId});
   assert.equal(follow.budgetId,priced.budgetId);assert.equal(store.writes,writes1+1,'sin duplicar');
   // «Déjalos por definir» basta para guardar sin valores (antes volvía a preguntar).
@@ -400,7 +402,11 @@ try{
     for(let i=0;out.length<2&&i<200;i++)await new Promise(r=>setTimeout(r,50));mock.send=send;return out});
    assert.equal(talk[0].ok,true,JSON.stringify(talk[0]));assert.equal(talk[1].rows?.length,2,JSON.stringify(talk[1]));
    const drop=await s.run('Descarta ese borrador','discard_budget_draft',{draftId:talk[1].draftId});
-   if(drop.needsVoiceConfirmation)await s.run('Sí','discard_budget_draft',{...drop.arguments,confirmationId:drop.confirmationId});
+   if(drop.needsVoiceConfirmation){
+    assert.deepEqual(drop.arguments.draftIds,[talk[1].draftId]);
+    const dropped=await s.run('Sí','discard_budget_draft',{...drop.arguments,confirmationId:drop.confirmationId});
+    assert.equal(dropped.discarded,true,JSON.stringify(dropped));
+   }
    ok('Sigue dictando '+tag);
   }
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
@@ -470,7 +476,8 @@ try{
   assert.equal(off.ok,false);assert.equal(off.offline,true);
   store.offline=false;
   const savedC=await s.run('Guárdalo','get_budget_operation_status',{},!voice?{transcriptDelay:3500}:{});
-  assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(savedC.totals.total,60000);
+  assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(store.budgets.find(b=>b.id===savedC.budgetId).items.reduce((s,i)=>s+i.amount,0),60000);
+  if(!voice)assert.equal(savedC.totals,undefined);else assert.equal(savedC.totals.total,60000);
   ok('C/D/E continuidad '+tag+' → '+(!voice?'voz':'chat'),'folio '+savedC.budgetId);
   // K: dos borradores de la misma ficha → pide elegir.
   const k1=await s.run('Nuevo presupuesto «Plan A» para la ficha 1','open_budget_draft',{patientId:1,newDraft:true,title:'Plan A'});
@@ -510,7 +517,7 @@ try{
  // I en navegador: la conexión se corta justo después de que el servidor creó el folio.
  const s=await session({width:1280,voice:true});
  const d=await s.run('Haz un presupuesto para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
- await s.run('Agrega resina','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
+ await s.run('Agrega resina por 85 mil','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
  store.loseNext=true;const writes=store.writes;
  const lost=await s.run('Guárdalo','save_budget_draft',{draftId:d.draftId});
  assert.equal(lost.uncertain,true,JSON.stringify(lost));
@@ -523,7 +530,7 @@ try{
  {
   const first=await session({width:390,voice:true});
   const d=await first.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
-  const edit=await first.run('Agrega resina','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
+  const edit=await first.run('Agrega resina por 85 mil','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
   assert.equal(edit.changed,true,JSON.stringify(edit));
   await first.close();
   const next=await session({width:390,voice:true});
@@ -540,7 +547,7 @@ try{
   await next.run('¿Está guardado?','get_budget_operation_status',{patientId:2});
   assert.equal(store.writes,writes+1);
   const another=await next.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
-  await next.run('Agrega resina','edit_budget_draft',{draftId:another.draftId,revision:another.revision,operation:'add',row:resina});
+  await next.run('Agrega resina por 85 mil','edit_budget_draft',{draftId:another.draftId,revision:another.revision,operation:'add',row:resina});
   await next.run('Nuevo presupuesto para ficha 1','open_budget_draft',{patientId:1,newDraft:true});
   await next.run('Lista todos los borradores','list_budget_drafts',{});
   const choice=await next.run('Guárdalo','save_budget_draft',{});
