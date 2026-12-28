@@ -259,3 +259,12 @@ test("lo normal se anota una vez por sesión y cada falla se conserva",t=>{
   pilot.result("d","mark_teeth",7,"{}",false,()=>true);
   assert.deepEqual(seen,["side_connected","side_call","side_primary","side_unavailable","side_unavailable"]);
 });
+test("desconectar corta la sesión en curso aunque el navegador bloquee el almacenamiento",t=>{
+  const {sockets,pilots}=browserLab(t);
+  const denied=()=>{throw new Error("SecurityError");};
+  localStorage.getItem=denied;localStorage.setItem=denied;
+  pilots.push(startSideband("live_a",()=>true,()=>{},false,true));
+  assert.equal(sockets[0].readyState,1);
+  assert.throws(()=>setPilot("off"));
+  assert.equal(sockets[0].readyState,3);
+});

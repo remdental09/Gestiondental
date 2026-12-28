@@ -40,7 +40,7 @@ export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=
     stopped=true;
     clearInterval(watch);clearTimeout(retry);
     window.removeEventListener("storage",check);
-    window.removeEventListener(pilotKey,check);
+    window.removeEventListener(pilotKey,close);
     window.removeEventListener("pagehide",close);
     finish("side_uncertain");
     for(const p of pairs.values())clearTimeout(p.timer);
@@ -107,7 +107,8 @@ export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=
   }
   const watch=setInterval(check,1000);
   window.addEventListener("storage",check);
-  window.addEventListener(pilotKey,check);
+  // Cada elección en este navegador corta la conexión, aunque el almacenamiento esté bloqueado.
+  window.addEventListener(pilotKey,close);
   window.addEventListener("pagehide",close);
   connect();
   return {
