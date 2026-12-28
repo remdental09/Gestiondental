@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Rescate visual en escritorio · 28 de diciembre de 2026
+
+El control flotante se puede minimizar sin revocar el acceso ni interrumpir el respaldo. Al transmitir, el aviso vuelve a mostrarse y permite detener el rescate. El navegador gestiona su propio indicador de pestaña compartida.
+
 ## Continuidad de documentos de Niza · 28 de diciembre de 2026
 
 El dictado y el guardado siguen al mismo borrador, ficha, tipo, editor y revisión. El último folio directo sirve para su entrega. Buscar el botón de guardado devuelve la vía de documentos y no autoriza escribir. Si se pierde el recibo, el borrador en memoria impide repetir el envío. Verificar en el historial antes de continuar. Diagnóstico separa propuesta, rechazo previo al envío y escritura sin recibo.
