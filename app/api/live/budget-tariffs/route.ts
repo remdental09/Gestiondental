@@ -35,7 +35,8 @@ export async function POST(request:Request){
     });
     return json({protocolId:protocol.id,rows});
   }
-  const page=tariffPage(all,prefs,query,offset,body.key as string|undefined,body.favorites===true);
+  const source=body.key===undefined&&(body.source==="catalog"||body.source==="custom")?body.source:"all";
+  const page=tariffPage(all,prefs,query,offset,body.key as string|undefined,body.favorites===true,source);
   if (!personalOnly) return json(page);
   return json({...page,personalOnly:true,...(!page.count ? {message:"Sin coincidencias en Mis prestaciones. Pregunta el valor o déjalo por definir. No repitas la búsqueda."} : {})});
  }catch{return json({error:"No se pudo leer tu arancel personal."},503);}

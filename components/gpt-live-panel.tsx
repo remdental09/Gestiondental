@@ -2691,7 +2691,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
               if (!agendaRead && !statusCall && !directReview && !background && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
-                await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone()&&!canViewDraft()&&!canPreview()&&!(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)),budgetDisplayCall?6000:emailAction?3000:1500);
+                await speechSignal.wait(()=>sameTurnAtCall()&&(!phraseDone()||emailAction&&!budgetTranscriptFinalRef.current&&Date.now()-(userVoiceAtRef.current??0)<1800)&&!canViewDraft()&&!canPreview()&&!(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)),budgetDisplayCall?6000:emailAction?3000:1500);
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
@@ -2703,7 +2703,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const mailCurrent=()=>sameTurnAtCall() && mailTurn===budgetTurnRef.current && !transcriptFreshRef.current;
               const settledMail=()=>voiceInput &&
                 settledAppointmentMail(hangUpRef.current.settled(Date.now()),utteranceRef.current,userVoiceAtRef.current??0,Date.now());
-              const mobileMail=emailAction&&mobileSession&&!textTransportRef.current;
+              const mobileMail=emailAction&&(mobileSession||voiceInput)&&!textTransportRef.current;
               const mailInput=userVoiceAtRef.current??0;
               const spokenMail=budgetTranscriptFinalRef.current?utteranceRef.current:
                 hangUpRef.current.settled(Date.now())??utteranceRef.current;
@@ -2711,7 +2711,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 mailInput,Date.now(),budgetTranscriptFinalRef.current):"missing";
               const confirmMail=recovery==="confirm";
               if(confirmMail)callArgs={...callArgs,confirmationId:appointmentEmailSession.current.pending?.id};
-              const reviewMail=recovery==="review" && (!budgetTranscriptFinalRef.current&&!settledMail() ||
+              const reviewMail=recovery==="clarify"||recovery==="review" && (!budgetTranscriptFinalRef.current&&!settledMail() ||
                 budgetTranscriptFinalRef.current&&appointmentCommunicationRef.current!=="email");
               const mailComplete=()=>!responseOutdated()&&mailCurrent() && (!mobileMail||mailInput===(userVoiceAtRef.current??0)) &&
                 (budgetTranscriptFinalRef.current || settledMail() || confirmMail || reviewMail || directReview);
@@ -3590,7 +3590,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                   const tariffLookup=item.name==="search_budget_tariffs"||item.name==="edit_budget_draft"&&typeof row?.tariffKey==="string";
                   let lookupError="";
                   if(tariffLookup){
-                    const response=await trace.run("http",()=>fetch("/api/live/budget-tariffs",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(item.name==="search_budget_tariffs"?{query:args.query,offset:args.offset,includeHidden:args.includeHidden,favorites:args.favorites}:{key:row?.tariffKey})}),r=>traceHttp(r.status));
+                    const response=await trace.run("http",()=>fetch("/api/live/budget-tariffs",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(item.name==="search_budget_tariffs"?{query:args.query,source:args.source,offset:args.offset,includeHidden:args.includeHidden,favorites:args.favorites}:{key:row?.tariffKey})}),r=>traceHttp(r.status));
                     const result=await response.json() as {results?:VoiceTariff[];error?:string};
                     if(!response.ok)lookupError=result.error||"No se pudo consultar el arancel.";
                     else if(item.name==="search_budget_tariffs")output=JSON.stringify(result);

@@ -20,6 +20,8 @@ export function resumesWork(text: string): boolean {
   // Solo admite la frase completa. El destino sigue sujeto a la validación de identidad.
   const request = s.replace(/ (?:por favor|porfa)$/, "").replace(/ en pantalla$/, "");
   if (/^(?:abrela|abremela|muestramela|ensenamela|(?:me )?(?:puedes|podrias) (?:abrirla|abrirmela|mostrarmela|ensenarmela)|(?:quiero|necesito) que (?:me )?(?:abras|muestres|ensenes) (?:la|su|esa|esta) ficha(?: clinica)?)$/.test(request)) return true;
+  if (/^(?:leeme|lee|consulta|busca|lista|muestrame|dime|revisa) (?:mis |los |las )?(?:aranceles|prestaciones|precios)(?: propios| propias| del catalogo)?$/.test(request)) return true;
+  if (/^(?:anade|incluye|suma|incorpora) .{1,90} (?:al|en el) presupuesto$/.test(request)&&!/\b(?:si|cuando|quizas)\b/.test(request)) return true;
   if (directDraftView(s)) return true;
   // Mandatos de pantalla breves. No aceptar una mera mención ni una frase condicional.
   const move=request.replace(/^(?:puedes|podrias) /,"");

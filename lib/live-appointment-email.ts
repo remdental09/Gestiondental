@@ -23,6 +23,10 @@ export function mobileMailDecision(session:AppointmentEmailSession,args:Record<s
  const clean=normalizeHangUp(words);
  const pending=session.pending;
  if(!clean||!lastInput||(!final&&now-lastInput<1200)||now-lastInput>30000)return "missing";
+ // Una autocorrección puede iniciar una pregunta, jamás autorizar un envío.
+ if(/^no pues\b/.test(clean)&&/\by (?:avisarle|avisale|notificarle) al paciente\b/.test(clean)&&
+    /\bcorreo\b/.test(clean)&&/\bcita\b/.test(clean)&&
+    !/\b(?:no|nunca|sin|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues|todavia|mejor)\b/.test(clean.slice(3)))return "clarify";
  if(/\b(?:no|nunca|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues)\b/.test(clean)){
    session.pending=undefined;
    return "denied";
@@ -30,7 +34,7 @@ export function mobileMailDecision(session:AppointmentEmailSession,args:Record<s
  if(pending&&now-pending.askedAt<=60000&&lastInput>pending.askedAt&&pending.key===mailKey(args)&&
    (!args.confirmationId||args.confirmationId===pending.id)&&
    /^(?:(?:niza|ya|ok) )?(?:si|confirmo|autorizo|dale|si confirmo|si envial[oa]|si por favor|si mandal[oa])$/.test(clean))return "confirm";
- if(/\b(?:correo|mail|email|e mail)\b/.test(clean)&&/\b(?:envi\w*|mand\w*|reenvi\w*|confirmacion|recordatorio|remit\w*)\b/.test(clean))return "review";
+ if(/\b(?:correo|mail|email|e mail)\b/.test(clean)&&/\b(?:envi\w*|mand\w*|reenvi\w*|confirmacion|recordatorio|remit\w*|avisa\w*|notifica\w*)\b/.test(clean))return "review";
  return "missing";
 }
 
