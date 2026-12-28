@@ -4,7 +4,7 @@
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
 export type RecoveryStamp={review?:boolean;turn:number;scope:string;partial:string;question?:string};
-type Clip={scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
+type Clip={recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
 // Solo tras oír la pregunta exacta y observar la salida sin voz local. PRE sigue
@@ -16,7 +16,7 @@ export const recoveryDeadlineMs=8500;
 export const reviewFinalWaitMs=18000;
 const clipWait=(clip:Clip)=>clip.isolatedAnswer||clip.stamp?.review?reviewFinalWaitMs:recoveryDeadlineMs;
 export type RecoveryReason="busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
-export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded";
+export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded"|"fragment";
 export type RecoveryDetail={id:string;ms:number;reason?:RecoveryReason};
 export class RecoveryError extends Error {readonly reason:RecoveryReason;constructor(reason:RecoveryReason){super(reason);this.reason=reason;}}
 const normalized=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
@@ -53,6 +53,8 @@ type RecoveryEnv={
   valid:()=>boolean;
   transcribe:(wav:Blob,ms:number,signal:AbortSignal,onBusy?:()=>void)=>Promise<string>;
   accept:(stamp:RecoveryStamp,text:string)=>boolean;
+  /** Texto incompleto para revisión local. No es una orden ni una confirmación. */
+  fragment?:(stamp:RecoveryStamp,text:string)=>void;
   observe:(state:RecoveryState,detail?:RecoveryDetail)=>void;
   newVoice:()=>void;
   /** Respuesta a una pregunta pendiente que no calza letra por letra con lo parcial. */
@@ -114,8 +116,16 @@ export class TranscriptRecovery {
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(hasWords=true){if(hasWords)this.cancel();}
   speechStart(){if(!this.early?.stamp.question)this.early=undefined;if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
-  /** Respuesta cerrada a la pregunta vigente, que espera o ya tiene en curso su transcripción. */
-  private sealed(){const c=this.clip;return !!c?.ended&&!!c.question&&!this.finished&&!!(c.stamp||c.isolatedAnswer)&&c.question===this.env.question?.();}
+  private ordinary(c:Clip){
+    const s=c.stamp;
+    return !!s&&!s.question&&!s.review&&!c.question&&!this.env.question?.()&&this.same(c,s)&&
+      !/^(?:s|si|no|ok|dale|confirmo|autorizo|adelante|espera|detente|cancela|mejor no)(?: |$)/.test(normalized(s.partial));
+  }
+  private sealed(){
+    const c=this.clip;
+    if(!c?.ended||this.finished||c.scope!==this.env.scope())return false;
+    return c.question?!!(c.stamp||c.isolatedAnswer)&&c.question===this.env.question?.():this.ordinary(c);
+  }
   private seal(c:Clip,now:number){
     if(c.voiced<MIN_VOICE){this.lost("capture_short");this.cancel();return;}
     c.ended=now;
@@ -133,15 +143,27 @@ export class TranscriptRecovery {
     }
     if(this.finished&&this.clip&&!this.clip.question&&this.env.question?.())this.erase();
     if(!isolated){
-      // La salida puede empezar después de capturar el turno. Solo conservar el tramo ya sellado,
-      // sin voz nueva en el micrófono; nunca grabar sobre la respuesta de Niza.
+      // Cerrar ANTES de procesar el bloque mixto. Ninguna muestra de salida entra en el WAV.
       this.pre=[];this.preSamples=0;this.blocked=true;this.quietSamples=0;
       const c=this.clip;
+      if(c&&!c.ended&&c.voiced>=MIN_VOICE&&this.ordinary(c)){
+        const tail=c.samples-c.lastVoice;
+        if(tail>=ANSWER_TAIL||this.env.fragment){
+          c.fragmentOnly=tail<ANSWER_TAIL;
+          this.seal(c,now+(QUIET-tail)*1000/RATE);
+        }
+      }
       if(voice){
         if(!this.overlap)try{this.env.observeOverlap?.(this.sealed()?"preserved":c&&!this.finished?"discarded":"observed");}catch{/* Solo diagnóstico. */}
         this.overlap=true;this.env.unverifiedVoice?.();
         // La frase ya se grabó completa: que Niza empiece a hablar, o su eco, no obliga a botarla.
         if(this.sealed()){this.tick();return;}
+        // Si la transcripción terminó mientras seguía sonando Niza, conservar
+        // las palabras para revisión, pero retirar la autoridad ante voz dudosa.
+        if(c?.recoveredText&&c.stamp&&c.scope===scope){
+          try{this.env.fragment?.(c.stamp,c.recoveredText);}finally{this.interrupt("capture_overlap");}
+          return;
+        }
         this.interrupt("capture_overlap");return;
       }
       // La salida puede volver justo antes del cierre ordinario. Un tramo de
@@ -149,10 +171,7 @@ export class TranscriptRecovery {
       // Se mantiene toda la espera y una voz nueva sigue cancelando el rescate.
       if(c&&!c.ended){
         const tail=c.samples-c.lastVoice;
-        // La salida puede volver entre 450 y 700 ms tras un dictado ordinario
-        // en cualquier dispositivo. No añadir al WAV el bloque de salida.
-        const completeOrder=!c.question&&c.stamp&&!c.stamp.question&&this.same(c,c.stamp);
-        if((c.question||completeOrder)&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
+        if(c.question&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
           this.seal(c,now+(QUIET-tail)*1000/RATE);
         }else{this.lost("capture_output");this.cancel();}
       }else if(!c)this.cancel();
@@ -272,12 +291,20 @@ export class TranscriptRecovery {
       try{
         const text=await this.env.transcribe(wave,Math.round(c.samples/RATE*1000),controller.signal,()=>{if(this.same(c,stamp)&&!controller.signal.aborted)this.observe(c,"retry","busy");});
         if(controller.signal.aborted||!this.same(c,stamp))return;
+        if(c.fragmentOnly){
+          if(!compatibleRecovery(stamp.partial,text)){this.observe(c,"discarded","incompatible");return;}
+          this.env.fragment?.(stamp,text);
+          this.observe(c,"fragment");
+          return;
+        }
         // Live puede dividir incluso el primer «sí». Solo se admite esa división para
         // una respuesta aislada vinculada al permiso desde el primer fotograma de audio.
         const splitYes=!!stamp.question&&normalized(stamp.partial)==="s"&&/^si(?: |$)/.test(normalized(text))&&text.length<=600;
         const isolated=stamp===c.isolatedAnswer&&!stamp.partial&&!!stamp.question&&text.trim().length>0&&text.length<=120;
         const answer=!!stamp.question&&text.length<=600&&this.env.sameAnswer?.(stamp.partial,text)===true;
+        const ordinary=this.ordinary(c);
         if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
+        if(ordinary)c.recoveredText=text;
         this.observe(c,"recovered");
       }catch(error){if(this.clip===c&&!this.finished)this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");}
       finally{
@@ -290,7 +317,7 @@ export class TranscriptRecovery {
   receiving(question:string){
     return !!this.clip&&this.clip.question===question&&!!this.clip.isolatedAnswer&&!this.finished&&this.env.valid();
   }
-  has(turn:number){return !!this.clip?.stamp&&this.clip.stamp.turn===turn&&!this.finished&&(!this.clip.deadline||this.env.now()<this.clip.deadline)&&this.env.valid();}
+  has(turn:number){return !!this.clip?.stamp&&!this.clip.fragmentOnly&&this.clip.stamp.turn===turn&&!this.finished&&(!this.clip.deadline||this.env.now()<this.clip.deadline)&&this.env.valid();}
   async wait(turn:number,stillCurrent:()=>boolean){
     const clip=this.clip;
     // El reloj de la espera empieza al cerrar el audio o al llegar la primera

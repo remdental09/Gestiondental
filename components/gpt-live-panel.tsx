@@ -520,6 +520,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     void engines.prepare(engine, guide, engine==="clinico"?clinicalAreaForOrder(text,continuesEvolution(text,previousUtterances())):undefined).catch(() => false);
   };
   const [handoffNotice,setHandoffNotice]=useState<HandoffNotice|null>(null);
+  const [voiceFragment,setVoiceFragment]=useState<{scope:string;turn:number;text:string}|null>(null);
   const [manualReview,setManualReview]=useState<{scope:number;question:string;run:()=>Promise<void>}|null>(null);
   const handoffSequence=useRef(0);
   const handoffInProgress=useRef(false);
@@ -1041,6 +1042,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     if (startupTimerRef.current !== null) window.clearTimeout(startupTimerRef.current);
     startupTimerRef.current = null;
     setManualReview(null);
+    setVoiceFragment(null);
     const closingId=sessionIdRef.current;
     sessionIdRef.current="";
     const waitForServer=Boolean(closingId&&personalCreditRef.current&&!personalCloseRequestedRef.current);
@@ -1978,6 +1980,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           return reviewReplyRef.current.completesDelivery(asked.id,partial,full)||sameReviewAnswer(partial,full,asked.name);
         },
         observeOverlap:state=>monitor.channelEvent(state==="preserved"?"backup_overlap_preserved":state==="discarded"?"backup_overlap_discarded":"backup_overlap"),
+        fragment:(stamp,text)=>{
+          if(recoveryValid()&&recoveryScope()===stamp.scope&&stamp.turn===budgetTurnRef.current&&
+              (!budgetTranscriptFinalRef.current||recoveredAuthorityTurn===stamp.turn))
+            setVoiceFragment({scope:stamp.scope,turn:stamp.turn,text});
+        },
         unverifiedVoice:clearManualOnSpeech,suspendAuthority:invalidateRecoveredAuthority,
         observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
         accept:(stamp,text)=>{
@@ -2058,6 +2065,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed")
             review.output(message.transcript??message.text,true);
         }catch{/* Solo diagnóstico. */}
+        if(!recovered&&message.type==="session.input_transcript.done"&&heardWords(message)){
+          const turn=budgetTurnRef.current;
+          setVoiceFragment(previous=>previous?.turn===turn?null:previous);
+        }
         if(!recovered&&message.type==="session.input_transcript.done")transcriptRecovery?.nativeFinal(heardWords(message));
         reasoningRef.current?.handle(message);
         enginesRef.current?.handle(message);
@@ -5302,6 +5313,13 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   // navegador corta el micrófono y no la oiría.
   useKeepAwake(sessionOpen || (phoneWake && anyWakeArmed && handsFreeScreen && pageVisible));
   // El aviso del dictado permanece en pantalla.
+  const fragmentNotice=voiceFragment&&voiceStatus==="connected"&&!chatOpen&&
+    voiceFragment.scope===JSON.stringify([handoffScope.current,screenRef.current?.patientId??null,navigationRevision()])&&
+    <details key={voiceFragment.turn} className="max-w-xs rounded-xl bg-white p-2 text-sm text-[#473a6d] shadow-sm">
+      <summary className="cursor-pointer">Revisar dictado interrumpido</summary>
+      <p className="mt-1">Fragmento sin confirmar</p>
+      <p className="max-h-36 overflow-auto break-words whitespace-pre-wrap">{voiceFragment.text}</p>
+    </details>;
   const reviewFallback=manualReview&&manualReview.scope===handoffScope.current&&voiceStatus==="connected"&&!chatOpen&&
     <div className="rounded-lg border border-[#d7cfe6] bg-white p-3 text-sm text-[#392e50]" data-testid="niza-confirmacion-manual">
       <p>Conservé el dictado. Faltó la confirmación completa. Puedes responder por voz o tocar el botón.</p>
@@ -5705,7 +5723,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         </button>}
         </>}
         {rescueControl}
-        {reviewFallback}
+        {fragmentNotice}{reviewFallback}
         {chatPanel}
         {!expandedChat && <>
         {error && <div role="alert" className="max-w-xs text-sm text-[#b42332]"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
@@ -5786,7 +5804,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     return (
       <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
         {rescueControl}
-        {reviewFallback}{handoffStatus}
+        {fragmentNotice}{reviewFallback}{handoffStatus}
         {wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
           <NizaDesktopTask start={() => { quietRequested.current = true; void startSession(); }} />}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
@@ -5886,7 +5904,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         </div>}
         </>}
       </div>}
-      {reviewFallback}{handoffStatus}
+      {fragmentNotice}{reviewFallback}{handoffStatus}
       {reviewMessage && <p role="status">{reviewMessage}</p>}
       {!chatOpen && startupDetails}
       {error && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><p>{error}</p>{callResumeConfirmationPendingRef.current && <button type="button" className="mt-1 underline" onClick={() => { const audio = audioRef.current; if (audio) void audio.play().then(() => setError(""), () => setError("Toca el botón de Niza para retomar la conversación.")); }}>Reanudar audio</button>}</div>}
