@@ -1,6 +1,6 @@
 import {spokenPesos} from "./live-budget.ts";
 
-export const discreetInstruction="En voz, nunca digas montos, precios, descuentos ni totales de presupuestos, ni repitas los que oigas. Indica solo si hay valor asignado. Ofrece mantenerlo, cambiarlo o revisarlo después, sin interrumpir el dictado. Si falta, permite dejarlo pendiente. Los importes se revisan en pantalla.";
+export const discreetInstruction="Presupuestos por voz: nunca digas ni repitas importes, descuentos o totales. Solo indica valor asignado o pendiente. Ofrece mantener, cambiar o revisar después sin interrumpir.";
 const financial=/^(?:price|priceInput|unitPrice|amount|net|total|totals|subtotal|gross|discount|discountPercent|balance|paid|pendingAmount|remaining|fee|cost|value|totalAmount|totalPaid|totalDue|priceText|unitCost|sum|debt|netAmount|saldo|monto|valor|precio)$/i;
 const money=/(?:[$]\s*|CLP\s*)\d[\d., ]*|\b\d[\d.,]*\s*(?:mil(?:l[oó]n(?:es)?)?|lucas?|pesos|clp|k)\b|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d{4,}\b|\d+(?:[.,]\d+)?\s*%/gi;
 const wordsMoney=/\b(?:(?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veinti\w+|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|[a-z]+cientos|quinientos|y)\s+)+(?:mil(?:l[oó]n(?:es)?)?|lucas?|pesos)\b/gi;
