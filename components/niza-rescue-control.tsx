@@ -1,10 +1,14 @@
 "use client";
+import {useState} from "react";
+import {Monitor, X} from "lucide-react";
 import type {RescueState,VisualRescue} from "@/lib/live-visual-rescue";
 import {desktopBridge} from "@/lib/live-desktop-video";
 
 export function NizaRescueControl({rescue,state,until,message,developer,floating,finish}:{
   rescue:VisualRescue;state:RescueState;until:number;message:string;developer:boolean;floating:boolean;finish:()=>void;
 }){
+  const [expanded,setExpanded]=useState(false);
+  const [dismissed,setDismissed]=useState<string>();
   const native=!!desktopBridge();
   const sending=state==="sharing",asking=state==="asking";
   const ready=sending||state==="armed"||state==="standby"||state==="desktopReady";
@@ -14,10 +18,26 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
     state==="standby"?"Pestaña autorizada · sin transmitir":ready?"Video listo · sin transmitir":
     state==="desktopOff"?"Video desactivado en la barra de Windows":state==="denied"?"Activación incompleta · video apagado":
     native?"Inicia Niza en Windows":unavailable?"Video no disponible aquí":"Video desactivado";
+  // Minimizar solo cambia la presentación. Una transmisión y el selector de permisos siempre se muestran.
+  const compactable=floating&&developer&&!sending&&!asking;
+  const status=video+" · "+(active?"Respaldo activo":"Respaldo desactivado");
+  const alert=state==="denied"||message&&message!=="Respaldo privado activo"?state+":"+message:undefined;
+  if(compactable&&!expanded&&(!alert||dismissed===alert)){
+    return <button type="button" data-testid="gpt-live-rescue" aria-expanded={false}
+      aria-label={"Mostrar rescate visual · "+status} title={status}
+      className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d9d5e4] bg-white px-3 text-xs font-semibold text-[#473a6d] shadow-sm"
+      onClick={()=>setExpanded(true)}>
+      <Monitor className="size-4" aria-hidden="true"/> Rescate
+      <span aria-hidden="true" className={"size-2 rounded-full "+(active?"bg-emerald-600":"bg-slate-400")}/>
+    </button>;
+  }
   return <div data-testid="gpt-live-rescue"
     style={sending&&floating?{visibility:"visible",position:"fixed",bottom:16,right:16,maxWidth:"min(22rem,90vw)"}:undefined}
     className={"sticky top-0 z-10 max-w-sm shrink-0 rounded-xl border px-3 py-2 text-left text-xs shadow-sm "+
       (sending?"border-red-500 bg-red-50 text-red-900":active?"border-emerald-300 bg-emerald-50 text-emerald-950":"border-[#d9d5e4] bg-white text-[#473a6d]")}>
+    {compactable&&<button type="button" aria-label="Minimizar rescate visual" title="Minimizar sin detener"
+      className="float-right ml-2 inline-flex size-8 items-center justify-center rounded-full hover:bg-black/5"
+      onClick={()=>{setDismissed(alert);setExpanded(false);}}><X className="size-4" aria-hidden="true"/></button>}
     <div role="status" className="font-semibold">
       <p>{video}</p>
       {developer&&<p>{active?"Respaldo activo hasta medianoche · Chile":"Respaldo desactivado"}</p>}
@@ -28,7 +48,7 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       {active||asking?<button type="button" className="mt-1 min-h-8 font-semibold underline"
         onClick={()=>rescue.deactivateDay()}>{asking?"Cancelar":native?"Desactivar respaldo":"Detener rescate y respaldo"}</button>:
       <button type="button" disabled={unavailable} className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white disabled:opacity-50"
-        onClick={e=>{if(e.isTrusted)void rescue.activateDay();}}>Activar rescate visual con respaldo</button>}
+        onClick={e=>{if(e.isTrusted){setExpanded(false);setDismissed(undefined);void rescue.activateDay();}}}>Activar rescate visual con respaldo</button>}
     </>}
     {sending&&floating&&<button type="button" className="ml-3 min-h-8 font-semibold underline" onClick={finish}>Colgar</button>}
   </div>;

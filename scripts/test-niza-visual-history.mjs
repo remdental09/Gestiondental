@@ -86,7 +86,7 @@ try{
      t.getCaptureHandle=()=>({handle,origin:location.origin});
      return stream;
    };
-   window.shift={root,rescue,backup,props};
+   window.shift={root,rescue,backup,props,paint};
    paint();
  },scope);
  const activate=page.getByRole("button",{name:"Activar rescate visual con respaldo"});
@@ -110,6 +110,20 @@ try{
    }
    return window.picks===1;
  }),true);
+ // La franja flotante conserva el permiso al minimizar y vuelve a mostrar una transmisión.
+ await page.evaluate(()=>{shift.props.floating=true;shift.paint();});
+ const compact=page.getByRole("button",{name:/Mostrar rescate visual.*Respaldo activo/});
+ await compact.click();
+ await page.getByRole("button",{name:"Minimizar rescate visual"}).click();
+ await compact.waitFor();
+ assert.ok(await page.evaluate(()=>shift.backup.authorized()&&dayTrack.readyState==="live"&&window.picks===1));
+ await page.evaluate(()=>{shift.props.state="sharing";shift.paint();});
+ await page.getByText(/Enviando video/).waitFor();
+ assert.equal(await compact.count(),0);
+ assert.equal(await page.getByRole("button",{name:"Minimizar rescate visual"}).count(),0);
+ await page.evaluate(()=>{shift.props.state="standby";shift.paint();});
+ await compact.click();
+ await page.evaluate(()=>{shift.props.floating=false;shift.paint();});
  await page.getByRole("button",{name:"Detener rescate y respaldo"}).click();
  await page.getByText("Respaldo desactivado").waitFor();
  assert.ok(await page.evaluate(()=>!shift.backup.authorized()&&dayTrack.readyState==="ended"));
