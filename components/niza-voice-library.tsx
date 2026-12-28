@@ -7,7 +7,7 @@ import {libraryEndpoint,libraryRetention,outcomes,type LibraryReport,type Run} f
 import {platforms,results,tools,type Tool} from "@/lib/niza-operations";
 
 type Item=Entry&{meta?:Record<string,string>};
-type Status={on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
+type Status={canReview?:boolean;shared?:boolean;on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
 const time=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const name=(key?:string)=>key&&Object.hasOwn(tools,key)?tools[key as Tool][1]:"Ninguna acción";
 async function call(action:string,body:object={},signal?:AbortSignal){
@@ -25,7 +25,7 @@ function Clip({clip,label}:{clip?:Blob;label:string}){
   },[clip]);
   return url?<div><b>{label}</b><audio controls controlsList="nodownload" preload="none" aria-label={label} src={url}/></div>:null;
 }
-function Row({item,run,goals,onRun,onDelete}:{item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
+function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
   const [record,setRecord]=useState<Recording>(),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [goal,setGoal]=useState<string>(run?.expected??""),unlock=useRef<(()=>void)|undefined>(undefined);
   const alive=useRef(true);
@@ -45,7 +45,7 @@ function Row({item,run,goals,onRun,onDelete}:{item:Item;run?:Run;goals:Status["g
     if(!alive.current){release();return;}
     unlock.current=release;
     try{
-      const data=readRecording(new Uint8Array(await (await call("open",key)).arrayBuffer()),Date.now(),true);
+      const data=readRecording(new Uint8Array(await (await call(remote?"open&developer=2":"open",key)).arrayBuffer()),Date.now(),true);
       if(!data)throw Error();
       if(unlock.current===release)setRecord(data); // Cerrada mientras cargaba: ya no hay reserva.
     }catch(error){shut();throw error;} // Sin grabación abierta, Niza debe poder iniciar.
@@ -60,12 +60,13 @@ function Row({item,run,goals,onRun,onDelete}:{item:Item;run?:Run;goals:Status["g
         {run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
     {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
     {record&&<>
-      <Clip clip={record.clips.order} label="Tu orden"/>
+      <Clip clip={record.clips.order} label={remote?"Orden":"Tu orden"}/>
       <Clip clip={record.clips.question} label="Pregunta de Niza"/>
-      <Clip clip={record.clips.reply} label="Tu respuesta"/>
+      <Clip clip={record.clips.reply} label={remote?"Respuesta":"Tu respuesta"}/>
       <p><b>Lo que entendió Niza</b> · {record.info.live||"Sin palabras recibidas"}</p>
     </>}
     {run?.outcome&&<p><b>Última simulación</b> · {outcomes[run.outcome]}{run.heard&&run.outcome!=="ok"?" · "+name(run.heard):""} · {time.format(run.ranAt)}</p>}
+    {!remote&&<>
     {reply?<p>Las respuestas dependen de la conversación, por eso no se simulan sueltas.</p>:<>
       <label>Acción correcta
         <select value={goal} disabled={busy} onChange={e=>setGoal(e.target.value)}>
@@ -76,13 +77,18 @@ function Row({item,run,goals,onRun,onDelete}:{item:Item;run?:Run;goals:Status["g
       {run&&<button disabled={busy} onClick={()=>void simulate()}>Simular ahora</button>}
     </>}
     <button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar esta grabación?"))void act(async()=>{await call("delete",key);onDelete();},"No se pudo eliminar.");}}>Eliminar</button>
+    </>}
   </details>;
 }
 export default function NizaVoiceLibrary(){
+  const [remote,setRemote]=useState(false);
+  return <Library key={String(remote)} remote={remote} switchAccount={()=>setRemote(!remote)}/>;
+}
+function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void}){
   const [status,setStatus]=useState<Status>(),[agreed,setAgreed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [shown,setShown]=useState(20);
   async function load(signal?:AbortSignal){
-    try{const data=await (await call("status",{},signal)).json() as Status;if(!signal?.aborted)setStatus(data);}
+    try{const data=await (await call(remote?"status&developer=2":"status",{},signal)).json() as Status;if(!signal?.aborted)setStatus(data);}
     catch{if(!signal?.aborted)setMessage("No se pudieron leer las grabaciones. Vuelve a actualizar.");}
   }
   useEffect(()=>{const c=new AbortController();queueMicrotask(()=>void load(c.signal));return ()=>c.abort();},[]);
@@ -93,20 +99,25 @@ export default function NizaVoiceLibrary(){
     catch{setMessage("No se pudo completar el cambio. Actualiza y revisa el estado.");}
     finally{setBusy(false);}
   }
+  const [date,setDate]=useState(""),[result,setResult]=useState("");
+  const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"});
+  const entries=status?.entries.filter(item=>(!date||day.format(item.at)===date)&&(!result||item.meta?.result===result))??[];
   const r=status?.report,runs=new Map(status?.runs.map(x=>[x.id,x]));
-  return <section data-testid="niza-voice-library"><h2>Grabaciones de mis sesiones</h2>
+  return <section data-testid="niza-voice-library"><h2>{remote?"Grabaciones del desarrollador 2":"Grabaciones de mis sesiones"}</h2>
+    {(remote||status?.canReview)&&<button disabled={busy} onClick={switchAccount}>{remote?"Volver al desarrollador 1":"Ver desarrollador 2"}</button>}
+    {status?.shared&&<p>El desarrollador 1 también puede revisar estas grabaciones.</p>}
     {!status?<p role="status">{message||"Consultando…"}</p>:<>
-      {status.on?<>
+      {remote?<p>Solo lectura · Sesiones del desarrollador 2</p>:status.on?<>
         <p role="status"><b>● Grabación activada</b> desde el {time.format(status.since??0)}. Cada orden y respuesta que le des a Niza se guarda sola, en todos tus equipos.</p>
         <button disabled={busy} onClick={()=>void change("disable","Grabación desactivada. Lo ya guardado sigue aquí hasta que venza o lo borres.")}>Dejar de grabar</button>
       </>:<>
         <p>Guarda cada orden y respuesta que le das a Niza, con lo que entendió y lo que hizo. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
         <label className="consent"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
-          <span>Autorizo guardar mi voz por {libraryRetention/86400000} días, cifrada y solo para mi cuenta, y enviarla de noche a OpenAI para simular mis órdenes con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
+          <span>Autorizo guardar mi voz por {libraryRetention/86400000} días, cifrada, y enviarla de noche a OpenAI para simular mis órdenes con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
       </>}
       {message&&<p role="status">{message}</p>}
-      <h3>Simulación con mi voz</h3>
+      <h3>Resultados de simulación</h3>
       <p>Cada noche a las 03:05 Niza vuelve a escuchar hasta 12 órdenes con la versión publicada y se anota qué acción elige. No ejecuta nada.</p>
       {r&&(r.simulated?<>
         <p><b>{r.ok} de {r.simulated}</b> con la acción correcta · {r.step} con una consulta previa · {r.other+r.none} con error</p>
@@ -114,13 +125,20 @@ export default function NizaVoiceLibrary(){
         {!!r.recovered&&<p>{r.recovered} {r.recovered===1?"orden corregida":"órdenes corregidas"} respecto de la simulación anterior.</p>}
         {r.confusions.map(c=><p key={c.expected+c.heard}>Debía «{name(c.expected)}» y eligió «{name(c.heard)}» · {c.count}</p>)}
       </>:<p>{r.examples?r.examples+" ejemplos listos. Aún no hay simulaciones.":"Aún no hay ejemplos. Las órdenes que terminan bien entran solas; las que fallan puedes marcarlas abajo."}</p>)}
-      <h3>{status.entries.length} {status.entries.length===1?"grabación":"grabaciones"}</h3>
+      <div style={{display:"grid",gap:12,gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 220px),1fr))"}}>
+        <label>Fecha en Chile <input style={{display:"block",minHeight:44,width:"100%",boxSizing:"border-box"}} type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
+        <label>Resultado <select aria-label="Resultado" value={result} onChange={e=>setResult(e.target.value)}>
+          <option value="">Todos</option>
+          {Object.entries(results).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+        </select></label>
+      </div>
+      <h3>{entries.length} {entries.length===1?"grabación":"grabaciones"}</h3>
       <button disabled={busy} onClick={()=>{setMessage("");void load();}}>Actualizar</button>
-      {!!status.entries.length&&<button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar todas tus grabaciones? No se pueden recuperar."))void change("clear","Grabaciones eliminadas.");}}>Eliminar todas</button>}
-      {status.entries.slice(0,shown).map(item=><Row key={item.id} item={item} run={runs.get(item.id)} goals={status.goals}
+      {!remote&&!!status.entries.length&&<button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar todas tus grabaciones? No se pueden recuperar."))void change("clear","Grabaciones eliminadas.");}}>Eliminar todas</button>}
+      {entries.slice(0,shown).map(item=><Row remote={remote} key={item.id} item={item} run={runs.get(item.id)} goals={status.goals}
         onRun={run=>setStatus(s=>s&&{...s,runs:[...s.runs.filter(x=>x.id!==run.id),run]})}
         onDelete={()=>setStatus(s=>s&&{...s,entries:s.entries.filter(x=>x.id!==item.id),runs:s.runs.filter(x=>x.id!==item.id)})}/>)}
-      {shown<status.entries.length&&<button onClick={()=>setShown(shown+20)}>Ver más</button>}
+      {shown<entries.length&&<button onClick={()=>setShown(shown+20)}>Ver más</button>}
     </>}
   </section>;
 }

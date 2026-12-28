@@ -50,7 +50,7 @@ async function run(name,allowed){
         const next=action==="goal"?{id,at,expected,manual:true,build:0,ranAt:0}:{...old,outcome:"ok",heard:old.expected,ranAt:Date.now(),build:1};
         runs=[...runs.filter(r=>r.id!==id),next];return json({run:next});
       }
-      return json({on,since:on?Date.now():null,runs,report:libraryReport(runs),goals:goalChoices(),
+      return json({canReview:true,on,since:on?Date.now():null,runs,report:libraryReport(runs),goals:goalChoices(),
         entries:stored.map(({info:{event:e}})=>({id:e.id,at:e.at,meta:{tool:e.tool,result:e.result,platform:e.platform,reply:"0"}}))});
     }
     if(url.pathname==="/api/live/session")return json({sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null});
@@ -107,8 +107,18 @@ async function run(name,allowed){
     assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
     await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
     assert.equal(await held(),true,"mientras se escucha, Niza no inicia");
-    await box.locator("select").selectOption("find_patient");await box.getByRole("button",{name:"Usar como ejemplo"}).click();
+    await box.locator("details select").first().selectOption("find_patient");await box.getByRole("button",{name:"Usar como ejemplo"}).click();
     await box.getByRole("button",{name:"Simular ahora"}).click();await box.getByText("Última simulación").waitFor();
+    await box.getByText("Ver desarrollador 2").click();
+    await box.getByText(/Solo lectura/).waitFor();
+    const date=box.locator('input[type=date]');
+    await date.fill("2000-01-01");assert.equal(await row.count(),0);
+    await date.fill("");
+    const result=box.getByLabel("Resultado",{exact:true});
+    await result.selectOption("blocked");assert.equal(await row.count(),0);
+    await result.selectOption(stored[0].info.event.result);
+    await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    assert.equal(await box.getByRole("button",{name:/Eliminar|Dejar de grabar|Simular ahora/}).count(),0);
     if(shots)await box.screenshot({path:shots+"/grabaciones-"+name+".png"});
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"sin desplazamiento lateral");

@@ -1,3 +1,4 @@
+import {audioAccess} from "@/app/niza-audio-access";
 import {env} from "cloudflare:workers";
 import {getChatGPTUser,personalIdOf,spaceRoleOf} from "@/app/chatgpt-auth";
 import {budgetPdfDigest} from "@/lib/budget-document-proof";
@@ -25,10 +26,14 @@ export async function POST(request:Request){
     const settings=env as typeof env & {NIZA_INCIDENT_SECRET?:string;SESSION_SECRET?:string;GOOGLE_DRIVE_CLIENT_SECRET?:string};
     const secret=settings.NIZA_INCIDENT_SECRET||settings.SESSION_SECRET||settings.GOOGLE_DRIVE_CLIENT_SECRET;
     if(!env.BUCKET||!env.DB||!secret)return fail(503);
-    const scope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([user.userId,personalIdOf(user)])));
-    const vault=await incidentVault(env.BUCKET,secret,scope);
     const action=url.searchParams.get("action");
-    if(action==="list")return json(await vault.list());
+    const access=await audioAccess(env as Parameters<typeof audioAccess>[0],user.email,personalIdOf(user),
+      url.searchParams.get("developer"),action,["list","open","compare-live"]);
+    if(!access)return fail(403);
+    const space=access.remote&&user.userId===personalIdOf(user)?access.personal:user.userId;
+    const scope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([space,access.personal])));
+    const vault=await incidentVault(env.BUCKET,secret,scope);
+    if(action==="list")return json({...await vault.list(),canReview:access.canReview,shared:access.shared});
     if(action==="store"){
       const token=request.headers.get("x-niza-grant")||"";
       const issued=await vault.authorized(token);

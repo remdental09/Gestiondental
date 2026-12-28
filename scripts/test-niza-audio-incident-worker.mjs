@@ -16,15 +16,15 @@ const {outputFiles:[worker]}=await build({stdin:{contents:`
     b.onResolve({filter:/app\/chatgpt-auth$/},()=>({path:"auth",namespace:"fixture"}));
     b.onLoad({filter:/.*/,namespace:"fixture"},()=>({contents:`
      import {env} from "cloudflare:workers";
-     export const getChatGPTUser=()=>({userId:"owner",personalId:env.PERSON,role:env.ROLE});
+     export const getChatGPTUser=()=>({userId:"owner",email:env.PERSON==="two"?"primary@example.invalid":"second@example.invalid",personalId:env.PERSON,role:env.ROLE});
      export const personalIdOf=user=>user.personalId,spaceRoleOf=user=>user.role;
     `}));
   }
 }]});
 const config={modules:true,script:worker.text,compatibilityDate:"2026-05-22",d1Databases:{DB:"fixture-report"},r2Buckets:{BUCKET:"fixture-vault"}};
 const secret=crypto.randomUUID();
-const as=(PERSON,ROLE="dentista")=>({...config,bindings:{NIZA_INCIDENT_SECRET:secret,PERSON,ROLE}});
-const mf=new Miniflare(as("one"));
+const as=(PERSON,ROLE="dentista")=>({...config,bindings:{NIZA_INCIDENT_SECRET:secret,DEVELOPER_EMAILS:"primary@example.invalid,second@example.invalid",CLINIC_OWNERS:JSON.stringify({"second@example.invalid":"second-owner"}),PERSON,ROLE}});
+const mf=new Miniflare(as("second-owner"));
 try{
  const db=await mf.getD1Database("DB"),bucket=await mf.getR2Bucket("BUCKET");
  for(const stmt of readFileSync("drizzle/0083_niza_operations.sql","utf8").split("--> statement-breakpoint"))
@@ -54,7 +54,11 @@ try{
  const audio=await post("open",entry);
  assert.equal(audio.status,200);assert.match(audio.headers.get("cache-control"),/no-store/);
  assert.deepEqual(readRecording(new Uint8Array(await audio.arrayBuffer())).info.event,e);
+ assert.equal((await post("list&developer=1")).status,403);
  await mf.setOptions(as("two"));
+ assert.equal((await (await post("list&developer=2")).json()).entries.length,1);
+ assert.equal((await post("open&developer=2",entry)).status,200);
+ assert.equal((await post("delete&developer=2",entry)).status,403);
  const second=await (await post("list")).json();
  assert.deepEqual(second.entries,[]);
  assert.equal((await post("open",entry)).status,403);
@@ -63,7 +67,7 @@ try{
  assert.equal((await post("delete",entry)).status,403);
  await mf.setOptions(as("one","recepcion"));
  assert.equal((await post("list")).status,403);
- await mf.setOptions(as("one"));
+ await mf.setOptions(as("second-owner"));
  assert.equal((await post("delete",entry)).status,200);
  assert.equal((await post("open",entry)).status,404);
  const bucket2=await mf.getR2Bucket("BUCKET");

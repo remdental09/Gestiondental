@@ -1353,6 +1353,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-27", motivo: "La ficha se halló y se bloqueó al abrirla: otro trozo de la orden descartaba la búsqueda y la propia apertura anulaba la frase completada por el respaldo de audio. Recorrido: scripts/test-niza-abrir-ficha-browser.mjs." },
     prueba: "tests/niza-abrir-ficha-orden-sigue.test.mjs", estado: "vigente",
   },
+  {
+    id: "audio-revision-desarrolladores", tipo: "permiso", motores: "base",
+    orden: ["grabaciones del desarrollador"], ejemplo: "Ver las grabaciones del desarrollador 2",
+    regla: "En Simulación, el desarrollador 1 puede revisar los audios del 2. El 2 solo ve los propios.",
+    codigo: { archivo: "app/niza-audio-access.ts", contiene: "viewer===first" },
+    origen: { fecha: "2026-12-28", motivo: "Luis necesita revisar las pruebas de voz de ambas cuentas de desarrollo." },
+    prueba: "tests/niza-audio-access.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");
