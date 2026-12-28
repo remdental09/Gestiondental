@@ -7,6 +7,7 @@ import {DatabaseSync} from "node:sqlite";
 import {realPanel} from "../app/niza-real-incidents.ts";
 import {recordOperations,operationReport,flowHistory} from "../app/niza-operations-db.ts";
 import {recordEngine,engineReport} from "../app/niza-engine-health-db.ts";
+import {watchReport} from "../app/niza-sideband-watch-db.ts";
 import {readFilters} from "../lib/niza-operation-report.ts";
 
 const root=process.env.NIZA_BROWSER_MODULES || process.cwd();
@@ -46,6 +47,7 @@ const sqlite=new DatabaseSync(':memory:');
  ]){
    await recordOperations(db,[{id:crypto.randomUUID(),flow:voiceFlow,at:Date.now()-50000+n++*1000,build:0,tool,result,signal,ms:450,platform:"ios",mode:"hands",browser:"safari",requested:0,confirmed:0,checked:null,points:steps.map(stage=>({stage,code:stage==="recipient"?"http_4xx":"ok",ms:30}))}]);
  }
+ await recordOperations(db,[{id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now()-40*3600000,build:0,tool:"audio_route_check",result:"read",signal:"none",ms:0,platform:"pc",mode:"hands",browser:"edge",requested:0,confirmed:0,checked:null,points:[{stage:"side_connected",code:"ok",ms:0}]}]);
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:['--no-sandbox']});
  try{
  for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
@@ -83,6 +85,7 @@ const sqlite=new DatabaseSync(':memory:');
     if(f==='/'||f==='/desarrollador/simulacion'){contentType='text/html';body='<html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#f8f2ec;font:14px Arial;margin:0;padding:12px"><div id="panel"></div><script type=module src="/root"></script></body></html>'}
     else if(f==='/root')body=outputFiles[0].text;
     else if(f==='/api/live/engine-health')return route.fulfill({json:await engineReport(db)});
+    else if(f==='/api/live/sideband-watch')return route.fulfill({json:{on:true,report:await watchReport(db)}});
     else if(f==='/api/live/operations'){
       let data=u.searchParams.get("flow")?await flowHistory(db,u.searchParams.get("flow")):await operationReport(db,readFilters(u.searchParams));
       contentType="application/json";body=JSON.stringify(data)
@@ -94,6 +97,8 @@ const sqlite=new DatabaseSync(':memory:');
  await page.getByText(/Motores de Niza.*1 por revisar/).click({timeout:5000});
  await page.getByText("Cerca de la referencia",{exact:false}).click();
  assert.ok(await page.getByText(/Sin respuesta 1/).isVisible());
+ await page.getByText("Sideband · Observación activada").click();
+ await page.getByText(/Última conexión: .* · PC\. En 30 días: 1 conexiones/).waitFor();
  await page.screenshot({path:'artifacts/niza-diagnostico/'+name+'.png',fullPage:true});
  assert.equal(await page.locator('.nd-row').count(),19);
  await page.getByRole('combobox',{name:'Plataforma',exact:true}).selectOption('android');

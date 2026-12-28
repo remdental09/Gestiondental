@@ -65,7 +65,7 @@ export function supervise(browser:Wire,deps:Dependencies){
   const logged=new Set<string>();
   function tell(type:string,call?:string){
     if(!closed&&Object.hasOwn(serverStages,type)&&!logged.has(type)){
-      if(type==="partial"||type==="final")logged.add(type);
+      if(type!=="sent")logged.add(type);
       try{deps.observe?.(serverStages[type as keyof typeof serverStages],hands);}catch{/* Solo diagnóstico. */}
     }
     if(!closed)try{browser.send(JSON.stringify({type,call}));}catch{stop();}
