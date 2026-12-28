@@ -22,7 +22,7 @@ import { useNizaClapWake } from "@/components/use-niza-clap-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LayoutGrid, Mic, Volume2 } from "lucide-react";
+import { LayoutGrid, Mic, Paperclip, PhoneOff, Volume2, X } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
 import { VisualRescue, reserveRescue, type RescueState } from "@/lib/live-visual-rescue";
@@ -5697,13 +5697,51 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
   }
   // Mostrando un resultado (app instalada): una franja delgada abajo, sin tapar lo que se quiere ver (receta, evolución, agenda).
   if (compactView) {
+    // En el teléfono el texto nunca comparte el ancho con los controles.
+    if (phoneWake) {
+      const notice = waitingToResume ? "Di «retomemos» para continuar o «no» para terminar."
+        : navigationMessage || (captureStatus === "missing" ? "No se guardó el último audio" : "");
+      const progress = mobileProgress && !notice ? mobileProgress : null;
+      const capture = libraryOn ? "Grabando" : "Captura";
+      return (
+        <div className="fixed bottom-[max(8px,env(safe-area-inset-bottom))] left-[max(8px,env(safe-area-inset-left))] right-[calc(60px+env(safe-area-inset-right))] z-30 w-fit max-w-[calc(100vw-68px-env(safe-area-inset-left)-env(safe-area-inset-right))] rounded-2xl border border-[#e2dfea] bg-white/95 p-1 text-[#473a6d] shadow-lg print:hidden" data-testid="niza-compact">
+          <div role="status" aria-live="polite" className="text-xs leading-4">
+            {notice && <p className="line-clamp-2 break-words px-2 pb-1 text-[#8f2230]" data-testid="niza-compact-notice">{notice}</p>}
+            {progress && <p className={progress.phase === "finished" && !progress.calendarWarning ? "sr-only" : "line-clamp-2 break-words px-2 pb-1"} data-testid="niza-compact-progress">{progress.status}</p>}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-1 text-xs font-semibold" role="group" aria-label="Niza en manos libres">
+            <button type="button" onClick={returnToMicByVoice} aria-label="Volver a Manos libres con Niza" data-testid="niza-compact-return"
+              className="flex min-h-11 items-center gap-1 rounded-xl bg-[#f4effb] px-2">
+              <Mic className="size-4" aria-hidden="true" /> Niza
+            </button>
+            {captureStatus !== "off" && <button type="button" onClick={() => recording.current?.stop()}
+              aria-label={libraryOn ? "Grabando tus órdenes. Detener en esta sesión" : "Detener captura de diagnóstico de voz"}
+              className="min-h-11 rounded-xl bg-amber-50 px-1.5 text-amber-950" data-testid="niza-compact-recording">
+              <span className="block">● {capture}</span>Detener
+            </button>}
+            {attachedImage ? <button type="button" onClick={() => attachImage(null)} aria-label="Quitar archivo adjunto" title={attachedImage.name}
+              className="flex size-11 items-center justify-center rounded-full bg-[#e6ddf4]"><X className="size-5" aria-hidden="true" /></button>
+              : <label className="flex size-11 cursor-pointer items-center justify-center rounded-full focus-within:ring-2" title="Adjuntar archivo a Niza">
+                <Paperclip className="size-5" aria-hidden="true" />
+                <input type="file" aria-label="Adjuntar archivo a Niza" className="sr-only" accept={NIZA_ATTACHMENT_ACCEPT}
+                  onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>
+              </label>}
+            <button type="button" onClick={finishSession} disabled={voiceStatus === "closing"} aria-label="Terminar conversación con Niza"
+              className="flex size-11 items-center justify-center rounded-full bg-[#b42332] text-white disabled:opacity-60" data-testid="niza-compact-finish">
+              <PhoneOff className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+          <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />
+        </div>
+      );
+    }
     return (
       <div className="fixed bottom-[calc(max(8px,env(safe-area-inset-bottom))+4px)] left-3 right-24 z-30 flex items-center gap-2 rounded-full border border-[#e2dfea] bg-white/95 py-1.5 pl-4 pr-1.5 shadow-lg backdrop-blur print:hidden" role="status" aria-live="polite" data-testid="niza-compact">
         {rescueControl&&<div className="absolute bottom-full right-0 mb-2 max-w-xs">{rescueControl}</div>}
         {wakeControl()}
         {captureControl}
         <span className="size-2.5 shrink-0 rounded-full bg-[#3f8f6b] motion-safe:animate-pulse" aria-hidden="true" />
-        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{waitingToResume ? <p>Di «retomemos» para continuar o «no» para terminar.</p> : phoneWake && mobileProgress ? <><p className="font-semibold break-words" data-testid="niza-compact-progress">{mobileProgress.label}</p><p className="break-words">{mobileProgress.status}</p></> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
+        <div className="min-w-0 flex-1 text-xs leading-4 text-[#473a6d]">{waitingToResume ? <p>Di «retomemos» para continuar o «no» para terminar.</p> : <p><span className="font-semibold">Niza escucha.</span> Di «vuelve al micrófono».</p>}{navigationMessage && <p className="mt-0.5 line-clamp-2 font-medium text-[#8f2230]" data-testid="niza-compact-notice">{navigationMessage}</p>}</div>
         <label className="cursor-pointer shrink-0 rounded-full border border-[#d9d5e4] px-2 py-2 text-xs font-semibold text-[#473a6d]" title={attachedImage?.name || "Adjuntar archivo a Niza"}>
           {attachedImage ? "Adjunto" : "Adjuntar"}
           <input type="file" className="sr-only" accept={NIZA_ATTACHMENT_ACCEPT} onChange={event=>{const file=event.target.files?.[0];if(file)attachImage(file);event.target.value="";}}/>

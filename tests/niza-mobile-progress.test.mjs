@@ -53,3 +53,31 @@ test("guardar presupuesto muestra el motivo estructurado: espera, precio, identi
   assert.equal(mobileResponseFinished(completed,true).status,"Resultado verificado");
   assert.deepEqual(mobileResponseFinished(ask,true),ask);
 });
+
+test("al mostrar la agenda con grabación, los avisos tienen su propia fila y el resultado normal se anuncia sin ocuparla", () => {
+  const compact = panel.slice(panel.indexOf("if (compactView) {"), panel.indexOf("if (floating && !sessionOpen && !draft && !error && !chatOpen) {"));
+  const phone = compact.slice(compact.indexOf("if (phoneWake)"), compact.indexOf("\n    }"));
+  const status = phone.match(/<div role="status"[\s\S]*?<\/div>/)?.[0];
+  assert.ok(status);
+  assert.match(status, /progress.phase === "finished" && !progress.calendarWarning \? "sr-only" : "line-clamp-2/);
+  assert.match(status, /niza-compact-notice/);
+  assert.doesNotMatch(status, /<button|<label/);
+  assert.match(phone, /flex flex-wrap[^"]*" role="group"/);
+  assert.doesNotMatch(phone, /\{captureControl\}|mobileProgress\.label|right-24/);
+  assert.match(phone, /onClick=\{returnToMicByVoice\}/);
+  assert.match(phone, /recording\.current\?\.stop\(\)/);
+  assert.match(phone, /onClick=\{finishSession\}/);
+  assert.match(phone, /<audio ref=\{audioRef\}/);
+  assert.match(phone, /attachImage\(file\)/);
+  assert.match(phone, /attachImage\(null\)/);
+  const step = mobileToolProgress("show_app");
+  const result = mobileToolResult(step, JSON.stringify({shown:true}));
+  assert.equal(result.label,"Procesar solicitud");
+  assert.equal(result.phase,"finished");
+  assert.equal(result.status,"Resultado recibido; Niza te informa");
+  assert.ok(!result.calendarWarning);
+  for (const calendar of ["pending","queue-error"]) {
+    const appointment = mobileToolResult(mobileToolProgress("create_appointment"),JSON.stringify({created:true,saved:true,verified:true,calendar}));
+    assert.equal(appointment.calendarWarning,true);
+  }
+});
