@@ -1,6 +1,5 @@
 "use client";
 import {useState} from "react";
-import {Monitor, X} from "lucide-react";
 import type {RescueState,VisualRescue} from "@/lib/live-visual-rescue";
 import {desktopBridge} from "@/lib/live-desktop-video";
 
@@ -27,7 +26,9 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       aria-label={"Mostrar rescate visual · "+status} title={status}
       className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#d9d5e4] bg-white px-3 text-xs font-semibold text-[#473a6d] shadow-sm"
       onClick={()=>setExpanded(true)}>
-      <Monitor className="size-4" aria-hidden="true"/> Rescate
+      <svg className="size-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/>
+      </svg> Rescate
       <span aria-hidden="true" className={"size-2 rounded-full "+(active?"bg-emerald-600":"bg-slate-400")}/>
     </button>;
   }
@@ -37,7 +38,11 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       (sending?"border-red-500 bg-red-50 text-red-900":active?"border-emerald-300 bg-emerald-50 text-emerald-950":"border-[#d9d5e4] bg-white text-[#473a6d]")}>
     {compactable&&<button type="button" aria-label="Minimizar rescate visual" title="Minimizar sin detener"
       className="float-right ml-2 inline-flex size-8 items-center justify-center rounded-full hover:bg-black/5"
-      onClick={()=>{setDismissed(alert);setExpanded(false);}}><X className="size-4" aria-hidden="true"/></button>}
+      onClick={()=>{setDismissed(alert);setExpanded(false);}}>
+      <svg className="size-4" aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <path d="m4 4 8 8M4 12l8-8"/>
+      </svg>
+    </button>}
     <div role="status" className="font-semibold">
       <p>{video}</p>
       {developer&&<p>{active?"Respaldo activo hasta medianoche · Chile":"Respaldo desactivado"}</p>}
