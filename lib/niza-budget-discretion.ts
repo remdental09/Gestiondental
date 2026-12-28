@@ -12,6 +12,10 @@ function project(v:unknown):unknown{
   const out:Record<string,unknown>={};
   for(const [key,value] of Object.entries(row)){
     if(financial.test(key)||["state","notes","summary","detail","area"].includes(key))continue;
+    if(/Ids$/.test(key)&&Array.isArray(value)&&value.every(id=>typeof id==="string"||typeof id==="number")){
+      out[key]=value;
+      continue;
+    }
     out[key]=/^(?:id|key|code|revision|operationId|confirmationId|draftId|tariffKey|status|reason|action|.*Ids?|.*Ref)$/i.test(key)&&typeof value==="string"?value:project(value);
   }
   if("price" in row||"amount" in row||"unitPrice" in row)out.hasAssignedPrice=Number(row.unitPrice??row.price??row.amount)>0;

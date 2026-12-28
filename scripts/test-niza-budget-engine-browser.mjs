@@ -401,7 +401,11 @@ try{
     for(let i=0;out.length<2&&i<200;i++)await new Promise(r=>setTimeout(r,50));mock.send=send;return out});
    assert.equal(talk[0].ok,true,JSON.stringify(talk[0]));assert.equal(talk[1].rows?.length,2,JSON.stringify(talk[1]));
    const drop=await s.run('Descarta ese borrador','discard_budget_draft',{draftId:talk[1].draftId});
-   if(drop.needsVoiceConfirmation)await s.run('Sí','discard_budget_draft',{...drop.arguments,confirmationId:drop.confirmationId});
+   if(drop.needsVoiceConfirmation){
+    assert.deepEqual(drop.arguments.draftIds,[talk[1].draftId]);
+    const dropped=await s.run('Sí','discard_budget_draft',{...drop.arguments,confirmationId:drop.confirmationId});
+    assert.equal(dropped.discarded,true,JSON.stringify(dropped));
+   }
    ok('Sigue dictando '+tag);
   }
   // F: vista previa desde Inicio por folio (sin patientId), visible de verdad.
