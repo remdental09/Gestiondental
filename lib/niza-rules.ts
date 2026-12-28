@@ -1062,6 +1062,15 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/agenda-google-rapida.test.mjs", estado: "vigente",
   },
   {
+    id: "presupuesto-revision-voz", tipo: "motor", motores: "base",
+    orden: ["presupuest"], ejemplo: "Completa el valor de la corona en el presupuesto y guárdalo",
+    regla: "Conserva la orden y los valores al verificar la misma fila del borrador.",
+    ancla: { texto: "Con index usa draftId y la última revision" },
+    codigo: { archivo: "lib/niza-budget-revision.ts", contiene: "composeWithRevision" },
+    origen: { fecha: "2026-12-28", motivo: "Rechazos consecutivos al completar valores por voz." },
+    prueba: "tests/niza-presupuesto-revision.test.mjs", estado: "vigente",
+  },
+  {
     id: "presupuesto-en-un-paso", tipo: "motor", motores: "base",
     orden: ["presupuest", "cotiz"], ejemplo: "Hazle un presupuesto a Juan: corona de zirconio en la 3.6 por 350 mil y resina en 1.4 y 1.5",
     regla: "Un presupuesto se arma con make_budget en una sola llamada con todas las prestaciones dichas; no busques el arancel ni agregues fila por fila. Haz solo la pregunta que devuelva y di el resumen una vez.",

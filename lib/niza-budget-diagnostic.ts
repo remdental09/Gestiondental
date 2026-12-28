@@ -57,6 +57,8 @@ const fixed={
   edit_permission:"Solo quien armó ese presupuesto, o el titular o administrador, puede modificarlo.",
   invalid_folio:"Folio inválido.",
   unavailable_operation:"Operación de borrador no disponible.",
+  compose_missing_revision:"Faltó la versión de la fila del presupuesto.",
+  compose_different_revision:"La versión recibida no coincide con el borrador.",
   compose_conflict:"El borrador cambió. No se modificó nada: ubica la fila en rows y repite con esta revision.",
   draft_exists:"Este presupuesto ya tiene un borrador de Niza con cambios sin guardar. Para no perder nada, cierra el editor y pide «muéstrame el borrador», o descarta uno de los dos.",
   editor_changed:"Cambió el editor de presupuesto. No se guardó nada; vuelve a indicar qué borrador quieres guardar.",
@@ -156,6 +158,8 @@ const exact=new Map<string,FixedKind>((Object.keys(fixed) as FixedKind[]).map(k=
 const aliases:Record<string,FixedKind>={draft_not_found:"missing_draft",discarded:"draft_discarded"};
 
 export function budgetDiagnostic(value:Record<string,unknown>):BudgetDiagnostic {
+  if(value.reason==="stale_revision" && value.revisionIssue==="missing")return {kind:"compose_missing_revision"};
+  if(value.reason==="stale_revision" && value.revisionIssue==="different")return {kind:"compose_different_revision"};
   // El editor y la persistencia envuelven el mismo error. Nunca enviar el texto libre.
   const raw=typeof value.message==="string"?value.message:typeof value.error==="string"?value.error:"";
   const text=raw.trim().replace(/^No pude conservar (?:en el servidor el presupuesto abierto en pantalla|los cambios hechos en el editor): /u,"")

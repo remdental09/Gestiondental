@@ -220,7 +220,7 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   let draft = found.draft;
   const name = found.name;
   if (byIndex && String(body.revision ?? "") !== draft.revision)
-    return { ok: false, changed: false, conflict: true, reason: "stale_revision", ...composeView(draft, name), message: "El borrador cambió. No se modificó nada: ubica la fila en rows y repite con esta revision." };
+    return { ok: false, changed: false, conflict: true, reason: "stale_revision", revisionIssue: body.revision == null || body.revision === "" ? "missing" : "different", ...composeView(draft, name), message: "El borrador cambió. No se modificó nada: ubica la fila en rows y repite con esta revision." };
 
   let step = apply(draft.items);
   // La misma orden recién guardada: se responde con ese folio, verificado, sin crear otro.

@@ -501,6 +501,7 @@ Cada objetivo reconocido en voz recibe una evaluación independiente. Las llamad
 - Prueba manual: `scripts/test-niza-showcase-browser.mjs` (1366 px, datos ficticios). Pendiente voz real.
 
 ## Presupuestos de Niza en un paso · 21 de diciembre de 2026
+- Presupuestos por voz (28-dic-2026). Niza conserva en memoria las últimas revisiones del mismo borrador y ficha. Al completar precios por índice solo recupera filas sin cambios y reintenta una vez ante conflicto confirmado sin escritura. No reintenta un guardado incierto ni autoriza otro plan. El Centro distingue versión omitida y diferente. Las pruebas usan datos ficticios.
 - Ruta principal: make_budget (voz y chat, en los tres motores). Recibe todas las prestaciones dichas en una llamada; el servidor (op «compose», lib/budget-one-step.ts) busca arancel, piezas, zonas y montos, escribe todo junto y, con save=true, guarda y relee. Lo que falta vuelve como una sola pregunta; lo entendido queda anotado. Repetir la llamada no duplica filas, borradores ni folios.
 - Sin una prestación segura del arancel se conserva el nombre dicho y se pregunta el valor: no se inventan códigos ni precios. Numeración: manda la preferencia, salvo que la pieza solo exista en la otra.
 - open/get/edit_budget_draft quedan para quitar filas y correcciones finas. Seguir hablando o cambiar de pantalla ya no rechaza ediciones con paciente o borrador explícito. «Déjalo por definir» autoriza guardar sin valores después de la pregunta. search_budget_tariffs ofrece parecidos cuando no hay coincidencia literal.

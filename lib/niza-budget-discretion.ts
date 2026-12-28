@@ -1,3 +1,4 @@
+import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
 import {spokenPesos} from "./live-budget.ts";
 
 export const discreetInstruction="Presupuestos por voz: nunca digas ni repitas importes, descuentos o totales. Solo indica valor asignado o pendiente. Ofrece mantener, cambiar o revisar después sin interrumpir.";
@@ -35,13 +36,19 @@ export function discreetBudgetOutput(raw:string){
 export function dictatedAmount(price:unknown,order:string){
   const value=typeof price==="number"?price:typeof price==="string"?spokenPesos(price):null;
   if(value===null||/\b(?:no|nunca|tampoco|sin|cancel[ao]|espera)\b/i.test(order))return false;
+  order=normalizeSpokenThousands(order);
+  // Evita reconocer solo el prefijo de un monto compuesto. Conserva las demás prestaciones.
+  order=order.replace(/\b\d+\s+mil\s+(?:y\s+)?(?:\d{1,3}|cien(?:to)?|[a-z]+cientos|quinientos|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\b(?=\s*(?:pesos\b|clp\b|$|[,;.!?](?!\d)))/g," ");
+  order=order.replace(/\bde\s+\d+(?:[.,]\d+)*\s*(?:mil|lucas?|pesos)?\s+a\s+(?=\d)/g,"precio ");
   const amounts=order.match(/\b(?:un|\d+(?:[.,]\d+)*)\s*(?:mill[oó]n(?:es)?(?: y medio| \d+ mil)?|mil|lucas?|k|pesos|clp)?\b/gi)??[];
   return amounts.some(token=>{
     if(spokenPesos(token.trim())!==value)return false;
     const start=order.indexOf(token);
     const before=order.slice(0,start).trim();
     if(/(?:c[oó]digo|folio|ficha|paciente|rut|tel[eé]fono|prestaci[oó]n)\s*$/i.test(before)&&/^\d+$/.test(token.trim()))return false;
-    return /[a-záéíóú]/i.test(token)||/(?:\$|por|precio|valor|cobra|cuesta|c[oó]brale|asigna|c[aá]mbial[oa] a)$/i.test(before)||
+    if (/\b(?:codigo|folio|ficha|paciente|rut|telefono|prestacion)\s+(?:a|en)$/.test(before)) return false;
+    if (/\b(?:a|en)$/.test(before) && /^\d{1,3}(?:\.\d{3})+$/.test(token.trim())) return true;
+    return /[a-záéíóú]/i.test(token)||/(?:\$|\bpor|\bprecio|\bvalor|\bcobra|\bcuesta|\bcobrale|\basigna|\bcambial[oa] a)$/i.test(before)||
       (!before&&/^(?:[.,\s]*(?:y )?gu[aá]rdalo)?[.! ]*$/i.test(order.slice(start+token.length)));
   });
 }
