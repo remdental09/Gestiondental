@@ -127,3 +127,22 @@ test("un cambio de correo o una negativa invalidan la recuperación",async()=>{
  assert.notEqual(mobileMailDecision(session,args,"sí",t+4000,t+6000),"confirm");
  assert.equal(posts,0);
 });
+
+test("la rectificación de cita solo permite revisar y dos solicitudes conservan una pregunta",async()=>{
+ const session=newAppointmentEmailSession();
+ const words="No po, la del martes. Hay que avisarle al paciente el cambio de correo, de cita, perdón";
+ for(const s of [words,words.replace("No po","No pues"),"Avísale al paciente del cambio de cita por correo"]){
+   assert.ok(["review","clarify"].includes(mobileMailDecision(session,args,s,1000,3000)));
+ }
+ assert.equal(mobileMailDecision(session,args,words+" pero no lo envíes",1000,3000),"denied");
+ assert.equal(mobileMailDecision(session,args,words,1000,1100),"missing");
+ let posts=0;
+ const request=async(_,opts)=>{if(opts.method==="POST")posts++;return Response.json({preview})};
+ const offer=await sendAppointmentEmail(args,false,session,()=>true,request,true);
+ const stamp=session.pending.askedAt;
+ const repeat=await sendAppointmentEmail(args,false,session,()=>true,request,true);
+ assert.equal(repeat.alreadyAsked,true);assert.equal(repeat.confirmationId,offer.confirmationId);assert.equal(session.pending.askedAt,stamp);
+ assert.equal(posts,0);
+ assert.equal(mobileMailDecision(session,args,"no, espera",stamp+200,stamp+2000),"denied");
+ assert.equal(takeVoiceConfirmation(mail,{...args,confirmationId:offer.confirmationId}),false);
+});

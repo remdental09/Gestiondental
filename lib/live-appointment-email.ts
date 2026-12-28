@@ -1,6 +1,6 @@
 import {normalizeHangUp} from "./live-hangup.ts";
 import {parseAgendaRef} from "./agenda-ref.ts";
-import {askVoiceConfirmation,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
+import {askVoiceConfirmation,pendingVoiceConfirmation,revokeVoiceQuestion,type VoiceQuestion,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
 import {readEmailAloud} from "./spoken-email.ts";
 export const APPOINTMENT_EMAIL="send_appointment_email";
 export const appointmentEmailFunction={
@@ -9,7 +9,7 @@ export const appointmentEmailFunction={
  parameters:{type:"object",properties:{agendaRef:{type:"string"},patientId:{type:"integer",minimum:1},day:{type:"string"},time:{type:"string"}},required:["agendaRef","patientId","day","time"],additionalProperties:false}
 };
 type Preview={eventId:number;patientId:number;startAt:string;patientName:string;email:string;day:string;time:string;from:string;previousSentAt:string|null};
-type PendingMail={key:string;id:string;askedAt:number};
+type PendingMail={key:string;id:string;askedAt:number;offer?:VoiceQuestion};
 export type AppointmentEmailSession={pending?:PendingMail;reviews:Map<string,{preview:Preview;expires:number}>;sent:Set<string>};
 export const newAppointmentEmailSession=():AppointmentEmailSession=>({reviews:new Map(),sent:new Set()});
 export function appointmentMailId(ref:unknown):number|null{
@@ -24,10 +24,11 @@ export function mobileMailDecision(session:AppointmentEmailSession,args:Record<s
  const pending=session.pending;
  if(!clean||!lastInput||(!final&&now-lastInput<1200)||now-lastInput>30000)return "missing";
  // Una autocorrección puede iniciar una pregunta, jamás autorizar un envío.
- if(/^no pues\b/.test(clean)&&/\by (?:avisarle|avisale|notificarle) al paciente\b/.test(clean)&&
+ if(/^(?:no (?:pues|po|pu)|ya|claro)\b/.test(clean)&&/\b(?:avisarle|avisale|notificarle|notificale) al paciente\b/.test(clean)&&
     /\bcorreo\b/.test(clean)&&/\bcita\b/.test(clean)&&
-    !/\b(?:no|nunca|sin|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues|todavia|mejor)\b/.test(clean.slice(3)))return "clarify";
+    !/\b(?:no|nunca|sin|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues|todavia|mejor)\b/.test(clean.replace(/^no (?:pues|po|pu)\b/,"")))return "clarify";
  if(/\b(?:no|nunca|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues)\b/.test(clean)){
+   if(pending)revokeVoiceQuestion(pending.id);
    session.pending=undefined;
    return "denied";
  }
@@ -58,9 +59,15 @@ export async function sendAppointmentEmail(args:Record<string,unknown>,approved:
   const review=session.reviews.get(key);
   // Primer envío: la orden expresa del turno ya lo autoriza (appointmentCommunicationBlocked la exige). Reenviar sí pregunta.
   if(reviewOnly||(p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
+   // La misma revisión conserva la pregunta y su plazo original. Jamás equivale a un sí.
+   const prior=session.pending;
+   if(prior?.offer&&prior.key===key&&Date.now()-prior.askedAt<=60000&&review&&review.expires>Date.now()&&
+      JSON.stringify(review.preview)===JSON.stringify(p)&&pendingVoiceConfirmation(APPOINTMENT_EMAIL,{...args,confirmationId:prior.id}))
+     return {...prior.offer,alreadyAsked:true,message:"La misma pregunta sigue pendiente. No la repitas ni envíes hasta recibir una respuesta nueva."};
+   if(prior)revokeVoiceQuestion(prior.id);
    session.reviews.set(key,{preview:p,expires:Date.now()+VOICE_CONFIRM_TTL_MS});
    const question=askVoiceConfirmation(APPOINTMENT_EMAIL,args,`¿${p.previousSentAt?"Reenvío":"Envío"} la cita de ${p.patientName} a ${readEmailAloud(p.email)} para el ${p.day} a las ${p.time}?`);
-   session.pending={key,id:question.confirmationId,askedAt:Date.now()};
+   session.pending={key,id:question.confirmationId,askedAt:Date.now(),offer:question};
    return question;
   }
   session.pending=undefined;

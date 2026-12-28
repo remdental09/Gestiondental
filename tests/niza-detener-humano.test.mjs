@@ -11,8 +11,9 @@ test("Esc dos veces dentro de un segundo detiene; una sola o muy separadas no", 
   assert.equal(esc.press(3900), true);
 });
 
-test("el profesional toma el control con clic, rueda o tecla mientras Niza actúa", () => {
-  for (const type of ["pointerdown", "wheel"]) assert.equal(humanTakesOver({ type, isTrusted: true }, true, false), true);
+test("el profesional toma el control con clic o tecla, pero puede desplazarse mientras Niza actúa", () => {
+  assert.equal(humanTakesOver({ type: "pointerdown", isTrusted: true }, true, false), true);
+  assert.equal(humanTakesOver({ type: "wheel", isTrusted: true }, true, false), false);
   assert.equal(humanTakesOver({ type: "keydown", key: "a", isTrusted: true }, true, false), true);
   assert.equal(humanTakesOver({ type: "keydown", key: "ArrowDown", isTrusted: true }, true, false), true);
 });

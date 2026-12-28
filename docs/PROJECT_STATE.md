@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Revisión de turnos de voz · 28 de diciembre de 2026
+
+La rueda interrumpe el desplazamiento automático, sin pausar la cola de Niza. En composición, «según arancel» no equivale a buscar precios. Una coincidencia exacta conserva la prestación canónica. Los importes pendientes se mantienen al agregar filas y se revisan al guardar. La cita rectificada requiere revisión y la misma pregunta conserva su autorización pendiente, nunca la renueva. Un reintento idéntico de la misma pieza en el mismo turno tampoco genera otro permiso.
+
+La biblioteca distingue texto parcial y conserva hasta 240 ms de inicio aislado. Un intervalo temporal de Live puede vincular dos tramos contiguos sin asignar. No reconstruye audio histórico. Pruebas en niza-voz-45, niza-biblioteca-voz, niza-ios-agenda-mail y niza-presupuesto-un-paso.
+
 ## Confirmación manual después de la cita · 28 de diciembre de 2026
 
 En la agenda semanal, activar envío o reenvío de una cita terminada abre la vista previa. Solo la confirmación manual envía el mismo correo habitual con enlaces vencidos. Conserva las respuestas previas y la asistencia. No modifica el agendamiento ni los recordatorios automáticos.

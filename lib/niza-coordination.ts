@@ -126,13 +126,16 @@ export class VoiceConfirmationTurns {
     const discard=name==="discard_budget_draft";
     const versions=discard?discardVersions(args,pendingDrafts):undefined;
     const versioned=discard?!!versions&&prior?.versions===versions:typeof args.revision==="string"&&!!args.revision;
-    if(prior&&id(args.patientId)&&versioned&&
+    // Un reintento idéntico del odontograma en el mismo turno no cambia la pregunta.
+    const sameMark=prior?.turn===this.turn()&&Number.isInteger(args.toothFDI)&&
+      (name==="set_tooth_status"||name==="set_tooth_surface");
+    if(prior&&id(args.patientId)&&(versioned||sameMark)&&
        prior.scope===this.scope()&&prior.key===key&&prior.offer.question===question.replace(/\s+/g," ").trim().slice(0,400)&&
        pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now)){
       // Una relectura no renueva ni consume el permiso. Conserva el turno original
       // para una respuesta ya recibida y el de la presentación más reciente.
       if(name==="save_clinical_review")prior.presented=this.turn();
-      return prior.offer;
+      return sameMark?{...prior.offer,alreadyAsked:true,message:"La misma pregunta sigue pendiente. Escucha la respuesta sin volver a preguntar."}:prior.offer;
     }
     this.revoke();
     const offer=this.question(name,args,question,now);

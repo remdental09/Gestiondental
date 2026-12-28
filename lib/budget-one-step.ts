@@ -119,7 +119,11 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
   if (!rows.length && ctx.discountPercent !== undefined) items.forEach((item, i) => { if (item.label.trim()) patchRow(i, null, ctx.discountPercent, item.label); });
   for (const [n, row] of rows.entries()) {
     const discount = row.discountPercent ?? ctx.discountPercent, numbering = numberings[n];
-    const treatment = text(row.treatment).slice(0, 180), where = text(row.where), saidPrice = text(row.price);
+    const spoken = text(row.treatment).slice(0, 180);
+    const base = spoken.replace(/[,;]?\s+seg[uú]n\s+(?:(?:el|mi|tu)\s+)?arancel[.!]?$/iu, "").trim();
+    const canonical = ctx.requireTariff && base!==spoken && !ctx.tariffs.some(t=>plain(t.label)===plain(spoken))
+      ? assignedTariff(base,ctx.tariffs)?.label : undefined;
+    const treatment = canonical ?? spoken, where = text(row.where), saidPrice = text(row.price);
     const name = treatment || (typeof row.index === "number" ? items[row.index]?.label ?? "" : "") || "prestación";
     const price = saidPrice ? spokenPesos(saidPrice) : null;
     if (saidPrice && price === null) problems.push({ treatment: name, reason: `no me quedó claro el valor «${saidPrice}»: ¿cuántos pesos son?` });
@@ -189,14 +193,14 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
 
 const pesos = (n: number) => "$" + Math.round(n).toLocaleString("es-CL");
 /** Resumen listo para decir y la única pregunta que falta, si falta algo. */
-export function oneStepSpeech(items: readonly BudgetItem[], total: number, problems: readonly OneStepProblem[], options: OneStepResult["options"]) {
+export function oneStepSpeech(items: readonly BudgetItem[], total: number, problems: readonly OneStepProblem[], options: OneStepResult["options"], alreadyAsked: ReadonlySet<string> = new Set()) {
   const groups = new Map<string, { label: string; places: string[]; amount: number; count: number }>();
   for (const item of items) if (item.label.trim()) {
     const key = item.label + "|" + item.amount, place = whereText(item), group = groups.get(key) ?? { label: item.label, places: [], amount: item.amount, count: 0 };
     group.count++; if (place) group.places.push(place); groups.set(key, group);
   }
   const lines = [...groups.values()].map((g) => g.label + (g.places.length ? " en " + g.places.join(", ") : "") + (g.amount ? ", " + pesos(g.amount) + (g.count > 1 ? " cada una" : "") : ", sin valor"));
-  const missing = [...new Set(items.filter((i) => i.label.trim() && !i.amount).map((i) => i.label))];
+  const missing = [...new Set(items.filter((i) => i.label.trim() && !i.amount && !alreadyAsked.has(i.label)).map((i) => i.label))];
   const ask = problems.map((p) => `${p.treatment}: ${p.reason}`);
   if (missing.length) {
     const hint = missing.length === 1 ? (options[missing[0]] ?? []).filter((o) => (o.price ?? 0) > 0) : [];

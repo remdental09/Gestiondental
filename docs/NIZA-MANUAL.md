@@ -46,7 +46,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Abre la ficha de prueba 37». Origen: 2026-12-20: Auditoría de escritorio: «abre la ficha 37» chocaba con el botón «Eliminar a Ficha 37» y pedía elegir; había dos buscadores sin preferencia. Prueba: `tests/niza-desempate-fechas.test.mjs`.
 - **agenda-fecha-dicha-tal-cual**: Para open_agenda_date pasa la fecha tal como la dijo («mañana», «el martes», «15 de enero»): la app la traduce a hora de Chile. La vista por defecto es el día. En el teléfono consulta la fecha sin abrir vistas salvo petición expresa. Envía el correo de cita por la vía directa, conservando la cita y el canal elegido.
   - Motor: todos. Ejemplo: «Abre la agenda de mañana». Origen: 2026-12-20: Auditoría de escritorio: open_agenda_date exigía AAAA-MM-DD y fallaba si el modelo no traducía «mañana». El 24 de diciembre se corrigieron la lectura interna, la detección del canal y los motivos de bloqueo. Si la voz queda incompleta, verifica la cita y pregunta antes de enviar. Prueba: `tests/niza-ios-agenda-mail.test.mjs`.
-- **control-humano-toma-el-mando**: El profesional siempre manda: el botón «Detener», Esc dos veces, o un clic, la rueda o una tecla suya mientras actúas, pausan tu cola igual que «detente». No retomes ni repitas nada hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.
+- **control-humano-toma-el-mando**: El profesional siempre manda: el botón «Detener», Esc dos veces, o un clic o una tecla mientras actúas pausan tu cola. Desplazarse con la rueda no te detiene. No retomes ni repitas nada hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.
   - Motor: todos. Ejemplo: «Detente, yo lo hago». Origen: 2026-12-20: Auditoría de escritorio (agentes de pantalla de OpenAI): solo la voz o el chat podían detener a Niza; el mouse y el teclado del profesional no. Prueba: `tests/niza-detener-humano.test.mjs`.
 - **paciente-existente-no-crear**: Nombrar a un paciente para verlo, atenderlo, evolucionarlo o agendarlo es buscarlo con find_patient y abrir su ficha. Solo «nuevo paciente», «nuevo ingreso» o «crea la ficha» crean una ficha.
   - Motor: todos. Ejemplo: «Voy a atender a Ana Prueba». Origen: PR 731, 2026-12-09: Abría «Nuevo paciente» para alguien que ya estaba ingresado. Prueba: `tests/niza-manual.test.mjs`.
@@ -90,6 +90,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Retoma la tarea pendiente». Origen: 2026-12-22: Se perdía el paso pendiente al terminar la sesión de voz. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 - **nomenclatura-dental-configurada**: Un número de pieza sin etiqueta se lee y se nombra con la nomenclatura dental que el profesional eligió en Configuración (FDI o chilena), en voz y en chat. Pásalo a las funciones tal como lo dijo.
   - Motor: todos. Ejemplo: «Abre la pieza 14». Origen: 2026-12-23: Luis: Niza debe regirse en voz y chat por la nomenclatura elegida en Configuración; leía siempre el número suelto como chileno. Prueba: `tests/niza-nomenclatura-configurada.test.mjs`.
+- **arancel-continuo**: «Según arancel» aplica el precio. Al seguir dictando conserva el borrador y no repitas precios pendientes. Revísalos al guardar.
+  - Motor: presupuestos. Ejemplo: «Obturación cervical según arancel». Origen: 2026-12-28: Una indicación de arancel se evaluaba como búsqueda y el mismo importe interrumpía las prestaciones siguientes. Prueba: `tests/niza-presupuesto-un-paso.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
@@ -203,6 +205,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Completa el odontograma pendiente». Origen: 2026-12-22: Recalcular la nota tras el primer paso impedía completar el odontograma. Prueba: `tests/evolucion-reintento-parcial.test.mjs`.
 - **retomar-interrupcion-movil**: Tras una interrupción de audio, pregunta por voz una sola vez. Basta un «sí» o una orden nueva y clara, que se hace sin volver a preguntar. Una negativa termina la conversación. No repitas las solicitudes recibidas durante la pausa.
   - Motor: todos. Ejemplo: «Retomemos la conversación interrumpida». Origen: 2026-12-26: En iPhone, la pausa de reanudación aparecía como un fallo al seleccionar motor y una respuesta final podía dejarla activa. Prueba: `tests/niza-reanudacion-global.test.mjs`.
+- **voz-revision-unica**: Ante un correo ambiguo revisa la cita y pregunta una vez. No envíes sin autorización.
+  - Motor: gestion. Ejemplo: «Avísale al paciente del cambio de cita». Origen: 2026-12-28: Una rectificación de cita debe permitir revisar el destino, sin repetir la pregunta en cada llamada. Prueba: `tests/niza-ios-agenda-mail.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 
@@ -297,6 +301,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Hazle un presupuesto a Juan: corona de zirconio en la 3.6 por 350 mil y resina en 1.4 y 1.5». Origen: 2026-12-21: Luis: «hay que simplificar los presupuestos, la ruta es complicada, no salen bien». Cada prestación pedía buscar arancel, leer revisión y editar; ningún borrador de Niza pasó de una prestación. Prueba: `tests/niza-presupuesto-un-paso.test.mjs`.
 - **ficha-hallada-orden-sigue**: Tras find_patient usa su patientId exacto, aunque la orden siga.
   - Motor: clinico. Ejemplo: «Abre la ficha de Ana y evoluciona la pieza 22». Origen: 2026-12-27: La ficha se halló y se bloqueó al abrirla: otro trozo de la orden descartaba la búsqueda y la propia apertura anulaba la frase completada por el respaldo de audio. Recorrido: scripts/test-niza-abrir-ficha-browser.mjs. Prueba: `tests/niza-abrir-ficha-orden-sigue.test.mjs`.
+- **voz-inicio-aislado**: Un fragmento no acredita una orden completa.
+  - Motor: todos. Ejemplo: «Revisa mi grabación». Origen: 2026-12-28: El inicio aislado podía perderse al llegar tarde la primera transcripción del turno. Prueba: `tests/niza-biblioteca-voz.test.mjs`.
 
 ### Qué se muestra en pantalla
 

@@ -17,7 +17,7 @@ export const VOICE_CONFIRM_TTL_MS = 10 * 60_000;
 /** Tras una acción de Niza, la app puede preguntar algo después de una espera (por ejemplo al preparar un correo). */
 export const VOICE_DIALOG_GRACE_MS = 8_000;
 
-export const VOICE_CONFIRM_INSTRUCTION = "La orden del profesional ya autoriza: no agregues «¿lo hago?», «¿confirmas?» ni «¿lo guardo?». Llama la función y di qué quedó. Pregunta solo si falta un dato, no entendiste o la función lo pide. Sin ventanas emergentes; confirmar por voz: el profesional tiene guantes y nunca debe tocar la pantalla para aprobar. Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: lee en voz alta su question tal cual, breve, y espera. Solo con un «sí» claro (sí, dale, hazlo, confirmo) repite la misma llamada, con los mismos datos, agregando confirmationId; con «no», «espera» o silencio no la repitas y di que no lo hiciste. Si la pregunta pide escribir algo (por ejemplo el motivo de un rechazo), repite la llamada con answer = lo que dictó. Nunca inventes un confirmationId ni lo uses para otra acción. Nunca le pidas que pulse «Aceptar», «Sí» o «Confirmar» en la pantalla. Si appNotice trae un aviso de la app, léelo.";
+export const VOICE_CONFIRM_INSTRUCTION = "La orden del profesional ya autoriza: no agregues «¿lo hago?», «¿confirmas?» ni «¿lo guardo?». Llama la función y di qué quedó. Pregunta solo si falta un dato, no entendiste o la función lo pide. Sin ventanas emergentes; confirmar por voz: el profesional tiene guantes y nunca debe tocar la pantalla para aprobar. Si una función devuelve needsVoiceConfirmation, todavía no se hizo nada: si alreadyAsked espera sin repetir. Si no, lee question una vez y espera. Solo con un «sí» claro (sí, dale, hazlo, confirmo) repite la misma llamada, con los mismos datos, agregando confirmationId; con «no», «espera» o silencio no la repitas y di que no lo hiciste. Si la pregunta pide escribir algo (por ejemplo el motivo de un rechazo), repite la llamada con answer = lo que dictó. Nunca inventes un confirmationId ni lo uses para otra acción. Nunca le pidas que pulse «Aceptar», «Sí» o «Confirmar» en la pantalla. Si appNotice trae un aviso de la app, léelo.";
 
 export const VOICE_CONFIRM_PROPERTY = {
   confirmationId: { type: "string", description: "Solo tras leer en voz alta la pregunta de needsVoiceConfirmation y oír un «sí» del profesional: el confirmationId que devolvió esa misma llamada. Nunca lo inventes." },
@@ -119,7 +119,7 @@ export function voiceActionKey(name: string, args: Record<string, unknown>): str
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 36);
 
-export type VoiceQuestion = { needsVoiceConfirmation: true; done: false; pressed?: false; confirmationId: string; question: string; message: string };
+export type VoiceQuestion = { alreadyAsked?: true; needsVoiceConfirmation: true; done: false; pressed?: false; confirmationId: string; question: string; message: string };
 
 /** Registra la pregunta hablada para esta acción y devuelve lo que Niza debe decir. No ejecuta nada. */
 export function askVoiceConfirmation(name: string, args: Record<string, unknown>, question: string, now = Date.now()): VoiceQuestion {
