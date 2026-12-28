@@ -63,7 +63,7 @@ test("chat escrito: usa el mismo instructivo «todos» con las reglas fijas y la
 test("sesión de voz: la ruta entrega los instructivos por motor y las reglas de la capa que habla", () => {
   const route = read("app/api/live/session/route.ts");
   assert.match(route, /nizaInstructions\(engine, instructionOptions, localDate\)/);
-  assert.match(route, /voiceLayerRules\(\),\n\]\.join\(" "\)/, "la capa que habla dejó de recibir voiceLayerRules()");
+  assert.match(route, /voiceLayerRules\(\),\r?\n\]\.join\(" "\)/, "la capa que habla dejó de recibir voiceLayerRules()");
   assert.match(route, /instructions: LIVE_INSTRUCTIONS \+ speakerLine/);
 });
 

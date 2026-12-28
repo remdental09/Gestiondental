@@ -29,7 +29,7 @@ function Audio({clip,label}:{clip?:Blob;label:string}){
   </div>;
 }
 
-function Compare({record,scope,onFlow}:{record:Recording;scope:string;onFlow?:(id:string)=>void}){
+function Compare({record,scope,onFlow,remote}:{remote:boolean;record:Recording;scope:string;onFlow?:(id:string)=>void}){
   const {info,clips}=record,e=info.event;
   const [reference,setReference]=useState(info.reference);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
@@ -42,7 +42,7 @@ function Compare({record,scope,onFlow}:{record:Recording;scope:string;onFlow?:(i
     const controller=new AbortController();abort.current=controller;
     setBusy(true);setReading(undefined);setNotice("");
     try{
-      const res=await request("compare-live",{scope,id:e.id,at:e.at,consent:true},controller.signal);
+      const res=await request(remote?"compare-live&developer=2":"compare-live",{scope,id:e.id,at:e.at,consent:true},controller.signal);
       const result:Verdict=await res.json();
       if(!controller.signal.aborted)setReading(result);
     }catch{if(!controller.signal.aborted)setNotice("Sin resultado. Comprueba el acceso y la cuota. Máximo una comparación por minuto.");}
@@ -113,6 +113,7 @@ function Compare({record,scope,onFlow}:{record:Recording;scope:string;onFlow?:(i
 }
 
 export function NizaVoiceIncidents({onFlow,active=false,eventId}:{eventId?:string;onFlow?:(id:string)=>void;active?:boolean}){
+  const [remote,setRemote]=useState(false),[canReview,setCanReview]=useState(false),[shared,setShared]=useState(false);
   const [scope,setScope]=useState(""),[list,setList]=useState<Entry[]>([]);
   const [grant,setGrant]=useState<Grant>(),[agreed,setAgreed]=useState(false);
   const [record,setRecord]=useState<Recording>(),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -141,7 +142,7 @@ export function NizaVoiceIncidents({onFlow,active=false,eventId}:{eventId?:strin
       return ()=>clearTimeout(timer);
     }
   },[active,grant]);
-  async function run(action:"arm"|"list"|"open"|"delete",entry?:Entry){
+  async function run(action:"arm"|"list"|"open"|"delete",entry?:Entry,other=remote){
     if(action==="arm"&&(!agreed||active||!scope))return;
     close();setBusy(true);
     const controller=new AbortController(),signal=controller.signal;
@@ -154,19 +155,20 @@ export function NizaVoiceIncidents({onFlow,active=false,eventId}:{eventId?:strin
         if(!release){setMessage("Termina la conversación de Niza en todas las pestañas. Para escuchar se necesita un navegador con bloqueo de audio entre pestañas.");return;}
         unlock.current=release;
       }
-      const r=await request(action,{scope,...entry,consent:action==="arm"},signal);
+      const r=await request(action+(other?"&developer=2":""),{scope,...entry,consent:action==="arm"},signal);
       if(action==="open"){
         const item=readRecording(new Uint8Array(await r.arrayBuffer()));
         if(!item||item.info.event.id!==entry?.id||item.info.event.at!==entry.at)throw Error();
         if(!signal.aborted)setRecord(item);
         return;
       }
-      const data=await r.json() as Grant&{entries:Entry[]};
+      const data=await r.json() as Grant&{entries:Entry[];canReview?:boolean;shared?:boolean};
       if(signal.aborted)return;
       if(action==="arm"){
         if(data.scope!==scope||!data.grant)throw Error();
         setConsent(data);setGrant(data);
       }else if(action==="list"){
+        setCanReview(!!data.canReview);setShared(!!data.shared);
         setList(eventId?data.entries.filter(e=>e.id===eventId):data.entries);setScope(data.scope);setGrant(pendingConsent(data.scope));
       }else{
         setList(prev=>prev.filter(e=>e.id!==entry?.id));setMessage("Audio y textos eliminados.");
@@ -177,26 +179,30 @@ export function NizaVoiceIncidents({onFlow,active=false,eventId}:{eventId?:strin
   }
   return <details ref={panel} onToggle={e=>{if(e.currentTarget.open)void run("list");else close();}}
     className="min-w-0 rounded-xl border border-[#dad5e4] bg-[#faf9fc] p-3 text-sm leading-relaxed text-[#342b4c] print:hidden" data-testid="voice-incidents">
-    <summary className="cursor-pointer font-semibold">{eventId?"Mi audio de esta operación":"Diagnóstico de voz y comprensión"}</summary>
+    <summary className="cursor-pointer font-semibold">{eventId?"Audio de esta operación":"Diagnóstico de voz y comprensión"}</summary>
     <div className="mt-3 min-w-0 space-y-3">
-      {!record&&<p>Solo tú puedes revisar tus incidentes de esta clínica. Se mantienen fragmentos en memoria y solo se guardan ante un atasco. Cada tramo dura hasta 35 segundos. El audio y los textos se cifran y se eliminan a los siete días.</p>}
-      {!eventId&&!active&&!record&&scope&&(grant?<div>
+      {(canReview||remote)&&<button type="button" className={button} disabled={busy} onClick={()=>{
+        setRemote(!remote);void run("list",undefined,!remote);
+      }}>{remote?"Volver al desarrollador 1":"Ver desarrollador 2"}</button>}
+      {shared&&<p>El desarrollador 1 también puede revisar estos incidentes.</p>}
+      {!record&&<p> Se mantienen fragmentos en memoria y solo se guardan ante un atasco. Cada tramo dura hasta 35 segundos. El audio y los textos se cifran y se eliminan a los siete días.</p>}
+      {!remote&&!eventId&&!active&&!record&&scope&&(grant?<div>
         <p>Habilitado para la próxima sesión que abras con el botón de voz en esta pestaña, hasta {time.format(grant.until)}. Se detiene al ocultarla.</p>
         <button type="button" className={button} onClick={()=>{setConsent();setGrant(undefined);}}>Desactivar captura</button>
       </div>:<div className="space-y-2">
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 size-5 shrink-0" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
-          Cuento con autorización para conservar durante siete días la orden, la pregunta, la respuesta y los datos de terceros que puedan oírse, junto con la referencia de la ficha coincidente, la propuesta y su revisión. Solo yo podré consultarlos en este espacio.</label>
+          Cuento con autorización para conservar durante siete días la orden, la pregunta, la respuesta y los datos de terceros que puedan oírse, junto con la referencia de la ficha coincidente, la propuesta y su revisión.</label>
         <button type="button" className={button} disabled={!agreed||busy} onClick={e=>{if(e.isTrusted)void run("arm");}}>Activar para una sesión · 30 min</button>
       </div>)}
-      <div className="flex flex-wrap items-center justify-between gap-2"><b>Mis incidentes · Hora de Chile</b>
+      <div className="flex flex-wrap items-center justify-between gap-2"><b>{remote?"Incidentes del desarrollador 2":"Mis incidentes"} · Hora de Chile</b>
         <button type="button" className={button} disabled={busy} onClick={()=>void run("list")}>Actualizar audios</button></div>
       {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
-      {!busy&&scope&&!list.length&&<p>{eventId?"Sin grabación propia disponible para este evento.":"Aún no hay audios disponibles."}</p>}
+      {!busy&&scope&&!list.length&&<p>{eventId?"Sin grabación disponible para este evento.":"Aún no hay audios disponibles."}</p>}
       {record&&<><button type="button" className={button} onClick={close}>Cerrar revisión</button>
-        <Compare record={record} scope={scope} onFlow={onFlow&&((id)=>{close();onFlow(id);if(panel.current)panel.current.open=false;})}/></>}
+        <Compare remote={remote} record={record} scope={scope} onFlow={onFlow&&((id)=>{close();onFlow(id);if(panel.current)panel.current.open=false;})}/></>}
       {!record&&list.map(entry=><div className="flex flex-wrap items-center gap-2 border-t border-[#dad5e4] pt-2" key={entry.id}>
         <button type="button" disabled={busy} className={button} onClick={()=>void run("open",entry)}>Revisar · {time.format(entry.at)} · {entry.id.slice(0,8)}</button>
-        <button type="button" className="min-h-11 text-sm text-red-800 underline" disabled={busy} onClick={e=>{if(e.isTrusted&&window.confirm("¿Eliminar este audio y sus textos de diagnóstico?"))void run("delete",entry);}}>Eliminar</button>
+        {!remote&&<button type="button" className="min-h-11 text-sm text-red-800 underline" disabled={busy} onClick={e=>{if(e.isTrusted&&window.confirm("¿Eliminar este audio y sus textos de diagnóstico?"))void run("delete",entry);}}>Eliminar</button>}
       </div>)}
     </div>
   </details>;

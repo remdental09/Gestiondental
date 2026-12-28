@@ -1,3 +1,4 @@
+import {audioAccess} from "@/app/niza-audio-access";
 import {env} from "cloudflare:workers";
 import {getChatGPTUser,managesSpace,personalIdOf} from "@/app/chatgpt-auth";
 import {operationExists} from "@/app/niza-operations-db";
@@ -22,8 +23,12 @@ export async function POST(request:Request){
   if(!user||!managesSpace(user)||!isDeveloperEmail(user.email,config.DEVELOPER_EMAILS))return fail(403);
   try{
     if(!config.BUCKET||!config.DB)return fail(503);
-    const bucket=config.BUCKET,personal=personalIdOf(user),owner=await libraryOwner(personal);
-    const vault=await libraryVault(config,owner),action=url.searchParams.get("action");
+    const action=url.searchParams.get("action");
+    const access=await audioAccess(env as Parameters<typeof audioAccess>[0],user.email,personalIdOf(user),
+      url.searchParams.get("developer"),action,["status","open"]);
+    if(!access)return fail(403);
+    const bucket=config.BUCKET,personal=access.personal,owner=await libraryOwner(personal);
+    const vault=await libraryVault(config,owner);
     const consent=await readConsent(vault);
     if(action==="arm")return json(consent?await vault.arm():{off:true});
     if(action==="store"){
@@ -42,8 +47,10 @@ export async function POST(request:Request){
     let body:{id?:unknown;at?:unknown;consent?:unknown;expected?:unknown};
     try{body=JSON.parse(new TextDecoder().decode(raw));}catch{return fail(400);}
     if(action==="status"){
-      const {entries,runs}=await syncExamples(bucket,owner,vault);
-      return json({on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
+      const {entries,runs}=access.remote
+        ? {...await vault.list(),runs:await readRuns(bucket,owner)}
+        : await syncExamples(bucket,owner,vault);
+      return json({canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
     }
     if(action==="enable"){
       if(body?.consent!==true)return fail(400);

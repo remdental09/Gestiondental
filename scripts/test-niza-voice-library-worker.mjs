@@ -18,7 +18,7 @@ const {outputFiles:[worker]}=await build({stdin:{contents:`import {POST} from ".
   }}]});
 const secret=crypto.randomUUID(),devs="uno@example.invalid,dos@example.invalid";
 const as=(PERSON,EMAIL,ROLE="titular")=>({modules:true,script:worker.text,compatibilityDate:"2026-05-22",compatibilityFlags:["nodejs_compat"],
-  d1Databases:{DB:"lib"},r2Buckets:{BUCKET:"lib"},bindings:{NIZA_INCIDENT_SECRET:secret,DEVELOPER_EMAILS:devs,PERSON,EMAIL,ROLE}});
+  d1Databases:{DB:"lib"},r2Buckets:{BUCKET:"lib"},bindings:{NIZA_INCIDENT_SECRET:secret,DEVELOPER_EMAILS:devs,CLINIC_OWNERS:JSON.stringify({"dos@example.invalid":"developer-two"}),PERSON,EMAIL,ROLE}});
 const one=as("one","uno@example.invalid"),mf=new Miniflare(one);
 try{
   const DB=await mf.getD1Database("DB"),BUCKET=await mf.getR2Bucket("BUCKET");
@@ -53,9 +53,22 @@ try{
   assert.equal(await code("goal",{...at(bad),expected:"inventada"}),400);
   assert.equal(await code("goal",{...at(bad),expected:"mark_teeth"}),200);
   // El otro desarrollador tiene su propio permiso y no ve estas grabaciones.
-  await mf.setOptions(as("two","dos@example.invalid"));
+  await mf.setOptions(as("developer-two","dos@example.invalid"));
   assert.deepEqual(await data("arm"),{off:true});assert.equal((await data("status")).entries.length,0);
   assert.equal(await code("open",at(good)),404);assert.equal(await code("store",pack(good),grant),403);
+  assert.equal(await code("status&developer=1"),403);
+  assert.equal(await code("open&developer=2",at(good)),403);
+  await data("enable",{consent:true});
+  assert.equal(await code("store",pack(bad),(await data("arm")).grant),200);
+  assert.equal(await code("open",at(bad)),200);
+  await data("disable");
+  await mf.setOptions(one);
+  const shared=await data("status&developer=2");
+  assert.deepEqual(shared.entries.map(x=>x.id),[bad.id]);
+  assert.equal(await code("open&developer=2",at(bad)),200);
+  assert.equal(await code("open&developer=2",at(good)),404);
+  for(const action of ["delete","clear","enable","disable","goal","replay","store","arm"])
+    assert.equal(await code(action+"&developer=2",at(bad)),403);
   await mf.setOptions(as("three","ajeno@example.invalid"));assert.equal(await code("status"),403);
   await mf.setOptions(as("one","uno@example.invalid","dentista"));assert.equal(await code("status"),403);
   // Ensayo nocturno: 03:05 de Chile, una sola vez, y solo cuando cambia la versión.
