@@ -160,5 +160,11 @@
   "arancel-continuo",
   "voz-revision-unica",
   "voz-inicio-aislado",
+  "pieza-aislada",
+  "prestacion-fragmentada",
+  "fin-de-dictado",
+  "via-dudosa",
+  "caras-por-pieza",
+  "reintento-verificable",
   "correo-presupuesto-primer-si"
 ]

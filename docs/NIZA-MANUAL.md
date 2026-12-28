@@ -92,6 +92,18 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Abre la pieza 14». Origen: 2026-12-23: Luis: Niza debe regirse en voz y chat por la nomenclatura elegida en Configuración; leía siempre el número suelto como chileno. Prueba: `tests/niza-nomenclatura-configurada.test.mjs`.
 - **arancel-continuo**: «Según arancel» aplica el precio. Al seguir dictando conserva el borrador y no repitas precios pendientes. Revísalos al guardar.
   - Motor: presupuestos. Ejemplo: «Obturación cervical según arancel». Origen: 2026-12-28: Una indicación de arancel se evaluaba como búsqueda y el mismo importe interrumpía las prestaciones siguientes. Prueba: `tests/niza-presupuesto-un-paso.test.mjs`.
+- **pieza-aislada**: Aclara pieza y acción ante números aislados.
+  - Motor: todos. Ejemplo: «Revisa un número aislado». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
+- **prestacion-fragmentada**: «Implante» aislado no añade una prestación. Distingue corona sobre implante de implante y confirma la pieza.
+  - Motor: presupuestos. Ejemplo: «Corona sobre implante». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
+- **fin-de-dictado**: Espera el final. Certificado va a documentos.
+  - Motor: todos. Ejemplo: «Redacta el certificado». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
+- **via-dudosa**: Aclara oral u hola en recetas.
+  - Motor: todos. Ejemplo: «Confirma la vía oral». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
+- **caras-por-pieza**: No transfieras caras a otra pieza al cambiar de prestación sin indicación explícita.
+  - Motor: presupuestos. Ejemplo: «Cantidad de caras». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
+- **reintento-verificable**: Solo informa intentos con llamada.
+  - Motor: todos. Ejemplo: «Verifica el reintento». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 

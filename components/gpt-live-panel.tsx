@@ -1,4 +1,5 @@
 "use client";
+import {voiceQuestion,routeDoubt,unconfirmedRetry} from "@/lib/niza-voice-completeness";
 import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
 import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
 import { requestLiveClose } from "@/lib/live-close";
@@ -1896,6 +1897,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       let dictatedChart: { id: string; args: Record<string, unknown>; patientId: number; evolutionId: number; question: string } | undefined;
       let pendingVisit: { patientId: number; scope: number; date?: string } | undefined;
       const speechItems=new VoiceItemOrigins();
+      let currentVoiceWords="",priorVoiceWords="",priorVoiceAt=0;
+      const voiceCalls=new Set<string>();
+      let replyTimer:number|undefined,routeTimer:number|undefined;
+      channel.addEventListener("close",()=>{window.clearTimeout(replyTimer);window.clearTimeout(routeTimer);});
       // Qué se había dicho y en qué ficha cuando Niza empezó cada respuesta: la orden aceptada se compara con eso.
       const orderMarks=new Map<string,OrderMark>();
       const markOrder=():OrderMark=>({turn:budgetTurnRef.current,text:utteranceRef.current,withdrawals:reviewWithdrawalsRef.current,scope:handoffScope.current,at:performance.now()});
@@ -2137,6 +2142,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && initialItem?.type === "function_call" && !handledCalls.has(initialItem.call_id)) {
             const item=initialItem;
+            if(item.name!=="select_engine")voiceCalls.add(item.name);
             handledCalls.add(initialItem.call_id);
             // Niza ya entendió la orden y la está cumpliendo: si es nueva, la pausa termina antes de decidir si esta llamada corre.
             const responseStart=orderMarks.get(responseKey(message))?.at;
@@ -2712,6 +2718,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 !uiPausedRef.current && !transcriptFreshRef.current && !textTransportRef.current &&
                 draftEndTurnRef.current === budgetTurnRef.current && isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()) &&
                 settledDraftView(utteranceRef.current, draftSpeechEndRef.current, userVoiceAtRef.current ?? 0, Date.now());
+              if(voiceInput&&item.name==="structure_clinical_evolution")
+                await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone(1500),5000);
               const agendaRead=item.name==="list_agenda"||item.name==="agenda_confirmations";
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
@@ -2807,6 +2815,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
               const pauseMessage=()=> (stopLedgerRef.current.modelPause
                 ? "Pausa del modelo sin orden de detención corroborada. No ejecuté la acción. No la repitas automáticamente."
                 : STOPPED_CALL_MESSAGE)+stopLedgerRef.current.recoveryHint();
+              const incomplete=voiceInput&&sameTurnAtCall()?voiceQuestion(item.name,callArgs,utteranceRef.current,
+                [priorVoiceWords],phraseDone(1500)):undefined;
               const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
                 ? { blocked: true, stopped: true, executed: false, message: pauseMessage() }
                 : uiPaused
@@ -2815,7 +2825,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
                 : visibleAction && !displayAllowed && !internalRecord
                 ? {blocked:true,displayNotRequested:true,message:"Sin petición visual, usa la herramienta directa de consulta o gestión correspondiente. Recupera el contexto identificado sin pedir que el profesional abra una pantalla. Si no existe una vía directa, explica el motivo y pregunta solo si desea verla."}
-                : undefined);
+                : incomplete);
               const listStop=listConflict?{ok:false,saved:false,needsChoice:true,reason:"draft_identity_required",
                 message:"La lista no identifica un único borrador para esta ficha. Pregunta cuál guardar antes de continuar."}:listOrder?(!listCurrent()
                 ?{ok:false,saved:false,discarded:false,reason:"context_changed",message:"Cambió la lista de borradores. No se modificó nada; indica cuál quieres usar."}
@@ -4832,6 +4842,20 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if(message.type==="input_audio_buffer.speech_started")setManualReview(null);
         if(!startsInChat&&(message.type==="session.input_transcript.done"||message.type==="session.input_transcript.delta")){
           if(inputEvent.begin)setManualReview(null);
+          if(inputEvent.begin){
+            priorVoiceWords=Date.now()-priorVoiceAt<60000?currentVoiceWords:"";
+            voiceCalls.clear();
+            window.clearTimeout(replyTimer);
+          }
+          currentVoiceWords=utteranceRef.current.slice(-600);
+          priorVoiceAt=Date.now();
+          window.clearTimeout(routeTimer);
+          if(routeDoubt(currentVoiceWords,priorVoiceWords)){
+            routeTimer=window.setTimeout(()=>{
+              if(channelRef.current!==channel||channel.readyState!=="open"||uiPausedRef.current)return;
+              setNavigationMessage("¿Qué vía de administración corresponde?");
+            },650);
+          }
           // En un guardado en la ficha, el «no» lo recuerda `ReviewReply`: la propuesta espera, por si después dice «guárdala».
           const asked=voiceConfirmations.active(),waits=!!asked&&savesToRecord(asked.name);
           if(declinesClinicalWrite(aboutAction(asked?.name??"",utteranceRef.current))){
@@ -4855,7 +4879,14 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         if (message.type === "session.output_transcript.done" && endsWithQuestion(typeof message.transcript === "string" ? message.transcript : message.text)) awaitingAnswerRef.current = true;
         // GPT-Live puede entregar lo que dice Niza solo por trozos, sin el cierre de la frase (registro del 21-dic-2026: un corte
         // «idle» sin ningún «frase Niza»): la pregunta pendiente se lee también de los trozos.
-        if (message.type === "session.output_transcript.delta" && !chatOpenRef.current) askedByVoiceRef.current = endsWithQuestion(nizaSaidRef.current);
+        if (message.type === "session.output_transcript.delta" && !chatOpenRef.current) {
+          askedByVoiceRef.current = endsWithQuestion(nizaSaidRef.current);
+          window.clearTimeout(replyTimer);
+          if(unconfirmedRetry(nizaSaidRef.current,[...voiceCalls]))replyTimer=window.setTimeout(()=>{
+            if(channelRef.current===channel&&channel.readyState==="open"&&unconfirmedRetry(nizaSaidRef.current,[...voiceCalls])&&!responseBusyRef.current&&!pendingCallsRef.current)
+              setNavigationMessage("No se detectó la acción anunciada. Comprueba el resultado antes de repetirla.");
+          },4200);
+        }
         // Niza decidió delegar (buscar, llenar, emitir…): es trabajo aunque el modelo aún no haya creado la respuesta.
         if (message.type === "session.delegation.created") { delegatingRef.current = true; if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(previous => previous?.phase === "working" ? previous : mobileThinking()); markWork(); }
         // Un error (por ejemplo, rechazar un response.create porque ya hay una respuesta en curso) NO termina las respuestas

@@ -60,12 +60,14 @@ test("solo una orden terminada bien sirve de ejemplo automático",()=>{
 test("puntaje, regresión y prioridad nocturna",()=>{
   assert.equal(score("mark_teeth","mark_teeth"),"ok");assert.equal(score("mark_teeth","find_patient"),"step");
   assert.equal(score("mark_teeth","create_reminder"),"other");assert.equal(score("mark_teeth"),"none");
-  const run=(o={})=>({id:crypto.randomUUID(),at:Date.now(),expected:"mark_teeth",manual:false,build:1,ranAt:1,...o});
+  const at=Date.now(); // La prioridad empatada conserva el orden, incluso en una máquina lenta.
+  const run=(o={})=>({id:crypto.randomUUID(),at,expected:"mark_teeth",manual:false,build:1,ranAt:1,...o});
   const runs=[run({outcome:"ok",previous:"other"}),run({outcome:"other",heard:"create_reminder",previous:"ok"}),run({ranAt:0,build:0}),run({outcome:"error"})];
   const r=libraryReport(runs);
   assert.deepEqual([r.examples,r.simulated,r.ok,r.other,r.regressions,r.recovered],[4,2,1,1,1,1]);
   assert.deepEqual(r.confusions,[{expected:"mark_teeth",heard:"create_reminder",count:1}]);
   assert.deepEqual(pickForNight(runs,2,2).map(x=>x.outcome),["other","error"]);
+  assert.deepEqual(pickForNight([...runs.slice(0,3),{...runs[3],at:at+1}],2,2).map(x=>x.outcome),["error","other"]);
   assert.deepEqual(pickForNight(runs,1,9).map(x=>x.outcome),["error",undefined]);
   for(const x of runs)assert.deepEqual(readRun(x.at+"-"+x.id,runMeta(x)),{heard:undefined,outcome:undefined,previous:undefined,...x});
 });
