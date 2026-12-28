@@ -11,7 +11,7 @@ import { AGENDA_CHANGED, AGENDA_SYNCED, CONTROLS_CHANGED } from "@/components/ne
 import { NO_PRIORITY, PriorityField, sendPriority } from "@/components/priority";
 import { priorityText, type PriorityItem } from "@/lib/priority";
 import {
-  BLOCK_COLOR, SLOT_MINUTES, durationLabel, durationOptions, LEGEND, QUICK_STATUS, STATUS_COLOR, WEEKDAY_SHORT, addDays, blocksOn, cardBox, clockAt, columnOf, columnsFor, dayRange,
+  BLOCK_COLOR, SLOT_MINUTES, durationLabel, durationOptions, LEGEND, QUICK_STATUS, STATUS_COLOR, WEEKDAY_SHORT, addDays, blocksOn, dayBlockLayout, cardBox, clockAt, columnOf, columnsFor, dayRange,
   freeSlots, freesSlot, preferredBoxIndex, textOn, toClock, toMinutes, weekOf, weekdayOf, whatsappNumber, type AgendaBlock, type BoxSchedule, type FreeSlot,
 } from "@/lib/agenda-box";
 import { ATTENDANCE_LABEL, type AttendanceStatus } from "@/lib/dashboard";
@@ -144,9 +144,11 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   const chipOf = (a: Appt) => { const pro = professionals.find(p => p.id === proOf(a)); return pro ? { name: pro.name, color: pro.color } : a.professional ? { name: a.professional, color: a.professionalColor ?? "#594775" } : null; };
   const visibleAppts = todays.filter(a => !hidden.has(a.status) && (proFilter === "" || proOf(a) === proFilter));
   const dayBlocks = useMemo(() => blocksOn(data?.blocks ?? [], day), [data, day]);
+  const layout = dayBlockLayout(dayBlocks, proFilter, professionals);
   const columns = columnsFor(boxes, todays);
+  if (!columns.length && layout.visible.some(b => b.boxId === null)) columns.push({ id: null });
   useEffect(() => { if (mobile && data) setBoxIndex(preferredBoxIndex(columns, todays, boxIds)); }, [day, mobile, data?.appointments]);
-  const range = dayRange(data?.schedules ?? [], day, [...todays, ...dayBlocks.map(b => ({ start: b.start, minutes: toMinutes(b.end) - toMinutes(b.start) }))]);
+  const range = dayRange(data?.schedules ?? [], day, [...todays, ...layout.visible.map(b => ({ start: b.start, minutes: toMinutes(b.end) - toMinutes(b.start) }))]);
   const row = compact ? 12 : 20;
   const height = ((range.to - range.from) / SLOT_MINUTES) * row;
   const scheduled = todays.filter(a => !freesSlot(a.status)).length;
@@ -193,6 +195,9 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
   /** Profesional por defecto del cupo: el del horario del box a esa hora; si no hay, el principal. */
   const openSlot = (boxId: number | null, time: string, minutes = 30, professionalId?: number | null) => {
     if (assistant) return;
+    // También si se ocultó el color en la leyenda, tocar un cierre abre su detalle.
+    const blocked = layout.forBox(boxId).find(({ block, shared }) => !shared && block.start <= time && time < block.end);
+    if (blocked) { setSelectedBlock(blocked.block); return; }
     if (!isFutureChileAppointment(day, time)) { setNotice("No puedes agendar una hora que ya pasó."); return; }
     const fromSchedule = professionalId ?? (boxId === null ? null : freeSlots(data?.schedules ?? [], boxId, day, [], []).find(s => toMinutes(s.start) <= toMinutes(time) && toMinutes(time) < toMinutes(s.start) + s.minutes)?.professionalId ?? null);
     const active = (id: number | null) => id !== null && professionals.some(p => p.id === id && p.active) ? id : null;
@@ -258,7 +263,8 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
         </div>
         {shownColumns.map(column => {
           const items = visibleAppts.filter(a => columnOf(boxIds, a.boxId) === column.id);
-          const blocks = hidden.has(BLOCKED) ? [] : dayBlocks.filter(b => b.professionalId != null ? proFilter === b.professionalId && data.schedules.some(sc=>sc.professionalId===b.professionalId&&sc.boxId===column.id&&sc.weekdays.includes(weekdayOf(day))) : b.boxId === null ? column.id !== null : b.boxId === column.id);
+          const blocks = hidden.has(BLOCKED) ? [] : layout.forBox(column.id);
+          const inset = hidden.has(BLOCKED) ? undefined : layout.reserved ? `calc(${layout.reserved}% + 4px)` : undefined;
           const slots: FreeSlot[] = column.id === null ? [] : freeSlots(data.schedules.filter(sc => proFilter === "" || sc.professionalId === proFilter), column.id, day, todays.filter(a => !freesSlot(a.status)).map(a => ({ boxId: columnOf(boxIds, a.boxId), start: a.start, minutes: a.minutes })), data.blocks);
           const box = boxes.find(b => b.id === column.id);
           return <div key={column.id ?? "sin"} className="min-w-0 flex-1 border-r border-[#f5ede6] last:border-r-0" data-testid="box-column">
@@ -269,13 +275,28 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
               onClick={event => { if (event.target !== event.currentTarget) return; const y = event.clientY - event.currentTarget.getBoundingClientRect().top; openSlot(column.id, clockAt(y, range.from, row)); }}
               aria-label={`Columna ${boxName(column.id)}: toca una hora libre para agendar`}>
               {day === today && nowMin >= range.from && nowMin <= range.to && <div className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-rose-500" style={{ top: ((nowMin - range.from) / SLOT_MINUTES) * row }} aria-hidden="true"><span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-rose-500" /></div>}
-              {slots.map(slot => { const pos = cardBox(slot.start, slot.minutes, range.from, row); return <button key={"s" + slot.start} type="button" className="absolute inset-x-1 overflow-hidden rounded-md border border-dashed border-[#d6cdc5] bg-white px-1.5 text-left text-[11px] text-[#646072] hover:border-[#594775]" style={{ top: pos.top + 1, height: pos.height - 2 }} disabled={assistant} onClick={() => openSlot(column.id, slot.start, slot.minutes, slot.professionalId)} data-testid="free-slot">
+              {slots.map(slot => { const pos = cardBox(slot.start, slot.minutes, range.from, row); return <button key={"s" + slot.start} type="button" className="absolute inset-x-1 overflow-hidden rounded-md border border-dashed border-[#d6cdc5] bg-white px-1.5 text-left text-[11px] text-[#646072] hover:border-[#594775]" style={{ left: inset, top: pos.top + 1, height: pos.height - 2 }} disabled={assistant} onClick={() => openSlot(column.id, slot.start, slot.minutes, slot.professionalId)} data-testid="free-slot">
                 <span className="font-medium">{slot.start}</span>{!compact && <span className="ml-1">Libre · {professionals.find(p => p.id === slot.professionalId)?.name ?? slot.professional}</span>}
               </button>; })}
-              {blocks.map(block => { const minutes = toMinutes(block.end) - toMinutes(block.start); const pos = cardBox(block.start, minutes, range.from, row); return <button key={"b" + block.id} type="button" className="absolute inset-x-1 z-[5] overflow-hidden rounded-md px-1.5 text-left text-[11px] text-white" style={{ top: pos.top + 1, height: pos.height - 2, background: `repeating-linear-gradient(135deg, ${BLOCK_COLOR} 0 8px, #c62828 8px 16px)` }} onClick={() => setSelectedBlock(block)} data-testid="agenda-block">
-                <span className="font-semibold">{block.start}–{block.end}</span> {block.reason}
-              </button>; })}
-              {items.map(appt => { const pos = cardBox(appt.start, appt.minutes, range.from, row); const color = STATUS_COLOR[appt.status]; const wa = whatsappNumber(appt.phone); const asking = canAsk && canMarkConfirmed(appt.status); return <div key={appt.key} role="button" tabIndex={0} className="absolute inset-x-1 z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[12px] leading-tight shadow-sm ring-1 ring-black/5" style={{ top: pos.top + 1, height: pos.height - 2, background: color, color: textOn(color), borderLeft: `4px solid ${chipOf(appt)?.color ?? color}` }} onClick={() => setSelected(appt)} onKeyDown={event => { if (event.key === "Enter") setSelected(appt); }} data-testid="box-appointment" data-status={appt.status}>
+              {blocks.map(({ block, shared, left, width }) => {
+                const minutes = toMinutes(block.end) - toMinutes(block.start);
+                const pos = cardBox(block.start, minutes, range.from, row);
+                const person = block.professionalId == null ? "" : professionals.find(p => p.id === block.professionalId)?.name ?? "Profesional";
+                const period = block.start === "00:00" && block.end === "24:00" ? "Día completo" : `${block.start}–${block.end}`;
+                const label = [person, "Bloqueado", period, block.reason].filter(Boolean).join(" · ");
+                return <button key={"b" + block.id} type="button" data-testid="agenda-block" aria-label={label} title={label}
+                  className="absolute z-[5] flex flex-col items-stretch overflow-clip border-x border-red-900/30 text-left text-xs text-white focus-visible:outline-2 focus-visible:-outline-offset-2"
+                  style={{ left: left + "%", width: width + "%", top: pos.top, height: minutes / SLOT_MINUTES * row,
+                    backgroundColor: BLOCK_COLOR, backgroundSize: `100% ${row}px, 24px 24px`,
+                    backgroundImage: "linear-gradient(#ffffff38 1px, transparent 1px), linear-gradient(135deg, #c62828 25%, #b71c1c 25% 50%, #c62828 50% 75%, #b71c1c 75%)" }}
+                  onClick={() => setSelectedBlock(block)}>
+                  <span className="sticky top-36 block shrink-0 bg-red-950/35 px-1.5 leading-tight">
+                    <strong className="block truncate">{shared ? person : "Bloqueado"} · {period}</strong>
+                    <span className="line-clamp-2 break-words">{block.reason}</span>
+                  </span>
+                </button>;
+              })}
+              {items.map(appt => { const pos = cardBox(appt.start, appt.minutes, range.from, row); const color = STATUS_COLOR[appt.status]; const wa = whatsappNumber(appt.phone); const asking = canAsk && canMarkConfirmed(appt.status); return <div key={appt.key} role="button" tabIndex={0} className="absolute inset-x-1 z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[12px] leading-tight shadow-sm ring-1 ring-black/5" style={{ left: inset, top: pos.top + 1, height: pos.height - 2, background: color, color: textOn(color), borderLeft: `4px solid ${chipOf(appt)?.color ?? color}` }} onClick={() => setSelected(appt)} onKeyDown={event => { if (event.key === "Enter") setSelected(appt); }} data-testid="box-appointment" data-status={appt.status}>
                 <p className="truncate"><span className="font-medium">{appt.start}–{toClock(toMinutes(appt.start) + appt.minutes)}</span> {appt.declined && canMarkConfirmed(appt.status) && <span className="mr-1 rounded bg-white px-1 text-[10px] font-semibold text-[#a43542]" data-testid="card-declined">✗ No asistirá</span>}{priorityOf(appt) && <span className="mr-1 rounded bg-white px-1 text-[11px] font-semibold text-amber-600" role="img" aria-label="Prioritaria" data-testid="card-priority">★</span>}<b>{appt.patientName}</b>{appt.status === "en_espera" && appt.arrivedAt && <span className="ml-1 rounded bg-white/85 px-1 text-[10px] font-semibold text-[#7a4a12]" data-testid="card-wait">⏱ {waitLabel(minutesBetween(appt.arrivedAt, nowIso))}</span>}</p>
                 {!compact && pos.height > (30 / SLOT_MINUTES) * row && <>
                   {(() => { const chip = chipOf(appt); return chip && <p className="mt-0.5"><span className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/90 px-1.5 text-[10px] font-medium text-[#1f2430]" data-testid="professional-chip"><span className="size-2 shrink-0 rounded-full" style={{ background: chip.color }} aria-hidden="true" />{chip.name}</span></p>; })()}
@@ -287,7 +308,7 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
         })}
       </div>
     </div>}
-    {data && !(data.schedules.length) && !isStaffRole(spaceRole) && <p className="mt-2 text-xs text-[#6e6b7b]">Tip: en Configuración → Box puedes definir horarios por box para ver los cupos libres. Mientras tanto, toca cualquier hora de una columna para agendar o bloquear.</p>}
+    {data && !(data.schedules.length) && !isStaffRole(spaceRole) && <p className="mt-2 text-xs text-[#6e6b7b]">Tip: en Configuración → Box puedes definir horarios por box para ver los cupos libres. Toca una hora disponible para agendar o un tramo rojo para revisar su bloqueo.</p>}
     {mobile && columns.length > 1 && <p className="mt-2 text-center text-xs text-[#6e6b7b]">Desliza a los lados para cambiar de box.</p>}
 
     {waitlistOpen && <WaitlistSheet patients={data?.patients ?? []} canEdit={!assistant} onClose={() => setWaitlistOpen(false)} />}

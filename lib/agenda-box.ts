@@ -113,6 +113,26 @@ export function blockOccursOn(block: AgendaBlock, day: string): boolean {
 }
 export const blocksOn = (blocks: AgendaBlock[], day: string) => blocks.filter(block => blockOccursOn(block, day));
 
+/** La agenda personal incluye todos los boxes aunque no haya horarios base.
+ * En la vista conjunta reservamos una franja para cada profesional bloqueado,
+ * dejando visibles los cupos de los demás. Recibe las ocurrencias de blocksOn. */
+export function dayBlockLayout(occurrences: AgendaBlock[], filter: number | "", professionals: { id: number; active: boolean }[]) {
+  const active = professionals.filter(p => p.active);
+  const personal = filter !== "" ? filter : active.length === 1 ? active[0].id : null;
+  const visible = occurrences.filter(b => b.professionalId == null || personal === null || b.professionalId === personal);
+  const lanes = personal === null ? [...new Set(visible.flatMap(b => b.professionalId == null ? [] : [b.professionalId]))] : [];
+  const reserved = lanes.length ? 35 : 0;
+  const forBox = (boxId: number | null) => visible
+    .filter(b => b.boxId === null || b.boxId === boxId)
+    .map(block => {
+      const lane = block.professionalId == null ? -1 : lanes.indexOf(block.professionalId);
+      if (lane < 0) return { block, shared: false, left: 0, width: 100 };
+      const width = reserved / lanes.length;
+      return { block, shared: true, left: lane * width, width };
+    });
+  return { visible, reserved, forBox };
+}
+
 /** Condición SQL para verificar el bloqueo en la MISMA sentencia que guarda una cita.
  * El caller concatena sql después de WHERE/AND y agrega params al final del bind.
  * No crea triggers globales: la importación de eventos externos conserva su semántica. */
