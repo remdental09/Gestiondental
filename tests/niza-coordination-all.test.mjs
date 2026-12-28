@@ -5,7 +5,7 @@ import {tools} from "../lib/niza-operations.ts";
 import {executionPolicy,TurnEffects,checkReceipt} from "../lib/niza-execution.ts";
 import {recoverAction} from "../lib/niza-recovery.ts";
 import {VoiceConfirmationTurns} from "../lib/niza-coordination.ts";
-import {askVoiceConfirmation} from "../lib/live-voice-confirm.ts";
+import {askVoiceConfirmation,takeVoiceConfirmation} from "../lib/live-voice-confirm.ts";
 import {ReviewReply} from "../lib/niza-review-acceptance.ts";
 import {prepareLiveDocumentDelivery} from "../lib/live-document-delivery.ts";
 import {runCausalLab} from "../lib/niza-causal-lab.ts";
@@ -123,4 +123,32 @@ test("19:16: repetir el envío sin identificador usa la pregunta vigente del mis
  for(const [args,patient] of [[{...call,documentId:8},1],[{...call,patientId:2},1],[call,2],[{kind:"consentimiento",emit:true},1],[{...call,confirmationId:"otro"},1]])
   assert.equal(c.repeatedDelivery(name,args,patient),undefined);
  c.revoke();assert.equal(c.repeatedDelivery(name,call,1),undefined);
+});
+
+test("correo de presupuesto: la repetición no desplaza el primer sí ni autoriza dos envíos",()=>{
+ const name="send_budget_email", ids={patientId:7,budgetId:13}, args={...ids,reviewId:"r1"};
+ const question="¿Envío el presupuesto número 13 al correo indicado?";
+ let turn=1,scope=1;
+ const c=new VoiceConfirmationTurns(askVoiceConfirmation,()=>turn,()=>scope), reply=new ReviewReply();
+ const {confirmationId:id}=c.ask(name,args,question);
+ reply.offered(id,turn,question,name);
+ reply.hear(turn,"Sí");
+ assert.equal(reply.problem(id),"review_turn_same");
+ turn++;
+ reply.hear(turn,"Sí");
+ const again=c.ask(name,args,question);
+ assert.equal(again.alreadyAsked,true);
+ reply.offered(again.confirmationId,turn,question,name);
+ const call=c.pendingBudgetMail(ids,7);
+ assert.deepEqual(call,{...args,confirmationId:id});
+ assert.equal(reply.agreed(call.confirmationId),true);
+ for(const change of [{budgetId:14},{patientId:8},{reviewId:"r2"},{confirmationId:"otro"},{to:"otro@example.invalid"},{answer:"sí"}])
+   assert.equal(c.pendingBudgetMail({...ids,...change},7),undefined);
+ assert.equal(c.pendingBudgetMail(args,8),undefined);
+ scope++;assert.equal(c.pendingBudgetMail(args,7),undefined);scope--;
+ reply.grant(id);
+ assert.ok(reply.stands(id));
+ assert.ok(takeVoiceConfirmation(name,call));
+ assert.equal(takeVoiceConfirmation(name,call),false);
+ assert.equal(c.pendingBudgetMail(ids,7),undefined);
 });
