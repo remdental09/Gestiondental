@@ -127,7 +127,7 @@ export class TranscriptRecovery {
     const now=this.env.now(),scope=this.env.scope();
     if(!this.env.valid()){this.interrupt();return;}
     if(!isolated&&!knownOutput){
-      if(voice&&!this.overlap)try{this.env.observeOverlap?.(this.clip?"discarded":"observed");}catch{/* Solo diagnóstico. */}
+      if(voice&&!this.overlap)try{this.env.observeOverlap?.(this.clip&&!this.finished?"discarded":"observed");}catch{/* Solo diagnóstico. */}
       if(voice)this.env.unverifiedVoice?.();
       this.interrupt();this.overlap=true;return;
     }
@@ -138,7 +138,7 @@ export class TranscriptRecovery {
       this.pre=[];this.preSamples=0;this.blocked=true;this.quietSamples=0;
       const c=this.clip;
       if(voice){
-        if(!this.overlap)try{this.env.observeOverlap?.(this.sealed()?"preserved":c?"discarded":"observed");}catch{/* Solo diagnóstico. */}
+        if(!this.overlap)try{this.env.observeOverlap?.(this.sealed()?"preserved":c&&!this.finished?"discarded":"observed");}catch{/* Solo diagnóstico. */}
         this.overlap=true;this.env.unverifiedVoice?.();
         // La frase ya se grabó completa: que Niza empiece a hablar, o su eco, no obliga a botarla.
         if(this.sealed()){this.tick();return;}

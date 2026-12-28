@@ -48,6 +48,7 @@ export async function POST(request: Request) {
         return { id: row.id, patientId: row.patient_id, title: row.title, items: data.items, parentBudgetId: data.parentBudgetId,
           version: budgetVersionData({ title: row.title, status: row.status, ...data }), editable: canChangeBudget(author, space, personal, role as never) };
       },
+      requireTariff: true,
       tariffs: async () => (await loadVoiceTariffs(personal)).tariffs,
       hasPayments: async (patientId, budgetId) => !!(await db.prepare("SELECT 1 AS x FROM payments WHERE owner_id=? AND patient_id=? AND budget_id=? LIMIT 1").bind(space, patientId, budgetId).first()),
       readBudget: async budgetId => {

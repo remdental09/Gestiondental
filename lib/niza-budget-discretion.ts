@@ -1,0 +1,43 @@
+import {spokenPesos} from "./live-budget.ts";
+
+export const discreetInstruction="En voz, nunca digas montos, precios, descuentos ni totales de presupuestos, ni repitas los que oigas. Indica solo si hay valor asignado. Ofrece mantenerlo, cambiarlo o revisarlo después, sin interrumpir el dictado. Si falta, permite dejarlo pendiente. Los importes se revisan en pantalla.";
+const financial=/^(?:price|priceInput|unitPrice|amount|net|total|totals|subtotal|gross|discount|discountPercent|balance|paid|pendingAmount|remaining|fee|cost|value|totalAmount|totalPaid|totalDue|priceText|unitCost|sum|debt|netAmount|saldo|monto|valor|precio)$/i;
+const money=/(?:[$]\s*|CLP\s*)\d[\d., ]*|\b\d[\d.,]*\s*(?:mil(?:l[oó]n(?:es)?)?|lucas?|pesos|clp|k)\b|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d{4,}\b|\d+(?:[.,]\d+)?\s*%/gi;
+const wordsMoney=/\b(?:(?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veinti\w+|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|[a-z]+cientos|quinientos|y)\s+)+(?:mil(?:l[oó]n(?:es)?)?|lucas?|pesos)\b/gi;
+const privateText=(s:string)=>s.replace(wordsMoney,"[valor reservado]").replace(/\s*\(en tu arancel:[^)]*\)/gi,"").replace(money,"[valor reservado]");
+function project(v:unknown):unknown{
+  if(Array.isArray(v))return v.map(project);
+  if(!v||typeof v!=="object")return typeof v==="string"?privateText(v):v;
+  const row=v as Record<string,unknown>;
+  const out:Record<string,unknown>={};
+  for(const [key,value] of Object.entries(row)){
+    if(financial.test(key)||["state","notes","summary","detail","area"].includes(key))continue;
+    out[key]=/^(?:id|key|code|revision|operationId|confirmationId|draftId|tariffKey|status|reason|action|.*Ids?|.*Ref)$/i.test(key)&&typeof value==="string"?value:project(value);
+  }
+  if("price" in row||"amount" in row||"unitPrice" in row)out.hasAssignedPrice=Number(row.unitPrice??row.price??row.amount)>0;
+  if(typeof row.summary==="string"&&Array.isArray(out.rows)){
+    out.summary=out.rows.map(r=>[r.treatment,r.where,r.hasAssignedPrice?"con valor asignado":"con valor pendiente"].filter(Boolean).join(", ")).join(". ");
+  }
+  return out;
+}
+// La ficha, el editor y los comprobantes conservan los montos. Solo se proyecta la respuesta del canal hablado.
+export function discreetBudgetOutput(raw:string){
+  try{
+    const data=project(JSON.parse(raw));
+    return JSON.stringify(data&&typeof data==="object"&&!Array.isArray(data)?{...data,voiceGuidance:discreetInstruction}:data);
+  }catch{return JSON.stringify({message:"Revisa el resultado en pantalla.",voiceGuidance:discreetInstruction});}
+}
+
+export function dictatedAmount(price:unknown,order:string){
+  const value=typeof price==="number"?price:typeof price==="string"?spokenPesos(price):null;
+  if(value===null||/\b(?:no|nunca|tampoco|sin|cancel[ao]|espera)\b/i.test(order))return false;
+  const amounts=order.match(/\b(?:un|\d+(?:[.,]\d+)*)\s*(?:mill[oó]n(?:es)?(?: y medio| \d+ mil)?|mil|lucas?|k|pesos|clp)?\b/gi)??[];
+  return amounts.some(token=>{
+    if(spokenPesos(token.trim())!==value)return false;
+    const start=order.indexOf(token);
+    const before=order.slice(0,start).trim();
+    if(/(?:c[oó]digo|folio|ficha|paciente|rut|tel[eé]fono|prestaci[oó]n)\s*$/i.test(before)&&/^\d+$/.test(token.trim()))return false;
+    return /[a-záéíóú]/i.test(token)||/(?:\$|por|precio|valor|cobra|cuesta|c[oó]brale|asigna|c[aá]mbial[oa] a)$/i.test(before)||
+      (!before&&/^(?:[.,\s]*(?:y )?gu[aá]rdalo)?[.! ]*$/i.test(order.slice(start+token.length)));
+  });
+}

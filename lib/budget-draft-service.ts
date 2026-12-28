@@ -6,7 +6,7 @@ import { createDraft, discardDraft, draftChoice, isEmptyDraft, draftSummary, edi
   type BudgetDraft, type RealityCheck, type DraftDb, type DraftOwner, type Result, type SaveDeps, type SavedBudget } from "./budget-draft-engine.ts";
 import type { VoiceTariff } from "./live-budget.ts";
 import type { ToothNumbering } from "./tooth-numbering.ts";
-import { applyOneStep, oneStepSpeech, whereText, type CatalogTariff } from "./budget-one-step.ts";
+import { assignedTariff, tariffClarification, applyOneStep, oneStepSpeech, whereText, type CatalogTariff } from "./budget-one-step.ts";
 import { budgetTotals } from "./budget-plans.ts";
 import { BILLING_UNITS } from "./budget-pricing.ts";
 
@@ -18,6 +18,7 @@ export type DraftServiceContext = SaveDeps & {
   /** Presupuesto guardado para editar, leído desde D1 con su versión exacta. */
   budgetSource(patientId: number, budgetId: number): Promise<(SavedBudget & { version: string; editable: boolean }) | null>;
   /** Arancel personal completo; lo usa el presupuesto en un paso. */
+  requireTariff?: boolean;
   tariffs?(): Promise<CatalogTariff[]>;
   hasPayments(patientId: number, budgetId: number): Promise<boolean>;
 };
@@ -119,8 +120,27 @@ export async function runDraftOperation(op: string, body: Record<string, unknown
   if (op === "validate") return validateDraft(draft, body.allowUndefinedValues === true);
   if (op === "edit" || op === "protocol") {
     const hasPayments = draft.sourceBudgetId ? await ctx.hasPayments(draft.patientId, draft.sourceBudgetId) : false;
+    let tariff=ctx.requireTariff?undefined:tariffOf(body.tariff);
+    const reject=()=>({ok:false,changed:false,saved:false,needsClarification:true,message:tariffClarification});
+    if(ctx.requireTariff){
+      if(body.channel==="niza"&&["rows","replace","protocol"].includes(String(body.operation))&&op!=="protocol")return reject();
+      const row=body.row as Record<string,unknown>|undefined;
+      if(op==="protocol"&&Array.isArray(body.protocolRows)){
+        const all=await ctx.tariffs!();
+        for(const entry of body.protocolRows){
+          if(!entry||typeof entry.label!=="string")return reject();
+          const t=assignedTariff(entry.label,all,entry.code?"catalog:"+entry.code:entry.customTariffId?"custom:"+entry.customTariffId:undefined);
+          if(!t||entry.label!==t.label||entry.unitPrice!==(t.price??0))return reject();
+        }
+      }else if(body.operation==="add"||body.operation==="update"&&row&&typeof row==="object"&&("label" in row||"tariffKey" in row)){
+        if(!row||typeof row!=="object")return reject();
+        tariff=assignedTariff(typeof row.label==="string"?row.label:"",await ctx.tariffs!(),row.tariffKey);
+        if(!tariff)return reject();
+        body={...body,row:{...row,tariffKey:tariff.key,billingUnit:tariff.unit}};
+      }
+    }
     return editDraft(ctx.db, ctx.owner, draft, op === "protocol" ? { ...body, operation: "protocol" } : body,
-      { tariff: tariffOf(body.tariff), numbering: numbering(body.numbering), hasPayments, protocolRows: body.protocolRows });
+      { tariff, numbering: numbering(body.numbering), hasPayments, protocolRows: body.protocolRows });
   }
   if (op === "save") {
     // Editar un folio: si cambió en otra parte desde que se preparó el borrador, no se pisa (se informa sin tocar el borrador).
@@ -150,7 +170,13 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   const incoming = Array.isArray(body.items) ? body.items.slice(0, 40) : [];
   const byIndex = incoming.some(row => row && typeof row === "object" && (row as Record<string, unknown>).index !== undefined);
   const tariffs = incoming.length ? await ctx.tariffs?.() ?? [] : [];
-  const apply = (items: BudgetDraft["items"]) => applyOneStep(items, incoming, { tariffs, numbering: numbering(body.numbering), discountPercent: body.discountPercent });
+  const apply = (items: BudgetDraft["items"]) => applyOneStep(items, incoming, { tariffs, requireTariff:ctx.requireTariff, numbering: numbering(body.numbering), discountPercent: body.discountPercent });
+  if(ctx.requireTariff&&incoming.length){
+    const preview=apply([]);
+    if(preview.problems.some(p=>p.reason.startsWith(tariffClarification))){
+      return {ok:false,changed:false,saved:false,needsClarification:true,notAdded:preview.problems,question:preview.problems.map(p=>p.treatment+" — "+p.reason).join(" "),message:"No se cambió el borrador. Consulta el arancel y conserva el resto de la orden para aplicarlo junto con la aclaración."};
+    }
+  }
   const create = (extra: Record<string, unknown>) => runDraftOperation("create", { patientId, title: body.title, channel: body.channel, ...extra }, ctx);
   const byDraft = (draftId: unknown) => target(ctx, { draftId, patientId });
   const isNew = body.target !== "en_curso" && !byIndex && body.draftId === undefined && body.budgetId === undefined;
@@ -198,7 +224,7 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
 
   let step = apply(draft.items);
   // La misma orden recién guardada: se responde con ese folio, verificado, sin crear otro.
-  if (draft.status === "saved" && !step.added && !step.updated) return { ...composeView(draft, name), ...(await runDraftOperation("save", { draftId: draft.id, patientId }, ctx)), question: undefined };
+  if (draft.status === "saved" && !step.problems.length && !step.added && !step.updated) return { ...composeView(draft, name), ...(await runDraftOperation("save", { draftId: draft.id, patientId }, ctx)), question: undefined };
   const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 180) : undefined;
   const pending = () => step.added > 0 || step.updated > 0 || title !== undefined && title !== draft.title;
   // Sin index, un cruce con otra edición se resuelve solo: se relee y se aplica sobre lo vigente.

@@ -77,6 +77,17 @@ export function matchTariff(treatment: string, tooth: number | null, faces: numb
   return close.length === 1 ? close[0] : null;
 }
 
+/** Niza solo vincula nombres vigentes inequívocos. Un parecido sirve para preguntar, nunca para cobrar. */
+export function assignedTariff(label:string, tariffs:readonly CatalogTariff[], key?:unknown) {
+  if(key!==undefined)return tariffs.find(t=>t.key===key&&(!label.trim()||plain(t.label)===plain(label)));
+  const exact=tariffs.filter(t=>plain(t.label)===plain(label));
+  const own=exact.filter(t=>t.key.startsWith("custom:"));
+  const selected=own.length?own:exact;
+  if(selected.length!==1)return;
+  const t=selected[0];
+  return isCrownTreatment(plain(label))?matchTariff(label,null,0,[t])??undefined:t;
+}
+export const tariffClarification="No encontré una prestación única en tu arancel. ¿Cuál de las disponibles quieres usar?";
 const itemKey = (item: BudgetItem) => [item.code ?? item.customTariffId ?? plain(item.label), (item.teeth ?? []).join(","), item.zone ?? "", (item.surfaces ?? []).join("")].join("|");
 export const whereText = (item: Pick<BudgetItem, "teeth" | "zone">) => item.zone ? zoneLabel(item.zone) : (item.teeth ?? []).map(formatFdiTooth).join(", ");
 const text = (value: unknown) => typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
@@ -84,7 +95,7 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : type
 const GROUP_UNITS = new Set<string>(["grupo", "sextante", "cuadrante", "arcada", "boca"]);
 
 /** Aplica al borrador las prestaciones dichas. Repetir la misma orden no duplica filas: solo completa o corrige su valor. */
-export function applyOneStep(current: readonly BudgetItem[], incoming: readonly unknown[], ctx: { tariffs: readonly CatalogTariff[]; numbering?: ToothNumbering | null; discountPercent?: unknown }): OneStepResult {
+export function applyOneStep(current: readonly BudgetItem[], incoming: readonly unknown[], ctx: { requireTariff?:boolean; tariffs: readonly CatalogTariff[]; numbering?: ToothNumbering | null; discountPercent?: unknown }): OneStepResult {
   const problems: OneStepProblem[] = [], options: Record<string, Option[]> = {};
   let items = [...current], added = 0, updated = 0, repeated = 0;
   const rows = incoming.map((raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {});
@@ -135,7 +146,12 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
     let teeth = place.teeth, zones = place.zones;
     // La unidad de cobro del arancel manda (grupo, sextante, arcada… = una fila); sin una unidad que lo diga, decide el tratamiento.
     const covered = zones.flatMap((z) => zoneTeeth(z));
-    const first = matchTariff(treatment, teeth[0] ?? (chargedPerTooth(treatment) ? covered[0] : undefined) ?? null, surfaces.length, ctx.tariffs);
+    const first = ctx.requireTariff ? assignedTariff(treatment,ctx.tariffs) : matchTariff(treatment, teeth[0] ?? (chargedPerTooth(treatment) ? covered[0] : undefined) ?? null, surfaces.length, ctx.tariffs);
+    if(ctx.requireTariff&&!first){
+      const choices=similarTariffs(treatment,ctx.tariffs,3).map(t=>t.label);
+      problems.push({treatment,reason:tariffClarification+(choices.length?" Opciones disponibles: "+choices.join(", ")+".":"")});
+      continue;
+    }
     const perTooth = first?.unit === "pieza" || first?.unit === "cara" || !GROUP_UNITS.has(first?.unit ?? "") && chargedPerTooth(treatment);
     if (zones.length && perTooth && !together) {
       // «Cuadrante 2, exodoncia» se cobra por pieza. Con una zona enorme no se adivina.
@@ -150,7 +166,7 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
     if (together && zones.length) { problems.push({ treatment, reason: "¿cuál es el valor de cada zona?" }); continue; }
 
     for (const target of targets) {
-      const tariff = eachTooth ? matchTariff(treatment, target.teeth![0], surfaces.length, ctx.tariffs) : first;
+      const tariff = eachTooth && !ctx.requireTariff ? matchTariff(treatment, target.teeth![0], surfaces.length, ctx.tariffs) : first;
       const result = editVoiceBudget("x", [], { operation: "add", row: {
         label: treatment.replace(/^./, (c) => c.toUpperCase()), ...target, ...(tariff ? { tariffKey: tariff.key } : {}), ...(price !== null ? { unitPrice: price } : {}),
         ...(surfaces.length ? { surfaces } : {}), ...(row.quantity !== undefined ? { quantity: row.quantity } : {}), ...(text(row.phase) ? { phase: text(row.phase) } : {}), ...(text(row.detail) ? { area: text(row.detail) } : {}),

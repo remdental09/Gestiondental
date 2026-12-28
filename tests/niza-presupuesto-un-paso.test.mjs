@@ -163,3 +163,21 @@ test("otro presupuesto nuevo no se mezcla con un borrador anterior; una revisió
   assert.equal((await make({ target: "en_curso", items: [{ treatment: "destartraje" }] })).needsChoice, true, "con dos borradores pregunta cuál");
   assert.equal((await make({ patientId: 9, target: "nuevo" })).reason, "patient_unavailable");
 });
+
+test("Niza usa el arancel de la cuenta y rechaza filas ajenas sin crear ni guardar",async t=>{
+ const {ctx,budgets,make,drafts}=await clinic(t);
+ ctx.requireTariff=true;
+ ctx.tariffs=async()=>[{key:"custom:81",label:"Profilaxis propia",original:"Profilaxis propia",price:34000,unit:"sesión",group:"General",favorite:false}];
+ const bad=await make({target:"nuevo",save:true,items:[{treatment:"Otro servicio",price:"80 mil"}]});
+ assert.equal(bad.saved,false);assert.equal(bad.needsClarification,true);assert.equal(await drafts(),0);
+ const ready=await make({target:"nuevo",items:[{treatment:"Profilaxis propia"}]});
+ assert.equal(ready.rows[0].amount,34000);
+ const ref={draftId:ready.draftId,patientId:1,revision:ready.revision,channel:"niza"};
+ const fake=await runDraftOperation("edit",{...ref,operation:"add",row:{tariffKey:"custom:82"},tariff:{key:"custom:82",price:90000}},ctx);
+ assert.equal(fake.changed,false);
+ const mixed=await make({...ref,save:true,items:[{treatment:"Profilaxis propia"},{treatment:"Otra"}]});
+ assert.equal(mixed.changed,false);assert.equal(budgets.length,0);
+ const saved=await runDraftOperation("save",ref,ctx);
+ assert.equal(saved.verified,true);assert.equal(budgets[0].items.length,1);assert.equal(budgets[0].items[0].customTariffId,81);
+ assert.equal(budgets[0].items[0].amount,34000);
+});

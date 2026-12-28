@@ -338,7 +338,8 @@ try{
   assert.equal(one.needsPriceDecision,true,JSON.stringify(one));assert.equal(one.items,undefined,'Niza recibe solo las filas cortas');assert.equal(one.rows.length,2);assert.equal(store.writes,writes1);
   assert.equal(await s.p.locator('[role=dialog]').count(),0,'no abre ventanas');
   const priced=await s.run('350 mil, y guárdalo','make_budget',{patientId:1,target:'en_curso',save:true,revision:one.revision,items:[{index:0,price:'350 mil'}]});
-  assert.equal(priced.verified,true,JSON.stringify(priced));assert.equal(priced.totals.total,390000);assert.equal(priced.draftId,one.draftId);assert.equal(store.writes,writes1+1);
+  assert.equal(priced.verified,true,JSON.stringify(priced));assert.equal(store.budgets.find(b=>b.id===priced.budgetId).items.reduce((s,i)=>s+i.amount,0),390000);
+  if(voice){assert.equal(priced.totals,undefined);assert.doesNotMatch(JSON.stringify(priced),/350[.]?000|390[.]?000/);}else assert.equal(priced.totals.total,390000);assert.equal(priced.draftId,one.draftId);assert.equal(store.writes,writes1+1);
   const follow=await s.run('Guárdalo','save_budget_draft',{draftId:one.draftId});
   assert.equal(follow.budgetId,priced.budgetId);assert.equal(store.writes,writes1+1,'sin duplicar');
   // «Déjalos por definir» basta para guardar sin valores (antes volvía a preguntar).
@@ -470,7 +471,8 @@ try{
   assert.equal(off.ok,false);assert.equal(off.offline,true);
   store.offline=false;
   const savedC=await s.run('Guárdalo','get_budget_operation_status',{},!voice?{transcriptDelay:3500}:{});
-  assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(savedC.totals.total,60000);
+  assert.equal(savedC.verified,true,JSON.stringify(savedC));assert.equal(store.budgets.find(b=>b.id===savedC.budgetId).items.reduce((s,i)=>s+i.amount,0),60000);
+  if(!voice)assert.equal(savedC.totals,undefined);else assert.equal(savedC.totals.total,60000);
   ok('C/D/E continuidad '+tag+' → '+(!voice?'voz':'chat'),'folio '+savedC.budgetId);
   // K: dos borradores de la misma ficha → pide elegir.
   const k1=await s.run('Nuevo presupuesto «Plan A» para la ficha 1','open_budget_draft',{patientId:1,newDraft:true,title:'Plan A'});
