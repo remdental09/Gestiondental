@@ -68,7 +68,7 @@ export function matchTariff(treatment: string, tooth: number | null, faces: numb
     return candidates.length === 1 ? candidates[0] : null;
   }
   const exact = tariffs.filter((t) => plain(t.label) === name || plain(t.original) === name).sort(better);
-  if (exact.length) return exact[0];
+  if (exact.length) return exact.find(priced) ?? exact[0];
   const code = tariffs.some(t => t.key.startsWith("catalog:")) ? quickCodeFor(treatment, tooth, faces) : null;
   const byCode = code ? tariffs.find((t) => t.key === "catalog:" + code) : undefined;
   if (byCode) return byCode;

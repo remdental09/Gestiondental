@@ -36,6 +36,19 @@ function tariffFallback(order:string,args:Args){
     includeHidden:/\bocult[ao]s?\b/.test(s),favorites:/\bfavorit[ao]s?\b/.test(s)})};
 }
 export function backgroundRead(name:string,raw:string,mobile:boolean,order:string){
+  // Una pregunta aislada no edita el borrador.
+  if(name==="make_budget"){
+    const s=fold(order).replace(/ (?:por favor|porfa)$/,"").replace(/ en (?:el|este|mi) presupuesto$/,"");
+    if(!tariffQuestion(s))return;
+    if(/\b(?:y|luego|tambien|pon|ponle|suma|anade|incluye|quita|agregale|haz|arma|prepara|cobra|aplica|deja|asigna|para|paciente|ficha|rut|no|sin)\b/.test(s))return;
+    if(/^(?:niza )?(?:lee|leeme|consulta|dime|muestrame|lista) (?:los |las |mis )?(?:aranceles|prestaciones|precios)(?: propios| propias| del catalogo)?$/.test(s)){
+      const source=/catalogo/.test(s)?"catalog":/propi[oa]s|mis prestaciones/.test(s)?"custom":"all";
+      return {name:"search_budget_tariffs",arguments:JSON.stringify({query:"",source})};
+    }
+    const read=tariffFallback(s,{});
+    if(JSON.parse(read.arguments).query)return read;
+    return;
+  }
   if(!["open_section","manage_clinic_operations"].includes(name))return;
   let args:Args;
   try {args=JSON.parse(raw);}catch{return;}
