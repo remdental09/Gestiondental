@@ -38,7 +38,7 @@ Pruebas: `tests/niza-biblioteca-voz.test.mjs`, `scripts/test-niza-voice-library-
 
 ## Piloto Sideband de Niza · 27 de diciembre de 2026
 
-El Centro de Diagnóstico permite a desarrolladores en su espacio personal elegir observación o recuperación en este navegador. Por defecto está apagado. Hay 30 minutos para iniciar una sesión de GPT-Live 1.2. El piloto sigue hasta terminar la sesión o desconectarlo en el Centro. El cierre de consumo usa su vía previa. Se conserva WebRTC y un único ejecutor en el dispositivo para las 162 rutas.
+En el Centro de Diagnóstico, un desarrollador en su espacio personal activa «Solo observar» en su cuenta (tabla niza_sideband_watch, migración 0089). Vale para todos sus equipos y no vence (Luis, 28-dic-2026: se desactivaba a los 30 minutos y valía solo en un navegador, así que casi ninguna conversación quedaba observada). El panel muestra la última conexión registrada. Empieza en la siguiente sesión de GPT-Live 1.2; el modo silencioso no se observa. La recuperación sigue siendo una prueba de 30 minutos en un navegador. Las llamadas emparejadas y los envíos normales se anotan una vez por sesión; las fallas, siempre. El cierre de consumo usa su vía previa. Se conserva WebRTC y un único ejecutor en el dispositivo para las 162 rutas.
 
 El Worker comprueba origen, cuenta y reserva activa. Recibe eventos y audio reflejado. Descarta el audio y el texto y registra solo etapas técnicas en D1. Los eventos del servidor se agrupan por conexión y los cotejos del dispositivo por recorrido. Una llamada sin pareja en tres segundos puede ser tardía. La causa no queda demostrada por esa señal. La pérdida del WebSocket admite cuatro reconexiones con espera creciente.
 

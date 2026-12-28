@@ -5056,7 +5056,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         response = await openSession();
       }
       startupTrace?.mark("server");
-      const data = await response.json() as { browserVisualRescue?:boolean; model?: string; sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
+      const data = await response.json() as { browserVisualRescue?:boolean; sidebandWatch?:boolean; model?: string; sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void requestLiveClose(data.sessionId, undefined).catch(()=>undefined);
         return;
@@ -5075,7 +5075,7 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         pilot=pilotRef.current=startSideband(id,()=>sessionIdRef.current===id&&channelRef.current===channel&&
           taskScopeRef.current===taskScope&&orchestratorRef.current.isCurrent(operationEpoch)&&
           !["closing","closed","error","unconfirmed"].includes(voiceStatusRef.current),
-          (stage,flow)=>monitor.sideObservation(intentMode(),stage,flow),intentMode()==="hands");
+          (stage,flow)=>monitor.sideObservation(intentMode(),stage,flow),intentMode()==="hands",data.sidebandWatch===true);
       }catch{/* El piloto nunca condiciona el arranque. */}
       if (data.credit) startCreditTimer(data.credit);
       await waitForLiveTrack(micReady);

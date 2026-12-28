@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import {activeSession,allowedSideband,supervise,reserveReturn} from "../app/niza-sideband-server.ts";
-import {verifiedProof,sideStages} from "../lib/niza-sideband.ts";
+import {verifiedProof,sideStages,setPilot,pilotMode,pilotKey} from "../lib/niza-sideband.ts";
+import {startSideband} from "../lib/niza-sideband-client.ts";
+import {watching,setWatching,watchReport} from "../app/niza-sideband-watch-db.ts";
+import {recordOperations} from "../app/niza-operations-db.ts";
 import {validOperation} from "../lib/niza-operations.ts";
 import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {completeReviewReceipt} from "../lib/live-review-receipt.ts";
@@ -187,4 +190,72 @@ test("P2 · ni un borrador ajeno ni una ficha contradictoria habilitan el retorn
   const output=JSON.stringify({saved:true,verified:true,draftId:"draft",patientId:7,budgetId:16});
   assert.equal(verifiedProof("call2",budget,8,output),undefined);
   assert.deepEqual(verifiedProof("call2",budget,undefined,output),budgetProof);
+});
+
+function watchDb(){
+  const sql=new DatabaseSync(":memory:");
+  for(const file of ["0083_niza_operations","0089_niza_sideband_watch"])sql.exec(readFileSync("drizzle/"+file+".sql","utf8"));
+  const prepare=q=>{const stmt=sql.prepare(q);return {bind:(...v)=>({first:()=>stmt.get(...v),all:()=>({results:stmt.all(...v)}),run:()=>({meta:stmt.run(...v)})})};};
+  return {sql,prepare,batch:list=>list.map(s=>s.all())};
+}
+test("la observación activada en la cuenta no vence y solo la apaga quien la activó",async()=>{
+  const db=watchDb(),year=365*86400000;
+  assert.equal(await watching(db,"one"),false);
+  assert.equal(await setWatching(db,"one",true,Date.now()-year),true);
+  assert.equal(await setWatching(db,"one",true),true);
+  assert.equal(await watching(db,"one"),true);
+  assert.equal(await watching(db,"two"),false);
+  await setWatching(db,"two",false);
+  assert.equal(await watching(db,"one"),true);
+  assert.equal(await setWatching(db,"one",false),false);
+});
+test("el Centro resume la última conexión y las señales reales",async()=>{
+  const db=watchDb();
+  assert.deepEqual(await watchReport(db),{last:null,connected:0,lost:0,missing:0,finals:0});
+  const now=Date.now(),row=(stage,at,platform="pc")=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at,build:0,platform,browser:"edge",mode:"hands",
+    tool:"audio_route_check",result:"read",signal:"none",requested:0,confirmed:0,checked:null,ms:0,points:[{stage,code:"ok",ms:0}]});
+  await recordOperations(db,[row("side_connected",now-5000),row("side_connected",now-1000,"ios"),row("side_missing",now-500),row("side_call",now)]);
+  assert.deepEqual(await watchReport(db),{last:{at:now-1000,platform:"ios"},connected:2,lost:0,missing:1,finals:0});
+});
+function browserLab(t){
+  const store=new Map(),target=new EventTarget(),sockets=[],pilots=[];
+  const before=["localStorage","window","location","WebSocket"].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]);
+  const set=(k,value)=>Object.defineProperty(globalThis,k,{value,configurable:true,writable:true});
+  set("localStorage",{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)});
+  set("window",target);set("location",{protocol:"https:",host:"local.test"});
+  set("WebSocket",class{constructor(){this.readyState=1;this.sent=[];sockets.push(this);}send(m){this.sent.push(JSON.parse(m));}close(){this.readyState=3;}});
+  t.after(()=>{for(const p of pilots)p.close();for(const [k,d] of before)if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];});
+  return {store,sockets,pilots};
+}
+test("con la cuenta activada observa sin elegir nada en el equipo; sin ella no se conecta",t=>{
+  const {sockets,pilots}=browserLab(t);
+  assert.equal(startSideband("live_a",()=>true,()=>{}),undefined);
+  const pilot=startSideband("live_a",()=>true,()=>{},true,true);
+  pilots.push(pilot);
+  sockets[0].onopen();
+  assert.deepEqual(sockets[0].sent,[{id:"live_a",mode:"observe",hands:true}]);
+  assert.equal(pilot.recovering(),false);
+  setPilot("off");
+  assert.equal(sockets[0].readyState,3,"apagar corta la sesión en curso");
+});
+test("la recuperación vence a los 30 minutos y vuelve a la observación de la cuenta",t=>{
+  const {store,sockets,pilots}=browserLab(t);
+  setPilot("recover");
+  assert.equal(pilotMode(),"recover");
+  store.set(pilotKey,JSON.stringify({mode:"recover",until:Date.now()-1}));
+  assert.equal(pilotMode(),"off");
+  const pilot=startSideband("live_a",()=>true,()=>{},false,true);
+  pilots.push(pilot);
+  sockets[0].onopen();
+  assert.equal(sockets[0].sent[0].mode,"observe");
+});
+test("lo normal se anota una vez por sesión y cada falla se conserva",t=>{
+  const {sockets,pilots}=browserLab(t),seen=[];
+  const pilot=startSideband("live_a",()=>true,stage=>seen.push(stage),false,true);
+  pilots.push(pilot);
+  const say=msg=>sockets[0].onmessage({data:JSON.stringify(msg)});
+  say({type:"ready"});
+  for(const call of ["a","b","c"]){say({type:"call",call});pilot.received(call,"flow");pilot.result(call,"mark_teeth",7,"{}",call!=="c",()=>true);}
+  pilot.result("d","mark_teeth",7,"{}",false,()=>true);
+  assert.deepEqual(seen,["side_connected","side_call","side_primary","side_unavailable","side_unavailable"]);
 });

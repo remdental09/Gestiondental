@@ -22,17 +22,19 @@ export const sideStages = {
 export type SideStage = keyof typeof sideStages;
 export type Pilot = "off" | "observe" | "recover";
 export const pilotKey = "speakdent.niza.sideband.v1";
-export function pilotMode():Pilot {
+export type WatchReport={last:{at:number;platform:"pc"|"android"|"ios"}|null;connected:number;lost:number;missing:number;finals:number};
+/** Solo la prueba de recuperación es de este navegador. La observación se lee de la cuenta al iniciar la sesión. */
+export function pilotMode():"off"|"recover" {
   try {
     const value=JSON.parse(localStorage.getItem(pilotKey) || "null");
-    if(value?.until>Date.now() && ["observe","recover"].includes(value.mode))return value.mode;
+    if(value?.mode==="recover"&&value.until>Date.now())return "recover";
   } catch { /* almacenamiento desactivado */ }
   return "off";
 }
 export function setPilot(mode:Pilot) {
-  if(mode==="off")localStorage.removeItem(pilotKey);
-  else localStorage.setItem(pilotKey,JSON.stringify({mode,until:Date.now()+1800000}));
-  window.dispatchEvent(new Event(pilotKey));
+  // La marca cambia en cada elección para cortar la conexión en curso en todas las pestañas.
+  try{localStorage.setItem(pilotKey,JSON.stringify({mode,at:Date.now(),...(mode==="recover"?{until:Date.now()+1800000}:{})}));}
+  finally{window.dispatchEvent(new Event(pilotKey));}
 }
 export const safeId=(v:unknown):v is string=>typeof v==="string" && /^[a-zA-Z0-9_-]{1,160}$/.test(v);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0;

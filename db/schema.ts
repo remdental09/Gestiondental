@@ -851,3 +851,8 @@ export const nizaEngineHealth = sqliteTable("niza_engine_health", {
 export const sidebandReturns=sqliteTable("niza_sideband_returns",{
   token:text("token").primaryKey(),expiresAt:integer("expires_at").notNull(),
 }, t=>[index("niza_sideband_expiry").on(t.expiresAt)]);
+
+/** Observación del Sideband activada en la cuenta de un desarrollador, hasta que la desactive. */
+export const sidebandWatch=sqliteTable("niza_sideband_watch",{
+  ownerId:text("owner_id").primaryKey(),updatedAt:integer("updated_at").notNull(),
+});

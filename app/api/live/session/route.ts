@@ -27,6 +27,7 @@ import { liveIntelligence, type LiveIntelligence } from "@/lib/live-intelligence
 import { adaptiveConfig } from "@/lib/live-adaptive-reasoning";
 import { liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import {recordEngine} from "@/app/niza-engine-health-db";
+import {watching} from "@/app/niza-sideband-watch-db";
 import {BUILD_TIME} from "@/lib/build-info";
 import {device} from "@/lib/niza-operations";
 import { engineTools, enginesEnabled, NIZA_ENGINES, selectEngineFunction } from "@/lib/niza-engines";
@@ -144,6 +145,8 @@ export async function POST(request: Request) {
     safetyIdentifier(voiceOwner),
     historyRead,
     readDentalNumbering(personalIdOf(user)).catch(() => null),
+    // Solo diagnóstico: si no se puede leer, la voz parte igual.
+    voiceOwner === user.userId && isDeveloperEmail(user.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS) ? watching(db as unknown as D1Database, voiceOwner).catch(() => false) : false,
   ]).then(value => ({ value }), error => ({ error }));
 
   const guardDb=db as unknown as GuardDb;
@@ -178,7 +181,7 @@ export async function POST(request: Request) {
     }
     const prepared = await preparation;
     if ("error" in prepared) throw prepared.error;
-    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history, numbering] = prepared.value;
+    const [catalog, personalPreferences, ownProfile, titularProfile, voiceSettings, safetyId, history, numbering, sidebandWatch] = prepared.value;
     const engines = enginesEnabled((env as unknown as { NIZA_ENGINES?: string }).NIZA_ENGINES);
     const clinicName = personalIdOf(user) !== user.userId
       ? clinicDisplayName(titularProfile?.clinicName, titularProfile ? `${titularProfile.firstName} ${titularProfile.lastName}` : "")
@@ -350,6 +353,7 @@ export async function POST(request: Request) {
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,
       browserVisualRescue,
+      sidebandWatch,
       credit,
       // Razonamiento según la tarea: el panel sube o baja el nivel de la delegación (lib/live-adaptive-reasoning.ts).
       // Funciones de todos los motores, para que el panel cargue el que pida Niza.

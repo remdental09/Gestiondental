@@ -5,21 +5,28 @@ type Pair={local?:string;remote?:boolean;reported?:boolean;timer?:ReturnType<typ
 
 // Una sola vía para el comprobante. Un envío aceptado por WebRTC nunca se reenvía,
 // aunque falte el evento siguiente. El servidor no recibe el texto del resultado.
-export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=false){
-  const mode=pilotMode();
+export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=false,account=false){
+  const mode=pilotMode()==="recover"?"recover":account?"observe":"off";
   if(mode==="off"||!safeId(id))return;
   const pairs=new Map<string,Pair>();
   const attempted=new Set<string>();
   let socket:WebSocket|undefined,ready=false,stopped=false,failures=0;
   let retry:ReturnType<typeof setTimeout>|undefined;
   let pending:{call:string;valid:()=>boolean;timer:ReturnType<typeof setTimeout>}|undefined;
+  // Lo normal se anota una vez por sesión: repetirlo en cada llamada tapaba los registros del Centro.
+  const routine=new Set<SideStage>();
   const report=(stage:SideStage,call?:string)=>{
+    if(stage==="side_call"||stage==="side_primary"){
+      if(routine.has(stage))return;
+      routine.add(stage);
+    }
     try{signal(stage,call?pairs.get(call)?.local:undefined);}catch{/* Diagnóstico opcional. */}
   };
   // El plazo limita el inicio de pruebas. Una sesión en curso se observa hasta su cierre.
-  const selection=localStorage.getItem(pilotKey);
+  const stored=()=>{try{return localStorage.getItem(pilotKey);}catch{return null;}};
+  const selection=stored();
   const valid=()=>{
-    try{return !stopped&&current()&&selection===localStorage.getItem(pilotKey);}
+    try{return !stopped&&current()&&selection===stored();}
     catch{return false;}
   };
   const finish=(stage:SideStage)=>{
