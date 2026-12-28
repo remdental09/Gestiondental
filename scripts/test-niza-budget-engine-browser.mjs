@@ -301,6 +301,7 @@ try{
      const done=await partial('Guárdalo','save_budget_draft',target);
      assert.equal(done.verified,true,JSON.stringify(done));
      assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.patientId,patientId);
+     assert.equal(store.budgets.find(b=>b.id===done.budgetId).items[0].amount,40000,'Niza no impone los 65 mil que la persona no dictó');
      ids.add(done.budgetId);
      assert.equal(store.budgets.find(b=>b.id===done.budgetId)?.items.length,1);
      const retry=await partial('','save_budget_draft',target);
@@ -516,7 +517,7 @@ try{
  // I en navegador: la conexión se corta justo después de que el servidor creó el folio.
  const s=await session({width:1280,voice:true});
  const d=await s.run('Haz un presupuesto para la ficha 1','open_budget_draft',{patientId:1,newDraft:true});
- await s.run('Agrega resina','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
+ await s.run('Agrega resina por 85 mil','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
  store.loseNext=true;const writes=store.writes;
  const lost=await s.run('Guárdalo','save_budget_draft',{draftId:d.draftId});
  assert.equal(lost.uncertain,true,JSON.stringify(lost));
@@ -529,7 +530,7 @@ try{
  {
   const first=await session({width:390,voice:true});
   const d=await first.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
-  const edit=await first.run('Agrega resina','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
+  const edit=await first.run('Agrega resina por 85 mil','edit_budget_draft',{draftId:d.draftId,revision:d.revision,operation:'add',row:resina});
   assert.equal(edit.changed,true,JSON.stringify(edit));
   await first.close();
   const next=await session({width:390,voice:true});
@@ -546,7 +547,7 @@ try{
   await next.run('¿Está guardado?','get_budget_operation_status',{patientId:2});
   assert.equal(store.writes,writes+1);
   const another=await next.run('Nuevo presupuesto para ficha 2','open_budget_draft',{patientId:2,newDraft:true});
-  await next.run('Agrega resina','edit_budget_draft',{draftId:another.draftId,revision:another.revision,operation:'add',row:resina});
+  await next.run('Agrega resina por 85 mil','edit_budget_draft',{draftId:another.draftId,revision:another.revision,operation:'add',row:resina});
   await next.run('Nuevo presupuesto para ficha 1','open_budget_draft',{patientId:1,newDraft:true});
   await next.run('Lista todos los borradores','list_budget_drafts',{});
   const choice=await next.run('Guárdalo','save_budget_draft',{});
