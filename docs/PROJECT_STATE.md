@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Bloqueos visibles en Día por box · 28 de diciembre de 2026
+
+Los cierres del profesional se pintan en rojo durante todo el intervalo, en todos sus boxes aunque no haya horarios base. Si solo hay un profesional activo se usa el ancho completo, igual que al filtrarlo. Cuando se ven varios se reserva una franja para cada profesional bloqueado y se mantienen disponibles los demás. Se conservan la vista de detalle, las excepciones de series y las validaciones al guardar.
+
 ## Manos libres al mostrar una pantalla en el teléfono · 28 de diciembre de 2026
 
 Al pedir «muéstrame», la franja inferior mantiene el regreso a Manos libres por voz o tocando Niza, el control para detener la grabación si está activa, el adjunto y el cierre. Los avisos ocupan una fila propia de hasta dos líneas. El resultado habitual queda disponible para lectores de pantalla sin tapar la agenda. Se conservan las advertencias de sincronización con Google. Regresión en `tests/niza-mobile-progress.test.mjs`.
