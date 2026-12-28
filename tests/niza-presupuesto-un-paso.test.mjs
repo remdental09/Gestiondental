@@ -181,3 +181,32 @@ test("Niza usa el arancel de la cuenta y rechaza filas ajenas sin crear ni guard
  assert.equal(saved.verified,true);assert.equal(budgets[0].items.length,1);assert.equal(budgets[0].items[0].customTariffId,81);
  assert.equal(budgets[0].items[0].amount,34000);
 });
+
+test("según arancel conserva la prestación canónica y el borrador sin repetir la pregunta anterior",async t=>{
+ const {ctx,budgets,make,drafts}=await clinic(t);
+ ctx.requireTariff=true;
+ const a={key:"custom:71",label:"Obturación de dos caras",original:"Obturación de dos caras",unit:"pieza",price:null,group:"General",favorite:false};
+ const b={...a,key:"custom:72",label:"Obturación cervical",original:"Obturación cervical",price:37000};
+ ctx.tariffs=async()=>[a,b];
+ const initial=await make({target:"nuevo",items:[{treatment:a.label+", según arancel",where:"1.6"}]});
+ assert.match(initial.question,/valor/i);
+ assert.equal(initial.rows[0].treatment,a.label);
+ const ref={draftId:initial.draftId,target:"en_curso"};
+ for(const where of ["1.5","1.4"]){
+   const next=await make({...ref,items:[{treatment:b.label+" según el arancel",where}]});
+   assert.equal(next.draftId,initial.draftId);
+   assert.equal(next.question,undefined);
+   assert.equal(next.rows.at(-1).amount,37000);
+   assert.equal(next.rows[0].amount,null);
+ }
+ const again=await make({...ref,items:[{treatment:a.label,where:"1.6"}]});
+ assert.equal(again.rows.length,3);assert.equal(again.question,undefined);
+ const save=await make({...ref,save:true,items:[{treatment:b.label,where:"1.4"}]});
+ assert.equal(save.needsPriceDecision,true);assert.match(save.question,/valor/i);
+ assert.equal(await drafts(),1);assert.equal(budgets.length,0);
+ ctx.tariffs=async()=>[a,{...a,key:"custom:73"}];
+ for(const treatment of [a.label+" según arancel",a.label+" de otro material según arancel"]){
+   const bad=await make({...ref,items:[{treatment,where:"1.8"}]});
+   assert.equal(bad.needsClarification,true);
+ }
+});

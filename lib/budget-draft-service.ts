@@ -222,6 +222,9 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   if (byIndex && String(body.revision ?? "") !== draft.revision)
     return { ok: false, changed: false, conflict: true, reason: "stale_revision", ...composeView(draft, name), message: "El borrador cambió. No se modificó nada: ubica la fila en rows y repite con esta revision." };
 
+  // Al seguir dictando, conservar los pendientes sin volver a interrumpir por ellos.
+  // El guardado siempre revisa la lista completa, incluso tras una edición concurrente.
+  const previousMissing = new Set(body.save === true ? [] : draft.items.filter(i=>i.label.trim()&&!i.amount).map(i=>i.label));
   let step = apply(draft.items);
   // La misma orden recién guardada: se responde con ese folio, verificado, sin crear otro.
   if (draft.status === "saved" && !step.problems.length && !step.added && !step.updated) return { ...composeView(draft, name), ...(await runDraftOperation("save", { draftId: draft.id, patientId }, ctx)), question: undefined };
@@ -238,7 +241,7 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
     step = apply(draft.items);
   }
 
-  const view = composeView(draft, name, step);
+  const view = composeView(draft, name, step, previousMissing);
   const done = { ok: true, prepared: true, saved: false, shown: false, added: step.added, updated: step.updated, ...view };
   if (!step.problems.length && body.save === true) {
     const saved = await runDraftOperation("save", { draftId: draft.id, patientId, revision: draft.revision, allowUndefinedValues: body.allowUndefinedValues }, ctx);
@@ -249,9 +252,9 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
     : "Borrador listo, sin guardar. Di summary y espera «guárdalo» (save_budget_draft)." };
 }
 /** Lo justo para hablar: filas cortas, total, resumen y la única pregunta. `items` es para el editor abierto; Niza no lo recibe. */
-function composeView(draft: BudgetDraft, name: string, step?: Pick<ReturnType<typeof applyOneStep>, "problems" | "options">): Result {
+function composeView(draft: BudgetDraft, name: string, step?: Pick<ReturnType<typeof applyOneStep>, "problems" | "options">, previousMissing?: ReadonlySet<string>): Result {
   const full = draftSummary(draft, name), totals = full.totals as { total: number };
-  const speech = oneStepSpeech(draft.items, totals.total, step?.problems ?? [], step?.options ?? {});
+  const speech = oneStepSpeech(draft.items, totals.total, step?.problems ?? [], step?.options ?? {}, previousMissing);
   return { draftId: draft.id, patientId: draft.patientId, patientName: name, budgetId: draft.sourceBudgetId, title: draft.title, revision: draft.revision, status: draft.status, items: full.items, totals,
     rows: draft.items.flatMap((item, index) => item.label.trim() ? [{ index, treatment: item.label, ...(whereText(item) ? { where: (item.zone ? "" : "FDI ") + whereText(item) } : {}), amount: item.amount || null }] : []),
     summary: speech.summary, ...(speech.question ? { question: speech.question } : {}), ...(step?.problems.length ? { notAdded: step.problems } : {}) };

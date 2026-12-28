@@ -87,3 +87,21 @@ test("el ensayo usa las funciones reales, anota la primera y no devuelve ningún
   assert.deepEqual(result,{state:"ok",picked:"mark_teeth",seconds:3,closed:true});
   assert.deepEqual([...new Set(sent)],["session.start","session.input_audio.append","session.close"]);
 });
+
+test("la biblioteca conserva el inicio suave y une solo un intervalo aislado respaldado por Live",async t=>{
+ for(const mode of ["completo","otro","mezcla","sinTiempo"]){
+   const {cap,sent}=harness(t);
+   cap.frame(new Int16Array(800).fill(9),false,true);
+   cap.frame(frame,true,true);cap.frame(new Int16Array(11200),false,true);
+   if(mode==="otro")cap.words(1,"anterior",true);
+   if(mode==="mezcla")cap.frame(frame,true,false);
+   cap.frame(new Int16Array(3200).fill(600),true,true);
+   cap.words(2,"segunda parte",true,false,mode==="sinTiempo"?0:1150);
+   cap.observe(event(),2);cap.finish();
+   const data=readRecording(await bytes(sent[0].body),Date.now(),true);
+   const samples=new Int16Array(await data.clips.order.arrayBuffer(),44);
+   assert.equal(samples.includes(400),mode==="completo",mode);
+   assert.equal(samples.includes(9),mode==="completo",mode);
+   assert.equal(samples.at(-1),600);
+ }
+});

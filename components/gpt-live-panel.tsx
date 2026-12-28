@@ -2053,7 +2053,8 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
           else if(voiceEvent==="end")expectedVoiceAt.current=0;
           if(inputEvent){
             const accepted=monitor.voice.event(message,intentMode(),inputEvent.begin??false);
-            try{if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered);}catch{/* Solo diagnóstico. */}
+            try{if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered,
+              typeof message.end_ms==="number"&&typeof message.start_ms==="number"?message.end_ms-message.start_ms:0);}catch{/* Solo diagnóstico. */}
           }
           else if(message.item_id || (message.event as {item_id?:unknown}|undefined)?.item_id)monitor.voice.event(message,intentMode());
         }
@@ -5296,9 +5297,9 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
         return;
       }
       const target = event.target instanceof Element ? event.target : null;
-      if (humanTakesOver({ type: event.type, key, isTrusted: event.isTrusted, repeat: (event as KeyboardEvent).repeat }, working(), !!target?.closest('[data-testid^="gpt-live"], [data-testid^="niza-"]'))) humanStopRef.current(HUMAN_STOP_NOTICE,event.type==="wheel"?"stop_wheel":event.type==="pointerdown"?"stop_pointer":"stop_key");
+      if (humanTakesOver({ type: event.type, key, isTrusted: event.isTrusted, repeat: (event as KeyboardEvent).repeat }, working(), !!target?.closest('[data-testid^="gpt-live"], [data-testid^="niza-"]'))) humanStopRef.current(HUMAN_STOP_NOTICE,event.type==="pointerdown"?"stop_pointer":"stop_key");
     };
-    const types = ["pointerdown", "wheel", "keydown"] as const;
+    const types = ["pointerdown", "keydown"] as const;
     for (const type of types) window.addEventListener(type, onHuman, { capture: true, passive: true });
     const timer = window.setInterval(() => setUiWorking(previous => { const next = working() && !uiPausedRef.current; return previous === next ? previous : next; }), 300);
     return () => { for (const type of types) window.removeEventListener(type, onHuman, true); window.clearInterval(timer); };

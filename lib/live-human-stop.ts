@@ -3,7 +3,7 @@
  * profesional con sus propias manos manda sobre lo que Niza esté haciendo.
  *
  * - Esc dos veces seguidas (dentro de un segundo) detiene a Niza.
- * - Un clic, la rueda o una tecla del profesional MIENTRAS Niza actúa la pausan (el movimiento suelto del mouse no:
+ * - Un clic o una tecla del profesional MIENTRAS Niza actúa la pausan (el movimiento suelto del mouse no:
  *   sería ruido). Niza no retoma hasta que él dé una orden nueva.
  * - El botón «Detener» hace lo mismo con un toque.
  * Solo cuentan eventos reales (isTrusted): los clics y teclas que genera Niza al operar la pantalla no se pausan a sí mismos.
@@ -34,7 +34,7 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "NumLo
  */
 export function humanTakesOver(event: Piece, working: boolean, inOwnPanel: boolean): boolean {
   if (!working || inOwnPanel || event.isTrusted !== true) return false;
-  if (event.type === "pointerdown" || event.type === "wheel") return true;
+  if (event.type === "pointerdown") return true;
   if (event.type === "keydown") return !event.repeat && event.key !== "Escape" && !!event.key && !MODIFIERS.has(event.key);
   return false;
 }

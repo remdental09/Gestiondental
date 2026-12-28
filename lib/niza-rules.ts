@@ -865,7 +865,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "control-humano-toma-el-mando", tipo: "comportamiento", motores: "base",
     orden: ["detente", "detener", "pausa", "yo lo hago", "para"], ejemplo: "Detente, yo lo hago",
-    regla: "El profesional siempre manda: el botón «Detener», Esc dos veces, o un clic, la rueda o una tecla suya mientras actúas, pausan tu cola igual que «detente». No retomes ni repitas nada hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.",
+    regla: "El profesional siempre manda: el botón «Detener», Esc dos veces, o un clic o una tecla mientras actúas pausan tu cola. Desplazarse con la rueda no te detiene. No retomes ni repitas nada hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.",
     codigo: { archivo: "lib/live-human-stop.ts", contiene: "Esc dos veces seguidas" },
     origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio (agentes de pantalla de OpenAI): solo la voz o el chat podían detener a Niza; el mouse y el teclado del profesional no." },
     prueba: "tests/niza-detener-humano.test.mjs", estado: "vigente",
@@ -1360,6 +1360,30 @@ export const NIZA_RULES: NizaRule[] = [
     codigo: { archivo: "app/niza-audio-access.ts", contiene: "viewer===first" },
     origen: { fecha: "2026-12-28", motivo: "Luis necesita revisar las pruebas de voz de ambas cuentas de desarrollo." },
     prueba: "tests/niza-audio-access.test.mjs", estado: "vigente",
+  },
+  {
+    id: "arancel-continuo", tipo: "comportamiento", motores: "presupuestos",
+    orden: ["segun arancel"], ejemplo: "Obturación cervical según arancel",
+    regla: "«Según arancel» aplica el precio. Al seguir dictando conserva el borrador y no repitas precios pendientes. Revísalos al guardar.",
+    codigo: { archivo: "lib/budget-draft-service.ts", contiene: "previousMissing" },
+    origen: { fecha: "2026-12-28", motivo: "Una indicación de arancel se evaluaba como búsqueda y el mismo importe interrumpía las prestaciones siguientes." },
+    prueba: "tests/niza-presupuesto-un-paso.test.mjs", estado: "vigente",
+  },
+  {
+    id: "voz-revision-unica", tipo: "confirmacion", motores: "gestion",
+    orden: ["avisale al paciente"], ejemplo: "Avísale al paciente del cambio de cita",
+    regla: "Ante un correo ambiguo revisa la cita y pregunta una vez. No envíes sin autorización.",
+    codigo: { archivo: "lib/live-appointment-email.ts", contiene: "prior?.offer" },
+    origen: { fecha: "2026-12-28", motivo: "Una rectificación de cita debe permitir revisar el destino, sin repetir la pregunta en cada llamada." },
+    prueba: "tests/niza-ios-agenda-mail.test.mjs", estado: "vigente",
+  },
+  {
+    id: "voz-inicio-aislado", tipo: "motor", motores: "base",
+    orden: ["revisa mi grabacion"], ejemplo: "Revisa mi grabación",
+    regla: "Un fragmento no acredita una orden completa.",
+    codigo: { archivo: "lib/niza-audio-capture.ts", contiene: "this.prefix" },
+    origen: { fecha: "2026-12-28", motivo: "El inicio aislado podía perderse al llegar tarde la primera transcripción del turno." },
+    prueba: "tests/niza-biblioteca-voz.test.mjs", estado: "vigente",
   },
 ];
 

@@ -4,6 +4,10 @@ import {explicitMobileDisplay} from "./live-show-phrase.ts";
 const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 export function tariffQuestion(text:string){
   const s=fold(text);
+  // Indicar el origen del precio no equivale a pedir una búsqueda.
+  if(/\b(?:segun (?:el |mi |tu )?arancel|por lo que sale en el arancel)\b/.test(s)&&
+    !/\b(?:cuanto|consulta|busca|dime|lista|muestra|muestrame|lee|cual|que precio|que valor|indicar|indica|indicame)\b/.test(s)&&
+    !/^(?:el )?(?:precio|valor) (?:de|del)\b/.test(s))return false;
   return !/\b(?:agrega|cambia|elimina|modifica|guarda|crea|presupuest\w*|cotiza|registra|pago|saldo|deuda|evolucion\w*)\b/.test(s) &&
     /\b(?:arancel(?:es)?|prestaciones|precio[s]?|cuanto (?:me )?(?:cuesta|cuestan|sale|salen|vale|valen|cobro|cobramos|tengo)|valor(?:es)? (?:de|del|por)|tarifas?)\b/.test(s);
 }

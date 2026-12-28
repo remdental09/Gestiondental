@@ -89,6 +89,10 @@ export class IncidentCapture{
   model="";
   private turns=new Map<number,Utterance>();
   private mic?:Segment;
+  // Solo audio aislado. Un inicio débil puede preceder al detector de voz.
+  private lead=new Int16Array(0);
+  private prefix?:Segment;
+  private interrupted=false;
   private pending?:Question;
   private alarms=new Map<string,{turn:number;timer:ReturnType<typeof setTimeout>}>();
   private waiting(turn:number){
@@ -124,7 +128,7 @@ export class IncidentCapture{
   }
   clear(){
     for(const u of this.turns.values())clearTimeout(u.timer);
-    this.turns.clear();this.pending=undefined;this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
+    this.turns.clear();this.pending=undefined;this.prefix=undefined;this.lead=new Int16Array(0);this.activeQuestion=undefined;this.interrupted=false;this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
     for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
   }
@@ -144,9 +148,24 @@ export class IncidentCapture{
   }
   frame(samples:Int16Array,voice:boolean,isolated:boolean){
     if(!this.valid())return;
-    if(!isolated){if(this.mic)this.mic.ended||=Date.now();return;}
+    if(!isolated){
+      if(this.mic)this.mic.ended||=Date.now();
+      this.prefix=undefined;this.lead=new Int16Array(0);this.interrupted=true;
+      return;
+    }
+    if(this.library&&!voice&&(!this.mic||this.mic.ended)){
+      const n=Math.min(3840,this.lead.length+samples.length);
+      const next=new Int16Array(n),tail=samples.subarray(-n);
+      if(n>tail.length)next.set(this.lead.subarray(-(n-tail.length)));
+      next.set(tail,n-tail.length);this.lead=next;
+    }
     if(voice&&(!this.mic||this.mic.ended)){
-      this.mic=new Segment();this.activeQuestion=this.pending?.id;
+      const prev=this.mic;
+      this.prefix=this.library&&!this.interrupted&&prev&&prev.silence>=11200&&Date.now()-prev.ended<800&&
+        !this.pending&&!this.activeQuestion&&![...this.turns.values()].some(t=>t.audio===prev)?prev:undefined;
+      this.interrupted=false;this.mic=new Segment();this.activeQuestion=this.pending?.id;
+      if(this.lead.length)this.mic.add(this.lead,false);
+      this.lead=new Int16Array(0);
       if(this.pending?.audio)this.pending.audio.ended||=Date.now();
     }
     this.mic?.add(samples,voice);
@@ -163,19 +182,25 @@ export class IncidentCapture{
     if(turn===undefined||this.skipped.has(turn)||u&&u.turn>turn)return;
     const order=u?.turn===turn?u:undefined;
     if(order)order.audio.ended||=Date.now();
+    this.prefix=undefined;this.lead=new Int16Array(0);
     this.pending={id,offer:offer.slice(0,4000),said:"",order:order?.audio,origin:order?.live??"",turn};
   }
   output(delta:unknown,done:boolean){
     if(this.valid()&&this.pending&&typeof delta==="string"&&delta)
       this.pending.said=(done?delta:this.pending.said+delta).slice(0,4000);
   }
-  words(turn:number,text:string,final:boolean,recovered=false){
+  words(turn:number,text:string,final:boolean,recovered=false,spanMs=0){
     if(!this.valid()||this.skipped.has(turn))return;
     let u=this.turns.get(turn);
     if(!u){
       const audio=this.mic;
       if(!audio||audio.ended&&Date.now()-audio.ended>10000||[...this.turns.values()].some(t=>t.audio===audio))return;
       const question=this.activeQuestion===this.pending?.id?this.pending:undefined;
+      // Un texto tardío solo puede recuperar un inicio sin asignar si el intervalo
+      // de Live abarca ambos tramos. Nunca usar palabras de otro turno como prueba.
+      if(this.prefix&&!question&&!recovered&&Number.isFinite(spanMs)&&spanMs<=35000&&
+        spanMs>=(audio.n+this.prefix.n)/16-180)audio.prepend(this.prefix);
+      this.prefix=undefined;
       this.pending=undefined;
       u={turn,audio,live:"",reference:"",final:false,question:question&&question.turn+1===turn?question:undefined};
       this.turns.set(turn,u);
