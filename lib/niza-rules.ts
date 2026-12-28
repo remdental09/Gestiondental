@@ -124,6 +124,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-transcript-recovery.test.mjs", estado: "vigente",
   },
   {
+    id: "recuperacion-voz-comun-dispositivos", tipo: "motor", motores: "base",
+    orden: ["respaldo de transcripcion incompleta"], ejemplo: "Respaldo de transcripción incompleta",
+    regla: "En PC, iOS y Android el respaldo de transcripción tiene el mismo contrato: vincular el fragmento adelantado al mismo turno vigente, conservar solo el segmento aislado cerrado cuando vuelve la salida y validar la última ampliación ordinaria compatible sin repetir la solicitud. Un cierre nativo vacío no cancela el respaldo. Una negativa, intervención nueva, permiso distinto, cambio de ficha o audio mezclado lo invalida; no se repite una escritura. Registrar la pérdida de captura en todos los dispositivos.",
+    codigo: { archivo: "lib/niza-transcript-recovery.ts", contiene: "extendsOrdinaryPartial" },
+    origen: { fecha: "2026-12-28", motivo: "La lectura técnica de 24 horas en D1 mostró fragmentos sin final nativo registrado, respaldos cancelados y solapes descartados en PC e iOS. Los controles de captura ordinaria solo se aplicaban en Android." },
+    prueba: "tests/niza-transcript-recovery-cross-platform.test.mjs", estado: "vigente",
+  },
+  {
     id: "coordinacion-permiso-externo", tipo: "motor", motores: "base",
     orden: ["envía el documento por correo"], ejemplo: "Envía el documento por correo",
     regla: "Vincular la respuesta y el audio a la pregunta vigente del ejecutor. Una cortesía no crea otra orden. Antes de enviar comprobar folio, contenido, destinatario y autorización. Nunca repetir un efecto para verificarlo.",
