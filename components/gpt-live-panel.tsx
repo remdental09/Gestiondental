@@ -138,7 +138,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
-import { ListedDayUnlock, singleAgendaChange, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
+import { ListedDayUnlock, singleAgendaChange, blockDateConflict, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
@@ -3090,14 +3090,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Las series conservan el permiso de voz. Una lectura por sí sola no autoriza.
               let directDay=false;
               let commitDay:(()=>boolean)|undefined;
-              const dayIssue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()?"unlock_turn":
-                  !orderAlive()||!uninterrupted()||voiceInput&&(inputTurns.finalContradicted()||withdrawalsAtCall!==reviewWithdrawalsRef.current)?"unlock_corrected":
+              const dayIssue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()||
+                  speechPendingAtCall&&!!turnAtCall.trim()&&budgetTurnAtCall!==budgetTurnRef.current?"unlock_turn":
+                  !orderAlive()||!uninterrupted()||voiceInput&&inputTurns.finalContradicted()?"unlock_corrected":
                   originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
                   transcriptFreshRef.current||voiceInput&&(!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&singleDay&&item.name==="create_agenda_block"){
                 const stop=dayIssue()??(voiceWithdrawal(item.name,"effect",utteranceRef.current)?"unlock_corrected":undefined);
-                if(stop||!utteranceRef.current.trim()){
-                  const reason=stop==="unlock_patient"?"edit_step_patient":stop==="unlock_context"?"edit_list_changed":
+                const wrongDay=blockDateConflict(utteranceRef.current,callArgs.day,santiagoToday());
+                if(stop||wrongDay||!utteranceRef.current.trim()){
+                  const reason=stop==="unlock_patient"?"edit_step_patient":stop==="unlock_context"?"edit_agenda_changed":wrongDay?"edit_block_date":
                     stop==="unlock_corrected"?"order_declined":stop==="unlock_turn"?"stale_turn":"confirmation_incomplete";
                   const stoppedDay={blocked:true as const,executed:false,saved:false,reason,message:"No se bloqueó la agenda. Conserva la propuesta y espera la orden vigente, sin repetir la escritura."};
                   taskStop=stoppedDay;
@@ -3112,8 +3114,20 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   return stop?unlockStop(stop):listedDay.plan(callArgs,utteranceRef.current,ctx,santiagoToday());
                 };
                 let plan=prepare();
+                // Si la llamada se adelantó a la fecha de una orden parcial, aprovechar
+                // el cierre del mismo turno antes de devolver «falta lectura». Nunca reenviar.
+                if("blocked" in plan&&plan.reason==="unlock_missing"&&voiceInput&&!budgetTranscriptFinalRef.current&&
+                  !listedDay.lookup(callArgs,utteranceRef.current,ctx,santiagoToday())){
+                  const before=utteranceRef.current;
+                  await speechSignal.wait(()=>!budgetTranscriptFinalRef.current&&ctx.turn===budgetTurnRef.current&&
+                    before===utteranceRef.current&&!issue()&&channelRef.current===channel&&channel.readyState==="open",450);
+                  if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+                  plan=ctx.turn===budgetTurnRef.current?prepare():unlockStop("unlock_turn");
+                }
                 if("blocked" in plan&&["unlock_missing","unlock_turn","unlock_expired"].includes(plan.reason)&&!issue()&&!changedBeforeDispatch){
-                  const heard=utteranceRef.current,revision=dayInputRevision;
+                  // «Quita el bloqueo» puede completar el dictado mientras se espera el audio.
+                  // Cotejar cambios posteriores a esa resolución, no correcciones de otras herramientas.
+                  const heard=utteranceRef.current,revision=dayInputRevision,withdrawalsBeforeRead=reviewWithdrawalsRef.current;
                   const lookup=listedDay.lookup(callArgs,heard,ctx,santiagoToday());
                   if(lookup){
                     // Nunca reintentar la escritura. El listado privado precede a la
@@ -3126,7 +3140,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     },v=>Array.isArray(v?.blocks)?"ok":"failed").catch(()=>null);
                     if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                     const stop=issue();
-                    if(stop||revision!==dayInputRevision||heard!==utteranceRef.current||ctx.turn!==budgetTurnRef.current||withdrawalsAtCall!==reviewWithdrawalsRef.current)
+                    if(stop||revision!==dayInputRevision||heard!==utteranceRef.current||ctx.turn!==budgetTurnRef.current||withdrawalsBeforeRead!==reviewWithdrawalsRef.current)
                       plan=unlockStop(stop??"unlock_corrected");
                     else if(!Array.isArray(rows?.blocks))plan=unlockStop("unlock_read_failed");
                     else if(lookup.expected!==undefined&&!rows.blocks.some(b=>b?.id===lookup.expected))plan=unlockStop("unlock_identity");

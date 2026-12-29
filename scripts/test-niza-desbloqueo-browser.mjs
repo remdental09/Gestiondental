@@ -44,10 +44,12 @@ const cases=[
  // Los recorridos conservan los tiempos técnicos. Las frases son de laboratorio.
  {direct:true,order:"Vuelve a desbloquear el 7 de julio de 2099",compact:true,partial:true,writes:1,reads:1},
  {direct:true,order:"Vuelve a desbloquear el 7 de julio de 2099",compact:true,noise:true,writes:1,reads:1},
+ {direct:true,order:"Quita el bloqueo del 7 de julio de 2099 por razones técnicas",compact:true,backup:660,writes:1,reads:1},
  {direct:true,order:"No vuelvas a desbloquear el 7 de julio de 2099",compact:true,writes:0,reads:0},
  {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,writes:1},
  {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",partial:true,writes:1},
  {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,cancel:true,writes:0},
+ {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,correction:"El 8 de julio de 2099",writes:0},
  {direct:true,createOnly:true,order:"No bloquees el 7 de julio de 2099",writes:0},
  {direct:true,createOnly:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
  {direct:true,created:true,order:"Desbloquea ese día",compact:true,writes:1,reads:1},
@@ -217,7 +219,7 @@ try {
       const item_id="mic-"+id;
       mock.emit({type:"input_audio_buffer.speech_started",item_id});
       mock.emit({type:"input_audio_buffer.speech_stopped",item_id});
-      if(options.cancel)setTimeout(()=>mock.emit({type:"session.input_transcript.done",item_id,transcript:"No, espera"}),330);
+      if(options.cancel||options.correction)setTimeout(()=>mock.emit({type:"session.input_transcript.done",item_id,transcript:options.correction||"No, espera"}),330);
     }
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
@@ -260,7 +262,7 @@ try {
       assert.equal(stale.reason,"unlock_revision",JSON.stringify(stale));
       assert.equal(writes.length,0);
     }
-    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn,noise:spec.noise});
+    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn,noise:spec.noise,...(spec.direct&&backup?{backup:spec.backup,prefix:"Quita el bloqueo"}:{})});
     assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));

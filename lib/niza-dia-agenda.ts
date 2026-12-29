@@ -95,6 +95,22 @@ export function singleAgendaChange(name:string,args:Data){
     typeof args.previewToken==="string"&&!!args.previewToken;
 }
 
+// Cuando hay dos órdenes opuestas, contrastar el día de creación con su
+// propia cláusula. Un número de box o una hora no identifican un día.
+export function blockDateConflict(heard:string,day:unknown,today:string){
+  if(!isIsoDay(day))return true;
+  const spoken=fold(heard).split(reasonBoundary,1)[0];
+  const part=spoken.split(/\s+y\s+(?=(?:luego |despues )?(?:desbloqu|bloqu|quita el bloqueo))/)
+    .find(p=>/\bbloque(?:a|ar|ame|alo|ala|es)\b/.test(p));
+  if(!part)return false;
+  const date=spokenDate(part,today);
+  if(date)return date!==day;
+  const explicit=part.match(/\bel (?:dia )?(\d{1,2})\b(?![:/-])/);
+  if(explicit)return Number(explicit[1])!==Number(day.slice(-2));
+  if(/\b(?:desbloqu\w*|quita el bloqueo)\b/.test(spoken))return relativeDay(part,today)!==day;
+  return false;
+}
+
 // Una explicación del profesional nunca sustituye el motivo del bloqueo ni cambia
 // la fecha. Las negativas y rectificaciones se comprueban sobre la orden completa.
 function orderProblem(text:string,day:string,today:string):UnlockStop|undefined{

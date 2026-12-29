@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {ordersDayUnlock} from "../lib/niza-dia-agenda.ts";
+import {ordersDayUnlock,blockDateConflict} from "../lib/niza-dia-agenda.ts";
+import {voiceWithdrawal} from "../lib/live-voice-confirm.ts";
 import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {validOperation} from "../lib/niza-operations.ts";
 import {AgendaEcho,compatibleRecovery} from "../lib/niza-transcript-recovery.ts";
@@ -104,4 +105,19 @@ test("salida de Niza durante una orden ya recuperada · una mezcla real revoca, 
   feed(wave.map((x,i)=>x*.3+.04*Math.sin(i)),wave);assert.equal(revoked,true);
   assert.equal(accepted,1);
  }finally{disconnect()}
+});
+
+test("solo una retractación del bloqueo retira la orden de crear",()=>{
+ const veto=text=>voiceWithdrawal("create_agenda_block","effect",text);
+ for(const text of ["Bloquea mañana porque ayer lo desbloqueamos por error",
+ "Desbloquea el 30 y bloquea el 31 de diciembre","Bloquea el 31 y desbloquea el 30"])assert.equal(veto(text),false,text);
+ for(const text of ["No bloquees el 31","Desbloquea el 31","Bloquea mañana, mejor desbloquea mañana",
+ "Bloquea el 31 y desbloquea el 31","No vuelvas a bloquear ese día"])assert.equal(veto(text),true,text);
+});
+
+test("la fecha del bloqueo corresponde a su propia orden",()=>{
+ const text="Desbloquea el 30 y bloquea el 31 de diciembre";
+ assert.equal(blockDateConflict(text,"2026-12-31","2026-12-29"),false);
+ assert.equal(blockDateConflict(text,"2026-12-30","2026-12-29"),true);
+ assert.equal(blockDateConflict("Bloquea el 31 porque el 30 viajo","2026-12-31","2026-12-29"),false);
 });
