@@ -124,3 +124,20 @@ test("aa8f77bb · HTTP 200 no acredita una liberación ni permite repetir la esc
  const event={...traces[0],points:[{stage:"unlock_revision",code:"blocked",ms:0},{stage:"causal_trace",code:"ok",ms:0,timeline:traces[0].timeline}],signal:"unlock_revision"};
  assert.equal(technicalFailure(event).reason,signals.unlock_revision);
 });
+
+test("el profesional y la fecha pueden dictarse en ambos órdenes sin reducir el nombre",()=>{
+ const professional={...row,professionalId:31,boxName:"Profesional: Dra. Prueba Ficticia"};
+ const other={...professional,professionalId:32,id:11,boxName:"Profesional: Prueba Ficticia Dos"};
+ const run=phrase=>take(listed([professional,other]),phrase,{day,removeScope:"single"});
+ for(const phrase of [
+  "Desbloquea la agenda de la doctora Prueba Ficticia mañana",
+  "Desbloquea mañana la agenda de la doctora Prueba Ficticia",
+  "Desbloquea la agenda de la doctora Prueba Ficticia para el día 30 de diciembre de 2026",
+  "Desbloquea la agenda del profesional Prueba Ficticia el miércoles",
+  "Desbloquea la agenda de la Dra. Prueba Ficticia para mañana por favor",
+  "Desbloquea la agenda de la doctora Prueba Ficticia el 30/12 porque no viajo",
+ ])assert.equal(run(phrase).args?.blockId,10,phrase);
+ assert.equal(run("Desbloquea la agenda de la doctora Prueba Ficticia Dos mañana").args?.blockId,11);
+ for(const phrase of ["Desbloquea la agenda del doctor Prueba mañana","Desbloquea la agenda del doctor Prueba Ficticia el jueves","Desbloquea la agenda del doctor Prueba Ficticia para el 31/12","Desbloquea la agenda del doctor Prueba Ficticia y del doctor Dos mañana"])
+   assert.ok(run(phrase).blocked,phrase);
+});

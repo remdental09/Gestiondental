@@ -77,6 +77,13 @@ function dateMatches(command:string,day:string,today:string){
   return !date||date===day;
 }
 
+// La fecha ya se cotejó contra day. Retirar solo un sufijo de fecha
+// completo, sin acortar apellidos ni aceptar coincidencias por prefijo.
+function professionalName(selector:string){
+  const name=selector.trim().replace(/^(?:doctor|doctora|dr|dra) /,"").replace(/ por favor$/,"");
+  return name.replace(/(?:^| )(?:(?:para|de) )?(?:(?:el|del) )?(?:dia )?(?:hoy|(?:pasado )?manana|(?:proximo )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|\d{4}-\d{2}-\d{2}|\d{1,2}(?:[/-]\d{1,2}(?:[/-]\d{4})?| de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: (?:de |del )?\d{4})?)?)$/,"").trim();
+}
+
 // Una explicación del profesional nunca sustituye el motivo del bloqueo ni cambia
 // la fecha. Las negativas y rectificaciones se comprueban sobre la orden completa.
 function orderProblem(text:string,day:string,today:string):UnlockStop|undefined{
@@ -141,7 +148,7 @@ export class ListedDayUnlock {
     const box=command.match(/\bbox (?:numero )?(\w+)/)?.[1];
     const professional=command.match(/\b(?:profesional|doctor|doctora|dentista|dr|dra)\b(.*)$/);
     if(box&&professional)return unlockStop("unlock_ambiguous");
-    const named=professional?.[1].trim().replace(/^(?:doctor|doctora|dr|dra) /,"").replace(/ por favor$/,"");
+    const named=professional&&professionalName(professional[1]);
     if(professional&&!named)return unlockStop("unlock_ambiguous");
     const candidates=box?blocks.filter(b=>fold(b.boxName)==="box "+box):
       named?blocks.filter(b=>b.professionalId!=null&&fold(b.boxName).replace(/^profesional: ?(?:(?:dr|dra|doctor|doctora) )?/,"")===named):blocks;

@@ -46,6 +46,10 @@ const cases=[
  {order:"Desbloquea ese día porque no viajo, solo en el Box B",compact:true,writes:0},
  {order:"Desbloquea el 8",compact:true,writes:0},
  {order:"Desbloquea ese día",compact:true,partial:true,repair:true,writes:1},
+ {order:"Desbloquea la agenda del doctor Prueba Ficticia el 7 de julio de 2099",professional:true,compact:true,partial:true,writes:1},
+ {order:"Desbloquea el 7 de julio de 2099 la agenda del doctor Prueba Ficticia",professional:true,compact:true,writes:1},
+ {order:"Desbloquea la agenda del doctor Prueba el 7 de julio de 2099",professional:true,compact:true,writes:0},
+ {order:"Desbloquea la agenda del doctor Prueba Ficticia el 8 de julio de 2099",professional:true,compact:true,writes:0},
  {order:"Desbloquea el día 14 de julio de 2099",compact:true,occurrence:true,writes:1},
  {order:"Desbloquea ese día",compact:true,multiple:true,writes:0},
  {order:"Desbloquea ese día",compact:true,partial:true,later:"No lo desbloquees",writes:0},
@@ -104,7 +108,7 @@ try {
   if(process.env.WEBKIT&&profile!=="iPhone")continue;
   const mobile=profile!=="PC";
   for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>!process.env.BACKUP_ONLY||spec.backup!==undefined).map(async spec=>{
-   const args=spec.order?(spec.occurrence?occurrence:single):series;
+   const args=spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
    const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
@@ -119,7 +123,7 @@ try {
      return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId,...(args.occurrenceDay?{occurrenceDay:args.occurrenceDay,seriesPreserved:true}:{})}});
     }
     if(path==="/api/live/action"&&body.name==="list_agenda_blocks")
-     return route.fulfill({json:{total:spec.multiple?2:1,blocks:[{...args,id:args.blockId},...(spec.multiple?[{...args,id:17}]:[])]}});
+     return route.fulfill({json:{total:spec.multiple?2:1,blocks:[{...args,id:args.blockId,...(spec.professional?{professionalId:31}:{})},...(spec.multiple?[{...args,id:17}]:[])]}});
     if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
     return route.fulfill({json:{}});
    });
