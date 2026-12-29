@@ -2,7 +2,7 @@
 
 ## Desbloqueo de agenda por voz · 29 de diciembre de 2026
 
-Los recorridos 8a31fb7a y ab843e47 registraron siete rechazos previos al envío. El diagnóstico técnico no identifica las frases originales. Al retirar un bloqueo, Niza coteja la respuesta parcial, nativa o recuperada con una sola pregunta vigente. Mantiene el mismo permiso sin renovar su plazo, aclara una vez y vuelve a verificar antes de enviarlo. El servidor sigue comprobando el bloqueo, la revisión y el alcance, y relee el resultado. El diagnóstico separa un texto incompatible del fallo al vincularlo al turno. Pruebas en tests/niza-desbloqueo.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
+El recorrido d14a972c mostró que, tras leer el bloqueo, la segunda pregunta impedía desbloquear el día. Por orden del profesional, una fecha inequívoca se libera sin pedir motivo ni otro «sí». Niza usa los datos originales del listado vigente y solo retira la fecha de una serie. El servidor mantiene permisos, revisión, control de ocurrencia y relectura. Si el alcance es ambiguo, solo se aclara el destino. Una serie completa sigue necesitando confirmación. Los recorridos 8a31fb7a y ab843e47 sustentan las protecciones de la confirmación cuando corresponde. Pruebas en tests/niza-dia-agenda.test.mjs, tests/niza-desbloqueo.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
 
 ## Correo de recepción en el menú · 29 de diciembre de 2026
 

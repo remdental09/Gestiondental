@@ -117,6 +117,12 @@ export async function clinicalFunctions(ownerId: string, options: { vademecum?: 
 /** Sin ventanas emergentes: toda función acepta el confirmationId del «sí» hablado (needsVoiceConfirmation). */
 function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
+  if(fn.name==="remove_agenda_block"){
+    // El MCP conserva su contrato. Niza aporta el motivo original desde la agenda.
+    const required=Array.isArray(fn.parameters.required)?fn.parameters.required.filter(k=>k!=="confirmed"&&k!=="reason"):[];
+    return {...fn,description:"Lista los bloqueos de la fecha y copia el registro exacto. La orden de desbloquear un día basta, sin pedir motivo ni confirmación. Usa single si no se repite u occurrence con occurrenceDay para una fecha de la serie. Solo series requiere autorización expresa de toda la serie y responder a needsVoiceConfirmation. No modifica citas.",
+      parameters:{...fn.parameters,required,properties:{...parameters.properties,reason:{type:"string",description:"Motivo original del bloqueo listado. No solicites otro."},...VOICE_CONFIRM_PROPERTY}}};
+  }
   // Con la orden completa se hacen de inmediato (orderIsEnough); solo preguntan si falta algo o hay un cruce.
   const direct = ["move_app_appointment", "move_agenda_event", "update_patient_contact", "set_tooth_status", "set_tooth_surface", "mark_teeth", "create_agenda_block"].includes(fn.name);
   const asks = !direct && (liveWrites.includes(fn.name) && fn.name !== "append_clinical_evolution" && fn.name !== "create_appointment" && !DIRECT_WRITES.has(fn.name)) || fn.name === "delete_reminder" || fn.name === "save_clinical_review";

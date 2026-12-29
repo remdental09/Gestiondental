@@ -24,14 +24,39 @@ const profiles=[
 ];
 
 const tool="remove_agenda_block";
-const args={blockId:7,revision:"r1",removeScope:"single",day:"2099-07-07",start:"10:00",end:"11:00",repeat:"none",reason:"Prueba",boxName:"Box A"};
+const single={blockId:7,revision:"r1",removeScope:"single",day:"2099-07-07",start:"10:00",end:"11:00",repeat:"none",reason:"Prueba",boxName:"Box A"};
+// d14a972c: lectura previa, intento inicial con parcial y respaldo a +660 ms.
+// Las frases son de laboratorio. La confirmación anterior se sigue probando en series.
+const series={...single,removeScope:"series",repeat:"weekly",until:"2099-08-31"};
+const occurrence={...series,removeScope:"occurrence",occurrenceDay:"2099-07-14"};
 const cases=[
+ {order:"Desbloquea el día",writes:1},
+ {order:"Desbloquea el día porque ya no tengo reunión",reason:"Ya no hay reunión",writes:1},
+ {order:"Libera el día 7 de julio de 2099",partial:true,writes:1},
+ {order:"Quita el bloqueo de ese día por razones técnicas",backup:660,writes:1},
+ {order:"Desbloquea el 14 de julio de 2099",occurrence:true,writes:1},
+ {order:"No desbloquees el día",writes:0},
+ {order:"Desbloquea el día",later:"No, espera",partial:true,writes:0},
+ {order:"¿Qué día está bloqueado?",writes:0},
+ {order:"Desbloquea ese día",multiple:true,writes:0},
+ {order:"Desbloquea ese día",change:{revision:"vieja"},writes:0},
+ {order:"Desbloquea ese día",change:{start:"09:00"},writes:0},
+ {order:"Desbloquea el 8 de julio de 2099",writes:0},
+ {order:"Desbloquea el día",change:{answer:"sí"},writes:0},
+ {order:"Desbloquea ese día",partial:true,later:"Desbloquea ese día, mejor no",writes:0},
+ {order:"Desbloquea el día",missing:true,writes:0},
+ {order:"Desbloquea solo la mañana",writes:0},
+ {order:"Desbloquea de 10:00 a 10:30",writes:0},
+ {order:"Desbloquea el día si es posible",writes:0},
+ {order:"Por razones técnicas, desbloquea el día",writes:1},
+ {order:"Niza, desbloquea ese día para el Box A",writes:1},
+ {order:"Desbloquea ese día para el Box B",writes:0},
  {answer:"Sí, desbloquéalo",partial:true,writes:1},
  {answer:"Sí, quita el bloqueo",writes:1,omitId:true},
  {answer:"Sí, elimínalo",writes:1},
  {answer:"No lo desbloquees",partial:true,writes:0},
  {answer:"Sí, pero otro día",writes:0},
- {answer:"Sí",change:{removeScope:"series"},writes:0},
+ {answer:"Sí",change:{removeScope:"single"},writes:0},
  {answer:"Sí",change:{revision:"r2"},writes:0},
  {answer:"Sí",later:"No, espera",partial:true,writes:0},
  {answer:"",retry:true,writes:1},
@@ -54,6 +79,7 @@ try {
   if(process.env.WEBKIT&&profile!=="iPhone")continue;
   const mobile=profile!=="PC";
   for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>!process.env.BACKUP_ONLY||spec.backup!==undefined).map(async spec=>{
+   const args=spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
    const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
@@ -68,7 +94,7 @@ try {
      return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId}});
     }
     if(path==="/api/live/action"&&body.name==="list_agenda_blocks")
-     return route.fulfill({json:{total:1,blocks:[{...args,id:args.blockId}]}});
+     return route.fulfill({json:{total:spec.multiple?2:1,blocks:[{...args,id:args.blockId},...(spec.multiple?[{...args,id:17}]:[])]}});
     if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
     return route.fulfill({json:{}});
    });
@@ -137,7 +163,26 @@ try {
   };
 
   const backup=spec.backup!==undefined;
-  const offer=await call(tool,args,"Desbloquea el horario de prueba",backup?{backup:0,prefix:"Desbloquea el horario"}:{});
+  if(spec.order){
+    const day=args.occurrenceDay??args.day;
+    const request={...args,reason:spec.reason,...spec.change};
+    const read=await call("list_agenda_blocks",{from:day,to:day},spec.missing?"Consulta ese día":spec.order,
+      {partial:spec.partial,backup:spec.backup,prefix:backup?"Quita el bloqueo":undefined});
+    assert.equal(read.total,spec.multiple?2:1,JSON.stringify(read));
+    const result=await call(tool,request,spec.later?spec.order:"",{partial:spec.partial,later:spec.later});
+    assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
+    if(spec.writes){
+      assert.equal(result.verified,true,JSON.stringify(result));
+      assert.equal(writes[0].approved,true);
+      assert.deepEqual(writes[0].args,args);
+      await call(tool,request,"");
+    }
+    assert.equal(writes.length,spec.writes,JSON.stringify(result));
+    assert.deepEqual(errors,[]);
+    console.log("OK",profile,JSON.stringify(spec));
+    return;
+  }
+  const offer=await call(tool,args,"Desbloquea toda la serie de prueba",backup?{backup:0,prefix:"Desbloquea toda la serie"}:{});
   assert.ok(offer.confirmationId&&offer.question,JSON.stringify(offer));
   assert.equal(writes.length,0);
   const speak=()=>page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),offer.question);

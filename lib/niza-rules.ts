@@ -1455,9 +1455,17 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
   },
   {
+    id: "desbloqueo-dia-orden", tipo: "confirmacion", motores: "gestion",
+    orden: ["desbloquea", "quita el bloqueo", "libera el día"], ejemplo: "Desbloquea el día",
+    regla: "Un día inequívoco se libera con la orden, sin pedir motivo, confirmación ni datos técnicos. Conserva las demás fechas de la serie y verifica el resultado.",
+    codigo: { archivo: "lib/niza-dia-agenda.ts", contiene: "ListedDayUnlock" },
+    origen: { fecha: "2026-12-29", motivo: "La pregunta adicional impedía liberar un día en manos libres pese a haber consultado el bloqueo." },
+    prueba: "tests/niza-dia-agenda.test.mjs", estado: "vigente",
+  },
+  {
     id: "desbloqueo-confirmacion-vigente", tipo: "confirmacion", motores: "gestion",
     orden: ["desbloque", "quita el bloqueo", "libera el horario"], ejemplo: "Desbloquea la agenda",
-    regla: "Al desbloquear, conserva el tramo, la revisión y el alcance exactos. Tras la pregunta, «sí, desbloquéalo» confirma. Aclara una vez si hace falta y espera. No repitas la acción.",
+    regla: "Al retirar toda una serie, conserva el tramo, la revisión y el alcance exactos. Tras la pregunta, «sí, desbloquéalo» confirma. Aclara una vez si hace falta y espera. No repitas la acción.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "unlockProblem" },
     origen: { fecha: "2026-12-29", motivo: "En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta." },
     prueba: "tests/niza-desbloqueo.test.mjs", estado: "vigente",
