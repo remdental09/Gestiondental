@@ -6,7 +6,7 @@ import { AUDIO_BODY_TIMEOUT_MS, recordingSeconds } from "@/lib/dictation/audio-p
 import { AudioLeaseError, withAudioLease, cancelAudioRecovery, validRecoveryRequestId, recoveryLeaseToken, NIZA_RECOVERY_LEASE_MS, NIZA_RECOVERY_SERVER_TIMEOUT_MS } from "@/lib/dictation/audio-lease";
 import { parseTranscriptionVocabulary } from "@/lib/dictation/dental-lexicon";
 import { activeTerms, type GlossaryDb } from "@/lib/dictation/personal-glossary-store";
-import { AUDIO_TRANSCRIPTION_MODEL, AUDIO_COMPATIBILITY_MODEL, MAX_AUDIO_BYTES, MAX_RECORDING_MS, transcribeDentalAudio } from "@/lib/dictation/openai-transcription";
+import { EmptyRecoverySpeech, AUDIO_TRANSCRIPTION_MODEL, AUDIO_COMPATIBILITY_MODEL, MAX_AUDIO_BYTES, MAX_RECORDING_MS, transcribeDentalAudio } from "@/lib/dictation/openai-transcription";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -103,11 +103,12 @@ export async function POST(request: Request) {
       // Palabras que este usuario enseñó a su dictado (solo el dictado general; si falla, se sigue sin ellas).
       const personalKeywords = purpose === "perio" || purpose === "tooth_command" ? [] : (await activeTerms(db as unknown as GlossaryDb, personalIdOf(user)).catch(() => [])).map((term) => term.written);
       signal.throwIfAborted();
-      const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY!.trim(), { model: env.OPENAI_TRANSCRIPTION_MODEL, signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined, vocabulary: parseTranscriptionVocabulary(env.DICTATION_VOCABULARY?.trim()), personalKeywords });
+      const result = await transcribeDentalAudio(audio, env.OPENAI_API_KEY!.trim(), { recoverySeconds: recovery ? seconds : undefined, model: env.OPENAI_TRANSCRIPTION_MODEL, signal, purpose: purpose === "perio" || purpose === "tooth_command" ? purpose : undefined, vocabulary: parseTranscriptionVocabulary(env.DICTATION_VOCABULARY?.trim()), personalKeywords });
       await trackAi(user.userId, { calls: 1, audioSeconds: seconds });
       return json({ ...result, provider: "openai" });
     }});
   } catch (cause) {
+    if(cause instanceof EmptyRecoverySpeech)return json({code:"audio_no_speech"},422);
     if(cause instanceof AudioLeaseError)return cause.kind==="cancelled"?json({code:"audio_cancelled"},499):cause.kind==="busy"
       ?json({error:"Ya hay una transcripción en curso. Espera que termine.",code:"audio_busy"},429)
       :json({error:"El servicio de dictado no está disponible. Reintenta en unos momentos.",code:"audio_unavailable"},503);
