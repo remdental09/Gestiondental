@@ -67,6 +67,24 @@ try{
   {name:"correo: otro destinatario",tool:mail,answer:"Sí, a mi correo",partial:true,writes:0},
   {name:"correo: correo de otra persona",tool:mail,answer:"Sí, envíalo al correo de Juan",partial:true,writes:0},
   {name:"correo: otra conversación y luego «sí»",tool:mail,answer:"Abra la boca",partial:true,retry:"Sí, envíaselo",writes:1},
+  // 29-dic: un «no» o un «pero» junto a la orden repetida vuelve a preguntar. Ni ejecuta ni cancela.
+  {name:"insiste, marcar: «no, márcala» y luego «sí»",tool:marks,answer:"No, márcala",partial:true,retry:"Sí",writes:1},
+  {name:"insiste, marcar: «sí, pero márcala ahora»",tool:marks,answer:"Sí, pero márcala ahora",partial:true,writes:0},
+  {name:"insiste, marcar: «sí, márcala, no hay problema»",tool:marks,answer:"Sí, márcala, no hay problema",partial:true,writes:1},
+  {name:"insiste, marcar: «márcala, no»",tool:marks,answer:"Márcala, no",partial:true,writes:0},
+  {name:"insiste, prestación: «guárdala, no»",tool:task,answer:"Guárdala, no",partial:true,writes:0},
+  {name:"insiste, eliminar: «no, elimínalo» y luego «sí»",tool:reminder,answer:"No, elimínalo",partial:true,retry:"Sí",writes:1},
+  {name:"insiste, eliminar: «sí, pero elimínalo ahora»",tool:reminder,answer:"Sí, pero elimínalo ahora",partial:true,writes:0},
+  {name:"insiste, eliminar: «sí, elimínalo, no hay problema»",tool:reminder,answer:"Sí, elimínalo, no hay problema",partial:true,writes:1},
+  {name:"insiste, prestación: «no, guárdala» y luego «sí»",tool:task,answer:"No, guárdala",partial:true,retry:"Sí",writes:1},
+  {name:"insiste, prestación: «sí, pero guárdala ahora»",tool:task,answer:"Sí, pero guárdala ahora",partial:true,writes:0},
+  {name:"insiste, prestación: «sí, guárdala, no hay problema»",tool:task,answer:"Sí, guárdala, no hay problema",partial:true,writes:1},
+  {name:"insiste, secuencia: «no, elimínalo» y luego «sí»",tool:screen,answer:"No, elimínalo",partial:true,retry:"Sí",writes:1},
+  {name:"insiste, secuencia: «sí, pero elimínalo ahora»",tool:screen,answer:"Sí, pero elimínalo ahora",partial:true,writes:0},
+  {name:"insiste, secuencia: «sí, elimínalo, no hay problema»",tool:screen,answer:"Sí, elimínalo, no hay problema",partial:true,writes:1},
+  {name:"insiste, correo: «no, mándalo» y luego «sí»",tool:mail,answer:"No, mándalo",partial:true,retry:"Sí",writes:1},
+  {name:"insiste, correo: «sí, pero mándalo ahora»",tool:mail,answer:"Sí, pero mándalo ahora",partial:true,writes:0},
+  {name:"insiste, correo: «sí, mándalo, no hay problema»",tool:mail,answer:"Sí, mándalo, no hay problema",partial:true,writes:1},
  ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
  let failed=0;
  // En tandas: con más de 16 páginas con micrófono a la vez, Chromium deja la siguiente esperando.

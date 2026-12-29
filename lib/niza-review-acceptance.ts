@@ -20,7 +20,8 @@ export function withdrawsReviewSave(heard:string):boolean {
   if(!said)return false;
   // Solo exceptuar una orden inequívoca. «Otro borrador» sigue retirando la propuesta.
   if(!/[¿?]/.test(text)&&saveDraftReply.test(said))return false;
-  return declinesClinicalWrite(text)||/^no\b/.test(said)||
+  // «Guárdala, no»: el «no» final también retira. «Cómo no» acepta.
+  return declinesClinicalWrite(text)||/^no\b/.test(said)||/(?<!\bcomo )\bno(?: gracias| por favor)?$/.test(said)||
     /\b(?:pero|espera\w*|corrig\w*|corrij\w*|cambi\w*|agreg\w*|anad\w*|falt\w*|quit\w*|borr\w*|modific\w*|equivo\w*|error|incorrect\w*|descart\w*|cancel\w*|detente|otr[ao] (?:pieza|paciente|ficha))\b/.test(said);
 }
 
@@ -91,6 +92,16 @@ export function insistsOnSend(text:string):boolean {
     !/\b(?:espera\w*|detente|alto|cancel\w*|olvid\w*|todavia|aun no|mejor no|nunca|jamas|despues|luego|cuando|dej[ae]\w*)\b/.test(said);
 }
 
+/** «No hay problema» acepta; su «no» no niega nada. */
+const noObjection=/(?<!\p{L})no (?:(?:hay|tengo) (?:ning[uú]n )?(?:problemas?|drama|inconveniente)|te preocupes|importa)(?!\p{L})/giu;
+const withoutIdiom=(text:string)=>{const rest=text.replace(noObjection," ");return words(rest)?rest:text;};
+/** Lo único que puede acompañar a la orden repetida para que un «no» o un «pero» no la retire.
+ * Cualquier otra palabra (otra pieza, otra hora, «falta», «mejor») sigue siendo una negativa o una corrección. */
+const asides=new Set("no pero ahora ahorita mismo altiro al tiro ya te dije pedi que la lo las los me se le preguntes mas nada".split(" "));
+const orderVerbs:[RegExp,string[]][]=[[/^(?:save_|revise_)/,["guar","regi"]],[/^(?:mark_teeth|set_tooth_)/,["marc","apli","regi"]],
+  [/^create_appointment$/,["agen","rese"]],[/^remove_agenda_block$/,["desb","libe"]],[/^create_agenda_block$/,["bloq"]],
+  [/^discard_/,["desc"]],[/^remove_existing_evolution$/,["anul","elim"]],[/^cancel_/,["anul"]],[/^register_/,["regi"]]];
+
 /** Guardar una evolución como un presupuesto (26-dic-2026, Luis: «dale los dos cambios»).
  *
  * Tras «¿la guardo?», la llamada de Niza basta: no se exige el cierre de la frase ni una fórmula exacta. SpeakDent solo comprueba
@@ -111,6 +122,8 @@ export class ReviewReply {
   private spoke=false;
   private heardWords=false;
   private withdrawn=false;
+  // Trajo un «no» y también la orden preguntada: ni autoriza ni retira. Hay que volver a preguntar.
+  private unclear=false;
   private last="";
   // Envío que ya pasó sus controles: el ruido o una conversación no lo cortan; una negativa u otro destinatario, sí.
   private granted=false;
@@ -119,7 +132,7 @@ export class ReviewReply {
   offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
     this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
-    this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.granted=false;this.last=this.lateText="";
+    this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.unclear=this.granted=false;this.last=this.lateText="";
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
   private echo(said:string){
@@ -129,7 +142,27 @@ export class ReviewReply {
     return savesToRecord(this.name)?withdrawsReviewSave(text):
       declinesClinicalWrite(text)||/\b(?:no|pero|espera\w*|detente|todavia|mejor|equivo\w*|incorrect\w*)\b/.test(words(text));
   }
-  private insists(text:string){return sends.has(this.name)&&insistsOnSend(text);}
+  private orders(word:string,subjunctive=false){
+    const shape=subjunctive?/^[a-z]{3,}[ae]s$/:/^[a-z]{3,}[ae](?:l[ao]s?)?$/;
+    return shape.test(word)&&(this.asked(word)||orderVerbs.some(([tool,verbs])=>tool.test(this.name)&&verbs.includes(word.slice(0,4)))||
+      subjunctive&&this.asked(word.replace(/[ae]s$/,"a")));
+  }
+  /** 29-dic-2026: la misma regla para toda pregunta («No, agéndala», «sí, pero guárdala ahora»), no solo para los correos.
+   * El resultado es siempre volver a preguntar, nunca ejecutar. */
+  private insists(text:string){
+    if(sends.has(this.name))return insistsOnSend(text);
+    const known=new Set(this.question.split(" ")),list=words(text).split(" ");
+    if(!words(text.replace(noObjection," ")))return true;
+    if(/\bno(?: gracias| por favor)?$/.test(list.join(" "))||/[¿?]/.test(text))return false;
+    const asksThat=(word:string,i:number)=>this.orders(word,true)&&/\bque(?: (?:la|lo|las|los|me|se|le))*$/.test(list.slice(0,i).join(" "));
+    for(let i=0;i<list.length;i++){
+      if(!["no","ni","nunca"].includes(list[i]))continue;
+      let next=i+1;while(/^(?:la|lo|las|los|me|se|le|que)$/.test(list[next]??""))next++;
+      if(this.orders(list[next]??"",true)||next>i+1&&this.orders(list[next]??""))return false;
+    }
+    return list.every((word,i)=>asides.has(word)||courtesy.has(word)||known.has(word)||this.orders(word)||asksThat(word,i))&&
+      list.some((word,i)=>this.orders(word)||asksThat(word,i));
+  }
   /** «Anúlala» contesta «¿Confirmas anular…?», y «envía», «¿Envío…?»: repite el verbo de la pregunta. */
   private asked(word:string){
     const verbs=[/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1],this.button];
@@ -168,7 +201,7 @@ export class ReviewReply {
       !this.withdraws(partial)&&!this.withdraws(full)&&!/[¿?]/.test(full)&&this.affirms(full);
   }
   hear(turn:number,heard:string){
-    const text=this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard);
+    const text=withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(this.granted){
@@ -177,10 +210,10 @@ export class ReviewReply {
       return;
     }
     this.spoke=this.heardWords=true;this.last=text;
-    if(this.withdraws(text)){this.withdrawn||=!this.insists(text);this.affirmed=false;}
-    else if(this.name==="remove_agenda_block")this.affirmed=!this.withdrawn&&this.affirms(text);
+    if(this.withdraws(text)){this.unclear=this.insists(text);this.withdrawn||=!this.unclear;this.affirmed=false;}
+    else if(this.name==="remove_agenda_block"){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
-    else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
+    else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
   private redirects(said:string){
@@ -211,8 +244,8 @@ export class ReviewReply {
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(heard:string){
-    const text=this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard);
-    if(this.withdraws(text)){this.withdrawn||=!this.insists(text);this.affirmed=false;return;}
+    const text=withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
+    if(this.withdraws(text)){this.unclear=this.insists(text);this.withdrawn||=!this.unclear;this.affirmed=false;return;}
     const yes=this.affirms(text);
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
     if(!this.heardWords&&!yes)this.spoke=false;
@@ -233,6 +266,6 @@ export class ReviewReply {
     if(this.withdrawn)return "review_declined";
     if(!this.spoke)return "review_turn_same";
     if(/[¿?]/.test(this.last)&&!/\b(?:si|guard\w*|registr\w*)\b/.test(words(this.last)))return "review_reply_question";
-    if(!savesToRecord(this.name)&&!this.affirmed)return "review_reply_not_affirmative";
+    if(this.unclear||!savesToRecord(this.name)&&!this.affirmed)return "review_reply_not_affirmative";
   }
 }

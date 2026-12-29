@@ -1502,6 +1502,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-29", motivo: "Recorrido 25c61228: SpeakDent leyó como negativa una respuesta que pedía enviar y luego bloqueó dos órdenes por no nombrar el correo ni la cita." },
     prueba: "tests/niza-correo-cita-voz.test.mjs", estado: "vigente",
   },
+  {
+    id: "respuesta-insiste-comun", tipo: "confirmacion", motores: "gestion",
+    orden: ["no agendala", "pero agendala", "no anulala"], ejemplo: "Sí, pero agéndala ahora",
+    regla: "Si a tu pregunta responden con un «no» o un «pero» y también con la orden («no, agéndala»), no ejecutes ni canceles: repite la pregunta una vez. Un «no» solo o al final cancela.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "private insists" },
+    origen: { fecha: "2026-12-29", motivo: "Luis: «esto pasa en todos lados». En ocho de diez acciones, un «no» junto a la orden repetida se leía como negativa." },
+    prueba: "tests/niza-insiste-regla-comun.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Una regla común para responder a Niza · 29 de diciembre de 2026
+
+Cada acción leía por separado la respuesta a su pregunta. En ocho de diez acciones probadas, «no, agéndala» o «sí, pero guárdala ahora» contaban como negativa. Ahora `ReviewReply.insists` aplica la misma regla a toda pregunta: si la respuesta trae la orden preguntada junto a un «no» o un «pero» que no la niega, y nada más que cambie los datos, se vuelve a preguntar. Nunca ejecuta por sí sola. Una negativa clara cancela, y otra pieza, fecha, importe o corrección no confirma lo preguntado. «No hay problema» acepta. Además, «guárdala, no» guardaba en la ficha: el «no» final ahora retira. Pruebas en tests/niza-insiste-regla-comun.test.mjs y scripts/test-niza-respuesta-voz-browser.mjs, con frases de laboratorio. Falta voz real.
+
 ## Correo de cita por voz · 29 de diciembre de 2026
 
 En el recorrido 25c61228 la cita y la ficha estaban identificadas y el correo no salió: una respuesta que traía una orden de enviar se leyó como negativa y las dos órdenes siguientes se bloquearon. Ahora una frase que no niega el envío lleva a preguntar, nunca a bloquear, aunque no nombre el correo. Enviar sigue exigiendo un «sí» o una orden posteriores a la pregunta con el destinatario leído, o la orden completa que ya se admitía. Una negativa, otro canal, otro documento, otro destino u otro momento no envían. Tras aceptar, un ruido o un «gracias» no anulan el envío, y antes de enviar se escucha si llega un «no», otro momento, otro canal u otro destino. Pruebas en tests/niza-correo-cita-voz.test.mjs y scripts/test-niza-correo-cita-browser.mjs, con frases de laboratorio. Falta voz y correo reales.
