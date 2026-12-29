@@ -137,6 +137,7 @@ import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-
 import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
+import { ListedDayUnlock } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
@@ -1845,6 +1846,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       let recentSearch: {partial?:string;revision:number;id:number;turn:number;scope:number;screen?:number;at:number}|undefined;
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
+      const listedDay=new ListedDayUnlock();
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
       let review:IncidentCapture|undefined;
@@ -2336,6 +2338,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Pedir «prepare» para un cambio que la orden ya autoriza no agrega una pregunta.
               if(item.name==="manage_clinic_operations"&&callArgs.action==="prepare"&&canExecuteDirectly(String(callArgs.operation),callArgs.fields&&typeof callArgs.fields==="object"?callArgs.fields as Record<string,unknown>:{}))
                 callArgs={...callArgs,action:"execute"};
+              if(item.name==="remove_agenda_block")callArgs=listedDay.withSeriesReason(callArgs,originScope);
               const requestedArgs=callArgs;
               let dispatch=dispatchPlan(item.name,parsedInput?callArgs:undefined);
               let policy=dispatch.policy;
@@ -3042,6 +3045,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   reportGate("review_gate_order",reason);
                   taskStop={blocked:true,message:"La respuesta cambió. No liberé el horario."};
                 }
+              }
+              // d14a972c: una fecha inequívoca no abre una segunda conversación.
+              // Las series conservan el permiso de voz. Una lectura por sí sola no autoriza.
+              let directDay=false;
+              if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
+                const current=turnIsCurrent()&&!responseOutdated()&&orderAlive()&&uninterrupted()&&
+                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                  !transcriptFreshRef.current&&(!voiceInput||phraseDone(600)&&!transcriptRecovery?.has(budgetTurnRef.current));
+                const plan=listedDay.take(callArgs,current?utteranceRef.current:"",
+                  {turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall},santiagoToday());
+                if("args" in plan){callArgs=plan.args;directDay=true;}
+                else taskStop=plan;
               }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
@@ -4544,7 +4559,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
-                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
+                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || directDay || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
                 // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (item.name === "create_appointment" && appointmentMissingFields(args).length) {
@@ -4571,6 +4586,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     if("verified" in data&&data.verified===true)clinicalMeasure?.marks(1,1,1);
                     if("verificationFailed" in data&&data.verificationFailed===true)clinicalMeasure?.step("post_read","failed");
                   }
+                  if(item.name==="list_agenda_blocks")listedDay.listed(writeArgs,reply.status===200?data:null,
+                    {turn:budgetTurnAtCall,scope:originScope,patient:patientAtCall});
+                  if(item.name==="create_agenda_block"||item.name==="remove_agenda_block")listedDay.clear();
                   if(item.name==="find_patient" && reply.status===200)rememberSearch(data);
                   if (item.name==="find_patient" && reply.status===200) rememberClinicalSearch(data);
                   if ((item.name === "create_agenda_block" || item.name === "remove_agenda_block") && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && (data as Record<string, unknown>).verified === true) window.dispatchEvent(new Event(AGENDA_CHANGED));
