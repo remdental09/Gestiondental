@@ -4,7 +4,7 @@
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
 export type RecoveryStamp={review?:boolean;turn:number;scope:string;partial:string;question?:string};
-type Clip={recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
+type Clip={failed?:boolean;recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
 // Solo tras oír la pregunta exacta y observar la salida sin voz local. PRE sigue
@@ -15,7 +15,7 @@ export const recoveryDeadlineMs=8500;
 // Permitir el final nativo tardío incluso si ya terminó el respaldo. No renueva permisos.
 export const reviewFinalWaitMs=18000;
 const clipWait=(clip:Clip)=>clip.isolatedAnswer||clip.stamp?.review?reviewFinalWaitMs:recoveryDeadlineMs;
-export type RecoveryReason="busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
+export type RecoveryReason="no_speech"|"busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
 export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded"|"fragment";
 export type RecoveryDetail={id:string;ms:number;reason?:RecoveryReason};
 export class RecoveryError extends Error {readonly reason:RecoveryReason;constructor(reason:RecoveryReason){super(reason);this.reason=reason;}}
@@ -115,7 +115,16 @@ export class TranscriptRecovery {
   interrupt(stage:CaptureLoss="capture_interrupted"){if(this.clip||stage!=="capture_interrupted")this.lost(stage);this.env.suspendAuthority();this.cancel();}
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(hasWords=true){if(hasWords)this.cancel();}
-  speechStart(){if(!this.early?.stamp.question)this.early=undefined;if(this.clip?.stamp){this.lost("capture_turn");this.cancel();}}
+  speechStart(){
+    if(!this.early?.stamp.question)this.early=undefined;
+    const c=this.clip;
+    // Tras un fallo ya hubo silencio. No exigir otros 250 ms de silencio justo
+    // cuando Live anuncia voz. frame/partial aún exigen un turno nuevo distinto.
+    if(c?.failed&&this.finished&&c.ended&&!this.blocked&&this.quietSamples>=PRE&&
+       c.stamp&&!c.question&&!c.stamp.review&&!this.env.question?.()&&
+       this.env.valid()&&c.scope===this.env.scope())return;
+    if(c?.stamp){this.lost("capture_turn");this.cancel();}
+  }
   private ordinary(c:Clip){
     const s=c.stamp;
     return !!s&&!s.question&&!s.review&&!c.question&&!this.env.question?.()&&this.same(c,s)&&
@@ -271,7 +280,13 @@ export class TranscriptRecovery {
     const c=this.clip,now=this.env.now();
     if(!this.env.valid()||c&&c.scope!==this.env.scope()){this.interrupt();return;}
     if(!c)return;
-    if(c.deadline&&now>=c.deadline&&!this.finished){this.observe(c,"failed","timeout");this.finished=true;this.cancel();return;}
+    if(c.deadline&&now>=c.deadline&&!this.finished){
+      this.observe(c,"failed","timeout");this.finished=true;
+      if(c.ended&&this.pending){
+        c.failed=true;this.pending.abort();this.pending=undefined;
+      }else this.cancel();
+      return;
+    }
     if(!c.ended||this.requested)return;
     if(now-c.ended>maxAge){this.cancel();return;}
     if(now-Math.max(c.ended,this.lastPartial)<nativeGrace)return;
@@ -290,7 +305,10 @@ export class TranscriptRecovery {
     void (async()=>{
       try{
         const text=await this.env.transcribe(wave,Math.round(c.samples/RATE*1000),controller.signal,()=>{if(this.same(c,stamp)&&!controller.signal.aborted)this.observe(c,"retry","busy");});
-        if(controller.signal.aborted||!this.same(c,stamp))return;
+        // Al reanudar una pestaña, la promesa puede resolverse antes que el temporizador.
+        if(controller.signal.aborted||c.deadline!==undefined&&this.env.now()>=c.deadline)
+          throw new RecoveryError("timeout");
+        if(!this.same(c,stamp))return;
         if(c.fragmentOnly){
           if(!compatibleRecovery(stamp.partial,text)){this.observe(c,"discarded","incompatible");return;}
           this.env.fragment?.(stamp,text);
@@ -306,7 +324,12 @@ export class TranscriptRecovery {
         if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
         if(ordinary)c.recoveredText=text;
         this.observe(c,"recovered");
-      }catch(error){if(this.clip===c&&!this.finished)this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");}
+      }catch(error){
+        if(this.clip===c&&!this.finished){
+          c.failed=true;
+          this.observe(c,"failed",controller.signal.aborted?"timeout":error instanceof RecoveryError?error.reason:"network");
+        }
+      }
       finally{
         clearTimeout(timeout);
         if(this.clip===c){this.finished=true;this.pending=undefined;c.frames=[];}
@@ -438,6 +461,7 @@ export async function transcribeRecovery(wav:Blob,ms:number,signal:AbortSignal,o
     catch{result={};}
     alive();
     if(res.ok){if(typeof result.text!=="string"||!result.text.trim())throw new RecoveryError("format");return result.text;}
+    if(res.status===422&&result.code==="audio_no_speech")throw new RecoveryError("no_speech");
     if(res.status===429&&result.code==="audio_busy"){
       if(attempt===0){onBusy?.();await briefWait();continue;}
       throw new RecoveryError("busy");

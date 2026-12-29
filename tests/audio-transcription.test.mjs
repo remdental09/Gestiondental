@@ -291,3 +291,14 @@ test('live preview emits spoken words while recording and OpenAI replaces them o
   assert.deepEqual(calls.slice(-2), [['Previo. Cementación provisoria con vidrio ionómero.', ''], ['ended', '']]);
   engine.abort();
 }));
+
+test('rescate breve con glosario acotado y diagnóstico de voz vacía sin repetir audio', async()=>{
+  let calls=0, terms;
+  const fetcher=async(_,init)=>{
+    calls++; terms=init.body.getAll('keywords[]');
+    return Response.json({text:'  '});
+  };
+  await assert.rejects(transcribeDentalAudio(audio(),'test',{fetcher,recoverySeconds:3,personalKeywords:['término personal']}),{name:'EmptyRecoverySpeech'});
+  assert.equal(calls,1);
+  assert.ok(terms.includes('término personal') && terms.length<=64);
+});
