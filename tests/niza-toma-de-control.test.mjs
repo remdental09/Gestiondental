@@ -23,6 +23,14 @@ test("«detente», el botón y Esc siguen exigiendo una instrucción clara para 
  for(const source of ["stop_voice","stop_chat","stop_button","stop_escape","stop_tool"])assert.equal(run(source,"La ficha de Prueba Uno"),false,source);
  assert.equal(run("stop_voice","Abre la ficha de Prueba Uno"),true);
 });
+test("un «detente», el botón o Esc después del clic mandan sobre el clic",()=>{
+ for(const source of ["stop_voice","stop_chat","stop_button","stop_escape"]){
+  const ledger=new LiveStopLedger();ledger.stop("stop_pointer");ledger.stop(source);ledger.stop("stop_key");
+  assert.equal(ledger.takeover,false,source);assert.equal(ledger.stopSource,source);
+ }
+ const ledger=new LiveStopLedger();ledger.stop("stop_pointer");ledger.stop("stop_tool");
+ assert.equal(ledger.takeover,true,"la herramienta sin orden no cambia el origen");
+});
 test("una negativa, un aplazamiento, un ruido o una respuesta anterior no reanudan",()=>{
  for(const text of ["No","Sí","Niza","Gracias, Niza","No la abras","No, espera","Espera un momento","Ábrela después","No hagas nada","Detente","Abre la ficha, no","No guardes nada"]){
   assert.equal(holdsBack(text),true,text);assert.equal(run("stop_pointer",text),false,text);

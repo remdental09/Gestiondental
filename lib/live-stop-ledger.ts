@@ -73,7 +73,8 @@ export class LiveStopLedger {
   /** Se oyó «detente»: lo que estaba en cola ya no corre y nada que escriba corre hasta la próxima orden. */
   stop(source: StopSource = "stop_tool"): StopReport {
     if (!this.halted) {this.source=source;this.blockedMoves=0;}
-    else if(this.modelPause&&source!=="stop_tool")this.source=source;
+    // «Detente» o el botón mandan sobre un clic anterior: para retomar vuelve a hacer falta una instrucción clara.
+    else if((this.modelPause||this.takeover)&&source!=="stop_tool")this.source=source;
     this.generation++;
     for (const [id, entry] of this.entries) if (entry.state === "queued") { entry.state = "notRun"; this.cancelled.add(id); }
     this.halted = true;

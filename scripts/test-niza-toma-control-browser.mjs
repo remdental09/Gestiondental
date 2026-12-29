@@ -50,11 +50,13 @@ const cases=[
  {name:"clic y «espera un momento»",next:"Espera un momento"},
  {name:"clic y «gracias»",next:"Gracias, Niza"},
  {name:"clic sin otra orden",next:""},
+ {name:"clic, «detente» y una frase cualquiera",halt:true,next:"La ficha de Alba Ejemplo"},
+ {name:"clic, «detente» y una orden clara",halt:true,next:"Abre la ficha de Alba Ejemplo",opens:true},
  {name:"botón Detener y una frase cualquiera",stop:true,next:"La ficha de Alba Ejemplo"},
  {name:"botón Detener y una orden clara",stop:true,next:"Abre la ficha de Alba Ejemplo",opens:true},
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
-async function run(profile,userAgent,{name,key,stop,next,opens}){
+async function run(profile,userAgent,{name,key,stop,halt,next,opens}){
  const page=await browser.newPage({userAgent,viewport:{width:1280,height:850}});page.setDefaultTimeout(20000);
  const errors=[];let uploads=0,searches=0;page.on("pageerror",error=>errors.push(error.message));
  await page.route(/^https?:/i,async route=>{
@@ -113,6 +115,7 @@ async function run(profile,userAgent,{name,key,stop,next,opens}){
   else await page.mouse.click(640,5);
   await page.getByText("Niza se detuvo").first().waitFor({timeout:3000});
   await finding;await page.waitForTimeout(1700);
+  if(halt){await page.evaluate(()=>mock.emit({type:"session.input_transcript.done",transcript:"Detente"}));await page.waitForTimeout(1700);}
   if(next){await hear(next.slice(0,6));await hear(next.slice(6));await page.waitForTimeout(100);}
   const result=await call("open_patient_record",{patientId:42});
   assert.equal(result.blocked!==true&&result.stopped!==true,!!opens,JSON.stringify(result).slice(0,300));
