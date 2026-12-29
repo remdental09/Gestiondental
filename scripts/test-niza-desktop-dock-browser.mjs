@@ -52,6 +52,9 @@ try {
    assert.equal(await action.evaluate(el=>{const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));}),true,'el acceso no tapa la columna de acciones');
    if(process.env.PREVIEW_DIR&&profile.name==='PC 1600') await page.screenshot({path:process.env.PREVIEW_DIR+'/Niza-abajo-sin-modo-silencioso.png'});
    await trigger.click();assert.equal(await menu.isVisible(),true);
+   // El foco restaurado por otro diálogo no equivale a un clic fuera.
+   await page.getByTestId('help-open').focus();
+   assert.equal(await menu.isVisible(),true,'la restauración automática del foco no pliega el acceso');
    assert.ok((await menu.boundingBox()).y+(await menu.boundingBox()).height<=anchor.y,'menú hacia arriba');
    if(process.env.PREVIEW_DIR&&profile.name==='PC 1600') await page.screenshot({path:process.env.PREVIEW_DIR+'/Niza-menu-sin-modo-silencioso.png'});
    for(const id of ['niza-zoom','gpt-live-floating-start','niza-mode-toggle','niza-wake-toggle','niza-wake-phrase-toggle'])assert.equal(await menu.getByTestId(id).isVisible(),true,id);

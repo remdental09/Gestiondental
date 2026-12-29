@@ -32,7 +32,8 @@ export function NizaDesktopDock({ children, armed, rescueReady, notice, forceOpe
     };
   }, [open, forceOpen]);
   const status = [armed ? "Activación de voz/aplausos encendida" : "", rescueReady ? "Respaldo de rescate activo" : "", notice ? "Hay un aviso" : ""].filter(Boolean).join(" · ");
-  return <div ref={root} onBlur={event => { if (!forceOpen && !event.currentTarget.contains(event.relatedTarget)) setExpanded(false); }} className="relative print:hidden" data-testid="niza-desktop-compact">
+  // La restauración automática del foco tras cerrar un diálogo no debe plegar el menú.
+  return <div ref={root} className="relative print:hidden" data-testid="niza-desktop-compact">
     <button type="button" ref={trigger} onClick={() => setExpanded(value => !value)}
       aria-label={"Controles de Niza" + (status ? " · " + status : "")} aria-expanded={open} aria-controls={menuId}
       title={status || (open ? "Ocultar controles de Niza" : "Mostrar controles de Niza")} disabled={forceOpen}

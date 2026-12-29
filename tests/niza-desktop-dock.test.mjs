@@ -22,7 +22,7 @@ test('el acceso de PC está abajo a la derecha, sobre Ayuda, cerrado por defecto
 
 test('puede cerrar sin bloquear clics ni perder los controles; el rescate activo permanece visible', () => {
   assert.match(dock, /pointerdown", onPointer, true/);
-  assert.doesNotMatch(dock, /preventDefault\(|stopPropagation\(/);
+  assert.doesNotMatch(dock, /preventDefault\(|stopPropagation\(|onBlur=/);
   assert.match(dock, /event.key === "Escape"/);
   assert.match(dock, /trigger.current\?\.focus\(\)/);
   assert.match(dock, /\{children\}/);
