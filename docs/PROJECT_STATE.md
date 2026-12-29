@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Correo de recepción en el menú · 29 de diciembre de 2026
+
+Las entradas Imagenología recibida y Exámenes, pases y dispositivos médicos muestran informes@speakdent.cl debajo del título con un salto suave. Se respeta la preferencia de movimiento reducido.
+
 ## Acceso compacto de Niza en PC · 29 de diciembre de 2026
 
 Los controles inactivos de Niza (voz, manos libres, chat, zoom, activación y rescate) se agrupan en un acceso abajo a la derecha, sobre Ayuda, cerrado por defecto. El menú se despliega hacia arriba solo cuando se solicita y se reserva espacio al final de la ficha para poder desplazar las últimas acciones por encima del botón. El clic fuera cierra el menú sin bloquear la acción clínica; Escape devuelve el foco al acceso. El detector de activación y el respaldo autorizado se conservan al cerrar el menú. El selector de permisos y la transmisión de rescate se mantienen visibles. No se cambia el funcionamiento en teléfonos ni los controles de una conversación o un borrador activo. El modo silencioso no se muestra ni se reactiva al despertar mientras esté en desarrollo: se descarta la preferencia antigua para ese modo sin eliminar su implementación de pruebas. Pruebas en `tests/niza-desktop-dock.test.mjs` y `scripts/test-niza-desktop-dock-browser.mjs`.

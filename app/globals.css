@@ -439,3 +439,23 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .niza-ring { position: absolute; left: 0; top: 0; border: 3px solid #594775; border-radius: 10px; box-shadow: 0 0 0 4px rgba(89, 71, 117, .22); }
 @media (prefers-reduced-motion: reduce) { .niza-pointer { transition: none; } }
 @media print { .niza-showcase { display: none; } }
+
+/* Dirección de recepción visible en las dos bandejas del menú. */
+.inbox-reception-email {
+  display: inline-block;
+  margin-top: 3px;
+  color: #ffe0b5;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  animation: inbox-email-bounce 4s ease-in-out infinite;
+}
+@keyframes inbox-email-bounce {
+  0%, 12%, 24%, 100% { transform: translateY(0); }
+  6% { transform: translateY(-3px); }
+  18% { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inbox-reception-email { animation: none; }
+}
