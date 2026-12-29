@@ -102,11 +102,12 @@ export class TranscriptRecovery {
   private lastPartial=0;
   private pending?:AbortController;
   private finished=false;
-  // Solo protege una frase ordinaria ya cerrada, nunca una respuesta a una pregunta.
-  agendaCaptured(){
+  // Cualquier orden ya cerrada, no solo la de agenda: la copia exacta de la voz de Niza no la revoca. Nunca una respuesta
+  // a una pregunta ni un «sí» o «no» suelto, que pueden contestar algo distinto.
+  orderCaptured(){
     const c=this.clip;
     return !!(c?.ended&&c.stamp&&!c.question&&!c.stamp.review&&!c.fragmentOnly&&
-      c.scope===this.env.scope()&&/\b(?:(?:des)?bloque(?:a|ar|ame|alo|ala)|quita el bloqueo|libera el dia)\b/.test(normalized(c.recoveredText??c.stamp.partial)));
+      c.scope===this.env.scope()&&!/^(?:s|si|no|ok|dale|confirmo|autorizo|adelante|espera|detente|cancela|mejor no)(?: |$)/.test(normalized(c.recoveredText??c.stamp.partial)));
   }
   private priorTurn?:number;
   private ambiguous=false;
@@ -374,7 +375,7 @@ function monoFrame(input:AudioBuffer){
 // Solo una copia acústica de la salida ya reproducida. El residuo de la
 // ventana completa debe ser inferior al umbral de voz incluso con desfase.
 // Nunca se resta audio para transcribirlo ni se conserva más de 160 ms.
-export class AgendaEcho {
+export class OutputEcho {
   private tail=new Float32Array(0);
   clear(){this.tail=new Float32Array(0);}
   sample(mic:Float32Array,remote:Float32Array,rate:number){
@@ -413,7 +414,7 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   let channels:ChannelMergerNode|undefined;
   let closed=false;
   let output:ScriptProcessorNode|undefined;
-  const echo=new AgendaEcho();
+  const echo=new OutputEcho();
   const disconnect=()=>{echo.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
   const sync=()=>{
@@ -467,7 +468,7 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           }
           const {pcm,voice}=monoFrame(e.inputBuffer);
           let outputOnly=false;
-          if(channels&&knownOutput&&!isolated&&recovery.agendaCaptured?.())
+          if(channels&&knownOutput&&!isolated&&recovery.orderCaptured?.())
             outputOnly=echo.sample(e.inputBuffer.getChannelData(0),e.inputBuffer.getChannelData(1),e.inputBuffer.sampleRate);
           else echo.clear();
           // El bloque remoto sigue marcado como no aislado. Nunca entra en el WAV.

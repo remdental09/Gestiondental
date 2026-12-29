@@ -908,10 +908,13 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
   if (identityError) return { changed: false, ...identityError };
   if (input.confirmed !== true) return { changed: false, needsConfirmation: true, appointment: { id: current.id, patient: patient.name, day: current.day, time: current.time, status: current.status } };
   if (current.status === "cancelada" || current.status === "reagendada") return { changed: false, error: "La cita ya no está activa." };
+  const deferred = input.deferGoogleSync === true;
+  const retain = deferred ? await (await import("@/app/after-response")).afterResponse() : undefined;
   if (name === "move_app_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5), minutes = input.minutes === undefined ? current.minutes ?? 30 : Number(input.minutes);
     if (!validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isSafeInteger(minutes) || !isAppointmentMinutes(minutes) || Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440 || !isFutureChileAppointment(day, time)) return { changed: false, error: "Indica una fecha y hora futuras y duración válida." };
-    const refreshed = await syncAppEventsFromGoogle(ownerId, { onDemand: true }).then(results => results.every(result => result.ok && result.detail === "al día")).catch(() => false);
+    // Por voz se mueve sobre la agenda local, igual que al agendar: Google se actualiza después de verificar.
+    const refreshed = deferred || await syncAppEventsFromGoogle(ownerId, { onDemand: true }).then(results => results.every(result => result.ok && result.detail === "al día")).catch(() => false);
     // Cruce o Google sin comprobar: aviso, no veto (14-dic-2026). Con su «sí», acceptOverlap=true lo deja como sobrecupo.
     const acceptOverlap = input.acceptOverlap === true;
     const place = await placeFor(ownerId, input);
@@ -920,16 +923,16 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
     const others = (availability.conflicts ?? 0) - (current.day === day && overlapsSelf(current, time, minutes) ? 1 : 0);
     const crossing = others > 0 || (availability.blocked ?? 0) > 0 || !refreshed;
     if (crossing && !acceptOverlap) return { changed: false, needsOverlapConfirmation: true, message: overlapMessage({ conflicts: Math.max(0, others), blocked: availability.blocked }, !refreshed) };
-    const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes, ...(place.boxId !== null ? { boxId: place.boxId } : {}), ...(place.professionalId !== null ? { professionalId: place.professionalId } : {}) }, { allowOverlap: acceptOverlap });
+    const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes, ...(place.boxId !== null ? { boxId: place.boxId } : {}), ...(place.professionalId !== null ? { professionalId: place.professionalId } : {}) }, { allowOverlap: acceptOverlap, ...(retain ? { retain } : {}) });
     if (!result.ok) return { changed: false, error: result.error };
     const saved = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, appointmentId).first();
     const googleSync = await appointmentGoogleSyncState(ownerId, appointmentId);
     const load = saved ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes, excludeKey: `app:${appointmentId}` }) : null;
-    return { changed: Boolean(saved), appointment: saved ?? null, googleSync, ...(load ? { dayLoad: load } : {}) };
+    return { changed: Boolean(saved), appointment: saved ?? null, googleSync, ...(deferred ? { googleCheck: "imported_only" } : {}), ...(load ? { dayLoad: load } : {}) };
   }
   const cancelled = await setBoxStatus(ownerId, "app", appointmentId, "cancelada");
   const state = await database.prepare("SELECT status FROM appointment_attendance WHERE owner_id = ? AND source = 'app' AND ref_id = ?").bind(ownerId, appointmentId).first<{ status: string }>();
-  const googleSync = cancelled && state?.status === "cancelada" ? await cancelLinkedAppointmentInGoogle(ownerId, appointmentId).catch(() => "error" as const) : "sin-conexion";
+  const googleSync = cancelled && state?.status === "cancelada" ? await cancelLinkedAppointmentInGoogle(ownerId, appointmentId, ...(retain ? [retain] : [])).catch(() => "error" as const) : "sin-conexion";
   return { cancelled: cancelled && state?.status === "cancelada", appointmentId, patientId, status: state?.status ?? null, googleSync };
 }
 
@@ -981,8 +984,10 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_received_medical") return listReceivedImaging(ownerId, input, true);
   if (name === "get_received_imaging_file") return getReceivedImagingFile(ownerId, input);
   if (name === "list_app_appointments" || name === "move_app_appointment" || name === "cancel_app_appointment") return internalAppointmentAction(ownerId, name, input);
-  if (name === "cancel_agenda_event") return cancelAgendaEvent(ownerId, input);
-  if (name === "move_agenda_event") return moveAgendaEvent(ownerId, input);
+  if (name === "cancel_agenda_event" || name === "move_agenda_event") {
+    const retain = input.deferGoogleSync === true ? await (await import("@/app/after-response")).afterResponse() : undefined;
+    return name === "cancel_agenda_event" ? cancelAgendaEvent(ownerId, input, retain) : moveAgendaEvent(ownerId, input, retain);
+  }
   if (name === "set_appointment_status") return setAppointmentStatus(ownerId, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5);

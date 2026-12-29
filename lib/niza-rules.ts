@@ -1486,6 +1486,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-29", motivo: "En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta." },
     prueba: "tests/niza-desbloqueo.test.mjs", estado: "vigente",
   },
+  {
+    id: "orden-vigente-unisono", tipo: "confirmacion", motores: "gestion",
+    orden: ["desbloque", "bloquea", "libera"], ejemplo: "Desbloquea el jueves, que tengo un paciente",
+    regla: "Al bloquear o liberar un día, la orden sigue vigente tras un «gracias», un corte o tu propia voz. Solo la detienen un «no», otra fecha u otra ficha. googleSync pendiente significa guardado: Google se actualiza solo; no repitas.",
+    codigo: { archivo: "lib/niza-dia-agenda.ts", contiene: "standingAgendaOrder" },
+    origen: { fecha: "2026-12-29", motivo: "SpeakDent volvía a interpretar con listas de palabras lo que Niza ya había entendido: rechazó 21 de 42 formas válidas de pedir el desbloqueo en laboratorio." },
+    prueba: "tests/niza-unisono.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

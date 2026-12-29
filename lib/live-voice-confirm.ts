@@ -54,8 +54,11 @@ export function mobileVoiceQuestions(turn: () => number): typeof askVoiceConfirm
 
 const replyWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g," ").trim().replace(/^(?:niza |por favor )+/,"");
+// Lo que se cuenta de otra persona no es una negativa a Niza: «está en lista de espera», «ahora no puede venir»,
+// «que no se aplicó flúor» (29-dic-2026). «No lo hagas», «no confirmes» y «espera» siguen deteniendo.
+const aboutOthers=/\b(?:en|de) (?:la )?(?:(?:lista|sala) de )?espera\b|\b(?:ahora|todavia|aun) no (?:puede|pueden|viene|vienen|esta|estan|tiene|tienen|llega|llegan)\b|\b(?:que|porque|ya que) no (?:(?:se|le|me) )?(?:(?:puede|pueden|pudo|podra) \w+|aplico|hizo|hicieron|hace|hago)\b/g;
 export function declinesClinicalWrite(text: string): boolean {
-  const words = replyWords(text);
+  const words = replyWords(text).replace(aboutOthers," ").replace(/ +/g," ").trim();
   return /^(?:no|no gracias|no por ahora|no todavia|no dejal[ao] asi|mejor no|despues|mas tarde|espera|esperate|alto|detente|cancela|cancelalo|cancelala)$/.test(words) ||
     /\b(?:todavia no|aun no|ahora no|espera|esperate|detente|dejalo pendiente|dejala pendiente)\b/.test(words) ||
     /\b(?:no|nunca|jamas) (?:(?:no|la|lo|las|los|me|se|quiero|que|vayas|a|debes|por|favor) )*(?:guard|registr|marq|marc|anot|apli|confirm|anul|elimin|borr|hag|haga|cambi|modifi|corrij)\w*/.test(words) ||
@@ -467,6 +470,11 @@ export function aboutAction(tool:string,text:string):string{
     const [,order,content]=reminderOrder.exec(said)??[];
     if(order&&!reminderWithdrawn.test(content.trim()))said=order;
   }
+  // «No le falta nada, guárdala»: aprueba la propuesta tal como está.
+  if(tool==="save_clinical_review"){
+    const rest=said.replace(/\b(?:no (?:le )?(?:falta|cambies|corrijas|agregues|modifiques|hay que (?:cambiar|agregar|corregir)) nada(?: mas)?|sin (?:error|errores|cambios))\b/g," ").replace(/ +/g," ").trim();
+    if(/\b(?:guarda|registra)(?:l[ao])?\b/.test(rest))said=rest;
+  }
   if(tool==="save_clinical_review")said=chartAnswer.test(words)?"guardala":twoOrders(said)?.own??said;
   if(!genericControl.test(tool))said=said.replace(negated,(clause,action)=>
     namedActions.some(([verb,own])=>verb.test(action)&&!own.test(tool))?" ":clause);
@@ -481,11 +489,17 @@ export function aboutAction(tool:string,text:string):string{
 
 // La intención negativa se evalúa también con transcripción nativa, antes de reservar.
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
+/** Retira esta orden, no otra: los bloqueos de agenda se juzgan por lo que se dice de bloquear. */
+export const declinesAction=(tool:string,text:string)=>tool==="create_agenda_block"?voiceWithdrawal(tool,"effect",text):
+  declinesClinicalWrite(aboutAction(tool,text));
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
   if(tool==="create_agenda_block"){
     const original=replyWords(heard);
+    // «Bloquea el jueves, que no quiero agendar pacientes» explica el bloqueo. Lo retira solo lo que se refiere a bloquear.
+    if(/\b(?:olvidal[ao]|me retracto|ya no quiero|todavia no|aun no|detente|esperate|cancelal[ao]|dejal[ao] asi)\b|(?<!\b(?:de|en|la) )\bespera\b|^(?:no|alto)$|\bno$/.test(original))return true;
     if(/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|me|quiero|que|vayas|a|volver|vuelvas|debes|por favor) )*bloqu\w*|\b(?:mejor no|no lo hagas|no hagas nada)\b/.test(original))return true;
+    const blocksNow=/\bbloque(?:a|ar|ame|alo|ala|es)\b/.test(original);
     // Un antecedente («ayer lo desbloqueamos») no es una orden de retirar.
     // La segunda acción solo se conserva si se dirige a otro día explícito.
     const release=/\b(?:desbloque(?:a|ar|ame|alo|ala|es)|quita el bloqueo|deja(?:lo)? libre)\b/;
@@ -496,7 +510,10 @@ export function voiceWithdrawal(tool:string,kind:string,heard:string){
       const target=(p?:string)=>p?.match(/\b(?:hoy|manana|el (?:dia )?(?:0?[1-9]|[12]\d|3[01]))\b/)?.[0].replace(/^el (?:dia )?0?/,"");
       if(parts.length!==2||!own||!other||own===other||!target(own)||!target(other)||target(own)===target(other))return true;
     }
+    if(blocksNow)return false;
   }
+  // «No, desbloquea el jueves» corrige y ordena: la prohibición en español usa otra forma («no desbloquees»).
+  if(tool==="remove_agenda_block")heard=heard.replace(/(?<!\p{L})no\s*[,.;:]\s*(?=(?:desbloquea|lib[eé]ra|quita|abre|deja)(?:me|l[oa])?(?!\p{L}))/giu,"");
   if(tool==="remove_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|quiero|que|vayas|a|debes|por favor) )*(?:desbloqu|liber|quit|retir|levant)\w*/.test(replyWords(heard)))return true;
   const text=aboutAction(tool,heard);
   const words=replyWords(text);

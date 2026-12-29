@@ -1946,7 +1946,7 @@ export async function deleteAppointmentEverywhere(ownerId: string, appointmentId
 }
 
 /** Cancela solo el evento de Google enlazado; la cita de SpeakDent permanece en el historial. */
-export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointmentId: number): Promise<"ok" | "pending" | "sin-conexion"> {
+export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointmentId: number, retain?: (task: Promise<unknown>) => void): Promise<"ok" | "pending" | "sin-conexion"> {
   const db = database();
   await ensureCalendarTable();
   await (await import("@/app/calendar-two-way")).ensureTwoWay();
@@ -1959,6 +1959,7 @@ export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointme
   if (link.google_status === "cancelled") return "ok";
   const twoWay = await import("@/app/calendar-two-way");
   await twoWay.enqueuePending(ownerId, appointmentId, "delete", "cancelación en SpeakDent", { googleSub: link.google_sub, calendarId: link.calendar_id, eventId: link.event_id });
+  if (retain) { retain(processPendingWrites(ownerId).catch(() => undefined)); return "pending"; }
   await processPendingWrites(ownerId);
   const pending = await db.prepare("SELECT appointment_id FROM google_pending_writes WHERE owner_id = ? AND appointment_id = ? AND op = 'delete'")
     .bind(ownerId, appointmentId).first<{ appointment_id: number }>();
@@ -1985,7 +1986,7 @@ const googleCalendarIdOf = (calendarKey: string) => calendarKey.split(":").slice
  * Cola de escrituras pendientes: lo que no se pudo escribir en Google se reintenta en cada pasada del cron y al abrir la agenda.
  * Antes de reescribir se compara con Google: si allá hay un cambio más reciente que el de la app, gana Google (se aplica a la app).
  */
-export async function processPendingWrites(ownerId?: string) {
+export async function processPendingWrites(ownerId?: string, round = 0): Promise<{ done: number; failed: number }> {
   const config = configuration();
   if (!config.configured) return { done: 0, failed: 0 };
   await ensureCalendarTable();
@@ -1993,6 +1994,7 @@ export async function processPendingWrites(ownerId?: string) {
   const owners = ownerId ? [ownerId] : await twoWay.pendingOwners();
   let done = 0, failed = 0;
   for (const owner of owners) {
+    let changedMeanwhile = false;
     for (const item of await twoWay.listPending(owner)) {
       try {
         if (item.op === "delete") {
@@ -2044,12 +2046,29 @@ export async function processPendingWrites(ownerId?: string) {
         const summary = [appointment.name ?? "", appointment.reason].filter(Boolean).join(" · ").slice(0, 300);
         const patched = await googleApi<{ updated?: string; iCalUID?: string }>(token, url + "?fields=id,updated,iCalUID", { method: "PATCH", body: JSON.stringify({ status: "confirmed", summary, ...boxFields(appointment.box, appointment.professional), start: { dateTime: wall(startIso), timeZone: "America/Santiago" }, end: { dateTime: wall(endIso), timeZone: "America/Santiago" } }) });
         await database().prepare("UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, status = 'confirmed', imported_at = ? WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(summary, startIso, endIso, now(), owner, link.calendar_id, link.event_id).run();
+        // La cita pudo cambiar mientras Google respondía: lo escrito ya no vale y se repite con lo último guardado en SpeakDent.
+        const latest = await database().prepare("SELECT a.day, a.time, a.minutes, a.reason, b.name AS box, COALESCE(pr.name, a.professional) AS professional, COALESCE(aa.status, '') AS status FROM appointments a LEFT JOIN treatment_boxes b ON b.id = a.box_id AND b.owner_id = a.owner_id LEFT JOIN professionals pr ON pr.id = a.professional_id AND pr.owner_id = a.owner_id LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.id = ? AND a.owner_id = ?").bind(item.appointment_id, owner).first<{ day: string; time: string; minutes: number | null; reason: string; box: string | null; professional: string | null; status: string }>();
+        if (!latest || latest.status === "cancelada") {
+          await twoWay.enqueuePending(owner, item.appointment_id, "delete", "cancelada durante la escritura", { googleSub: link.google_sub, calendarId: link.calendar_id, eventId: link.event_id });
+          changedMeanwhile = true;
+          continue;
+        }
+        if ((["day", "time", "minutes", "reason", "box", "professional"] as const).some(field => latest[field] !== appointment[field])) {
+          await twoWay.markAppChanged(owner, item.appointment_id); // el eco de esta escritura no es un cambio hecho en Google
+          await twoWay.enqueuePending(owner, item.appointment_id, "upsert", "cambió durante la escritura");
+          changedMeanwhile = true;
+          continue;
+        }
         await twoWay.noteAppWrite(owner, item.appointment_id, patched.updated, patched.iCalUID);
         done++;
       } catch (error) {
         await twoWay.finishPending(owner, item.appointment_id, item.op, (error instanceof Error ? error.message : "error").replace(/[A-Za-z0-9_-]{40,}/g, "…"));
         failed++;
       }
+    }
+    if (changedMeanwhile && round < 2) {
+      const again = await processPendingWrites(owner, round + 1);
+      done += again.done; failed += again.failed;
     }
   }
   return { done, failed };

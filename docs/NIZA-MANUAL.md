@@ -229,6 +229,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Desbloquea el día». Origen: 2026-12-29: La confirmación extra y el intento antes de listar en 7f9aaf01 impedían liberar el día. Prueba: `tests/niza-dia-agenda.test.mjs`.
 - **desbloqueo-confirmacion-vigente**: Al retirar toda una serie, conserva el tramo, la revisión y el alcance exactos. Tras la pregunta, «sí, desbloquéalo» confirma. Aclara una vez si hace falta y espera. No repitas la acción.
   - Motor: gestion. Ejemplo: «Desbloquea la agenda». Origen: 2026-12-29: En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta. Prueba: `tests/niza-desbloqueo.test.mjs`.
+- **orden-vigente-unisono**: Al bloquear o liberar un día, la orden sigue vigente tras un «gracias», un corte o tu propia voz. Solo la detienen un «no», otra fecha u otra ficha. googleSync pendiente significa guardado: Google se actualiza solo; no repitas.
+  - Motor: gestion. Ejemplo: «Desbloquea el jueves, que tengo un paciente». Origen: 2026-12-29: SpeakDent volvía a interpretar con listas de palabras lo que Niza ya había entendido: rechazó 21 de 42 formas válidas de pedir el desbloqueo en laboratorio. Prueba: `tests/niza-unisono.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 

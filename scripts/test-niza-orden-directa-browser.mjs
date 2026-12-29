@@ -50,7 +50,7 @@ const cases=[
  ...[
   ["corregir una imagen","Corrige la nota de esa imagen",["manage_patient_image",{patientId:101,imageId:5,operation:"update",metadata:{note:"Nota ficticia"}}],1],
   ["eliminar una imagen","Elimina esa imagen",["manage_patient_image",{patientId:101,imageId:5,operation:"delete"}],0],
-  ["bloquear una hora","Bloquea el box mañana de diez a once",["create_agenda_block",{boxId:1,boxName:"Box 1",day:"2030-01-10",start:"10:00",end:"11:00",repeat:"none",previewToken:"fixture"}],1],
+  ["bloquear una hora","Bloquea el box el 10 de enero de 2030 de diez a once",["create_agenda_block",{boxId:1,boxName:"Box 1",day:"2030-01-10",start:"10:00",end:"11:00",repeat:"none",previewToken:"fixture"}],1],
   ["bloquear cada semana","Bloquea el box todas las semanas",["create_agenda_block",{boxId:1,boxName:"Box 1",day:"2030-01-10",start:"10:00",end:"11:00",repeat:"weekly",until:"2030-02-10",previewToken:"fixture"}],0],
   ["crear un box","Crea un box",["manage_clinic_operations",{action:"prepare",operation:"box_create",fields:{name:"Box ficticio",kind:"box",color:"#112233"}}],1],
   ["cambiar un precio","Cambia el precio",["manage_clinic_operations",{action:"prepare",operation:"tariff_price",fields:{code:"A1",price:1000}}],0]

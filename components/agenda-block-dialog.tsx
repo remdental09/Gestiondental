@@ -19,7 +19,7 @@ const googleSyncLabels: Record<string, string> = {
   conflicto: "Hay un conflicto con Google Calendar. Revisa el bloqueo.",
   error: "Google Calendar no respondió. Se reintentará.",
 };
-const googleSyncLabel = (status?: string) => googleSyncLabels[status ?? ""] ?? "Google Calendar pendiente de sincronización.";
+const googleSyncLabel = (status?: string) => googleSyncLabels[status ?? ""] ?? "Google Calendar se actualiza en segundo plano.";
 export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; onClose: () => void }) {
   const [day, setDay] = useState(seed.day);
   const [allDay, setAllDay] = useState(!seed.time);

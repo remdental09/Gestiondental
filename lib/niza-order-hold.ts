@@ -19,11 +19,23 @@ const prepared=new Set(["save_clinical_review","save_budget_draft","print_budget
   "document_save","document_issue","document_print","document_pdf"]);
 export const actsOnPrepared=(tool:string)=>prepared.has(tool)||isDelivery(tool);
 
+// Conversación del sillón mientras se ejecuta: «un segundo», «dos minutos más», «la boca más abierta». No trae ningún dato.
+const waiting=/\b(?:en )?(?:un|una|dos|tres|cuatro|cinco|diez|\d+) (?:segund\w*|minut\w*|moment\w*|rat\w*)\b(?: mas\b)?/g;
+const posture=/^(?:(?:abre|abra|cierra|cierre) )?(?:(?:un poco|un poquito) (?:mas )?)?(?:la|las|el|los) (?:boca|lengua|cabeza|manos?|cara|menton|brazos?)\b/;
+// El motivo de un bloqueo («que viajo», «porque no trabajo») no lo cambia si no trae otra fecha u hora.
+const blockReason=/^(?:porque|ya que|es que|que) (?:no )?(?:(?:me|lo) )?(?:voy|viajo|tengo|salgo|puedo|trabajo|atiendo|estoy|hay)\b/;
+const timed=new Set(["mark_teeth","set_tooth_status","set_tooth_surface","create_agenda_block","remove_agenda_block"]);
 /** Lo dicho después niega, corrige o completa la orden: hay que atender la versión nueva. */
 export function changesOrder(heard:string,tool=""):boolean {
   const said=words(heard);
   if(actsOnPrepared(tool)&&neutralTail(said))return false;
-  return !!said&&(withdrawsReviewSave(heard)||amount.test(said)||correction.test(said)||continues.test(said));
+  if(!said)return false;
+  if(withdrawsReviewSave(heard)||correction.test(said))return true;
+  if(posture.test(said)&&!amount.test(said))return false;
+  // En una cita o un recordatorio, «diez minutos» sí es un dato de la orden.
+  const rest=timed.has(tool)||actsOnPrepared(tool)?said.replace(waiting," ").replace(/ +/g," ").trim():said;
+  if(tool.endsWith("_agenda_block")&&blockReason.test(rest)&&!amount.test(rest))return false;
+  return amount.test(rest)||continues.test(rest);
 }
 
 const polite=new Set("por favor porfa porfavor muchas gracias niza listo perfecto genial excelente ya eh mmm em ah".split(" "));
