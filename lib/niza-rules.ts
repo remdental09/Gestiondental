@@ -1494,6 +1494,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-29", motivo: "SpeakDent volvía a interpretar con listas de palabras lo que Niza ya había entendido: rechazó 21 de 42 formas válidas de pedir el desbloqueo en laboratorio." },
     prueba: "tests/niza-unisono.test.mjs", estado: "vigente",
   },
+  {
+    id: "correo-cita-sin-lista", tipo: "confirmacion", motores: "gestion",
+    orden: ["mandaselo", "enviaselo", "correo de la cita"], ejemplo: "Envíale el correo de la cita",
+    regla: "Correo de cita: con la cita identificada, «envíaselo» basta para preguntar. Tras la pregunta, repite con su confirmationId. Si la respuesta trae un «no» y también la orden de enviar, vuelve a preguntar.",
+    codigo: { archivo: "lib/niza-review-acceptance.ts", contiene: "insistsOnSend" },
+    origen: { fecha: "2026-12-29", motivo: "Recorrido 25c61228: SpeakDent leyó como negativa una respuesta que pedía enviar y luego bloqueó dos órdenes por no nombrar el correo ni la cita." },
+    prueba: "tests/niza-correo-cita-voz.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

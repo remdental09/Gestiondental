@@ -61,7 +61,7 @@ test("la cita y el correo con identidad y turno final no dependen de la pantalla
   }
   assert.equal(scope("send_appointment_email",{...exact,agendaRef:""},{explicitPatient:42}),"screen");
   assert.match(panel,/mailComplete\(\) && !uiPausedRef\.current && !stopLedgerRef\.current\.stopped/);
-  assert.match(panel,/authorizedText===utteranceRef\.current && \(directAgendaAction \|\| originScope===handoffScope\.current\)/);
+  assert.match(panel,/\(mailAnswered\|\|authorizedText===utteranceRef\.current\) && \(directAgendaAction \|\| originScope===handoffScope\.current\)/);
   assert.match(panel,/sendAppointmentEmail\(callArgs,voiceApproved,appointmentEmailSession\.current,active/);
 });
 test("ninguna modificación clínica, cobro, gestor, clic o escritura no clasificada gana una excepción",()=>{

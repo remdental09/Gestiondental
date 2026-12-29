@@ -65,6 +65,8 @@ export const isDelivery=(name:string)=>sends.has(name);
 const sendOrder=/^(?:envi|mand|remit|despach)(?:a|e|al[ao]s?|ale|ales|asel[ao]s?|emosl[ao]s?|arl[ao]s?|ar)$/;
 const sendYes=/^(?:claro|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|correcto|exacto|perfecto|afirmativo|de acuerdo|por supuesto)\b/;
 const sendLater=/\b(?:otr[ao]s?|copia|tambien|ademas|despues|luego|manana|cuando|antes|primero|solo|solamente|si no)\b/;
+/** Otro canal u otro documento: no es lo que se preguntó. */
+const otherSend=/^(?:whats?app|wh?atsap|wasap|guasap|guatsap|wsp|presupuestos?|recetas?|certificados?|boletas?|informes?|radiografias?|consentimientos?|evolucion)$/;
 const spokenNumber=/^(?:\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|\w+cientos|quinientos|mil)$/;
 const toward=/^(?:a|al|para|de|del|correo|mail|email|direccion|casilla)$/;
 const sameTarget=new Set("a al para de del el la su ese este esa esta mismo misma por en paciente correo mail email direccion ella tiene registrado registrada".split(" "));
@@ -72,9 +74,21 @@ const sameTarget=new Set("a al para de del el la su ese este esa esta mismo mism
  * Desde que se nombra un destino, todo lo que sigue debe ser parte de la pregunta («al correo de Juan», «al correo personal»). */
 function changesSend(said:string,question:string):boolean {
   const known=new Set(question.split(" ")),list=said.split(" ");
-  if(sendLater.test(said)||list.some(word=>!known.has(word)&&(word==="arroba"||spokenNumber.test(word))))return true;
+  if(sendLater.test(said)||list.some(word=>!known.has(word)&&(word==="arroba"||otherSend.test(word)||spokenNumber.test(word))))return true;
   const from=list.findIndex(word=>toward.test(word));
   return from>=0&&(list[from-1]==="mi"||list.slice(from).some(word=>!known.has(word)&&!sameTarget.has(word)&&!courtesy.has(word)&&!sendOrder.test(word)));
+}
+
+const plainSend="(?:re)?(?:envia|manda)(?:l[ao]s?|les?|sel[ao]s?)?";
+const askedSend=/^(?:(?:ya|si|niza|por favor|te (?:dije|pedi)|quiero|necesito) )*que (?:(?:me|se|le|l[ao]s?) )*(?:re)?(?:envies|mandes)\b/;
+const negatedSend=/\b(?:no|nunca|jamas|ni|sin) (?:(?:quiero|que|vayas|a|hay|debes|puedes|por|favor|me|se|les?|l[ao]s?) )*(?:re)?(?:envies|enviar\w*|mandes|mandar\w*|remitas|notifiques|avises)\b/;
+/** 29-dic-2026, recorrido 25c61228: la frase trae una orden de enviar y también un «no» o un «pero» que no la niega
+ * («No, envíala», «envíalo, no lo has enviado»). No autoriza el envío ni lo retira: corresponde preguntar. */
+export function insistsOnSend(text:string):boolean {
+  const said=words(text);
+  return (new RegExp("\\b"+plainSend+"\\b").test(said)||askedSend.test(said)||/\bque (?:(?:me|se|le|l[ao]s?) )*(?:re)?(?:envies|mandes)\b/.test(said))&&
+    !negatedSend.test(said)&&!/\bno$/.test(said)&&
+    !/\b(?:espera\w*|detente|alto|cancel\w*|olvid\w*|todavia|aun no|mejor no|nunca|jamas|despues|luego|cuando|dej[ae]\w*)\b/.test(said);
 }
 
 /** Guardar una evolución como un presupuesto (26-dic-2026, Luis: «dale los dos cambios»).
@@ -115,6 +129,7 @@ export class ReviewReply {
     return savesToRecord(this.name)?withdrawsReviewSave(text):
       declinesClinicalWrite(text)||/\b(?:no|pero|espera\w*|detente|todavia|mejor|equivo\w*|incorrect\w*)\b/.test(words(text));
   }
+  private insists(text:string){return sends.has(this.name)&&insistsOnSend(text);}
   /** «Anúlala» contesta «¿Confirmas anular…?», y «envía», «¿Envío…?»: repite el verbo de la pregunta. */
   private asked(word:string){
     const verbs=[/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1],this.button];
@@ -139,7 +154,7 @@ export class ReviewReply {
       // «Sí» con tilde: «si mañana viene…» no es una respuesta.
       const first=said.replace(/^(?:(?:ya|po|bueno|niza|gracias) )+/,"");
       const yes=/^(?:(?:ya|bueno|niza|gracias)[\s,.]+)*[¡!]*sí(?![\p{L}\p{N}])/iu.test(text.trim().normalize("NFC"))||
-        said==="ya"||said==="si"||sendYes.test(first)||sendOrder.test(first.split(" ")[0]);
+        said==="ya"||said==="si"||sendYes.test(first)||sendOrder.test(first.split(" ")[0])||askedSend.test(said);
       if(yes)return !withdrawsReviewSave(text)&&!changesSend(dropTail(said),this.question);
     }
     return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
@@ -157,12 +172,12 @@ export class ReviewReply {
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(this.granted){
-      if(this.withdraws(text)||this.redirects(said)){this.withdrawn=true;this.affirmed=false;}
+      if(this.withdraws(text)||this.redirects(said)||this.reschedules(said)){this.withdrawn=true;this.affirmed=false;}
       else if(this.withdrawn&&this.affirms(text)){this.withdrawn=this.granted=false;this.affirmed=true;}
       return;
     }
     this.spoke=this.heardWords=true;this.last=text;
-    if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
+    if(this.withdraws(text)){this.withdrawn||=!this.insists(text);this.affirmed=false;}
     else if(this.name==="remove_agenda_block")this.affirmed=!this.withdrawn&&this.affirms(text);
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
@@ -171,6 +186,13 @@ export class ReviewReply {
   private redirects(said:string){
     return /\barroba\b|\b(?:otr[ao]|nuev[ao]) (?:correo|mail|email|direccion|casilla|destinatario|persona|paciente)\b|\b(?:correo|mail|email|direccion|casilla) (?:de|del|personal)\b/.test(said)||
       /^(?:a|al|para)(?! ver\b) \w/.test(said)&&!neutralTail(said)&&changesSend(said,this.question);
+  }
+  /** Ya aceptado, otra orden de enviar con otro momento, canal, documento o destino reemplaza a la primera.
+   * Una conversación que solo menciona «mañana» no. */
+  private reschedules(said:string){
+    return /\b(?:re)?(?:envi|mand|remit)\w*\b/.test(said)&&changesSend(dropTail(said),this.question)||
+      /^(?:(?:pero|por|via|mejor) )*(?:whats?app|wh?atsap|wasap|guasap|guatsap|wsp)$/.test(said)||
+      /^(?:manana|despues|luego|mas tarde|mas rato|otro dia)$/.test(dropTail(said));
   }
   /** El envío pasó sus controles con esta respuesta. */
   grant(id:string){if(this.awaits(id)&&sends.has(this.name)&&!this.problem(id))this.granted=true;}
@@ -190,7 +212,7 @@ export class ReviewReply {
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(heard:string){
     const text=this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard);
-    if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;return;}
+    if(this.withdraws(text)){this.withdrawn||=!this.insists(text);this.affirmed=false;return;}
     const yes=this.affirms(text);
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
     if(!this.heardWords&&!yes)this.spoke=false;
