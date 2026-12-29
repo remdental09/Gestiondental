@@ -25,6 +25,8 @@ export type UnlockStop=keyof typeof unlockStops;
 
 export const editStops={
   ...unlockStops,
+  edit_agenda_changed:"Cambió el contexto de la agenda",
+  edit_block_date:"La fecha del bloqueo no coincide con la orden",
   edit_incomplete:"Faltan datos de la orden de edición",
   edit_list_changed:"Cambió la lista de borradores",
   edit_list_target:"La lista no identifica un solo borrador",

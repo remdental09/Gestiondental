@@ -23,7 +23,12 @@ const normalized=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCas
 /** El transcriptor no puede contradecir ni omitir las palabras que sí llegaron. */
 export function compatibleRecovery(partial:string,full:string){
   const a=normalized(partial),b=normalized(full);
-  return !!a&&!!b&&full.length<=600&&(b===a||b.startsWith(a+" "));
+  if(!a||!b||full.length>600)return false;
+  if(b===a||b.startsWith(a+" "))return true;
+  // El corte dentro del verbo no permite completar cifras, nombres ni un «sí».
+  const stem=a.split(" ").at(-1)!;
+  if(!/^(?:des)?bloqu(?:e)?$/.test(stem)||!b.startsWith(a))return false;
+  return /^(?:des)?bloque(?:a|ar|es|alo|ala|ame|amelo|amela)$/.test(b.slice(a.length-stem.length).split(" ")[0]);
 }
 // A continuation of an ordinary dictation is not a new permission. An isolated
 // affirmative or the beginning of a correction must be resolved as a new input.
@@ -97,6 +102,12 @@ export class TranscriptRecovery {
   private lastPartial=0;
   private pending?:AbortController;
   private finished=false;
+  // Solo protege una frase ordinaria ya cerrada, nunca una respuesta a una pregunta.
+  agendaCaptured(){
+    const c=this.clip;
+    return !!(c?.ended&&c.stamp&&!c.question&&!c.stamp.review&&!c.fragmentOnly&&
+      c.scope===this.env.scope()&&/\b(?:(?:des)?bloque(?:a|ar|ame|alo|ala)|quita el bloqueo|libera el dia)\b/.test(normalized(c.recoveredText??c.stamp.partial)));
+  }
   private priorTurn?:number;
   private ambiguous=false;
   private env:RecoveryEnv;
@@ -360,6 +371,40 @@ function monoFrame(input:AudioBuffer){
   return {pcm,voice:power/n>0.0001};
 }
 
+// Solo una copia acústica de la salida ya reproducida. El residuo de la
+// ventana completa debe ser inferior al umbral de voz incluso con desfase.
+// Nunca se resta audio para transcribirlo ni se conserva más de 160 ms.
+export class AgendaEcho {
+  private tail=new Float32Array(0);
+  clear(){this.tail=new Float32Array(0);}
+  sample(mic:Float32Array,remote:Float32Array,rate:number){
+    if(mic.length!==remote.length||mic.length<256||!Number.isFinite(rate)||rate<8000||rate>192000){
+      this.clear();return false;
+    }
+    const n=mic.length,history=this.tail.length;
+    const out=new Float32Array(history+n);
+    out.set(this.tail);out.set(remote,history);
+    this.tail=out.slice(-Math.round(rate*.16));
+    let power=0,dc=0;
+    for(const x of mic){power+=x*x;dc+=x;}
+    if((power-dc*dc/n)/n<=.0001)return false;
+    // Descartar retardos imposibles con ocho muestras antes de comparar
+    // toda la ventana. Ante duda el micrófono se trata como voz nueva.
+    const stride=Math.floor(n/8);
+    for(let i=history;i>=0;i--){
+      let dot=0,energy=0,local=0;
+      for(let j=0;j<n;j+=stride){
+        const x=out[i+j],y=mic[j];dot+=x*y;energy+=x*x;local+=y*y;
+      }
+      if(local<.00001||energy===0||dot<=0||dot*dot<.98*energy*local)continue;
+      dot=energy=0;
+      for(let j=0;j<n;j++){const x=out[i+j];dot+=x*mic[j];energy+=x*x;}
+      if(energy/n>.00006&&dot>0&&dot<=energy*1.2&&power-dot*dot/energy<Math.min(power*.002,n*.000002))return true;
+    }
+    return false;
+  }
+}
+
 /** Captura mono efímera desde la misma pista ya autorizada para Live. Salida siempre muda. */
 export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">){
   let source:MediaStreamAudioSourceNode|undefined,remoteSource:MediaStreamAudioSourceNode|undefined;
@@ -368,7 +413,8 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   let channels:ChannelMergerNode|undefined;
   let closed=false;
   let output:ScriptProcessorNode|undefined;
-  const disconnect=()=>{channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
+  const echo=new AgendaEcho();
+  const disconnect=()=>{echo.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
   const sync=()=>{
     if(closed)return;
@@ -420,7 +466,12 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
             isolated=sum/remoteSamples.length<0.00006;
           }
           const {pcm,voice}=monoFrame(e.inputBuffer);
-          recovery.frame(pcm,voice,isolated,knownOutput);
+          let outputOnly=false;
+          if(channels&&knownOutput&&!isolated&&recovery.agendaCaptured?.())
+            outputOnly=echo.sample(e.inputBuffer.getChannelData(0),e.inputBuffer.getChannelData(1),e.inputBuffer.sampleRate);
+          else echo.clear();
+          // El bloque remoto sigue marcado como no aislado. Nunca entra en el WAV.
+          recovery.frame(pcm,voice&&!outputOnly,isolated,knownOutput);
           try{review?.frame(pcm,voice,isolated);}catch{/* Solo observación. */}
         };
       }catch{disconnect();}

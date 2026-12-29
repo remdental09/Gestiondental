@@ -106,6 +106,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Verifica el reintento». Origen: 2026-12-28: Reproducción aislada de órdenes incompletas y rectificaciones en GPT-Live. Prueba: `tests/niza-voz-completa.test.mjs`.
 - **edicion-vigente**: Pausa sin perder el borrador.
   - Motor: todos. Ejemplo: «Continúa la edición». Origen: 2026-12-29: Un rechazo antes del envío perdía la selección de agenda y podía dejar tareas sin ejecutar en revisión. Prueba: `tests/niza-edicion-vigente.test.mjs`.
+- **agenda-voz-vigente**: Para una sola fecha espera a que se resuelva la voz pendiente. Separa el eco de la salida sin usar audio mezclado. Una negativa anula el cambio. Anuncia solo el resultado verificado en la agenda. Google se sincroniza en segundo plano.
+  - Motor: gestion. Ejemplo: «Vuelve a desbloquear el 31 de diciembre». Origen: 2026-12-29: 2e2c62ee y 9a619963 registraron entradas pendientes, reintentos y anuncios sin correlación. Prueba: `tests/niza-agenda-voz-29.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 

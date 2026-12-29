@@ -483,6 +483,20 @@ export function aboutAction(tool:string,text:string):string{
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  if(tool==="create_agenda_block"){
+    const original=replyWords(heard);
+    if(/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|me|quiero|que|vayas|a|volver|vuelvas|debes|por favor) )*bloqu\w*|\b(?:mejor no|no lo hagas|no hagas nada)\b/.test(original))return true;
+    // Un antecedente («ayer lo desbloqueamos») no es una orden de retirar.
+    // La segunda acción solo se conserva si se dirige a otro día explícito.
+    const release=/\b(?:desbloque(?:a|ar|ame|alo|ala|es)|quita el bloqueo|deja(?:lo)? libre)\b/;
+    const block=/\bbloque(?:a|ar|ame|alo|ala|es)\b/;
+    if(release.test(original)){
+      const parts=original.split(/\s+y\s+(?=(?:luego |despues )?(?:desbloqu|bloqu|quita el bloqueo))/);
+      const own=parts.find(p=>block.test(p)),other=parts.find(p=>release.test(p));
+      const target=(p?:string)=>p?.match(/\b(?:hoy|manana|el (?:dia )?(?:0?[1-9]|[12]\d|3[01]))\b/)?.[0].replace(/^el (?:dia )?0?/,"");
+      if(parts.length!==2||!own||!other||own===other||!target(own)||!target(other)||target(own)===target(other))return true;
+    }
+  }
   if(tool==="remove_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|quiero|que|vayas|a|debes|por favor) )*(?:desbloqu|liber|quit|retir|levant)\w*/.test(replyWords(heard)))return true;
   const text=aboutAction(tool,heard);
   const words=replyWords(text);
