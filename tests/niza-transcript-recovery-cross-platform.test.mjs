@@ -1,26 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {TranscriptRecovery} from '../lib/niza-transcript-recovery.ts';
+import {TranscriptRecovery,RecoveryError} from '../lib/niza-transcript-recovery.ts';
 
 // The technical production trace d9f7bc49 contains partial input, an output
 // start, a lost recovery and a discarded overlap. It does not contain PCM or
 // prove the acoustic interval. Replay those transitions with isolated test
 // frames, keeping the boundary and rejection controls independent of the OS.
 function rig(platform){
-  let now=100, scope='isolated:test', stamp=null, resolve, requests=0;
+  let now=100, scope='isolated:test', stamp=null, resolve, reject, requests=0;
   const accepted=[], losses=[], events=[];
   let signal;
   const recovery=new TranscriptRecovery({android:platform==='android',
     now:()=>now,scope:()=>scope,valid:()=>true,stamp:()=>stamp,
     newVoice(){},suspendAuthority(){},captureLoss:stage=>losses.push(stage),
     observe:(state,detail)=>events.push([state,detail?.reason]),
-    transcribe:async(_wave,_ms,s)=>{requests++;signal=s;return new Promise(r=>resolve=r);},
+    transcribe:async(_wave,_ms,s)=>{requests++;signal=s;return new Promise((r,j)=>{resolve=r;reject=j;});},
     accept:(s,text)=>{accepted.push([s.turn,text]);return true;}});
   const frames=(n,voice=false,isolated=true,known=true)=>{
     for(let i=0;i<n;i++){now+=50;recovery.frame(new Int16Array(800),voice,isolated,known);}
   };
   const partial=(text='Dictar',turn=1,newTurn=false)=>{stamp={scope,turn,partial:text};recovery.partial(stamp,newTurn);};
-  return {recovery,frames,partial,events,accepted,losses,get requests(){return requests;},get signal(){return signal;},
+  return {fail:async reason=>{reject(new RecoveryError(reason));await new Promise(r=>setImmediate(r));},advance:ms=>now+=ms,recovery,frames,partial,events,accepted,losses,get requests(){return requests;},get signal(){return signal;},
     finish:async text=>{resolve?.(text);await new Promise(r=>setImmediate(r));},move:()=>scope='isolated:other'};
 }
 
@@ -53,5 +53,53 @@ for(const platform of ['pc','ios','android']){
     await a.finish('Dictar evolución');assert.equal(a.accepted.length,1);
     const b=rig(platform);b.frames(6);b.frames(6,true);b.partial();b.frames(24);
     b.recovery.nativeFinal(true);assert.ok(b.signal.aborted);await b.finish('Dictar evolución');assert.equal(b.accepted.length,0);
+  });
+}
+
+// Duraciones técnicas del 29/12. Los cuadros y el texto son controles de laboratorio.
+for(const platform of ['pc','ios','android']){
+  test(platform+': el reloj vence aunque Web Audio y los temporizadores estén suspendidos',async()=>{
+    const a=rig(platform);
+    a.frames(6);a.frames(6,true);a.partial();a.frames(30);
+    assert.equal(a.requests,1);
+    a.advance(7787);
+    await a.finish('Dictar evolución');
+    assert.deepEqual(a.accepted,[]);
+    assert.deepEqual(a.events.at(-1),['failed','timeout']);
+    a.recovery.tick();
+    assert.equal(a.events.length,2);
+    a.frames(8);a.frames(6,true);a.partial('Abrir',2,true);a.frames(30);
+    await a.finish('Abrir agenda');
+    assert.deepEqual(a.accepted,[[2,'Abrir agenda']]);
+  });
+}
+
+for(const platform of ['pc','ios','android']){
+  for(const [reason,elapsed] of [['provider',2243],['provider',1816],['timeout',7787]]){
+    test(platform+': reanudar al llegar speech_started tras '+reason+' '+elapsed+' ms',async()=>{
+      const a=rig(platform);
+      a.frames(6);a.frames(6,true);a.partial();a.frames(24);
+      a.advance(elapsed);await a.fail(reason);
+      assert.deepEqual(a.events.at(-1),['failed',reason]);
+      a.recovery.speechStart();
+      a.frames(6,true);a.partial('Abrir',2,true);a.frames(26);
+      assert.equal(a.requests,2);
+      await a.finish('Abrir agenda');
+      assert.deepEqual(a.accepted,[[2,'Abrir agenda']]);
+    });
+  }
+}
+
+for(const platform of ['pc','ios','android']){
+  test(platform+': al vencer por reloj, cancelar la petición y rechazar el mismo turno',async()=>{
+    const a=rig(platform);
+    a.frames(6);a.frames(6,true);a.partial();a.frames(24);
+    a.advance(8100);a.recovery.tick();
+    assert.equal(a.signal.aborted,true);
+    await a.finish('Dictar evolución');
+    assert.deepEqual(a.events,[['requested',undefined],['failed','timeout']]);
+    a.recovery.speechStart();a.frames(6,true);a.partial('Dictar',1,true);a.frames(26);
+    assert.equal(a.requests,1);
+    assert.deepEqual(a.accepted,[]);
   });
 }

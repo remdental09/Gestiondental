@@ -102,7 +102,7 @@ test("límite real, error HTTP, respuesta ilegible y transcripción cancelada no
  let calls=0,cancellations=0;let response;
  t.mock.method(globalThis,"fetch",async(_url,init)=>{if(init.method==="DELETE"){cancellations++;assert.equal(init.keepalive,true);return Response.json({cancelled:true});}calls++;return response;});
  const wav=recoveryWave([new Int16Array([100,-100])],2);
- for(const [status,body,reason] of [[429,{limiteIa:true},"quota"],[429,{},"http"],[502,{},"provider"],[408,{},"timeout"],[200,{},"format"],[403,{},"auth"]]){
+ for(const [status,body,reason] of [[429,{limiteIa:true},"quota"],[429,{},"http"],[422,{code:"audio_no_speech"},"no_speech"],[502,{},"provider"],[408,{},"timeout"],[200,{},"format"],[403,{},"auth"]]){
   response=Response.json(body,{status});const before=calls;await assert.rejects(transcribeRecovery(wav,500,new AbortController().signal),e=>e.reason===reason);assert.equal(calls,before+1);
  }
  response=Response.json({code:"audio_busy"},{status:429});const c=new AbortController(),before=calls;

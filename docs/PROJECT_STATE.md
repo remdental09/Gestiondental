@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Rescate de voz · 29 de diciembre de 2026
+
+Tras un fallo, el inicio de voz no vuelve a exigir silencio si ya lo hubo y el contexto sigue vigente. Se exige un turno distinto. Se comprueba el plazo al recibir el resultado aunque se suspendan los temporizadores. En rescates de hasta ocho segundos se usa vocabulario base con prioridad personal. El texto vacío tiene señal propia. Los 502 históricos no identifican su causa. No se reenvían órdenes clínicas.
+
 ## Órdenes de voz incompletas · 28 de diciembre de 2026
 
 El panel comprueba la pieza, el tipo de prestación y las caras antes de aplicar una orden de voz. Espera el final de una evolución y distingue la petición de certificado. Dos avisos aclaran una vía dudosa o un reintento sin llamada. No sustituyen la autorización ni acreditan una escritura. Pruebas en niza-voz-completa.

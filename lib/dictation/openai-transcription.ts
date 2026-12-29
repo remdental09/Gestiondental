@@ -83,10 +83,16 @@ export function audioExtension(type: string): string | null {
 }
 
 /** Solo audio y vocabulario general: nunca se añade identidad ni ficha previa al contexto. */
-export async function transcribeDentalAudio(audio: Blob, apiKey: string, options: { model?: string; fetcher?: typeof fetch; signal?: AbortSignal; /** Contexto opcional para respuestas breves del periodontograma o para órdenes de revisión de una pieza. */ purpose?: "perio" | "tooth_command"; /** Vocabulario del transcriptor: «amplio» (diccionario completo, por defecto) o «base» (solo pistas curadas). */ vocabulary?: TranscriptionVocabulary; /** Palabras del glosario personal del usuario: van primero en las pistas del dictado general. */ personalKeywords?: readonly string[] } = {}): Promise<{ text: string; model: string; vocabulary?: TranscriptionVocabulary }> {
+export class EmptyRecoverySpeech extends Error {
+  override name = "EmptyRecoverySpeech";
+}
+
+export async function transcribeDentalAudio(audio: Blob, apiKey: string, options: { recoverySeconds?: number; model?: string; fetcher?: typeof fetch; signal?: AbortSignal; /** Contexto opcional para respuestas breves del periodontograma o para órdenes de revisión de una pieza. */ purpose?: "perio" | "tooth_command"; /** Vocabulario del transcriptor: «amplio» (diccionario completo, por defecto) o «base» (solo pistas curadas). */ vocabulary?: TranscriptionVocabulary; /** Palabras del glosario personal del usuario: van primero en las pistas del dictado general. */ personalKeywords?: readonly string[] } = {}): Promise<{ text: string; model: string; vocabulary?: TranscriptionVocabulary }> {
   const deadline = AbortSignal.timeout(AUDIO_PROVIDER_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
-  return transcribeAttempt(audio, apiKey, { ...options, signal });
+  // En respuestas breves evitar el formulario amplio y su posible degradación por HTTP 400.
+  const brief = options.recoverySeconds !== undefined && options.recoverySeconds <= 8;
+  return transcribeAttempt(audio, apiKey, { ...options, vocabulary: brief ? "base" : options.vocabulary, signal });
 }
 
 async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullable<Parameters<typeof transcribeDentalAudio>[2]> & { signal: AbortSignal }, minimal = false): Promise<{ text: string; model: string; vocabulary?: TranscriptionVocabulary }> {
@@ -148,6 +154,8 @@ async function transcribeAttempt(audio: Blob, apiKey: string, options: NonNullab
     throw new Error("OpenAI no pudo transcribir el audio. Puedes reintentar la grabación.");
   }
   const data = await response.json() as { text?: unknown };
+  if (options.recoverySeconds !== undefined && typeof data.text === "string" && !data.text.trim())
+    throw new EmptyRecoverySpeech();
   if (typeof data.text !== "string" || !data.text.trim()) throw new Error("No se reconoció voz en la grabación. Intenta dictar de nuevo.");
   if (data.text.length > 8_000) throw new Error("El dictado supera 8.000 caracteres. Divide la atención en grabaciones más cortas.");
   return { text: data.text.trim(), model, ...(!minimal && !perio && !toothCommand && model === "gpt-transcribe" ? { vocabulary: options.vocabulary ?? "amplio" } : {}) };
