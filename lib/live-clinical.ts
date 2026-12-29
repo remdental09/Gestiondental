@@ -119,8 +119,8 @@ function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   const parameters = fn.parameters as { properties?: Record<string, unknown> };
   if(fn.name==="remove_agenda_block"){
     // El MCP conserva su contrato. Niza aporta el motivo original desde la agenda.
-    const required=Array.isArray(fn.parameters.required)?fn.parameters.required.filter(k=>k!=="confirmed"&&k!=="reason"):[];
-    return {...fn,description:"Lista los bloqueos de la fecha y copia el registro exacto. La orden de desbloquear un día basta, sin pedir motivo ni confirmación. Usa single si no se repite u occurrence con occurrenceDay para una fecha de la serie. Solo series requiere autorización expresa de toda la serie y responder a needsVoiceConfirmation. No modifica citas.",
+    const required=["day","removeScope"];
+    return {...fn,description:"Lista solo la fecha pedida. Para un día basta day y removeScope=single, sin motivo ni confirmación. Para una fecha recurrente usa occurrence con day y occurrenceDay iguales a la fecha pedida. SpeakDent completa los datos técnicos. Solo para series copia el registro exacto y espera la confirmación de la serie completa. No modifica citas.",
       parameters:{...fn.parameters,required,properties:{...parameters.properties,reason:{type:"string",description:"Motivo original del bloqueo listado. No solicites otro."},...VOICE_CONFIRM_PROPERTY}}};
   }
   // Con la orden completa se hacen de inmediato (orderIsEnough); solo preguntan si falta algo o hay un cruce.

@@ -24,7 +24,7 @@ export function dispatchPlan(name:string,input:Args|undefined){
   const queueRead=read&&!convertible;
   const resumeNeedsOrder=!input||convertible||policy.kind==="draft"||policy.kind==="effect";
   return {policy,resumeNeedsOrder,explicitPatient,detached,queueRead,requiresRecords:!detached&&name!=="stop_ui_actions"&&name!=="select_engine",
-    awaitBackup:!!input&&(policy.kind==="effect"||policy.kind==="navigation"||typeof args.identityRut==="string"),
+    awaitBackup:!!input&&(policy.kind==="effect"||policy.kind==="draft"||policy.kind==="navigation"||typeof args.identityRut==="string"),
     restoreOrder:!!input&&(policy.kind==="effect"||policy.kind==="draft")&&args.confirmationId===undefined};
 }
 

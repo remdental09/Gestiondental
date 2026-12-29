@@ -1,3 +1,4 @@
+import type {EditStep} from "./niza-edit-signals.ts";
 import {readWhole,type LiveRead} from "./live-write-verify.ts";
 
 const steps=["ultima_evolucion","imagenes_recientes","pagos_recientes"] as const;
@@ -147,24 +148,31 @@ export class PatientTasks {
   }
   // La cola serializa las llamadas. Esta comprobación precede al consumo del sí y a cualquier escritura.
   awaitingConfirmation(name:string){return task(name)&&this.states.get(name)==="confirmar"}
+  // Una interrupción anterior al envío no equivale a una escritura sin verificar.
+  paused(patient:unknown,now=Date.now()){
+    this.sync(patient,now);
+    this.skipApproval=undefined;
+    return id(patient)&&patient===this.patient&&now<this.until&&this.states.size?this.summary():undefined;
+  }
   before(name:string,args:Data,patient:unknown,now=Date.now()){
     if(!task(name)||!this.states.has(name))return;
     if(name==="fill_clinical_document"&&!args.save&&!args.emit&&!args.email&&!args.print)return;
-    const stop=(message:string)=>({blocked:true,done:false,message,taskProgress:this.summary()});
+    const stop=(editSignal:EditStep,message:string)=>({blocked:true,done:false,editSignal,message,taskProgress:this.summary()});
     if(!id(patient)&&now<this.until){
       this.skipApproval=undefined;
-      return {blocked:true,done:false,taskProgress:undefined,message:"La orden está en pausa. Vuelve a la ficha original y consulta el estado antes de continuar."};
+      return {blocked:true,done:false,taskProgress:undefined,editSignal:"edit_step_patient" as const,message:"La orden está en pausa. Vuelve a la ficha original y consulta el estado antes de continuar."};
     }
     if(patient!==this.patient||now>=this.until){
+      const reason=now>=this.until?"edit_step_expired":"edit_step_patient";
       this.reset();
-      return stop("Cambió la ficha o venció la orden. Identifica al paciente y revisa los registros antes de continuar.");
+      return stop(reason,"Cambió la ficha o venció la orden. Identifica al paciente y revisa los registros antes de continuar.");
     }
     if((args.patientId!==patient && (args.patientId!==undefined||name==="create_appointment"||name==="move_app_appointment"))||args.newPatient===true)
-      return stop("La orden corresponde a otra ficha. No se ejecutó el paso.");
+      return stop("edit_step_patient","La orden corresponde a otra ficha. No se ejecutó el paso.");
     const state=this.states.get(name);
-    if(state==="verificado"||state==="omitido")return stop("Paso ya cerrado en esta orden. No lo repitas. Para otra solicitud inicia un seguimiento nuevo o termina el actual.");
-    if(name!==this.summary().next)return stop("Primero resuelve el paso pendiente. No se ejecutó esta acción.");
-    if(state==="revisar")return stop("Relee el registro antes de continuar. No repitas la escritura. Puedes omitir este paso por voz o terminar el seguimiento.");
+    if(state==="verificado"||state==="omitido")return stop("edit_step_closed","Paso ya cerrado en esta orden. No lo repitas. Para otra solicitud inicia un seguimiento nuevo o termina el actual.");
+    if(name!==this.summary().next)return stop("edit_step_pending","Primero resuelve el paso pendiente. No se ejecutó esta acción.");
+    if(state==="revisar")return stop("edit_step_uncertain","Relee el registro antes de continuar. No repitas la escritura. Puedes omitir este paso por voz o terminar el seguimiento.");
   }
   observe(name:string,args:Data,value:Data,patient:unknown,now=Date.now()){
     this.sync(patient,now);

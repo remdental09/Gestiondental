@@ -137,7 +137,8 @@ import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-
 import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
-import { ListedDayUnlock } from "@/lib/niza-dia-agenda";
+import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
+import { ListedDayUnlock, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
@@ -1847,6 +1848,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
       const listedDay=new ListedDayUnlock();
+      let draftBackupTurn=-1,draftBackupUntil=0;
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
       let review:IncidentCapture|undefined;
@@ -2264,7 +2266,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 !priceAudio.current&&(queued.awaitBackup||!!input&&pendingVoiceConfirmation(initialItem.name,input))){
                 const waitingTurn=budgetTurnRef.current;
                 clinicalMeasure?.causal("wait_start");
-                await transcriptRecovery.wait(waitingTurn,()=>turnIsCurrent()&&originScope===handoffScope.current&&
+                // Los borradores pueden aprovechar el respaldo ya en curso sin añadir
+                // una espera larga ni renovarla por cada herramienta del mismo turno.
+                const draftOnly=queued.policy.kind==="draft"&&input?.confirmationId===undefined;
+                if(draftOnly&&draftBackupTurn!==waitingTurn){
+                  draftBackupTurn=waitingTurn;draftBackupUntil=performance.now()+700;
+                }
+                await transcriptRecovery.wait(waitingTurn,()=>(!draftOnly||performance.now()<draftBackupUntil)&&turnIsCurrent()&&originScope===handoffScope.current&&
                   patientAtCall===screenRef.current?.patientId&&channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch));
                 clinicalMeasure?.causal("wait_end");
                 if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
@@ -2744,6 +2752,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 settledDraftView(utteranceRef.current, draftSpeechEndRef.current, userVoiceAtRef.current ?? 0, Date.now());
               if(voiceInput&&item.name==="structure_clinical_evolution")
                 await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone(1500),5000);
+              // Un parcial aún en movimiento no debe agotar la lectura antes del final.
+              if(voiceInput&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"&&!phraseDone(600))
+                await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone(600)&&uninterrupted(),1200);
               const agendaRead=item.name==="list_agenda"||item.name==="agenda_confirmations";
               const emailAction=item.name===APPOINTMENT_EMAIL;
               // Una lectura no necesita esperar permiso para mostrar una ventana.
@@ -2893,6 +2904,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Receta y documentos sin mover la pantalla: con el paciente identificado se preparan, guardan, emiten y envían directo.
               clinicalMeasure?.causal(startsInChat||budgetTranscriptFinalRef.current?"gate_final":transcriptFreshRef.current?"gate_fresh":"gate_partial");
               clinicalMeasure?.causal(taskStop?"gate_block":"gate_pass");
+              if(taskStop&&"editSignal" in taskStop&&isEditStop(taskStop.editSignal))observe(taskStop.editSignal,"blocked");
+              if(taskStop&&taskStop===incomplete)observe("edit_incomplete","blocked");
+              if(taskStop&&taskStop===listStop)observe(listStop.reason==="context_changed"?"edit_list_changed":"edit_list_target","blocked");
+              if(taskStop&&taskStop===clinicalStop&&!clinicalStopReason&&!stoppedByHuman)observe("edit_review","blocked");
               if(taskStop&&taskStop===draftStop)observe(draftAtCall?"revision":"doc_missing","blocked");
               if(taskStop&&taskStop===documentHint)observe("doc_route","blocked");
               if(taskStop&&taskStop===clinicalStop&&clinicalStopReason)observe(clinicalStopReason,"blocked");
@@ -3049,14 +3064,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // d14a972c: una fecha inequívoca no abre una segunda conversación.
               // Las series conservan el permiso de voz. Una lectura por sí sola no autoriza.
               let directDay=false;
+              let commitDay:(()=>boolean)|undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
-                const current=turnIsCurrent()&&!responseOutdated()&&orderAlive()&&uninterrupted()&&
-                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
-                  !transcriptFreshRef.current&&(!voiceInput||phraseDone(600)&&!transcriptRecovery?.has(budgetTurnRef.current));
-                const plan=listedDay.take(callArgs,current?utteranceRef.current:"",
+                const issue:UnlockStop|undefined=!turnIsCurrent()||responseOutdated()?"unlock_turn":
+                  !orderAlive()||!uninterrupted()?"unlock_corrected":
+                  originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
+                  transcriptFreshRef.current||voiceInput&&(!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
+                const plan=issue?unlockStop(issue):listedDay.plan(callArgs,utteranceRef.current,
                   {turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall},santiagoToday());
-                if("args" in plan){callArgs=plan.args;directDay=true;}
-                else taskStop=plan;
+                if("args" in plan){callArgs=plan.args;commitDay=plan.commit;}
+                else {taskStop=plan;observe(plan.reason,"blocked");}
               }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
@@ -3064,6 +3081,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 stale:!!changedBeforeDispatch||reviewCall&&!reviewStands()
               }):undefined;
               const duplicate=reservation&&"blocked" in reservation?reservation:undefined;
+              if(commitDay&&!duplicate){
+                directDay=commitDay();
+                if(!directDay){
+                  taskStop=unlockStop("unlock_missing");
+                  observe("unlock_missing","blocked");
+                  if(reservation&&"finish" in reservation)reservation.finish(JSON.stringify(taskStop));
+                }
+              }
               // Para precios pendientes la autorización se consume solo tras recibir
               // la transcripción final y comprobar su borrador y revisión.
               const deferredBudgetPriceConfirmation=item.name==="save_budget_draft"&&callArgs.allowUndefinedValues===true&&typeof callArgs.confirmationId==="string";
@@ -4581,7 +4606,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
                     (independentRead || item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
-                  const data=reply.body;
+                  const data=item.name==="remove_agenda_block"?checkedUnlock(writeArgs,reply.body):reply.body;
+                  if(item.name==="remove_agenda_block"&&data&&typeof data==="object"&&"verified" in data&&data.verified===true)
+                    clinicalMeasure?.step("post_read","ok");
                   if(individualMark&&approved&&data&&typeof data==="object"){
                     if("verified" in data&&data.verified===true)clinicalMeasure?.marks(1,1,1);
                     if("verificationFailed" in data&&data.verificationFailed===true)clinicalMeasure?.step("post_read","failed");
@@ -4730,7 +4757,22 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 return {};
               };
               const handChange = retryReasoning || engineCall ? undefined : handWatchRef.current.take();
-              try { const value = JSON.parse(output); if (value && typeof value === "object" && !Array.isArray(value)) output = JSON.stringify({ ...value, ...(handChange ? { handChange } : {}), ...nextOrder(value), visitProgress: retryReasoning||engineCall?undefined:clinicalVisit.observe(item.name,value,screenRef.current?.patientId,Date.now(),callArgs.patientId??patientAtCall), taskProgress: (taskStop && "taskProgress" in taskStop ? taskStop.taskProgress : undefined) ?? (retryReasoning||engineCall?undefined:patientTasks.observe(item.name,callArgs,value,screenRef.current?.patientId)), operationPhase: operationPhase(value) }); } catch { /* respuesta no estructurada */ }
+              // Una decisión previa al envío no es un fallo de escritura. Los dos
+              // seguimientos conservan su paso, sin pasar de pendiente a revisar.
+              try {
+                const value=JSON.parse(output);
+                if(value&&typeof value==="object"&&!Array.isArray(value)){
+                  const patient=screenRef.current?.patientId;
+                  const paused=!!taskStop||!!duplicate;
+                  const skip=retryReasoning||engineCall;
+                  const visitProgress=skip?undefined:paused?clinicalVisit.paused(patient):
+                    clinicalVisit.observe(item.name,value,patient,Date.now(),callArgs.patientId??patientAtCall);
+                  const taskProgress=skip?undefined:paused?patientTasks.paused(patient):
+                    patientTasks.observe(item.name,callArgs,value,patient);
+                  output=JSON.stringify({...value,...(handChange?{handChange}:{}),...nextOrder(value),
+                    visitProgress,taskProgress,operationPhase:operationPhase(value)});
+                }
+              } catch { /* respuesta no estructurada */ }
               if(!retryReasoning&&!engineCall){
                 try{
                   const result=outcome(JSON.parse(output));

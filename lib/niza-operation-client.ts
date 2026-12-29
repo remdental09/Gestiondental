@@ -1,3 +1,4 @@
+import {isEditStop} from "./niza-edit-signals.ts";
 import {libraryEvent} from "./niza-voice-library.ts";
 import { CausalJournal, causalFinding, causalReasons, causalModel, type CausalModel, type CausalStage } from "./niza-causal-trace.ts";
 import { needsEvidence } from "./niza-audio-incident.ts";
@@ -29,7 +30,7 @@ export function technicalFailure(event:Operation){
   const detail=event.points.find(p=>p.budgetDiagnostic)?.budgetDiagnostic;
   const causal=causalFinding(event);
   // Un motivo específico del ejecutor tiene prioridad sobre la categoría causal genérica.
-  const reason=detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
+  const reason=isEditStop(event.signal)?signals[event.signal]:detail&&detail.kind!=="unclassified"?budgetDiagnosticText(detail):
     causal.timeline&&causal.certainty==="observed"&&causal.reason!=="verified"?causalReasons[causal.reason]:
     event.signal==="unknown"||event.signal==="none"?"Causa exacta sin determinar":
     ["context","task_gate","recipient","server","validation"].includes(event.signal)?

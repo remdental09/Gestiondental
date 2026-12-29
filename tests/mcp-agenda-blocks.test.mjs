@@ -6,6 +6,8 @@ import { webcrypto } from 'node:crypto';
 import ts from 'typescript';
 import * as rules from '../lib/agenda-box.ts';
 import { describeLiveWrite, askVoiceConfirmation, takeVoiceConfirmation } from '../lib/live-voice-confirm.ts';
+import {ListedDayUnlock,checkedUnlock} from "../lib/niza-dia-agenda.ts";
+import {TurnEffects} from "../lib/niza-execution.ts";
 import { toolKind } from '../lib/live-adaptive-reasoning.ts';
 
 const source = readFileSync(new URL('../app/mcp-agenda-blocks.ts', import.meta.url), 'utf8');
@@ -114,4 +116,28 @@ test('vacaciones de un profesional: impacto por identidad, rango inclusivo y otr
  assert.equal(saved.verified,true);assert.equal(saved.block.professionalId,11);
  assert.equal((await api.listAgendaBlocks('A',{from:'2099-12-03',to:'2099-12-03'})).total,1);
  assert.equal((await api.listAgendaBlocks('A',{from:'2099-12-04',to:'2099-12-04'})).total,0);
+});
+
+test('8a39c33c · del listado a la relectura. Día directo, por box, profesional o toda la agenda',async()=>{
+ for(const scope of [{scope:"all"},{scope:"box",boxId:7},{scope:"professional",professionalId:11}])for(const series of [false,true]){
+  const {api}=setup(),ctx={scope:1,turn:2},day=series?"2099-11-21":input.day,q={from:day,to:day};
+  const preview=await api.previewAgendaBlock("A",{day:input.day,start:"08:00",end:"18:00",reason:"Cierre de prueba",
+    ...scope,...(series?{repeat:"daily",until:"2099-11-24"}:{})});
+  const created=await api.createAgendaBlock("A",{...preview.normalized,previewToken:preview.previewToken,confirmed:true});
+  assert.equal(created.verified,true);
+  const l=new ListedDayUnlock(),ledger=new TurnEffects();
+  l.listed(q,await api.listAgendaBlocks("A",q),ctx,100);
+  const request=series?{day,removeScope:"occurrence",occurrenceDay:day}:{day,removeScope:"single"};
+  const plan=l.plan(request,"Desbloquea solo el día "+day,ctx,"2099-11-19",2651);
+  assert.ok(plan.args,plan.message);
+  const reserve=()=>ledger.reserveOrder({name:"remove_agenda_block",args:plan.args,turn:2,patient:null,stale:false});
+  const receipt=reserve();
+  assert.ok(plan.commit());
+  const actual=checkedUnlock(plan.args,await api.removeAgendaBlock("A",{...plan.args,confirmed:true}));
+  assert.equal(actual.verified,true);
+  receipt.finish(JSON.stringify(actual));
+  assert.equal(reserve().reason,"same_turn_retry");
+  assert.equal((await api.listAgendaBlocks("A",q)).total,0);
+  if(series)assert.equal((await api.listAgendaBlocks("A",{from:input.day,to:input.day})).total,1);
+ }
 });

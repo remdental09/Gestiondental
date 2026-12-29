@@ -1455,6 +1455,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
   },
   {
+    id: "edicion-vigente", tipo: "comportamiento", motores: "base",
+    orden: ["continúa la edición", "retoma el borrador", "desbloquea solo el día"], ejemplo: "Continúa la edición",
+    regla: "Pausa sin perder el borrador.",
+    codigo: { archivo: "components/gpt-live-panel.tsx", contiene: "patientTasks.paused(patient)" },
+    origen: { fecha: "2026-12-29", motivo: "Un rechazo antes del envío perdía la selección de agenda y podía dejar tareas sin ejecutar en revisión." },
+    prueba: "tests/niza-edicion-vigente.test.mjs", estado: "vigente",
+  },
+  {
     id: "desbloqueo-dia-orden", tipo: "confirmacion", motores: "gestion",
     orden: ["desbloquea", "quita el bloqueo", "libera el día"], ejemplo: "Desbloquea el día",
     regla: "Un día inequívoco se libera con la orden, sin pedir motivo, confirmación ni datos técnicos. Conserva las demás fechas de la serie y verifica el resultado.",

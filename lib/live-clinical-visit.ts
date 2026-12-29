@@ -1,3 +1,4 @@
+import type {EditStep} from "./niza-edit-signals.ts";
 
 type Data=Record<string,unknown>;
 const steps=["evolucion","odontograma","especialidad","tratamiento","disponibilidad","presupuesto","pago","cita"] as const;
@@ -51,17 +52,22 @@ export class ClinicalVisit {
   }else if(args.action!=="status")return {error:"Acción desconocida."};
   return {active:!!this.states.size&&now<this.until,expired:!!this.states.size&&now>=this.until,...this.summary()};
  }
+ // Una interrupción anterior al envío no equivale a una escritura sin verificar.
+ paused(patient:unknown,now=Date.now()){
+   this.sync(patient);
+   return id(patient)&&patient===this.patient&&now<this.until&&this.states.size?this.summary():undefined;
+ }
  before(name:string,args:Data,patient:unknown,now=Date.now()){
   this.sync(patient);
   const step=Array.from(this.states.keys()).find(s=>names[s].includes(name));
   if(!step)return;
-  const stop=(message:string)=>({blocked:true,done:false,message,...this.summary()});
-  if(now>=this.until)return stop("La atención venció. Consulta el estado, relee los comprobantes y cierra el seguimiento antes de iniciar otra orden.");
-  if(patient!==this.patient||args.patientId!==undefined&&args.patientId!==this.patient)return stop("Comprueba la ficha original.");
-  if(step==="cita"&&(args.patientId!==patient||args.newPatient===true))return stop("Agenda solo para la ficha activa con su identificador.");
-  if(this.states.get(step)==="verificado"||this.states.get(step)==="omitido")return stop("Este paso ya se cerró. No lo repitas.");
-  if(this.summary().next!==step)return stop("Resuelve primero el paso pendiente de la atención.");
-  if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return stop("Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
+  const stop=(editSignal:EditStep,message:string)=>({blocked:true,done:false,editSignal,message,...this.summary()});
+  if(now>=this.until)return stop("edit_step_expired","La atención venció. Consulta el estado, relee los comprobantes y cierra el seguimiento antes de iniciar otra orden.");
+  if(patient!==this.patient||args.patientId!==undefined&&args.patientId!==this.patient)return stop("edit_step_patient","Comprueba la ficha original.");
+  if(step==="cita"&&(args.patientId!==patient||args.newPatient===true))return stop("edit_step_patient","Agenda solo para la ficha activa con su identificador.");
+  if(this.states.get(step)==="verificado"||this.states.get(step)==="omitido")return stop("edit_step_closed","Este paso ya se cerró. No lo repitas.");
+  if(this.summary().next!==step)return stop("edit_step_pending","Resuelve primero el paso pendiente de la atención.");
+  if(this.states.get(step)==="revisar"&&step!=="disponibilidad"&&step!=="especialidad")return stop("edit_step_uncertain","Relee el registro antes de repetir una escritura. Revisa o cierra el seguimiento.");
  }
  observe(name:string,value:Data,patient:unknown,now=Date.now(),requestPatient?:unknown){
   this.sync(patient);

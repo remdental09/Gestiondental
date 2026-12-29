@@ -1,3 +1,4 @@
+import {editStops,isEditStop} from "./niza-edit-signals.ts";
 import type { CausalTimeline } from "./niza-causal-trace.ts";
 import {reviewGateReasons,reviewGateStages} from "./niza-review-gates.ts";
 import {sideStages} from "./niza-sideband.ts";
@@ -32,6 +33,7 @@ export const voiceResults={
 };
 export const kinds={receta:"Receta",receta_magistral:"Receta magistral",orden:"Orden",certificado:"Certificado",consentimiento:"Consentimiento",presupuesto:"Presupuesto"};
 export const checkpoints={
+  ...editStops,
   ...reviewGateReasons,...reviewGateStages,
   engine_timeout:"No llegó a tiempo la confirmación de las herramientas",
   engine_size:"La configuración supera el tamaño admitido por el canal de voz",
@@ -155,6 +157,7 @@ export function voiceContext(tool:Tool,args:Data,step:Observe){
 }
 const bad=(p:Point)=>!["ok","waiting"].includes(p.code);
 export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
+  if(isEditStop(v.reason)&&!points.some(p=>p.stage===v.reason))step(v.reason,v.blocked?"blocked":"failed");
   if(!Object.hasOwn(voiceTools,tool))return;
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){
     if(Array.isArray(v.problems))for(const problem of v.problems.slice(0,6))step(fieldStage(problem?.field),"blocked");
