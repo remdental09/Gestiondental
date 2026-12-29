@@ -133,6 +133,8 @@ try {
       return route.fulfill({status:404,json:{error:"Servicio simulado no disponible."}});
     });
     await page.goto(origin+"/tests/browser/niza-budget-sync.html?niza=1");
+    await page.locator('[data-testid="niza-desktop-expand"]:visible, [data-testid="niza-launcher"]:visible, [data-testid="niza-phone-hands-free"]:visible').first().waitFor();
+    if(await page.getByTestId("niza-desktop-expand").isVisible()) await page.getByTestId("niza-desktop-expand").click();
     await page.getByRole("button",{name:"Escribir a Niza"}).first().click({timeout:45000});
     const input=page.getByRole("textbox",{name:"Mensaje para Niza"});
     const send=async text=>{await input.fill(text);await page.getByTestId("niza-chat-send").click();};
@@ -199,6 +201,8 @@ try {
     await page.getByTestId("budget-open-drafts").getByRole("button",{name:"Descartar",exact:true}).click();
     await page.getByRole("alertdialog").getByRole("button",{name:"Cancelar"}).click();
     assert.equal(nativeDialogs,0);
+    await page.locator('[data-testid="niza-desktop-expand"]:visible, [data-testid="niza-launcher"]:visible, [data-testid="niza-phone-hands-free"]:visible').first().waitFor();
+    if(await page.getByTestId("niza-desktop-expand").isVisible()) await page.getByTestId("niza-desktop-expand").click();
     await page.getByRole("button",{name:"Escribir a Niza"}).first().click();
     await send("Descártalo ahora");
     // La respuesta de la herramienta debe contener una pregunta y su token.

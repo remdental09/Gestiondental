@@ -13,7 +13,7 @@ test('despertar y dormir controlan la escucha y conservan la frase como alternat
 });
 test('el control de despertar queda debajo del asistente y el diagnóstico se despliega a petición', () => {
   const floating = panel.slice(panel.indexOf('if (floating && !sessionOpen && !draft && !error && !chatOpen) {'));
-  assert.ok(floating.indexOf('data-testid="gpt-live-floating-start"') < floating.indexOf('{wakeControl(true)}'));
+  assert.ok(floating.indexOf('data-testid="gpt-live-floating-start"') < floating.indexOf('{wakeControl(!desktopDock)}'));
   const detail = panel.slice(panel.indexOf('<details className={compact'), panel.indexOf('</details>'));
   assert.match(detail, /<summary/);
   assert.match(detail, /onClick=\{wake\.testPhrase\}/);

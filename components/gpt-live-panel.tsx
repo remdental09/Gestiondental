@@ -23,6 +23,8 @@ import { useNizaClapWake } from "@/components/use-niza-clap-wake";
 import { isPhoneUserAgent, nizaShortcutUrl, PHONE_WAKE_KEY, phoneKind, rememberedPhoneWake, shouldAutoArmPhoneWake, wakeControlHere, wakeListensHere } from "@/lib/niza-wake-phone";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { NizaDesktopDock } from "@/components/niza-desktop-dock";
 import { LayoutGrid, Mic, Paperclip, PhoneOff, Volume2, X } from "lucide-react";
 import { NizaVoiceHalo } from "@/lib/niza-voice-halo";
 import { drawNizaHalo } from "@/lib/niza-halo-render";
@@ -84,7 +86,7 @@ import { FormOutlineGate } from "@/lib/niza-form-map";
 import { NizaRescueControl } from "@/components/niza-rescue-control";
 import { VisualBackup } from "@/lib/niza-visual-backup";
 import { liveComputerNames, runLiveComputer } from "@/lib/live-computer";
-import { QuietQuestions, requiredQuestion } from "@/lib/niza-quiet-voice";
+import { DESKTOP_QUIET_VOICE_AVAILABLE, QuietQuestions, requiredQuestion } from "@/lib/niza-quiet-voice";
 import { NizaDesktopTask } from "@/components/niza-desktop-task";
 import { TaskMemory } from "@/lib/niza-desktop-task";
 import { runLiveTask } from "@/lib/live-task-agent";
@@ -216,7 +218,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { desktopDock?: HTMLElement | null; browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions());
   const clinicOperations=useRef(new NizaClinicOperations());
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -1597,10 +1599,11 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
       startupTrace?.access("Preparando micrófono de aplausos");
     } else if (!access) startupTrace?.access(resumesMobileCall ? "Reanudación" : trigger === "wake" ? "Activación por voz" : "Sin gesto confirmado");
     const desktopVoice = !startsInChat && floating && !isPhoneUserAgent(navigator.userAgent) && nizaModeRef.current === "pantalla";
-    let quiet = desktopVoice && quietRequested.current;
+    let quiet = DESKTOP_QUIET_VOICE_AVAILABLE && desktopVoice && quietRequested.current;
     quietRequested.current = false;
     if (desktopVoice) try {
-      if (trigger === "wake") quiet = localStorage.getItem("gd-niza-quiet-voice") === "1";
+      if (!DESKTOP_QUIET_VOICE_AVAILABLE) localStorage.removeItem("gd-niza-quiet-voice");
+      else if (trigger === "wake") quiet = localStorage.getItem("gd-niza-quiet-voice") === "1";
       // El botón de voz habitual restablece la conversación normal para los siguientes despertares.
       else localStorage.setItem("gd-niza-quiet-voice", quiet ? "1" : "0");
     } catch { /* La sesión actual funciona sin almacenamiento. */ }
@@ -5853,11 +5856,10 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
     );
   }
   if (floating && !sessionOpen && !draft && !error && !chatOpen) {
-    return (
-      <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
+    const idleControls = <>
         {rescueControl}
         {fragmentNotice}{reviewFallback}{handoffStatus}
-        {wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
+        {DESKTOP_QUIET_VOICE_AVAILABLE && wakeDevice === "desktop" && taskScope && nizaMode === "pantalla" &&
           <NizaDesktopTask start={() => { quietRequested.current = true; void startSession(); }} />}
         {idleNotice && <p role="status" className="rounded-xl border border-[#e2dfea] bg-white px-3 py-2 text-sm text-[#473a6d] shadow-md" data-testid="gpt-live-idle-notice">{idleNotice}</p>}
         <div className="flex flex-col items-center rounded-full border border-[#e2dfea] bg-white/95 p-px shadow-sm sm:flex-row" role="group" aria-label="Tamaño de la pantalla y de la imagen abierta" data-testid="niza-zoom">
@@ -5875,9 +5877,22 @@ export function GptLivePanel({ browserDeveloper = false, taskScope = "", records
             <span className="hidden sm:inline">Niza · asistente de voz</span>
           </button>
         </>}
-        <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />
         <button type="button" onClick={()=>{chooseNizaMode("manos");setChatMode(true);}} className="min-h-8 rounded-full border border-[#e2dfea] bg-white/95 px-2.5 text-[11px] font-medium text-[#473a6d] shadow-sm">Escribir a Niza</button>
-        {wakeControl(true)}
+        {wakeControl(!desktopDock)}
+    </>;
+    const idleAudio = <audio ref={audioRef} autoPlay playsInline onPlaying={()=>onGreetingPlayback.current?.()} className="sr-only" aria-label="Audio de GPT-Live" />;
+    // En el PC de SpeakDent queda un único acceso compacto sobre Ayuda.
+    // El menú se abre hacia arriba y no modifica los detectores de voz.
+    if (wakeDevice !== "phone" && desktopDock !== undefined) {
+      return <>{idleAudio}{desktopDock && createPortal(
+        <NizaDesktopDock armed={anyWakeArmed} rescueReady={backupState.until > Date.now()}
+          notice={!!(idleNotice || handoffNotice)} forceOpen={rescueState === "asking" || rescueState === "sharing"}>
+          {idleControls}
+        </NizaDesktopDock>, desktopDock)}</>;
+    }
+    return (
+      <div className="fixed bottom-[calc(max(16px,env(safe-area-inset-bottom))+44px)] right-4 z-30 flex max-w-[min(calc(100vw-2rem),260px)] flex-col items-end gap-1 print:hidden">
+        {idleAudio}{idleControls}
       </div>
     );
   }

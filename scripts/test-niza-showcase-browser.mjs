@@ -114,6 +114,8 @@ for(const [width,voice] of [[1366,true]]){
  });
  await p.addScriptTag({content:app.text});
  try{
+ await p.locator('[data-testid="niza-desktop-expand"]:visible, [data-testid="niza-launcher"]:visible, [data-testid="niza-phone-hands-free"]:visible').first().waitFor();
+ if(await p.getByTestId('niza-desktop-expand').isVisible())await p.getByTestId('niza-desktop-expand').click();
  await p.getByText('Escribir a Niza',{exact:true}).first().waitFor();
  if(voice){await p.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').click();await p.waitForFunction(()=>window.live)}
  else await p.getByText('Escribir a Niza',{exact:true}).first().click();

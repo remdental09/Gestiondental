@@ -47,6 +47,8 @@ try {
       };
     });
     await page.addScriptTag({ content: app.text });
+    await page.locator('[data-testid="niza-desktop-expand"]:visible, [data-testid="niza-launcher"]:visible, [data-testid="niza-phone-hands-free"]:visible').first().waitFor();
+    if(await page.getByTestId("niza-desktop-expand").isVisible()) await page.getByTestId("niza-desktop-expand").click();
     await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
     await page.waitForFunction(() => window.live);
     let seq = 0;
