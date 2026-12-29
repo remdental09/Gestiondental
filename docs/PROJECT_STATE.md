@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Acceso compacto de Niza en PC · 29 de diciembre de 2026
+
+Los controles inactivos de Niza (voz, manos libres, chat, zoom, activación y rescate) se agrupan en un acceso abajo a la derecha, sobre Ayuda, cerrado por defecto. El menú se despliega hacia arriba solo cuando se solicita y se reserva espacio al final de la ficha para poder desplazar las últimas acciones por encima del botón. El clic fuera cierra el menú sin bloquear la acción clínica; Escape devuelve el foco al acceso. El detector de activación y el respaldo autorizado se conservan al cerrar el menú. El selector de permisos y la transmisión de rescate se mantienen visibles. No se cambia el funcionamiento en teléfonos ni los controles de una conversación o un borrador activo. El modo silencioso no se muestra ni se reactiva al despertar mientras esté en desarrollo: se descarta la preferencia antigua para ese modo sin eliminar su implementación de pruebas. Pruebas en `tests/niza-desktop-dock.test.mjs` y `scripts/test-niza-desktop-dock-browser.mjs`.
+
 ## Órdenes de voz incompletas · 28 de diciembre de 2026
 
 El panel comprueba la pieza, el tipo de prestación y las caras antes de aplicar una orden de voz. Espera el final de una evolución y distingue la petición de certificado. Dos avisos aclaran una vía dudosa o un reintento sin llamada. No sustituyen la autorización ni acreditan una escritura. Pruebas en niza-voz-completa.
@@ -464,7 +468,7 @@ Cada objetivo reconocido en voz recibe una evaluación independiente. Las llamad
 
 ## Recorridos de Niza en PC · 23 de diciembre de 2026
 
-- «Niza · modo silencioso» inicia la escucha por voz en PC. GPT Live recibe la orden y consume minutos de voz. No hay un campo de instrucciones. El equipo reproduce solo aclaraciones y confirmaciones con una voz local. Si no hay voz disponible, muestra la pregunta para responder hablando. El último modo de voz de escritorio se recuerda para el despertar.
+- Piloto de «Niza · modo silencioso» (oculto desde el 29-dic-2026, pendiente de terminar): inicia la escucha por voz en PC. GPT Live recibe la orden y consume minutos de voz. No hay un campo de instrucciones. El equipo reproduce solo aclaraciones y confirmaciones con una voz local. Si no hay voz disponible, muestra la pregunta para responder hablando. El último modo de voz de escritorio se recuerda para el despertar.
 - `complete_task` usa el mapa de destinos y el navegador autorizado de la app. Verifica cada destino sin cambiar de paciente. Reintenta observaciones transitorias y nunca repite automáticamente un clic o una escritura.
 - «Detener» interrumpe el recorrido. «Continuar» requiere la misma vista, ficha y espacio. Solo se retoman pasos de consulta durante diez minutos en el panel actual. Cerrar o recargar elimina la continuación. En una sesión con Niza se usa el identificador devuelto si el profesional pide reanudar.
 

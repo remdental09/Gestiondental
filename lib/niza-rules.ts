@@ -492,9 +492,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "vista-recorrido-silencioso", tipo: "vista", motores: "base",
     orden: ["modo silencioso", "recorrido por voz"], ejemplo: "Inicia un recorrido por voz en modo silencioso",
-    regla: "En modo silencioso de PC escucha la orden y ejecuta sin narrar. Solo pregunta para aclarar o confirmar. Usa abrir en complete_task para encadenar módulos o pestañas de la misma ficha. Continúa con reanudar solo si lo piden y hay resumeId. No repitas una escritura incierta.",
+    regla: "Modo silencioso de PC aún no disponible. En pruebas ejecuta sin narrar; solo aclara o confirma. Usa abrir en complete_task para encadenar vistas de la misma ficha. Reanuda solo si lo piden y hay resumeId. No repitas escrituras inciertas.",
     codigo: { archivo: "lib/live-task-agent.ts", contiene: "await openTaskModule(" },
-    origen: { fecha: "2026-12-23", motivo: "Luis pide dar instrucciones hablando y oír solo preguntas indispensables." },
+    origen: { fecha: "2026-12-23", motivo: "Luis pide dar instrucciones hablando y oír solo preguntas indispensables. El 29-dic-2026 pidió ocultar el modo hasta que esté terminado." },
     prueba: "tests/niza-recorrido.test.mjs", estado: "vigente",
   },
   {
@@ -508,9 +508,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "vista-un-solo-boton-telefono", tipo: "vista", motores: "base",
     orden: ["boton del microfono", "boton de niza"], ejemplo: "¿Dónde está el botón de Niza en el celular?",
-    regla: "En el teléfono hay un solo botón flotante de voz, «Niza manos libres»: abre la pantalla del micrófono y ahí se toca «Hablar». En el computador siguen «Niza manos libres» y «Niza · asistente de voz».",
+    regla: "En teléfono hay un botón de voz, «Niza manos libres»: abre el micrófono y toca «Hablar». En PC, los controles están en el acceso Niza de abajo a la derecha; cerrarlo no detiene la escucha.",
     codigo: { archivo: "components/gpt-live-panel.tsx", contiene: 'data-testid="niza-phone-hands-free"' },
-    origen: { pr: 1175, fecha: "2026-12-23", motivo: "En el celular el micrófono flotante y «Niza manos libres» servían para lo mismo; uno estaba de más." },
+    origen: { pr: 1175, fecha: "2026-12-23", motivo: "En el celular el micrófono flotante y «Niza manos libres» servían para lo mismo; uno estaba de más. El 29-dic-2026 el usuario pidió liberar los botones de la ficha en PC (tests/niza-desktop-dock.test.mjs)." },
     prueba: "tests/niza-punto-de-interes.test.mjs", estado: "vigente",
   },
   {

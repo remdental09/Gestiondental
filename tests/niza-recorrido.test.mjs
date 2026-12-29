@@ -4,14 +4,18 @@ import { desktopPlan, destination, openTaskModule, TaskMemory } from "../lib/niz
 import { executeTaskRow, parseTaskRows } from "../lib/live-task-sequence.ts";
 
 import { readFileSync } from "node:fs";
-import { QuietQuestions, clarification, requiredQuestion } from "../lib/niza-quiet-voice.ts";
+import { DESKTOP_QUIET_VOICE_AVAILABLE, QuietQuestions, clarification, requiredQuestion } from "../lib/niza-quiet-voice.ts";
 
-test("el botón silencioso inicia voz sin casillas y descarta el audio antes de enlazar reproductor o amplificador",()=>{
+test("el piloto silencioso permanece oculto; su implementación descarta el audio antes de enlazar reproductor o amplificador",()=>{
   const read = path => readFileSync(new URL("../"+path, import.meta.url),"utf8");
   const desktop=read("components/niza-desktop-task.tsx"), panel=read("components/gpt-live-panel.tsx");
   assert.doesNotMatch(desktop,/<(?:input|textarea)|Ejecutar sin voz/);
   assert.match(desktop,/onClick=\{start\}/);
+  assert.equal(DESKTOP_QUIET_VOICE_AVAILABLE,false);
+  assert.match(panel,/DESKTOP_QUIET_VOICE_AVAILABLE && wakeDevice === "desktop"[\s\S]*?<NizaDesktopTask/);
   assert.match(panel,/quietRequested.current = true; void startSession\(\)/);
+  assert.match(panel,/let quiet = DESKTOP_QUIET_VOICE_AVAILABLE && desktopVoice && quietRequested.current/);
+  assert.match(panel,/if \(!DESKTOP_QUIET_VOICE_AVAILABLE\) localStorage.removeItem\("gd-niza-quiet-voice"\);\s*else if \(trigger === "wake"\) quiet = localStorage.getItem/);
   const audio=panel.slice(panel.indexOf("voicePeer.ontrack"),panel.indexOf("const handledCalls"));
   assert.match(audio,/if \(quiet\)[\s\S]*event.track.enabled = false;\s*return;[\s\S]*bindVoiceOutput/);
   assert.match(read("app/api/live/session/route.ts"),/startupSeeded = input.startupVersion === 1 && !quiet/);

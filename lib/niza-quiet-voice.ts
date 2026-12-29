@@ -1,5 +1,8 @@
 import { dentalSpeechText, estimateSpeechMs, pickLatinVoice } from "./dictation/speech.ts";
 
+/** Piloto de escritorio sin terminar: no ofrecerlo ni reactivarlo al despertar hasta su validación. */
+export const DESKTOP_QUIET_VOICE_AVAILABLE: boolean = false;
+
 /** Las preguntas de una herramienta incluyen, en su caso, el resumen que autoriza el profesional. */
 export function requiredQuestion(output: string): string {
   try {
