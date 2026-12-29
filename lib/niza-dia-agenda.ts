@@ -40,7 +40,7 @@ function changesUnlock(said:string){
 function dateMatches(command:string,day:string,today:string){
   const numeric=command.match(/\b\d+(?:[/-]\d+)+\b/g)??[];
   if(numeric.length>1)return false;
-  if(numeric.length){
+  if(numeric[0]){
     const raw=numeric[0];
     const short=/^(\d{1,2})[/-](\d{1,2})$/.exec(raw);
     if(!short)return spokenDate(raw,today)===day;
