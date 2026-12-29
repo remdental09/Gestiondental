@@ -1848,6 +1848,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
       const listedDay=new ListedDayUnlock();
+      let dayInputRevision=0;
       let draftBackupTurn=-1,draftBackupUntil=0;
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
@@ -2038,6 +2039,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         }
         const inputEvent=recovered??(startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied));
         const causalStage=channelCausalStage(message);
+        // Un segundo cierre con otras palabras nunca autoriza nada. Si llega
+        // mientras se comprueba el día, invalida esa lectura incluso si Live
+        // ya cerró el elemento y el correlador descarta el cierre repetido.
+        if(!startsInChat&&!recovered&&causalStage==="final"){
+          const wire=message.type==="response.event"&&message.event&&typeof message.event==="object"?
+            message.event as Record<string,unknown>:message;
+          const text=String(wire.transcript??wire.text??"").trim();
+          if(text&&text!==utteranceRef.current.trim()&&
+            (inputEvent||wire.item_id===finalTranscriptItemRef.current))dayInputRevision++;
+        }
         if(causalStage&&!recovered)monitor.channelEvent(!inputEvent?(causalStage==="final"?"final_rejected":"rejected_event"):
           causalStage==="final"&&!heardWords(inputEvent.message)?"final_empty":causalStage);
         if(!startsInChat){
@@ -3066,12 +3077,41 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               let directDay=false;
               let commitDay:(()=>boolean)|undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
-                const issue:UnlockStop|undefined=!turnIsCurrent()||responseOutdated()?"unlock_turn":
+                const issue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()?"unlock_turn":
                   !orderAlive()||!uninterrupted()?"unlock_corrected":
                   originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
                   transcriptFreshRef.current||voiceInput&&(!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
-                const plan=issue?unlockStop(issue):listedDay.plan(callArgs,utteranceRef.current,
-                  {turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall},santiagoToday());
+                const ctx={turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall};
+                const prepare=()=>{
+                  const stop=issue();
+                  return stop?unlockStop(stop):listedDay.plan(callArgs,utteranceRef.current,ctx,santiagoToday());
+                };
+                let plan=prepare();
+                if("blocked" in plan&&["unlock_missing","unlock_turn","unlock_expired"].includes(plan.reason)&&!issue()&&!changedBeforeDispatch){
+                  const heard=utteranceRef.current,revision=dayInputRevision;
+                  const lookup=listedDay.lookup(callArgs,heard,ctx,santiagoToday());
+                  if(lookup){
+                    // Nunca reintentar la escritura. El listado privado precede a la
+                    // reserva y una interrupción durante la lectura invalida la acción.
+                    const rows=await trace.run("pre_read",async()=>{
+                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",
+                        headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(6000),
+                        body:JSON.stringify({name:"list_agenda_blocks",args:lookup.query})});
+                      return response.ok?await response.json() as {blocks?:Array<{id?:unknown}>}:null;
+                    },v=>Array.isArray(v?.blocks)?"ok":"failed").catch(()=>null);
+                    if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+                    const stop=issue();
+                    if(stop||revision!==dayInputRevision||heard!==utteranceRef.current||ctx.turn!==budgetTurnRef.current||withdrawalsAtCall!==reviewWithdrawalsRef.current)
+                      plan=unlockStop(stop??"unlock_corrected");
+                    else if(!Array.isArray(rows?.blocks))plan=unlockStop("unlock_read_failed");
+                    else if(lookup.expected!==undefined&&!rows.blocks.some(b=>b?.id===lookup.expected))plan=unlockStop("unlock_identity");
+                    else {
+                      if(lookup.expected!==undefined)callArgs={...callArgs,blockId:lookup.expected};
+                      listedDay.listed(lookup.query,rows,ctx);
+                      plan=prepare();
+                    }
+                  }
+                }
                 if("args" in plan){callArgs=plan.args;commitDay=plan.commit;}
                 else {taskStop=plan;observe(plan.reason,"blocked");}
               }
@@ -4615,7 +4655,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   }
                   if(item.name==="list_agenda_blocks")listedDay.listed(writeArgs,reply.status===200?data:null,
                     {turn:budgetTurnAtCall,scope:originScope,patient:patientAtCall});
-                  if(item.name==="create_agenda_block"||item.name==="remove_agenda_block")listedDay.clear();
+                  if(item.name==="create_agenda_block")listedDay.created(reply.status===200?data:null,
+                    {turn:budgetTurnAtCall,scope:originScope,patient:patientAtCall});
+                  if(item.name==="remove_agenda_block")listedDay.clear();
                   if(item.name==="find_patient" && reply.status===200)rememberSearch(data);
                   if (item.name==="find_patient" && reply.status===200) rememberClinicalSearch(data);
                   if ((item.name === "create_agenda_block" || item.name === "remove_agenda_block") && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && (data as Record<string, unknown>).verified === true) window.dispatchEvent(new Event(AGENDA_CHANGED));

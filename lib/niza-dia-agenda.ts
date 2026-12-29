@@ -108,7 +108,31 @@ export function ordersDayUnlock(text:string,day:string,today:string){
  * El servidor vuelve a comprobar dueño, revisión y ocurrencia antes de escribir. */
 export class ListedDayUnlock {
   private last?:Context&{from:string;to:string;at:number;blocks:Listed[];complete:boolean};
-  clear(){this.last=undefined;}
+  private createdBlock?:Context&{at:number;id:number;day:string};
+  private sentTurn?:number;
+  clear(){this.last=undefined;this.createdBlock=undefined;}
+  created(raw:unknown,ctx:Context,now=Date.now()){
+    this.clear();
+    const result=raw as Data,b=result?.block as Data;
+    if(result?.saved===true&&result.verified===true&&isIsoDay(b?.day)&&typeof b.id==="number"&&Number.isSafeInteger(b.id)&&b.id>0)
+      this.createdBlock={...ctx,at:now,id:b.id,day:b.day};
+  }
+  // 7f9aaf01. Live puede pedir retirar antes de listar. Solo se adelanta
+  // una lectura. Para «ese día» hace falta la creación comprobada del canal.
+  lookup(args:Data,text:string,ctx:Context,today:string,now=Date.now()){
+    if(this.sentTurn===ctx.turn)return;
+    const day=args.removeScope==="occurrence"?args.occurrenceDay:args.day;
+    if(!isIsoDay(day)||!ordersDayUnlock(text,day,today))return;
+    const created=this.createdBlock;
+    const linked=created&&created.day===day&&created.scope===ctx.scope&&created.patient===ctx.patient&&
+      ctx.turn>=created.turn&&ctx.turn<=created.turn+1&&now>=created.at&&now-created.at<=60000;
+    const command=commandPart(text);
+    const explicit=relativeDay(command,today)===day||spokenDate(command,today)===day||
+      /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{4})?)\b/.test(command);
+    if(!linked&&!explicit)return;
+    if(linked&&args.blockId!==undefined&&args.blockId!==created.id)return;
+    return {query:{from:day,to:day},expected:linked?created.id:undefined};
+  }
   withSeriesReason(args:Data,scope:number):Data{
     const prior=this.last;
     if(!prior||prior.scope!==scope||args.removeScope!=="series"||args.reason!==undefined)return args;
@@ -170,6 +194,7 @@ export class ListedDayUnlock {
     // Una reserva duplicada o una entrada provisional no consumen la lectura.
     return {args:exact,commit:()=>{
       if(this.last!==prior)return false;
+      this.sentTurn=ctx.turn;
       this.clear();
       return true;
     }};
