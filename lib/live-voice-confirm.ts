@@ -164,9 +164,20 @@ export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>
   return voicePermissionProblem(name,args,now)===undefined;
 }
 
+// La pregunta ya fijó la fecha, el tramo y el alcance. La respuesta puede repetir
+// la acción, pero no agregar otra fecha, un segundo destino o una condición.
+function confirmsAgendaUnlock(text:string){
+  if(/[¿?]/.test(text))return false;
+  const reply=replyWords(text).replace(/ (?:por favor|porfa|gracias|niza)$/,"");
+  if(/^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay|claro que si|confirmo el desbloqueo)$/.test(reply))return true;
+  const action=reply.replace(/^(?:si dale|si|dale|confirmo) (?:por favor )?/,"");
+  return /^(?:desbloquea(?:lo|la| el horario| la hora| la agenda)?|libera(?:lo|la| el horario| la hora)|(?:quita|retira|elimina|levanta)(?:lo| el bloqueo)|confirma el desbloqueo)$/.test(action);
+}
+
 /** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */
 export function lateVoiceAffirmation(name:string,text:string):boolean {
   if(declinesClinicalWrite(text))return false;
+  if(name==="remove_agenda_block")return confirmsAgendaUnlock(text);
   if(mobileClinicalWrites.has(name))return confirmsClinicalWrite(name,text);
   const words=replyWords(text).replace(/ (?:por favor|porfa|gracias)$/,"");
   return /^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay)$/.test(words);
@@ -467,6 +478,7 @@ export function aboutAction(tool:string,text:string):string{
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  if(tool==="remove_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|quiero|que|vayas|a|debes|por favor) )*(?:desbloqu|liber|quit|retir|levant)\w*/.test(replyWords(heard)))return true;
   const text=aboutAction(tool,heard);
   const words=replyWords(text);
   if(!words)return false;

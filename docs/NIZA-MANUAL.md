@@ -221,6 +221,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Retomemos la conversación interrumpida». Origen: 2026-12-26: En iPhone, la pausa de reanudación aparecía como un fallo al seleccionar motor y una respuesta final podía dejarla activa. Prueba: `tests/niza-reanudacion-global.test.mjs`.
 - **voz-revision-unica**: Ante un correo ambiguo revisa la cita y pregunta una vez. No envíes sin autorización.
   - Motor: gestion. Ejemplo: «Avísale al paciente del cambio de cita». Origen: 2026-12-28: Una rectificación de cita debe permitir revisar el destino, sin repetir la pregunta en cada llamada. Prueba: `tests/niza-ios-agenda-mail.test.mjs`.
+- **desbloqueo-confirmacion-vigente**: Al desbloquear, conserva el tramo, la revisión y el alcance exactos. Tras la pregunta, «sí, desbloquéalo» confirma. Aclara una vez si hace falta y espera. No repitas la acción.
+  - Motor: gestion. Ejemplo: «Desbloquea la agenda». Origen: 2026-12-29: En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta. Prueba: `tests/niza-desbloqueo.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 

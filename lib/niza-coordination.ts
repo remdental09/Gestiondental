@@ -130,13 +130,15 @@ export class VoiceConfirmationTurns {
     const sameMark=prior?.turn===this.turn()&&Number.isInteger(args.toothFDI)&&
       (name==="set_tooth_status"||name==="set_tooth_surface");
     const sameMail=name==="send_budget_email"&&id(args.budgetId)&&typeof args.reviewId==="string"&&!!args.reviewId;
-    if(prior&&id(args.patientId)&&(versioned||sameMark||sameMail)&&
+    const sameUnlock=name==="remove_agenda_block"&&prior&&this.turn()>=prior.turn&&this.turn()<=prior.turn+1&&id(args.blockId)&&versioned&&args.answer===undefined&&
+      (args.confirmationId===undefined||args.confirmationId===prior?.id);
+    if(prior&&(sameUnlock||id(args.patientId)&&(versioned||sameMark||sameMail))&&
        prior.scope===this.scope()&&prior.key===key&&prior.offer.question===question.replace(/\s+/g," ").trim().slice(0,400)&&
        pendingVoiceConfirmation(name,{...args,confirmationId:prior.id},now)){
       // Una relectura no renueva ni consume el permiso. Conserva el turno original
       // para una respuesta ya recibida y el de la presentación más reciente.
       if(name==="save_clinical_review")prior.presented=this.turn();
-      return sameMark||sameMail?{...prior.offer,alreadyAsked:true,message:"La misma pregunta sigue pendiente. Escucha la respuesta sin volver a preguntar."}:prior.offer;
+      return sameMark||sameMail||sameUnlock?{...prior.offer,alreadyAsked:true,message:"La misma pregunta sigue pendiente. Escucha la respuesta sin volver a preguntar."}:prior.offer;
     }
     this.revoke();
     const offer=this.question(name,args,question,now);
@@ -247,9 +249,37 @@ export class VoiceConfirmationTurns {
   /** Solo la pregunta pendiente emitida en el turno recién recuperado, nunca su respuesta. */
   reviewForNextVoice(recoveredTurn:number,patientId?:number|null){
     const o=this.active();
+    // El inicio de voz tras la orden recuperada no es un turno adicional. Solo
+    // conservar la pregunta que acaba de entregarse, sin heredar autorización.
+    if(o?.name==="remove_agenda_block"&&o.origin&&o.origin.patient===patientId&&
+       o.turn===recoveredTurn&&this.turn()===o.turn)return o.id;
     if(o?.name!=="save_clinical_review"||o.turn!==recoveredTurn||this.turn()!==recoveredTurn||
        o.args.patientId!==patientId||o.misses!==0||this.bindReview(o.args)!==o.id)return;
     return o.id;
+  }
+  /** La hora no tiene patientId. Conservar el destino íntegro de la pregunta
+   * entregada, incluida su revisión, y exigir el turno inmediatamente posterior. */
+  unlockProblem(args:Args,patient:unknown):ReviewGateReason|undefined{
+    const o=this.latest;
+    if(!o||o.name!=="remove_agenda_block"||!o.origin)return "review_offer_missing";
+    if(o.scope!==this.scope()||o.origin.patient!==patient)return "review_scope_changed";
+    if(args.answer!==undefined)return "review_model_answer";
+    if(args.confirmationId!==o.id)return "review_confirmation_wrong";
+    if(!id(args.blockId)||!args.revision)return "review_revision_missing";
+    const mismatch=actionProblem(o,o.name,args)??voicePermissionProblem(o.name,args);
+    if(mismatch)return mismatch;
+    const turn=this.turn();
+    if(turn<=o.turn)return turn===o.turn?"review_turn_same":"review_turn_before";
+    if(turn!==o.turn+1)return "review_turn_after";
+  }
+  /** Una aclaración por propuesta, nunca renovar el permiso ni contar un
+   * reintento de la herramienta como una intervención del profesional. */
+  clarifyUnlock(id:string|undefined){
+    const o=this.active();
+    if(!o||o.name!=="remove_agenda_block"||o.id!==id||o.misses)return false;
+    o.misses++;
+    o.turn=this.turn();
+    return true;
   }
   /** Un nuevo intento exige voz NUEVA tras una aclaración explícita. No crea una segunda
    * autorización ni prolonga el plazo. El mismo evento duplicado no cuenta dos veces. */

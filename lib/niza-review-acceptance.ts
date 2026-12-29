@@ -38,6 +38,9 @@ export function reviewSaveStands(accepted:ReviewAnswer,now:ReviewAnswer):boolean
  * («guard» / «guárdala»). Vale solo si el audio completo es un «sí» inequívoco y lo parcial no lo contradice. */
 export function sameReviewAnswer(partial:string,full:string,name="save_clinical_review"):boolean {
   const a=words(partial),b=words(full);
+  // «Quita el blo…» aquí completa la acción solicitada. No intercambiar dos
+  // afirmaciones distintas ni descartar una rectificación por parecer cortesía.
+  if(name==="remove_agenda_block")return !!a&&!/[¿?]/.test(partial)&&b.startsWith(a)&&lateVoiceAffirmation(name,full);
   return !!a&&lateVoiceAffirmation(name,full)&&!withdrawsReviewSave(partial)&&
     (b.startsWith(a)||lateVoiceAffirmation(name,partial));
 }
@@ -125,7 +128,7 @@ export class ReviewReply {
   }
   private affirms(text:string){
     const said=words(text);
-    if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
+    if(this.name==="remove_agenda_block"||savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
     // Una instrucción de guardado solo contesta al control de borrador que acaba de nombrarse.
     if((this.name==="click"||this.name==="press_button")&&/^voy a pulsar guardar (?:cambios del )?borrador lo hago$/.test(this.question)){
       if(/[¿?]/.test(text)||withdrawsReviewSave(text))return false;
@@ -150,7 +153,7 @@ export class ReviewReply {
       !this.withdraws(partial)&&!this.withdraws(full)&&!/[¿?]/.test(full)&&this.affirms(full);
   }
   hear(turn:number,heard:string){
-    const text=aboutAction(this.name,heard);
+    const text=this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard);
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(this.granted){
@@ -160,6 +163,7 @@ export class ReviewReply {
     }
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;}
+    else if(this.name==="remove_agenda_block")this.affirmed=!this.withdrawn&&this.affirms(text);
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=false;this.affirmed=true;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
@@ -185,7 +189,7 @@ export class ReviewReply {
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(heard:string){
-    const text=aboutAction(this.name,heard);
+    const text=this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard);
     if(this.withdraws(text)){this.withdrawn=true;this.affirmed=false;return;}
     const yes=this.affirms(text);
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;

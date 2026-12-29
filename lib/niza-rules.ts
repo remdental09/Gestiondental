@@ -1454,6 +1454,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-28", motivo: "Repetir la solicitud de envío podía desplazar la confirmación al turno de la respuesta." },
     prueba: "tests/niza-coordination-all.test.mjs", estado: "vigente",
   },
+  {
+    id: "desbloqueo-confirmacion-vigente", tipo: "confirmacion", motores: "gestion",
+    orden: ["desbloque", "quita el bloqueo", "libera el horario"], ejemplo: "Desbloquea la agenda",
+    regla: "Al desbloquear, conserva el tramo, la revisión y el alcance exactos. Tras la pregunta, «sí, desbloquéalo» confirma. Aclara una vez si hace falta y espera. No repitas la acción.",
+    codigo: { archivo: "lib/niza-coordination.ts", contiene: "unlockProblem" },
+    origen: { fecha: "2026-12-29", motivo: "En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta." },
+    prueba: "tests/niza-desbloqueo.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");
