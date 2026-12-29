@@ -91,6 +91,9 @@ export class LiveInputTurns {
   }
   replyInWindow(){return !this.staleReply;}
   private order=0;
+  private contradictedOrder=-1;
+  /** Un cierre contradictorio no es otra orden. Su veto dura hasta la próxima intervención con palabras. */
+  finalContradicted(){return this.contradictedOrder===this.order;}
   private responses=new Map<string,number>();
   // Respuesta creada después de una frontera o del inicio de audio, pero antes de recibir
   // palabras. No es autorización; permite esperar únicamente una confirmación exacta.
@@ -207,6 +210,12 @@ export class LiveInputTurns {
       return pass;
     }
     const item=key(m.item_id);
+    // Antes de deduplicar: Live puede reutilizar event_id para rectificar el mismo ítem.
+    if(this.ended&&item&&item===this.item&&match&&match[1]!=="delta"){
+      const said=m.transcript??m.text;
+      if(typeof said==="string"&&hasWords(said)&&comparable(said.slice(-600))!==this.fragment)
+        this.contradictedOrder=this.order;
+    }
     const wireId=key(m.event_id)||key(raw.event_id);
     // Algunos canales reutilizan event_id al terminar el mismo segmento.
     const event=wireId?type+":"+wireId:"";

@@ -1,5 +1,6 @@
 // Códigos cerrados. No se persiste voz, contenido del borrador ni argumentos.
 export const unlockStops={
+  unlock_read_failed:"No se pudo consultar el bloqueo vigente",
   unlock_missing:"Falta la lectura vigente del bloqueo",
   unlock_scope:"El alcance no corresponde a una fecha individual",
   unlock_order:"No se pudo distinguir una orden directa",

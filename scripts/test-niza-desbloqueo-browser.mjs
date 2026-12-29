@@ -37,7 +37,20 @@ const variants=[
  "Desbloquea el día 7 de julio de 2099, que no voy a viajar",
  "Por razones técnicas, libera la agenda del 7 de julio de 2099",
 ];
+// 7f9aaf01: el intento de retirar llegó después de crear y antes de volver
+// a listar. La transcripción era final, sin palabras en la traza.
 const cases=[
+ {direct:true,created:true,order:"Desbloquea ese día",compact:true,writes:1,reads:1},
+ {direct:true,created:true,order:"Desbloquea ese día",compact:true,replaced:true,writes:0,reads:1},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,writes:1,reads:1},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099 porque no viajo",compact:true,partial:true,writes:1,reads:1},
+ {direct:true,order:"Desbloquea el 14 de julio de 2099",compact:true,occurrence:true,writes:1,reads:1},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,multiple:true,writes:0,reads:1},
+ {direct:true,order:"Desbloquea ese día",compact:true,writes:0,reads:0},
+ {direct:true,order:"No desbloquees el 7 de julio de 2099",compact:true,writes:0,reads:0},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,offline:true,writes:0,reads:1},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,later:"No, espera",repeatWithdrawn:true,writes:0,reads:1},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,newTurn:true,later:"No, espera",writes:0,reads:1},
  ...variants.flatMap(order=>[true,false].map(partial=>({order,partial,writes:1}))),
  {order:"Desbloquea ese día",compact:true,partial:true,writes:1},
  {order:"Desbloquea ese día porque se abrió la agenda",compact:true,writes:1},
@@ -107,11 +120,11 @@ try {
  for(const [profile,userAgent] of profiles){
   if(process.env.WEBKIT&&profile!=="iPhone")continue;
   const mobile=profile!=="PC";
-  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>!process.env.BACKUP_ONLY||spec.backup!==undefined).map(async spec=>{
+  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)).map(async spec=>{
    const args=spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
-   const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
+   const errors=[],writes=[],reads=[];page.on("pageerror",e=>errors.push(e.message));
    try{
    await page.route("**/*",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -122,8 +135,14 @@ try {
      writes.push(body);
      return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId,...(args.occurrenceDay?{occurrenceDay:args.occurrenceDay,seriesPreserved:true}:{})}});
     }
-    if(path==="/api/live/action"&&body.name==="list_agenda_blocks")
-     return route.fulfill({json:{total:spec.multiple?2:1,blocks:[{...args,id:args.blockId,...(spec.professional?{professionalId:31}:{})},...(spec.multiple?[{...args,id:17}]:[])]}});
+    if(path==="/api/live/action"&&body.name==="create_agenda_block")
+     return route.fulfill({json:{saved:true,verified:true,block:{...args,id:args.blockId}}});
+    if(path==="/api/live/action"&&body.name==="list_agenda_blocks"){
+     reads.push(body.args);
+     if(spec.direct&&spec.later)await new Promise(resolve=>setTimeout(resolve,750));
+     if(spec.offline)return route.fulfill({status:503,json:{error:"Prueba sin conexión"}});
+     return route.fulfill({json:{total:spec.multiple?2:1,blocks:[{...args,id:spec.replaced?99:args.blockId,...(spec.professional?{professionalId:31}:{})},...(spec.multiple?[{...args,id:17}]:[])]}});
+    }
     if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
     return route.fulfill({json:{}});
    });
@@ -185,7 +204,11 @@ try {
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
     if(options.late)setTimeout(words,200);
-    if(options.later)setTimeout(()=>mock.emit({type:"session.input_transcript.done",transcript:options.later,item_id:"said-"+id}),300);
+    if(options.later)setTimeout(()=>{
+      const item_id=(options.newTurn?"changed-":"said-")+id;
+      if(options.newTurn)mock.emit({type:"input_audio_buffer.speech_started",item_id});
+      mock.emit({type:"session.input_transcript.done",transcript:options.later,item_id});
+    },300);
    },{id,item,text,options});
    await page.waitForFunction(()=>!!window.receipt);
    return page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
@@ -196,15 +219,21 @@ try {
     const day=args.occurrenceDay??args.day;
     const request=spec.compact?{day,removeScope:args.removeScope,...(spec.occurrence?{occurrenceDay:day}:{}),...spec.change}:
       {...args,reason:spec.reason,...spec.change};
+    if(spec.created){
+      const created=await call("create_agenda_block",{...args,scope:"box",boxId:1,previewToken:"fixture"},"Bloquea el 7 de julio de 2099");
+      assert.equal(created.verified,true,JSON.stringify(created));
+    }
+    if(!spec.direct){
     const read=await call("list_agenda_blocks",{from:day,to:day},spec.missing?"Consulta ese día":spec.order,
       {partial:spec.partial,backup:spec.backup,prefix:backup?"Quita el bloqueo":undefined});
     assert.equal(read.total,spec.multiple?2:1,JSON.stringify(read));
+    }
     if(spec.repair){
       const stale=await call(tool,{...request,revision:"vieja"},"");
       assert.equal(stale.reason,"unlock_revision",JSON.stringify(stale));
       assert.equal(writes.length,0);
     }
-    const result=await call(tool,request,spec.later?spec.order:"",{partial:spec.partial,later:spec.later});
+    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn});
     assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));
@@ -213,6 +242,16 @@ try {
       await call(tool,request,"");
     }
     assert.equal(writes.length,spec.writes,JSON.stringify(result));
+    if(spec.direct)assert.deepEqual(reads,spec.reads?[{from:day,to:day}]:[],JSON.stringify(result));
+    if(spec.repeatWithdrawn){
+      const repeated=await call(tool,request,"");
+      assert.equal(writes.length,0,JSON.stringify(repeated));
+      assert.equal(reads.length,1,JSON.stringify(repeated));
+      const renewed=await call(tool,request,"Libera el 7 de julio de 2099");
+      assert.equal(renewed.verified,true,JSON.stringify(renewed));
+      assert.equal(writes.length,1);
+      assert.deepEqual(writes[0].args,args);
+    }
     assert.deepEqual(errors,[]);
     console.log("OK",profile,JSON.stringify(spec));
     return;
