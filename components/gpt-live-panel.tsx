@@ -101,7 +101,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, declinesAction, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -138,9 +138,9 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
-import { ListedDayUnlock, singleAgendaChange, blockDateConflict, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
+import { ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
-import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
+import { changesOrder, correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
@@ -1848,7 +1848,6 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
       const listedDay=new ListedDayUnlock();
-      let dayInputRevision=0;
       let draftBackupTurn=-1,draftBackupUntil=0;
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
@@ -1937,14 +1936,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       let localVoiceAt=-Infinity;
       // Orden completa que retiró una voz sin palabras. Si las palabras no llegan, era un ruido y la orden sigue en pie.
       let revokedOrder:{turn:number;text:string;patient?:number;at:number}|undefined;
-      const invalidateRecoveredAuthority=(newVoice=false)=>{
+      const invalidateRecoveredAuthority=(newVoice=false,interrupted=false)=>{
         const old=recoveredAuthorityTurn;
         if(old===null||budgetTurnRef.current!==old)return;
         // Al contestar una propuesta emitida después del dictado recuperado, retirar
         // la orden anterior sin borrar la pregunta. Solo las palabras avanzan el turno.
         const keep=newVoice&&recoveryValid()&&recoveredAuthorityScope===recoveryScope()
           ?voiceConfirmations.reviewForNextVoice(old,screenRef.current?.patientId):undefined;
-        const said=newVoice&&!voiceConfirmations.active()?utteranceRef.current:"";
+        // Un corte o el eco de Niza tampoco borran la orden ya completada, si sigue la misma ficha y conexión (29-dic-2026).
+        // Se restituye solo si no llegan palabras nuevas (`revokedOrder`); una respuesta a una pregunta nunca se conserva así.
+        const said=(newVoice||interrupted&&recoveryValid()&&recoveredAuthorityScope===recoveryScope())&&!voiceConfirmations.active()?utteranceRef.current:"";
         recoveredAuthorityTurn=null;recoveryRevoked=true;
         if(!keep)budgetTurnRef.current++;
         budgetTranscriptFinalRef.current=false;heldFinalRef.current=false;
@@ -2000,7 +2001,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               (!budgetTranscriptFinalRef.current||recoveredAuthorityTurn===stamp.turn))
             setVoiceFragment({scope:stamp.scope,turn:stamp.turn,text});
         },
-        unverifiedVoice:clearManualOnSpeech,suspendAuthority:invalidateRecoveredAuthority,
+        unverifiedVoice:clearManualOnSpeech,suspendAuthority:()=>invalidateRecoveredAuthority(false,true),
         observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
         accept:(stamp,text)=>{
           if(!recoveryValid()||budgetTurnRef.current!==stamp.turn||recoveryScope()!==stamp.scope||transcriptFreshRef.current)return false;
@@ -2039,14 +2040,6 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         }
         const inputEvent=recovered??(startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied));
         const causalStage=channelCausalStage(message);
-        // Un cierre aceptado que cambia las palabras invalida la lectura en curso.
-        // Los cierres contradictorios descartados quedan vinculados a su orden en LiveInputTurns.
-        if(!startsInChat&&!recovered&&inputEvent&&causalStage==="final"){
-          const wire=message.type==="response.event"&&message.event&&typeof message.event==="object"?
-            message.event as Record<string,unknown>:message;
-          const text=String(wire.transcript??wire.text??"").trim();
-          if(text&&text!==utteranceRef.current.trim())dayInputRevision++;
-        }
         if(causalStage&&!recovered)monitor.channelEvent(!inputEvent?(causalStage==="final"?"final_rejected":"rejected_event"):
           causalStage==="final"&&!heardWords(inputEvent.message)?"final_empty":causalStage);
         if(!startsInChat){
@@ -2387,7 +2380,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 settledContext({text:utteranceRef.current,current:turnIsCurrent(),fresh:transcriptFreshRef.current,
                   stale:responseOutdated(),ended:draftEndTurnRef.current===budgetTurnRef.current&&draftSpeechEndRef.current>0&&
                     Date.now()-draftSpeechEndRef.current<=10000,quiet:speechSettled(SEARCH_QUIET_MS)&&Date.now()-draftSpeechEndRef.current>=SEARCH_QUIET_MS});
-              const declinesHere=()=>declinesClinicalWrite(aboutAction(policy.tool,utteranceRef.current));
+              const declinesHere=()=>declinesAction(policy.tool,utteranceRef.current);
               const withdrawn=()=>voiceInput&&(voiceWithdrawal(policy.tool,policy.kind,utteranceRef.current)||
                 item.name==="fill_new_patient_form"&&callArgs.save===true&&declinesClinicalWrite(utteranceRef.current)&&/^\s*no[.! ,]*$/i.test(utteranceRef.current));
               // Una orden directa ya aceptada sigue en pie aunque después se oiga otra cosa. La detienen un «no», una corrección
@@ -3090,15 +3083,21 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Las series conservan el permiso de voz. Una lectura por sí sola no autoriza.
               let directDay=false;
               let commitDay:(()=>boolean)|undefined;
-              const dayIssue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()||
-                  speechPendingAtCall&&!!turnAtCall.trim()&&budgetTurnAtCall!==budgetTurnRef.current?"unlock_turn":
+              // Bloquear y desbloquear usan la misma orden vigente: un «gracias» o una frase al paciente no la reemplazan ni la anulan.
+              const agendaOrder=()=>{
+                const now={turn:budgetTurnRef.current,text:utteranceRef.current};
+                return voiceInput?standingAgendaOrder(heardTurnsRef.current,now,text=>changesOrder(text,item.name)):now;
+              };
+              const dayIssue=():UnlockStop|undefined=>(!turnIsCurrent()||responseOutdated()||
+                  speechPendingAtCall&&!!turnAtCall.trim()&&budgetTurnAtCall!==budgetTurnRef.current)&&!orderHolds()?"unlock_turn":
                   !orderAlive()||!uninterrupted()||voiceInput&&inputTurns.finalContradicted()?"unlock_corrected":
                   originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
-                  transcriptFreshRef.current||voiceInput&&(!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
+                  transcriptFreshRef.current||voiceInput&&(agendaOrder().turn===budgetTurnRef.current&&!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&singleDay&&item.name==="create_agenda_block"){
-                const stop=dayIssue()??(voiceWithdrawal(item.name,"effect",utteranceRef.current)?"unlock_corrected":undefined);
-                const wrongDay=blockDateConflict(utteranceRef.current,callArgs.day,santiagoToday());
-                if(stop||wrongDay||!utteranceRef.current.trim()){
+                const order=agendaOrder().text;
+                const stop=dayIssue()??agendaOrderProblem(item.name,callArgs,order,santiagoToday());
+                const wrongDay=stop==="unlock_date";
+                if(stop||!order.trim()){
                   const reason=stop==="unlock_patient"?"edit_step_patient":stop==="unlock_context"?"edit_agenda_changed":wrongDay?"edit_block_date":
                     stop==="unlock_corrected"?"order_declined":stop==="unlock_turn"?"stale_turn":"confirmation_incomplete";
                   const stoppedDay={blocked:true as const,executed:false,saved:false,reason,message:"No se bloqueó la agenda. Conserva la propuesta y espera la orden vigente, sin repetir la escritura."};
@@ -3108,27 +3107,27 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
                 const issue=dayIssue;
-                const ctx={turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall};
+                const context=()=>({turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall});
                 const prepare=()=>{
                   const stop=issue();
-                  return stop?unlockStop(stop):listedDay.plan(callArgs,utteranceRef.current,ctx,santiagoToday());
+                  return stop?unlockStop(stop):listedDay.plan(callArgs,agendaOrder().text,context(),santiagoToday());
                 };
                 let plan=prepare();
                 // Si la llamada se adelantó a la fecha de una orden parcial, aprovechar
                 // el cierre del mismo turno antes de devolver «falta lectura». Nunca reenviar.
                 if("blocked" in plan&&plan.reason==="unlock_missing"&&voiceInput&&!budgetTranscriptFinalRef.current&&
-                  !listedDay.lookup(callArgs,utteranceRef.current,ctx,santiagoToday())){
-                  const before=utteranceRef.current;
-                  await speechSignal.wait(()=>!budgetTranscriptFinalRef.current&&ctx.turn===budgetTurnRef.current&&
+                  !listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday())){
+                  const before=utteranceRef.current,turn=budgetTurnRef.current;
+                  await speechSignal.wait(()=>!budgetTranscriptFinalRef.current&&turn===budgetTurnRef.current&&
                     before===utteranceRef.current&&!issue()&&channelRef.current===channel&&channel.readyState==="open",450);
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
-                  plan=ctx.turn===budgetTurnRef.current?prepare():unlockStop("unlock_turn");
+                  plan=prepare();
                 }
                 if("blocked" in plan&&["unlock_missing","unlock_turn","unlock_expired"].includes(plan.reason)&&!issue()&&!changedBeforeDispatch){
                   // «Quita el bloqueo» puede completar el dictado mientras se espera el audio.
                   // Cotejar cambios posteriores a esa resolución, no correcciones de otras herramientas.
-                  const heard=utteranceRef.current,revision=dayInputRevision,withdrawalsBeforeRead=reviewWithdrawalsRef.current;
-                  const lookup=listedDay.lookup(callArgs,heard,ctx,santiagoToday());
+                  const withdrawalsBeforeRead=reviewWithdrawalsRef.current;
+                  const lookup=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday());
                   if(lookup){
                     // Nunca reintentar la escritura. El listado privado precede a la
                     // reserva y una interrupción durante la lectura invalida la acción.
@@ -3140,13 +3139,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     },v=>Array.isArray(v?.blocks)?"ok":"failed").catch(()=>null);
                     if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                     const stop=issue();
-                    if(stop||revision!==dayInputRevision||heard!==utteranceRef.current||ctx.turn!==budgetTurnRef.current||withdrawalsBeforeRead!==reviewWithdrawalsRef.current)
+                    // Lo oído durante la lectura se vuelve a juzgar entero en `prepare`: un «por favor» no anula, otra fecha o un «no» sí.
+                    if(stop||withdrawalsBeforeRead!==reviewWithdrawalsRef.current)
                       plan=unlockStop(stop??"unlock_corrected");
                     else if(!Array.isArray(rows?.blocks))plan=unlockStop("unlock_read_failed");
                     else if(lookup.expected!==undefined&&!rows.blocks.some(b=>b?.id===lookup.expected))plan=unlockStop("unlock_identity");
                     else {
                       if(lookup.expected!==undefined)callArgs={...callArgs,blockId:lookup.expected};
-                      listedDay.listed(lookup.query,rows,ctx);
+                      listedDay.listed(lookup.query,rows,context());
                       plan=prepare();
                     }
                   }

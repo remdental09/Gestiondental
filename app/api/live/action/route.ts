@@ -64,6 +64,8 @@ export async function POST(request: Request) {
     selectedBoxId = choice.box.id;
     args.deferGoogleSync = true; // decisión del servidor: no esperar servicios de Google al agendar por voz
   }
+  // Igual al mover o cancelar: primero SpeakDent verificado, después Google por la cola persistente.
+  if (["move_app_appointment","cancel_app_appointment","move_agenda_event","cancel_agenda_event"].includes(data.name)) args.deferGoogleSync = true;
   const result = await clinicalRpc(user.userId,"tools/call",{name:data.name,arguments:args});
   let value = result.structuredContent ?? result.content;
   if (value && typeof value === "object" && !Array.isArray(value)) {

@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza y SpeakDent al unísono · 29 de diciembre de 2026
+
+GPT-Live interpreta la orden. SpeakDent comprueba el destino y busca solo lo que la contradice: una negativa, otra fecha, un tramo, una serie, otra ficha u otro profesional. Las listas de palabras de `lib/niza-agenda-words.ts` ubican el verbo para leer la fecha, no autorizan ni niegan. Bloquear y desbloquear una fecha comparten `agendaOrderProblem`, y `standingAgendaOrder` conserva la orden cuando después se oye un «gracias» o una frase al paciente. Al bloquear también se contrasta el día nombrado («el viernes»), no solo el número. Un corte o el eco de Niza conservan la orden ya completada si sigue la misma ficha y conexión y no llegan palabras nuevas. `OutputEcho` protege cualquier orden cerrada, no solo las de agenda.
+
+Mover y cancelar citas por voz, y bloquear, desbloquear, mover y cancelar en la Agenda, responden tras guardar en SpeakDent. Google sigue por la cola persistente (`app/after-response.ts`). Si la cita cambia o se cancela mientras Google responde, se reescribe lo último guardado y el evento cancelado no revive. Los eventos que viven solo en Google se siguen escribiendo allá de inmediato. El diagnóstico anota `early_claim` cuando Niza anuncia una escritura antes de su recibo. Pruebas en tests/niza-unisono.test.mjs, tests/niza-google-segundo-plano.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
+
 ## Voz y agenda · 29 de diciembre de 2026
 
 En los recorridos 5d8d56f8, db79cc4f, 2e2c62ee y 9a619963 hubo cinco rechazos de interpretación y tres por voz incompleta. Se conservaron 17 llamadas técnicas sin palabras ni datos clínicos. Las frases y las señales acústicas de las pruebas son de laboratorio. El turno de una sola fecha espera el cierre de una intervención pendiente y admite «vuelve a desbloquear». Una negativa o un cambio de destino impiden escribir. El audio de salida queda fuera de la captura del profesional. El diagnóstico distingue la dirección del cambio y los anuncios previos al recibo local. Google trabaja en segundo plano con la cola existente tras releer la agenda. Las series completas conservan su confirmación. Queda medir con voz en consulta.

@@ -40,6 +40,15 @@ const variants=[
 // 7f9aaf01: el intento de retirar llegó después de crear y antes de volver
 // a listar. La transcripción era final, sin palabras en la traza.
 const cases=[
+ // 29-dic: lo que se oye después de la orden solo la detiene si la niega o la cambia. Igual al bloquear y al desbloquear.
+ {direct:true,unison:true,order:"Desbloquea el 7 de julio de 2099",compact:true,newTurn:true,later:"Gracias",writes:1,reads:1},
+ {direct:true,unison:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,correction:"Gracias",writes:1},
+ {direct:true,unison:true,order:"Sí, libera el 7 de julio de 2099, que tengo un paciente",compact:true,writes:1,reads:1},
+ {direct:true,unison:true,order:"No, desbloquea el 7 de julio de 2099",compact:true,partial:true,writes:1,reads:1},
+ {direct:true,unison:true,order:"Desbloquea el 7 de julio de 2099",compact:true,newTurn:true,later:"No, mejor el 8 de julio de 2099",writes:0,reads:1},
+ // Orden completada por el respaldo y luego un corte o el eco de Niza, sin palabras nuevas.
+ {direct:true,unison:true,order:"Quita el bloqueo del 7 de julio de 2099",compact:true,backup:0,echo:true,writes:1,reads:1},
+ {direct:true,unison:true,order:"No quites el bloqueo del 7 de julio de 2099",prefix:"No quites",compact:true,backup:0,echo:true,writes:0,reads:0},
  // 2e2c62ee y 9a619963: espera con entrada sin resolver y reintento tras una negativa.
  // Los recorridos conservan los tiempos técnicos. Las frases son de laboratorio.
  {direct:true,order:"Vuelve a desbloquear el 7 de julio de 2099",compact:true,partial:true,writes:1,reads:1},
@@ -130,9 +139,9 @@ const cases=[
 let failures=0;
 try {
  for(const [profile,userAgent] of profiles){
-  if(process.env.WEBKIT&&profile!=="iPhone")continue;
+  if(process.env.WEBKIT&&profile!=="iPhone"||process.env.PROFILE&&profile!==process.env.PROFILE)continue;
   const mobile=profile!=="PC";
-  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)).map(async spec=>{
+  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)).map(async spec=>{
    const args=spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
@@ -210,6 +219,7 @@ try {
         const recover=()=>{
           if(stamp?.question)window.input.sameAnswer(stamp.partial,text);
           if(!stamp||!window.input.accept(stamp,text))throw Error("Respaldo de prueba fuera del turno");
+          if(options.echo)window.input.suspendAuthority();
         };
         if(options.backup)setTimeout(recover,options.backup);else recover();
       }else if(!options.partial)mock.emit({type:"session.input_transcript.done",transcript:text,item_id});
@@ -262,7 +272,7 @@ try {
       assert.equal(stale.reason,"unlock_revision",JSON.stringify(stale));
       assert.equal(writes.length,0);
     }
-    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn,noise:spec.noise,...(spec.direct&&backup?{backup:spec.backup,prefix:"Quita el bloqueo"}:{})});
+    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn,noise:spec.noise,...(spec.direct&&backup?{backup:spec.backup,echo:spec.echo,prefix:spec.prefix??"Quita el bloqueo"}:{})});
     assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));

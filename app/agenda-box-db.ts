@@ -340,7 +340,7 @@ export async function createBoxAppointment(ownerId: string, input: NewAppointmen
 }
 
 /** Mover una cita de la app a otro box (y/u otra hora/duración). Si está en Google, se actualiza el evento (lugar incluido). */
-export async function updateBoxAppointment(ownerId: string, id: number, change: { boxId?: unknown; time?: unknown; day?: unknown; minutes?: unknown; professionalId?: unknown }, options: { allowOverlap?: boolean } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function updateBoxAppointment(ownerId: string, id: number, change: { boxId?: unknown; time?: unknown; day?: unknown; minutes?: unknown; professionalId?: unknown }, options: { allowOverlap?: boolean; retain?: (task: Promise<unknown>) => void } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
   const db = await database();
   const current = await db.prepare("SELECT id, patient_id, day, time, reason, minutes, box_id, professional_id FROM appointments WHERE id = ? AND owner_id = ?").bind(id, ownerId).first<{ id: number; patient_id: number | null; day: string; time: string; reason: string; minutes: number | null; box_id: number | null; professional_id: number | null }>();
   if (!current) return { ok: false, error: "Cita no encontrada." };
@@ -380,7 +380,9 @@ export async function updateBoxAppointment(ownerId: string, id: number, change: 
     // Se escribe en Google a través de la cola: si falla, queda «pendiente de sincronizar» y se reintenta sola.
     await twoWay.enqueuePending(ownerId, id, "upsert", "cambio de box/hora").catch(() => undefined);
     const { processPendingWrites } = await import("@/app/drive-oauth");
-    await processPendingWrites(ownerId).catch(() => undefined);
+    const job = processPendingWrites(ownerId).catch(() => undefined);
+    // Con `retain` la cola ya quedó escrita: Google se actualiza después de responder.
+    if (options.retain) options.retain(job); else await job;
   }
   return { ok: true };
 }

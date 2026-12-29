@@ -5,7 +5,7 @@ import {ordersDayUnlock,blockDateConflict} from "../lib/niza-dia-agenda.ts";
 import {voiceWithdrawal} from "../lib/live-voice-confirm.ts";
 import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {validOperation} from "../lib/niza-operations.ts";
-import {AgendaEcho,compatibleRecovery} from "../lib/niza-transcript-recovery.ts";
+import {OutputEcho,compatibleRecovery} from "../lib/niza-transcript-recovery.ts";
 import {validCausalTimeline} from "../lib/niza-causal-trace.ts";
 import {runCausalLab} from "../lib/niza-causal-lab.ts";
 const attempts=JSON.parse(readFileSync(new URL("./fixtures/niza-agenda-voz-29.json",import.meta.url)));
@@ -52,7 +52,7 @@ for(const [order,tool,reply] of [["Vuelve a desbloquear el 31 de diciembre","rem
 
 for(const rate of [16000,44100,48000]){
  test("solo el eco alineado de salida se descarta a "+rate+" Hz",()=>{
-  const echo=new AgendaEcho();
+  const echo=new OutputEcho();
   const remote=Float32Array.from({length:1024},(_,i)=>.2*Math.sin(i*i*.001));
   const delayed=remote.map(x=>x*.3);
   assert.ok(echo.sample(delayed,remote,rate));

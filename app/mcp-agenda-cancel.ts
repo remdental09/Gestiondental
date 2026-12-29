@@ -5,6 +5,7 @@ import { cancelLinkedAppointmentInGoogle, deleteAgendaEvent, importGoogleEvent, 
 import { dayLoad } from "@/lib/day-load";
 import { isFutureChileAppointment } from "@/lib/appointment-booking";
 import { agendaRefOf, parseAgendaRef } from "@/lib/agenda-ref";
+import type { Retain } from "@/app/after-response";
 
 /** Cancelar o eliminar por voz una cita que no es de una ficha (14-dic-2026, pedido de Luis):
  * eventos de Google (vinculados o no a una ficha) y citas de SpeakDent de pacientes que aún no se ingresan.
@@ -46,7 +47,7 @@ export async function storedEventId(ownerId: string, calendarKey: string, eventI
 
 const findRow = (rows: BoxAppointment[], source: "app" | "cal", id: number) => rows.find(row => row.source === source && row.id === id);
 
-export async function cancelAgendaEvent(ownerId: string, input: Input) {
+export async function cancelAgendaEvent(ownerId: string, input: Input, retain?: Retain) {
   const ref = parseAgendaRef(input.agendaRef);
   const action = input.action === "eliminar" ? "eliminar" : input.action === "cancelar" ? "cancelar" : null;
   if (!ref || !action) return { changed: false, error: "Falta el agendaRef de list_agenda o la acción (cancelar o eliminar)." };
@@ -74,7 +75,7 @@ export async function cancelAgendaEvent(ownerId: string, input: Input) {
   if (action === "cancelar") {
     const ok = await setBoxStatus(ownerId, row.source, row.id, "cancelada");
     if (!ok) return { changed: false, error: "No se pudo cancelar la cita." };
-    const googleSync = row.source === "app" ? await cancelLinkedAppointmentInGoogle(ownerId, row.id).catch(() => "error" as const) : "sin-cambios";
+    const googleSync = row.source === "app" ? await cancelLinkedAppointmentInGoogle(ownerId, row.id, ...(retain ? [retain] : [])).catch(() => "error" as const) : "sin-cambios";
     const after = findRow(await loadBoxAppointments(ownerId, day, day), row.source, row.id);
     const done = after?.status === "cancelada";
     return { changed: done, cancelled: done, action, agendaRef, title, day, time, status: after?.status ?? null, googleSync,
@@ -108,7 +109,7 @@ export const agendaMoveTool = {
   annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 };
 
-export async function moveAgendaEvent(ownerId: string, input: Input) {
+export async function moveAgendaEvent(ownerId: string, input: Input, retain?: Retain) {
   const ref = parseAgendaRef(input.agendaRef);
   if (!ref) return { changed: false, error: "Falta el agendaRef de list_agenda." };
   if (!isDay(input.day) || !isTime(input.time) || !isDay(input.newDay) || !isTime(input.newTime)) return { changed: false, error: "Indica día y hora actuales y la nueva fecha y hora (AAAA-MM-DD y HH:MM)." };
@@ -134,7 +135,7 @@ export async function moveAgendaEvent(ownerId: string, input: Input) {
   if (input.confirmed !== true) return { changed: false, needsConfirmation: true, appointment: { agendaRef, title, day, time, minutes }, newDay, newTime };
 
   const result = row.source === "app"
-    ? await updateBoxAppointment(ownerId, row.id, { day: newDay, time: newTime, minutes })
+    ? await updateBoxAppointment(ownerId, row.id, { day: newDay, time: newTime, minutes }, ...(retain ? [{ retain }] : []))
     : await updateAgendaEvent(ownerId, row.id, { title, day: newDay, time: newTime, minutes });
   if (!result.ok) return { changed: false, error: result.error };
   const after = findRow(await loadBoxAppointments(ownerId, newDay, newDay), row.source, row.id);

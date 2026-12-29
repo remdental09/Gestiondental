@@ -1,4 +1,5 @@
 import {tariffQuestion} from "./niza-background.ts";
+import {mentionsUnlock} from "./niza-agenda-words.ts";
 // Diagnóstico local. Nunca autoriza, reproduce ni modifica una orden.
 import {SPEAKDENT_SECTIONS} from "./speakdent-map.ts";
 import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
@@ -7,7 +8,7 @@ import type {Point} from "./niza-operation-voice.ts";
 export const intentStages={
   multiple_attempts:"Varios intentos para la misma orden",multiple_goals:"Turno con varias órdenes",voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
   voice_unclear:"Intención no identificada",voice_overflow:"Lista de herramientas parcial",
-  agenda_early_claim:"Anuncio anterior al recibo de agenda",agenda_opposite_claim:"La respuesta anuncia el cambio de agenda contrario",
+  agenda_early_claim:"Anuncio anterior al recibo de agenda",early_claim:"Anuncio anterior al recibo de la acción",agenda_opposite_claim:"La respuesta anuncia el cambio de agenda contrario",
   want_block_day:"Bloquear agenda",want_unlock_day:"Desbloquear agenda",
   want_history:"Buscar evoluciones por fecha",want_confirmations:"Consultar confirmaciones de agenda",
   want_manual:"Consultar manual de SpeakDent",want_budget_status:"Consultar estado de presupuesto",
@@ -81,7 +82,7 @@ function catalogGoal(part:string,catalog:Catalog){
 type Mode=Operation["mode"];
 type Call={signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={agenda?:"want_block_day"|"want_unlock_day";all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;earlyAgenda?:boolean;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
+type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
@@ -107,7 +108,7 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:lista|listame|muestra|muestrame|dime|lee|enumera|que)\b.*\bbotones\b/.test(part)){add("want_buttons");continue;}
     if(/\b(?:cambia|selecciona|activa|usa)\b.*\bmotor\b/.test(part)){add("want_engine");continue;}
     if(!/\b(?:no|nunca|evita|recuerdame|como|pregunta|ejemplo)\b/.test(part.split(/\b(?:porque|ya que)\b/)[0])){
-      if(/\b(?:desbloque(?:a|ar|es|alo|ala|ame|amelo|amela)|(?:quita|retira|levanta|elimina) (?:el |ese )?bloqueo|libera(?:r)? (?:el|la|ese|esa) (?:dia|agenda|fecha|\d+))\b/.test(part))
+      if(mentionsUnlock(part)&&!/\babr/.test(part)||/\b(?:desbloque(?:a|ar|es|alo|ala|ame|amelo|amela)|(?:quita|retira|levanta|elimina) (?:el |ese )?bloqueo|libera(?:r)? (?:el|la|ese|esa) (?:dia|agenda|fecha|\d+))\b/.test(part))
         add("want_unlock_day");
       else if(/\bbloque(?:a|ar|es|alo|ala|ame|amelo|amela)\b/.test(part)&&!/\b(?:usuario|cuenta|telefono|pantalla)\b/.test(part))
         add("want_block_day");
@@ -191,6 +192,9 @@ function response(text:string):Reply{
     promise:!denied&&!question&&/\b(?:voy a|ya voy|me encargo|estoy (?:trabajando|preparando|guardando|enviando|buscando|procesando)|en seguida|enseguida|dame un momento)\b/.test(s),
   };
 }
+const isCalendar=(g:Goal)=>g==="want_block_day"||g==="want_unlock_day";
+const writes=(g:Goal)=>isCalendar(g)||g.startsWith("want_save")||g.startsWith("want_send")||
+  ["want_digest","want_payment","want_periodontal","want_issue","want_book","want_move","want_cancel","want_patient","want_chart","want_discard"].includes(g);
 const specific=(goal:Goal):goal is `tool:${Tool}`=>goal.startsWith("tool:");
 const match=(goal:Goal,c:Call)=>isSection(goal)?c.tool==="open_section":specific(goal)?c.tool===goal.slice(5):(actions[goal] as readonly Tool[]).includes(c.tool);
 function evidence(goal:Goal,c:Call){
@@ -223,11 +227,13 @@ function assess(t:Turn,reason?:Signal):IntentReport{
     if(hit)attempted++;
     points.push({stage:isSection(goal)?"want_section":specific(goal)?"want_action":goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
   }
-  const calendar=goals.filter(g=>g==="want_block_day"||g==="want_unlock_day");
+  const calendar=goals.filter(isCalendar);
   const contrary=calendar.length===1&&!!answer?.agenda&&calendar[0]!==answer.agenda;
-  if(calendar.length&&t.earlyAgenda)points.push({stage:"agenda_early_claim",code:"uncertain",ms:0});
+  // Sin ninguna llamada ya lo dice «unsupported_claim»: aquí importa el orden entre anuncio y recibo.
+  const early=goals.filter(g=>t.early?.has(g)&&(isCalendar(g)||actual.some(c=>match(g,c))));
+  if(early.length)points.push({stage:early.some(isCalendar)?"agenda_early_claim":"early_claim",code:"uncertain",ms:0});
   if(contrary)points.push({stage:"agenda_opposite_claim",code:"uncertain",ms:0});
-  if(answer?.claim)points.push({stage:"said_done",code:goals.length>0&&done===goals.length&&!contrary&&!t.earlyAgenda?"ok":"uncertain",ms:0});
+  if(answer?.claim)points.push({stage:"said_done",code:goals.length>0&&done===goals.length&&!contrary&&!early.length?"ok":"uncertain",ms:0});
   if(answer?.promise)points.push({stage:"said_plan",code:"waiting",ms:0});
   if(answer?.question)points.push({stage:"asked_data",code:"waiting",ms:0});
   const report=(result:Result,signal:Signal):IntentReport=>({result,signal,mode:t.mode,at:t.at,
@@ -475,8 +481,9 @@ export class IntentMonitor {
     if(!t)return;
     if(text.trim()){
       t.answer=response(text);
-      if(t.answer.claim&&t.goals.some(g=>(g==="want_block_day"||g==="want_unlock_day")&&!t.calls.some(c=>evidence(g,c))))
-        t.earlyAgenda=true;
+      // Anunciar un cambio como hecho antes de su recibo se registra en cualquier escritura, no solo en la agenda.
+      if(t.answer.claim)for(const g of t.goals)
+        if(writes(g)&&!t.calls.some(c=>evidence(g,c)))(t.early??=new Set()).add(g);
     }
     if(final&&!t.answer?.promise)this.end(t);
     else if(!t.responses?.size&&!t.calls.some(c=>!c.result))this.arm(t,t.answer?.promise?30000:12000);
