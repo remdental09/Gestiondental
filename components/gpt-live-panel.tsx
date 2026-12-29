@@ -2785,6 +2785,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if (mobileSession && displayAllowed) mobileDisplayRequestRef.current = true;
               const internalRecord = mobileSession && item.name === "open_patient_record" && !displayAllowed;
               const internalAgenda=mobileSession && item.name==="open_agenda_date" && !displayAllowed;
+              // Lo que se oiga después de aceptar el envío no lo cambia: ruido, cortesía u otra conversación.
+              // Una negativa, otro destinatario, otra pregunta u otra ficha sí lo detienen.
+              const deliveryStands=()=>!!answerId&&answerCall&&directReview&&isDelivery(policy.tool)&&
+                reviewReplyRef.current.stands(answerId)&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                editAtCall===navigationRevision()&&withdrawalsAtCall===reviewWithdrawalsRef.current;
               const mailTurn=budgetTurnRef.current;
               const mailCurrent=()=>sameTurnAtCall() && mailTurn===budgetTurnRef.current && !transcriptFreshRef.current;
               const settledMail=()=>voiceInput &&
@@ -2793,13 +2798,15 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const mailInput=userVoiceAtRef.current??0;
               const spokenMail=budgetTranscriptFinalRef.current?utteranceRef.current:
                 hangUpRef.current.settled(Date.now())??utteranceRef.current;
-              const recovery=mobileMail&&mailCurrent()?mobileMailDecision(appointmentEmailSession.current,callArgs,spokenMail,
+              // La respuesta a la pregunta vigente ya pasó sus controles: no se vuelve a interpretar.
+              const mailAnswered=emailAction&&answerCall&&directReview;
+              const recovery=mobileMail&&!mailAnswered&&mailCurrent()?mobileMailDecision(appointmentEmailSession.current,callArgs,spokenMail,
                 mailInput,Date.now(),budgetTranscriptFinalRef.current):"missing";
-              const confirmMail=recovery==="confirm";
-              if(confirmMail)callArgs={...callArgs,confirmationId:appointmentEmailSession.current.pending?.id};
-              const reviewMail=recovery==="clarify"||recovery==="review" && (!budgetTranscriptFinalRef.current&&!settledMail() ||
+              const confirmMail=mailAnswered||recovery==="confirm";
+              if(recovery==="confirm")callArgs={...callArgs,confirmationId:appointmentEmailSession.current.pending?.id};
+              const reviewMail=recovery==="clarify"||(recovery==="review"||recovery==="ask") && (!budgetTranscriptFinalRef.current&&!settledMail() ||
                 budgetTranscriptFinalRef.current&&appointmentCommunicationRef.current!=="email");
-              const mailComplete=()=>!responseOutdated()&&mailCurrent() && (!mobileMail||mailInput===(userVoiceAtRef.current??0)) &&
+              const mailComplete=()=>mailAnswered?deliveryStands():!responseOutdated()&&mailCurrent() && (!mobileMail||mailInput===(userVoiceAtRef.current??0)) &&
                 (budgetTranscriptFinalRef.current || settledMail() || confirmMail || reviewMail || directReview);
               const channelMode=mobileMail&&recovery==="denied"?null:confirmMail||reviewMail?"email" as const:
                 emailAction && !budgetTranscriptFinalRef.current
@@ -2885,11 +2892,6 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 :!listTarget?{ok:false,saved:false,discarded:false,needsChoice:true,reason:"several_drafts",drafts:listOrder.drafts,
                   message:"Hay varios borradores en esta ficha. Pregunta cuál por sus prestaciones o título antes de actuar."}:undefined):undefined;
               const patientConflict=conflictingPatient(explicitScope,callArgs.patientId);
-              // Lo que se oiga después de aceptar el envío no lo cambia: ruido, cortesía u otra conversación.
-              // Una negativa, otro destinatario, otra pregunta u otra ficha sí lo detienen.
-              const deliveryStands=()=>!!answerId&&answerCall&&directReview&&isDelivery(policy.tool)&&
-                reviewReplyRef.current.stands(answerId)&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
-                editAtCall===navigationRevision()&&withdrawalsAtCall===reviewWithdrawalsRef.current;
               // Una voz recién oída puede ser un «no»: un momento para sus palabras, una sola vez por voz.
               let checkedVoiceAt=-Infinity;
               const hearOut=async()=>{
@@ -3287,9 +3289,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
                 const authorizedText=utteranceRef.current;
-                const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&
+                const active=async()=>{
+                  // Una voz recién oída puede ser un «no»: se escuchan sus palabras antes de enviar.
+                  if(mailAnswered)await hearOut();
+                  return orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&
                   channelEpoch===communicationEpoch.current && mailComplete() && !uiPausedRef.current && !stopLedgerRef.current.stopped && uninterrupted() &&
-                  authorizedText===utteranceRef.current && (directAgendaAction || originScope===handoffScope.current);
+                  (mailAnswered||authorizedText===utteranceRef.current) && (directAgendaAction || originScope===handoffScope.current);
+                };
                 const mailRequest:typeof fetch=async (url,init)=>{
                   const stage=init?.method==="POST"?"appointment_submit":"appointment_check";
                   const start=performance.now();

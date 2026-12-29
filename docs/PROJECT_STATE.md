@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Correo de cita por voz · 29 de diciembre de 2026
+
+En el recorrido 25c61228 la cita y la ficha estaban identificadas y el correo no salió: una respuesta que traía una orden de enviar se leyó como negativa y las dos órdenes siguientes se bloquearon. Ahora una frase que no niega el envío lleva a preguntar, nunca a bloquear, aunque no nombre el correo. Enviar sigue exigiendo un «sí» o una orden posteriores a la pregunta con el destinatario leído, o la orden completa que ya se admitía. Una negativa, otro canal, otro documento, otro destino u otro momento no envían. Tras aceptar, un ruido o un «gracias» no anulan el envío, y antes de enviar se escucha si llega un «no». Pruebas en tests/niza-correo-cita-voz.test.mjs y scripts/test-niza-correo-cita-browser.mjs, con frases de laboratorio. Falta voz y correo reales.
+
 ## Niza y SpeakDent al unísono · 29 de diciembre de 2026
 
 GPT-Live interpreta la orden. SpeakDent comprueba el destino y busca solo lo que la contradice: una negativa, otra fecha, un tramo, una serie, otra ficha u otro profesional. Las listas de palabras de `lib/niza-agenda-words.ts` ubican el verbo para leer la fecha, no autorizan ni niegan. Bloquear y desbloquear una fecha comparten `agendaOrderProblem`, y `standingAgendaOrder` conserva la orden cuando después se oye un «gracias» o una frase al paciente. Al bloquear también se contrasta el día nombrado («el viernes»), no solo el número. Un corte o el eco de Niza conservan la orden ya completada si sigue la misma ficha y conexión y no llegan palabras nuevas. `OutputEcho` protege cualquier orden cerrada, no solo las de agenda.

@@ -2,6 +2,7 @@ import {normalizeHangUp} from "./live-hangup.ts";
 import {parseAgendaRef} from "./agenda-ref.ts";
 import {askVoiceConfirmation,pendingVoiceConfirmation,revokeVoiceQuestion,type VoiceQuestion,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
 import {readEmailAloud} from "./spoken-email.ts";
+import {insistsOnSend} from "./niza-review-acceptance.ts";
 export const APPOINTMENT_EMAIL="send_appointment_email";
 export const appointmentEmailFunction={
  type:"function" as const,name:APPOINTMENT_EMAIL,strict:false,
@@ -18,28 +19,31 @@ export function appointmentMailId(ref:unknown):number|null{
 }
 const mailKey=(args:Record<string,unknown>)=>JSON.stringify([appointmentMailId(args.agendaRef),args.patientId,args.day,args.time]);
 
-// Un fragmento ambiguo permite preguntar, nunca enviar. El sí debe ser nuevo y de la misma cita.
+/** Un fragmento ambiguo permite preguntar, nunca enviar. El sí debe ser nuevo y de la misma cita.
+ * «ask» (29-dic-2026): Niza identificó la cita y la frase no niega el envío, aunque no nombre el correo («envíaselo»).
+ * El servidor comprueba el destino y se pregunta; antes se bloqueaba. */
 export function mobileMailDecision(session:AppointmentEmailSession,args:Record<string,unknown>,words:string,lastInput:number,now:number,final=false){
  const clean=normalizeHangUp(words);
  const pending=session.pending;
  if(!clean||!lastInput||(!final&&now-lastInput<1200)||now-lastInput>30000)return "missing";
+ const answers=!!pending&&now-pending.askedAt<=60000&&pending.key===mailKey(args)&&(!args.confirmationId||args.confirmationId===pending.id);
  // Una autocorrección puede iniciar una pregunta, jamás autorizar un envío.
  if(/^(?:no (?:pues|po|pu)|ya|claro)\b/.test(clean)&&/\b(?:avisarle|avisale|notificarle|notificale) al paciente\b/.test(clean)&&
     /\bcorreo\b/.test(clean)&&/\bcita\b/.test(clean)&&
     !/\b(?:no|nunca|sin|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues|todavia|mejor)\b/.test(clean.replace(/^no (?:pues|po|pu)\b/,"")))return "clarify";
- if(/\b(?:no|nunca|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues)\b/.test(clean)){
+ if(/\b(?:no|nunca|espera|detente|cancela|olvida|whatsapp|wasap|guasap|presupuesto|receta|certificado|despues)\b/.test(clean)&&
+    (!insistsOnSend(words)||/\b(?:whatsapp|wasap|guasap|presupuesto|receta|certificado)\b/.test(clean))){
    if(pending)revokeVoiceQuestion(pending.id);
    session.pending=undefined;
    return "denied";
  }
- if(pending&&now-pending.askedAt<=60000&&lastInput>pending.askedAt&&pending.key===mailKey(args)&&
-   (!args.confirmationId||args.confirmationId===pending.id)&&
+ if(answers&&lastInput>pending!.askedAt&&
    /^(?:(?:niza|ya|ok) )?(?:si|confirmo|autorizo|dale|si confirmo|si envial[oa]|si por favor|si mandal[oa])$/.test(clean))return "confirm";
  if(/\b(?:correo|mail|email|e mail)\b/.test(clean)&&/\b(?:envi\w*|mand\w*|reenvi\w*|confirmacion|recordatorio|remit\w*|avisa\w*|notifica\w*)\b/.test(clean))return "review";
- return "missing";
+ return "ask";
 }
 
-export async function sendAppointmentEmail(args:Record<string,unknown>,approved:boolean,session:AppointmentEmailSession,active:()=>boolean,request:typeof fetch=fetch,reviewOnly=false){
+export async function sendAppointmentEmail(args:Record<string,unknown>,approved:boolean,session:AppointmentEmailSession,active:()=>boolean|Promise<boolean>,request:typeof fetch=fetch,reviewOnly=false){
  const eventId=appointmentMailId(args.agendaRef),patientId=args.patientId;
  if(eventId===null||typeof patientId!=="number"||!Number.isSafeInteger(patientId)||patientId<1||typeof args.day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(args.day)||typeof args.time!=="string"||!/^\d{2}:\d{2}$/.test(args.time))
   return {sent:false,message:"Identifica la cita exacta con ficha, fecha, hora y referencia de la agenda de SpeakDent."};
@@ -55,7 +59,7 @@ export async function sendAppointmentEmail(args:Record<string,unknown>,approved:
   const part=(type:string)=>day.find(x=>x.type===type)?.value;
   const time=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(p.startAt));
   if([part("year"),part("month"),part("day")].join("-")!==args.day||time!==args.time)return {sent:false,message:"La fecha u hora de la cita cambió. Consulta la agenda."};
-  if(!active())return {sent:false,message:"Cambió la sesión. No se envió nada."};
+  if(!await active())return {sent:false,message:"Cambió la sesión. No se envió nada."};
   const review=session.reviews.get(key);
   // Primer envío: la orden expresa del turno ya lo autoriza (appointmentCommunicationBlocked la exige). Reenviar sí pregunta.
   if(reviewOnly||(p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
