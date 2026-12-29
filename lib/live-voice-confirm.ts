@@ -61,7 +61,8 @@ export function declinesClinicalWrite(text: string): boolean {
   const words = replyWords(text).replace(aboutOthers," ").replace(/ +/g," ").trim();
   return /^(?:no|no gracias|no por ahora|no todavia|no dejal[ao] asi|mejor no|despues|mas tarde|espera|esperate|alto|detente|cancela|cancelalo|cancelala)$/.test(words) ||
     /\b(?:todavia no|aun no|ahora no|espera|esperate|detente|dejalo pendiente|dejala pendiente)\b/.test(words) ||
-    /\b(?:no|nunca|jamas) (?:(?:no|la|lo|las|los|me|se|quiero|que|vayas|a|debes|por|favor) )*(?:guard|registr|marq|marc|anot|apli|confirm|anul|elimin|borr|hag|haga|cambi|modifi|corrij)\w*/.test(words) ||
+    // «No, guárdala» repite la orden: en español la negativa usa otra forma («no la guardes»).
+    /\b(?:no|nunca|jamas) (?!\w+[aei]l[ao]s?\b)(?:(?:no|la|lo|las|los|me|se|quiero|que|vayas|a|debes|por|favor) )*(?:guard|registr|marq|marc|anot|apli|confirm|anul|elimin|borr|hag|haga|cambi|modifi|corrij)\w*/.test(words) ||
     /\b(?:guard|registr|marc)\w* (?:despues|luego|mas tarde|manana)\b/.test(words);
 }
 
@@ -513,7 +514,7 @@ export function voiceWithdrawal(tool:string,kind:string,heard:string){
     if(blocksNow)return false;
   }
   // «No, desbloquea el jueves» corrige y ordena: la prohibición en español usa otra forma («no desbloquees»).
-  if(tool==="remove_agenda_block")heard=heard.replace(/(?<!\p{L})no\s*[,.;:]\s*(?=(?:desbloquea|lib[eé]ra|quita|abre|deja)(?:me|l[oa])?(?!\p{L}))/giu,"");
+  if(tool==="remove_agenda_block")heard=heard.replace(/(?<!\p{L})no\s*[,.;:]\s*(?=(?:desbloqu[eé]a|lib[eé]ra|qu[ií]ta|[aá]bre|d[eé]ja)(?:me|l[oa])?(?!\p{L}))/giu,"");
   if(tool==="remove_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|quiero|que|vayas|a|debes|por favor) )*(?:desbloqu|liber|quit|retir|levant)\w*/.test(replyWords(heard)))return true;
   const text=aboutAction(tool,heard);
   const words=replyWords(text);
