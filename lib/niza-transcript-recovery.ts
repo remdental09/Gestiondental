@@ -15,7 +15,7 @@ export const recoveryDeadlineMs=8500;
 // Permitir el final nativo tardío incluso si ya terminó el respaldo. No renueva permisos.
 export const reviewFinalWaitMs=18000;
 const clipWait=(clip:Clip)=>clip.isolatedAnswer||clip.stamp?.review?reviewFinalWaitMs:recoveryDeadlineMs;
-export type RecoveryReason="no_speech"|"busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible";
+export type RecoveryReason="no_speech"|"busy"|"quota"|"timeout"|"cancelled"|"auth"|"invalid"|"provider"|"service"|"http"|"network"|"format"|"incompatible"|"unbound";
 export type RecoveryState="requested"|"retry"|"recovered"|"failed"|"discarded"|"fragment";
 export type RecoveryDetail={id:string;ms:number;reason?:RecoveryReason};
 export class RecoveryError extends Error {readonly reason:RecoveryReason;constructor(reason:RecoveryReason){super(reason);this.reason=reason;}}
@@ -321,7 +321,8 @@ export class TranscriptRecovery {
         const isolated=stamp===c.isolatedAnswer&&!stamp.partial&&!!stamp.question&&text.trim().length>0&&text.length<=120;
         const answer=!!stamp.question&&text.length<=600&&this.env.sameAnswer?.(stamp.partial,text)===true;
         const ordinary=this.ordinary(c);
-        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)||!this.env.accept(stamp,text)){this.observe(c,"discarded","incompatible");return;}
+        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)){this.observe(c,"discarded","incompatible");return;}
+        if(!this.env.accept(stamp,text)){this.observe(c,"discarded","unbound");return;}
         if(ordinary)c.recoveredText=text;
         this.observe(c,"recovered");
       }catch(error){

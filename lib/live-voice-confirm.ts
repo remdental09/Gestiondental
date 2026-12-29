@@ -164,9 +164,25 @@ export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>
   return voicePermissionProblem(name,args,now)===undefined;
 }
 
+// La pregunta ya fijó la fecha, el tramo y el alcance. La respuesta puede repetir
+// la acción, pero no agregar otra fecha, un segundo destino o una condición.
+function confirmsAgendaUnlock(text:string){
+  if(/[¿?]/.test(text))return false;
+  // «Sí, claro» y «sí, dale, hazlo» ya eran válidos. Las cortesías por
+  // sí solas no autorizan. Dejar intactas las condiciones, horas y destinos.
+  const reply=replyWords(text)
+    .replace(/\b(?:claro que si|de acuerdo|confirmo el desbloqueo)\b/g,"si")
+    .replace(/\b(?:por favor|porfa|muchas gracias|gracias|niza|ya|claro|correcto|exacto|perfecto|esta bien|eso)\b/g," ")
+    .replace(/\s+/g," ").trim();
+  const action=reply.replace(/^(?:(?:si|dale|confirmo|confirmado|afirmativo|hazlo|procede|adelante|ok|okey|okay)(?: |$))+/,"");
+  if(!action)return !!reply;
+  return /^(?:desbloquea(?:lo|la| el horario| la hora| la agenda)?|libera(?:lo|la| el horario| la hora)|(?:quita|retira|elimina|levanta)(?:lo| el bloqueo)|confirma el desbloqueo)$/.test(action);
+}
+
 /** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */
 export function lateVoiceAffirmation(name:string,text:string):boolean {
   if(declinesClinicalWrite(text))return false;
+  if(name==="remove_agenda_block")return confirmsAgendaUnlock(text);
   if(mobileClinicalWrites.has(name))return confirmsClinicalWrite(name,text);
   const words=replyWords(text).replace(/ (?:por favor|porfa|gracias)$/,"");
   return /^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay)$/.test(words);
@@ -467,6 +483,7 @@ export function aboutAction(tool:string,text:string):string{
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  if(tool==="remove_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|quiero|que|vayas|a|debes|por favor) )*(?:desbloqu|liber|quit|retir|levant)\w*/.test(replyWords(heard)))return true;
   const text=aboutAction(tool,heard);
   const words=replyWords(text);
   if(!words)return false;

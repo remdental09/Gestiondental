@@ -1,0 +1,170 @@
+// Panel real en tres perfiles. Transporte Live, audio y escrituras interceptados.
+// Reproduce los tipos de respuesta de 8a31fb7a y ab843e47 sin atribuirles frases.
+import {createRequire} from "node:module";
+import assert from "node:assert/strict";
+const require=createRequire(import.meta.url);
+const {chromium,webkit}=require("playwright-core");
+const {build}=createRequire(require.resolve("vite/package.json"))("esbuild");
+const {outputFiles:[app]}=await build({stdin:{contents:`
+ import {GptLivePanel} from './components/gpt-live-panel';
+ // Inyectar únicamente la respuesta del transcriptor. El panel conserva los
+ // turnos, la autoridad del audio y todas las comprobaciones de la propuesta.
+ import {TranscriptRecovery} from './lib/niza-transcript-recovery';
+ const partial=TranscriptRecovery.prototype.partial;
+ TranscriptRecovery.prototype.partial=function(...a){window.input=this.env;return partial.apply(this,a);};
+ import {createRoot} from 'react-dom/client';
+ createRoot(document.querySelector('#app')).render(<GptLivePanel floating recordsReady screen={{section:'Agenda'}}/>);
+`,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-25T19:23:00Z"'},
+ plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
+const browser=process.env.WEBKIT?await webkit.launch({executablePath:process.env.WEBKIT}):await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
+const profiles=[
+ ["Android","Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"],
+ ["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"],
+ ["PC","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"]
+];
+
+const tool="remove_agenda_block";
+const args={blockId:7,revision:"r1",removeScope:"single",day:"2099-07-07",start:"10:00",end:"11:00",repeat:"none",reason:"Prueba",boxName:"Box A"};
+const cases=[
+ {answer:"Sí, desbloquéalo",partial:true,writes:1},
+ {answer:"Sí, quita el bloqueo",writes:1,omitId:true},
+ {answer:"Sí, elimínalo",writes:1},
+ {answer:"No lo desbloquees",partial:true,writes:0},
+ {answer:"Sí, pero otro día",writes:0},
+ {answer:"Sí",change:{removeScope:"series"},writes:0},
+ {answer:"Sí",change:{revision:"r2"},writes:0},
+ {answer:"Sí",later:"No, espera",partial:true,writes:0},
+ {answer:"",retry:true,writes:1},
+ {answer:"Sí, desbloquéalo",backup:0,writes:1},
+ {answer:"Sí, quita el bloqueo",backup:339,writes:1},
+ {answer:"Sí, pero mañana",backup:339,writes:0},
+ {answer:"Sí",change:{confirmationId:"equivocado"},writes:0},
+ {answer:"Sí",change:{answer:"sí"},writes:0},
+ {answer:"Sí",change:{start:"09:00"},writes:0},
+ {answer:"Sí, claro",writes:1},
+ {answer:"Sí, perfecto",partial:true,writes:1},
+ {answer:"Sí, dale, hazlo",backup:339,writes:1},
+ {answer:"Sí, perfecto, pero mañana",writes:0},
+ {answer:"Sí, claro, a las tres",partial:true,writes:0},
+ {answer:"Sí, dale, hazlo para toda la serie",backup:339,writes:0},
+];
+let failures=0;
+try {
+ for(const [profile,userAgent] of profiles){
+  if(process.env.WEBKIT&&profile!=="iPhone")continue;
+  const mobile=profile!=="PC";
+  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>!process.env.BACKUP_ONLY||spec.backup!==undefined).map(async spec=>{
+   const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
+   page.setDefaultTimeout(14000);
+   const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
+   try{
+   await page.route("**/*",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
+    const body=req.postData()?.startsWith("{")?req.postDataJSON():{};
+    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines:null}});
+    if(path==="/api/live/action"&&body.name===tool){
+     writes.push(body);
+     return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId}});
+    }
+    if(path==="/api/live/action"&&body.name==="list_agenda_blocks")
+     return route.fulfill({json:{total:1,blocks:[{...args,id:args.blockId}]}});
+    if(path==="/api/live/usage")return route.fulfill({json:{appEstimate:{sessions:0,finalized:0,seconds:0,activeSeconds:0,standbySeconds:0,amountUsd:0}}});
+    return route.fulfill({json:{}});
+   });
+  await page.goto("http://localhost/");
+  await page.evaluate(()=>{
+   // Web Audio real; senoidal de laboratorio sin contenido clínico. La transcripción se simula.
+   // Crear el grafo dentro del gesto para WebKit (la captura no usa el micrófono físico).
+   const createLabGraph=()=>{
+     if(window.testMic)return window.testMic;
+     const ctx=new AudioContext();void ctx.resume().catch(()=>{});
+     const oscillator=ctx.createOscillator(),gain=ctx.createGain(),mic=ctx.createMediaStreamDestination(),remote=ctx.createMediaStreamDestination();
+     gain.gain.value=0;oscillator.connect(gain);gain.connect(mic);oscillator.start();
+     const out=ctx.createGain();out.gain.value=0;oscillator.connect(out);out.connect(remote);window.questionGain=out;
+     window.voiceGain=gain;window.testRemote=remote.stream;window.testAudio=ctx;window.testMic=mic.stream;
+     return mic.stream;
+   };
+   document.addEventListener("click",createLabGraph,{once:true,capture:true});
+   const devices=navigator.mediaDevices;
+   Object.defineProperty(devices,"getUserMedia",{value:async()=>createLabGraph(),configurable:true});
+   Object.defineProperty(navigator,"mediaDevices",{value:devices,configurable:true});
+   window.RTCPeerConnection=class extends EventTarget {
+    iceGatheringState="complete";addTransceiver(){return {sender:{track:null,async replaceTrack(track){this.track=track}}}}close(){}
+    createOffer(){return {sdp:"v=0"}}setLocalDescription(d){this.localDescription=d}
+    createDataChannel(){const c=window.mock=new EventTarget();c.readyState="open";c.close=()=>{};c.emit=m=>c.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(m)}));c.send=s=>{
+     const e=JSON.parse(s);
+     if(e.type==="session.update")setTimeout(()=>c.emit({type:"session.updated",client_event_id:e.event_id}),50);
+     if(e.item?.type==="function_call_output")window.receipt=JSON.parse(e.item.output);
+    };return c}
+    setRemoteDescription(){this.ontrack?.({streams:[testRemote],track:testRemote.getAudioTracks()[0]});mock.dispatchEvent(new Event("open"));mock.emit({type:"session.started"});window.live=true}
+   };
+  });
+  await page.addScriptTag({content:app.text});
+  await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
+  await page.waitForFunction(()=>window.live&&window.testRemote);
+  if(spec.backup!==undefined)await page.waitForTimeout(400);
+  let seq=0;
+  const call=async(name,args,text,options={})=>{
+   const id="response-"+(++seq),item={type:"function_call",name,arguments:JSON.stringify(args),call_id:"call-"+seq};
+   await page.evaluate(({id,item,text,options})=>{
+    window.receipt=null;
+    const words=()=>{
+      if(!text)return;
+      const item_id="said-"+id;
+      if(options.afterBackup){
+        window.input.newVoice();
+        mock.emit({type:"input_audio_buffer.speech_started",item_id});
+      }
+      mock.emit({type:"session.input_transcript.delta",delta:options.prefix||text,item_id});
+      if(options.backup!==undefined){
+        const stamp=window.input.stamp();
+        const recover=()=>{
+          if(stamp?.question)window.input.sameAnswer(stamp.partial,text);
+          if(!stamp||!window.input.accept(stamp,text))throw Error("Respaldo de prueba fuera del turno");
+        };
+        if(options.backup)setTimeout(recover,options.backup);else recover();
+      }else if(!options.partial)mock.emit({type:"session.input_transcript.done",transcript:text,item_id});
+    };
+    if(!options.late)words();
+    mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
+    mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
+    if(options.late)setTimeout(words,200);
+    if(options.later)setTimeout(()=>mock.emit({type:"session.input_transcript.done",transcript:options.later,item_id:"said-"+id}),300);
+   },{id,item,text,options});
+   await page.waitForFunction(()=>!!window.receipt);
+   return page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
+  };
+
+  const backup=spec.backup!==undefined;
+  const offer=await call(tool,args,"Desbloquea el horario de prueba",backup?{backup:0,prefix:"Desbloquea el horario"}:{});
+  assert.ok(offer.confirmationId&&offer.question,JSON.stringify(offer));
+  assert.equal(writes.length,0);
+  const speak=()=>page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),offer.question);
+  await speak();
+  const approved={...args,...(spec.omitId?{}:{confirmationId:offer.confirmationId}),...spec.change};
+  let result=await call(tool,approved,spec.answer,{partial:spec.partial,late:!spec.omitId&&!backup,later:spec.later,
+    afterBackup:backup,backup:spec.backup,prefix:backup?"Sí":undefined});
+  if(spec.retry){
+    assert.equal(writes.length,0);
+    assert.ok(result.message.includes(offer.question),JSON.stringify(result));
+    await speak();
+    const repeated=await call(tool,approved,"");
+    assert.ok(!repeated.message.includes(offer.question),JSON.stringify(repeated));
+    result=await call(tool,approved,"Sí, desbloquéalo",{partial:true});
+  }
+  if(spec.writes){
+    assert.equal(result.verified,true,JSON.stringify(result));
+    assert.equal(writes[0].approved,true);
+    assert.deepEqual(writes[0].args,args);
+    await call(tool,approved,"Sí");
+  }
+  assert.equal(writes.length,spec.writes,JSON.stringify(result));
+  assert.deepEqual(errors,[]);
+  console.log("OK",profile,JSON.stringify(spec));
+  }catch(e){failures++;console.error("FALLA",profile,JSON.stringify(spec),String(e).slice(0,350),errors);}
+  finally{await page.close();}
+  }));
+ }
+ assert.equal(failures,0);
+}finally{await browser.close();}

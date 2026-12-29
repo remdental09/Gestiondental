@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Desbloqueo de agenda por voz · 29 de diciembre de 2026
+
+Los recorridos 8a31fb7a y ab843e47 registraron siete rechazos previos al envío. El diagnóstico técnico no identifica las frases originales. Al retirar un bloqueo, Niza coteja la respuesta parcial, nativa o recuperada con una sola pregunta vigente. Mantiene el mismo permiso sin renovar su plazo, aclara una vez y vuelve a verificar antes de enviarlo. El servidor sigue comprobando el bloqueo, la revisión y el alcance, y relee el resultado. El diagnóstico separa un texto incompatible del fallo al vincularlo al turno. Pruebas en tests/niza-desbloqueo.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
+
 ## Correo de recepción en el menú · 29 de diciembre de 2026
 
 Las entradas Imagenología recibida y Exámenes, pases y dispositivos médicos muestran informes@speakdent.cl debajo del título con un salto suave. Se respeta la preferencia de movimiento reducido.

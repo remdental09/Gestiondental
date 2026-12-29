@@ -2408,10 +2408,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const repeated=voiceConfirmations.repeatedOrder(item.name,callArgs,patientAtCall);
                 // La llamada puede adelantarse a las palabras de la respuesta.
                 await speechSignal.wait(()=>!!repeated&&reviewReplyRef.current.answered(repeated.confirmationId)&&reviewReplyRef.current.wordless,1500);
-                if(repeated&&reviewReplyRef.current.agreed(repeated.confirmationId))callArgs=repeated;
+                if(repeated&&(item.name==="remove_agenda_block"||reviewReplyRef.current.agreed(repeated.confirmationId)))callArgs=repeated;
+                else if(item.name==="remove_agenda_block"&&callArgs.confirmationId===undefined){
+                  const prior=voiceConfirmations.active();
+                  if(prior?.name===item.name&&prior.origin?.patient!==patientAtCall)voiceConfirmations.revoke();
+                }
               }
               const deliveryReply=voiceInput&&isDelivery(policy.tool)&&typeof callArgs.confirmationId==="string";
-              const answerCall=deliveryReply||voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
+              // La misma respuesta de desbloqueo debe pasar por los mismos controles
+              // tanto si Live cerró la frase como si llegó por el respaldo de audio.
+              const unlockReply=voiceInput&&item.name==="remove_agenda_block"&&parsedInput&&
+                (callArgs.confirmationId!==undefined||callArgs.answer!==undefined);
+              const answerCall=deliveryReply||unlockReply||voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
                 (recordSave||!budgetTranscriptFinalRef.current||transcriptFreshRef.current||!!reviewReplyRef.current.problem(String(callArgs.confirmationId)));
               const reportGate=(gate:Parameters<typeof reportReviewGate>[1],reason?:ReviewGateReason,ms=0)=>{
                 if((reviewCall||answerCall)&&!replay)reportReviewGate(observe,gate,reason,budgetTranscriptFinalRef.current,transcriptFreshRef.current,ms);
@@ -2444,21 +2452,26 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(reviewCall&&explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId)return "review_screen_target";
                   if(declinesHere())return "review_declined";
                   if(!inputTurns.replyInWindow())return "review_reply_window";
+                  if(unlockReply){
+                    if(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope())return "review_recovered_scope";
+                    const invalid=voiceConfirmations.unlockProblem(callArgs,patientAtCall);
+                    if(invalid)return invalid;
+                  }
                   return reply.problem(answerId);
                 };
                 const answering=()=>!!answerId&&!!transcriptRecovery&&(transcriptRecovery.has(budgetTurnRef.current)||transcriptRecovery.receiving(answerId));
                 const undecided=()=>{
                   const reason=problem();
                   // Una voz recién oída puede ser un «no»: sus palabras tienen un momento para llegar.
-                  if(!reason&&isDelivery(policy.tool)&&answering())return true;
+                  if(!reason&&(unlockReply||isDelivery(policy.tool))&&answering())return true;
                   return reason==="review_turn_same"||reason==="review_reply_not_affirmative"||!reason&&(transcriptFreshRef.current||performance.now()-localVoiceAt<1500||!speechSettled(600)||reply.wordless&&answering());
                 };
-                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current?4500:2500)){
+                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current?4500:2500)){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
                 const reason=replay?"review_order_binding":problem()??
-                  (isDelivery(policy.tool)&&answering()?"review_final_missing":undefined);
+                  ((unlockReply||isDelivery(policy.tool))&&answering()?"review_final_missing":undefined);
                 const waited=performance.now()-started;
                 if(!reason){
                   directReview=true;if(reviewCall||recordSave)acceptReview();else reply.grant(answerId!);
@@ -2467,10 +2480,15 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   observe("confirmation_direct","ok",waited);
                 }else{
                   const unanswered=reason==="review_turn_same";
-                  const askAgain=answerCall&&(unanswered||reason==="review_reply_not_affirmative"||reason==="review_final_missing");
+                  const unclear=unanswered||reason==="review_reply_not_affirmative"||reason==="review_final_missing";
+                  const askAgain=answerCall&&unclear&&(!unlockReply||voiceConfirmations.clarifyUnlock(answerId));
                   if(askAgain)inputTurns.asked();
+                  if(unlockReply&&!unclear&&voiceConfirmations.active()?.id===answerId)voiceConfirmations.revoke();
                   lateConfirmationStop={blocked:true,executed:false,saved:false,reason:unanswered?"transcript_pending":"confirmation_changed",
-                    message:askAgain
+                    message:unlockReply&&!askAgain
+                      ?unclear?"No ejecuté el desbloqueo. Espera otra respuesta en silencio, sin repetir la pregunta ni la acción."
+                        :"Esta llamada no ejecutó el desbloqueo. No la repitas. Ante una nueva solicitud, consulta los bloqueos y confirma el alcance."
+                      :askAgain
                       ?(unanswered?"No se oyó la respuesta y no se hizo nada. Dilo y vuelve":"No hubo un «sí» claro y no se hizo nada. Vuelve")+" a preguntar una sola vez; luego espera en silencio. "+reply.asks
                       :unanswered
                       ?"Todavía no se oyó una respuesta a la pregunta. Lo preparado sigue intacto; espera la respuesta sin repetir la acción."
@@ -3013,6 +3031,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 observe("stop_queue","blocked");
                 const cancelled={blocked:true,executed:false,message:"La pausa canceló esta operación. No se repitió al reanudar."};
                 taskStop=cancelled;
+              }
+              // Tras las esperas, volver a comprobar el permiso y el último texto.
+              // Un «no» tardío o un cambio de tramo impiden consumir el permiso.
+              if(!taskStop&&unlockReply){
+                const reason=voiceConfirmations.unlockProblem(callArgs,screenRef.current?.patientId)??
+                  reviewReplyRef.current.problem(answerId)??
+                  (transcriptFreshRef.current?"review_fresh_input":!turnIsCurrent()||!inputTurns.replyInWindow()?"review_turn_stale":undefined);
+                if(reason){
+                  reportGate("review_gate_order",reason);
+                  taskStop={blocked:true,message:"La respuesta cambió. No liberé el horario."};
+                }
               }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
