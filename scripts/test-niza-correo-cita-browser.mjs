@@ -20,7 +20,7 @@ const profiles=[
 const tool="send_appointment_email",day="2099-07-07",args={agendaRef:"app:13",patientId:42,day,time:"10:00"};
 const preview={eventId:-13,patientId:42,startAt:day+"T14:00:00Z",email:"prueba@example.invalid",from:"clinica@example.invalid",patientName:"Prueba Ficticia",day,time:"10:00",previousSentAt:null};
 // Cada paso es una llamada de Niza: lo oído antes («say»), si repite el código de la pregunta («id») y qué debe pasar.
-const ask={say:"Mándaselo",expect:"ask"},vague={say:"Envíale el correo",expect:"ask"};
+const ask={say:"Mándaselo",expect:"ask"},vague={say:"Envíale el correo",expect:"ask"},whole={say:"Envíale la confirmación de la cita por correo",final:true};
 const cases=[
  {name:"recorrido 25c61228",steps:[vague,{say:"No, envíala",id:true,expect:"again"},{say:"Sí, envíala",id:true,expect:"sent"}]},
  {name:"insiste sin código",steps:[vague,{say:"No, envíala",expect:"again"},{say:"Envíaselo",expect:"sent"}]},
@@ -41,6 +41,15 @@ const cases=[
  {name:"sin respuesta",steps:[vague,{say:"",id:true,expect:"none"},{say:"",expect:"none"}]},
  {name:"orden con ruido, sin respuesta",steps:[ask,{say:"",noise:true,expect:"none"}]},
  {name:"otra cita",steps:[vague,{say:"Sí",id:true,change:{time:"11:00"},expect:"none"}]},
+ // 29-dic-2026, 20:12, iPhone: la orden pasó, la cita respondió y el envío falló sin preguntar.
+ {name:"hora equivocada: pregunta con la real",steps:[{...whole,change:{time:"11:00"},expect:"ask",asks:"a las 10:00"},{say:"Sí",id:true,change:{time:"11:00"},expect:"sent"}]},
+ {name:"hora equivocada y negativa",steps:[{...whole,change:{time:"11:00"},expect:"ask"},{say:"No",id:true,change:{time:"11:00"},expect:"none"}]},
+ {name:"otra ficha",steps:[{...whole,change:{patientId:43},expect:"none"}]},
+ {name:"orden completa",steps:[{...whole,expect:"sent"}]},
+ {name:"por favor mientras comprueba",steps:[{...whole,later:" por favor",expect:"sent"}]},
+ {name:"gracias mientras comprueba",steps:[{...whole,later:"Gracias",expect:"sent"}]},
+ {name:"no espera mientras comprueba",steps:[{...whole,later:"No, espera",expect:"none"}]},
+ {name:"mañana mientras comprueba",steps:[{...whole,later:"Mejor mañana",expect:"none"}]},
  {name:"no lo envíes de entrada",steps:[{say:"No le envíes el correo",expect:"none"}]},
 ];
 let failures=0;
@@ -97,6 +106,7 @@ const run=async(profile,userAgent,spec)=>{
     window.receipt=null;
     const said=(name,text)=>{mock.emit({type:"input_audio_buffer.speech_started",item_id:name+id});if(text)mock.emit({type:"session.input_transcript.delta",delta:text,item_id:name+id});mock.emit({type:"input_audio_buffer.speech_stopped",item_id:name+id});};
     if(step.say)said("said-",step.say);
+    if(step.final)mock.emit({type:"session.input_transcript.done",transcript:step.say,item_id:"said-"+id});
     setTimeout(()=>{
      mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
      mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
@@ -110,7 +120,7 @@ const run=async(profile,userAgent,spec)=>{
    const sent=posts.length-before;
    if(step.expect==="sent"){assert.equal(sent,1);assert.equal(result.verified,true);assert.equal(posts.at(-1).expected.email,preview.email);}
    else assert.equal(sent,0);
-   if(step.expect==="ask"){assert.ok(result.confirmationId&&result.question&&!result.alreadyAsked);offer=result;}
+   if(step.expect==="ask"){assert.ok(result.confirmationId&&result.question&&!result.alreadyAsked);if(step.asks)assert.ok(result.question.includes(step.asks));offer=result;}
    if(step.expect==="again")assert.ok(result.message.includes(offer.question));
    if(result.question)await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),result.question);
    await page.waitForTimeout(300);

@@ -2826,7 +2826,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if (awaitsOrder) {
                 for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(performance.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
-                resumeIfNewOrder();
+                if (uiPausedRef.current && orderAfterStopRef.current.readyForCall(performance.now(),stopLedgerRef.current.takeover)) resumeUiControl(orderAfterStopRef.current.settledText);
                 stopLedgerRef.current.release(item.call_id,pauseAtCall);
               }
               // Dar cabida a la cola de la frase, incluido un «no» tardío, también en PC.
@@ -3289,12 +3289,19 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
                 const authorizedText=utteranceRef.current;
+                // Un «por favor» o «gracias» mientras se comprueba la cita no retira la orden que ya pasó sus controles.
+                const courteous=()=>{
+                  const now=utteranceRef.current,turn=budgetTurnRef.current;
+                  return voiceInput&&!withdrawn()&&(turn===mailTurn&&now!==authorizedText&&now.startsWith(authorizedText)&&onlyCourtesy(now.slice(authorizedText.length))||
+                    turn===mailTurn+1&&onlyCourtesy(now));
+                };
                 const active=async()=>{
+                  if(!mailAnswered&&courteous())await speechSignal.wait(()=>courteous()&&!phraseDone(600),1500);
                   // Una voz recién oída puede ser un «no»: se escuchan sus palabras antes de enviar.
                   if(mailAnswered)await hearOut();
                   return orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&
-                  channelEpoch===communicationEpoch.current && mailComplete() && !uiPausedRef.current && !stopLedgerRef.current.stopped && uninterrupted() &&
-                  (mailAnswered||authorizedText===utteranceRef.current) && (directAgendaAction || originScope===handoffScope.current);
+                  channelEpoch===communicationEpoch.current && (mailComplete()||!mailAnswered&&courteous()) && !uiPausedRef.current && !stopLedgerRef.current.stopped && uninterrupted() &&
+                  (mailAnswered||authorizedText===utteranceRef.current||courteous()) && (directAgendaAction || originScope===handoffScope.current);
                 };
                 const mailRequest:typeof fetch=async (url,init)=>{
                   const stage=init?.method==="POST"?"appointment_submit":"appointment_check";
@@ -3305,8 +3312,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     return res;
                   }catch(error){observe(stage,"network_or_exception",performance.now()-start);throw error;}
                 };
-                output=JSON.stringify(await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active,mailRequest,
-                  reviewMail || mobileMail && !!appointmentEmailSession.current.pending && (!confirmMail||!voiceApproved)));
+                const mailResult:Record<string,unknown>=await sendAppointmentEmail(callArgs,voiceApproved,appointmentEmailSession.current,active,mailRequest,
+                  reviewMail || mobileMail && !!appointmentEmailSession.current.pending && (!confirmMail||!voiceApproved));
+                const mailStop=(["appointment_target","appointment_address","appointment_interrupted"] as const).find(reason=>reason===mailResult.reason);
+                if(mailStop)observe(mailStop,"blocked");
+                output=JSON.stringify(mailResult);
               }
               else if (!retryReasoning && !engineCall && directCommunication) try {
                 if(item.name===APPOINTMENT_WHATSAPP){

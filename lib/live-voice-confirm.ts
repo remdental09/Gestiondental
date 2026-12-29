@@ -496,7 +496,8 @@ export const declinesAction=(tool:string,text:string)=>tool==="create_agenda_blo
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
   if(tool==="create_agenda_block"){
-    const original=replyWords(heard);
+    // «No, bloquea mañana» corrige y ordena, igual que al desbloquear; la prohibición es «no bloquees».
+    const original=replyWords(heard.replace(/(?<!\p{L})no\s*[,.;:]\s*(?=bloqu[eé]a(?:me|l[oa])?(?!\p{L}))/giu,""));
     // «Bloquea el jueves, que no quiero agendar pacientes» explica el bloqueo. Lo retira solo lo que se refiere a bloquear.
     if(/\b(?:olvidal[ao]|me retracto|ya no quiero|todavia no|aun no|detente|esperate|cancelal[ao]|dejal[ao] asi)\b|(?<!\b(?:de|en|la) )\bespera\b|^(?:no|alto)$|\bno$/.test(original))return true;
     if(/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|me|quiero|que|vayas|a|volver|vuelvas|debes|por favor) )*bloqu\w*|\b(?:mejor no|no lo hagas|no hagas nada)\b/.test(original))return true;

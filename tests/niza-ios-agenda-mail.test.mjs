@@ -37,7 +37,7 @@ test("la orden completa define el canal y solo ella habilita el correo",()=>{
   for(const text of ["no le envíes la cita por correo","no","detente","sin enviar correo"])
     assert.equal(appointmentCommunicationTurn("email",text),null);
   for(const mode of [null,"pending","whatsapp"])assert(appointmentCommunicationBlocked(mail,mode,false,"",false));
-  for(const signal of ["appointment_channel","appointment_voice","display_gate","communication_gate"])
+  for(const signal of ["appointment_channel","appointment_voice","appointment_target","appointment_address","appointment_interrupted","display_gate","communication_gate"])
     assert.equal(cause("blocked",[{stage:signal,code:"blocked",ms:0},{stage:"context",code:"blocked",ms:0}]),signal);
 });
 test("correo directo: un solo POST con la cita verificada y aceptación del proveedor",async()=>{

@@ -1050,7 +1050,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["sigue", "continua", "retoma", "hazlo ahora"], ejemplo: "Ahora sí, continúa",
     regla: "Tras detenerte, la siguiente orden hablada o escrita te reanuda: cúmplela de inmediato, sin pedir que cierre la conversación ni repetir lo que quedó sin hacer si no lo pide. Nunca leas nombres de funciones.",
     codigo: { archivo: "lib/live-order-resume.ts", contiene: "export class OrderAfterStop" },
-    origen: { fecha: "2026-12-21", motivo: "Captura de Luis: Niza quedó detenida «porque tomaste el control» y rechazó tres veces open_budget_draft; en pantalla se leían nombres de funciones. El 24 de diciembre se añadieron órdenes breves de apertura de ficha tras una pausa y el origen técnico de la detención." },
+    origen: { fecha: "2026-12-21", motivo: "Captura de Luis: Niza quedó detenida «porque tomaste el control» y rechazó tres veces open_budget_draft; en pantalla se leían nombres de funciones. El 24 de diciembre se añadieron órdenes breves de apertura de ficha tras una pausa y el origen técnico de la detención. El 29 de diciembre, en el PC, un clic pausó y se rechazaron seis llamadas seguidas porque la frase nueva no traía un verbo de la lista: tras un clic o una tecla basta que la frase no pida lo contrario (tests/niza-toma-de-control.test.mjs)." },
     prueba: "tests/niza-record-stop.test.mjs", estado: "vigente",
   },
   {

@@ -11,6 +11,17 @@ import { isStopUiOrder } from "./live-scroll-control.ts";
 
 import { normalizeHangUp } from "./live-hangup.ts";
 import { directDraftView } from "./live-show-phrase.ts";
+import { declinesClinicalWrite, voiceWithdrawal } from "./live-voice-confirm.ts";
+import { onlyCourtesy } from "./niza-order-hold.ts";
+
+/** Tras un clic o una tecla (29-dic-2026: seis órdenes seguidas rechazadas en el PC por no traer un verbo de la lista):
+ * si Niza ya convirtió la frase nueva en una llamada, solo se comprueba que la frase no pida lo contrario. */
+export function holdsBack(text: string): boolean {
+  const s = normalizeHangUp(text);
+  return s.split(" ").filter(Boolean).length < 2 || isStopUiOrder(text) || onlyCourtesy(text) || declinesClinicalWrite(text) ||
+    voiceWithdrawal("click", "effect", text) || /^(?:niza |oye )*(?:no|espera\w*|detente|alto)\b(?! \w+[aei](?:me|l[ao]s?)\b)/.test(s) ||
+    /\b(?:no|espera|detente|despues|mas tarde|todavia)$/.test(s);
+}
 
 /** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
 export function resumesWork(text: string): boolean {
@@ -78,6 +89,11 @@ export class OrderAfterStop {
 
   /** ¿Ya hay una orden nueva y completa (que no es otro «detente»)? */
   ready(now: number): boolean { return this.stopped && this.fresh && this.settled(now) && resumesWork(this.text); }
+
+  /** La llamada de Niza ya interpretó la frase nueva: tras tomar el control a mano, basta que la frase no la contradiga. */
+  readyForCall(now: number, takeover: boolean): boolean {
+    return this.ready(now) || takeover && this.stopped && this.fresh && this.settled(now) && !holdsBack(this.text);
+  }
 
   /**
    * Una llamada llegó antes de dar la frase por terminada: ¿puede ser de esa frase? Solo si su respuesta empezó después de
