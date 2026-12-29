@@ -88,7 +88,22 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, sp
     </div>;
   };
 
+  // Las citas cerradas (canceladas, reagendadas…) se listan con su estado, pero no cuentan como pacientes que vienen.
+  const coming = tomorrow.filter(item => !todayConfirmation(item.event, attendance, confirmed, declined).closed);
+  const confirmedCount = coming.filter(item => todayConfirmation(item.event, attendance, confirmed, declined).done).length;
+
   return <section aria-label="Tu día" data-testid="today-panel" className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] [&>*]:min-w-0">
+    <div className="space-y-5">
+    <div className="surface fx-rise border-l-4 border-l-[#594775]" data-testid="today-tomorrow">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold">{coming.length === 0 ? "Mañana no vienen pacientes" : coming.length === 1 ? "Mañana viene 1 paciente" : `Mañana vienen ${coming.length} pacientes`}</h2>
+        {coming.length > 0 && <p className="text-xs text-[#6e6b7b]">{confirmedCount} de {coming.length} confirmadas</p>}
+      </div>
+      {tomorrow.length > 0 && <ul className="mt-2 divide-y divide-[#f5ede6]">{tomorrow.map(item => <li key={item.event.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
+        <span className="min-w-0 truncate"><strong className="mr-2 tabular-nums">{hour(item.event.startAt)}</strong>{item.patient ? <button type="button" onClick={() => onOpenPatient(item.patient!.id)} className="font-medium text-[#594775] hover:underline">{item.patient.name}</button> : item.event.title}</span>
+        {confirmRow(item.event, item.patient)}
+      </li>)}</ul>}
+    </div>
     <div className="surface fx-rise">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">Tu día</h2>
@@ -111,12 +126,9 @@ export function TodayPanel({ patients, events, budgets, payments, clinicName, sp
       </li>)}</ul>}
       {linkError && <p role="alert" className="mt-2 text-xs text-[#a43542]">{linkError}</p>}
       {items.some(item => item.state === "pasada") && <p className="mt-3 text-xs text-[#6e6b7b]">{items.filter(item => item.state === "pasada").length} {items.filter(item => item.state === "pasada").length === 1 ? "cita ya pasó" : "citas ya pasaron"} hoy.</p>}
-      {tomorrow.length > 0 && <div className="mt-5 border-t border-[#f5ede6] pt-4" data-testid="today-tomorrow">
-        <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-semibold">Mañana · confirmar citas</h3><p className="text-xs text-[#6e6b7b]">{tomorrow.filter(item => todayConfirmation(item.event, attendance, confirmed, declined).done).length} de {tomorrow.length} confirmadas</p></div>
-        <ul className="mt-2 divide-y divide-[#f5ede6]">{tomorrow.map(item => <li key={item.event.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 truncate"><strong className="mr-2 tabular-nums">{hour(item.event.startAt)}</strong>{item.patient?.name ?? item.event.title}</span>{confirmRow(item.event, item.patient)}</li>)}</ul>
-      </div>}
       {confirmError && <p role="alert" className="mt-2 text-xs text-[#a43542]">{confirmError}</p>}
       <button type="button" onClick={onOpenAgenda} className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-[#594775] hover:underline"><CalendarClock className="size-4" aria-hidden="true" />Ver agenda completa</button>
+    </div>
     </div>
 
     <div className="space-y-5">
