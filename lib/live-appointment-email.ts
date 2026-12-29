@@ -54,15 +54,16 @@ export async function sendAppointmentEmail(args:Record<string,unknown>,approved:
   const data=await response.json() as {preview?:Preview;error?:string};
   const p=data.preview;
   if(!response.ok||!p)return {sent:false,message:data.error||"No se pudo preparar el correo."};
-  if(p.eventId!==eventId||p.patientId!==patientId||!p.startAt||!p.email||!p.from)return {sent:false,message:"La cita no corresponde a la ficha indicada o falta su correo."};
+  if(p.eventId!==eventId||p.patientId!==patientId||!p.startAt||!p.email||!p.from)return {sent:false,reason:p.email?"appointment_target":"appointment_address",message:"La cita no corresponde a la ficha indicada o falta su correo."};
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(p.startAt));
   const part=(type:string)=>day.find(x=>x.type===type)?.value;
   const time=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(p.startAt));
-  if([part("year"),part("month"),part("day")].join("-")!==args.day||time!==args.time)return {sent:false,message:"La fecha u hora de la cita cambió. Consulta la agenda."};
-  if(!await active())return {sent:false,message:"Cambió la sesión. No se envió nada."};
+  // La referencia y la ficha identifican la cita. Si Niza trae otra fecha u hora, se pregunta con la real; antes fallaba sin decirlo.
+  const moved=[part("year"),part("month"),part("day")].join("-")!==args.day||time!==args.time;
+  if(!await active())return {sent:false,reason:"appointment_interrupted",message:"Cambió la sesión. No se envió nada."};
   const review=session.reviews.get(key);
   // Primer envío: la orden expresa del turno ya lo autoriza (appointmentCommunicationBlocked la exige). Reenviar sí pregunta.
-  if(reviewOnly||(p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
+  if(reviewOnly||(moved||p.previousSentAt||review)&&(!approved||!review||review.expires<Date.now()||JSON.stringify(review.preview)!==JSON.stringify(p))){
    // La misma revisión conserva la pregunta y su plazo original. Jamás equivale a un sí.
    const prior=session.pending;
    if(prior?.offer&&prior.key===key&&Date.now()-prior.askedAt<=60000&&review&&review.expires>Date.now()&&

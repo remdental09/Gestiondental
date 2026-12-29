@@ -51,3 +51,19 @@ test("envío incierto no se repite",async()=>{
  assert.equal((await sendAppointmentEmail(args,true,session,()=>true,request)).uncertain,true);
  await sendAppointmentEmail(args,true,session,()=>true,request);assert.equal(posts,1);
 });
+
+test("otra fecha u hora de Niza se pregunta con la cita real; otra ficha no",async()=>{
+ for(const change of [{time:"11:00"},{day:"2027-01-03"}]){
+  const f=fixture(),session=newAppointmentEmailSession(),wrong={...args,...change};
+  const asked=await sendAppointmentEmail(wrong,false,session,()=>true,f.request,false);
+  assert.equal(asked.needsVoiceConfirmation,true);assert.match(asked.question,/a las 10:00/);assert.match(asked.question,/2 de enero/);
+  assert.equal((await sendAppointmentEmail(wrong,false,session,()=>true,f.request)).sent,undefined);assert.equal(f.posts(),0);
+  const yes={...wrong,confirmationId:asked.confirmationId};
+  assert.equal((await sendAppointmentEmail(yes,takeVoiceConfirmation("send_appointment_email",yes),session,()=>true,f.request)).sent,true);
+  assert.equal(f.posts(),1);
+ }
+ const f=fixture();
+ assert.equal((await sendAppointmentEmail({...args,patientId:8},false,newAppointmentEmailSession(),()=>true,f.request)).reason,"appointment_target");
+ assert.equal((await sendAppointmentEmail(args,false,newAppointmentEmailSession(),()=>false,f.request)).reason,"appointment_interrupted");
+ assert.equal(f.posts(),0);
+});

@@ -56,6 +56,8 @@ export const checkpoints={
   screen_pause:"Pantalla en pausa",context_change:"Cambio de contexto",display_gate:"Vista no solicitada",
   appointment_channel:"Falta una orden de correo de cita o se eligió otro canal",
   appointment_voice:"La orden de correo no terminó o cambió de turno",
+  appointment_target:"La cita no corresponde a la ficha indicada",appointment_address:"La ficha de la cita no tiene correo",
+  appointment_interrupted:"Se oyó otra frase mientras se comprobaba la cita",
   appointment_check:"Verificación de la cita y del destinatario",appointment_submit:"Envío del correo de cita",
   communication_gate:"Restricción de comunicación",engine_missing:"Motor no disponible",task_gate:"Acción detenida antes de ejecutar",
   record_input:"Argumentos de apertura ilegibles",record_missing:"Falta el identificador de la ficha",record_id:"Identificador de ficha inválido",
