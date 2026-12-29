@@ -54,6 +54,8 @@ export class LiveStopLedger {
   private resumedAt=Number.NEGATIVE_INFINITY;
   get pauseId(){return this.generation;}
   uninterrupted(id:number){return !this.halted&&id===this.generation;}
+  /** Un clic o una tecla del profesional la pausó; nadie le dijo «detente» ni pulsó «Detener». */
+  get takeover(){return this.halted&&(this.source==="stop_pointer"||this.source==="stop_key"||this.source==="stop_wheel");}
   get modelPause(){return this.halted&&this.source==="stop_tool";}
   // Una respuesta antigua jamás debe volver a detener una orden posterior.
   acceptsToolStop(started:number|undefined){return started===undefined||started>=this.resumedAt;}

@@ -2826,7 +2826,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if (awaitsOrder) {
                 for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(performance.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
-                resumeIfNewOrder();
+                if (uiPausedRef.current && orderAfterStopRef.current.readyForCall(performance.now(),stopLedgerRef.current.takeover)) resumeUiControl(orderAfterStopRef.current.settledText);
                 stopLedgerRef.current.release(item.call_id,pauseAtCall);
               }
               // Dar cabida a la cola de la frase, incluido un «no» tardío, también en PC.
