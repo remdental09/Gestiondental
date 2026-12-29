@@ -14,6 +14,8 @@ import { registerDevice } from "@/lib/device-register";
 import { isMedicalKind, medicalNote, MEDICAL_IMAGE_KIND, MEDICAL_LABEL, reportNote, SUMMARY_MAX, type MedicalKind } from "@/lib/report-reading";
 import { InboxSenders } from "@/components/inbox-senders";
 import { InboxUpload } from "@/components/inbox-upload";
+import { GmailReportPilot } from "@/components/gmail-report-pilot";
+import { GMAIL_REPORT_PILOT_AVAILABLE } from "@/lib/gmail-report-pilot";
 
 type PatientRef = { id: number; name: string; rut?: string };
 type Kind = "informe" | "radiografia" | "tomografia" | MedicalKind;
@@ -53,7 +55,7 @@ type AddedFile = { imageId: number; patientId: number; patientName: string; titl
 const inMode = (mode: InboxMode, item: InboxItem) => isMedicalKind(item.docKind) === (mode === "medico");
 
 /** Bandeja de lo que llegó por correo a informes@speakdent.cl o se subió desde el equipo, para asignar cada archivo a su paciente. */
-export function ReceivedImagingSection({ mode = "imagen", initialImageId = null, focusNonce, patients, onSaved, onOpenPatient, onOpenProduct, onOpenImage, onInboxChanged }: { mode?: InboxMode; initialImageId?: number | null; focusNonce?: number; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onOpenProduct?: (patientId: number, productId: number) => void; onOpenImage?: (patientId: number, imageId: number) => void; onInboxChanged: () => void }) {
+export function ReceivedImagingSection({ mode = "imagen", initialImageId = null, focusNonce, patients, onSaved, onOpenPatient, onOpenProduct, onOpenImage, onInboxChanged, gmailPilot = GMAIL_REPORT_PILOT_AVAILABLE }: { gmailPilot?: boolean; mode?: InboxMode; initialImageId?: number | null; focusNonce?: number; patients: readonly PatientRef[]; onSaved: (image: ClinicalImage) => void; onOpenPatient: (id: number) => void; onOpenProduct?: (patientId: number, productId: number) => void; onOpenImage?: (patientId: number, imageId: number) => void; onInboxChanged: () => void }) {
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -265,6 +267,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
         <button type="button" className={`${button} border border-[#d8cec6] bg-white text-[#594775]`} onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true"/>Actualizar</button>
       </div>
     </div>
+    {gmailPilot && <GmailReportPilot/>}
     <InboxUpload medical={medical} onUploaded={ids => void uploaded(ids)}/>
     <InboxSenders/>
     {notice && <p role="status" className="text-sm font-medium text-[#1d6b3a]">{notice}</p>}
