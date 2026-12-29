@@ -31,6 +31,9 @@ const series={...single,removeScope:"series",repeat:"weekly",until:"2099-08-31"}
 const occurrence={...series,removeScope:"occurrence",occurrenceDay:"2099-07-14"};
 const cases=[
  {order:"Desbloquea el día",writes:1},
+ {order:"Desbloquea el día porque no viajo, mejor pasado mañana",writes:0},
+ {order:"Desbloquea el 8/7",writes:0},
+ {order:"Desbloquea el 7/7/2099 porque el 8/7 viajo",writes:1},
  {order:"Desbloquea el día porque ya no tengo reunión",reason:"Ya no hay reunión",writes:1},
  {order:"Libera el día 7 de julio de 2099",partial:true,writes:1},
  {order:"Quita el bloqueo de ese día por razones técnicas",backup:660,writes:1},

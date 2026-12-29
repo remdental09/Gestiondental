@@ -55,3 +55,27 @@ test("el motor de gestión distingue liberar un día de retirar una serie",()=>{
   }
   assert.ok(!ordersDayUnlock("Desbloquea ayer","2026-12-28",today));
 });
+
+test("una corrección tras el motivo detiene la escritura, aunque el día inicial coincidiera",()=>{
+  for(const text of [
+    "Desbloquea mañana porque no viajo, mejor pasado mañana",
+    "Desbloquea mañana porque se canceló, perdón, el jueves",
+    "Desbloquea mañana porque no viajo, pero solo la mañana",
+    "Desbloquea el 30 porque puedo, en realidad el 31",
+    "Desbloquea mañana porque no viajo, solo de 10:00 a 11:00",
+    "Desbloquea el día por motivos técnicos, cambia al Box B",
+    "Desbloquea el 30 por motivos técnicos, no el 30 sino el 31",
+    "Desbloquea mañana porque no viajo, quita toda la serie",
+    "Desbloquea mañana porque no viajo, desbloquea el viernes"
+  ])assert.ok(take(listed(),{},text).blocked,text);
+  for(const text of ["Desbloquea mañana porque me siento mejor","Desbloquea mañana por la reunión del 31/12"])
+    assert.ok(take(listed(),{},text).args,text);
+});
+test("una fecha numérica se coteja íntegra, incluso sin año y en el cambio de año",()=>{
+  for(const text of ["Desbloquea el 31/12","Desbloquea 30/11","Desbloquea 31-12","Desbloquea 31.12","Desbloquea 31/02","Desbloquea 30/12/27","Desbloquea el 30/12/2027","Desbloquea 30/12 y 31/12"])
+    assert.ok(take(listed(),{},text).blocked,text);
+  for(const text of ["Desbloquea el 30/12","Desbloquea el 30-12","Desbloquea 30.12","Desbloquea el 30/12/2026","Desbloquea 2026-12-30"])
+    assert.equal(take(listed(),{},text).args?.day,day,text);
+  assert.ok(ordersDayUnlock("Desbloquea el 2/1","2027-01-02",today));
+  assert.ok(!ordersDayUnlock("Desbloquea el 2/1","2028-01-02",today));
+});

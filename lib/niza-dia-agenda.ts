@@ -8,7 +8,7 @@ type Context={turn:number;scope:number;patient?:number|null};
 const stop=(message:string)=>({blocked:true as const,executed:false as const,message});
 const readAgain=()=>stop("Consulta internamente list_agenda_blocks solo para el día pedido y usa el bloqueo vigente. No pidas motivo, códigos ni confirmación.");
 const choose=()=>stop("No liberé ningún horario. Aclara solo qué día, horario o agenda quiere liberar, sin pedir motivos.");
-const fold=(text:string)=>text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}:/-]+/gu," ").trim();
+const fold=(text:string)=>text.replace(/(\d)\.(?=\d)/g,"$1/").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}:/-]+/gu," ").trim();
 
 const unlockVerb=/\b(?:desbloque(?:a|ar|es|alo|ala|ame|amelo|amela)|(?:quita|retira|elimina|levanta|saca|borra)(?:r|me|s)? (?:el |ese |este )?bloqueo|libera(?:r|me)? (?:el |la |mi |ese |esa |este |esta )?(?:dia|fecha|agenda|hora|horario|bloqueo))\b/;
 function commandPart(text:string){
@@ -25,6 +25,35 @@ function commandPart(text:string){
   return said.slice(start).split(/\b(?:porque|ya que|por (?!la (?:manana|tarde|noche)|favor|hoy|manana|el dia|una hora|media hora)|debido a|pues|que ya|es que|ahora puedo|ya no|ya puedo|ya se)\b/)[0].trim();
 }
 
+// La explicación puede mencionar otra fecha. Una rectificación, un segundo
+// mandato o un cambio de alcance se evalúan antes de separar esa explicación.
+function changesUnlock(said:string){
+  const first=said.match(unlockVerb);
+  if(!first)return true;
+  const tail=said.slice((first.index??0)+first[0].length);
+  return unlockVerb.test(tail)||
+    /\b(?:pero|salvo|excepto|perdon|corrijo|corrige|cambia|cambialo|quise decir|quiero decir|en realidad|en vez de|mas bien|sino|otro dia|otra fecha|toda la serie|todos los dias|mejor (?!de salud)|no (?:el|la|ese|esa|hoy|manana)|solo (?:de|la|el|desde|hasta|entre)|solamente (?:de|la|el|desde|hasta|entre))\b/.test(tail);
+}
+
+// Una fecha corta designa la próxima fecha válida, nunca cualquier año ni
+// el día que el modelo eligió por defecto. Las formas incompletas no autorizan.
+function dateMatches(command:string,day:string,today:string){
+  const numeric=command.match(/\b\d+(?:[/-]\d+)+\b/g)??[];
+  if(numeric.length>1)return false;
+  if(numeric.length){
+    const raw=numeric[0];
+    const short=/^(\d{1,2})[/-](\d{1,2})$/.exec(raw);
+    if(!short)return spokenDate(raw,today)===day;
+    const md=short[2].padStart(2,"0")+"-"+short[1].padStart(2,"0");
+    const year=Number(today.slice(0,4))+(md<today.slice(5)?1:0);
+    return spokenDate(year+"-"+md,today)===day;
+  }
+  const date=spokenDate(command,today)??relativeDay(command,today);
+  if(date&&date!==day)return false;
+  const number=command.match(/\b(?:dia|el|del) (\d{1,2})\b(?![:/-])/);
+  return !number||Number(number[1])===Number(day.slice(-2));
+}
+
 // Una explicación del profesional nunca sustituye el motivo del bloqueo ni cambia
 // la fecha. Las negativas y rectificaciones se comprueban sobre la orden completa.
 export function ordersDayUnlock(text:string,day:string,today:string){
@@ -32,15 +61,12 @@ export function ordersDayUnlock(text:string,day:string,today:string){
   const said=fold(text);
   if(/\b(?:mejor no|no lo hagas|detente|espera|dejalo bloqueado|manten(?:lo)? bloqueado|no desbloquees|no lo desbloquees|no hagas nada)\b/.test(said))return false;
   if(/\b(?:no|cancelalo|cancela eso|cancela el desbloqueo|dejalo asi)$/.test(said))return false;
+  if(changesUnlock(said))return false;
   const command=commandPart(text);
-  if(!command||/\b(?:no|nunca|pero|excepto|salvo|si|otro dia|otra fecha|mejor|en vez de|serie|todos los|cada semana|toda la semana|solo la mitad|hasta|desde|telefono|celular|cuenta|pantalla|usuario|clave|paciente|cita|ficha|correo)\b/.test(command))return false;
+  if(!command||/\b(?:no|nunca|si|mejor|serie|todos los|cada semana|toda la semana|solo la mitad|hasta|desde|telefono|celular|cuenta|pantalla|usuario|clave|paciente|cita|ficha|correo)\b/.test(command))return false;
   if(/\bla (?:manana|tarde|noche)\b|\b(?:a las?|entre las|solo de|solo las|de las|media jornada|medio dia|mediodia|una hora|media hora|un rato|un tramo)\b|\bde \w+ a \w+/.test(command))return false;
-  const explicit=command.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/)?.[0];
   if(/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2}) (?:y|o) (?:el |pasado )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2})\b/.test(command))return false;
-  const date=spokenDate(explicit??command,today)??relativeDay(command,today);
-  if(explicit&&!date||date&&date!==day)return false;
-  const number=command.match(/\b(?:dia|el|del) (\d{1,2})\b(?![:/-])/);
-  return !number||Number(number[1])===Number(day.slice(-2));
+  return dateMatches(command,day,today);
 }
 
 /** Lectura del propio canal, nunca de una ficha ni del texto que proponga Live.
