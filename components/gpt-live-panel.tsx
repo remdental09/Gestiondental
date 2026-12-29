@@ -2039,15 +2039,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         }
         const inputEvent=recovered??(startsInChat?{message,begin:false}:inputTurns.read(message,performance.now(),isBudgetSaveDenied));
         const causalStage=channelCausalStage(message);
-        // Un segundo cierre con otras palabras nunca autoriza nada. Si llega
-        // mientras se comprueba el día, invalida esa lectura incluso si Live
-        // ya cerró el elemento y el correlador descarta el cierre repetido.
-        if(!startsInChat&&!recovered&&causalStage==="final"){
+        // Un cierre aceptado que cambia las palabras invalida la lectura en curso.
+        // Los cierres contradictorios descartados quedan vinculados a su orden en LiveInputTurns.
+        if(!startsInChat&&!recovered&&inputEvent&&causalStage==="final"){
           const wire=message.type==="response.event"&&message.event&&typeof message.event==="object"?
             message.event as Record<string,unknown>:message;
           const text=String(wire.transcript??wire.text??"").trim();
-          if(text&&text!==utteranceRef.current.trim()&&
-            (inputEvent||wire.item_id===finalTranscriptItemRef.current))dayInputRevision++;
+          if(text&&text!==utteranceRef.current.trim())dayInputRevision++;
         }
         if(causalStage&&!recovered)monitor.channelEvent(!inputEvent?(causalStage==="final"?"final_rejected":"rejected_event"):
           causalStage==="final"&&!heardWords(inputEvent.message)?"final_empty":causalStage);
@@ -3078,7 +3076,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               let commitDay:(()=>boolean)|undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
                 const issue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()?"unlock_turn":
-                  !orderAlive()||!uninterrupted()?"unlock_corrected":
+                  !orderAlive()||!uninterrupted()||voiceInput&&inputTurns.finalContradicted()?"unlock_corrected":
                   originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
                   transcriptFreshRef.current||voiceInput&&(!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
                 const ctx={turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall};

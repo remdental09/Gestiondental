@@ -15,7 +15,7 @@ export function unlockStop(reason:UnlockStop){
 }
 const fold=(text:string)=>text.replace(/(\d)\.(?=\d)/g,"$1/").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}:/-]+/gu," ").trim();
 
-const unlockVerb=/\b(?:desbloque(?:a|ar|es|alo|ala|ame|amelo|amela)|(?:quita|retira|elimina|levanta|saca|borra)(?:r|me|s)? (?:el |ese |este )?bloqueo|libera(?:r|me)? (?:el |la |mi |ese |esa |este |esta )?(?:dia|fecha|agenda|hora|horario|bloqueo))\b/;
+const unlockVerb=/\b(?:desbloque(?:a|ar|es|alo|ala|ame|amelo|amela)|(?:quita|retira|elimina|levanta|saca|borra)(?:r|me|s)? (?:el |ese |este )?bloqueo|libera(?:r|me)? (?:el |la |mi |ese |esa |este |esta )?(?:dia|fecha|agenda|hora|horario|bloqueo)|libera(?:r|me)? el (?=\d{1,2} de ))\b/;
 const reasonBoundary=/\b(?:porque|ya que|por (?!la (?:manana|tarde|noche)|favor|hoy|manana|el dia|una hora|media hora)|debido a|pues|que ya|que no (?:voy|viajo|tengo|salgo|puedo|hay|necesito)|es que|ahora puedo|ya no|ya puedo|ya se)\b/;
 function commandPart(text:string){
   const said=fold(text);
@@ -97,6 +97,10 @@ function orderProblem(text:string,day:string,today:string):UnlockStop|undefined{
   if(!command||/\b(?:no|nunca|si|mejor|serie|todos los|cada semana|toda la semana|solo la mitad|hasta|desde|telefono|celular|cuenta|pantalla|usuario|clave|paciente|cita|ficha|correo)\b/.test(command))return "unlock_order";
   if(/\bla (?:manana|tarde|noche)\b|\b(?:a las?|entre las|solo de|solo las|de las|media jornada|medio dia|mediodia|una hora|media hora|un rato|un tramo)\b|\bde \w+ a \w+/.test(command))return "unlock_hours";
   if(/\b(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2}) (?:y|o) (?:el |pasado )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2})\b/.test(command))return "unlock_order";
+  // Sin «día» ni «agenda», exigir una fecha completa y válida, sin otro destino.
+  if(/^libera(?:r|me)? el \d/.test(command)&&
+    (!/^libera(?:r|me)? el \d{1,2} de [a-z]+(?: (?:de|del) \d{4})?(?: por favor)?$/.test(command)||
+      spokenDate(command,today)!==day))return "unlock_date";
   return dateMatches(command,day,today)?undefined:"unlock_date";
 }
 

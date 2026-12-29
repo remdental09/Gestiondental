@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {LiveInputTurns} from "../lib/live-transcript-turn.ts";
 import {technicalFailure} from "../lib/niza-operation-client.ts";
-import {ListedDayUnlock,checkedUnlock} from "../lib/niza-dia-agenda.ts";
+import {ListedDayUnlock,checkedUnlock,ordersDayUnlock} from "../lib/niza-dia-agenda.ts";
 import {tools,signals,cause} from "../lib/niza-operations.ts";
 import {dispatchPlan} from "../lib/niza-dispatch.ts";
 import {TurnEffects} from "../lib/niza-execution.ts";
@@ -166,4 +167,30 @@ test("7f9aaf01 · creación verificada, retiro con voz final y listado posterior
  const sent=listed();
  assert.ok(take(sent).args);
  assert.equal(sent.lookup(args,"Desbloquea mañana",ctx,today,5000),undefined);
+});
+
+test("un segundo final contradictorio revoca también los reintentos hasta oír otra orden",()=>{
+ const input=new LiveInputTurns();
+ const final={type:"session.input_transcript.done",event_id:"f1",item_id:"a",transcript:"Desbloquea ese día"};
+ input.read(final,1);
+ input.read({...final,transcript:"Desbloquea ese día."},2);
+ assert.equal(input.finalContradicted(),false);
+ assert.equal(input.read({type:"response.event",event:{...final,transcript:"No, espera"}},3),null);
+ assert.equal(input.finalContradicted(),true);
+ input.read({type:"response.created",response:{id:"otra"}},4);
+ input.read({type:"input_audio_buffer.speech_started",item_id:"b"},5);
+ assert.equal(input.finalContradicted(),true);
+ input.read({...final,event_id:"f2",item_id:"b",transcript:"Libera mañana"},6);
+ assert.equal(input.finalContradicted(),false);
+ input.read({...final,event_id:"f3",transcript:"No, espera"},7);
+ assert.equal(input.finalContradicted(),false);
+});
+
+test("libera el 7 de julio necesita una fecha completa, válida y única",()=>{
+ const accepts=t=>ordersDayUnlock(t,"2027-07-07","2027-03-10");
+ assert.ok(accepts("Libera el 7 de julio"));
+ assert.ok(accepts("Niza, libera el 7 de julio de 2027 porque ya no viajo"));
+ for(const phrase of ["Libera el 7","Libera el 7 de agosto","Libera el 7 de julio de 2028","Libera el 7 de prueba",
+   "Libera el 7 de julio y el 7 de agosto","Libera el 7 de julio solo por la tarde","Libera el 7 de julio mi cita",
+   "No liberes el 7 de julio","Recuérdame liberar el 7 de julio"]) assert.equal(accepts(phrase),false,phrase);
 });

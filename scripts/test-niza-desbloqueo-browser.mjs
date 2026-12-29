@@ -49,7 +49,7 @@ const cases=[
  {direct:true,order:"Desbloquea ese día",compact:true,writes:0,reads:0},
  {direct:true,order:"No desbloquees el 7 de julio de 2099",compact:true,writes:0,reads:0},
  {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,offline:true,writes:0,reads:1},
- {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,later:"No, espera",writes:0,reads:1},
+ {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,later:"No, espera",repeatWithdrawn:true,writes:0,reads:1},
  {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,newTurn:true,later:"No, espera",writes:0,reads:1},
  ...variants.flatMap(order=>[true,false].map(partial=>({order,partial,writes:1}))),
  {order:"Desbloquea ese día",compact:true,partial:true,writes:1},
@@ -243,6 +243,15 @@ try {
     }
     assert.equal(writes.length,spec.writes,JSON.stringify(result));
     if(spec.direct)assert.deepEqual(reads,spec.reads?[{from:day,to:day}]:[],JSON.stringify(result));
+    if(spec.repeatWithdrawn){
+      const repeated=await call(tool,request,"");
+      assert.equal(writes.length,0,JSON.stringify(repeated));
+      assert.equal(reads.length,1,JSON.stringify(repeated));
+      const renewed=await call(tool,request,"Libera el 7 de julio de 2099");
+      assert.equal(renewed.verified,true,JSON.stringify(renewed));
+      assert.equal(writes.length,1);
+      assert.deepEqual(writes[0].args,args);
+    }
     assert.deepEqual(errors,[]);
     console.log("OK",profile,JSON.stringify(spec));
     return;

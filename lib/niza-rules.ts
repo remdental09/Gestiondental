@@ -1465,7 +1465,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "desbloqueo-dia-orden", tipo: "confirmacion", motores: "gestion",
     orden: ["desbloquea", "quita el bloqueo", "libera el día"], ejemplo: "Desbloquea el día",
-    regla: "Libera un día inequívoco con la orden, sin motivo, códigos ni confirmación. Si falta la lectura, comprueba ese día internamente. Conserva la serie y verifica el resultado.",
+    regla: "Libera un día inequívoco con la orden, sin motivo, códigos ni confirmación. Si falta la lectura, comprueba ese día internamente. Una corrección tardía invalida la orden y sus reintentos. Conserva la serie y verifica el resultado.",
     codigo: { archivo: "lib/niza-dia-agenda.ts", contiene: "ListedDayUnlock" },
     origen: { fecha: "2026-12-29", motivo: "La confirmación extra y el intento antes de listar en 7f9aaf01 impedían liberar el día." },
     prueba: "tests/niza-dia-agenda.test.mjs", estado: "vigente",
