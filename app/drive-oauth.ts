@@ -2047,13 +2047,13 @@ export async function processPendingWrites(ownerId?: string, round = 0): Promise
         const patched = await googleApi<{ updated?: string; iCalUID?: string }>(token, url + "?fields=id,updated,iCalUID", { method: "PATCH", body: JSON.stringify({ status: "confirmed", summary, ...boxFields(appointment.box, appointment.professional), start: { dateTime: wall(startIso), timeZone: "America/Santiago" }, end: { dateTime: wall(endIso), timeZone: "America/Santiago" } }) });
         await database().prepare("UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, status = 'confirmed', imported_at = ? WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(summary, startIso, endIso, now(), owner, link.calendar_id, link.event_id).run();
         // La cita pudo cambiar mientras Google respondía: lo escrito ya no vale y se repite con lo último guardado en SpeakDent.
-        const latest = await database().prepare("SELECT a.day, a.time, a.minutes, a.reason, COALESCE(aa.status, '') AS status FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.id = ? AND a.owner_id = ?").bind(item.appointment_id, owner).first<{ day: string; time: string; minutes: number | null; reason: string; status: string }>();
+        const latest = await database().prepare("SELECT a.day, a.time, a.minutes, a.reason, b.name AS box, COALESCE(pr.name, a.professional) AS professional, COALESCE(aa.status, '') AS status FROM appointments a LEFT JOIN treatment_boxes b ON b.id = a.box_id AND b.owner_id = a.owner_id LEFT JOIN professionals pr ON pr.id = a.professional_id AND pr.owner_id = a.owner_id LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.id = ? AND a.owner_id = ?").bind(item.appointment_id, owner).first<{ day: string; time: string; minutes: number | null; reason: string; box: string | null; professional: string | null; status: string }>();
         if (!latest || latest.status === "cancelada") {
           await twoWay.enqueuePending(owner, item.appointment_id, "delete", "cancelada durante la escritura", { googleSub: link.google_sub, calendarId: link.calendar_id, eventId: link.event_id });
           changedMeanwhile = true;
           continue;
         }
-        if (latest.day !== appointment.day || latest.time !== appointment.time || latest.minutes !== appointment.minutes || latest.reason !== appointment.reason) {
+        if ((["day", "time", "minutes", "reason", "box", "professional"] as const).some(field => latest[field] !== appointment[field])) {
           await twoWay.markAppChanged(owner, item.appointment_id); // el eco de esta escritura no es un cambio hecho en Google
           await twoWay.enqueuePending(owner, item.appointment_id, "upsert", "cambió durante la escritura");
           changedMeanwhile = true;

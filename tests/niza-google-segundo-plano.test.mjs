@@ -60,3 +60,18 @@ test('cancelar mientras Google recibe el cambio de hora: el evento no revive', a
   assert.deepEqual(c.writes().map(x => x.method), ['PATCH', 'DELETE']);
   assert.equal(c.pending(), 0);
 });
+
+test('cambiar solo el box o el profesional mientras Google responde: Google recibe el último', async () => {
+  for (const [column, table, label] of [['box_id', 'treatment_boxes', 'Box Dos'], ['professional_id', 'professionals', 'Profesional Dos']]) {
+    const c = await linked();
+    const required = c.sqlite.prepare(`PRAGMA table_info(${table})`).all().filter(x => x.notnull && x.dflt_value === null && !x.pk && !['owner_id', 'name'].includes(x.name));
+    c.sqlite.prepare(`INSERT INTO ${table} (id, owner_id, name${required.map(x => ', ' + x.name).join('')}) VALUES (2, 'owner', ?${required.map(() => ", '1'").join('')})`).run(label);
+    await c.move(NEW_DAY, '11:00');
+    c.whilePatching(() => { c.sqlite.prepare(`UPDATE appointments SET ${column} = 2 WHERE id = 1`).run(); c.load('@/app/calendar-two-way').enqueuePending('owner', 1, 'upsert', 'cambio'); });
+    await c.processPendingWrites('owner');
+    const patches = c.writes().filter(x => x.method === 'PATCH');
+    assert.equal(patches.length, 2, column);
+    assert.ok(!JSON.stringify(patches[0].body).includes(label) && JSON.stringify(patches[1].body).includes(label), column);
+    assert.equal(c.pending(), 0);
+  }
+});
