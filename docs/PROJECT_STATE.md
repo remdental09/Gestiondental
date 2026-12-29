@@ -2,7 +2,7 @@
 
 ## Correo de cita por voz · 29 de diciembre de 2026
 
-En el recorrido 25c61228 la cita y la ficha estaban identificadas y el correo no salió: una respuesta que traía una orden de enviar se leyó como negativa y las dos órdenes siguientes se bloquearon. Ahora una frase que no niega el envío lleva a preguntar, nunca a bloquear, aunque no nombre el correo. Enviar sigue exigiendo un «sí» o una orden posteriores a la pregunta con el destinatario leído, o la orden completa que ya se admitía. Una negativa, otro canal, otro documento, otro destino u otro momento no envían. Tras aceptar, un ruido o un «gracias» no anulan el envío, y antes de enviar se escucha si llega un «no». Pruebas en tests/niza-correo-cita-voz.test.mjs y scripts/test-niza-correo-cita-browser.mjs, con frases de laboratorio. Falta voz y correo reales.
+En el recorrido 25c61228 la cita y la ficha estaban identificadas y el correo no salió: una respuesta que traía una orden de enviar se leyó como negativa y las dos órdenes siguientes se bloquearon. Ahora una frase que no niega el envío lleva a preguntar, nunca a bloquear, aunque no nombre el correo. Enviar sigue exigiendo un «sí» o una orden posteriores a la pregunta con el destinatario leído, o la orden completa que ya se admitía. Una negativa, otro canal, otro documento, otro destino u otro momento no envían. Tras aceptar, un ruido o un «gracias» no anulan el envío, y antes de enviar se escucha si llega un «no», otro momento, otro canal u otro destino. Pruebas en tests/niza-correo-cita-voz.test.mjs y scripts/test-niza-correo-cita-browser.mjs, con frases de laboratorio. Falta voz y correo reales.
 
 ## Niza y SpeakDent al unísono · 29 de diciembre de 2026
 

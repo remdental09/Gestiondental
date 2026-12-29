@@ -40,3 +40,10 @@ test("un «no» que llega durante la comprobación detiene el envío",async()=>{
  const result=await sendAppointmentEmail(args,true,newAppointmentEmailSession(),async()=>{await new Promise(r=>setTimeout(r,5));return false;},request);
  assert.equal(result.sent,false);assert.equal(posts,0);
 });
+test("después de aceptar, cambiar el momento, el canal o el destino retira el envío; una cortesía no",()=>{
+ const after=(first,late)=>{const r=reply(first);r.grant("x");assert(r.stands("x"));r.hear(3,late);return r.stands("x");};
+ for(const text of ["Envíalo mañana","Envíalo por WhatsApp","Por WhatsApp","Mañana","Después","Mándaselo a otro correo","Envía la receta","No","No, envíala"])
+  assert.equal(after("Sí",text),false,text);
+ for(const text of ["Gracias","Gracias, muy amable","Envíalo","Mañana viene el técnico","Abre la boca, por favor"])
+  assert.equal(after("Sí",text),true,text);
+});

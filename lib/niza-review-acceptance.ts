@@ -172,7 +172,7 @@ export class ReviewReply {
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(this.granted){
-      if(this.withdraws(text)||this.redirects(said)){this.withdrawn=true;this.affirmed=false;}
+      if(this.withdraws(text)||this.redirects(said)||this.reschedules(said)){this.withdrawn=true;this.affirmed=false;}
       else if(this.withdrawn&&this.affirms(text)){this.withdrawn=this.granted=false;this.affirmed=true;}
       return;
     }
@@ -186,6 +186,13 @@ export class ReviewReply {
   private redirects(said:string){
     return /\barroba\b|\b(?:otr[ao]|nuev[ao]) (?:correo|mail|email|direccion|casilla|destinatario|persona|paciente)\b|\b(?:correo|mail|email|direccion|casilla) (?:de|del|personal)\b/.test(said)||
       /^(?:a|al|para)(?! ver\b) \w/.test(said)&&!neutralTail(said)&&changesSend(said,this.question);
+  }
+  /** Ya aceptado, otra orden de enviar con otro momento, canal, documento o destino reemplaza a la primera.
+   * Una conversación que solo menciona «mañana» no. */
+  private reschedules(said:string){
+    return /\b(?:re)?(?:envi|mand|remit)\w*\b/.test(said)&&changesSend(dropTail(said),this.question)||
+      /^(?:(?:pero|por|via|mejor) )*(?:whats?app|wh?atsap|wasap|guasap|guatsap|wsp)$/.test(said)||
+      /^(?:manana|despues|luego|mas tarde|mas rato|otro dia)$/.test(dropTail(said));
   }
   /** El envío pasó sus controles con esta respuesta. */
   grant(id:string){if(this.awaits(id)&&sends.has(this.name)&&!this.problem(id))this.granted=true;}
