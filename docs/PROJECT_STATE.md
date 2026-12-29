@@ -1,8 +1,10 @@
 # Estado del proyecto
 
-## Desbloqueo de agenda por voz · 29 de diciembre de 2026
+## Ediciones y desbloqueo de agenda · 29 de diciembre de 2026
 
-El recorrido d14a972c mostró que, tras leer el bloqueo, la segunda pregunta impedía desbloquear el día. Por orden del profesional, una fecha inequívoca se libera sin pedir motivo ni otro «sí». Niza usa los datos originales del listado vigente y solo retira la fecha de una serie. El servidor mantiene permisos, revisión, control de ocurrencia y relectura. Si el alcance es ambiguo, solo se aclara el destino. Una serie completa sigue necesitando confirmación. Los recorridos 8a31fb7a y ab843e47 sustentan las protecciones de la confirmación cuando corresponde. Pruebas en tests/niza-dia-agenda.test.mjs, tests/niza-desbloqueo.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
+En 8a39c33c la lectura terminó bien y el desbloqueo se detuvo antes del envío. En 9b0d51e3 hubo un veto previo al preparar un presupuesto. Ambos tenían entrada parcial. Las trazas no identifican las palabras ni la causa exacta. Tras d14a972c, una fecha inequívoca se libera con la orden, sin motivo ni otro «sí». La agenda completa el identificador, la revisión y el motivo desde su propia consulta. Si cambia el destino, se detiene. En una serie solo se retira esa fecha. La serie entera conserva su confirmación y el servidor comprueba permisos, versión y resultado.
+
+Las ediciones comparten recuperación de entrada, reserva y seguimiento. Una interrupción previa al envío conserva el paso. Un resultado incierto exige relectura. El diagnóstico distingue destino, vigencia y estado de la tarea con códigos cerrados. Pruebas en tests/niza-edicion-vigente.test.mjs, tests/niza-dia-agenda.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
 
 ## Correo de recepción en el menú · 29 de diciembre de 2026
 

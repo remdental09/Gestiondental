@@ -29,7 +29,29 @@ const single={blockId:7,revision:"r1",removeScope:"single",day:"2099-07-07",star
 // Las frases son de laboratorio. La confirmación anterior se sigue probando en series.
 const series={...single,removeScope:"series",repeat:"weekly",until:"2099-08-31"};
 const occurrence={...series,removeScope:"occurrence",occurrenceDay:"2099-07-14"};
+// 8a39c33c: lista correcta, orden parcial y sin respaldo. Las frases y fechas
+// solo prueban el filtro. El recorrido no contiene palabras del profesional.
+const variants=[
+ "Desbloquea solo el día 7 de julio de 2099",
+ "Necesito que me desbloquees el día 7 de julio de 2099",
+ "Desbloquea el día 7 de julio de 2099, que no voy a viajar",
+ "Por razones técnicas, libera la agenda del 7 de julio de 2099",
+];
 const cases=[
+ ...variants.flatMap(order=>[true,false].map(partial=>({order,partial,writes:1}))),
+ {order:"Desbloquea ese día",compact:true,partial:true,writes:1},
+ {order:"Desbloquea ese día porque se abrió la agenda",compact:true,writes:1},
+ {order:"Desbloquea ese día porque la reunión a las 10 se canceló",compact:true,writes:1},
+ {order:"Recuérdame desbloquear ese día",compact:true,writes:0},
+ {order:"Desbloquea ese día porque no viajo, solo en el Box B",compact:true,writes:0},
+ {order:"Desbloquea el 8",compact:true,writes:0},
+ {order:"Desbloquea ese día",compact:true,partial:true,repair:true,writes:1},
+ {order:"Desbloquea el día 14 de julio de 2099",compact:true,occurrence:true,writes:1},
+ {order:"Desbloquea ese día",compact:true,multiple:true,writes:0},
+ {order:"Desbloquea ese día",compact:true,partial:true,later:"No lo desbloquees",writes:0},
+ {order:"Desbloquea solo la tarde",compact:true,writes:0},
+ {order:"¿Cómo puedo desbloquear ese día?",compact:true,writes:0},
+ {order:"Desbloquea ese día",compact:true,change:{revision:"otra"},writes:0},
  {order:"Desbloquea el día",writes:1},
  {order:"Desbloquea el día porque no viajo, mejor pasado mañana",writes:0},
  {order:"Desbloquea el 8/7",writes:0},
@@ -94,7 +116,7 @@ try {
     if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines:null}});
     if(path==="/api/live/action"&&body.name===tool){
      writes.push(body);
-     return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId}});
+     return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId,...(args.occurrenceDay?{occurrenceDay:args.occurrenceDay,seriesPreserved:true}:{})}});
     }
     if(path==="/api/live/action"&&body.name==="list_agenda_blocks")
      return route.fulfill({json:{total:spec.multiple?2:1,blocks:[{...args,id:args.blockId},...(spec.multiple?[{...args,id:17}]:[])]}});
@@ -168,10 +190,16 @@ try {
   const backup=spec.backup!==undefined;
   if(spec.order){
     const day=args.occurrenceDay??args.day;
-    const request={...args,reason:spec.reason,...spec.change};
+    const request=spec.compact?{day,removeScope:args.removeScope,...(spec.occurrence?{occurrenceDay:day}:{}),...spec.change}:
+      {...args,reason:spec.reason,...spec.change};
     const read=await call("list_agenda_blocks",{from:day,to:day},spec.missing?"Consulta ese día":spec.order,
       {partial:spec.partial,backup:spec.backup,prefix:backup?"Quita el bloqueo":undefined});
     assert.equal(read.total,spec.multiple?2:1,JSON.stringify(read));
+    if(spec.repair){
+      const stale=await call(tool,{...request,revision:"vieja"},"");
+      assert.equal(stale.reason,"unlock_revision",JSON.stringify(stale));
+      assert.equal(writes.length,0);
+    }
     const result=await call(tool,request,spec.later?spec.order:"",{partial:spec.partial,later:spec.later});
     assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
     if(spec.writes){
