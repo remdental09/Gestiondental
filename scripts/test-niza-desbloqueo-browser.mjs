@@ -41,6 +41,12 @@ const cases=[
  {answer:"Sí",change:{confirmationId:"equivocado"},writes:0},
  {answer:"Sí",change:{answer:"sí"},writes:0},
  {answer:"Sí",change:{start:"09:00"},writes:0},
+ {answer:"Sí, claro",writes:1},
+ {answer:"Sí, perfecto",partial:true,writes:1},
+ {answer:"Sí, dale, hazlo",backup:339,writes:1},
+ {answer:"Sí, perfecto, pero mañana",writes:0},
+ {answer:"Sí, claro, a las tres",partial:true,writes:0},
+ {answer:"Sí, dale, hazlo para toda la serie",backup:339,writes:0},
 ];
 let failures=0;
 try {

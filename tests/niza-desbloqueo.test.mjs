@@ -20,7 +20,7 @@ function session(mobile=false){
 }
 
 for(const mobile of [false,true])test("ab843e47 · respuestas parciales y recuperadas del mismo desbloqueo "+(mobile?"móvil":"PC"),()=>{
-  for(const phrase of ["Sí","Sí, hazlo","Dale","Sí, desbloquéalo","Sí, quita el bloqueo","Sí, elimínalo","Desbloquéalo","Niza, libera el horario por favor","Sí, retíralo","Confirmo el desbloqueo"]){
+  for(const phrase of ["Sí","Sí, hazlo","Dale","Sí, claro","Sí, perfecto","Sí, dale, hazlo","Confirmado","Ya, sí, muchas gracias","Sí, está bien","Claro que sí","Sí, correcto, desbloquéalo","Sí, desbloquéalo","Sí, quita el bloqueo","Sí, elimínalo","Desbloquéalo","Niza, libera el horario por favor","Sí, retíralo","Confirmo el desbloqueo"]){
     const s=session(mobile);
     s.next(); s.hear(phrase);
     assert.equal(s.reply.problem(s.id),undefined,phrase);
@@ -30,7 +30,7 @@ for(const mobile of [false,true])test("ab843e47 · respuestas parciales y recupe
   }
 });
 test("solo desbloqueo, sin eco, preguntas, ambigüedad, cambio de día, de box o de alcance",()=>{
-  for(const t of ["","¿Sí?","¿Desbloquéalo?","¿Confirmas el desbloqueo?",question,"No","No lo desbloquees","Espera","No lo quites","Sí, pero mañana","Sí, desde las 12","Sí, solo ese día","Sí, la serie completa","Sí, Box B","Sí, no lo hagas","Quita la cita","Si puedes","Sí, cambia el horario","Sí, libéralo y cancela la cita"]){
+  for(const t of ["","Gracias","Perfecto","Sí, claro, a las tres","Sí, perfecto, pero mañana","Sí, dale, hazlo para toda la serie","Sí, claro, no lo hagas","¿Sí?","¿Desbloquéalo?","¿Confirmas el desbloqueo?",question,"No","No lo desbloquees","Espera","No lo quites","Sí, pero mañana","Sí, desde las 12","Sí, solo ese día","Sí, la serie completa","Sí, Box B","Sí, no lo hagas","Quita la cita","Si puedes","Sí, cambia el horario","Sí, libéralo y cancela la cita"]){
     const s=session();s.next();s.hear(t);
     assert.ok(s.reply.problem(s.id),t);
     assert.ok(!s.c.matchesRecovered(tool,s.call,s.answer(t)),t);

@@ -168,9 +168,14 @@ export function pendingVoiceConfirmation(name:string,args:Record<string,unknown>
 // la acción, pero no agregar otra fecha, un segundo destino o una condición.
 function confirmsAgendaUnlock(text:string){
   if(/[¿?]/.test(text))return false;
-  const reply=replyWords(text).replace(/ (?:por favor|porfa|gracias|niza)$/,"");
-  if(/^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay|claro que si|confirmo el desbloqueo)$/.test(reply))return true;
-  const action=reply.replace(/^(?:si dale|si|dale|confirmo) (?:por favor )?/,"");
+  // «Sí, claro» y «sí, dale, hazlo» ya eran válidos. Las cortesías por
+  // sí solas no autorizan. Dejar intactas las condiciones, horas y destinos.
+  const reply=replyWords(text)
+    .replace(/\b(?:claro que si|de acuerdo|confirmo el desbloqueo)\b/g,"si")
+    .replace(/\b(?:por favor|porfa|muchas gracias|gracias|niza|ya|claro|correcto|exacto|perfecto|esta bien|eso)\b/g," ")
+    .replace(/\s+/g," ").trim();
+  const action=reply.replace(/^(?:(?:si|dale|confirmo|confirmado|afirmativo|hazlo|procede|adelante|ok|okey|okay)(?: |$))+/,"");
+  if(!action)return !!reply;
   return /^(?:desbloquea(?:lo|la| el horario| la hora| la agenda)?|libera(?:lo|la| el horario| la hora)|(?:quita|retira|elimina|levanta)(?:lo| el bloqueo)|confirma el desbloqueo)$/.test(action);
 }
 
