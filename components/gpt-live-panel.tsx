@@ -138,7 +138,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
-import { ListedDayUnlock, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
+import { ListedDayUnlock, singleAgendaChange, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
@@ -2366,6 +2366,22 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // El presupuesto sin valor conserva su propia verificación de audio completo vinculada a la revisión.
               const priceAudioConfirmation=item.name==="save_budget_draft"&&isExactPendingPriceConfirmation(callArgs,budgetSaveConfirmationRef.current,budgetPricesAskedRef.current);
               const voiceInput=!startsInChat&&!textTransportRef.current;
+              const singleDay=singleAgendaChange(item.name,callArgs);
+              // 2e2c62ee y 9a619963. Resolver el silencio o el final pendiente
+              // ANTES de exigirlo. La espera no convierte ruido en un «sí».
+              if(voiceInput&&singleDay&&transcriptFreshRef.current){
+                const current=()=>turnIsCurrent()&&uninterrupted()&&!responseOutdated()&&
+                  !inputTurns.finalContradicted()&&originScope===handoffScope.current&&
+                  patientAtCall===screenRef.current?.patientId&&channelRef.current===channel&&
+                  channel.readyState==="open"&&orchestratorRef.current.isCurrent(operationEpoch);
+                const since=performance.now();
+                await speechSignal.wait(()=>current()&&transcriptFreshRef.current&&
+                  pendingSpeechWindow(performance.now()-since,true,noiseTimerRef.current!==null),WORDLESS_NOISE_MS+1600);
+                if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
+                const turn=budgetTurnRef.current;
+                if(current()&&transcriptRecovery?.has(turn))await transcriptRecovery.wait(turn,current);
+                if(channelRef.current!==channel||channel.readyState!=="open"||!orchestratorRef.current.isCurrent(operationEpoch))return;
+              }
               const stableContext=()=>voiceInput&&originScope===handoffScope.current&&
                 patientAtCall===screenRef.current?.patientId&&editAtCall===navigationRevision()&&
                 settledContext({text:utteranceRef.current,current:turnIsCurrent(),fresh:transcriptFreshRef.current,
@@ -2762,7 +2778,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(voiceInput&&item.name==="structure_clinical_evolution")
                 await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone(1500),5000);
               // Un parcial aún en movimiento no debe agotar la lectura antes del final.
-              if(voiceInput&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"&&!phraseDone(600))
+              if(voiceInput&&singleDay&&!phraseDone(600))
                 await speechSignal.wait(()=>sameTurnAtCall()&&!phraseDone(600)&&uninterrupted(),1200);
               const agendaRead=item.name==="list_agenda"||item.name==="agenda_confirmations";
               const emailAction=item.name===APPOINTMENT_EMAIL;
@@ -3074,11 +3090,22 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Las series conservan el permiso de voz. Una lectura por sí sola no autoriza.
               let directDay=false;
               let commitDay:(()=>boolean)|undefined;
-              if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
-                const issue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()?"unlock_turn":
-                  !orderAlive()||!uninterrupted()||voiceInput&&inputTurns.finalContradicted()?"unlock_corrected":
+              const dayIssue=():UnlockStop|undefined=>!turnIsCurrent()||responseOutdated()?"unlock_turn":
+                  !orderAlive()||!uninterrupted()||voiceInput&&(inputTurns.finalContradicted()||withdrawalsAtCall!==reviewWithdrawalsRef.current)?"unlock_corrected":
                   originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
                   transcriptFreshRef.current||voiceInput&&(!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
+              if(!taskStop&&!retryReasoning&&!engineCall&&singleDay&&item.name==="create_agenda_block"){
+                const stop=dayIssue()??(voiceWithdrawal(item.name,"effect",utteranceRef.current)?"unlock_corrected":undefined);
+                if(stop||!utteranceRef.current.trim()){
+                  const reason=stop==="unlock_patient"?"edit_step_patient":stop==="unlock_context"?"edit_list_changed":
+                    stop==="unlock_corrected"?"order_declined":stop==="unlock_turn"?"stale_turn":"confirmation_incomplete";
+                  const stoppedDay={blocked:true as const,executed:false,saved:false,reason,message:"No se bloqueó la agenda. Conserva la propuesta y espera la orden vigente, sin repetir la escritura."};
+                  taskStop=stoppedDay;
+                  observe(reason,"blocked");
+                }
+              }
+              if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
+                const issue=dayIssue;
                 const ctx={turn:budgetTurnRef.current,scope:originScope,patient:patientAtCall};
                 const prepare=()=>{
                   const stop=issue();

@@ -12,12 +12,12 @@ import { toolKind } from '../lib/live-adaptive-reasoning.ts';
 
 const source = readFileSync(new URL('../app/mcp-agenda-blocks.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const setup = () => {
+const setup = (syncAgendaBlock=async () => "sincronizado") => {
   const blocks = [], rows = [{ key:'app:1', day:'2099-11-20', start:'13:30', minutes:30, boxId:7, status:'agendada', patientName:'Paciente ficticio' }];
   let googleChecked = false, seq=0;
   const stored = (owner,id) => blocks.find(b=>b.owner===owner&&b.block.id===id&&!b.removed)?.block ?? null;
   const imports = {
-    '@/app/agenda-block-google': { syncAgendaBlock: async () => 'sincronizado' },
+    '@/app/agenda-block-google': { syncAgendaBlock },
     '@/app/agenda-box-db': {
       listBlocks:async owner=>blocks.filter(b=>b.owner===owner&&!b.removed).map(b=>b.block),
       getActiveBlock:async(owner,id)=>stored(owner,id),
@@ -140,4 +140,24 @@ test('8a39c33c · del listado a la relectura. Día directo, por box, profesional
   assert.equal((await api.listAgendaBlocks("A",q)).total,0);
   if(series)assert.equal((await api.listAgendaBlocks("A",{from:input.day,to:input.day})).total,1);
  }
+});
+
+test("la relectura libera el turno de voz mientras Google sigue pendiente",async()=>{
+ const jobs=[],requests=[],hold=job=>jobs.push(job);
+ let finish;
+ const waiting=new Promise(resolve=>{finish=resolve});
+ const {api}=setup((owner,id)=>{requests.push([owner,id]);return waiting;});
+ const p=await api.previewAgendaBlock('A',input);
+ const request={...p.normalized,previewToken:p.previewToken,confirmed:true};
+ assert.equal((await api.createAgendaBlock("A",{...request,previewToken:"old"},hold)).needsReview,true);
+ assert.equal(jobs.length,0);
+ const added=await api.createAgendaBlock("A",request,hold);
+ assert.ok(added.verified);assert.equal(added.googleSync,"pendiente");
+ const b=(await api.listAgendaBlocks("A",{from:input.day,to:input.day})).blocks[0];
+ const remove={...b,blockId:b.id,removeScope:"single",confirmed:true};
+ const removed=await api.removeAgendaBlock("A",remove,hold);
+ assert.ok(removed.verified);assert.equal(removed.googleSync,"pendiente");
+ assert.equal((await api.removeAgendaBlock("A",remove,hold)).removed,false);
+ assert.deepEqual(requests,[["A",b.id],["A",b.id]]);
+ assert.equal(jobs.length,2);finish("sincronizado");await Promise.all(jobs);
 });

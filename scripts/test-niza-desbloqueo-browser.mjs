@@ -40,6 +40,16 @@ const variants=[
 // 7f9aaf01: el intento de retirar llegó después de crear y antes de volver
 // a listar. La transcripción era final, sin palabras en la traza.
 const cases=[
+ // 2e2c62ee y 9a619963: espera con entrada sin resolver y reintento tras una negativa.
+ // Los recorridos conservan los tiempos técnicos. Las frases son de laboratorio.
+ {direct:true,order:"Vuelve a desbloquear el 7 de julio de 2099",compact:true,partial:true,writes:1,reads:1},
+ {direct:true,order:"Vuelve a desbloquear el 7 de julio de 2099",compact:true,noise:true,writes:1,reads:1},
+ {direct:true,order:"No vuelvas a desbloquear el 7 de julio de 2099",compact:true,writes:0,reads:0},
+ {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,writes:1},
+ {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",partial:true,writes:1},
+ {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,cancel:true,writes:0},
+ {direct:true,createOnly:true,order:"No bloquees el 7 de julio de 2099",writes:0},
+ {direct:true,createOnly:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
  {direct:true,created:true,order:"Desbloquea ese día",compact:true,writes:1,reads:1},
  {direct:true,created:true,order:"Desbloquea ese día",compact:true,replaced:true,writes:0,reads:1},
  {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,writes:1,reads:1},
@@ -124,7 +134,7 @@ try {
    const args=spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
-   const errors=[],writes=[],reads=[];page.on("pageerror",e=>errors.push(e.message));
+   const errors=[],writes=[],reads=[],createdRows=[];page.on("pageerror",e=>errors.push(e.message));
    try{
    await page.route("**/*",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -135,8 +145,10 @@ try {
      writes.push(body);
      return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId,...(args.occurrenceDay?{occurrenceDay:args.occurrenceDay,seriesPreserved:true}:{})}});
     }
-    if(path==="/api/live/action"&&body.name==="create_agenda_block")
+    if(path==="/api/live/action"&&body.name==="create_agenda_block"){
+     createdRows.push(body);
      return route.fulfill({json:{saved:true,verified:true,block:{...args,id:args.blockId}}});
+    }
     if(path==="/api/live/action"&&body.name==="list_agenda_blocks"){
      reads.push(body.args);
      if(spec.direct&&spec.later)await new Promise(resolve=>setTimeout(resolve,750));
@@ -201,6 +213,12 @@ try {
       }else if(!options.partial)mock.emit({type:"session.input_transcript.done",transcript:text,item_id});
     };
     if(!options.late)words();
+    if(options.noise){
+      const item_id="mic-"+id;
+      mock.emit({type:"input_audio_buffer.speech_started",item_id});
+      mock.emit({type:"input_audio_buffer.speech_stopped",item_id});
+      if(options.cancel)setTimeout(()=>mock.emit({type:"session.input_transcript.done",item_id,transcript:"No, espera"}),330);
+    }
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
     if(options.late)setTimeout(words,200);
@@ -219,6 +237,15 @@ try {
     const day=args.occurrenceDay??args.day;
     const request=spec.compact?{day,removeScope:args.removeScope,...(spec.occurrence?{occurrenceDay:day}:{}),...spec.change}:
       {...args,reason:spec.reason,...spec.change};
+    if(spec.createOnly){
+      const created=await call("create_agenda_block",{...args,scope:"box",boxId:1,previewToken:"fixture"},spec.order,spec);
+      assert.equal(createdRows.length,spec.writes,JSON.stringify(created));
+      assert.equal(writes.length,0);
+      assert.ok(!created.needsVoiceConfirmation);
+      if(spec.writes){assert.ok(created.verified);assert.ok(createdRows[0].approved);}
+      assert.deepEqual(errors,[]);
+      console.log("OK",profile,JSON.stringify(spec));return;
+    }
     if(spec.created){
       const created=await call("create_agenda_block",{...args,scope:"box",boxId:1,previewToken:"fixture"},"Bloquea el 7 de julio de 2099");
       assert.equal(created.verified,true,JSON.stringify(created));
@@ -233,7 +260,7 @@ try {
       assert.equal(stale.reason,"unlock_revision",JSON.stringify(stale));
       assert.equal(writes.length,0);
     }
-    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn});
+    const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn,noise:spec.noise});
     assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));

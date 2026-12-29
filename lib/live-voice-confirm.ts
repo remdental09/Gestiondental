@@ -483,6 +483,7 @@ export function aboutAction(tool:string,text:string):string{
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  if(tool==="create_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|me|quiero|que|vayas|a|volver|vuelvas|debes|por favor) )*bloqu\w*|\b(?:desbloqu\w*|quita el bloqueo|deja(?:lo)? libre|mejor no|no lo hagas|no hagas nada)\b/.test(replyWords(heard)))return true;
   if(tool==="remove_agenda_block"&&/\b(?:no|nunca|jamas|ni) (?:(?:lo|la|quiero|que|vayas|a|debes|por favor) )*(?:desbloqu|liber|quit|retir|levant)\w*/.test(replyWords(heard)))return true;
   const text=aboutAction(tool,heard);
   const words=replyWords(text);

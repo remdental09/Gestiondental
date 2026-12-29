@@ -1463,6 +1463,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-edicion-vigente.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-voz-vigente", tipo: "comportamiento", motores: "gestion",
+    orden: ["vuelve a desbloquear", "bloquea el día"], ejemplo: "Vuelve a desbloquear el 31 de diciembre",
+    regla: "Para una sola fecha espera a que se resuelva la voz pendiente. Separa el eco de la salida sin usar audio mezclado. Una negativa anula el cambio. Anuncia solo el resultado verificado en la agenda. Google se sincroniza en segundo plano.",
+    codigo: { archivo: "lib/niza-dia-agenda.ts", contiene: "singleAgendaChange" },
+    origen: { fecha: "2026-12-29", motivo: "2e2c62ee y 9a619963 registraron entradas pendientes, reintentos y anuncios sin correlación." },
+    prueba: "tests/niza-agenda-voz-29.test.mjs", estado: "vigente",
+  },
+  {
     id: "desbloqueo-dia-orden", tipo: "confirmacion", motores: "gestion",
     orden: ["desbloquea", "quita el bloqueo", "libera el día"], ejemplo: "Desbloquea el día",
     regla: "Libera un día inequívoco con la orden, sin motivo, códigos ni confirmación. Si falta la lectura, comprueba ese día internamente. Una corrección tardía invalida la orden y sus reintentos. Conserva la serie y verifica el resultado.",

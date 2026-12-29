@@ -7,6 +7,8 @@ import type {Point} from "./niza-operation-voice.ts";
 export const intentStages={
   multiple_attempts:"Varios intentos para la misma orden",multiple_goals:"Turno con varias órdenes",voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
   voice_unclear:"Intención no identificada",voice_overflow:"Lista de herramientas parcial",
+  agenda_early_claim:"Anuncio anterior al recibo de agenda",agenda_opposite_claim:"La respuesta anuncia el cambio de agenda contrario",
+  want_block_day:"Bloquear agenda",want_unlock_day:"Desbloquear agenda",
   want_history:"Buscar evoluciones por fecha",want_confirmations:"Consultar confirmaciones de agenda",
   want_manual:"Consultar manual de SpeakDent",want_budget_status:"Consultar estado de presupuesto",
   want_screen:"Mirar pantalla",want_up:"Subir pantalla",want_down:"Bajar pantalla",want_settings:"Abrir configuración",
@@ -25,6 +27,7 @@ export const intentStages={
   want_payment:"Registrar pago",want_images:"Consultar imágenes",want_scroll:"Desplazar pantalla",want_click:"Pulsar control"
 } as const;
 const actions={
+  want_block_day:["create_agenda_block"],want_unlock_day:["remove_agenda_block"],
   want_history:["find_evolutions_by_date"],want_confirmations:["agenda_confirmations"],
   want_manual:["consult_speakdent_manual"],want_budget_status:["get_budget_operation_status"],
   want_screen:["look_at_screen","get_screen_state"],want_up:["scroll_screen"],want_down:["scroll_screen"],want_settings:["open_section"],
@@ -77,8 +80,8 @@ function catalogGoal(part:string,catalog:Catalog){
 }
 type Mode=Operation["mode"];
 type Call={signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
-type Reply={all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
+type Reply={agenda?:"want_block_day"|"want_unlock_day";all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
+type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;earlyAgenda?:boolean;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
@@ -103,6 +106,12 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
     if(/\b(?:mira|observa|revisa|lee|describe|que ves en) (?:la |mi |esta )?pantalla\b/.test(part)){add("want_screen");continue;}
     if(/\b(?:lista|listame|muestra|muestrame|dime|lee|enumera|que)\b.*\bbotones\b/.test(part)){add("want_buttons");continue;}
     if(/\b(?:cambia|selecciona|activa|usa)\b.*\bmotor\b/.test(part)){add("want_engine");continue;}
+    if(!/\b(?:no|nunca|evita|recuerdame|como|pregunta|ejemplo)\b/.test(part.split(/\b(?:porque|ya que)\b/)[0])){
+      if(/\b(?:desbloque(?:a|ar|es|alo|ala|ame|amelo|amela)|(?:quita|retira|levanta|elimina) (?:el |ese )?bloqueo|libera(?:r)? (?:el|la|ese|esa) (?:dia|agenda|fecha|\d+))\b/.test(part))
+        add("want_unlock_day");
+      else if(/\bbloque(?:a|ar|es|alo|ala|ame|amelo|amela)\b/.test(part)&&!/\b(?:usuario|cuenta|telefono|pantalla)\b/.test(part))
+        add("want_block_day");
+    }
     // «Quiero hacer la evolución de Ana, que hoy…» pide redactar. «Que» solo indica consulta en «qué evoluciones».
     const writesEvolution=newEvolution.test(part)&&!readVerb.test(part);
     if(!writesEvolution&&/\b(?:consulta|busca|lee|revisa|muestra|muestrame|dime|lista|que|cuantas|cuales)\b/.test(part)){
@@ -172,9 +181,12 @@ function response(text:string):Reply{
   const statement=question?s.includes("¿")?s.split("¿")[0]:s.split("?")[0].split(/[.!]/).slice(0,-1).join(" "):s;
   const claim=statement.split(/[.!]/).some(part=>
     !/\b(?:no|sin|fallo|error|pendiente|falta|rechazado|cancelad[oa]|voy a|estoy trabajando|me encargo|enseguida|quieres|confirmas|necesito|puedo|debo|cuando|si se)\b/.test(part)&&
-    (/\b(?:guarde|guardad[oa]|envie|enviad[oa]|agendad[oa]|agende|registrad[oa]|registre|emitid[oa]|complete|completad[oa]|ya lo hice|abri|descartad[oa])\b/.test(part)||
+    (/\b(?:(?:des)?bloquee|(?:des)?bloquead[oa]|libere|guarde|guardad[oa]|envie|enviad[oa]|agendad[oa]|agende|registrad[oa]|registre|emitid[oa]|complete|completad[oa]|ya lo hice|abri|descartad[oa])\b/.test(part)||
       !question&&/^(?:ya |todo )?(?:list[oa]|hecho)\b/.test(part.trim())));
-  return {question,denied,claim,all:/\b(?:todo|ambos|ambas|list[oa]|hecho)\b/.test(s)||/\b(?:guarde|guardad[oa])\b.*\b(?:envie|enviad[oa])\b/.test(s),
+  const opened=/\b(?:desbloquee|desbloquead[oa]|libere)\b/.test(statement);
+  const closed=/\b(?:bloquee|bloquead[oa])\b/.test(statement);
+  const agenda=claim&&opened!==closed?(opened?"want_unlock_day":"want_block_day"):undefined;
+  return {agenda,question,denied,claim,all:/\b(?:todo|ambos|ambas|list[oa]|hecho)\b/.test(s)||/\b(?:guarde|guardad[oa])\b.*\b(?:envie|enviad[oa])\b/.test(s),
     repeat:question&&/\b(?:quieres que|debo|deseas que|me pides que|vuelvo a|repit[ae]s?)\b/.test(s),
     promise:!denied&&!question&&/\b(?:voy a|ya voy|me encargo|estoy (?:trabajando|preparando|guardando|enviando|buscando|procesando)|en seguida|enseguida|dame un momento)\b/.test(s),
   };
@@ -194,7 +206,7 @@ function evidence(goal:Goal,c:Call){
   if(goal==="want_show")return c.result==="executed"||c.result==="read";
   if(goal==="want_print")return c.result==="printing"||c.result==="executed"||c.result==="verified";
   if(goal==="want_search")return c.result==="identified"||c.result==="read";
-  if(goal.startsWith("want_save")||["want_payment","want_periodontal","want_issue","want_book","want_move","want_cancel","want_patient","want_chart"].includes(goal))return c.result==="verified";
+  if(goal.startsWith("want_save")||["want_block_day","want_unlock_day","want_payment","want_periodontal","want_issue","want_book","want_move","want_cancel","want_patient","want_chart"].includes(goal))return c.result==="verified";
   if(goal.startsWith("want_send")||goal==="want_digest")return c.result==="mail_sent"||c.result==="mail_previous"||c.result==="verified";
   return ["executed","read","selected","verified","ready","identified","printing","download","mail_sent"].includes(c.result);
 }
@@ -211,7 +223,11 @@ function assess(t:Turn,reason?:Signal):IntentReport{
     if(hit)attempted++;
     points.push({stage:isSection(goal)?"want_section":specific(goal)?"want_action":goal,code:ok?"ok":hit?"uncertain":"failed",ms:0});
   }
-  if(answer?.claim)points.push({stage:"said_done",code:goals.length>0&&done===goals.length?"ok":"uncertain",ms:0});
+  const calendar=goals.filter(g=>g==="want_block_day"||g==="want_unlock_day");
+  const contrary=calendar.length===1&&!!answer?.agenda&&calendar[0]!==answer.agenda;
+  if(calendar.length&&t.earlyAgenda)points.push({stage:"agenda_early_claim",code:"uncertain",ms:0});
+  if(contrary)points.push({stage:"agenda_opposite_claim",code:"uncertain",ms:0});
+  if(answer?.claim)points.push({stage:"said_done",code:goals.length>0&&done===goals.length&&!contrary&&!t.earlyAgenda?"ok":"uncertain",ms:0});
   if(answer?.promise)points.push({stage:"said_plan",code:"waiting",ms:0});
   if(answer?.question)points.push({stage:"asked_data",code:"waiting",ms:0});
   const report=(result:Result,signal:Signal):IntentReport=>({result,signal,mode:t.mode,at:t.at,
@@ -304,7 +320,7 @@ function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
   reserve((goal,c)=>(isSection(goal)||["want_up","want_down","want_settings"].includes(goal))&&evidence(goal,c));
   reserve(evidence);
   reserve(match);
-  const auxiliary=(c:Call)=>["look_at_screen","get_screen_state","get_budget_draft","get_budget_operation_status","find_patient","get_patient_record","select_engine","prepare_budget_email"].includes(c.tool);
+  const auxiliary=(c:Call)=>["list_agenda_blocks","preview_agenda_block","look_at_screen","get_screen_state","get_budget_draft","get_budget_operation_status","find_patient","get_patient_record","select_engine","prepare_budget_email"].includes(c.tool);
   reserve((_,c)=>!!c.checked&&!auxiliary(c)&&!t.goals.some(g=>match(g,c)));
   const flow=t.calls.find(c=>c.flow)?.flow??crypto.randomUUID();
   const reports=t.goals.map((goal,i)=>{
@@ -457,7 +473,11 @@ export class IntentMonitor {
   reply(text:string,final=false){
     const t=this.current;
     if(!t)return;
-    if(text.trim())t.answer=response(text);
+    if(text.trim()){
+      t.answer=response(text);
+      if(t.answer.claim&&t.goals.some(g=>(g==="want_block_day"||g==="want_unlock_day")&&!t.calls.some(c=>evidence(g,c))))
+        t.earlyAgenda=true;
+    }
     if(final&&!t.answer?.promise)this.end(t);
     else if(!t.responses?.size&&!t.calls.some(c=>!c.result))this.arm(t,t.answer?.promise?30000:12000);
   }

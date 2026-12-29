@@ -27,12 +27,15 @@ function commandPart(text:string){
   // No confundir una referencia indirecta («recuérdame desbloquear») con la
   // orden. No ignorar una restricción de fecha o alcance antes del verbo.
   const prefix=intro.replace(/^(?:(?:niza|por favor|porfa|ahora|ya|ok|bueno|entonces) )+/,"");
+  // Eliminar marcadores de repetición solo de la introducción de una orden.
+  // La retirada, las condiciones y los cambios de destino se comprueban sobre la frase entera.
+  const directIntro=intro.replace(/(?:^| )(?:vuelve a|volver a|vuelvas a|de nuevo|otra vez|nuevamente)$/,"").trim();
   const direct=/^(?:(?:niza|por favor|porfa|ahora|ya|ok|bueno|entonces|te encargo|te pido|puedes|podrias|podras|quiero|necesito|vamos a|hazme el favor de|me|que)(?: |$))+$/;
   const reason=/^(?:por (?!favor\b)|debido a |como |ya que |porque |se cancelo |se suspendio |no (?:viajo|voy a viajar|tengo) |cambio de planes )/.test(prefix+" ")&&
     !/\b(?:si|no (?!viajo\b|voy a viajar\b|tengo\b)|nunca|ni|jamas|sin|evit\w*|record\w*|recuerd\w*|intent\w*|hay que|como se|como puedo|dice|dijo|pregunt\w*|ejemplo|para|mostrar|donde|box|tramo|solo|solamente|tarde|hora|horario)\b/.test(prefix)&&
     !/\b(?:como|de|para|al|sin|no)$/.test(prefix);
   if(/[¿?]/.test(text)&&!/\b(?:puedes|podrias|podras)\b/.test(intro))return "";
-  if(intro&&!direct.test(intro)&&!reason)return "";
+  if(directIntro&&!direct.test(directIntro)&&!reason)return "";
   if(/\b(?:no|nunca|jamas|ni|sin|evita|detente)$/.test(intro))return "";
   // Comprobar rectificaciones sobre la frase entera antes de separar el motivo.
   return said.slice(start).split(reasonBoundary,1)[0].trim();
@@ -82,6 +85,14 @@ function dateMatches(command:string,day:string,today:string){
 function professionalName(selector:string){
   const name=selector.trim().replace(/^(?:doctor|doctora|dr|dra) /,"").replace(/ por favor$/,"");
   return name.replace(/(?:^| )(?:(?:para|de) )?(?:(?:el|del) )?(?:dia )?(?:hoy|(?:pasado )?manana|(?:proximo )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|\d{4}-\d{2}-\d{2}|\d{1,2}(?:[/-]\d{1,2}(?:[/-]\d{4})?| de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: (?:de |del )?\d{4})?)?)$/,"").trim();
+}
+
+/** Una sola espera para la orden de una fecha, nunca para confirmar una serie. */
+export function singleAgendaChange(name:string,args:Data){
+  if(args.confirmationId!==undefined||args.answer!==undefined)return false;
+  if(name==="remove_agenda_block")return args.removeScope==="single"||args.removeScope==="occurrence";
+  return name==="create_agenda_block"&&(args.repeat==null||args.repeat==="none")&&
+    typeof args.previewToken==="string"&&!!args.previewToken;
 }
 
 // Una explicación del profesional nunca sustituye el motivo del bloqueo ni cambia

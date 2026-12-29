@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Voz y agenda · 29 de diciembre de 2026
+
+En los recorridos 5d8d56f8, db79cc4f, 2e2c62ee y 9a619963 hubo cinco rechazos de interpretación y tres por voz incompleta. Se conservaron 17 llamadas técnicas sin palabras ni datos clínicos. Las frases y las señales acústicas de las pruebas son de laboratorio. El turno de una sola fecha espera el cierre de una intervención pendiente y admite «vuelve a desbloquear». Una negativa o un cambio de destino impiden escribir. El audio de salida queda fuera de la captura del profesional. El diagnóstico distingue la dirección del cambio y los anuncios previos al recibo local. Google trabaja en segundo plano con la cola existente tras releer la agenda. Las series completas conservan su confirmación. Queda medir con voz en consulta.
+
 ## Ediciones y desbloqueo de agenda · 29 de diciembre de 2026
 
 En 8a39c33c la lectura terminó bien y el desbloqueo se detuvo antes del envío. En 9b0d51e3 hubo un veto previo al preparar un presupuesto. Ambos tenían entrada parcial. Las trazas no identifican las palabras ni la causa exacta. Tras d14a972c, una fecha inequívoca se libera con la orden, sin motivo ni otro «sí». La agenda completa el identificador, la revisión y el motivo desde su propia consulta. En Android, 7f9aaf01 intentó retirar antes de listar. Si falta la consulta, se lee esa fecha en el mismo turno, se comprueba otra vez la orden y se conserva la identidad del bloqueo recién creado. Una pausa durante la lectura impide escribir. Una rectificación tardía invalida también los reintentos de esa orden. Si cambia el destino, se detiene. En una serie solo se retira esa fecha. La serie entera conserva su confirmación y el servidor comprueba permisos, versión y resultado.

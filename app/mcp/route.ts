@@ -965,8 +965,9 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
     const handlers = await import("@/app/mcp-agenda-blocks");
     if (name === "list_agenda_blocks") return handlers.listAgendaBlocks(ownerId, input);
     if (name === "preview_agenda_block") return handlers.previewAgendaBlock(ownerId, input);
-    if (name === "create_agenda_block") return handlers.createAgendaBlock(ownerId, input);
-    return handlers.removeAgendaBlock(ownerId, input);
+    const {waitUntil}=await import("cloudflare:workers");
+    if (name === "create_agenda_block") return handlers.createAgendaBlock(ownerId, input, waitUntil);
+    return handlers.removeAgendaBlock(ownerId, input, waitUntil);
   }
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);

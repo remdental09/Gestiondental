@@ -65,7 +65,17 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
   return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box o profesional conocido se consideran posibles afectados cuando corresponde. El bloqueo se sincroniza con Google Calendar si hay una cuenta con permiso de escritura." };
 }
 
-export async function createAgendaBlock(ownerId: string, input: Record<string, unknown>) {
+type Retain = (task:Promise<unknown>)=>void;
+// La cola persistente de agenda_block_google_sync conserva los reintentos.
+// El recibo acredita solo la lectura local. Nunca publicar «sincronizado» por anticipado.
+function afterVerification(owner:string,id:number,verified:boolean,retain?:Retain){
+  if(verified){
+    const job=syncAgendaBlock(owner,id).catch(()=>"pendiente" as const);
+    try{retain?.(job);}catch{/* El cambio local ya se verificó. La cola sigue pendiente. */}
+  }
+  return "pendiente" as const;
+}
+export async function createAgendaBlock(ownerId: string, input: Record<string, unknown>, retain?:Retain) {
   if (input.confirmed !== true) return { saved: false, needsConfirmation: true, message: "Confirma el bloqueo después de revisar su impacto." };
   const preview = await previewAgendaBlock(ownerId, input);
   if (!("ready" in preview) || preview.ready !== true) return { saved: false, ...preview };
@@ -74,11 +84,11 @@ export async function createAgendaBlock(ownerId: string, input: Record<string, u
   if (!result.ok) return { saved: false, error: result.error };
   const actual = await getActiveBlock(ownerId, result.block.id);
   const verified = Boolean(actual && JSON.stringify(actual) === JSON.stringify(result.block));
-  const googleSync = verified ? await syncAgendaBlock(ownerId, result.block.id).catch(() => "pendiente" as const) : "pendiente";
+  const googleSync = afterVerification(ownerId,result.block.id,verified,retain);
   return { saved: true, verified, block: actual ?? result.block, affectedCount: preview.affectedCount, googleSync, ...(verified ? {} : { verificationFailed: true }) };
 }
 
-export async function removeAgendaBlock(ownerId: string, input: Record<string, unknown>) {
+export async function removeAgendaBlock(ownerId: string, input: Record<string, unknown>, retain?:Retain) {
   if (!id(input.blockId)) return { removed: false, reason: "unlock_identity", error: "Elige un bloqueo concreto de list_agenda_blocks." };
   const actual = await getActiveBlock(ownerId, input.blockId);
   if (!actual) return { removed: false, reason: "unlock_absent", error: "No se encontró ese bloqueo activo. Consulta la agenda." };
@@ -95,11 +105,11 @@ export async function removeAgendaBlock(ownerId: string, input: Record<string, u
     if (!removed) return { removed: false, reason: "unlock_revision", error: "El bloqueo cambió. Consulta de nuevo la serie." };
     const after = await getActiveBlock(ownerId, actual.id);
     const verified = Boolean(after && after.excludedDays?.includes(day) && !blockOccursOn(after, day));
-    const googleSync = verified ? await syncAgendaBlock(ownerId, actual.id).catch(() => "pendiente" as const) : "pendiente";
+    const googleSync = afterVerification(ownerId,actual.id,verified,retain);
     return { removed, saved: removed, verified, blockId: actual.id, occurrenceDay: day, seriesPreserved: Boolean(after), googleSync, ...(verified ? {} : { verificationFailed: true, reason: "unlock_receipt" }) };
   }
   const removed = await removeBlock(ownerId, actual.id);
   const verified = removed && !(await getActiveBlock(ownerId, actual.id));
-  const googleSync = verified ? await syncAgendaBlock(ownerId, actual.id).catch(() => "pendiente" as const) : "pendiente";
+  const googleSync = afterVerification(ownerId,actual.id,verified,retain);
   return { removed, saved: removed, verified, blockId: actual.id, googleSync, ...(!removed ? {reason:"unlock_revision",error:"El bloqueo cambió. Consulta su estado."} : {}), ...(removed && !verified ? { verificationFailed: true, reason: "unlock_receipt" } : {}) };
 }
