@@ -16,7 +16,7 @@ const plain = "min-h-11 shrink-0 rounded-full border border-[#d9d5e4] bg-white p
 const strong = "min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 text-sm font-semibold text-white disabled:opacity-50";
 
 export function NizaChatVoice({ draft, conversation, disabled, onText, onActivity, children }: {
-  /** Lo ya escrito en la caja: lo hablado se agrega a continuación. */
+  /** Lo ya escrito en la caja: lo hablado se agrega a continuación de lo que haya al llegar la transcripción. */
   draft: string;
   conversation: string | null;
   disabled: boolean;
@@ -29,9 +29,10 @@ export function NizaChatVoice({ draft, conversation, disabled, onText, onActivit
   const preview = useLivePreview();
   const heard = useRef("");
   const send = useRef(false);
+  const startedWith = useRef("");
   // La transcripción llega varios renders después de empezar: se usa siempre la función vigente.
-  const latest = useRef({ onText, onActivity });
-  useEffect(() => { latest.current = { onText, onActivity }; });
+  const latest = useRef({ draft, onText, onActivity });
+  useEffect(() => { latest.current = { draft, onText, onActivity }; });
   const [status, setStatus] = useState<Status>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
@@ -54,12 +55,17 @@ export function NizaChatVoice({ draft, conversation, disabled, onText, onActivit
   const start = () => {
     setError(""); setPending(false);
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); return; }
-    heard.current = ""; send.current = false; setElapsed(0); preview.reset();
-    engine.current.start(draft, {
+    heard.current = ""; send.current = false; setElapsed(0); preview.reset(); startedWith.current = draft;
+    engine.current.start("", {
       ...preview.handlers,
       onTranscript: text => { heard.current = text; },
       onError: message => { setError(message); setPending(engine.current.hasPendingAudio?.() ?? false); setStatus("error"); },
-      onEnd: () => { const now = send.current; send.current = false; setStatus("idle"); if (heard.current.trim()) latest.current.onText(heard.current.trim(), now); },
+      onEnd: () => {
+        // Tras una falla se puede corregir o enviar lo escrito antes de reintentar: entonces el audio solo se agrega, no se envía.
+        const written = latest.current.draft, now = send.current && written === startedWith.current;
+        send.current = false; setStatus("idle");
+        if (heard.current.trim()) latest.current.onText([written.trim(), heard.current.trim()].filter(Boolean).join(" "), now);
+      },
       onStatus: setStatus,
     });
   };

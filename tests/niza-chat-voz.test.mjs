@@ -13,10 +13,10 @@ test("chat por voz: solo el botón Enviar manda el mensaje; cualquier otro cierr
   assert.equal(voice.match(/finish\(true\)/g)?.length,1);
   assert.match(voice,/finish\(true\)\}[^>]*niza-chat-voice-send/);
   assert.match(voice,/heard\.current = ""; send\.current = false/);
-  assert.match(voice,/const now = send\.current; send\.current = false/);
+  assert.match(voice,/now = send\.current && written === startedWith\.current;/);
 });
 test("chat por voz: pasa por el mismo envío que lo escrito y descarta al cambiar de conversación",()=>{
-  assert.match(panel,/else if \(send\) submitChat\(text\);/);
+  assert.match(panel,/else if \(send \|\| text\.length>4000\) submitChat\(text\);/);
   assert.match(panel,/<NizaChatVoice draft=\{chatText\} conversation=\{archive\.selected\}/);
   assert.match(voice,/active\.abort\(\);[\s\S]{0,140}\}, \[conversation\]\)/);
 });

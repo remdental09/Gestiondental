@@ -47,9 +47,17 @@ const cases={
   await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();
   assert.equal(s.audios,2);assert.deepEqual(s.sent,[spoken]);
  },
+ "si se corrige lo escrito antes de reintentar, no se pisa ni se envía":async(p,s)=>{
+  await box(p).fill("Viejo");s.fail=true;await record(p);await id(p,"send").click();
+  await id(p).getByRole("alert").getByText("Falla simulada").waitFor();await box(p).fill("Corregido");
+  s.fail=false;await id(p).getByRole("button",{name:"Reintentar"}).click();
+  await p.waitForFunction(()=>document.querySelector('[data-testid="niza-chat"] textarea')?.value.includes("citas"));
+  await p.waitForTimeout(300);assert.equal(await box(p).inputValue(),"Corregido "+spoken);assert.deepEqual(s.sent,[]);
+ },
  "texto demasiado largo queda en la caja":async(p,s)=>{
   s.text="a ".repeat(2100).trim();await record(p);await id(p,"send").click();await box(p).waitFor();
-  assert.equal((await box(p).inputValue()).length,4199);assert.equal(await p.getByTestId("niza-chat-send").isDisabled(),true);assert.deepEqual(s.sent,[]);
+  assert.equal((await box(p).inputValue()).length,4199);assert.equal(await p.getByTestId("niza-chat-send").isDisabled(),true);
+  await box(p).press("Enter");await p.waitForTimeout(300);assert.equal((await box(p).inputValue()).length,4199);assert.deepEqual(s.sent,[]);
  },
  "ocupada: el mensaje hablado espera en la caja":async(p,s)=>{
   let free;s.hold=new Promise(done=>{free=done;});

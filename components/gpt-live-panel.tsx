@@ -775,6 +775,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       return;
     }
     if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current || archive.loading || !archive.selectedId()) return;
+    if (text.length>4000) { setError("El mensaje supera 4.000 caracteres. Quedó en la caja: acórtalo antes de enviarlo."); return; }
     if (voiceStatusRef.current==="closing") { setError("La sesión está cerrando. Tu texto se conserva."); return; }
     if (textTransportRef.current && channelRef.current?.readyState==="closed") { setError("Cierra y vuelve a abrir esta misma conversación antes de enviar. No pulses Nuevo si quieres continuar la tarea. Verifica las modificaciones anteriores."); return; }
     if (!textTransportRef.current && ["starting","connected"].includes(voiceStatusRef.current)) { setError("Finaliza la conversación de voz antes de escribir."); return; }
@@ -786,9 +787,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   /** Mensaje hablado en el chat, ya transcrito. Lo que no se pueda enviar queda en la caja. */
   const receiveChatVoice = (text:string, send:boolean) => {
     setChatText(text);setError("");lastActivityAtRef.current=Date.now();
-    if (text.length>4000) setError("El mensaje supera 4.000 caracteres. Quedó en la caja: acórtalo antes de enviarlo.");
-    else if (send && chatBusyRef.current && !isStopUiOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
-    else if (send) submitChat(text);
+    if (send && chatBusyRef.current && !isStopUiOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
+    else if (send || text.length>4000) submitChat(text);
   };
   const completeChat = (failed:boolean) => {
     if (!chatBusyRef.current) return;
