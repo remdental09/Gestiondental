@@ -3,7 +3,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {ListedDayUnlock,ordersDayUnlock} from "../lib/niza-dia-agenda.ts";
-import {messageContradicted,viewOffer,holdsBack} from "../lib/niza-doubt.ts";
+import {messageContradicted,viewOffer,holdsBack,stopsNow} from "../lib/niza-doubt.ts";
 import {appointmentCommunicationBlocked} from "../lib/niza-appointment-message.ts";
 import {mobileMailDecision,newAppointmentEmailSession} from "../lib/live-appointment-email.ts";
 import {sameUnlockAsked,VoiceConfirmationTurns} from "../lib/niza-coordination.ts";
@@ -93,4 +93,34 @@ test("vistas: ofrece una sola pregunta y nunca abre por su cuenta",()=>{
 test("ofrecer una vista no desplaza ninguna pregunta pendiente, escrita o hablada",()=>{
   const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
   assert.match(panel,/\[voiceConfirmations\.active\(\)\?\.name,written\]\.some\(name=>name&&name!==item\.name\)/);
+});
+test("repetir o apurar la orden de desbloquear no la corrige",()=>{
+  for(const text of ["Desbloquea el martes, desbloquéalo","Quita el bloqueo, desbloquea el martes","Desbloquea el martes pero ahora","Desbloquea el martes. Sí, desbloquéalo"]){
+    const p=plan(text);
+    assert.equal(p.ask,false,text+JSON.stringify(p));assert.equal(p.args.blockId,1);
+  }
+});
+test("una rectificación se pregunta y una negativa detiene",()=>{
+  for(const text of ["Desbloquea el martes, perdón, el jueves","Desbloquea el martes, no el jueves","Desbloquea el martes, pero toda la serie"])assert.equal(plan(text).needsChoice,true,text);
+  assert.equal(plan("Desbloquea el martes, pero solo la tarde").reason,"unlock_hours");
+  for(const text of ["Desbloquea el martes, no lo desbloquees","Desbloquea el martes, pero espera","Desbloquea el martes, mejor no"]){
+    const p=plan(text);assert.equal(p.blocked,true,text);assert.ok(!p.needsChoice,text+p.reason);
+  }
+});
+test("un alto completo no se pregunta y otro box no se confunde",()=>{
+  for(const text of ["No","No, espera","Espera un momento","Mejor no","No, no lo hagas","Cancélalo, por favor"])assert.equal(stopsNow(text),true,text);
+  for(const text of ["Pero ahora","No, el viernes","El jueves viene mi hermana","Gracias",""])assert.equal(stopsNow(text),false,text);
+  assert.equal(plan("Desbloquea el martes porque atiendo, solo en el Box B").needsChoice,true);
+  assert.equal(plan("Desbloquea el martes porque atiendo, solo en el Box A").ask,true);
+});
+
+test("1308 · la retirada manda sobre la repetición, incluso con cortesía y sin puntuación",()=>{
+  for(const tail of ["pero cancela el desbloqueo por favor","pero cancélalo por favor","pero alto","cancélalo, por favor","pero déjalo así gracias","desbloquéalo pero detente"]){
+    const text="Desbloquea el martes "+tail;
+    assert.equal(ordersDayUnlock(text,day,today),false,text);
+    const p=plan(text);
+    assert.ok(p.blocked&&!p.ask&&!p.needsChoice,text);
+  }
+  assert.equal(ordersDayUnlock("Desbloquea el martes pero primero revisa",day,today),false);
+  assert.equal(ordersDayUnlock("Desbloquea el martes porque se canceló la reunión",day,today),true);
 });

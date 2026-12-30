@@ -129,6 +129,10 @@ export class EngineSwitch {
   }
   private current: EngineScope | "desconocido";
   private pending: { expected: EnginePatch; id: string; done: (issue?: EngineIssue) => void } | null = null;
+  // session.updated es un acuse. La validación de Responses aún puede
+  // rechazar esa actualización, incluso al separar herramientas e instrucciones.
+  private applied={tools:"",instructions:""};
+  private rejected=new Set<string>();
   private channelLimit?: () => number | undefined;
   private separate = false;
   /** Funciones enviadas en un cambio que nadie respondió: ni acuse ni rechazo. */
@@ -179,6 +183,16 @@ export class EngineSwitch {
   handle(message: Record<string, unknown>): void {
     // Un rechazo que llega después de agotada la espera también anula la carga sin respuesta.
     if (message.type === "error" && this.unanswered && liveCommandId(message).startsWith("speakdent_engine_")) this.unanswered = null;
+    const id=liveCommandId(message);
+    if(message.type==="error"&&id&&(id===this.applied.tools||id===this.applied.instructions)){
+      this.rejected.add(id);
+      this.selection=undefined;
+      this.unanswered=null;
+      this.on=true;
+      this.current="desconocido";
+      if(this.pending&&this.pending.id!==id&&this.pending.expected.instructions&&id===this.applied.instructions&&this.separate)
+        this.pending.done("engine_rejected");
+    }
     const p = this.pending;
     if (!p) return;
     if (confirmedEngine(message, p.id)) {
@@ -217,11 +231,16 @@ export class EngineSwitch {
         if (this.pending?.id !== id) return;
         clearTimeout(timer);
         this.pending = null;
+        if(!issue){
+          if(patch.tools)this.applied.tools=id;
+          if(patch.instructions)this.applied.instructions=id;
+          for(const old of this.rejected)if(old!==this.applied.tools&&old!==this.applied.instructions)this.rejected.delete(old);
+        }
         if (issue !== "engine_timeout") this.unanswered = null;
         else if (patch.tools) this.unanswered = new Set(patch.tools.map(tool => tool.name));
         this.sample(bytes,start,count,split,issue);
         if (issue) report?.(issue,"failed");
-        resolve(!issue);
+        resolve(!issue&&(!patch.tools||!expected.instructions||!this.rejected.has(this.applied.instructions)));
       };
       this.pending = { id, expected, done: finish };
       try { if (!this.send(event)) finish("engine_transport"); }
@@ -240,7 +259,7 @@ export class EngineSwitch {
     this.current="desconocido";
     this.on=true;
     if (!await this.sendPatch({instructions},{instructions},report,true)) return false;
-    if (!await this.sendPatch({tools},patch,report,true)) return false;
+    if (this.rejected.has(this.applied.instructions)||!await this.sendPatch({tools},patch,report,true)) return false;
     this.separate=true;
     report?.("engine_split","ok");
     return true;
@@ -343,7 +362,7 @@ export class EngineSwitch {
     const target = this.patch(engineTools(this.all,engine,area),engine);
     const split = (this.separate && !!target.instructions) || !this.fits(target);
     const loaded = split ? await this.split(target,engine,report) : await this.sendPatch(target,target,report);
-    if (loaded) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
+    if (loaded&&!this.rejected.has(this.applied.tools)&&!this.rejected.has(this.applied.instructions)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
     if (!split) {
       const backup = this.patch(this.all,"todos");
       if (this.fits(backup)) {

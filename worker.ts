@@ -1,3 +1,4 @@
+import {taskPath,statusURL} from "./lib/niza-task";
 import { AuthorizationError, OAuthAuthorizationServer, OAuthResourceServer, OAuthProvider, type ConsentDescription, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import app from "vinext/server/fetch-handler";
@@ -672,7 +673,43 @@ async function privateAppFetch(request: Request, env: OAuthEnv, context: Executi
   headers.set(PERSONAL_ID_HEADER, identity.owner.ownerId);
   headers.set(SPACE_ROLE_HEADER, space.role);
   headers.set(ACCESS_NAME_HEADER, encodeURIComponent(identity.owner.name));
-  const response = await app.fetch(new Request(request, { headers }), env, context);
+  const path=new URL(request.url).pathname;
+  if(path==="/api/live/task-control"&&env.DB){
+    const {openPreview}=await import("./app/niza-preview-control");
+    const origin=new URL(request.url).origin;
+    // Construir la llamada interna con los encabezados ya autenticados.
+    const inner=new Headers({"Content-Type":"application/json",origin});
+    for(const name of [ACCESS_EMAIL_HEADER,ACCESS_OWNER_ID_HEADER,PERSONAL_ID_HEADER,SPACE_ROLE_HEADER,ACCESS_NAME_HEADER])
+      inner.set(name,headers.get(name)!);
+    return openPreview(request,env.OPENAI_API_KEY?.trim()??"",{
+      db:env.DB,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},origin,
+      authorize:async()=>{
+        const who=await identify(request,env,context);
+        if(who instanceof Response||who.owner.ownerId!==identity.owner.ownerId)return false;
+        const fresh=await resolveSpace(request,env,who);
+        return fresh.spaceId===space.spaceId&&fresh.role===space.role;
+      },
+      run:async r=>{
+        const h=new Headers(inner);
+        h.set("x-niza-task",r.headers.get("x-niza-task")!);
+        return app.fetch(new Request(r,{headers:h}),env,context);
+      }
+    });
+  }
+  const authenticated=new Request(request,{headers});
+  let response:Response;
+  if(path===statusURL||headers.has("x-niza-task")&&taskPath(path)){
+    if(!env.DB)return Response.json({error:"No se pudo reservar la operación."},{status:503});
+    const db=env.DB;
+    const run=(r:Request)=>app.fetch(r,env,context);
+    const work=import("./app/niza-task-server").then(({runTask})=>runTask(authenticated,{
+      db,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},run,
+      apiKey:env.OPENAI_API_KEY?.trim()
+    })).catch(()=>Response.json({uncertain:true,error:"Revisa el resultado. No se reenvió la orden."},{status:503}));
+    // Mantener viva la misma promesa si se va la pestaña, sin otro despacho.
+    context.waitUntil(work.then(()=>undefined));
+    response=await work;
+  }else response=await app.fetch(authenticated,env,context);
   if (!identity.setCookies?.length && !identity.shared) return response;
   // Sesión renovada (30 días más) o recién pasada a D1: se reenvía la cookie. En equipo compartido nada queda en la caché del navegador.
   const withCookies = new Response(response.body, response);
@@ -1056,6 +1093,10 @@ const worker = {
         context.waitUntil(import("./app/niza-replay").then(m=>m.replayNight(env as unknown as Parameters<typeof m.replayNight>[0],controller.scheduledTime)).catch(()=>undefined));
       if(env.DB&&new Date(controller.scheduledTime).getUTCMinutes()===15)
         context.waitUntil(env.DB.prepare("DELETE FROM niza_sideband_returns WHERE expires_at<=?").bind(Date.now()).run().catch(()=>undefined));
+      if(env.DB&&new Date(controller.scheduledTime).getUTCMinutes()===25){
+        context.waitUntil(env.DB.prepare("DELETE FROM niza_tasks WHERE created_at<?").bind(Date.now()-7*86400000).run().catch(()=>undefined));
+        context.waitUntil(env.DB.prepare("DELETE FROM niza_task_sessions WHERE created_at<?").bind(Date.now()-86400000).run().catch(()=>undefined));
+      }
       const bucket=env.BUCKET;
       context.waitUntil(import("./lib/niza-audio-vault").then(m=>m.purgeVoiceIncidents(bucket)));
       context.waitUntil(import("./app/niza-replay").then(m=>m.purgeLibrary(bucket)).catch(()=>undefined));

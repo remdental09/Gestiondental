@@ -14,6 +14,7 @@ import * as clinicTeamDb from '../app/clinic-team-db.ts';
 import * as clinicTeam from '../lib/clinic-team.ts';
 import * as rolePolicy from '../lib/role-policy.ts';
 import * as buildAssets from '../lib/build-assets.ts';
+import * as nizaTask from '../lib/niza-task.ts';
 import * as loginCode from '../lib/login-code.ts';
 import * as emailLogin from '../lib/email-login.ts';
 import * as passkey from '../lib/passkey.ts';
@@ -71,6 +72,7 @@ function worker(options = {}) {
     './app/clinic-profile-db': { loadClinic: async () => ({ clinicName: 'Clínica Norte' }) },
     './app/clinician-profile-db': { loadProfile: async (id) => (id === CLINICA ? { firstName: 'Luis', lastName: 'Rodríguez', rut: '', specialty: '', extraTitles: '', clinicName: '', country: 'Chile', title: 'dr' } : null) },
     './lib/role-policy': rolePolicy,
+    './lib/niza-task': nizaTask,
     './lib/build-assets': buildAssets,
     './lib/login-code': loginCode,
     './lib/email-login': emailLogin,

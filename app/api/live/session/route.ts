@@ -342,6 +342,10 @@ export async function POST(request: Request) {
       return json({ error: "No se pudo registrar la sesión para medir el consumo. Vuelve a intentar." }, 503);
     }
 
+    // El guard de voz identifica al profesional. Vincular además el espacio
+    // y rol exactos de esta sesión antes de aceptar órdenes del canal lateral.
+    const serverTasks=await db.prepare("INSERT INTO niza_task_sessions(session_id,actor,space,role,created_at) VALUES (?,?,?,?,?)")
+      .bind(sessionId,voiceOwner,user.userId,spaceRoleOf(user),Date.now()).run().then(()=>true).catch(()=>false);
     waitUntil(trackAi(voiceOwner, { calls: 1 }));
     const engineData = engines ? { tools: allTools, instructions: Object.fromEntries(([...NIZA_ENGINES, "todos"] as const).map(engine => [engine, nizaInstructions(engine, instructionOptions, localDate)])) } : null;
     const serverTiming = liveServerTiming(requestStarted, validated, providerStarted, providerResponded, Date.now());
@@ -349,6 +353,7 @@ export async function POST(request: Request) {
     return json({
       sessionId,
       model: voiceModel,
+      serverTasks,
       modelFallback: fellBack,
       expiresAt: typeof result.session?.expires_at === "number" ? result.session.expires_at : null,
       sdp: answer,

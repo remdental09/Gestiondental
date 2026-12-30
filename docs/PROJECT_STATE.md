@@ -1,5 +1,19 @@
 # Estado del proyecto
 
+## Niza y GPT-Live 1.2 · 30 de diciembre de 2026
+
+La retirada inequívoca de una orden prevalece sobre su repetición y la cortesía final. Un rechazo tardío de Responses invalida la actualización de motor correspondiente.
+
+El Worker reserva las solicitudes de escritura identificadas en D1 por cuenta, espacio y rol. Voz, chat y formularios usan el mismo registro. Para una fecha inequívoca, el servidor de voz puede listar el día, comprobar el bloqueo y la revisión, retirarlo y verificar el resultado. Si hay varias opciones, no elige por el profesional. La recuperación de citas y la comprobación de las escrituras de Live se ejecutan en el servidor. El servidor puede recibir directamente por Sideband la consulta preview_agenda_block aunque se detenga la cola del teléfono. La vista previa no autoriza el bloqueo. La entrega directa de una escritura por Sideband exige sesión activa, llamada correlacionada y resultado verificado. WebRTC conserva el audio. El piloto de diagnóstico mantiene su acceso restringido.
+
+La migración 0090 conserva estados y huellas durante siete días y vínculos de sesión durante un día. No almacena argumentos, fichas o audio. La pestaña consulta los recibos pendientes al volver. Una interrupción antes de recibir la solicitud no da permiso para ejecutarla. Tras un corte prolongado se debe comprobar el resultado, sin reintento automático. El cliente conserva interacción, contexto visible, preparación de formularios y confirmaciones. Pendiente de validación en dispositivos físicos con voz en consulta.
+
+## Otra frase después de la orden ya no la rechaza · 29 de diciembre de 2026
+
+Registro de las 23:34: dos `unlock_corrected` seguidos al desbloquear. Causas reproducidas: repetir la orden o decir «pero ahora» se leía como corrección, y cualquier frase posterior con un dato (por ejemplo, un día) invalidaba el turno. Con esa segunda frase, el panel publicado rechazaba 62 de 63 funciones que escriben, por cuatro controles que miraban lo mismo (`contextGate` en tres momentos y `sensitiveTurnChanged`).
+
+Ahora ninguno la rechaza. Bloquear, desbloquear, agendar, mover, contacto y pieza dental (`canAsk`) preguntan con sus datos exactos y un «sí» lo hace; las demás devuelven `askWhatStands`: no ejecutan y piden a Niza una sola pregunta. Repetir la misma orden de desbloqueo se ejecuta sin preguntar. Siguen deteniendo la acción un «no», la pausa del profesional, otra ficha y un formulario que cambió. Una pregunta se registra como espera, no como bloqueo. Pruebas: PART=despues en scripts/test-niza-duda-pregunta-browser.mjs, en GitHub. Falta voz real.
+
 ## Si SpeakDent no reconoce la frase, pregunta · 29 de diciembre de 2026
 
 Se recorrieron las 139 funciones del catálogo con una frase que ninguna lista reconoce. Nueve bloqueaban solo por la forma de decirlo: desbloquear la agenda, el correo y el WhatsApp de una cita, cuatro vistas en el teléfono y dos de presupuesto. Ahora una duda no bloquea. `doubtProblem` separa lo que contradice la orden (un «no», otra fecha, un tramo, bloquear, consultar) de lo que no se entiende; en ese caso se lee el día y se pregunta con el bloqueo exacto. El «sí» debe ser posterior a la pregunta y vale solo para esos datos. El correo pregunta con el destinatario real también en el chat. WhatsApp prepara el enlace, que envía la persona. Las vistas ofrecen «¿Te lo muestro en pantalla?»: Niza sigue sin abrirlas por su cuenta y no desplaza otra pregunta pendiente.

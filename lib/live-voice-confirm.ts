@@ -1,3 +1,4 @@
+import {retractsOrder} from "./niza-order-stop.ts";
 import type {ReviewGateAudit} from "./niza-review-gates.ts";
 import { saysYesToSave } from "./live-evolution-consent.ts";
 import { emailFromInput, readEmailAloud } from "./spoken-email.ts";
@@ -495,6 +496,7 @@ export const declinesAction=(tool:string,text:string)=>tool==="create_agenda_blo
   declinesClinicalWrite(aboutAction(tool,text));
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  if((tool==="remove_agenda_block"||tool==="create_agenda_block")&&retractsOrder(heard))return true;
   if(tool==="create_agenda_block"){
     // «No, bloquea mañana» corrige y ordena, igual que al desbloquear; la prohibición es «no bloquees».
     const original=replyWords(heard.replace(/(?<!\p{L})no\s*[,.;:]\s*(?=bloqu[eé]a(?:me|l[oa])?(?!\p{L}))/giu,""));

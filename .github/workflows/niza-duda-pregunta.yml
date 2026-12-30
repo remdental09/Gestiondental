@@ -21,6 +21,8 @@ jobs:
         include:
           - { part: catalogo, profile: iPhone }
           - { part: catalogo, profile: PC }
+          - { part: despues, profile: iPhone }
+          - { part: despues, profile: PC }
           - { part: dialogos, profile: '' }
     steps:
       - uses: actions/checkout@v4

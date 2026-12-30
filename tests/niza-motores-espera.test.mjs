@@ -34,3 +34,21 @@ test('sin ninguna confirmación sigue fallando a tiempo y lo dice', async t => {
   assert.equal(result.loaded, false);
   t.mock.timers.reset();
 });
+
+test('30-dic · un rechazo después del acuse invalida solo el motor correspondiente', async()=>{
+  const events=[];
+  const engines=new EngineSwitch(e=>{events.push(e);return true},tools);
+  const select=async()=>{
+    const p=engines.select('gestion');
+    engines.handle({type:'session.updated',client_event_id:events.at(-1).event_id});
+    assert.equal((await p).loaded,true);
+  };
+  await select();
+  const reject=()=>engines.handle({type:'error',error:{code:'responses_validation_failed',event_id:events[0].event_id}});
+  reject();
+  assert.equal(engines.engine,'desconocido');
+  await select();
+  assert.equal(events.length,2);
+  reject();
+  assert.equal(engines.engine,'gestion');
+});

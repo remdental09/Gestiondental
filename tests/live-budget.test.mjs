@@ -148,7 +148,7 @@ test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>
  assert.match(page,/if\(selectedIdRef.current!==id\)\{parkBudgetDraft\(\)/);
  assert.match(page,/if\(budgetScopeRef.current!==scope\)\{parkBudgetDraft\(\)/);
  assert.match(readFileSync(new URL("../app/api/presupuesto/borradores/route.ts",import.meta.url),"utf8"),/expectedBudgetScope: scope/);
- assert.match(page,/beforePost\?\.\(\);\s*const response=await fetch\("\/api\/clinical"/);
+ assert.match(page,/beforePost\?\.\(\);\s*const response=await commandFetch\("\/api\/clinical"/);
  assert.match(route,/input.expectedBudgetScope!==actualScope/);
 });
 
