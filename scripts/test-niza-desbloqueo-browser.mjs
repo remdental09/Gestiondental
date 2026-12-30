@@ -136,13 +136,21 @@ const cases=[
  {answer:"Sí, perfecto, pero mañana",writes:0},
  {answer:"Sí, claro, a las tres",partial:true,writes:0},
  {answer:"Sí, dale, hazlo para toda la serie",backup:339,writes:0},
+ // 30-dic, 9:55: la respuesta se coteja con la pregunta y cada duda vuelve a preguntar, sin quedar en silencio.
+ {second:true,answer:"Sí, desbloquea el 7 de julio",partial:true,writes:1},
+ {second:true,answer:"Sí po",partial:true,writes:1},
+ {second:true,answer:"Claro",writes:1},
+ {second:true,answer:"¿Me desbloqueas el 7 de julio?",partial:true,writes:1},
+ {second:true,answer:"Sí, desbloquea el 8 de julio",writes:0},
+ {second:true,answer:"Sí, está bloqueado",partial:true,writes:0},
+ {second:true,doubts:["¿Qué día es?","Eh, a ver","¿Cuál era?"],answer:"Sí, desbloquéalo",partial:true,writes:1},
 ];
 let failures=0;
 try {
  for(const [profile,userAgent] of profiles){
   if(process.env.WEBKIT&&profile!=="iPhone"||process.env.PROFILE&&profile!==process.env.PROFILE)continue;
   const mobile=profile!=="PC";
-  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)).map(async spec=>{
+  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)&&(!process.env.SECOND_ONLY||spec.second)).map(async spec=>{
    const args=spec.createOnly?{...single,reason:"Bloqueado"}:spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
@@ -309,6 +317,12 @@ try {
   assert.equal(writes.length,0);
   const speak=()=>page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),offer.question);
   await speak();
+  for(const doubt of spec.doubts??[]){
+    const asked=await call(tool,{...args,confirmationId:offer.confirmationId},doubt,{partial:true});
+    assert.ok(asked.message.includes(offer.question),doubt+JSON.stringify(asked));
+    assert.equal(writes.length,0);
+    await speak();
+  }
   const approved={...args,...(spec.omitId?{}:{confirmationId:offer.confirmationId}),...spec.change};
   let result=await call(tool,approved,spec.answer,{partial:spec.partial,late:!spec.omitId&&!backup,later:spec.later,
     afterBackup:backup,backup:spec.backup,prefix:backup?"Sí":undefined});

@@ -1,4 +1,5 @@
 import {aboutAction,declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.ts";
+import {confirmsUnlock,reopensUnlock} from "./niza-unlock-reply.ts";
 
 /** Guardado de evoluciones bloqueado tras un «sí» válido (26-dic-2026, Luis: «tengo este serio problema con las evoluciones»).
  * El recorrido real mostró dos trabas: la voz casi nunca entrega el cierre de la frase, y la orden ya aceptada se anulaba
@@ -37,14 +38,16 @@ export function reviewSaveStands(accepted:ReviewAnswer,now:ReviewAnswer):boolean
 
 /** El respaldo oyó completa la respuesta a esta pregunta, pero el canal la entregó cortada o con otra terminación
  * («guard» / «guárdala»). Vale solo si el audio completo es un «sí» inequívoco y lo parcial no lo contradice. */
-export function sameReviewAnswer(partial:string,full:string,name="save_clinical_review"):boolean {
+export function sameReviewAnswer(partial:string,full:string,name="save_clinical_review",question=""):boolean {
   const a=words(partial),b=words(full);
-  // «Quita el blo…» aquí completa la acción solicitada. No intercambiar dos
-  // afirmaciones distintas ni descartar una rectificación por parecer cortesía.
-  if(name==="remove_agenda_block")return !!a&&!/[¿?]/.test(partial)&&b.startsWith(a)&&lateVoiceAffirmation(name,full);
+  // Es el mismo audio, oído completo: vale aunque el parcial empiece distinto, salvo que el parcial negara, preguntara o cambiara algo.
+  if(name==="remove_agenda_block")return !!a&&!/[¿?]/.test(partial)&&confirmsUnlock(full,question)&&
+    (b.startsWith(a)||!hesitates(partial)&&!reopensUnlock(a.replace(/\b(?:desbloq|liber|quit)\w*/g," "),question));
   return !!a&&lateVoiceAffirmation(name,full)&&!withdrawsReviewSave(partial)&&
     (b.startsWith(a)||lateVoiceAffirmation(name,partial));
 }
+
+const hesitates=(text:string)=>declinesClinicalWrite(text)||/\b(?:no|pero|espera\w*|detente|todavia|mejor|equivo\w*|incorrect\w*)\b/.test(words(text));
 
 /** Guardados en la ficha: agregan o corrigen un registro que se relee. Basta cualquier respuesta que no niegue ni corrija.
  * Todo lo demás que pide un «sí» (anular, eliminar, cobrar, firmar, enviar…) exige oír un «sí» claro. */
@@ -117,6 +120,7 @@ export class ReviewReply {
   /** La pregunta tal como se debe leer. */
   asks="";
   private turn=0;
+  private yesTurn=0;
   private question="";
   private button="";
   private spoke=false;
@@ -140,7 +144,8 @@ export class ReviewReply {
   }
   private withdraws(text:string){
     return savesToRecord(this.name)?withdrawsReviewSave(text):
-      declinesClinicalWrite(text)||/\b(?:no|pero|espera\w*|detente|todavia|mejor|equivo\w*|incorrect\w*)\b/.test(words(text));
+      // «Sí, porque no viajo»: ese «no» es del motivo.
+      !(this.name==="remove_agenda_block"&&this.affirms(text))&&hesitates(text);
   }
   private orders(word:string,subjunctive=false){
     const shape=subjunctive?/^[a-z]{3,}[ae]s$/:/^[a-z]{3,}[ae](?:l[ao]s?)?$/;
@@ -176,7 +181,8 @@ export class ReviewReply {
   }
   private affirms(text:string){
     const said=words(text);
-    if(this.name==="remove_agenda_block"||savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
+    if(this.name==="remove_agenda_block")return confirmsUnlock(text,this.asks);
+    if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
     // Una instrucción de guardado solo contesta al control de borrador que acaba de nombrarse.
     if((this.name==="click"||this.name==="press_button")&&/^voy a pulsar guardar (?:cambios del )?borrador lo hago$/.test(this.question)){
       if(/[¿?]/.test(text)||withdrawsReviewSave(text))return false;
@@ -211,7 +217,12 @@ export class ReviewReply {
     }
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.unclear=this.insists(text);this.withdrawn||=!this.unclear;this.affirmed=false;}
-    else if(this.name==="remove_agenda_block"){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
+    else if(this.name==="remove_agenda_block"){
+      // Ya contestó que sí: otra frase en otro turno solo lo anula si nombra algo que cambie la propuesta.
+      if(this.affirmed&&turn>this.yesTurn&&!reopensUnlock(text,this.asks))return;
+      this.affirmed=!this.withdrawn&&this.affirms(text);
+      if(this.affirmed){this.unclear=false;this.yesTurn=turn;}
+    }
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
@@ -267,7 +278,7 @@ export class ReviewReply {
     if(!id||id!==this.id)return "review_order_binding";
     if(this.withdrawn)return "review_declined";
     if(!this.spoke)return "review_turn_same";
-    if(/[¿?]/.test(this.last)&&!/\b(?:si|guard\w*|registr\w*)\b/.test(words(this.last)))return "review_reply_question";
+    if(/[¿?]/.test(this.last)&&!(this.name==="remove_agenda_block"&&this.affirmed)&&!/\b(?:si|guard\w*|registr\w*)\b/.test(words(this.last)))return "review_reply_question";
     if(this.unclear||!savesToRecord(this.name)&&!this.affirmed)return "review_reply_not_affirmative";
   }
 }
