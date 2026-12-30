@@ -838,10 +838,10 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"permiso-anular-pagos",tipo:"permiso",motores:"base",
     orden:["anul","retir","eliminar pago","pago","abono"],ejemplo:"Anula el pago",
-    regla:"Anular un pago en cartola: usa manage_patient_finance list, prepare con void_payment, pago exacto y motivo, luego apply con reviewId. Transmite su única pregunta y aplica con confirmationId tras el sí. No reembolsa dinero.",
+    regla:"Anular un pago en cartola: usa manage_patient_finance list, prepare con void_payment, pago exacto y motivo, luego apply con reviewId. Transmite su única pregunta y aplica con confirmationId tras el sí. En pantalla, abrir «Anular pago» no pide el sí; «Confirmar anulación» sí, una sola vez. No reembolsa dinero.",
     codigo:{archivo:"lib/live-specialty-actions.ts",contiene:'operation==="void_payment"'},
-    origen:{fecha:"2026-12-30",motivo:"Paridad en la cartola por voz, chat y pantalla."},
-    prueba:"tests/niza-specialty-finance.test.mjs",estado:"vigente",
+    origen:{pr:1321,fecha:"2026-12-30",motivo:"Paridad en la cartola por voz, chat y pantalla (PR 1320). El PR 1321 quitó el sí duplicado al abrir el formulario (data-live-opens)."},
+    prueba:"tests/live-ui.test.mjs",estado:"vigente",
   },
   {
     id: "permiso-pulsa-cualquier-boton", tipo: "permiso", motores: "base",
