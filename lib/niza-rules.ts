@@ -1331,9 +1331,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "pausa-orden-expresa", tipo: "comportamiento", motores: "base",
     orden: ["no sigas"], ejemplo: "No sigas, espera un segundo",
-    regla: "Después de detenerte espera una orden nueva. Oír tu nombre o una conversación ajena no levanta la pausa.",
+    regla: "Después de detenerte, cumple cualquier orden nueva e inequívoca por voz o chat, sin exigir «continúa». No repitas lo cancelado. Tu nombre, ruido o conversación ajena no levantan la pausa.",
     codigo: { archivo: "lib/live-order-resume.ts", contiene: "resumesWork" },
-    origen: { fecha: "2026-12-22", motivo: "El ruido y las frases ajenas reactivaban acciones detenidas." },
+    origen: { fecha: "2026-12-22", motivo: "El ruido y las frases ajenas reactivaban acciones detenidas. El 30 de diciembre una pausa en iPhone impidió tres intentos de bloqueo. Prueba de regresión en tests/niza-pausa-orden-nueva.test.mjs." },
     prueba: "tests/niza-verificacion-integral.test.mjs", estado: "vigente",
   },
   {

@@ -12,7 +12,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  plugins:[{name:"wasm",setup(b){b.onResolve({filter:/wasm\?url$/},()=>({path:"test",namespace:"wasm"}));b.onLoad({filter:/.*/,namespace:"wasm"},()=>({contents:'export default ""'}))}}]});
 const day="2099-01-01",asks="Aparecen dos bloqueos ese día. ¿Quieres que quite el de «Año Nuevo» y deje el de «feliz año nuevo»?";
 const row=(id,reason)=>({id,day,start:"08:00",end:"20:00",reason,repeat:"none",boxName:"Profesional: Prueba Ficticia",professionalId:31,revision:"rev"+id});
-const cases=[["Quita el de año nuevo y deja el de feliz año nuevo",41],["Sí",41],["el de feliz año nuevo",42],["Quita el de feliz año nuevo",42],["No",0],["No quites el de año nuevo",0],
+const cases=process.env.PAUSE_ONLY?[["Quita el de feliz año nuevo",42]]:[["Quita el de año nuevo y deja el de feliz año nuevo",41],["Sí",41],["el de feliz año nuevo",42],["Quita el de feliz año nuevo",42],["No",0],["No quites el de año nuevo",0],
  ["Quita el de año nuevo, no, el de feliz año nuevo",0],["Quita los dos",0]].filter(c=>!process.env.CASE||c[0]===process.env.CASE);
 const profiles=[["Android","Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"],["iPhone","Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"],
  ["PC","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36"]].filter(p=>!process.env.PROFILE||p[0]===process.env.PROFILE);
@@ -52,14 +52,18 @@ const one=async(profile,userAgent,text,target)=>{
    await page.getByTestId("niza-chat-history").getByText(done).waitFor();
    await page.waitForTimeout(250);
   };
+  if(process.env.PAUSE_ONLY){
+    plans.push({say:"Pausa recibida"});
+    await say("Detente","Pausa recibida");
+  }
   plans.push({call:"list_agenda_blocks",args:{from:day,to:day}},{say:asks});
-  await say("¿Puedes editar el bloqueo del 1 de enero de 2099?",asks);
+  await say(process.env.PAUSE_ONLY?"El 1 de enero de 2099":"¿Puedes editar el bloqueo del 1 de enero de 2099?",asks);
   // Niza elige el bloqueo; SpeakDent decide si coincide con lo escrito.
   plans.push({call:"remove_agenda_block",args:{day,removeScope:"single",blockId:target||41}},{say:"Listo, recibido"});
   await say(text,"Listo, recibido");
   assert.deepEqual(writes.map(w=>w.blockId),target?[target]:[],JSON.stringify(result));
   if(target)assert.equal(result.verified,true,JSON.stringify(result));
-  assert.equal(await page.getByTestId("niza-chat-history").locator("time").count(),4,"fecha y hora en cada mensaje");
+  assert.equal(await page.getByTestId("niza-chat-history").locator("time").count(),process.env.PAUSE_ONLY?6:4,"fecha y hora en cada mensaje");
   assert.match(await page.locator('[data-testid="niza-chat"] select option').last().innerText(),/^\d{1,2} [a-z]+ \d{4}, \d\d:\d\d · /);
   assert.deepEqual(errors,[]);
   if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+"/chat-"+profile+".png"});

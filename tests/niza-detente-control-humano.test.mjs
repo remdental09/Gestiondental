@@ -80,7 +80,7 @@ test("el resultado de stop_ui_actions dice el estado real y conserva lo preparad
 
 test("el panel frena la cola: la llamada a stop_ui_actions no espera su turno y las bloqueadas no se ejecutan", () => {
   const panel = read("components/gpt-live-panel.tsx");
-  assert.match(panel, /if \(item\.name === "stop_ui_actions" && !staleStop && !uiPausedRef\.current\) pauseUiControl\(\);\n\s*stopLedgerRef\.current\.queued\(item\.call_id, item\.name\);/);
+  assert.match(panel, /if \(item\.name === "stop_ui_actions" && !staleStop && !uiPausedRef\.current\) pauseUiControl\(\);\n\s*stopLedgerRef\.current\.queued\(item\.call_id, item\.name, origin\);/);
   assert.match(panel, /stopLedgerRef\.current\.blocks\(item\.call_id, toolKind\(item\.name\), item\.name\)/);
   assert.match(panel, /\{ blocked: true, stopped: true, executed: false, message: pauseMessage\(\) \}/);
   assert.match(panel, /stopLedgerRef\.current\.finished\(item\.call_id, operationPhase\(JSON\.parse\(output\)\)\)/);

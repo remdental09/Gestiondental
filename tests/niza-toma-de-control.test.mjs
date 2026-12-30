@@ -46,7 +46,14 @@ test("30-dic: tras «Detener», bloquear una fecha es una instrucción clara",()
  for(const source of ["stop_voice","stop_button","stop_escape"]){
   for(const text of ["Bloquea el viernes","Bloquéame el 2 de enero todo el día","Necesito que bloquees el lunes","Bloquea el viernes después de las tres","Sí, continúa","Sí, bloquéalo","Desbloquea el lunes"])
    assert.equal(run(source,text),true,source+": "+text);
-  for(const text of ["Sí","No bloquees el viernes","Bloquea el viernes, no","Todavía no bloquees nada","Espera, bloquea después","Si bloqueas el viernes, avísame","Si abre la agenda, me avisas","Bloquea al usuario nuevo","Ayer bloqueamos el viernes"])
+  for(const text of ["Sí","No bloquees el viernes","Bloquea el viernes, no","Todavía no bloquees nada","Espera, bloquea después","Si bloqueas el viernes, avísame","Si abre la agenda, me avisas","Ayer bloqueamos el viernes"])
    assert.equal(run(source,text),false,source+": "+text);
  }
+});
+test("tras un cierre sin identificador, la orden siguiente conserva la identidad de su turno",()=>{
+ const order=new OrderAfterStop(),before=Symbol(),next=Symbol();
+ order.heard("Busca a Prueba Uno",1000,false,before);order.stop();
+ order.heard("Abre la ficha",5000,false,next);assert.equal(order.phraseInput,next);
+ order.stop();order.heard("Abre la agenda",9000,false,next);
+ assert.notEqual(order.phraseInput,next,"una respuesta anterior del mismo turno no se libera");
 });

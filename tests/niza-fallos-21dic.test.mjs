@@ -112,7 +112,7 @@ test('la pantalla no muestra funciones y select_engine no se informa como fallo'
 test('el panel usa todo lo anterior y el registro dice si había pregunta o tarea', () => {
   const panel = read('../components/gpt-live-panel.tsx');
   assert.match(panel, /if \(item\.name !== "stop_ui_actions"\) resumeIfNewOrder\(\);[\s\S]{0,800}stopLedgerRef\.current\.queued/);
-  assert.match(panel, /hearOrderAfterStop\(delta\)/);
+  assert.match(panel, /hearOrderAfterStop\(delta,!!message\.item_id,inputTurns\.responseInput\)/);
   assert.match(panel, /askedByVoiceRef\.current = endsWithQuestion\(nizaSaidRef\.current\)/);
   assert.match(panel, /awaitingAnswer: awaitingAnswerRef\.current \|\| askedByVoiceRef\.current/);
   assert.match(panel, /setNavigationMessage\(stopNoticeForScreen\(/);
