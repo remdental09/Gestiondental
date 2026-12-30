@@ -18,7 +18,7 @@ const plan=(text,blocks=[block(1,"Texto de prueba")],args={},c=ctx)=>{
 };
 
 test("una forma de pedir desconocida pregunta con el bloqueo real",()=>{
-  for(const text of ["Hágale nomás con eso","Déjame ese día para atender","Sácame lo del martes","Despeja el 7 de julio","Ya no viajo, hazme espacio el martes","Que quede para pacientes"]){
+  for(const text of ["Hágale nomás con eso","Déjame ese día para atender","Sácame lo del martes","Despeja el 7 de julio","Ya no viajo, hazme espacio el martes","Que quede para pacientes","¿Me haces espacio el martes?"]){
     const p=plan(text);
     assert.equal(p.ask,!ordersDayUnlock(text,day,today),text+JSON.stringify(p));
     assert.equal(p.args.blockId,1);
@@ -32,7 +32,7 @@ test("una forma de pedir desconocida pregunta con el bloqueo real",()=>{
   assert.deepEqual(several.options.map(o=>o.reason),["Uno","Dos"]);
 });
 test("lo que contradice la orden no se pregunta como si fuera una duda",()=>{
-  for(const text of ["No","No, déjalo así","Mejor no","No toques ese día","Espera","Olvídalo","Bloquéame el martes","Hazlo después","¿Qué bloqueos tengo?","Dime qué hay ese día","Manténlo"]){
+  for(const text of ["No","No, déjalo así","Mejor no","No toques ese día","Espera","Olvídalo","Bloquéame el martes","Hazlo después","¿Qué bloqueos tengo?","Dime qué hay ese día","¿Qué día está bloqueado?","Consulta ese día","¿Está libre el martes?","Manténlo"]){
     const p=plan(text);
     assert.equal(p.blocked,true,text);
     assert.ok(!p.ask&&!p.needsChoice,text+p.reason);

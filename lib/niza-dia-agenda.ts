@@ -198,7 +198,8 @@ function doubtProblem(text:string,day:string,today:string):UnlockStop|undefined{
   const said=fold(text);
   if(!said||declinesClinicalWrite(text)||voiceWithdrawal("remove_agenda_block","effect",text)||
     /\b(?:no|nunca|jamas|ni|sin|tampoco|espera\w*|detente|olvid\w*|cancela(?:lo|la)?|me retracto|dejalo|manten\w*|mejor|cuando|despues|luego|todavia|si (?!por favor|porfa|dale|hazlo)\w+ \w+)\b/.test(said.replace(freesDay," ").replace(/^si /,""))||
-    /\bbloque(?:a|ar|ame|alo|ala|es)\b/.test(said)||/\b(?:dime|muestra\w*|lee(?:me)?|cual(?:es)?|cuant\w+|que (?:bloqueos?|tengo|hay)|recuerd\w*|record\w*|como)\b/.test(said))return problem;
+    /\bbloque(?:a|ar|ame|alo|ala|es)\b/.test(said)||/\b(?:dime|muestra\w*|lee(?:me)?|cual(?:es)?|cuant\w+|que (?:bloqueos?|tengo|hay|dias?)|quien|consult\w*|revis\w*|busc\w*|recuerd\w*|record\w*|como)\b/.test(said)||
+    /[¿?]/.test(text)&&!/\b(?:puedes|podrias|podras|me (?:haces|ayudas))\b/.test(said))return problem;
   if(partOfDay.test(said))return "unlock_hours";
   return dateMatches(said,day,today)&&!/\b(?:serie|todos|todas|cada|semana|ambos|los dos)\b/.test(said)?undefined:"unlock_unclear";
 }
