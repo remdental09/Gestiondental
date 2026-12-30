@@ -67,7 +67,9 @@ const reasons=["create_agenda_block",tool].flatMap(action=>[
  {answer:"No, déjalo así",reason:"sin motivo",partial:true,writes:0},
  {answer:"Por vacaciones",reason:"vacaciones",orphan:true,writes:0},
 ].map(spec=>({...spec,reasoned:true,action})));
-const cases=[
+// 0a775019: botón Detener, consulta vacía, preparación y primer intento de bloqueo.
+ // La traza solo identifica el tipo de orden. Las palabras y la fecha son controles.
+const cases=process.env.PAUSE_ONLY?[{pause:true,early:true},{pause:true,partial:true},{pause:true,partial:false},{pause:true,partial:true,withdraw:true}]:[
  ...reasons,
  ...declared,
  {direct:true,route:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
@@ -207,7 +209,14 @@ try {
      others.push(body);
      return route.fulfill({json:{saved:true,created:true,moved:true,verified:true}});
     }
+    if(spec.pause&&path==="/api/live/action"&&body.name==="preview_agenda_block")
+     return route.fulfill({json:{ready:true,previewToken:"fixture",conflicts:[]}});
     if(path==="/api/live/action"&&body.name==="list_agenda_blocks"){
+     if(spec.pause){
+       if(!reads.length)await new Promise(resolve=>setTimeout(resolve,1100));
+       reads.push(body.args);
+       return route.fulfill({json:{total:0,blocks:[]}});
+     }
      reads.push(body.args);
      if(spec.direct&&spec.later)await new Promise(resolve=>setTimeout(resolve,750));
      if(spec.offline)return route.fulfill({status:503,json:{error:"Prueba sin conexión"}});
@@ -271,7 +280,8 @@ try {
         if(options.backup)setTimeout(recover,options.backup);else recover();
       }else if(!options.partial)mock.emit({type:"session.input_transcript.done",transcript:text,item_id});
     };
-    if(!options.late)words();
+    if(options.early)mock.emit({type:"input_audio_buffer.speech_started",item_id:"said-"+id});
+    if(!options.late&&!options.early)words();
     if(options.noise){
       const item_id="mic-"+id;
       mock.emit({type:"input_audio_buffer.speech_started",item_id});
@@ -279,6 +289,7 @@ try {
       if(options.cancel||options.correction)setTimeout(()=>mock.emit({type:"session.input_transcript.done",item_id,transcript:options.correction||"No, espera"}),330);
     }
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
+    if(options.early)words();
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
     if(options.late)setTimeout(words,200);
     if(options.later)setTimeout(()=>{
@@ -291,6 +302,23 @@ try {
    return page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
   };
 
+  if(spec.pause){
+    const day=single.day,request=actions.create_agenda_block;
+    const pending=call("list_agenda_blocks",{from:day,to:day},"Consulta mis bloqueos");
+    await page.getByTestId("niza-stop").click({timeout:4500});
+    await pending;
+    await call("list_agenda_blocks",{from:day,to:day},"");
+    const before=await call("create_agenda_block",request,"Gracias");
+    assert.ok(before.blocked&&createdRows.length===0,JSON.stringify(before));
+    const words="Bloquea el 7 de julio de 2099 de 10 a 11";
+    await call("preview_agenda_block",{...request,previewToken:undefined},spec.early?"":words,
+      {partial:spec.partial,...(spec.withdraw?{later:words+", no, espera"}:{})});
+    const result=await call("create_agenda_block",request,spec.early?words:"",{early:spec.early});
+    assert.equal(createdRows.length,spec.withdraw?0:1,JSON.stringify(result));
+    if(!spec.withdraw)assert.equal(result.verified,true,JSON.stringify(result));
+    assert.deepEqual(errors,[]);
+    console.log("OK",profile,JSON.stringify(spec));return;
+  }
   if(spec.reasoned){
     const removing=spec.action===tool;
     if(!spec.orphan){

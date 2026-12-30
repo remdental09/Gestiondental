@@ -12,7 +12,8 @@
  * con datos) no se toca. No guarda argumentos ni datos de pacientes, solo nombres de funciones.
  */
 export type StopCallState = "queued" | "running" | "done" | "pending" | "failed" | "notRun";
-type Entry = { name: string; state: StopCallState };
+export type ResponseOrigin = {pause:number; paused:boolean; input:symbol};
+type Entry = { name: string; state: StopCallState; origin?:ResponseOrigin };
 
 export type StopReport = {
   /** Funciones que terminaron bien antes de detenerse. */
@@ -51,6 +52,14 @@ export class LiveStopLedger {
   private halted = false;
   private generation=0;
   private blockedMoves=0;
+  private resumedInput?:symbol;
+  responseOrigin(input:symbol):ResponseOrigin{
+    return {pause:this.generation,paused:this.halted,input};
+  }
+  private superseded(origin?:ResponseOrigin){
+    return !!origin && (origin.pause!==this.generation ||
+      origin.paused && !this.halted && origin.input!==this.resumedInput);
+  }
   private resumedAt=Number.NEGATIVE_INFINITY;
   get pauseId(){return this.generation;}
   uninterrupted(id:number){return !this.halted&&id===this.generation;}
@@ -82,8 +91,8 @@ export class LiveStopLedger {
   }
 
   /** Una orden nueva (que no es «detente») reanuda; el registro empieza de cero, salvo lo que sigue en cola sin poder correr. */
-  newOrder(now=performance.now()): void {
-    if(this.halted)this.resumedAt=now;
+  newOrder(now=performance.now(),input?:symbol): void {
+    if(this.halted){this.resumedAt=now;this.resumedInput=input;}
     this.halted = false;
     for (const [id, entry] of this.entries) if (entry.state !== "running" && !this.cancelled.has(id)) this.entries.delete(id);
   }
@@ -91,9 +100,12 @@ export class LiveStopLedger {
   get stopped(): boolean { return this.halted; }
 
   /** Anota una llamada al entrar a la cola (antes de esperar su turno). */
-  queued(id: string, name: string): void {
-    this.entries.set(id, { name, state: "queued" });
-    if (this.halted && name !== "stop_ui_actions") this.cancelled.add(id);
+  queued(id: string, name: string, origin?:ResponseOrigin): void {
+    this.entries.set(id, { name, state: "queued", origin });
+    if (name !== "stop_ui_actions" && this.superseded(origin)) {
+      this.entries.get(id)!.state="notRun";
+      this.cancelled.add(id);
+    } else if (this.halted && name !== "stop_ui_actions") this.cancelled.add(id);
     while (this.entries.size > MAX_ENTRIES) this.entries.delete(this.entries.keys().next().value as string);
     // MAX_ENTRIES limita el informe, nunca las cancelaciones que esperan su turno.
     // skipped y started liberan los identificadores al resolver la llamada.
@@ -109,7 +121,7 @@ export class LiveStopLedger {
   }
 
   /** Llegó durante la pausa, pero pertenece a la orden nueva que la levantó: vuelve a poder correr. */
-  release(id: string, pauseId=this.generation): void { if(pauseId!==this.generation)return; const entry = this.entries.get(id); if (!this.halted && entry?.state === "queued") this.cancelled.delete(id); }
+  release(id: string, pauseId=this.generation): void { if(pauseId!==this.generation)return; const entry = this.entries.get(id); if (!this.halted && entry?.state === "queued" && !this.superseded(entry.origin)) this.cancelled.delete(id); }
 
   started(id: string): void { this.cancelled.delete(id); const entry = this.entries.get(id); if (entry) entry.state = "running"; }
   skipped(id: string): void { this.cancelled.delete(id); const entry = this.entries.get(id); if (entry) entry.state = "notRun"; }

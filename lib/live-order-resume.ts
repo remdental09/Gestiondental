@@ -12,6 +12,7 @@ import { isStopUiOrder } from "./live-scroll-control.ts";
 import { normalizeHangUp } from "./live-hangup.ts";
 import { directDraftView } from "./live-show-phrase.ts";
 import { declinesClinicalWrite, voiceWithdrawal } from "./live-voice-confirm.ts";
+import { retractsOrder } from "./niza-order-stop.ts";
 import { onlyCourtesy } from "./niza-order-hold.ts";
 
 /** Tras un clic o una tecla (29-dic-2026: seis órdenes seguidas rechazadas en el PC por no traer un verbo de la lista):
@@ -23,10 +24,31 @@ export function holdsBack(text: string): boolean {
     /\b(?:no|espera|detente|despues|mas tarde|todavia)$/.test(s);
 }
 
+// Se evalúa la petición completa en ambos canales. La pausa no decide qué
+// herramienta usar ni autoriza sus efectos. Eso sigue en el coordinador.
+function directRequest(s:string){
+  // Las peticiones explícitas funcionan también para operaciones nuevas, sin
+  // exigir el nombre de un módulo ("¿puedes exportarlo?", "quiero que lo dupliques").
+  const request=s.match(/^(?:(?:me )?(?:puedes|podrias)|te pido) (?:que )?(?:(?:me|lo|la|le|los|las) )?(.+)$/);
+  if(request && /^(?!saber\b|decir si\b|ser\b|estar\b|tener\b|hacerlo\b)\w{2,}(?:ar|er|ir)(?:me|le)?(?:l[ao]s?)?\b/.test(request[1]))return true;
+  if(/^(?:quiero|necesito|te pido) que (?:(?:me|lo|la|le|los|las) )*\w{3,}[ae]s\b/.test(s))return true;
+
+  // Un imperativo con su destino basta. Puede ser un día, un nombre, un
+  // importe, una pieza o una referencia, sin repetir "agenda", "paciente", etc.
+  const command=s.replace(/^(?:quiero |necesito |me )/,"").replace(/^(\w+a)(?:r|s)\b/,"$1");
+  const verb=/^(?:aplica|valida|ajusta|ejecuta|evalua|estructura|gestiona|asigna|clasifica|vincula|archiva|restaura|renombra|bloquea|desbloquea|libera|habilita|agenda|reagenda|programa|reserva|reprograma|cancela|mueve|abre|busca|encuentra|muestra|ensena|consulta|revisa|lista|lee|imprime|descarga|exporta|importa|prepara|crea|genera|redacta|evoluciona|registra|anota|marca|pinta|agrega|anade|incluye|incorpora|edita|modifica|cambia|corrige|actualiza|selecciona|pulsa|presiona|escribe|ingresa|completa|guarda|descarta|elimina|borra|quita|anula|cobra|abona|envia|reenvia|firma|emite|adjunta|amplia|reduce|ordena|filtra|configura|activa|desactiva|sincroniza|recupera|duplica|cierra)(?:me|le)?(l[ao]s?)?(?: (.+))?$/;
+  const action=verb.exec(command);
+  if(!action)return false;
+  if(!action[2])return !!action[1];
+  if(/^(?:la boca|los ojos|la puerta|el espejo|la mandibula|la mano|la cabeza)\b/.test(action[2]))return false;
+  return !/^(?:el|la|los|las|un|una|mi|su|al|a|de|del|en|para|con|que|por|mas tarde)$/.test(action[2]);
+}
+
 /** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
 export function resumesWork(text: string): boolean {
   const s = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
-  if (!s || isStopUiOrder(text) || /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca)\b/.test(s)) return false;
+  if (!s || isStopUiOrder(text) || retractsOrder(text) || declinesClinicalWrite(text) ||
+      /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca|quizas|tal vez|mas tarde|mejor espera|si|cuando|en caso de|por ahora no)\b/.test(s.replace(/\b(?:sala|lista) de espera\b/g,""))) return false;
   // Una petición breve puede referirse a la ficha que se acaba de identificar.
   // Solo admite la frase completa. El destino sigue sujeto a la validación de identidad.
   const request = s.replace(/ (?:por favor|porfa)$/, "").replace(/ en pantalla$/, "");
@@ -41,9 +63,13 @@ export function resumesWork(text: string): boolean {
   if (/^(?:abre|abrir|abreme|muestrame|ve|ir|anda|vuelve|regresa|entra|llevame|sal|cierra|revisa|vamos|pasemos)(?: (?:a|al|la|el|de|del|los|las|centro|modulo|seccion|bandeja|panel|principal|otra vez|por favor))* (?:imaginologia|imagenologia|diagnostico|diagnosticos|imagenes|inicio|agenda|documentos medicos|atras)$/.test(move)) return true;
   if (/^(?:reanuda|continua|retoma|sigue)(?: (?:con |desde |donde |lo |el |la |por |aqui|adelante).*)?$/.test(request)) return true;
   if (/^(?:guardalo|guardala|muestramelo|ensenamelo|abrel[oa]|vuelve|sube|baja|acercate|alejate|cierra la ventana)$/.test(s)) return true;
+  if(directRequest(request))return true;
+  // Un destino de SpeakDent permite reconocer nuevas formas de pedir la acción
+  // sin añadir cada verbo a la lista de imperativos (por ejemplo, "digitaliza la receta").
+
   const command = s.replace(/^(?:(?:me )?(?:puedes|podrias)|quiero que|necesito que) /, "");
-  return /^(?:abre|abrir|abreme|muestra|muestrame|ensename|busca|buscar|encuentra|edita|editar|agrega|agregar|anota|registra|guarda|guardar|descarta|envia|imprime|haz|hazme|prepara|preparar|crea|crear|cambia|corrige|revisa|lee|actualiza|selecciona|marca|pulsa|presiona|escribe|ingresa|completa|bloquea|desbloquea|ve|vuelve|baja|sube|agenda|agendame|reagenda|programa|quiero|necesito)\b/.test(command)
-    && /\b(?:presupuestos?|borrador|cotizacion|pacientes?|fichas?|datos|rut|run|nombre|agenda|horas?|citas?|box|controles?|pagos?|saldo|historial|documentos?|recetas?|certificado|orden|odontograma|periodontograma|evolucion|evoluciones|anamnesis|radiografia|imagenes|pieza|diente|corona|resina|ventana|pantalla|boton|formulario|menu|pestana|seccion|clic|click|scroll|calendario|correo|telefono|direccion|tratamiento|implante|prestacion|material|arancel|examenes|inicio)\b/.test(command);
+  return /^(?:\w{3,}(?:iza|ifica|ciona)(?:me|le|lo|la)?|abrir|buscar|editar|agregar|guardar|preparar|crear|haz|hazme|ve|vuelve|baja|sube|mira|quiero|necesito)\b/.test(command)
+    && /\b(?:caja|inventario|finanzas|aranceles|imaginologia|configuracion|pagos|cartola|presupuestos?|borrador|cotizacion|pacientes?|fichas?|datos|rut|run|nombre|agenda|horas?|citas?|box|controles?|pagos?|saldo|historial|documentos?|recetas?|certificado|orden|odontograma|periodontograma|evolucion|evoluciones|anamnesis|radiografia|imagenes|pieza|diente|corona|resina|ventana|pantalla|boton|formulario|menu|pestana|seccion|clic|click|scroll|calendario|correo|telefono|direccion|tratamiento|implante|prestacion|material|arancel|examenes|inicio)\b/.test(command);
 }
 
 /** Silencio entre trozos que separa una frase de la siguiente (el mismo de lib/live-hangup.ts). */
@@ -59,7 +85,9 @@ export class OrderAfterStop {
   private startedAt = 0;
   private boundary=false;
   // Solo un turno con palabras aceptado por LiveInputTurns, nunca speech_started.
-  beginPhrase(){ if(this.stopped)this.boundary=true; }
+  private input?:symbol;
+  beginPhrase(input=Symbol()){ if(this.stopped){this.boundary=true;this.input=input;} }
+  get phraseInput(){return this.fresh?this.input:undefined;}
   get settledText(){ return this.text; }
   get hasWordsAfterStop(){return this.fresh;}
   complete(text:string,now:number){
@@ -70,13 +98,16 @@ export class OrderAfterStop {
   }
 
   /** Niza quedó detenida: lo dicho hasta aquí ya no reanuda. */
-  stop(): void { this.boundary=false; this.stopped = true; this.fresh = false; this.text = ""; }
-  resume(): void { this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
+  stop(): void { this.input=undefined; this.boundary=false; this.stopped = true; this.fresh = false; this.text = ""; }
+  resume(): void { this.input=undefined; this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
 
   /** Trozo de la voz del profesional. Se llama siempre, también sin pausa, para saber cuándo habló por última vez. */
-  heard(delta: string, now: number): void {
+  heard(delta: string, now: number, identified=false): void {
     if (!/[\p{L}\p{N}]/u.test(delta)) { if (this.fresh) this.text += delta; return; }
-    const newPhrase = this.boundary || now - this.lastAt > NEW_ORDER_GAP_MS;
+    // Un fragmento de un turno identificado nunca inaugura otra orden por
+    // retraso de red. Sin identificador se conserva el respaldo por silencio.
+    const newPhrase = this.boundary || !identified && now - this.lastAt > NEW_ORDER_GAP_MS;
+    if(this.stopped && newPhrase && !this.boundary)this.input=Symbol();
     this.boundary=false;
     this.lastAt = now;
     if (!this.stopped) return;

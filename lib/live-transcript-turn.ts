@@ -90,6 +90,12 @@ export class LiveInputTurns {
     return {message:{type:"session.input_transcript.done",transcript:text},begin:true as const};
   }
   replyInWindow(){return !this.staleReply;}
+  // Identidad local, nunca se persiste. Live puede empezar la respuesta
+  // antes de transcribir el audio. Un inicio sin palabras no autoriza nada.
+  private acceptedInput=Symbol();
+  private pendingInput?:symbol;
+  get responseInput(){return this.pendingInput??this.acceptedInput;}
+  get waitingInput(){return this.pendingInput;}
   private order=0;
   private contradictedOrder=-1;
   /** Un cierre contradictorio no es otra orden. Su veto dura hasta la próxima intervención con palabras. */
@@ -171,6 +177,7 @@ export class LiveInputTurns {
   noise() {
     if (!this.started) return;
     remember(this.retired,this.pending);
+    this.pendingInput=undefined;
     this.pending="";
     this.started=false;
     this.boundary=true;this.toolAt=undefined;this.inputEnd=undefined;this.outputStart=undefined;
@@ -225,6 +232,7 @@ export class LiveInputTurns {
       if (item && (item===this.pending || item===this.item)) return null;
       if (this.pending && item && this.pending!==item) remember(this.retired,this.pending);
       this.started=true;
+      this.pendingInput=Symbol();
       this.pending=item;
       return {message:m};
     }
@@ -274,6 +282,7 @@ export class LiveInputTurns {
         else if(id)this.idlessAfterRecovery=false;
         this.recovered=false;this.localBoundary=false;
         this.order++;
+        this.acceptedInput=this.pendingInput??Symbol();
         this.previous=this.fragment;
         this.fragment="";
         remember(this.retired,this.item);
@@ -283,6 +292,7 @@ export class LiveInputTurns {
         typeof m.start_ms==="number"&&m.start_ms>=0&&m.start_ms<m.end_ms?m.end_ms:undefined;
       if(!continued)this.outputStart=undefined;
       this.fragment=done?part:(this.fragment+part).slice(-600);
+      this.pendingInput=undefined;
       if (id) this.item=id;
       this.pending="";
       this.started=false;
