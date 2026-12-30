@@ -242,7 +242,7 @@ export function ordersDayUnlock(text:string,day:string,today:string){
 // contexto habitual. Esta comprobación también se repite en el servidor.
 export function directDayOrder(args:Data,words:string,today:string){
   if(args.removeScope!=="single"||!isIsoDay(args.day)||Object.keys(args).some(k=>k!=="day"&&k!=="removeScope"))return false;
-  if(!/^(?:niza )?desbloquea(?:me)? (?:el )?(?:dia )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2} de [a-z]+(?: de \d{4})?)(?: por favor)?$/.test(fold(words)))return false;
+  if(!/^(?:niza )?(?:por favor )?(?:desbloquea(?:me)?|libera(?:me)?|quita el bloqueo(?: del)?|vuelve a desbloquear) (?:el )?(?:dia )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2} de [a-z]+(?: de \d{4})?)(?: por favor)?$/.test(fold(words)))return false;
   const q=new ListedDayUnlock().lookup(args,words,{scope:0,turn:1,words:true},today);
   return !!q&&!("guessed" in q)&&ordersDayUnlock(words,args.day,today);
 }
@@ -422,7 +422,7 @@ export function optionalAgendaReason(name:string,raw:unknown){
   if(!r || r.verified!==true || r.saved!==true || r.error || r.verificationFailed) return raw;
   if(name==="create_agenda_block"){
     const block=r.block as Data|undefined;
-    if(!block?.id || (block.reason && block.reason!=="Bloqueado")) return raw;
+    if(r.edited===true || !block?.id || (block.reason && block.reason!=="Bloqueado")) return raw;
   }else if(name!=="remove_agenda_block" || r.removed!==true) return raw;
   return {...r,optionalReasonQuestion:"¿Quiere agregar un motivo?"};
 }

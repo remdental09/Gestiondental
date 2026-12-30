@@ -1,4 +1,4 @@
-import { addBlock, getActiveBlock, listBlocks, removeBlock, skipBlockOccurrence } from "@/app/agenda-box-db";
+import { editBlock, addBlock, getActiveBlock, listBlocks, removeBlock, skipBlockOccurrence } from "@/app/agenda-box-db";
 import { syncAgendaBlock } from "@/app/agenda-block-google";
 import { listBoxes } from "@/app/box-db";
 import { database as professionalDatabase, getProfessional } from "@/app/professionals-db";
@@ -51,7 +51,18 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
   const professional = professionalId === null ? null : await getProfessional(ownerId, professionalId);
   if (professionalId !== null && !professional?.active) return { error: "Ese profesional no está activo en la clínica." };
   // Misma etiqueta neutra que addBlock para que coincidan la vista previa y la relectura.
-  const reason = clean(input.reason, 120) || "Bloqueado", note = clean(input.note, 500);
+  let edit: {editBlockId:number;editRevision:string}|undefined;
+  let original:AgendaBlock|null=null;
+  if(input.editBlockId!==undefined||input.editRevision!==undefined){
+    if(!id(input.editBlockId)||typeof input.editRevision!=="string")return {error:"Consulta el bloqueo antes de editar."};
+    original=await getActiveBlock(ownerId,input.editBlockId);
+    if(!original||original.day!==checked.day||original.repeat!=="none"||checked.repeat!=="none"||
+      original.boxId!==boxId||(original.professionalId??null)!==professionalId||
+      await revisionOf(original,await blockLabel(ownerId,original))!==input.editRevision)
+      return {error:"El bloqueo cambió o no corresponde al día y alcance. Consulta nuevamente."};
+    edit={editBlockId:original.id,editRevision:input.editRevision};
+  }
+  const reason = clean(input.reason===undefined?original?.reason:input.reason, 120) || "Bloqueado", note = clean(input.note===undefined?original?.note:input.note, 500);
   const block: AgendaBlock = { id: 0, boxId, ...(professionalId === null ? {} : { professionalId }), day: checked.day, start: checked.start, end: checked.end, repeat: checked.repeat, until: checked.until, reason, note };
   const boxName = professional ? "Profesional: " + professional.name : box?.name ?? "Toda la agenda";
   const agenda = await loadAgendaRange(ownerId, addDays(block.day, -1), block.until ?? block.day);
@@ -60,7 +71,7 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
     .map(row => ({ ref: row.key, day: row.day, time: row.start, minutes: row.minutes, name: row.patientName.slice(0, 180), possible: (boxId !== null && row.boxId === null) || (professionalId !== null && row.professionalId == null) }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.time.localeCompare(b.time) || a.ref.localeCompare(b.ref));
   const googleCheck = agenda.googleChecked ? "live_enabled_calendars" : "imported_only";
-  const normalized = { day: block.day, start: block.start, end: block.end, scope: input.scope, ...(boxId === null ? {} : { boxId }), ...(professionalId === null ? {} : { professionalId }), reason, note, repeat: block.repeat, ...(block.until ? { until: block.until } : {}), boxName };
+  const normalized = { ...edit, day: block.day, start: block.start, end: block.end, scope: input.scope, ...(boxId === null ? {} : { boxId }), ...(professionalId === null ? {} : { professionalId }), reason, note, repeat: block.repeat, ...(block.until ? { until: block.until } : {}), boxName };
   const previewToken = await fingerprint([ownerId, normalized, affected, googleCheck]);
   return { ready: true as const, normalized, previewToken, affectedCount: affected.length, affected: affected.slice(0, 10), affectedTruncated: affected.length > 10, googleCheck, note: "Las citas existentes se mantienen. Los eventos sin box o profesional conocido se consideran posibles afectados cuando corresponde. El bloqueo se sincroniza con Google Calendar si hay una cuenta con permiso de escritura." };
 }
@@ -80,12 +91,18 @@ export async function createAgendaBlock(ownerId: string, input: Record<string, u
   const preview = await previewAgendaBlock(ownerId, input);
   if (!("ready" in preview) || preview.ready !== true) return { saved: false, ...preview };
   if (input.previewToken !== preview.previewToken || input.boxName !== preview.normalized.boxName) return { saved: false, needsReview: true, nextQuestion: "La agenda cambió. ¿Confirmas la nueva propuesta después de revisarla?", message: "La propuesta o la agenda cambió. Revisa de nuevo y pide una nueva confirmación.", preview };
-  const result = await addBlock(ownerId, { ...preview.normalized, boxId: preview.normalized.boxId ?? null }, true);
+  let previous:AgendaBlock|null=null;
+  if(preview.normalized.editBlockId){
+    previous=await getActiveBlock(ownerId,preview.normalized.editBlockId);
+    if(!previous||await revisionOf(previous,preview.normalized.boxName)!==preview.normalized.editRevision)
+      return {saved:false,error:"El bloqueo cambió. Actualiza la agenda."};
+  }
+  const result = previous ? await editBlock(ownerId,previous,preview.normalized) : await addBlock(ownerId, { ...preview.normalized, boxId: preview.normalized.boxId ?? null }, true);
   if (!result.ok) return { saved: false, error: result.error };
   const actual = await getActiveBlock(ownerId, result.block.id);
   const verified = Boolean(actual && JSON.stringify(actual) === JSON.stringify(result.block));
   const googleSync = afterVerification(ownerId,result.block.id,verified,retain);
-  return { saved: true, verified, block: actual ?? result.block, affectedCount: preview.affectedCount, googleSync, ...(verified ? {} : { verificationFailed: true }) };
+  return { saved: true, verified, ...(previous?{edited:true}:{}), block: actual ?? result.block, affectedCount: preview.affectedCount, googleSync, ...(verified ? {} : { verificationFailed: true }) };
 }
 
 export async function removeAgendaBlock(ownerId: string, input: Record<string, unknown>, retain?:Retain) {

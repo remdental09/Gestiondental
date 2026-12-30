@@ -1,6 +1,7 @@
 "use client";
 import { defaultBoxFor } from "@/lib/professional-box";
 
+import { AgendaBlockEditor } from "@/components/agenda-block-editor";
 import { AgendaUnlockReason } from "@/components/agenda-unlock-reason";
 import { AgendaBlockPeriod } from "@/components/agenda-block-period";
 import { CelularWarning } from "@/components/celular-warning";
@@ -321,6 +322,9 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
       <p className="font-medium">{selectedBlock.reason} · {selectedBlock.start}–{selectedBlock.end}</p>
       <p className="mt-1 text-sm text-[#646072]">{selectedBlock.professionalId!=null ? (professionals.find(p=>p.id===selectedBlock.professionalId)?.name??"Profesional")+" (todos sus boxes)" : boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)+(selectedBlock.boxId === null ? " (todos los box)" : "")} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
       {selectedBlock.note && <p className="mt-2 text-sm">{selectedBlock.note}</p>}
+      {!assistant && selectedBlock.day>=chileToday() && <AgendaBlockEditor key={selectedBlock.id} block={selectedBlock} save={async data=>{
+        await post(data); setSelectedBlock(null); await changed("Bloqueo actualizado."); return true;
+      }}/>}
       {!assistant && <AgendaUnlockReason key={day + ":" + selectedBlock.id}>{unlockReason => <>
         {selectedBlock.repeat !== "none" && day >= chileToday() && <Button type="button" className="mt-4 w-full" variant="outline" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id, unlockReason, occurrenceDay: day }); setSelectedBlock(null); await changed("Solo este día fue liberado; el resto de la serie se mantiene."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo liberar el día."); } }}>Liberar solo este día ({day})</Button>}
         <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id, unlockReason }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Quitar bloqueo" : "Quitar bloqueo (toda la repetición)"}</Button>

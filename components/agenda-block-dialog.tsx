@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AgendaBlockEditor } from "@/components/agenda-block-editor";
 import { AgendaUnlockReason } from "@/components/agenda-unlock-reason";
 import { AgendaBlockPeriod } from "@/components/agenda-block-period";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -62,7 +63,7 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
   };
   const remove = async (block: AgendaBlock, occurrence: boolean, unlockReason: string) => {
     const question = occurrence ? "¿Liberar solo " + day + " y conservar las demás fechas?" : block.repeat === "none" ? "¿Quitar este bloqueo?" : "¿Quitar toda la serie de bloqueos?";
-    if (!window.confirm(question)) return;
+    if (!occurrence && block.repeat!=="none" && !window.confirm(question)) return;
     await write({ action: "quitarBloqueo", id: block.id, unlockReason, ...(occurrence ? { occurrenceDay: day } : {}) }, occurrence ? "Fecha liberada; se conserva la serie." : "Bloqueo quitado.");
   };
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent data-testid="agenda-block-dialog" className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
@@ -84,6 +85,7 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
       <section className="space-y-2 border-t pt-3" aria-label="Bloqueos del día inicial">
         <h3 className="font-semibold">Bloqueos del día inicial</h3>
         {data.loaded ? active.length ? active.map(b => <article key={b.id} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"><p className="font-semibold">{b.start}–{b.end} · {b.reason}</p><p>{agendaBlockLabel(b, data.boxes, data.professionals)}{b.repeat !== "none" ? " · Recurrente" : ""}</p><p className="text-xs">{googleSyncLabel(b.googleSync)}</p>
+          {b.day>=today() && <AgendaBlockEditor block={b} disabled={busy} save={data=>write(data,"Bloqueo actualizado.")}/>}
           <AgendaUnlockReason key={day + ":" + b.id} disabled={busy}>{unlockReason =>
             <div className="mt-2 flex flex-wrap gap-2">{b.repeat !== "none" && <Button size="sm" variant="outline" disabled={busy || day < today()} onClick={() => void remove(b, true, unlockReason)}>Liberar solo este día</Button>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(b, false, unlockReason)}>{b.repeat === "none" ? "Desbloquear" : "Quitar toda la serie"}</Button></div>
           }</AgendaUnlockReason></article>) : <p className="text-sm text-muted-foreground">No hay bloqueos para esta fecha.</p> : <p className="text-sm text-muted-foreground">{data.error ? "Lectura no disponible" : "Cargando bloqueos…"}</p>}
