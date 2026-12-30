@@ -705,7 +705,7 @@ export const NIZA_RULES: NizaRule[] = [
   },
 
   {
-    id: "clic-cierre-bloqueo-agenda", tipo: "clic-espera", motores: "base",
+    id: "clic-cierre-bloqueo-agenda", tipo: "clic-espera", motores: "gestion",
     orden: ["cierra la ventana de bloqueo"], ejemplo: "Cierra la ventana de bloqueo",
     regla: "La fecha y las horas precargadas o guardadas no requieren confirmar el cierre. Protege cambios pendientes del formulario, la edición y el motivo de desbloqueo.",
     ancla: { texto: "usa close_window (cierra la de más arriba)" },
