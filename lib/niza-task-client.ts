@@ -69,7 +69,7 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
   const headers=new Headers(init.headers);
   if(!headers.get("content-type")?.startsWith("application/json"))return fetch(url,init);
   const data=JSON.parse(init.body);
-  if(url==="/api/live/action"&&data?.approved!==true)return fetch(url,init);
+  if(url==="/api/live/action"&&data?.approved!==true&&!(live&&data?.name==="preview_agenda_block"))return fetch(url,init);
   const id=live?await liveTaskId(live.session,live.call):crypto.randomUUID();
   headers.set("x-niza-task",id);
   if(live){
@@ -80,7 +80,13 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
   remember(id,true);inFlight.add(id);
   try{
     const r=await fetch(url,{...init,headers});
-    if(r.status>=500)throw new Error("No se pudo comprobar la respuesta.");
+    if(r.status>=500){
+      // Un error puede informar qué parte se guardó. Preservar exactamente
+      // esa respuesta y consultar por separado si quedó un efecto pendiente.
+      const info=await r.clone().json().catch(()=>null);
+      if(info&&typeof info==="object")return r;
+      throw new Error("No se pudo comprobar la respuesta.");
+    }
     // Consumir el cuerpo antes de soltar la referencia: pueden llegar las
     // cabeceras y cortarse la red mientras se recibe el comprobante.
     if(r.headers?.has?.("x-niza-phase"))await r.clone().arrayBuffer();
@@ -89,8 +95,10 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
   }catch{
     const state=await taskStatus(id).catch(()=>undefined);
     if(state?.phase==="verified")return Response.json({verified:true,recovered:true,targetStateVerified:true,
+      ...(url==="/api/live/action"?{saved:true,...(data.name==="remove_agenda_block"?{removed:true,blockId:data.args.blockId,
+        ...(data.args.removeScope==="occurrence"?{seriesPreserved:true,occurrenceDay:data.args.occurrenceDay}:{})}:{})}:{}),
       message:"SpeakDent verificó la orden antes del corte. Actualiza la vista sin repetirla."},
-      {headers:{"x-niza-delivery":state.delivery}});
+      {headers:{"x-niza-delivery":state.delivery,"x-niza-phase":state.phase}});
     // Si la entrega a Live quedó incierta, no disputar el turno por WebRTC.
     return Response.json({uncertain:true,verificationUnavailable:true,error:"Resultado pendiente. Consulta el registro antes de repetir."},
       {status:503,headers:{"x-niza-delivery":live?.sideband?(state?.delivery??"uncertain"):"client"}});
@@ -100,3 +108,15 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
   }
 }
 export const commandFetch:typeof fetch=(url,init)=>taskFetch(url,init);
+
+// El móvil enlaza la sesión y no envía argumentos por este canal.
+// Si no hay conexión lateral, la lectura HTTP compite con la misma clave.
+export function openTaskControl(session:string){
+  try{
+    const url=new URL("/api/live/task-control",location.href);
+    url.protocol="wss:";
+    const control=new WebSocket(url);
+    control.addEventListener("open",()=>{if(control.readyState===WebSocket.OPEN)control.send(session);});
+    return {close:()=>{try{control.close();}catch{/* cerrada */}}};
+  }catch{return undefined;}
+}

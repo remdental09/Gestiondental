@@ -1,5 +1,5 @@
 "use client";
-import {commandFetch,taskFetch,watchTasks} from "@/lib/niza-task-client";
+import {commandFetch,taskFetch,watchTasks,openTaskControl} from "@/lib/niza-task-client";
 import {voiceQuestion,routeDoubt,unconfirmedRetry} from "@/lib/niza-voice-completeness";
 import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
 import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
@@ -1041,8 +1041,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (!response.ok) throw new Error("No se pudo registrar el consumo de la sesión.");
   }, []);
 
+  const controlRef=useRef<ReturnType<typeof openTaskControl>>(undefined);
   const pilotRef=useRef<ReturnType<typeof startSideband>>(undefined);
   const releaseMedia = useCallback(() => {
+    controlRef.current?.close();controlRef.current=undefined;
     pilotRef.current?.close();
     pilotRef.current=undefined;
     lastMotion.current=null;
@@ -3126,7 +3128,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               // Entre la vista previa y el POST puede entrar una negativa. Al llegar aquí el
               // permiso puede estar consumido por el ejecutor, pero la respuesta sigue vinculada.
-              const observedDocumentRequest=observeDocumentRequest(observe);
+              const observedDocumentRequest=observeDocumentRequest(observe,commandFetch);
               let deliveryWithdrawn=false;
               const docRequest:typeof fetch=async(input,init)=>{
                 const guarded=init?.method==="POST"&&policy.tool==="document_email"&&answerCall&&!!answerId;
@@ -4813,9 +4815,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(individualMark)clinicalMeasure?.marks(1,approved?1:0);
                   // Una sola orden al servidor. Solo las consultas restantes
                   // se recuperan en el cliente. Nunca reintentar una escritura.
+                  const serverPreview=!!taskSession&&live12&&!pilot&&!quiet&&item.name==="preview_agenda_block"&&requestedItem?.name===item.name;
                   const executeAction=async(name:string,actionArgs:Record<string,unknown>)=>{
                     const effect=approved&&name===item.name;
-                    const live=effect&&taskSession?{session:taskSession,call:item.call_id,sideband:live12&&!pilot&&!quiet}:undefined;
+                    const live=(effect||serverPreview)&&taskSession?{session:taskSession,call:item.call_id,sideband:live12&&!pilot&&!quiet}:undefined;
                     const response=await trace.run("http",()=>taskFetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                       body:JSON.stringify({name,args:actionArgs,approved:effect,...(effect&&serverDay?{dayOrder:serverDay}:{})})
@@ -4829,7 +4832,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
                     (independentRead || item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection));
-                  const reply=approved&&current()?await executeAction(item.name,writeArgs):
+                  const reply=(approved||serverPreview)&&current()?await executeAction(item.name,writeArgs):
                     await recoverAction(item.name,writeArgs,executeAction,current);
                   const receipt=item.name==="remove_agenda_block"&&!serverDay?checkedUnlock(writeArgs,reply.body):reply.body;
                   const data=reply.status===200?optionalAgendaReason(item.name,receipt):receipt;
@@ -5476,6 +5479,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           !["closing","closed","error","unconfirmed"].includes(voiceStatusRef.current),
           (stage,flow)=>monitor.sideObservation(intentMode(),stage,flow),intentMode()==="hands",data.sidebandWatch===true);
       }catch{/* El piloto nunca condiciona el arranque. */}
+      if(taskSession&&live12&&!pilot&&!quiet){
+        controlRef.current?.close();
+        controlRef.current=openTaskControl(taskSession);
+      }
       if (data.credit) startCreditTimer(data.credit);
       await waitForLiveTrack(micReady);
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || sessionIdRef.current !== data.sessionId) return;

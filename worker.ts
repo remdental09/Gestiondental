@@ -674,6 +674,28 @@ async function privateAppFetch(request: Request, env: OAuthEnv, context: Executi
   headers.set(SPACE_ROLE_HEADER, space.role);
   headers.set(ACCESS_NAME_HEADER, encodeURIComponent(identity.owner.name));
   const path=new URL(request.url).pathname;
+  if(path==="/api/live/task-control"&&env.DB){
+    const {openPreview}=await import("./app/niza-preview-control");
+    const origin=new URL(request.url).origin;
+    // Construir la llamada interna con los encabezados ya autenticados.
+    const inner=new Headers({"Content-Type":"application/json",origin});
+    for(const name of [ACCESS_EMAIL_HEADER,ACCESS_OWNER_ID_HEADER,PERSONAL_ID_HEADER,SPACE_ROLE_HEADER,ACCESS_NAME_HEADER])
+      inner.set(name,headers.get(name)!);
+    return openPreview(request,env.OPENAI_API_KEY?.trim()??"",{
+      db:env.DB,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},origin,
+      authorize:async()=>{
+        const who=await identify(request,env,context);
+        if(who instanceof Response||who.owner.ownerId!==identity.owner.ownerId)return false;
+        const fresh=await resolveSpace(request,env,who);
+        return fresh.spaceId===space.spaceId&&fresh.role===space.role;
+      },
+      run:async r=>{
+        const h=new Headers(inner);
+        h.set("x-niza-task",r.headers.get("x-niza-task")!);
+        return app.fetch(new Request(r,{headers:h}),env,context);
+      }
+    });
+  }
   const authenticated=new Request(request,{headers});
   let response:Response;
   if(path===statusURL||headers.has("x-niza-task")&&taskPath(path)){

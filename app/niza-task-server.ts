@@ -4,7 +4,7 @@ import {attachReturn,type CallReturn} from "./niza-task-return.ts";
 
 export type Actor={actor:string;space:string;role:string};
 type Deps={db:D1Database;scope:Actor;run:(request:Request)=>Promise<Response>;apiKey?:string;
-  attach?:typeof attachReturn;now?:()=>number};
+  preview?:Pick<CallReturn,"send"|"ready">;attach?:typeof attachReturn;now?:()=>number};
 const reply=(data:unknown,status:number)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const fail=(error:string,status=409)=>reply({error,blocked:true},status);
 const fields=(s:Actor)=>[s.actor,s.space,s.role];
@@ -15,7 +15,7 @@ async function receipt(db:D1Database,s:Actor,id:string,now:number){
   if(r&&r.phase==="running"&&now-r.created_at>90000)r.phase="uncertain";
   return r;
 }
-async function active(db:D1Database,s:Actor,session:string,now:number){
+export async function active(db:D1Database,s:Actor,session:string,now:number){
   return !!await db.prepare(`SELECT 1 FROM niza_task_sessions t JOIN live_session_guard g ON g.owner_id=t.actor AND g.session_id=t.session_id
     WHERE t.session_id=? AND t.actor=? AND t.space=? AND t.role=? AND g.state='active' AND g.lease_until>? AND g.hard_until>?`)
     .bind(session,...fields(s),now,now).first();
@@ -37,7 +37,8 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
   try{data=JSON.parse(raw);}catch{return fail("Formato de orden no válido.",400);}
   if(!data||typeof data!=="object"||Array.isArray(data))return fail("Falta la orden.",400);
   const live=url.pathname==="/api/live/action";
-  if(live&&(!["titular","admin","dentista"].includes(s.role)||!data.approved))return fail("Sin autorización.",403);
+  const preview=live&&!!session&&data.name==="preview_agenda_block"&&data.approved===false;
+  if(live&&(!["titular","admin","dentista"].includes(s.role)||!preview&&data.approved!==true))return fail("Sin autorización.",403);
   if(session||call){
     if(!safeId(session)||!safeId(call)||await liveTaskId(session,call)!==id||!await active(db,s,session,now()))
       return fail("Cambió la sesión o el espacio. Revisa el estado antes de continuar.");
@@ -66,14 +67,15 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
     const value=await result.clone().json().catch(()=>null) as Record<string,unknown>|null;
     const phase=resultPhase(result.status,value);
     if(socket&&phase==="verified")await Promise.race([socket,pause(350)]);
-    const deliver=phase==="verified"&&!!wire?.ready()&&session&&await active(db,s,session,now());
+    const owner=preview?deps.preview:wire;
+    const deliver=(preview||phase==="verified")&&!!owner?.ready()&&session&&await active(db,s,session,now());
     let delivery:Delivery=deliver?"sideband":"client";
     const claimed=await db.prepare("UPDATE niza_tasks SET phase=?,delivery=? WHERE task_key=? AND phase='running' AND delivery='pending'")
       .bind(phase,delivery,id).run();
     if(claimed.meta.changes!==1)throw new Error("Reserva no disponible");
-    if(deliver&&wire&&value){
+    if(deliver&&owner&&value){
       try{
-        if(!wire.send(value))delivery="client";
+        if(!owner.send(value))delivery=preview?"uncertain":"client";
       }catch{delivery="uncertain";}
       if(delivery!=="sideband")await db.prepare("UPDATE niza_tasks SET delivery=? WHERE task_key=?").bind(delivery,id).run();
     }

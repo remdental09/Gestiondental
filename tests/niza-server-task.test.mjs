@@ -1,3 +1,4 @@
+import {observePreview} from "../app/niza-preview-control.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
@@ -140,4 +141,66 @@ test("una única devolución por Sideband, nunca al cambiar la orden y sin dupli
     await runTask(request(),deps);
     assert.equal(sent.length,deliver?2:0);
   }
+});
+test("23:40:18 · sin entrar la cola móvil, el canal de servidor solo puede consultar un bloqueo",async()=>{
+  for(const mode of ["alone","http","write","revoked","new","failed"]){
+    const f=fixture(),sent=[];
+    let reads=0;
+    const run=async r=>{
+      const b=await r.json();assert.equal(b.name,"preview_agenda_block");assert.equal(b.approved,false);
+      reads++;
+      return Response.json({ready:true,affectedCount:2,affected:[{name:"PRIVATE"}],previewToken:"token",normalized:{day}});
+    };
+    const watch=observePreview({send:text=>sent.push(JSON.parse(text))},session,{...f,run,origin,authorize:async()=>mode!=="revoked"});
+    const preview={name:"preview_agenda_block",args:{day},approved:false};
+    const http=()=>runTask(request(preview),{...f,run});
+    if(mode==="http")assert.equal((await http()).status,200);
+    const emit=event=>watch.listen(JSON.stringify({session_id:session,type:"response.event",event}));
+    const start={type:"response.created",response:{id:"p"},event_id:"begin"};
+    const item={type:"response.output_item.done",response_id:"p",event_id:"item",
+      item:{type:"function_call",call_id:call,name:mode==="write"?name:preview.name,arguments:JSON.stringify(preview.args)}};
+    const end={type:"response.done",response:{id:"p",status:mode==="failed"?"failed":"completed"},event_id:"done"};
+    await emit(start);await emit(item);
+    if(mode==="new")await emit({type:"response.created",response:{id:"new"}});
+    await emit(end);await emit(start);await emit(item);await emit(end);
+    if(mode==="alone"){
+      assert.deepEqual(sent.map(e=>e.type),["response.item.create","response.create"]);
+      assert.doesNotMatch(JSON.stringify(sent),/PRIVATE/);
+      assert.equal((await (await http()).json()).duplicate,true);
+      assert.equal((await (await runTask(status(),f)).json()).delivery,"sideband");
+    }else assert.equal(sent.length,0,mode);
+    assert.equal(reads,["alone","http"].includes(mode)?1:0,mode);
+  }
+});
+test("cliente tras pérdida HTTP: pide solo el estado propio y un 503 con advertencia sigue intacto",async t=>{
+  const {taskFetch}=await import("../lib/niza-task-client.ts");
+  const {apiDenied}=await import("../lib/role-policy.ts");
+  for(const role of ["recepcion","asistente"]){
+    assert.equal(apiDenied(role,"POST",statusURL),null);
+    assert.ok(apiDenied(role,"POST","/api/live/action"));
+  }
+  const memory=new Map();
+  globalThis.sessionStorage={getItem:key=>memory.get(key),setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+  globalThis.window=new EventTarget();
+  t.after(()=>{delete globalThis.sessionStorage;delete globalThis.window});
+  const urls=[];
+  const partial={saved:true,verificationFailed:true,error:"Guardado parcial. Verifica el registro."};
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    urls.push(url);
+    if(url===statusURL){
+      assert.equal(init.headers["x-niza-task"],id);
+      assert.equal(init.body,undefined);
+      return Response.json({phase:"verified",delivery:"client"});
+    }
+    if(url==="/api/clinical")return Response.json(partial,{status:503});
+    throw new Error("corte");
+  });
+  const init={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(command)};
+  const recovered=await taskFetch("/api/live/action",init,{session,call,sideband:true});
+  const body=await recovered.json();
+  assert.equal(body.saved&&body.verified&&body.recovered,true);
+  const result=await taskFetch("/api/clinical",init);
+  assert.equal(result.status,503);assert.deepEqual(await result.json(),partial);
+  assert.deepEqual(urls,["/api/live/action",statusURL,"/api/clinical"]);
+  assert.doesNotMatch(JSON.stringify([...memory]),/2099|test_session|desbloquea/i);
 });

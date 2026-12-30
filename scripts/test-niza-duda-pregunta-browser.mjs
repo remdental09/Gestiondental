@@ -83,13 +83,13 @@ const jobs=[];
 // Lo que se detiene por el estado y no por la frase: falta la ficha comprobada, el documento abierto o la evolución propuesta.
 // Se detiene igual con una orden clara. No agregar aquí una función para tapar un bloqueo por palabras.
 const byState=/^(?:Verifica la ficha con find_patient|Identifica la ficha con find_patient|Los documentos no están disponibles|No se pudo abrir la ficha|La respuesta no autoriza guardar|Comprueba el estado de esta revisión)/;
-if(!part||part==="catalogo")for(const [mode,profile] of [["voz","iPhone"],["chat","PC"]].filter(x=>want(x[1])))for(const t of tools.filter(t=>!only||only.includes(t.name)))
+if(!part||part==="catalogo")for(const [mode,profile] of [["voz","iPhone"],["voz","Android"],["chat","PC"]].filter(x=>want(x[1])))for(const t of tools.filter(t=>!only||only.includes(t.name)))
  jobs.push(()=>check(`catálogo ${mode} ${profile} ${t.name}`,async()=>{
   const first=mode==="voz"&&(t.props.includes("patientId")||t.kind!=="read")?[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}}]:[];
   const {results}=await talk(mode,profile,[...first,{text:NEUTRAL,name:t.name,args:t.args}]),r=results.at(-1);
   assert.ok(!r?.blocked||byState.test(String(r.message)),JSON.stringify(r));
  }));
-if(!part||part==="despues")for(const profile of ["iPhone","PC"].filter(want))for(const t of tools.filter(t=>(!only||only.includes(t.name))&&["effect","draft"].includes(t.kind)))
+if(!part||part==="despues")for(const profile of ["iPhone","Android","PC"].filter(want))for(const t of tools.filter(t=>(!only||only.includes(t.name))&&["effect","draft"].includes(t.kind)))
  jobs.push(()=>check(`otra frase después ${profile} ${t.name}`,async()=>{
   const {results}=await talk("voz",profile,[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}},{text:NEUTRAL,name:t.name,args:t.args,late:"el jueves viene mi hermana",open:true}]),r=results.at(-1);
   assert.ok(!r?.blocked||byState.test(String(r.message)),JSON.stringify(r));
@@ -162,6 +162,7 @@ if(!part||part==="dialogos"){
   }));
  }
 }
-try{await pool(jobs);}finally{await browser.close();}
+try{assert.ok(jobs.length,"El perfil solicitado no tenía recorridos");
+await pool(jobs);}finally{await browser.close();}
 console.log(done+" recorridos sin fallas, "+failures+" con fallas");
 if(failures)process.exit(1);
