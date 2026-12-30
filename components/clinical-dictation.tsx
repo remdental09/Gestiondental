@@ -1419,7 +1419,7 @@ export function ClinicalDictation({
     const receipt=voiceReceiptRef.current;
     if (!voiceOriginRef.current || !receipt || !open) return {found:false,ready:false,reviewId:receipt?.reviewId ?? "",message:"No hay una revisión de voz abierta."};
     if (publishedAttempt !== correctionAttempt.current || structureBusyRef.current || receipt.stage==="processing") {
-      return {found:true,ready:false,inProgress:true,reviewId:receipt.reviewId,transcript:transcript.trim(),message:"Se está preparando la revisión. Vuelve a consultar get_clinical_review_plan con el mismo reviewId."};
+      return {found:true,ready:false,inProgress:true,reviewId:receipt.reviewId,message:"Se está preparando la revisión. Vuelve a consultar get_clinical_review_plan con el mismo reviewId."};
     }
     if (literalFallback) {
       const blockedReasons:string[]=[];
