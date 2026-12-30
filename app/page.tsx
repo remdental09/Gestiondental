@@ -488,7 +488,7 @@ export default function Home(){
         const viewer=response.ok?(await response.json() as Pick<ClinicalLoadResponse,"viewer">).viewer:undefined;
         // La carga completa manda: si llegó antes, esta respuesta ya no aporta nada. El registro pendiente también la espera.
         if(!active||recordsLoaded||!viewer?.budgetCreationScope||typeof viewer.spaceRole!=="string"||viewer.registered===false)return;
-        setBudgetCreationScope(viewer.budgetCreationScope);setSpaceRole(viewer.spaceRole);setAccessReady(true);
+        setBudgetCreationScope(viewer.budgetCreationScope);setIsDeveloper(viewer.developer===true);setSpaceRole(viewer.spaceRole);setAccessReady(true);
       }catch{/* La carga completa resuelve el rol o muestra el error. */}
     };
     const refresh=async()=>{
