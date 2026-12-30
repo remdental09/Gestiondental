@@ -1515,9 +1515,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "desbloqueo-confirmacion-vigente", tipo: "confirmacion", motores: "gestion",
     orden: ["desbloque", "quita el bloqueo", "libera el horario"], ejemplo: "Desbloquea la agenda",
-    regla: "Al retirar toda una serie, conserva el tramo, la revisión y el alcance exactos. Tras la pregunta, «sí, desbloquéalo» confirma. Aclara una vez si hace falta y espera. No repitas la acción.",
+    regla: "Al preguntar, conserva el tramo, la revisión y el alcance exactos. Confirma cualquier «sí» que no nombre otro día, hora o bloqueo («sí, desbloquea el jueves»). Si no se entendió, vuelve a preguntar; nunca quedes en silencio ni repitas la acción sola.",
     codigo: { archivo: "lib/niza-coordination.ts", contiene: "unlockProblem" },
-    origen: { fecha: "2026-12-29", motivo: "En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta." },
+    origen: { fecha: "2026-12-29", motivo: "En dos recorridos, los reintentos de desbloqueo perdían la pregunta o rechazaban la respuesta. El 30-dic a las 9:55 un segundo desbloqueo se rechazó tres veces y Niza quedó callada: la respuesta se comparaba con una lista de frases." },
     prueba: "tests/niza-desbloqueo.test.mjs", estado: "vigente",
   },
   {

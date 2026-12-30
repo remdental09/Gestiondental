@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Confirmar un desbloqueo por voz · 30 de diciembre de 2026
+
+Registro de las 9:55 a 9:56 (iPhone, manos libres): un segundo desbloqueo se rechazó tres veces (`review_reply_question` y dos `review_reply_not_affirmative`) y Niza quedó en silencio. Causas reproducidas: lista cerrada de respuestas, cualquier «?» anulaba la propuesta, la última frase reemplazaba al «sí», el respaldo de audio se descartaba si no empezaba igual que el parcial y solo se permitía una aclaración. El registro no guarda la frase real.
+
+Ahora `lib/niza-unlock-reply.ts` coteja la respuesta con la pregunta: repetir su día, horas, box o motivo confirma. Otro día, hora, box, alcance o una condición no autoriza. Cada respuesta que no se entiende vuelve a preguntar; un «no» o un «pero» retira la propuesta. El bloqueo, la revisión y el permiso exactos se comprueban igual que antes. Pruebas: tests/niza-desbloqueo.test.mjs y scripts/test-niza-desbloqueo-browser.mjs (SECOND_ONLY=1). Pendiente de voz real.
+
 ## Coordinador de agenda · 30 de diciembre de 2026
 
 GPT-Live 1.2 conserva el nivel de razonamiento tras consultar bloqueos o preparar cambios. Una orden de bloqueo, edición o desbloqueo activa gestión y redirige desvíos visuales a lecturas. El panel espera el cierre del turno pendiente y distingue las tres operaciones en diagnóstico. El servidor comprueba alcance, revisión y permiso antes de despachar. Las series completas siguen requiriendo confirmación. Pruebas en tests/niza-agenda-coordinador.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.

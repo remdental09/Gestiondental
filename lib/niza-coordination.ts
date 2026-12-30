@@ -1,4 +1,5 @@
 import { registeredQuestion, expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, aboutAction, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
+import {confirmsUnlock} from "./niza-unlock-reply.ts";
 import type {ReviewGateAudit,ReviewGateReason} from "./niza-review-gates.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
@@ -275,7 +276,7 @@ export class VoiceConfirmationTurns {
     if(mismatch)return mismatch;
     const turn=this.turn();
     if(turn<=o.turn)return turn===o.turn?"review_turn_same":"review_turn_before";
-    if(turn!==o.turn+1)return "review_turn_after";
+    // Varias frases después de la pregunta no la anulan: `ReviewReply` las oyó todas y sabe si alguna la negó o la cambió.
   }
   /** El «sí» a un bloqueo de una sola fecha. Niza puede repetir la llamada tal como la pidió, sin los datos que completó la
    * pregunta: se usan los de la pregunta. Un dato distinto es otra orden y no se vincula. */
@@ -285,11 +286,11 @@ export class VoiceConfirmationTurns {
       args.answer!==undefined||o.origin.patient!==patient)return;
     return sameUnlockAsked(o.args,o.origin.key,args)?{...o.args}:undefined;
   }
-  /** Una aclaración por propuesta, nunca renovar el permiso ni contar un
-   * reintento de la herramienta como una intervención del profesional. */
+  /** Una aclaración por cada respuesta que no se entendió. No renueva el permiso, y un reintento de la herramienta sin
+   * voz nueva no cuenta como respuesta: ahí se espera. */
   clarifyUnlock(id:string|undefined){
     const o=this.active();
-    if(!o||o.name!=="remove_agenda_block"||o.id!==id||o.misses)return false;
+    if(!o||o.name!=="remove_agenda_block"||o.id!==id||o.misses&&this.turn()<=o.turn)return false;
     o.misses++;
     o.turn=this.turn();
     return true;
@@ -337,7 +338,7 @@ export class VoiceConfirmationTurns {
     if(reply.turn===ticket.turn)return wait("review_turn_same");
     if(declinesClinicalWrite(aboutAction(name,reply.text)))return reject("review_declined");
     if(reply.fresh||!reply.final)return wait(reply.fresh?"review_fresh_input":"review_final_missing");
-    return lateVoiceAffirmation(name,reply.text)?"confirmed":reject("review_reply_not_affirmative");
+    return (name==="remove_agenda_block"?confirmsUnlock(reply.text,ticket.offer.question):lateVoiceAffirmation(name,reply.text))?"confirmed":reject("review_reply_not_affirmative");
   }
 }
 
