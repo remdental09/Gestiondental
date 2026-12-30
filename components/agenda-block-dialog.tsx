@@ -36,6 +36,9 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const lock = useRef(false);
+  const schedule = JSON.stringify([day, allDay, start, end, scope, repeat, until]);
+  const [savedSchedule, setSavedSchedule] = useState(schedule);
+  const dirty = busy || schedule !== savedSchedule || Boolean(reason.trim() || note.trim());
   const data = useAgendaBlocks(day, day);
   const professionalId = scope.startsWith("pro:") ? data.professionals.find(p=>p.active&&scope==="pro:"+p.id)?.id : null;
   const boxId = scope === "all" || professionalId != null ? null : data.boxes.find(b => b.enabled && (scope === "id:" + b.id || scope === "name:" + b.name))?.id;
@@ -59,14 +62,18 @@ export function AgendaBlockDialog({ seed, onClose }: { seed: AgendaBlockSeed; on
   const save = async () => {
     if (!canSave || !checked.ok) return;
     const ok = await write({ action: "bloquear", ...checked, boxId, professionalId, reason: reason.trim(), note: note.trim() }, "Bloqueo guardado. Las citas existentes se mantienen.");
-    if (ok) { setReason(""); setNote(""); }
+    if (ok) {
+      setSavedSchedule(schedule);
+      setReason(current => current === reason ? "" : current);
+      setNote(current => current === note ? "" : current);
+    }
   };
   const remove = async (block: AgendaBlock, occurrence: boolean, unlockReason: string) => {
     const question = occurrence ? "¿Liberar solo " + day + " y conservar las demás fechas?" : block.repeat === "none" ? "¿Quitar este bloqueo?" : "¿Quitar toda la serie de bloqueos?";
     if (!occurrence && block.repeat!=="none" && !window.confirm(question)) return;
     await write({ action: "quitarBloqueo", id: block.id, unlockReason, ...(occurrence ? { occurrenceDay: day } : {}) }, occurrence ? "Fecha liberada; se conserva la serie." : "Bloqueo quitado.");
   };
-  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent data-testid="agenda-block-dialog" className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent data-testid="agenda-block-dialog" data-live-dirty={dirty} className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
     <DialogHeader><DialogTitle>Bloquear o desbloquear agenda</DialogTitle><DialogDescription>Organiza tus horas de trabajo sin cancelar ni mover las citas que ya existen.</DialogDescription></DialogHeader>
     <div className="space-y-3">
       <AgendaBlockPeriod day={day} until={until} repeat={repeat} onChange={(d,u,r)=>{setDay(d);setUntil(u);setRepeat(r);setMessage("");}}/>

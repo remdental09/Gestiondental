@@ -704,6 +704,16 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-cierra-ventanas.test.mjs", estado: "vigente",
   },
 
+  {
+    id: "clic-cierre-bloqueo-agenda", tipo: "clic-espera", motores: "base",
+    orden: ["cierra la ventana de bloqueo"], ejemplo: "Cierra la ventana de bloqueo",
+    regla: "La fecha y las horas precargadas o guardadas no requieren confirmar el cierre. Protege cambios pendientes del formulario, la edición y el motivo de desbloqueo.",
+    ancla: { texto: "usa close_window (cierra la de más arriba)" },
+    codigo: { archivo: "lib/live-cleanup.ts", contiene: "data-live-dirty" },
+    origen: { fecha: "2026-12-30", motivo: "Cierre por voz detenido por la fecha inicial del bloqueo de agenda en escritorio." },
+    prueba: "tests/niza-cierra-ventanas.test.mjs", estado: "vigente",
+  },
+
   // ── Confirmaciones ───────────────────────────────────────────────────────────────────────────────────────────────────
   {
     id: "confirmar-por-voz-sin-ventanas", tipo: "confirmacion", motores: "base",

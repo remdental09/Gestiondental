@@ -18,7 +18,8 @@ export function AgendaBlockEditor({block,save,disabled}:{block:AgendaBlock;save:
     }catch(e){setError(e instanceof Error?e.message:"Consulta la agenda antes de repetir.");}
     finally{setBusy(false);}
   }
-  return <fieldset className="my-3 grid gap-2 rounded-lg bg-white p-3 text-sm text-gray-900" disabled={busy||disabled}>
+  const dirty = busy || (["start","end","reason","note"] as const).some(key => draft[key] !== original[key]);
+  return <fieldset data-live-dirty={dirty} className="my-3 grid gap-2 rounded-lg bg-white p-3 text-sm text-gray-900" disabled={busy||disabled}>
     <legend>Editar bloqueo del {draft.day}</legend>
     {(["start","end","reason","note"] as const).map(k=><label key={k} className="grid gap-1">
       {{start:"Desde (HH:MM)",end:"Hasta (HH:MM o 24:00)",reason:"Motivo opcional",note:"Observación opcional"}[k]}
