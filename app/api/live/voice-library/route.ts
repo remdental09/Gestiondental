@@ -38,9 +38,23 @@ export async function POST(request:Request){
       if(!bytes)return fail(413);
       const record=readRecording(bytes,Date.now(),true),event=record?.info.event;
       if(!event||!libraryEvent(event)||event.at<consent.since-60000||event.at>Date.now()+60000)return fail(400);
-      if(!await operationExists(config.DB,event)||!await readConsent(vault))return fail(409);
-      return await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
-        reply:record?.clips.reply?"1":"0"})?json({ok:true}):fail(409);
+      if(!await operationExists(config.DB,event))return fail(409);
+      const links=record.info.links;
+      if(links?.length){
+        const rows=await config.DB.prepare("SELECT id,flow,at_ms,tool,result FROM niza_operations WHERE build=? AND platform=? AND browser=? AND mode=? AND id IN ("+links.map(()=>"?").join(",")+")")
+          .bind(event.build,event.platform,event.browser,event.mode,...links.map(x=>x.id)).all();
+        if(!links.every(x=>x.at>=consent.since-60000&&rows.results.some(r=>r.id===x.id&&r.flow===x.flow&&r.at_ms===x.at&&
+          r.tool===x.tool&&r.result===(x.result==="stalled"?"running":x.result))))return fail(409);
+      }
+      if((await readConsent(vault))?.since!==consent.since)return fail(403);
+      if(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
+        reply:record.clips.reply?"1":"0"}))return json({ok:true});
+      // Si se perdió la respuesta del primer envío, solo aceptar los mismos bytes.
+      if(request.headers.get("x-niza-audio-retry")==="1"){
+        const prior=await vault.open(event);
+        if(prior?.length===bytes.length&&prior.every((value,i)=>value===bytes[i]))return json({ok:true});
+      }
+      return fail(409);
     }
     const raw=await limitedBody(request,512);
     if(!raw)return fail(400);

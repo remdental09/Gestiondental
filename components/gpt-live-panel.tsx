@@ -76,7 +76,7 @@ import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
 import { isLiveVoiceModel, LIVE_VOICE_12 } from "@/lib/live-models";
 import { IncidentCapture, libraryPermit, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
 import { startSideband } from "@/lib/niza-sideband-client";
-import { operationReceipt } from "@/lib/niza-operation-client";
+import { operationReceipt, recordingReceipts } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
@@ -429,22 +429,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     window.addEventListener("focus",sync);
     return ()=>{window.removeEventListener("focus",sync);rescue.backup=undefined;backup.close();};
   },[browserDeveloper,taskScope,backup,rescue]);
-  // Permiso permanente para la biblioteca de voz. Se consulta antes de hablar: nunca demora el inicio de la llamada.
-  const libraryGrant=useRef<Awaited<ReturnType<typeof libraryPermit>>>(undefined);
   const [libraryOn,setLibraryOn]=useState(false);
-  useEffect(()=>{
-    if(!browserDeveloper||!taskScope)return;
-    let request=new AbortController();
-    const ask=()=>{
-      if(document.hidden)return;
-      request.abort();const mine=request=new AbortController();
-      void libraryPermit(mine.signal).then(grant=>{if(!mine.signal.aborted)libraryGrant.current=grant;});
-    };
-    ask();
-    document.addEventListener("visibilitychange",ask);window.addEventListener("focus",ask);
-    return ()=>{request.abort();libraryGrant.current=undefined;
-      document.removeEventListener("visibilitychange",ask);window.removeEventListener("focus",ask);};
-  },[browserDeveloper,taskScope]);
   const browserDeveloperRef=useRef(browserDeveloper);
   useLayoutEffect(()=>{
     browserDeveloperRef.current=browserDeveloper;
@@ -1660,6 +1645,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     expectedVoiceAt.current=0;
     outputEvidence.current={responseAt:0,haloAt:0};
     let pilot:ReturnType<typeof startSideband>;
+    // Solicitud propia de la sesión, en paralelo con WebRTC. Un cambio de foco
+    // no cancela el permiso en curso ni reutiliza uno de una cuenta anterior.
+    const permitRequest=new AbortController();
+    const permit=!startsInChat&&recoveryContext&&browserDeveloperRef.current&&taskScope?
+      libraryPermit(permitRequest.signal):undefined;
     const monitor = new ClinicalMonitor(undefined,true);
     monitor.sourceScope=taskScope;
     monitorRef.current = monitor;
@@ -1872,17 +1862,33 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         ()=>budgetTurnRef.current,()=>handoffScope.current);
       let review:IncidentCapture|undefined;
       const grant=directTap&&recoveryContext?pendingConsent(taskScope,true):undefined;
-      const library=!grant&&!startsInChat&&recoveryContext?libraryGrant.current:undefined;
-      if(library&&library.until>Date.now()){
-        review=new IncidentCapture(library.until,()=>taskScopeRef.current===taskScope?"on":"",
-          ()=>voiceConfirmations.active()?.id,
-          (event,body,signal)=>uploadIncident(library,operationReceipt(event),body,signal,libraryEndpoint),setCaptureStatus,true);
-        const observer=review;
-        recording.current=review;
-        monitor.observer=(event,turn)=>observer.observe(event,turn);
-        channel.addEventListener("close",()=>observer.finish());
-        setLibraryOn(true);
-        setCaptureStatus("on");
+      let captureModel="";
+      if(!grant&&permit){
+        channel.addEventListener("close",()=>permitRequest.abort());
+        const current=()=>!permitRequest.signal.aborted&&channelRef.current===channel&&channel.readyState!=="closed"&&
+          monitorRef.current===monitor&&taskScopeRef.current===taskScope&&browserDeveloperRef.current&&orchestratorRef.current.isCurrent(operationEpoch);
+        void (async()=>{
+          let library=await permit;
+          if(library===undefined&&current())library=await libraryPermit(permitRequest.signal);
+          if(!current())return;
+          if(!library||library.until<=Date.now()){
+            monitor.audioObservation(intentMode(),library===null?"audio_library_off":"audio_library_unavailable",library===null?"ok":"uncertain");
+            return;
+          }
+          const pass=library;
+          const observer=new IncidentCapture(pass.until,()=>taskScopeRef.current===taskScope&&browserDeveloperRef.current?"on":"",
+            ()=>voiceConfirmations.active()?.id,
+            (event,body,signal,linked)=>uploadIncident(pass,recordingReceipts(event,linked),body,signal,libraryEndpoint,
+              stage=>monitor.audioObservation(intentMode(),stage==="receipt"?"audio_library_receipt":stage==="saved"?"audio_library_saved":"audio_library_upload",stage==="saved"?"ok":"uncertain")),
+            state=>{if(recording.current===observer)setCaptureStatus(state);},true,
+            ()=>monitor.audioObservation(intentMode(),"audio_library_no_clip","uncertain"));
+          observer.model=captureModel;
+          review=observer;recording.current=observer;
+          monitor.observer=(event,turn)=>observer.observe(event,turn);
+          channel.addEventListener("close",()=>observer.finish());
+          monitor.audioObservation(intentMode(),"audio_library_ready","ok");
+          setLibraryOn(true);setCaptureStatus("on");
+        })();
       }else if(grant){
         setLibraryOn(false);
         review=new IncidentCapture(grant.until,
@@ -5320,7 +5326,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         if (message.type === "session.started") {
           if (voiceStatusRef.current === "closing") return;
           liveStartedRef.current=true;
-          if(androidVoice&&recoveryContext&&recoveryContext.state!=="running"){
+          if(recoveryContext&&recoveryContext.state!=="running"){
             monitor.audioObservation(intentMode(),"audio_capture_suspended","uncertain");
             const ctx=recoveryContext;
             void ctx.resume().then(()=>{
@@ -5463,9 +5469,28 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if(recoveryContext&&transcriptRecovery){
         const stopCapture=attachTranscriptRecovery(recoveryContext,()=>({
           mic:streamRef.current,remote:remoteStreamRef.current,valid:recoveryValid(),quiet,
-        }),transcriptRecovery,review);
-        recoveryClose.current=stopCapture;
-        channel.addEventListener("close",stopCapture);
+        }),transcriptRecovery,permit||review?{
+          frame:(...args)=>review?.frame(...args),remote:(...args)=>review?.remote(...args)
+        }:undefined);
+        // Safari puede suspender Web Audio al perder el foco aunque WebRTC continúe.
+        const ctx=recoveryContext;
+        const resumeCapture=()=>{
+          if(channelRef.current!==channel||document.hidden||channel.readyState!=="open"||
+             ctx.state==="running"||ctx.state==="closed"||voiceStatusRef.current!=="connected")return;
+          monitor.audioObservation(intentMode(),"audio_capture_suspended","uncertain");
+          void ctx.resume().then(()=>{
+            if(channelRef.current===channel&&ctx.state==="running")monitor.audioObservation(intentMode(),"audio_capture_resumed","ok");
+          }).catch(()=>undefined);
+        };
+        document.addEventListener("visibilitychange",resumeCapture);
+        window.addEventListener("focus",resumeCapture);
+        const closeCapture=()=>{
+          document.removeEventListener("visibilitychange",resumeCapture);
+          window.removeEventListener("focus",resumeCapture);
+          stopCapture();
+        };
+        recoveryClose.current=closeCapture;
+        channel.addEventListener("close",closeCapture);
       }
       channel.addEventListener("open", () => {if(channelRef.current!==channel || voiceStatusRef.current==="closing")return;startupTrace?.mark("channel");if(liveStartedRef.current)sendQueuedChat();else if(voiceStatusRef.current!=="connected")setVoiceStatus("starting");});
       channel.addEventListener("close",()=>{if(channelRef.current!==channel || voiceStatusRef.current==="closing" || !chatOpenRef.current)return;releaseMedia();voiceStatusRef.current="unconfirmed";setVoiceStatus("unconfirmed");setError("Se cerró el canal de Niza. Tu texto no enviado se conserva; revisa las acciones ya enviadas antes de repetir.");});
@@ -5591,7 +5616,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           : data.greeting || "";
       }
       if (resumesMobileCall) callResumePendingRef.current = false;
-      if(review&&isLiveVoiceModel(data.model))review.model=data.model;
+      if(isLiveVoiceModel(data.model)){captureModel=data.model;if(review)review.model=data.model;}
+      if(browserDeveloperRef.current&&!recoveryContext)monitor.audioObservation(intentMode(),"audio_library_context","uncertain");
       await peer.setRemoteDescription({ type: "answer", sdp: data.sdp });
       if(!mobileSession && peerRef.current===peer && orchestratorRef.current.isCurrent(operationEpoch) && !finalizedRef.current){
         rescue.connect(peer,data.model,content=>{

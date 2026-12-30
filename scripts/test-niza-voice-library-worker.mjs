@@ -29,7 +29,7 @@ try{
   const e=(o={})=>({id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now(),build:0,platform:"ios",browser:"safari",mode:"hands",
     tool:"open_patient_record",result:"selected",signal:"none",ms:9,requested:0,confirmed:0,checked:null,points:[],...o});
   const clip=recoveryWave([new Int16Array(3200).fill(300)],3200);
-  const pack=event=>packRecording({model:"gpt-live-1.2",event,live:"Texto privado",reference:"",origin:"",question:"",offer:"",final:true},{order:clip});
+  const pack=(event,links)=>packRecording({links,model:"gpt-live-1.2",event,live:"Texto privado",reference:"",origin:"",question:"",offer:"",final:true},{order:clip});
   assert.equal(await code("status",{},"","https://otro.test"),403);
   assert.deepEqual(await data("arm"),{off:true});
   assert.equal(await code("enable",{}),400);
@@ -39,8 +39,15 @@ try{
   await recordOperations(DB,[good,bad]);
   assert.equal(await code("store",pack(good)),403);
   assert.equal(await code("store",pack(ghost),grant),409);
-  assert.equal(await code("store",pack(good),grant),200);
+  const link=({id,flow,at,tool,result})=>({id,flow,at,tool,result});
+  assert.equal(await code("store",pack(good,[link(ghost)]),grant),409);
+  assert.equal(await code("store",pack(good,[{...link(bad),result:"verified"}]),grant),409);
+  assert.equal(await code("store",pack(good,[link(bad)]),grant),200);
   assert.equal(await code("store",pack(good),grant),409);
+  const retry=body=>mf.dispatchFetch("https://t.test/?action=store",{method:"POST",body,
+    headers:{origin:"https://t.test","x-niza-grant":grant,"x-niza-audio-retry":"1"}});
+  assert.equal((await retry(pack(good,[link(bad)]))).status,200);
+  assert.equal((await retry(pack(good))).status,409);
   assert.equal(await code("store",pack(bad),grant),200);
   let s=await data("status");
   assert.equal(s.entries.length,2);assert.deepEqual(s.runs.map(r=>[r.id,r.manual]),[[good.id,false]]);
@@ -49,7 +56,7 @@ try{
     assert.doesNotMatch(o.key+JSON.stringify(o.customMetadata??{})+Buffer.from(await (await BUCKET.get(o.key)).arrayBuffer()),/Texto privado|example\.invalid|RIFF/);
   const at=x=>({id:x.id,at:x.at});
   const opened=readRecording(new Uint8Array(await (await post("open",at(good))).arrayBuffer()),Date.now(),true);
-  assert.equal(opened.info.live,"Texto privado");
+  assert.equal(opened.info.live,"Texto privado");assert.deepEqual(opened.info.links,[link(bad)]);
   assert.equal(await code("goal",{...at(bad),expected:"inventada"}),400);
   assert.equal(await code("goal",{...at(bad),expected:"mark_teeth"}),200);
   // El otro desarrollador tiene su propio permiso y no ve estas grabaciones.
