@@ -182,3 +182,14 @@ test("anulación sin comprobación no anuncia éxito ni repite la escritura",asy
   assert.ok((await f.run(apply,true)).uncertain);
   assert.equal(f.writes(),1);
 });
+test("el mismo motivo con otra puntuación conserva la revisión de la anulación",async()=>{
+  for(const extra of [{reason:"registro duplicado."},{reason:"REGISTRO  DUPLICADO",changes:{}},{operation:"void_payment",paymentId:9,budgetId:8}]){
+    const f=fixture(),p=await f.run(prepare),apply={patientId:7,action:"apply",reviewId:p.reviewId,...extra};
+    assert.ok((await f.run(apply)).question,JSON.stringify(extra));
+    assert.equal((await f.run(apply,true)).verified,true);
+    assert.equal(f.writes(),1);
+  }
+  const f=fixture(),p=await f.run(prepare);
+  assert.ok((await f.run({patientId:7,action:"apply",reviewId:p.reviewId,changes:{amount:1}},true)).error);
+  assert.equal(f.writes(),0);
+});

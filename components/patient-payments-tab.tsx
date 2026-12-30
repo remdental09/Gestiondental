@@ -244,7 +244,7 @@ export function PatientPaymentsTab({
             {linkedPayments.length > 0 && <div className="mt-3 space-y-2">
               <h5 className="text-sm font-semibold">Abonos registrados</h5>
               <ul className="space-y-2">
-                {linkedPayments.map(payment => <li key={payment.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-[#efe9e3] bg-white px-3 py-2 text-sm">
+                {linkedPayments.map(payment => <li key={payment.id} aria-label={"Pago " + payment.id + " · " + money(payment.amount) + " · " + (paymentMethodLabel[payment.method] ?? payment.method) + " · " + payment.date} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-[#efe9e3] bg-white px-3 py-2 text-sm">
                   <span className="min-w-0"><strong>{money(payment.amount)}</strong> · {paymentMethodLabel[payment.method] ?? payment.method}{payment.concept ? " · " + payment.concept : ""} · {payment.date}</span>
                   <div className="flex flex-wrap gap-2">{payment.hasReceipt && <a className="inline-flex min-h-9 items-center rounded-md border border-[#594775] px-3 text-[#594775]" href={"/api/payment-receipts?paymentId="+payment.id} target="_blank" rel="noopener noreferrer">Ver voucher original</a>}<Button type="button" size="sm" variant="outline" onClick={() => printReceipt(budget, payment)} data-testid="patient-payment-receipt">Comprobante interno</Button><PaymentVoid key={[patient.id,budget.id,payment.id,payment.amount,payment.method,payment.paidOn].join("-")} patientId={patient.id} budgetId={budget.id} paymentId={payment.id}/></div>
                 </li>)}

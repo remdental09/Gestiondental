@@ -47,7 +47,7 @@ export function PaymentVoid({patientId,budgetId,paymentId}:Target) {
       setNotice(String(result.error??"No se pudo verificar el pago."));
     }
   }
-  if(!open)return <Button type="button" size="sm" variant="outline" className="text-red-800" onClick={()=>setOpen(true)}>Anular pago</Button>;
+  if(!open)return <Button type="button" size="sm" variant="outline" className="text-red-800" data-live-opens onClick={()=>setOpen(true)}>Anular pago</Button>;
   return <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
     {notice&&<p role="status" className="w-full">{notice}</p>}
     {!blocked&&<>

@@ -15,6 +15,8 @@ const str=(v:unknown)=>typeof v==="string"?v.trim():"";
 const id=(v:unknown)=>Number.isSafeInteger(Number(v))&&Number(v)>0?Number(v):0;
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 function fail(message:string):never {throw new Error(message)}
+/** El mismo motivo dicho con otra puntuación, tildes o mayúsculas no es otra anulación. */
+const sameWords=(a:unknown,b:unknown)=>{const words=(v:unknown)=>str(v).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();return words(a)===words(b)};
 const linesOf=(v:Data)=>Object.entries(v).map(([key,value])=>key+": "+(typeof value==="string"?value:JSON.stringify(value))).slice(0,16);
 async function request(fetcher:Requester,path:string,method="GET",body?:unknown):Promise<Data>{
   const response=await fetcher(path,{method,credentials:"same-origin",cache:"no-store",...(body===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),signal:AbortSignal.timeout(20000)});
@@ -88,7 +90,9 @@ export class NizaSpecialtyActions {
       if(action==="apply"){
         const r=this.review;
         if(!r||r.patientId!==patientId||r.name!==name||r.expires<Date.now()||r.request.reviewId!==args.reviewId)return {error:"Prepara una revisión nueva."};
-        if(r.request.operation==="void_payment"&&["operation","paymentId","budgetId","reason","changes"].some(k=>args[k]!==undefined&&!equal(args[k],r.request[k]))){
+        if(r.request.operation==="void_payment"&&(
+          ["operation","paymentId","budgetId"].some(k=>args[k]!==undefined&&!equal(args[k],r.request[k]))||
+          args.reason!==undefined&&!sameWords(args.reason,r.request.reason)||Object.keys(obj(args.changes)).length>0)){
           this.review=null;
           return {error:"Cambió la anulación. Prepara otra revisión."};
         }

@@ -8,7 +8,7 @@ import {getTableColumns,getTableName} from 'drizzle-orm';
 import * as schema from '../db/schema.ts';
 const {build}=createRequire(import.meta.url)('esbuild');
 const sqlite=new DatabaseSync(':memory:');
-for(const table of [schema.patients,schema.payments,schema.budgets,schema.paymentScheduleAllocations,schema.paymentScheduleInstallments,schema.paymentSchedules]){
+for(const table of [schema.patients,schema.payments,schema.budgets,schema.paymentScheduleAllocations,schema.paymentScheduleInstallments,schema.paymentSchedules,schema.clinicalImages]){
   const columns=Object.values(getTableColumns(table)).map(c=>'"'+c.name+'" '+c.getSQLType());
   sqlite.exec('CREATE TABLE '+getTableName(table)+' ('+columns.join(',')+')');
 }
@@ -17,6 +17,8 @@ sqlite.exec(`INSERT INTO patients(id,owner_id,name) VALUES(7,'clinic','Prueba');
 INSERT INTO payments(id,owner_id,patient_id,budget_id,amount,method,concept,paid_on) VALUES
  (9,'clinic',7,NULL,1000,'efectivo','','2026-12-30'),(10,'clinic',7,NULL,1500,'efectivo','','2026-12-30');
 INSERT INTO payment_allocations VALUES(1,'clinic',9,8,0,'Prueba',1000,'2026-12-30');`);
+sqlite.exec(`INSERT INTO clinical_images(id,owner_id,patient_id,object_key,name,kind,note) VALUES
+ (1,'clinic',7,'a','Comprobante','Comprobante de pago','payment:9;hash:voucher-a'),(2,'clinic',7,'b','Comprobante','Comprobante de pago','payment:10;hash:voucher-b');`);
 const db=drizzle(async(sql,params)=>{
  const stmt=sqlite.prepare(sql);
  return {rows:stmt.all(...params).map(row=>Object.values(row))};
@@ -61,6 +63,7 @@ sqlite.exec("CREATE TRIGGER fail BEFORE DELETE ON payments BEGIN SELECT RAISE(AB
 assert.equal((await post(commit)).status,409);
 assert.equal(sqlite.prepare("SELECT count(*) n FROM payment_adjustments").get().n,0);
 assert.equal(sqlite.prepare("SELECT count(*) n FROM payment_allocations").get().n,1);
+assert.equal(sqlite.prepare("SELECT kind FROM clinical_images WHERE id=1").get().kind,'Comprobante de pago');
 sqlite.exec('DROP TRIGGER fail');
 const result=await post(commit);
 assert.equal(result.verified,true,JSON.stringify(result));
@@ -74,5 +77,6 @@ assert.equal(audit[0].actor_id,actor);
 assert.equal(audit[0].reason,'Duplicado');
 assert.equal(JSON.parse(audit[0].before_json).payment.amount,1000);
 assert.equal(JSON.parse(audit[0].after_json).payment,null);
+assert.deepEqual(sqlite.prepare('SELECT kind FROM clinical_images ORDER BY id').all().map(r=>r.kind),['Comprobante de pago anulado','Comprobante de pago']);
 sqlite.close();
-console.log("OK revisión, rol, actor, motivo, cambios, rollback, auditoría, pago vecino y repetición");
+console.log("OK revisión, rol, actor, motivo, cambios, rollback, auditoría, pago vecino, voucher y repetición");

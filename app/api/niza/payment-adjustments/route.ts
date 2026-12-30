@@ -104,6 +104,8 @@ export async function POST(request:Request){
       ...(amountChanged?[raw.prepare("DELETE FROM payment_schedule_allocations WHERE owner_id=? AND patient_id=? AND payment_id=?").bind(owner,patientId,p.id)]:[]),
       next?raw.prepare("UPDATE payments SET amount=?,method=?,concept=?,paid_on=? WHERE owner_id=? AND patient_id=? AND id=?").bind(next.amount,next.method,next.concept,next.paidOn,owner,patientId,p.id)
         :raw.prepare("DELETE FROM payments WHERE owner_id=? AND patient_id=? AND id=?").bind(owner,patientId,p.id),
+      // El voucher se conserva como respaldo, pero deja de contar como usado: el pago correcto puede registrarse con él.
+      ...(next?[]:[raw.prepare("UPDATE clinical_images SET kind='Comprobante de pago anulado' WHERE owner_id=? AND patient_id=? AND kind='Comprobante de pago' AND instr(note,?)=1").bind(owner,patientId,"payment:"+p.id+";hash:")]),
       ...allocations.map(a=>raw.prepare("INSERT INTO payment_allocations (owner_id,payment_id,budget_id,item_index,item_label,amount,created_at) VALUES (?,?,?,?,?,?,?)").bind(owner,p.id,p.budgetId,a.index,a.label,a.amount,at)),
       ...planned.map(a=>raw.prepare("INSERT INTO payment_schedule_allocations (id,owner_id,patient_id,budget_id,schedule_id,installment_id,payment_id,amount,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),owner,patientId,p.budgetId,schedule!.id,a.installmentId,p.id,a.amount,at)),
     ];

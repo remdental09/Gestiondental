@@ -121,3 +121,11 @@ test("la consulta real de capacidades se dirige a paridad y el veto retirado no 
     assert.doesNotMatch(text,/nunca anules.*pago|una persona a mano en la cartola/i);
   }
 });
+
+test("una pregunta clínica o una orden no se toma por consulta de capacidades",()=>{
+  for(const order of ["Dime qué restricciones médicas tiene la paciente","Qué limitaciones tiene Juan Pérez para abrir la boca","¿Qué puedes hacer con la cita de Ana el lunes? muévela al martes"])
+    assert.doesNotMatch(orderGuide(order),/^\[paridad-operativa\]/,order);
+  assert.equal(engineForOrder("¿Qué puedes hacer con la cita de Ana el lunes? muévela al martes"),"gestion");
+  for(const order of ["Niza, ¿qué puedes hacer?","Dime qué cosas no puedes hacer en SpeakDent","Cuáles son tus limitaciones","Qué limitaciones tienes"])
+    assert.equal(engineForOrder(order),"directo",order);
+});

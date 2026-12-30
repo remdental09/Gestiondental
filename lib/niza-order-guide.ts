@@ -18,8 +18,10 @@ import { formGuideForOrder } from "./niza-form-map.ts";
 const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.]+/g, " ") + " ";
 
 // Raíces sin tildes; el espacio inicial exige comienzo de palabra.
+// Solo lo que pregunta por Niza o SpeakDent: «qué restricciones médicas tiene la paciente» es de la ficha y «qué puedes hacer
+// con la cita de Ana? muévela» trae una orden; ninguna de las dos es una consulta de capacidades.
 const asksCapabilities = (text:string) =>
-  / (?:bloqueos? (?:por|que (?:tiene|tienes)) speakdent|que (?:cosas )?(?:no )?puedes (?:hacer|gestionar|gerenciar)|(?:tus |que |cuales son tus )(?:limitaciones|capacidades|restricciones)|permisos de niza) /.test(text)
+  / (?:bloqueos? (?:por|que (?:tiene|tienes)) speakdent|que (?:cosas )?(?:no )?puedes (?:hacer|gestionar|gerenciar)(?: (?:tu|niza|ahora|aqui|por mi|por voz|por chat|(?:en|con|dentro de) speakdent|en esta pantalla|y que (?:cosas )?no(?: puedes)?))* +$|tus (?:limitaciones|capacidades|restricciones) |que (?:limitaciones|capacidades|restricciones) (?:tienes|tiene (?:niza|speakdent)|hay en speakdent|te pone speakdent) |permisos de niza )/.test(text)
   && !/ (?:mi agenda|mi horario|para hoy|para manana|bloqueos? de la agenda) /.test(text);
 const CLINICAL = / (evoluci|dicta|dictado|anota |hoy le hice|odontograma|periodont|sondaje|pieza|diente|molar|caries|corona|obturaci|resina|endodonci|exodonci|implante|radiograf|tomograf|imagen|foto|anamnesis|receta|recet|certificado|consentimiento|farmac|dosis|medicamento|antibiotic|alergi|diagnostic|tratamiento|limpieza|higiene|ortodonci|cad cam)/;
 const MANAGEMENT = / (agenda|agend|cita|reagend|disponibilidad|horas? libres?|presupuest|cotiz|pagos?|pagad|pagu|abono|cobr|caja|saldo|deud|moros|me deben|me debe |deben en total|por cobrar|boleta|recordator|recuerdame|avisame|anotame|rut |run |telefono|celular|correo|mail |direccion|bloque|confirmacion|lista de llamadas|nuevo ingreso|nuevo paciente)/;

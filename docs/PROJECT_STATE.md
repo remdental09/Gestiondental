@@ -4,6 +4,8 @@
 
 La cuenta activa determina los permisos en pantalla, voz y chat. Se retira la excepción de anulación de pagos. La cartola y manage_patient_finance comparten revisión, confirmación, autorización, ajuste auditado, protección de concurrencia y relectura. La anulación corrige la cartola interna y no ordena devoluciones bancarias. Los proveedores externos conservan sus propios pasos. El mapa de capacidades describe rutas, no concede permisos. Pendiente verificar la cobertura de cada acción manual con voz real.
 
+Correcciones posteriores al PR 1320: abrir «Anular pago» no pide el «sí» (`data-live-opens`), se pide una vez al confirmar. El motivo repetido con otra puntuación conserva la revisión. Cada pago se identifica por número, monto, medio y fecha. Una pregunta clínica sobre restricciones no se toma por consulta de capacidades. Quien anula ve su anulación en Auditoría. El voucher de un pago anulado se conserva como «Comprobante de pago anulado» y puede usarse en el registro correcto.
+
 ## Ingreso desde el adjunto de Niza · 30 de diciembre de 2026
 
 El chat y la voz pueden usar el nombre y RUN/RUT del paciente que ya se leyeron con `read_clinical_file` en el mismo adjunto. El texto por sí solo nunca solicita un ingreso. Se exige una orden del profesional y una identificación inequívoca. La autorización de OCR se conserva. La lectura queda en memoria del panel por un máximo de uso de cinco minutos y cuatro turnos, vinculada a archivo, canal y ficha. Una lectura parcial, dos identificaciones o un cambio de contexto requieren aclaración.
