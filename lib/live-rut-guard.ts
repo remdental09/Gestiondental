@@ -1,4 +1,5 @@
-import { mixedRutLabel, rutCue as cue } from "./live-rut-field.ts";
+import { mixedRutLabel, rutCue as cue, sameRut } from "./live-rut-field.ts";
+import type { AttachmentDecision } from "./niza-attachment-intake.ts";
 import { fold, isNumberWord, numberRuns } from "./dictation/spoken.ts";
 import { spokenRut, spokenVerifier, type SpokenRut } from "./live-patient-intake.ts";
 
@@ -110,7 +111,21 @@ export class LiveRutGuard {
       !cue.test(heard) && sourceRut(heard).status==="unclear" && !/\d[\d.,\s-]{3,}\d/u.test(heard) && !/\bmill(?:on|ones)\b|\bmil\b/u.test(fold(heard));
   }
 
+  // Una lectura independiente, no cifras atribuidas a la voz del profesional.
+  checkAttachment(args: Args, transcript: string, attachment: AttachmentDecision): Result {
+    this.clear();
+    if ("problem" in attachment) return {args,question:ask(attachment.problem)};
+    const {name:patient,rut}=attachment.identity;
+    const heard=sourceRut(transcript);
+    if (!attachment.current() || (heard.status!=="unclear" && (heard.status!=="ok" || !sameRut(rut,heard.rut))))
+      return {args,question:ask("La identificación indicada y la del adjunto no coinciden. ¿Cuál corresponde al paciente?")};
+    // El archivo solo aporta la identidad. Nunca se heredan instrucciones, permisos ni otros campos.
+    return {args:{name:patient,rut:rut.slice(0,-1)+"-"+rut.slice(-1),documentType:"rut",quick:true,save:true,fromAttachment:true}};
+  }
+
   check(name: string, args: Args, turn: number, transcript: string, final: boolean, screenPatient?: number, voice = false, previous: string[] = []): Result {
+    if (name==="fill_new_patient_form" && args.fromAttachment===true)
+      return {args,question:ask("Lee el adjunto actual antes de ingresar al paciente.")};
     const direct = name === "fill_new_patient_form" || name === "update_patient_contact";
     const search = name === "find_patient" || name === "select_engine";
     const field = name === "fill_field" && rutLabel(args.label);

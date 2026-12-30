@@ -166,3 +166,6 @@ try{assert.ok(jobs.length,"El perfil solicitado no tenía recorridos");
 await pool(jobs);}finally{await browser.close();}
 console.log(done+" recorridos sin fallas, "+failures+" con fallas");
 if(failures)process.exit(1);
+
+// La identidad leída debe evitar la pregunta redundante en el chat del panel.
+if(part==="dialogos" && !only) await import("./test-niza-ingreso-adjunto-browser.mjs");

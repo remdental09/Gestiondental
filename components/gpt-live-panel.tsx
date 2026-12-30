@@ -125,6 +125,7 @@ import { runListClinicalDocuments } from "@/lib/live-document-catalog";
 import { directDocumentTarget, pinDocumentDraft, draftStillCurrent, dictationStillCurrent, documentSaveHint, documentDictationFields, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
+import { AttachmentIntake } from "@/lib/niza-attachment-intake";
 import { LivePhoneGuard } from "@/lib/live-phone-guard";
 import { namesMatch, livePatientNames, prepareLivePatientIntake, prepareLivePatientRename, type LivePatientIntake } from "@/lib/live-patient-intake";
 import { liveSpecialistNames } from "@/lib/live-specialists";
@@ -625,7 +626,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [chatText, setChatText] = useState("");
   const [attachedImage,setAttachedImage]=useState<File|null>(null);
   const attachedImageRef=useRef<File|null>(null);
-  const attachImage=(file:File|null)=>{attachedImageRef.current=file;setAttachedImage(file);};
+  const attachmentIntake=useRef(new AttachmentIntake());
+  const attachImage=(file:File|null)=>{attachmentIntake.current.clear();attachedImageRef.current=file;setAttachedImage(file);};
   const [chatBusy, setChatBusy] = useState(false);
   const chatBusyRef = useRef(false);
   const queuedChatRef = useRef<string | null>(null);
@@ -1727,6 +1729,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     draftSpeechEndRef.current = 0;
     recentUtterancesRef.current = [];
     rutGuard.current.clear();
+    attachmentIntake.current.reset();
     phoneGuard.current.clear();
     formGateRef.current.clear();
     budgetTurnRef.current++;
@@ -2245,6 +2248,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             let patientAtCall = screenRef.current?.patientId;
             let originSection=screenRef.current?.section;
             const originScope=handoffScope.current;
+            const attachmentContext=()=>({file:attachedImageRef.current,channel,scope:handoffScope.current,turn:budgetTurnRef.current});
+            const attachmentAtCall=attachmentContext();
             const searchWords=utteranceRef.current;
             const searchStartedFinal=budgetTranscriptFinalRef.current&&!transcriptFreshRef.current;
             let turnAtCall = utteranceRef.current;
@@ -2759,7 +2764,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
                 if(item.name==="find_patient" || item.name===SELECT_ENGINE)trace.add("input","ok",performance.now()-waitStart);
               }
-              const rutCheck = rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && (budgetTranscriptFinalRef.current || phraseDone() && rutGuard.current.heardEnough(budgetTurnRef.current,utteranceRef.current,previousUtterances())), screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
+              const attachment=item.name==="fill_new_patient_form"
+                ? attachmentIntake.current.decide(callArgs,utteranceRef.current,attachmentContext) : undefined;
+              const rutCheck = attachment
+                ? rutGuard.current.checkAttachment(callArgs,utteranceRef.current,attachment)
+                : rutGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, turnIsCurrent() && (budgetTranscriptFinalRef.current || phraseDone() && rutGuard.current.heardEnough(budgetTurnRef.current,utteranceRef.current,previousUtterances())), screenRef.current?.patientId, !textTransportRef.current, previousUtterances());
               callArgs = rutCheck.args;
               const phoneCheck = rutCheck.question ? { args: callArgs } : phoneGuard.current.check(item.name, callArgs, budgetTurnRef.current, utteranceRef.current, screenRef.current?.patientId, previousUtterances());
               callArgs = phoneCheck.args;
@@ -3055,6 +3064,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 reason:draftAtCall?"revision":"doc_missing",message:"Verifica el borrador activo, su ficha, tipo y revisión con fill_clinical_document. No pulses botones ni repitas el guardado."}:undefined;
               const documentHint=!activeDialog()?documentSaveHint(item.name,callArgs,channel,getLiveDocumentHandler(),screenRef.current?.patientId,elementForRef):undefined;
               let taskStop=retryReasoning||engineCall?undefined:blocked??draftStop??coordinationStop??documentHint??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              if(!taskStop && item.name==="fill_clinical_document"){
+                const problem=attachmentIntake.current.orderProblem(attachmentContext(),callArgs,screenRef.current?.patientId);
+                if(problem) taskStop={blocked:true,message:problem};
+              }
               if(!retryReasoning&&!engineCall&&withdrawn()){
                 observe("order_declined","blocked");taskStop=withdrawal();
               }
@@ -3874,8 +3887,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 } else if (livePatientNames.has(item.name)) {
                   const patientArgs = callArgs;
                   const fill = newPatientRef.current;
-                  const result = fill
-                    ? await fill(item.name === "rename_patient" ? prepareLivePatientRename(patientArgs) : prepareLivePatientIntake(patientArgs, santiagoToday()), patientArgs.save === true, item.name==="fill_new_patient_form"?observe:undefined)
+                  const intake=item.name === "rename_patient" ? prepareLivePatientRename(patientArgs) : prepareLivePatientIntake(patientArgs, santiagoToday());
+                  const result = attachment && (!("identity" in attachment) || !attachment.current() || attachmentAtCall.file!==attachedImageRef.current ||
+                    !turnIsCurrent() || withdrawn() || channelRef.current!==channel || originScope!==handoffScope.current)
+                    ? {filled:false,created:false,message:"Cambió el adjunto, la ficha o la instrucción. No se creó la ficha."}
+                    : fill
+                    ? await fill(attachment?{...intake,attachmentIdentity:true}:intake, patientArgs.save === true, item.name==="fill_new_patient_form"?observe:undefined)
                     : { filled: false, created: false, message: "El ingreso de pacientes no está disponible en esta pantalla." };
                   if(clinicalMeasure&&typeof result.patientId==="number")monitor.scopeFor(clinicalMeasure,result.patientId);
                   if (typeof result.message === "string") setNavigationMessage(result.message);
@@ -3885,6 +3902,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     const read = await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
                     return read.ok ? await read.json() as unknown : null;
                   }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verificationUnavailable?"uncertain":p.verified===false?"failed":p.verifiedBy==="relectura"?"ok":"waiting";}catch{return "uncertain";}});
+                  if(attachment){
+                    const verified=JSON.parse(output) as Record<string,unknown>;
+                    const next=attachmentIntake.current.finish(attachmentContext(),verified);
+                    if(next)output=JSON.stringify({...verified,nextStep:next});
+                  }
                 } else if (liveBudgetDeliveryNames.has(item.name)) {
                   const args=withoutVoiceConfirmation(callArgs);
                   const budgetId=Number(args.budgetId);
@@ -3954,6 +3976,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const needsFile=item.name==="upload_cadcam_file"||item.name==="import_clinical_records"||(item.name==="read_clinical_file"&&callArgs.source==="attachment");
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||(directRead?validDirectRead():screenRef.current?.patientId===callArgs.patientId))&&(!needsFile||attachedImageRef.current===file);
                   const result=await runNizaFileTool(item.name,callArgs,{file,conversation:channel,approved:voiceApproved,current,request:commandFetch});
+                  if(item.name==="read_clinical_file" && current() && originScope===handoffScope.current && attachmentAtCall.file===file)
+                    attachmentIntake.current.read(attachmentAtCall,callArgs,result,voiceApproved);
                   if(result.saved===true||result.imported===true){
                     if(needsFile)attachImage(null);
                     window.dispatchEvent(new Event("gd-clinical-updated"));
@@ -5833,7 +5857,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   }, [sessionOpen, chatOpen]);
   // «Detener» va en su propia capa, por encima de cualquier ventana y de la pantalla del micrófono.
   useEffect(() => uiWorking ? showStopButton(() => humanStopRef.current(BUTTON_STOP_NOTICE,"stop_button")) : undefined, [uiWorking]);
-  useEffect(()=>{if(!chatOpen&&!sessionOpen){attachedImageRef.current=null;setAttachedImage(null);}},[chatOpen,sessionOpen]);
+  useEffect(()=>{if(!chatOpen&&!sessionOpen){attachmentIntake.current.reset();attachedImageRef.current=null;setAttachedImage(null);}},[chatOpen,sessionOpen]);
 
   // La pantalla del celular no se apaga sola mientras hay conversación: si se apagara, se cortaría la llamada (pedido de Luis, 10-dic-2026).
   // También mientras el teléfono espera «Niza, despierta» en manos libres: con la pantalla apagada el

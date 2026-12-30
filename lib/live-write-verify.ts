@@ -5,6 +5,9 @@
  * verified=true y se respetan. Sin datos de pacientes guardados: solo se compara y se agrega el estado.
  */
 
+import {normalizePatientName} from "../app/patient-identity.ts";
+import {sameRut} from "./live-rut-field.ts";
+
 type Raw = Record<string, unknown>;
 export type LiveRead = (name: string, args: Raw) => Promise<unknown>;
 
@@ -88,7 +91,10 @@ async function check(name: string, args: Raw, value: Raw, read: LiveRead): Promi
     const found = record(record_);
     if (!found || typeof found.error === "string" && found.found !== false) return null;
     if (found.found === false) return { verified: false };
-    return { verified: record(found.patient)?.id === value.patientId && record(found.patient)?.name === value.name };
+    const patient=record(found.patient);
+    return { verified: patient?.id === value.patientId && patient?.name === value.name &&
+      (args.fromAttachment!==true || (typeof args.name==="string" && typeof patient?.name==="string" &&
+        normalizePatientName(patient.name)===normalizePatientName(args.name) && typeof args.rut==="string" && sameRut(args.rut,patient.rut))) };
   }
   if (name === "move_agenda_event") {
     const ref = value.agendaRef, day = String(value.day ?? ""), time = String(value.time ?? "");
@@ -134,7 +140,8 @@ function reportedWrite(name: string, value: Raw): boolean {
 export async function verifyWrite(name: string, args: Raw, output: string, read: LiveRead): Promise<string> {
   if (!verifiedWriteNames.has(name)) return output;
   const value = parse(output);
-  if (!value || (value.verified === true && name !== "create_appointment" && name !== "move_app_appointment")) return output;
+  const attachment=name==="fill_new_patient_form" && args.fromAttachment===true;
+  if (!value || (value.verified === true && !attachment && name !== "create_appointment" && name !== "move_app_appointment")) return output;
   if (name === "create_appointment" && value.verifiedBy === "booking_readback" && value.verified === true) {
     const row = record(value.appointment);
     const patient = args.patientId ?? value.patientId;
@@ -142,7 +149,8 @@ export async function verifyWrite(name: string, args: Raw, output: string, read:
     // Si el recibo no coincide, se conserva el verificador independiente habitual.
   }
   if (name === "create_appointment" && value.verificationFailed === true && value.googleCheck === "imported_only") return output;
-  if (!reportedWrite(name, value)) return output; // no se escribió, falta el «sí» o ya falló
+  const known=attachment && value.alreadyRegistered===true && Number.isSafeInteger(value.patientId);
+  if (!known && !reportedWrite(name, value)) return output;
   // saved=true unifica cómo se lee el resultado (operationPhase): las citas informan created/changed/cancelled.
   if (name !== "fill_new_patient_form") value.saved = true;
   let result: Check;
@@ -151,6 +159,9 @@ export async function verifyWrite(name: string, args: Raw, output: string, read:
   if (!result && (name === "create_appointment" || name === "move_app_appointment")) {
     try { result = await check(name, args, value, read); } catch { result = null; }
   }
+  if (attachment && !result?.verified) return JSON.stringify({...value,verified:false,
+    ...(result?{verificationFailed:true}:{verificationUnavailable:true}),
+    message:"No pude cotejar la ficha, el nombre y el RUT al releer. Revisa la identidad antes de preparar la orden. No repitas el ingreso."});
   if (!result) return JSON.stringify({ ...value, verified: false, verificationUnavailable: true, verificationNote: "No se pudo releer para verificar. Dilo así: guardado, sin verificar." });
   if (result.verified) return JSON.stringify({ ...value, verified: true, verifiedBy: "relectura" });
   return JSON.stringify({ ...value, verified: false, verificationFailed: true, message: "SpeakDent informó el cambio, pero al releer no coincide con lo pedido. No lo repitas: pide revisar la agenda." });

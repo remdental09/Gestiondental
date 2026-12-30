@@ -13,7 +13,7 @@ import { asDocumentType, cleanForeignDocument, cleanRutValue, isValidChileanRut,
 
 export type LivePatientFields = LiveProfileFields & { name?: string; rut?: string; docType?: DocumentType; documentCountry?: string; birthDate?: string; phone?: string; email?: string; reason?: string; occupation?: string };
 export type LivePatientProblem = { field: string; heard: string; message: string; candidate?: string };
-export type LivePatientIntake = { rutTargetId?: number; fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[]; rename?: { patientId: number; expectedName: string }; quick?: boolean; inferredGender?: InferredGender };
+export type LivePatientIntake = { attachmentIdentity?: true; rutTargetId?: number; fields: LivePatientFields; problems: LivePatientProblem[]; differentPerson?: boolean; resume?: boolean; skip?: NewPatientStepKey[]; rename?: { patientId: number; expectedName: string }; quick?: boolean; inferredGender?: InferredGender };
 
 export type SpokenRut =
   | { status: "ok"; rut: string }
@@ -533,6 +533,7 @@ export const livePatientFunctions = [{
     type: "object",
     properties: {
       name: { type: "string", description: "Nombres y apellidos tal como se dictaron" },
+      fromAttachment: { type: "boolean", description: "Solo por orden del profesional de ingresar al paciente del adjunto leído. Pasa el nombre y RUN/RUT completos del paciente. No pidas que los repita." },
       rut: { type: "string", description: "RUT, RUN, root, rol RUT, rol único tributario o nacional del paciente. Usa esta función incluso si el ingreso ya creó la ficha. RUT chileno: conviértelo a cifras sueltas seguidas, sin puntos ni espacios, guion y dígito verificador (0-9 o K): «8.111.466 raya 8» → 8111466-8, «diez millones… trece, ka» → 10000013-K. Pasaporte o documento extranjero: el número de pasaporte / documento extranjero tal como se deletreó" },
       documentType: { type: "string", enum: ["rut", "pasaporte", "extranjero"], description: "rut (por defecto); pasaporte si dice «pasaporte» o el paciente es extranjero sin RUT y da su pasaporte; extranjero para otro documento de su país (DNI, cédula)" },
       occupation: { type: "string", description: "Profesión, oficio u ocupación, texto libre tal como la dijo (cualquiera: «dueña de casa», «jubilado», «gasfíter», «estudiante»); nunca se rechaza" },
