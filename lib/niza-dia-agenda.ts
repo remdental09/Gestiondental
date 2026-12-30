@@ -165,6 +165,17 @@ export function blockDateConflict(heard:string,day:unknown,today:string){
 /** «Desbloquea el jueves, desbloquéalo» o «…, pero ahora» repiten o apuran la misma orden: no la corrigen.
  * Vale si no nombra otra fecha, otro alcance ni una rectificación. */
 function sameUnlock(text:string,said:string,day:string,today:string){
+  const first=said.match(unlockVerb);
+  if(!first)return false;
+  const rest=said.slice((first.index??0)+first[0].length).trim();
+  // «Pero» por sí solo no da permiso. Solo admitir la urgencia o una
+  // repetición afirmativa, comprobando de nuevo lo que sigue al verbo.
+  const repeat=rest.match(unlockVerb);
+  if(/\bpero\b/.test(rest)&&!/\bpero (?:ahora|ya|ahora mismo)(?: por favor)?$/.test(rest))return false;
+  if(repeat){
+    const tail=rest.slice((repeat.index??0)+repeat[0].length).trim();
+    if(tail&&!/^(?:ahora|ya|por favor|porfa|ese dia|la agenda|(?:el )?(?:dia )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2}(?: de [a-z]+(?: de \d{4})?)?))(?: por favor)?$/.test(tail))return false;
+  }else if(!/\bpero (?:ahora|ya|ahora mismo)(?: por favor)?$/.test(rest))return false;
   return !!commandPart(text)&&!/[¿?]/.test(text)&&dateMatches(said,day,today)&&!partOfDay.test(said)&&
     !/\b(?:no|nunca|jamas|ni|sin|si|solo|solamente|tarde|noche|la manana|serie|tod[ao]s?|cada|semana|ambos|mejor|perdon|digo|corrijo|corrige|cambia\w*|quise|quiero decir|en realidad|en vez|mas bien|sino|otr[ao]s?|salvo|excepto|box|agenda del?|profesional|doctor|doctora|dr|dra|dentista|desde|hasta|cuando|despues|luego|todavia|espera\w*|recuerd\w*|record\w*|pregunt\w*|como|bloque(?:a|ar|ame|alo|ala|es))\b/.test(said.replace(/^si /,"").replace(/\bsi (?=(?:desbloqu|libera|quita)\w*)/g,""));
 }

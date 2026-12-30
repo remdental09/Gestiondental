@@ -113,3 +113,14 @@ test("un alto completo no se pregunta y otro box no se confunde",()=>{
   assert.equal(plan("Desbloquea el martes porque atiendo, solo en el Box B").needsChoice,true);
   assert.equal(plan("Desbloquea el martes porque atiendo, solo en el Box A").ask,true);
 });
+
+test("1308 · la retirada manda sobre la repetición, incluso con cortesía y sin puntuación",()=>{
+  for(const tail of ["pero cancela el desbloqueo por favor","pero cancélalo por favor","pero alto","cancélalo, por favor","pero déjalo así gracias","desbloquéalo pero detente"]){
+    const text="Desbloquea el martes "+tail;
+    assert.equal(ordersDayUnlock(text,day,today),false,text);
+    const p=plan(text);
+    assert.ok(p.blocked&&!p.ask&&!p.needsChoice,text);
+  }
+  assert.equal(ordersDayUnlock("Desbloquea el martes pero primero revisa",day,today),false);
+  assert.equal(ordersDayUnlock("Desbloquea el martes porque se canceló la reunión",day,today),true);
+});

@@ -121,7 +121,7 @@ if(!part||part==="dialogos"){
   const make={boxName:"Box A",day,start:"10:00",end:"11:00",reason:"Texto de prueba",repeat:"none",previewToken:"r1"};
   const visit={patientId:101,fullName:"Ficha Ficticia",day,time:"10:00",minutes:30,reason:"Control",boxName:"Box A"};
   const cases=[
-   ["remove_agenda_block",short,"Desbloquea el 7 de julio de 2099",[["desbloquéalo","hace"],["pero ahora","hace"],["Sí, desbloquéalo","hace"],["perdón, el 8 de julio","pregunta"],["no, no lo desbloquees","nada"]]],
+   ["remove_agenda_block",short,"Desbloquea el 7 de julio de 2099",[["desbloquéalo","hace"],["pero ahora","hace"],["Sí, desbloquéalo","hace"],["perdón, el 8 de julio","pregunta"],["no, no lo desbloquees","nada"],["pero cancélalo por favor","nada"],["pero alto","nada"],["pero cancela el desbloqueo por favor","nada"]]],
    ["create_agenda_block",make,"Bloquea el 7 de julio de 2099 de 10 a 11",[["bloquéalo","hace"],["pero ahora","hace"],["no, no lo bloquees","nada"]]],
    ["create_appointment",visit,"Agenda a Ficha Ficticia el 7 de julio de 2099 a las 10",[["agéndala","hace"],["pero ahora","hace"],["no, no la agendes","nada"]]],
   ];

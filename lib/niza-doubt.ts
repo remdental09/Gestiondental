@@ -1,3 +1,4 @@
+import {retractsOrder} from "./niza-order-stop.ts";
 import {normalizeHangUp} from "./live-hangup.ts";
 import {insistsOnSend} from "./niza-review-acceptance.ts";
 import type {VoiceQuestion} from "./live-voice-confirm.ts";
@@ -12,7 +13,7 @@ export function holdsBack(text:string){
 
 const stop=/^(?:(?:niza|oye|ay|eh|pero|no|ya) )*(?:no|espera\w*|detente|alto|para|olvidal[ao]|cancelal[ao]|cancela|dejal[ao](?: asi| ahi)?|(?:todavia|aun|mejor) no|no l[ao] hagas)(?: (?:por favor|porfa|gracias|niza|un (?:momento|segundo|poco)|ya))*$/;
 /** La frase entera es un alto («No, espera»): no se hace ni se pregunta. Un «no» con otro contenido sí se pregunta. */
-export const stopsNow=(text:string)=>stop.test(normalizeHangUp(text));
+export const stopsNow=(text:string)=>stop.test(normalizeHangUp(text))||retractsOrder(text);
 
 /** Un recordatorio de cita sin canal reconocido: ¿hay algo que lo contradiga? WhatsApp solo prepara un enlace; el correo además pregunta. */
 export function messageContradicted(text:string,channel:"whatsapp"|"email"){

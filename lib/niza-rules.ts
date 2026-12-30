@@ -910,7 +910,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["evolu", "agend", "recet", "presupuest", "cita", "odontograma"], ejemplo: "Evoluciona a Carolina Soto",
     regla: "La app carga el motor según la orden. Si está cargando o confirmado, no repitas select_engine. Reutiliza la consulta de agenda ya hecha. Recuperar herramientas no autoriza guardar ni repetir acciones.",
     codigo: { archivo: "lib/niza-order-guide.ts", contiene: "export function engineForOrder" },
-    origen: { pr: 1088, fecha: "2026-12-19", motivo: "Al pedir una evolución podía faltar el motor clínico. El 25 de diciembre una consulta de agenda en segundo plano esperaba una carga innecesaria y el respaldo completo excedía el canal de prueba. Ver tests/niza-motores-movil.test.mjs. El 27-dic-2026 se unificaron las cargas simultáneas y la espera de fichas tras tiempos agotados en PC y Android. Ver tests/niza-dispatch.test.mjs." },
+    origen: { pr: 1088, fecha: "2026-12-19", motivo: "Al pedir una evolución podía faltar el motor clínico. El 25 de diciembre una consulta de agenda en segundo plano esperaba una carga innecesaria y el respaldo completo excedía el canal de prueba. Ver tests/niza-motores-movil.test.mjs. El 27-dic-2026 se unificaron las cargas simultáneas y la espera de fichas tras tiempos agotados en PC y Android. Ver tests/niza-dispatch.test.mjs. 30-dic: un rechazo tardío correlacionado invalida la carga (tests/niza-motores-espera.test.mjs)." },
     prueba: "tests/niza-guia-por-orden.test.mjs", estado: "vigente",
   },
   {
@@ -1524,7 +1524,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["despeja", "hagale", "le llegue el aviso"], ejemplo: "Despeja el martes, que voy a atender",
     regla: "Si SpeakDent no reconoce la orden, no la des por rechazada: haz la única pregunta que devuelve y con el «sí» repite la misma llamada con su confirmationId. Un «no», otra fecha u otra petición la dejan sin efecto.",
     codigo: { archivo: "lib/niza-doubt.ts", contiene: "export function viewOffer" },
-    origen: { fecha: "2026-12-29", motivo: "Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. A las 23:42 pidió bajar los controles: otra frase oída después de la orden rechazaba 62 de 63 acciones que escriben; ahora se hace o se pregunta." },
+    origen: { fecha: "2026-12-29", motivo: "Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. A las 23:42 pidió bajar los controles: otra frase oída después de la orden rechazaba 62 de 63 acciones que escriben; ahora se hace o se pregunta. El 30-dic se corrigió que una retirada con cortesía se tomara por repetición (#1308)." },
     prueba: "tests/niza-duda-pregunta.test.mjs", estado: "vigente",
   },
 ];
