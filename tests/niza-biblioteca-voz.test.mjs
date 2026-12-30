@@ -107,3 +107,58 @@ test("la biblioteca conserva el inicio suave y une solo un intervalo aislado res
    assert.equal(samples.at(-1),600);
  }
 });
+
+test("secuencia técnica del 30 de diciembre, acciones antes y después del texto sin cruzar turnos",async t=>{
+  // Orden observado en el recorrido de las 09:22. Límites del turno y palabras de control simulados.
+  const {cap,sent}=harness(t),flow=crypto.randomUUID(),at=Date.now();
+  const calls=[["list_agenda_blocks","failed"],["list_agenda_blocks","read"],["get_screen_state","read"],
+    ["open_agenda_date","empty"],["look_at_screen","executed"],["press_button","blocked"],
+    ["select_engine","executed"],["remove_agenda_block","verified"]].map(([tool,result],i)=>event({flow,at:at+i,tool,result}));
+  cap.frame(frame,true,true);
+  cap.observe(calls[0],1);cap.observe(event({tool:"create_agenda_block",result:"verified"}),2);
+  cap.words(1,"orden parcial",false);
+  for(const call of calls.slice(1))cap.observe(call,1);
+  cap.words(1,"orden de control completa",true);
+  cap.finish();
+  assert.equal(sent.length,1);
+  const {info}=readRecording(await bytes(sent[0].body),Date.now(),true);
+  assert.equal(info.live,"orden de control completa");
+  assert.deepEqual([info.event,...info.links].map(e=>[e.id,e.result]),calls.map(e=>[e.id,e.result]));
+  assert.equal(info.final,true);
+});
+test("los eventos adelantados se descartan al cambiar de paciente",t=>{
+  const {cap,sent,say}=harness(t);
+  cap.target(1,23);cap.observe(event(),1);cap.target(1,24);say(1,"prueba");cap.finish();
+  assert.equal(sent.length,0);
+});
+test("sin audio aislado informa la pérdida y no toma otro turno",t=>{
+  let lost=0;
+  const cap=new IncidentCapture(Date.now()+30000,()=>"A",()=>undefined,async()=>assert.fail(),()=>{},true,()=>lost++);
+  t.after(()=>cap.stop());
+  cap.frame(frame,true,false);cap.words(1,"prueba",true);cap.observe(event(),1);
+  cap.frame(frame,true,true);cap.words(2,"otra orden",true);cap.finish();
+  assert.equal(lost,1);
+});
+test("al colgar no se envía el audio hasta recibir el último acuse del turno",async t=>{
+  const {ReportQueue,recordingReceipts,operationReceipt}=await import("../lib/niza-operation-client.ts");
+  const first=event(),last=event({tool:"get_dental_chart",result:"read"});
+  let release;
+  const late=new Promise(resolve=>{release=resolve;});
+  const queue=new ReportQueue(async batch=>{
+    if(batch.includes(last))await late;
+    return batch.map(({id,result})=>({id,result}));
+  });
+  t.after(()=>queue.stop());
+  queue.push(first);assert.equal(await operationReceipt(first),true);
+  queue.push(last);
+  let uploaded=false,done;
+  const capture=new IncidentCapture(Date.now()+30000,()=>"on",()=>undefined,(e,body,signal,linked)=>{
+    assert.equal(e,first);assert.deepEqual(linked,[last]);
+    return done=recordingReceipts(e,linked).then(ok=>{uploaded=ok;return ok;});
+  },()=>{},true);
+  capture.frame(frame,true,true);capture.words(1,"prueba",true);
+  capture.observe(first,1);capture.observe(last,1);capture.finish();
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(uploaded,false);
+  release();assert.equal(await done,true);assert.equal(uploaded,true);
+  assert.equal(await recordingReceipts(first,[{...last}]),false);
+});

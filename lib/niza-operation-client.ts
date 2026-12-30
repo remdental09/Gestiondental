@@ -20,6 +20,11 @@ const maxPending=512;
 type Ack={id:string;result:Operation["result"]};
 type Delivery=boolean|Ack[];
 export const operationReceipt=(e:Operation)=>receipts.get(e);
+// Cada referencia incluida en el audio necesita su propio acuse, incluso al colgar.
+// Los acuses se asocian a los objetos originales y no a copias ni a la última llamada.
+export function recordingReceipts(main:Operation,linked:Operation[]){
+  return Promise.all([main,...linked].map(operationReceipt)).then(acks=>acks.every(ok=>ok===true));
+}
 // La cola recuperada de disco nunca hereda la cuenta activa al cambiar de profesional.
 const liveScopes=new WeakMap<Operation,string>();
 const receipts=new WeakMap<Operation,Promise<boolean>>();

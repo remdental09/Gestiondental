@@ -1,6 +1,6 @@
 import {isLiveVoiceModel} from "./live-models.ts";
 import {libraryEvent,libraryRetention} from "./niza-voice-library.ts";
-import { issues, validOperation, type Operation } from "./niza-operations.ts";
+import { isTool, results, issues, validOperation, type Operation } from "./niza-operations.ts";
 
 export const audioRetention=7*86400000;
 export const consentWindow=30*60000;
@@ -19,6 +19,7 @@ export function validPrivateState(v:PrivateState){
    [v.section,v.tab,v.patient,v.revision,v.reviewId,v.draftId,v.kind,v.operation].every(t=>t===undefined||typeof t==="string"&&t.length<=320);
 }
 export type Evidence={
+  links?:Pick<Operation,"id"|"flow"|"at"|"tool"|"result">[];
   state?:PrivateState;
   event:Operation; model:string; live:string; final:boolean; reference:string;
   origin:string; question:string; offer:string; sizes:[number,number,number];
@@ -60,6 +61,18 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
     if(n>100000||4+n>=bytes.length)return null;
     const info:Evidence=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(4,n+4)));
     const keys=["event","model","live","final","reference","origin","question","offer","sizes"];
+    if(info&&Object.hasOwn(info,"links")){
+      if(!library||!Array.isArray(info.links)||!info.links.length||info.links.length>63)return null;
+      const seen=new Set([info.event.id]);
+      for(const link of info.links){
+        if(!link||Object.keys(link).length!==5||!evidenceId(link.id)||seen.has(link.id)||!evidenceId(link.flow)||
+          !Number.isSafeInteger(link.at)||link.at<=now-keep||link.at>now+60000||
+          typeof link.tool!=="string"||!isTool(link.tool)||link.tool==="audio_route_check"||
+          typeof link.result!=="string"||!Object.hasOwn(results,link.result)||link.result==="running")return null;
+        seen.add(link.id);
+      }
+      keys.push("links");
+    }
     if(info&&Object.hasOwn(info,"state")){
       if(!info.state||!validPrivateState(info.state)||Math.abs(info.state.at-info.event.at)>10000)return null;
       keys.push("state");

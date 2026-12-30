@@ -6,6 +6,10 @@ Al repetir una acción de agenda con su confirmationId, Niza informa en `profess
 
 Series completas, cancelar, eliminar, anular, cobrar, firmar y enviar siguen exigiendo un «sí» claro. Si Niza no informa la respuesta, rigen los controles anteriores. El Centro registra `answer_declared`, sin palabras. Límite aceptado: si Niza entiende mal una frase que no niega ni cambia un dato, la acción se hace; por eso solo cubre lo que se puede deshacer. Pruebas: tests/niza-respuesta-declarada.test.mjs y scripts/test-niza-desbloqueo-browser.mjs (DECLARED_ONLY=1). Pendiente de voz real.
 
+## Grabación por turno · 30 de diciembre de 2026
+
+En la sesión de las 09:22 la consulta de permiso devolvió HTTP 200 sin solicitudes posteriores de guardado. No se conoce el contenido de esa respuesta. Se reprodujo por separado la pérdida de la captura cuando el permiso llega después de crear el canal. El panel comprueba el permiso en cada sesión y conecta el observador aunque llegue tarde. Los códigos técnicos de audio distinguen permiso, falta de segmento, acuse y entrega. El audio y los textos solo se conservan en la biblioteca cifrada. Una grabación puede contener varias operaciones del mismo turno verificadas contra D1. Sin permiso no se inicia la captura. Los fragmentos ausentes no se reconstruyen. Pruebas en scripts/test-niza-voice-library-browser.mjs y scripts/test-niza-voice-library-worker.mjs.
+
 ## Confirmar un desbloqueo por voz · 30 de diciembre de 2026
 
 Registro de las 9:55 a 9:56 (iPhone, manos libres): un segundo desbloqueo se rechazó tres veces (`review_reply_question` y dos `review_reply_not_affirmative`) y Niza quedó en silencio. Causas reproducidas: lista cerrada de respuestas, cualquier «?» anulaba la propuesta, la última frase reemplazaba al «sí», el respaldo de audio se descartaba si no empezaba igual que el parcial y solo se permitía una aclaración. El registro no guarda la frase real.
