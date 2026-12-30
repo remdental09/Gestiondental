@@ -49,7 +49,7 @@ import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { liveRequestSummary, waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
-import { useNizaChatHistory, chatTurnMessages } from "@/components/use-niza-chat-history";
+import { useNizaChatHistory, chatTurnMessages, chatStamp } from "@/components/use-niza-chat-history";
 import { reviewMatches } from "@/lib/niza-verification";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
 import { AdaptiveReasoning, hasWriteIntent, nextReasoning, toolKind, reasoningRetryOutput, reasoningUnavailableOutput, type AdaptiveConfig } from "@/lib/live-adaptive-reasoning";
@@ -644,7 +644,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (chatResponseTimerRef.current !== null) window.clearTimeout(chatResponseTimerRef.current);
     chatConnectTimerRef.current=null; chatResponseTimerRef.current=null;
   };
-  const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text"}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text";at?:string}[]>([]);
+  // Lo que Niza preguntó justo antes de este mensaje: un «sí» escrito contesta a eso.
+  const chatHistoryRef=useRef(chatHistory);chatHistoryRef.current=chatHistory;
+  const chatAskedRef=useRef("");
   const chatHistoryElement = useRef<HTMLDivElement>(null);
   const chatFollowLatest = useRef(true);
   const chatDrafts = useRef(new Map<string,string>());
@@ -700,7 +703,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     setChatHistory(previous => {
       const last = previous[previous.length-1];
       if (delta && last?.role===role && last.source===source) return [...previous.slice(0,-1), {...last,text:source==="text" ? last.text+text : (last.text+text).slice(-12000)}];
-      const next=[...previous,{role,text:source==="text" ? text : text.slice(0,12000),source}];
+      const next=[...previous,{role,text:source==="text" ? text : text.slice(0,12000),source,at:new Date().toISOString()}];
       return source==="voice" ? next.slice(-60) : next;
     });
   };
@@ -728,6 +731,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       // El mensaje tiene rol user, nunca developer: conserva la jerarquía de instrucciones.
       channel.send(JSON.stringify({type:"response.item.create",event_id:crypto.randomUUID(),item:{type:"message",role:"user",content:[{type:"input_text",text}]}}));
       chatBusyRef.current=true; setChatBusy(true);
+      const shown=chatHistoryRef.current[chatHistoryRef.current.length-1];
+      chatAskedRef.current=shown?.role==="assistant"?shown.text:"";
       chatReplyRef.current=""; chatSpeechRef.current="";
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
@@ -3120,7 +3125,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
                 const issue=dayIssue;
-                const context=()=>({turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall});
+                const context=()=>({turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall,
+                  asked:startsInChat?chatAskedRef.current:undefined,
+                  latest:voiceInput&&agendaOrder().turn!==budgetTurnRef.current?utteranceRef.current:undefined});
                 const prepare=()=>{
                   const stop=issue();
                   return stop?unlockStop(stop):listedDay.plan(callArgs,agendaOrder().text,context(),santiagoToday());
@@ -5867,7 +5874,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               setChatText(chatDrafts.current.get(archive.selectedId() ?? "") ?? ""); setError("");
             }} className="min-w-0 flex-1 rounded-lg border border-[#d9d5e4] bg-white px-2 py-1.5 text-sm text-[#473a6d]">
             {!archive.selected && <option value="">Conversaciones</option>}
-            {archive.conversations.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+            {archive.conversations.map(item=><option key={item.id} value={item.id}>{chatStamp(item.updated_at)+" · "+item.title}</option>)}
           </select>
           <button type="button" disabled={archive.loading || chatBusy || chatConnecting} onClick={async()=>{
             setConfirmDeleteChat(false);
@@ -5898,7 +5905,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         {archive.loading && <p role="status" className="text-xs text-[#473a6d]">Cargando historial…</p>}
         {archive.older!==null && <button type="button" disabled={archive.loading || chatBusy} onClick={()=>void archive.loadOlder()} className="block mx-auto rounded-full bg-white px-3 py-1 text-xs text-[#473a6d]">Ver mensajes anteriores</button>}
         {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe a Niza. Esta conversación se guardará en tu historial.</p>}
-        {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}</strong>{item.text}</p></div>)}
+        {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}{item.at&&<time dateTime={item.at} className="ml-1.5 font-normal text-[#6b6a7c]">{chatStamp(item.at)}</time>}</strong>{item.text}</p></div>)}
         {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
         {uiStopNotice && <p role="status" className="text-xs text-[#473a6d]">{uiStopNotice}</p>}

@@ -226,3 +226,27 @@ test("Android: ampliar el parcial mientras se transcribe exige validar la últim
    if(expected)assert.equal(a.accepted[0].s.partial,delta);
  }
 });
+
+// 29-dic-2026: «Sí, no guardes» llegaba como «Sí» y otra voz cortaba el respaldo antes de oír el resto.
+const answerRig=()=>{
+ let now=100,scope="A",valid=true,done,signal;const cut=[],accepted=[];let requests=0;
+ const stamp={turn:3,scope:"A",partial:"Sí",question:"q"};
+ const r=new TranscriptRecovery({stamp:()=>stamp,question:()=>"q",now:()=>now,scope:()=>scope,valid:()=>valid,newVoice(){},suspendAuthority(){},observe(){},
+  transcribe:(_w,_m,s)=>{requests++;signal=s;return new Promise(ok=>done=ok);},accept:(_s,t)=>{accepted.push(t);return true;},cutAnswer:(a,t)=>cut.push([a.question,a.turn,t])});
+ const frames=(n,voice=false,isolated=true)=>{for(let i=0;i<n;i++){now+=50;r.frame(new Int16Array(800),voice,isolated);}};
+ frames(6);frames(8,true);r.partial(stamp,true);
+ return {r,frames,cut,accepted,finish:async t=>{done?.(t);await new Promise(ok=>setImmediate(ok));},get requests(){return requests},get signal(){return signal},move:()=>scope="B",wait:ms=>now+=ms};
+};
+test("otra voz no borra la negativa ya grabada; tampoco puede autorizar",async()=>{
+ for(const interrupt of [a=>{a.frames(24);a.frames(4,true);},a=>{a.frames(24);a.frames(4,true,false);a.frames(1,true);},a=>a.frames(2,true,false),a=>{a.frames(24);a.r.speechStart();}]){
+  const a=answerRig();interrupt(a);
+  assert.equal(a.requests,1);assert.equal(a.signal.aborted,false);assert.equal(a.r.hearingCut(),true);
+  await a.finish("Sí, no guardes");
+  assert.deepEqual(a.cut,[["q",3,"Sí, no guardes"]]);assert.deepEqual(a.accepted,[]);assert.equal(a.r.hearingCut(),false);
+ }
+});
+test("la respuesta cortada no cruza de ficha, no retiene más de 4,5 s y cede ante el final nativo",async()=>{
+ const a=answerRig();a.frames(24);a.frames(4,true);a.move();a.frames(1);assert.equal(a.r.hearingCut(),false);await a.finish("Sí, no guardes");assert.deepEqual(a.cut,[]);
+ const b=answerRig();b.frames(24);b.frames(4,true);b.wait(4501);assert.equal(b.r.hearingCut(),false);
+ const c=answerRig();c.frames(24);c.r.nativeFinal();assert.equal(c.r.hearingCut(),false);assert.equal(c.signal.aborted,true);
+});
