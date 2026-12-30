@@ -33,6 +33,8 @@ test("se oyen aclaraciones y confirmaciones, no saludos, informes ni ofrecimient
 });
 
 test("la pregunta no se duplica por deltas, cierre y herramienta, el micrófono vuelve al terminar",async t=>{
+  // Avanzar cada temporizador evita que la carga del ejecutor retrase el quinto intento.
+  t.mock.timers.enable({apis:["setTimeout"]});
   const spoken=[],gate=[],shown=[];
   const synth={getVoices:()=>[{localService:true,lang:"es-CL"}],speak:u=>spoken.push(u),cancel(){}};
   globalThis.window={speechSynthesis:synth};
@@ -47,14 +49,16 @@ test("la pregunta no se duplica por deltas, cierre y herramienta, el micrófono 
   assert.deepEqual(gate,[true,false]);
   voice.newTurn();
   voice.output("¿Qué pieza?",true);
-  await new Promise(resolve=>setTimeout(resolve,175));
+  t.mock.timers.tick(175);
   assert.deepEqual(spoken.map(u=>u.text),["¿Para qué fecha?","¿Qué pieza?"]);
   voice.stop();
   assert.equal(voice.speaking,false);
   synth.getVoices=()=>[{localService:false,lang:"es-CL"}];
   voice.newTurn();
   voice.ask("¿Qué material?");
-  await new Promise(resolve=>setTimeout(resolve,950));
+  for(let i=0;i<4;i++)t.mock.timers.tick(160);
+  assert.equal(shown.at(-1),"¿Qué material?");
+  t.mock.timers.tick(160);
   assert.match(shown.at(-1),/Responde por voz/);
   assert.equal(spoken.length,2);
 });
