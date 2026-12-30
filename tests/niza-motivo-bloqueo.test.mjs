@@ -17,19 +17,20 @@ const load=(path,modules)=>{
 };
 function setup(){
   const sql=new DatabaseSync(":memory:"),synced=[];
-  sql.exec("CREATE TABLE agenda_blocks(id INTEGER PRIMARY KEY,owner_id,day,reason,created_at,removed_at,excluded_days DEFAULT '')");
+  sql.exec("CREATE TABLE agenda_blocks(id INTEGER PRIMARY KEY,owner_id,day,start_time,end_time,reason,created_at,removed_at,excluded_days DEFAULT '')");
   const db={prepare(query){const bind=(...params)=>({run:async()=>sql.prepare(query).run(...params),first:async()=>sql.prepare(query).get(...params)??null});
     return {bind,run:async()=>sql.exec(query)};}};
   const events=load("app/account-events.ts",{"cloudflare:workers":{env:{DB:db}},"@/app/chatgpt-auth":{personalIdOf:u=>u.userId,spaceRoleOf:()=>"titular"}});
   const api=load("app/niza-block-reason.ts",{
     "@/app/professionals-db":{database:async()=>db},"@/app/account-events":events,"@/lib/niza-block-reason":reasonRules,
-    "@/app/agenda-box-db":{getActiveBlock:async(owner,id)=>sql.prepare("SELECT * FROM agenda_blocks WHERE owner_id=? AND id=? AND removed_at IS NULL").get(owner,id)??null},
+    "@/app/agenda-box-db":{getActiveBlock:async(owner,id)=>sql.prepare("SELECT *, start_time AS start, end_time AS end FROM agenda_blocks WHERE owner_id=? AND id=? AND removed_at IS NULL").get(owner,id)??null},
     "@/app/mcp-agenda-blocks":{afterVerification:(owner,id,verified)=>{if(verified)synced.push(id);return "pendiente";}},
   });
-  const add=(id,reason="Bloqueado",removed=null,excluded="",owner="A")=>sql.prepare("INSERT INTO agenda_blocks VALUES(?,?,'2099-07-07',?,?,?,?)").run(id,owner,reason,new Date().toISOString(),removed,excluded);
+  const add=(id,reason="Bloqueado",removed=null,excluded="",owner="A")=>sql.prepare("INSERT INTO agenda_blocks VALUES(?,?,'2099-07-07','10:00','11:00',?,?,?,?)").run(id,owner,reason,new Date().toISOString(),removed,excluded);
   const reasonOf=id=>sql.prepare("SELECT reason FROM agenda_blocks WHERE id=?").get(id).reason;
   const log=()=>{try{return sql.prepare("SELECT kind,ref,detail FROM account_events ORDER BY id").all();}catch{return [];}};
-  return {save:input=>api.saveBlockReason({userId:"A",email:"demo@example.invalid"},input),add,reasonOf,log,synced};
+  const slot={day:"2099-07-07",start:"10:00",end:"11:00"};
+  return {sql,save:input=>api.saveBlockReason({userId:"A",email:"demo@example.invalid"},input.operation==="created"?{...slot,...input}:input),add,reasonOf,log,synced};
 }
 
 test("el motivo se guarda en el bloqueo recién creado, sin reemplazar otro motivo ni tocar otra cuenta",async()=>{
@@ -41,6 +42,14 @@ test("el motivo se guarda en el bloqueo recién creado, sin reemplazar otro moti
     assert.equal((await s.save({operation:"created",blockId,reason})).saved,false,blockId+reason);
   assert.equal(s.reasonOf(2),"Almuerzo");assert.equal(s.reasonOf(4),"Bloqueado");
   assert.doesNotMatch(JSON.stringify(s.log()),/Reunión/);
+});
+test("si otra persona cambió el horario antes del motivo, no se agrega y se avisa",async()=>{
+  const s=setup();s.add(1);
+  s.sql.prepare("UPDATE agenda_blocks SET end_time='12:00' WHERE id=1").run();
+  const r=await s.save({operation:"created",blockId:1,reason:"Reunión"});
+  assert.equal(r.saved,false);assert.equal(r.blockChanged,true);assert.equal(s.reasonOf(1),"Bloqueado");assert.deepEqual(s.synced,[]);
+  assert.equal((await s.save({operation:"created",blockId:1,reason:"Reunión",end:undefined})).saved,false);
+  assert.equal((await s.save({operation:"created",blockId:1,reason:"Reunión",end:"12:00"})).verified,true);
 });
 test("el motivo del desbloqueo queda en la actividad del equipo una sola vez y conserva el original",async()=>{
   const s=setup();s.add(1,"Almuerzo",new Date().toISOString());s.add(2,"Curso",null,"2099-07-14");s.add(3,"Curso");s.add(4,"Curso",new Date(Date.now()-3600000).toISOString());
@@ -63,8 +72,8 @@ test("solo negarse a dar el motivo lo descarta; un «no» dentro del motivo se g
 });
 test("recuerda solo el último cambio verificado sin motivo y lo olvida a los diez minutos",()=>{
   const last=new LastBlockChange(),question="¿Quiere agregar un motivo?";
-  last.observe("create_agenda_block",{saved:true,verified:true,block:{id:8},optionalReasonQuestion:question},0);
-  assert.deepEqual(last.target(1000),{operation:"created",blockId:8});assert.equal(last.target(600001),undefined);
+  last.observe("create_agenda_block",{saved:true,verified:true,block:{id:8,day:"2099-07-07",start:"10:00",end:"11:00"},optionalReasonQuestion:question},0);
+  assert.deepEqual(last.target(1000),{operation:"created",blockId:8,day:"2099-07-07",start:"10:00",end:"11:00"});assert.equal(last.target(600001),undefined);
   last.observe("remove_agenda_block",{saved:false,verified:false,blockId:9},2000);
   assert.equal(last.target(3000).blockId,8);
   last.observe("remove_agenda_block",{saved:true,verified:true,blockId:9,occurrenceDay:"2099-07-14",optionalReasonQuestion:question},3000);

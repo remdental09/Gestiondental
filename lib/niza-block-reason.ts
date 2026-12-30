@@ -19,7 +19,7 @@ export function refusesReason(text:string){
   return !!said&&refusal.test(said)&&/\b(?:no|nada|ninguno|nah|sin motivo|dejal[ao]|dejemoslo|olvidal[ao]|cancelal[ao]|detente|alto|espera|asi)\b/.test(said);
 }
 
-export type ReasonTarget={operation:"created"|"removed";blockId:number;occurrenceDay?:string};
+export type ReasonTarget={operation:"created"|"removed";blockId:number;occurrenceDay?:string;day?:string;start?:string;end?:string};
 /** Solo recuerda el último cambio verificado de esta conversación. No guarda el motivo ni datos de la agenda. */
 export class LastBlockChange{
   private last?:ReasonTarget&{at:number};
@@ -27,9 +27,11 @@ export class LastBlockChange{
     const r=raw as Data|null;
     if(!r||typeof r!=="object"||r.saved!==true||r.verified!==true||r.error)return;
     this.last=undefined;
-    const id=name==="create_agenda_block"?(r.block as Data|undefined)?.id:r.blockId;
+    const block=name==="create_agenda_block"?r.block as Data|undefined:undefined,id=block?block.id:r.blockId;
     if(r.optionalReasonQuestion===undefined||typeof id!=="number"||!Number.isSafeInteger(id)||id<1)return;
     this.last={at:now,blockId:id,operation:name==="create_agenda_block"?"created":"removed",
+      // El horario que se comprobó: si otra persona lo cambia antes del motivo, el servidor no lo agrega.
+      ...(block?{day:String(block.day),start:String(block.start),end:String(block.end)}:{}),
       ...(typeof r.occurrenceDay==="string"?{occurrenceDay:r.occurrenceDay}:{})};
   }
   target(now=Date.now()):ReasonTarget|undefined{

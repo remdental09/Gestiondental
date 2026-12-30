@@ -6,7 +6,7 @@ import type {ChatGPTUser} from "@/app/chatgpt-auth";
 import {cleanReason,NO_REASON} from "@/lib/niza-block-reason";
 
 const RECENT_MS=900000;
-type Row={id:number;reason:string;created_at:string;removed_at:string|null;excluded_days:string|null};
+type Row={id:number;day:string;start_time:string;end_time:string;reason:string;created_at:string;removed_at:string|null;excluded_days:string|null};
 const fail=(error:string)=>({saved:false as const,error});
 const recent=(at:string|null)=>!!at&&Date.now()-Date.parse(at)<RECENT_MS;
 
@@ -20,15 +20,18 @@ export async function saveBlockReason(user:ChatGPTUser,input:Record<string,unkno
   if(typeof id!=="number"||!Number.isSafeInteger(id)||id<1)return fail("Falta el bloqueo.");
   if(!reason||reason===NO_REASON)return fail("Falta el motivo.");
   const db=await database();
-  const row=await db.prepare("SELECT id, reason, created_at, removed_at, excluded_days FROM agenda_blocks WHERE owner_id = ? AND id = ?").bind(owner,id).first<Row>();
+  const row=await db.prepare("SELECT id, day, start_time, end_time, reason, created_at, removed_at, excluded_days FROM agenda_blocks WHERE owner_id = ? AND id = ?").bind(owner,id).first<Row>();
   if(!row)return fail("No se encontró ese bloqueo.");
   if(input.operation==="created"){
     if(row.removed_at)return fail("Ese bloqueo ya se quitó.");
+    const same=(b:{day:string;start:string;end:string}|null)=>!!b&&b.day===input.day&&b.start===input.start&&b.end===input.end;
+    if(!same({day:row.day,start:row.start_time,end:row.end_time}))
+      return {...fail("Ese bloqueo cambió después de crearlo. Consulta la agenda y pregunta si el motivo sigue valiendo."),blockChanged:true};
     if(row.reason!==reason){
       if(row.reason!==NO_REASON)return fail("Ese bloqueo ya tiene un motivo. Para cambiarlo, edítalo.");
-      await db.prepare("UPDATE agenda_blocks SET reason = ? WHERE owner_id = ? AND id = ? AND removed_at IS NULL AND reason = ?").bind(reason,owner,id,NO_REASON).run();
+      await db.prepare("UPDATE agenda_blocks SET reason = ? WHERE owner_id = ? AND id = ? AND removed_at IS NULL AND reason = ? AND day = ? AND start_time = ? AND end_time = ?").bind(reason,owner,id,NO_REASON,row.day,row.start_time,row.end_time).run();
     }
-    const verified=(await getActiveBlock(owner,id))?.reason===reason;
+    const actual=await getActiveBlock(owner,id),verified=same(actual)&&actual?.reason===reason;
     if(verified)await recordEvent(user,"niza.agenda.block_reason",id,{source:"niza"});
     const googleSync=afterVerification(owner,id,verified,retain);
     return {saved:verified,verified,operation:"created" as const,blockId:id,reason,googleSync,...(verified?{}:{verificationFailed:true})};

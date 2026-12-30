@@ -303,7 +303,7 @@ try {
     assert.equal(saved.length,spec.writes,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));
-      assert.deepEqual(saved[0].args,{reason:spec.reason,blockId:args.blockId,operation:removing?"removed":"created"});
+      assert.deepEqual(saved[0].args,{reason:spec.reason,blockId:args.blockId,operation:removing?"removed":"created",...(removing?{}:{day:args.day,start:args.start,end:args.end})});
       assert.equal(saved[0].approved,true);
       // Un reintento no vuelve a escribir.
       await call("set_agenda_block_reason",{reason:spec.reason},"");
