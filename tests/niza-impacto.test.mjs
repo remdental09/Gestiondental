@@ -147,3 +147,31 @@ test("sin referencia o costo no se inventa cero, se conserva el tiempo adicional
   assert.equal(usdPerSuccess(5,0,0),0);
   assert.equal(usdPerSuccess(5,10,5),3);
 });
+
+test("voz y chat reconocen una recuperación posterior en el mismo turno, herramienta y recorrido hasta D1",async t=>{
+  const db=database(t);
+  for(const mode of ["text","hands"]){
+    const [restored]=turn(mode,start=>{
+      start().interrupt("connection");
+      start().finish(ok);
+    });
+    assert.equal(restored.result,"intent_met",mode);
+    assert.ok(has(restored,"order_disruption"));
+    assert.ok(has(restored,"order_followup"));
+    await recordOperations(db,[restored]);
+    const r=await readImpact(db,{...initial,mode});
+    assert.deepEqual([r.evaluated,r.succeeded,r.first,r.interruptions,r.resumed],[1,1,0,1,1]);
+  }
+  for(const run of [
+    start=>{start().interrupt("connection");start("remove_agenda_block",2).finish(ok);},
+    start=>{start().interrupt("connection");start().finish({saved:true,verified:false});},
+    start=>{start().finish(ok);start().interrupt("connection");},
+    start=>{start().interrupt("human_stop");start().finish(ok);},
+    start=>{start().interrupt("connection");start("create_agenda_block").finish(ok);},
+    start=>{const open=start();const second=start();open.interrupt("connection");second.finish(ok);}
+  ]){
+    const [row]=turn("text",run);
+    assert.notEqual(row.result,"intent_met");
+    assert.ok(!has(row,"order_disruption"));
+  }
+});

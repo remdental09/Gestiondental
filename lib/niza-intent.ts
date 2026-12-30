@@ -288,6 +288,10 @@ function explainCall(item:IntentReport,goal:Goal|undefined,matched:Call[]){
     ["failed","blocked","interrupted","mismatch","unverified","mail_failed","mail_unknown"].includes(call.result??""))
     item.points.push({stage:`origin_${call.signal}`,code:"blocked",ms:0});
 }
+function followedBy(c:Call,hit:Call){
+  return c.tool===hit.tool&&!!c.flow&&c.flow===hit.flow&&c.finished!==undefined&&c.finished<=hit.start;
+}
+
 // El cierre del turno puede demorarse hasta la siguiente frase. Medir hasta el
 // efecto observado, sin deducir reintentos por proximidad entre dos órdenes.
 function measureOrder(item:IntentReport,t:Turn,goal:Goal,matched:Call[]){
@@ -301,8 +305,7 @@ function measureOrder(item:IntentReport,t:Turn,goal:Goal,matched:Call[]){
     !calls.some(c=>c.unsafe||c.flow&&hit.flow&&c.flow!==hit.flow)&&calls.filter(c=>evidence(goal,c)).length===1;
   item.points.push({stage:repeated?"order_followup":"order_once",code:confirmed?"ok":"failed",ms:0});
   if(disrupted.length||item.result==="interrupted"){
-    const resumed=confirmed&&disrupted.length>0&&disrupted.every(c=>c===hit||
-      c.tool===hit.tool&&c.flow&&c.flow===hit.flow&&c.finished!==undefined&&c.finished<=hit.start);
+    const resumed=confirmed&&disrupted.length>0&&disrupted.every(c=>c===hit||followedBy(c,hit));
     item.points.push({stage:"order_disruption",code:resumed?"ok":"failed",ms:0});
   }
   // No sumar tiempos simultáneos ni atribuir solo la última parte de una confirmación.
@@ -312,10 +315,16 @@ function measureOrder(item:IntentReport,t:Turn,goal:Goal,matched:Call[]){
   }
 }
 function chatOrder(t:Turn,reason?:Signal){
-  const item=assess(t,reason);
-  if(t.goals.length!==1)return item;
+  if(t.goals.length!==1)return assess(t,reason);
   const calls=t.calls.filter(c=>!c.tool.startsWith("stall_")&&c.result!=="redirected"&&c.result!=="retrying");
   const matched=calls.filter(c=>match(t.goals[0],c));
+  // Una interrupción resuelta deja de determinar el desenlace, pero se mantiene
+  // en el historial y en el conteo de intentos. Conservar los demás obstáculos.
+  const hits=matched.filter(c=>evidence(t.goals[0],c));
+  const hit=hits.length===1?hits[0]:undefined;
+  const resolved=hit?.proof&&!hit.previous&&!matched.some(c=>c.unsafe)&&reason!=="human_stop"&&reason!=="record_stop"
+    ?matched.filter(c=>c.result==="interrupted"&&c.disrupted&&followedBy(c,hit)):[];
+  const item=assess(resolved.length?{...t,calls:t.calls.filter(c=>!resolved.includes(c))}:t,reason);
   measureOrder(item,t,t.goals[0],matched);
   explainCall(item,t.goals[0],matched);
   for(const c of calls){
