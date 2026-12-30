@@ -280,3 +280,16 @@ test("el reintento por revisión conserva la llamada y solo admite el cambio exa
   assert.equal(calls.length,2);
   assert.equal((await (await runTask(status(),deps)).json()).phase,"verified");
 });
+
+test("agenda individual por servidor admite formas directas y conserva negativas",async()=>{
+ for(const words of ["Por favor libera el 7 de julio de 2099","Vuelve a desbloquear el 7 de julio de 2099","Quita el bloqueo del 7 de julio de 2099"]){
+   let writes=0;
+   const res=await runCommand(name,args,async(tool,a)=>{
+     if(tool==="list_agenda_blocks")return {status:200,body:{blocks:[block],total:1}};
+     writes++;assert.equal(a.blockId,5);return {status:200,body:receipt};
+   },{...order,words});
+   assert.equal(res.body.verified,true,words);assert.equal(writes,1);
+ }
+ for(const words of ["No liberes el 7 de julio","Libera el 7 de julio, detente","Libera el 8 de julio","Libera la mañana del 7 de julio"])
+   assert.equal(directDayOrder(args,words,order.today),false);
+});

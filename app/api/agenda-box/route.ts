@@ -2,7 +2,7 @@ import { getChatGPTUser, spaceRoleOf } from "@/app/chatgpt-auth";
 import { agendaActionDenied, statusDenied } from "@/lib/role-policy";
 import { recordEvent } from "@/app/account-events";
 import { listBoxes } from "@/app/box-db";
-import { addBlock, createBoxAppointment, deleteSchedule, getActiveBlock, listBlocks, listSchedules, loadBoxAppointments, removeBlock, saveSchedule, setBoxStatus, skipBlockOccurrence, updateBoxAppointment } from "@/app/agenda-box-db";
+import { editBlock, addBlock, createBoxAppointment, deleteSchedule, getActiveBlock, listBlocks, listSchedules, loadBoxAppointments, removeBlock, saveSchedule, setBoxStatus, skipBlockOccurrence, updateBoxAppointment } from "@/app/agenda-box-db";
 import { isIsoDay, addDays } from "@/lib/agenda-box";
 import { syncAgendaBlock } from "@/app/agenda-block-google";
 import { afterResponse } from "@/app/after-response";
@@ -69,7 +69,7 @@ async function blockToGoogle(owner: string, id: number) {
   return "pendiente" as const;
 }
 
-const AGENDA_AUDIT: Record<string, string> = { cita: "cita.crear", mover: "cita.mover", estado: "cita.estado", bloquear: "agenda.bloquear", quitarBloqueo: "agenda.desbloquear", horario: "agenda.horario", borrarHorario: "agenda.horario" };
+const AGENDA_AUDIT: Record<string, string> = { cita: "cita.crear", mover: "cita.mover", estado: "cita.estado", editarBloqueo: "agenda.editarBloqueo", bloquear: "agenda.bloquear", quitarBloqueo: "agenda.desbloquear", horario: "agenda.horario", borrarHorario: "agenda.horario" };
 
 async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTUser>>>, owner: string, body: Record<string, unknown>): Promise<Response> {
   switch (body.action) {
@@ -94,6 +94,14 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
         return Response.json({ ok: true, googleSync }, { headers });
       }
       return Response.json({ ok: true }, { headers });
+    }
+    case "editarBloqueo": {
+      const previous=body.previous as import("@/lib/agenda-box").AgendaBlock;
+      if(!previous || previous.id!==idOf(body.id))return fail("Selecciona el bloqueo vigente.");
+      const result=await editBlock(owner,previous,body);
+      if(!result.ok)return fail(result.error,409);
+      const googleSync=await blockToGoogle(owner,result.block.id);
+      return Response.json({block:result.block,verified:true,googleSync},{headers});
     }
     case "bloquear": {
       const result = await addBlock(owner, body, true);

@@ -5,7 +5,7 @@ import type {ReturnWire} from "./niza-task-return.ts";
 type Data=Record<string,unknown>;
 const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const fields:Record<string,string[]>={
-  create_agenda_block:["day","start","end","boxId","previewToken","reason"],
+  create_agenda_block:["day","start","end","boxId","editBlockId","editRevision","previewToken","reason"],
   remove_agenda_block:["blockId","day","occurrenceDay","revision","removeScope"],
   save_budget_draft:["patientId","draftId","revision","allowUndefinedValues"],
   make_budget:["patientId","target","draftId","budgetId","revision","items","save"],

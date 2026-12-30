@@ -3220,12 +3220,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 // Si la llamada se adelantó a la fecha de una orden parcial, aprovechar
                 // el cierre del mismo turno antes de devolver «falta lectura». Nunca reenviar.
                 const undated=()=>{const found=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday());return !found||"guessed" in found;};
-                if("blocked" in plan&&plan.reason==="unlock_missing"&&voiceInput&&!budgetTranscriptFinalRef.current&&undated()){
+                if("blocked" in plan&&voiceInput&&!budgetTranscriptFinalRef.current&&
+                    (plan.reason==="unlock_missing"&&undated()||plan.reason==="unlock_order"&&canAsk())){
+                  // El parcial puede corresponder a la consulta anterior. Esperar solo este turno, antes de reservar.
+
                   const before=utteranceRef.current,turn=budgetTurnRef.current;
                   await speechSignal.wait(()=>!budgetTranscriptFinalRef.current&&turn===budgetTurnRef.current&&
                     before===utteranceRef.current&&!issue()&&channelRef.current===channel&&channel.readyState==="open",450);
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
-                  plan=prepare();
+                  if(turn!==budgetTurnRef.current||withdrawn()||stoppedNow())plan=unlockStop("unlock_corrected");
+                  else plan=prepare();
                 }
                 if("blocked" in plan&&["unlock_missing","unlock_turn","unlock_expired"].includes(plan.reason)&&!issue()&&!changedBeforeDispatch){
                   // «Quita el bloqueo» puede completar el dictado mientras se espera el audio.
@@ -3233,7 +3237,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const withdrawalsBeforeRead=reviewWithdrawalsRef.current;
                   const lookup=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday())??
                     (canAsk()?listedDay.lookup(callArgs,turnAtCall,context(),santiagoToday()):undefined);
-                  if(lookup&&taskSession&&plan.reason==="unlock_missing"&&!askInstead&&!withdrawn()&&!stoppedNow()&&
+                  if(lookup&&taskSession&&(plan.reason==="unlock_missing"||plan.reason==="unlock_turn"||plan.reason==="unlock_expired")&&!askInstead&&!withdrawn()&&!stoppedNow()&&
                     !("guessed" in lookup)&&lookup.expected===undefined&&directDayOrder(callArgs,agendaOrder().text,santiagoToday())){
                     const words=agendaOrder().text;
                     plan={args:callArgs,ask:false,commit:()=>{
@@ -4865,7 +4869,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   replaceDraft({args:{...args,requestId:crypto.randomUUID()},body:String(args.body ?? ""),title:String(args.title || "Evolución clínica"),date:String(args.clinicalDate || new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())),report});
                   setReviewMessage("");
                 }
-                const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:"Bloquear agenda",remove_agenda_block:"Desbloquear agenda"};
+                const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:args.editBlockId?"Editar bloqueo":"Bloquear agenda",remove_agenda_block:"Desbloquear agenda"};
                 const label = writeLabels[item.name];
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);

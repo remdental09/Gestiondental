@@ -1471,6 +1471,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-agenda-voz-29.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-edicion-directa", tipo: "comportamiento", motores: "gestion",
+    orden: ["cambia el bloqueo","edita el bloqueo","modifica el bloqueo","editar bloqueo","cambiar horario del bloqueo","cambia el motivo del bloqueo"], ejemplo: "Cambia el bloqueo del jueves de nueve a once",
+    regla: "Edita el bloqueo individual por ID y revisión, conserva los demás datos y comprueba el resultado. Si la orden de desbloqueo llega parcial, espera el cierre del mismo turno antes de rechazarla.",
+    codigo: { archivo: "app/agenda-box-db.ts", contiene: "editBlock" },
+    origen: { fecha: "2026-12-30", motivo: "La orden de desbloqueo se detuvo antes del envío con transcripción parcial." },
+    prueba: "tests/mcp-agenda-blocks.test.mjs", estado: "vigente",
+  },
+  {
     id: "agenda-motivo-opcional", tipo: "comportamiento", motores: "gestion",
     orden: ["bloquea", "desbloquea", "libera el día"], ejemplo: "Bloquea el jueves",
     regla: "Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Recibe la respuesta en la conversación sin guardar ni volver a ejecutar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.",
