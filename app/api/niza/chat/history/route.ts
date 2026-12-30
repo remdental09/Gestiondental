@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
 import { beginTurn, conversation, createConversation, deleteConversation, exportTurnPage, listConversations, pageTurns, validChatId, validChatText } from "@/app/niza-chat-history-db";
+import { deleteChatAudio, withChatAudio } from "@/app/niza-chat-audio-db";
 import { ensureChatHistory } from "@/app/niza-chat-history-schema";
 
 export const runtime = "edge";
@@ -49,7 +50,8 @@ export async function GET(request: Request) {
     }
     const raw = params.get("before"), before = raw === null ? null : Number(raw);
     if (before !== null && (!Number.isSafeInteger(before) || before < 1)) return json({ error: "Página inválida." }, 400);
-    return json({ conversation: item, ...await pageTurns(db, owner, id, before) });
+    const page = await pageTurns(db, owner, id, before);
+    return json({ conversation: item, ...page, rows: await withChatAudio(db, owner, id, page.rows) });
   } catch { return unavailable(); }
 }
 export async function POST(request: Request) {
@@ -79,6 +81,7 @@ export async function DELETE(request: Request) {
     if (!session) return json({ error: "Acceso no permitido." }, 403);
     const id = new URL(request.url).searchParams.get("id");
     if (!validChatId(id)) return json({ error: "Conversación inválida." }, 400);
+    await deleteChatAudio(session.db, env.BUCKET, session.owner, id);
     if (!await deleteConversation(session.db, session.owner, id)) return json({ error: "Conversación no encontrada." }, 404);
     return json({ ok: true });
   } catch { return unavailable(); }

@@ -49,6 +49,8 @@ export class NizaTextChannel implements NizaChannel {
   private begun = false;
   private completedHistory: Item[] = [];
   private continuity: Item[] = [];
+  /** El mensaje ya quedó en el historial: recién entonces se le puede adjuntar su audio. */
+  onTurnSaved?: (turn: { conversationId: string; turnId: string; text: string }) => void;
   constructor(mode: TextMode, request: RequestText = requestText, conversationId?: string) {
     this.mode = mode; this.request = request; this.conversationId = conversationId;
   }
@@ -114,6 +116,7 @@ export class NizaTextChannel implements NizaChannel {
       if (this.conversationId && !this.begun) {
         await beginWrittenTurn(this.conversationId, this.turnId, this.turnText, controller.signal);
         this.begun = true;
+        this.onTurnSaved?.({ conversationId: this.conversationId, turnId: this.turnId, text: this.turnText });
       }
       const position = this.conversationId ? { conversationId: this.conversationId, turnId: this.turnId, step: this.step, continuity: this.continuity } : undefined;
       const reply = await this.request(this.history.slice(), this.mode, controller.signal, position);

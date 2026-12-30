@@ -1,8 +1,12 @@
 # Estado del proyecto
 
+## Notas de voz en el chat de Niza · 30 de diciembre de 2026
+
+Pedido de Luis: que el mensaje hablado «se suba como en wasap». Con «Enviar», el mensaje queda con su nota de voz reproducible y su texto; con «Revisar» queda solo el texto, porque se puede haber corregido. Niza recibe únicamente el texto. El audio se guarda en R2 (`niza-chat/…`) con su fila en `niza_chat_audio` (migración 0091), solo lo abre el dueño de la conversación (`/api/niza/chat/audio`, con rangos para Safari) y se borra al eliminarla; si el archivo no se puede borrar, la conversación se conserva para reintentar. No tiene vencimiento, no va en «Exportar» ni en el respaldo de fichas. Si falla la subida, el mensaje sigue y se avisa bajo la nota. Falta escucharlo en un iPhone real.
+
 ## Hablarle al chat de Niza · 30 de diciembre de 2026
 
-Pedido de Luis: hablarle al chat «igual como a un WhatsApp». El micrófono junto a la caja (`components/niza-chat-voice.tsx`) graba con el motor del dictado, muestra el texto en vivo y entrega las palabras como mensaje de texto. «Enviar» transcribe y manda; «Revisar» deja el texto en la caja; la X descarta. Si la grabación termina sola (4 minutos, llamada entrante) o Niza está ocupada, el texto queda en la caja y no se envía. Pasa por `submitChat`, con los mismos permisos y confirmaciones que lo escrito. No abre la conversación de voz ni usa sus minutos; cuenta como dictado. El audio no se guarda. Recorrido: `scripts/test-niza-chat-voz-browser.mjs`. Falta voz real en teléfono.
+Pedido de Luis: hablarle al chat «igual como a un WhatsApp». El micrófono junto a la caja (`components/niza-chat-voice.tsx`) graba con el motor del dictado, muestra el texto en vivo y entrega las palabras como mensaje de texto. «Enviar» transcribe y manda; «Revisar» deja el texto en la caja; la X descarta. Si la grabación termina sola (4 minutos, llamada entrante) o Niza está ocupada, el texto queda en la caja y no se envía. Pasa por `submitChat`, con los mismos permisos y confirmaciones que lo escrito. No abre la conversación de voz ni usa sus minutos; cuenta como dictado. Recorrido: `scripts/test-niza-chat-voz-browser.mjs`. Falta voz real en teléfono.
 
 ## Evidencia de voz de Niza · 30 de diciembre de 2026
 

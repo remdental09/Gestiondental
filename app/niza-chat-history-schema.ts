@@ -1,4 +1,5 @@
 import type { ChatDb } from "./niza-chat-history-db";
+import { NIZA_CHAT_AUDIO_DDL } from "./niza-chat-audio-db.ts";
 export const NIZA_CHAT_DDL = [
   `CREATE TABLE IF NOT EXISTS niza_chat_conversations (
   id TEXT PRIMARY KEY NOT NULL,
@@ -28,7 +29,7 @@ const initialized = new WeakMap<object, Promise<void>>();
 export function ensureChatHistory(db: ChatDb) {
   let ready = initialized.get(db);
   if (!ready) {
-    ready = (async () => { for (const statement of NIZA_CHAT_DDL) await db.prepare(statement).run(); })();
+    ready = (async () => { for (const statement of [...NIZA_CHAT_DDL, NIZA_CHAT_AUDIO_DDL]) await db.prepare(statement).run(); })();
     initialized.set(db, ready);
     void ready.catch(() => initialized.delete(db));
   }

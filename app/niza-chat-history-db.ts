@@ -1,4 +1,4 @@
-// Persistencia de conversaciones escritas. Solo guarda texto visible, sin audio ni herramientas.
+// Persistencia de conversaciones escritas. Solo guarda texto visible, sin herramientas. El audio hablado va en niza-chat-audio-db.ts.
 type Value = string | number | null;
 type Statement = {
   bind(...values: Value[]): Statement;
@@ -12,6 +12,8 @@ export type ChatConversation = { id: string; title: string; created_at: string; 
 export type ChatTurn = {
   seq: number; turn_id: string; user_text: string; assistant_text: string | null;
   status: "pending" | "complete" | "interrupted"; created_at: string; completed_at: string | null;
+  /** Solo en las páginas del historial, si el mensaje se habló. */
+  audio?: { src: string; ms: number };
 };
 type OwnedTurn = ChatTurn & { next_step: number; lease_token: string | null };
 const first = <T>(db: ChatDb, sql: string, ...v: Value[]) => db.prepare(sql).bind(...v).first<T>();

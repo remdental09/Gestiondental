@@ -758,6 +758,13 @@ export const nizaChatTurns = sqliteTable("niza_chat_turns", {
   completedAt: text("completed_at"),
 }, t => [uniqueIndex("niza_chat_turn_id_unique").on(t.conversationId, t.turnId), index("niza_chat_turns_page_idx").on(t.conversationId, t.seq)]);
 
+// Audio de los mensajes hablados; el archivo está en R2 (0091).
+export const nizaChatAudio = sqliteTable("niza_chat_audio", {
+  conversationId: text("conversation_id").notNull().references(() => nizaChatConversations.id, { onDelete: "cascade" }),
+  turnId: text("turn_id").notNull(), objectKey: text("object_key").notNull(), mime: text("mime").notNull(),
+  bytes: integer("bytes").notNull(), durationMs: integer("duration_ms").notNull(), createdAt: text("created_at").notNull(),
+}, t => [primaryKey({ columns: [t.conversationId, t.turnId] })]);
+
 // Inventario de la clínica. Los movimientos actualizan la existencia mediante el disparador de 0077.
 export const clinicInventoryItems = sqliteTable("clinic_inventory_items", {
   id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(),

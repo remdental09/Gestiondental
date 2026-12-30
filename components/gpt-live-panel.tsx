@@ -51,6 +51,7 @@ import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { liveRequestSummary, waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
+import { chatNotePlaying, NizaChatNote, type ChatNote } from "@/components/niza-chat-note";
 import { NizaChatVoice } from "@/components/niza-chat-voice";
 import { useNizaChatHistory, chatTurnMessages, chatStamp } from "@/components/use-niza-chat-history";
 import { reviewMatches } from "@/lib/niza-verification";
@@ -641,7 +642,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (chatResponseTimerRef.current !== null) window.clearTimeout(chatResponseTimerRef.current);
     chatConnectTimerRef.current=null; chatResponseTimerRef.current=null;
   };
-  const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text";at?:string}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text";at?:string;audio?:ChatNote}[]>([]);
+  // Audio del mensaje hablado: se adjunta solo al mensaje con ese mismo texto y en esa conversación.
+  const chatNoteRef=useRef<{conversation:string|null;text:string;blob:Blob;note:ChatNote}|null>(null);
   // Lo que Niza preguntó justo antes de este mensaje: un «sí» escrito contesta a eso.
   const chatHistoryRef=useRef(chatHistory);chatHistoryRef.current=chatHistory;
   const chatAskedRef=useRef("");
@@ -670,7 +673,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   chatSyncRef.current=archive.sync;
   useEffect(()=>{
     if(!chatOpen)return;
-    const sync=()=>{if(document.visibilityState==="visible")void chatSyncRef.current(()=>chatOpenRef.current&&!chatBusyRef.current&&!queuedChatRef.current);};
+    const sync=()=>{if(document.visibilityState==="visible")void chatSyncRef.current(()=>chatOpenRef.current&&!chatBusyRef.current&&!queuedChatRef.current&&!chatNotePlaying());};
     const timer=window.setInterval(sync,60000);
     window.addEventListener("focus",sync);document.addEventListener("visibilitychange",sync);
     return ()=>{window.clearInterval(timer);window.removeEventListener("focus",sync);document.removeEventListener("visibilitychange",sync);};
@@ -696,12 +699,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const requestChatResponseRef = useRef<(() => void) | null>(null);
   const chatReplyRef = useRef("");
   const chatSpeechRef = useRef("");
-  const appendChat = (role:"user"|"assistant", text:string, source:"voice"|"text", delta=false) => {
+  const appendChat = (role:"user"|"assistant", text:string, source:"voice"|"text", delta=false, audio?:ChatNote) => {
     if (!text.trim() && !delta) return;
     setChatHistory(previous => {
       const last = previous[previous.length-1];
       if (delta && last?.role===role && last.source===source) return [...previous.slice(0,-1), {...last,text:source==="text" ? last.text+text : (last.text+text).slice(-12000)}];
-      const next=[...previous,{role,text:source==="text" ? text : text.slice(0,12000),source,at:new Date().toISOString()}];
+      const next=[...previous,{role,text:source==="text" ? text : text.slice(0,12000),source,at:new Date().toISOString(),...(audio?{audio}:{})}];
       return source==="voice" ? next.slice(-60) : next;
     });
   };
@@ -735,7 +738,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       chatAskedRef.current=shown?.role==="assistant"?shown.text:"";
       chatReplyRef.current=""; chatSpeechRef.current="";
       chatFollowLatest.current=true;
-      appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
+      const spoken=chatNoteRef.current;
+      if(spoken && (spoken.text!==text || spoken.conversation!==archive.selectedId()))chatNoteRef.current=null;
+      appendChat("user",text,"text",false,chatNoteRef.current?.note); archive.noteMessage(text); setChatText(""); setError("");
       budgetTurnRef.current++;chatSentAtRef.current=Date.now();
       announcements.current.begin(budgetTurnRef.current,text);
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
@@ -785,10 +790,26 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     else if (voiceStatusRef.current!=="starting") void startSession("button","text");
   };
   /** Mensaje hablado en el chat, ya transcrito. Lo que no se pueda enviar queda en la caja. */
-  const receiveChatVoice = (text:string, send:boolean) => {
+  const receiveChatVoice = (text:string, send:boolean, audio:{blob:Blob;ms:number}|null) => {
+    chatNoteRef.current=send && audio ? {conversation:archive.selectedId(),text,blob:audio.blob,note:{src:URL.createObjectURL(audio.blob),ms:audio.ms}} : null;
     setChatText(text);setError("");lastActivityAtRef.current=Date.now();
     if (send && chatBusyRef.current && !isStopUiOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
     else if (send || text.length>4000) submitChat(text);
+  };
+  /** El mensaje ya está en el historial. Si el audio no se puede guardar, el mensaje sigue su curso y se avisa bajo la nota. */
+  const saveChatNote = async (turn:{conversationId:string;turnId:string;text:string}) => {
+    const spoken=chatNoteRef.current;
+    if (!spoken || spoken.text!==turn.text || spoken.conversation!==turn.conversationId) return;
+    chatNoteRef.current=null;
+    const url="/api/niza/chat/audio?"+new URLSearchParams({id:turn.conversationId,turn:turn.turnId,ms:String(Math.round(spoken.note.ms))});
+    for (let attempt=0;attempt<2;attempt++) {
+      try {
+        const response=await fetch(url,{method:"POST",credentials:"same-origin",headers:{"Content-Type":spoken.blob.type},body:spoken.blob,signal:AbortSignal.timeout(60000)});
+        if (response.ok) return;
+        if (response.status<500) break;
+      } catch { /* se reintenta una vez */ }
+    }
+    setChatHistory(previous=>previous.map(item=>item.audio?.src===spoken.note.src ? {...item,audio:{...item.audio,unsaved:true}} : item));
   };
   const completeChat = (failed:boolean) => {
     if (!chatBusyRef.current) return;
@@ -1767,7 +1788,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if (startsInChat && !archive.selectedId()) throw new Error("Abre una conversación antes de escribir.");
       if (startsInChat) {
         channel = new NizaTextChannel(mobileSession ? "manos" : nizaModeRef.current);
-        if (channel instanceof NizaTextChannel) channel.attachConversation(archive.selectedId()!);
+        if (channel instanceof NizaTextChannel) {
+          channel.attachConversation(archive.selectedId()!);
+          channel.onTurnSaved = turn => { void saveChatNote(turn); };
+        }
       } else {
         if (!navigator.mediaDevices?.getUserMedia) {
           prepared?.transport.peer.close();
@@ -6228,8 +6252,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       <div ref={chatHistoryElement} onScroll={event=>{const el=event.currentTarget;chatFollowLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}} role="log" aria-live="polite" className={expandedChat ? "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4" : "max-h-44 space-y-2 overflow-y-auto"} data-testid="niza-chat-history">
         {archive.loading && <p role="status" className="text-xs text-[#473a6d]">Cargando historial…</p>}
         {archive.older!==null && <button type="button" disabled={archive.loading || chatBusy} onClick={()=>void archive.loadOlder()} className="block mx-auto rounded-full bg-white px-3 py-1 text-xs text-[#473a6d]">Ver mensajes anteriores</button>}
-        {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe o háblale a Niza. Esta conversación se guardará en tu historial.</p>}
-        {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}{item.at&&<time dateTime={item.at} className="ml-1.5 font-normal text-[#6b6a7c]">{chatStamp(item.at)}</time>}</strong>{item.text}</p></div>)}
+        {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe o háblale a Niza. Esta conversación, con tus audios, se guardará en tu historial privado.</p>}
+        {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}{item.at&&<time dateTime={item.at} className="ml-1.5 font-normal text-[#6b6a7c]">{chatStamp(item.at)}</time>}</strong>{item.audio&&<NizaChatNote note={item.audio}/>}{item.text}</p></div>)}
         {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
         {uiStopNotice && <p role="status" className="text-xs text-[#473a6d]">{uiStopNotice}</p>}

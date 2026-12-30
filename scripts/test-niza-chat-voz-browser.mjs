@@ -23,6 +23,14 @@ const cases={
   if(process.env.CAPTURE)await p.screenshot({path:process.env.CAPTURE+"/grabando-"+s.profile+".png"});
   await id(p,"send").click();
   await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();
+  const note=p.getByTestId("niza-chat-note");
+  const listen=async()=>{await note.getByRole("button",{name:"Escuchar nota de voz"}).click();
+   await p.waitForFunction(()=>document.querySelector('[data-testid="niza-chat-note"] audio').currentTime>0.2);
+   assert.equal(await note.getByRole("alert").count(),0);await note.getByRole("button",{name:"Escuchar nota de voz"}).waitFor();};
+  await listen();assert.equal(s.notes.length,1);assert.ok(s.notes[0].bytes.length>500);
+  // Al volver a abrir el chat, la nota sale del servidor.
+  await p.getByRole("button",{name:/Cerrar chat escrito/}).click();await p.getByText("Escribir a Niza",{exact:true}).first().click();
+  await p.locator('[data-testid="niza-chat-note"] audio[src^="/api/niza/chat/audio"]').waitFor({state:"attached"});await listen();
   if(process.env.CAPTURE)await p.screenshot({path:process.env.CAPTURE+"/enviado-"+s.profile+".png"});
   assert.deepEqual(s.sent,[spoken]);assert.equal(s.audios,1);assert.equal(await box(p).inputValue(),"");
  },
@@ -33,7 +41,7 @@ const cases={
   if(process.env.CAPTURE)await p.screenshot({path:process.env.CAPTURE+"/revisar-"+s.profile+".png"});
   await p.getByTestId("niza-chat-send").click();
   await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();
-  assert.deepEqual(s.sent,["Hola Niza. "+spoken]);
+  assert.deepEqual(s.sent,["Hola Niza. "+spoken]);assert.equal(await p.getByTestId("niza-chat-note").count(),0);assert.equal(s.notes.length,0);
  },
  "cancelar conserva lo escrito":async(p,s)=>{
   await box(p).fill("Borrador");await record(p);await id(p,"cancel").click();
@@ -59,6 +67,11 @@ const cases={
   assert.equal((await box(p).inputValue()).length,4199);assert.equal(await p.getByTestId("niza-chat-send").isDisabled(),true);
   await box(p).press("Enter");await p.waitForTimeout(300);assert.equal((await box(p).inputValue()).length,4199);assert.deepEqual(s.sent,[]);
  },
+ "si el audio no se guarda, el mensaje llega igual y se avisa":async(p,s)=>{
+  s.failNote=true;await record(p);await id(p,"send").click();
+  await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();
+  await p.getByTestId("niza-chat-note").getByText("el audio no quedó guardado").waitFor();assert.deepEqual(s.sent,[spoken]);
+ },
  "ocupada: el mensaje hablado espera en la caja":async(p,s)=>{
   let free;s.hold=new Promise(done=>{free=done;});
   await box(p).fill("Primero");await p.getByTestId("niza-chat-send").click();await p.getByText("Niza está trabajando…").waitFor();
@@ -77,7 +90,7 @@ let failures=0;
 const one=async(profile,userAgent,name,run)=>{
  const mobile=profile!=="PC",page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1280,height:850},isMobile:mobile,hasTouch:mobile,deviceScaleFactor:process.env.CAPTURE?2:1});
  page.setDefaultTimeout(15000);
- const errors=[],s={profile,sent:[],audios:0,text:spoken,fail:false,hold:null,live:name==="enviar"};page.on("pageerror",e=>errors.push(e.message));
+ const errors=[],s={profile,sent:[],notes:[],audios:0,text:spoken,fail:false,hold:null,live:name==="enviar"};page.on("pageerror",e=>errors.push(e.message));
  try{
   // Solo se imita la llamada de la vista en vivo; el audio y la grabación son los del navegador.
   if(s.live)await page.addInitScript(()=>{window.RTCPeerConnection=class{
@@ -92,7 +105,15 @@ const one=async(profile,userAgent,name,run)=>{
    if(path==="/api/niza/chat/history"){
     if(req.method()==="POST")return route.fulfill({json:{ok:true,conversation:chat(++chats)}});
     const wanted=url.searchParams.get("id");
-    return route.fulfill({json:wanted?{conversation:chat(wanted.slice(4)),rows:[],next:null}:{rows:[chat(0)],next:null}});
+    return route.fulfill({json:wanted?{conversation:chat(wanted.slice(4)),next:null,rows:s.notes.map((n,i)=>({seq:i+1,turn_id:n.turn,user_text:s.sent[i],assistant_text:"Respuesta recibida",status:"complete",
+     created_at:"2026-12-30T19:05:00.000Z",completed_at:"2026-12-30T19:05:03.000Z",audio:{src:"/api/niza/chat/audio?id="+wanted+"&turn="+n.turn,ms:n.ms}}))}:{rows:[chat(0)],next:null}});
+   }
+   if(path==="/api/niza/chat/audio"){
+    const turn=url.searchParams.get("turn");
+    if(req.method()==="GET"){const n=s.notes.find(x=>x.turn===turn);return route.fulfill({contentType:n.type,body:n.bytes});}
+    if(s.failNote)return route.fulfill({status:503,json:{}});
+    s.notes.push({turn,ms:Number(url.searchParams.get("ms")),type:req.headers()["content-type"],bytes:req.postDataBuffer()});
+    return route.fulfill({json:{ok:true}});
    }
    if(path==="/api/audio-transcription"){
     if(req.method()==="GET")return route.fulfill({json:{available:true}});
