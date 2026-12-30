@@ -141,6 +141,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import {confirmsUnlock} from "@/lib/niza-unlock-reply";
+import {changesOffer,refusesOffer,splitDeclaredAnswer,trustsAnswer} from "@/lib/niza-declared-answer";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
 import {agendaRoute,agendaWrite} from "@/lib/niza-agenda-route";
 import { directDayOrder, ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
@@ -1923,10 +1924,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const inputTurns=new LiveInputTurns();
       // La pregunta escrita vigente: su «sí» debe ser un mensaje posterior, de la misma ficha.
       let chatOffer:{id:string;name:string;args:Record<string,unknown>;turn:number;scope:number;patient?:number;origin?:string;question?:string}|undefined;
-      const chatAnswer=(id:unknown)=>{
+      const chatAnswer=(id:unknown,accepts=false)=>{
         const o=chatOffer;
         return o&&startsInChat&&o.id===id&&o.scope===handoffScope.current&&o.patient===screenRef.current?.patientId&&
-          budgetTurnRef.current===o.turn+1&&(o.name==="remove_agenda_block"?confirmsUnlock(utteranceRef.current,o.question):lateVoiceAffirmation(o.name,utteranceRef.current))&&
+          budgetTurnRef.current===o.turn+1&&(accepts&&o.question!==undefined&&!!utteranceRef.current.trim()&&!refusesOffer(o.name,utteranceRef.current)&&!changesOffer(utteranceRef.current,o.question)||(o.name==="remove_agenda_block"?confirmsUnlock(utteranceRef.current,o.question):lateVoiceAffirmation(o.name,utteranceRef.current)))&&
           pendingVoiceConfirmation(o.name,{...o.args,confirmationId:o.id})?o:undefined;
       };
       const createVoiceConfirmation:typeof voiceConfirmations.ask = (name,args,question,now,pendingDrafts)=>{
@@ -2407,7 +2408,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const rejectRecord=(reason:Parameters<Observe>[0])=>{if(opening)observe(reason,"blocked");};
               const parsed=item.arguments===initialItem.arguments?input:decodeOrder(item.arguments);
               const parsedInput=!!parsed;
-              let callArgs:Record<string,unknown>=parsed?{...parsed}:{};
+              const {args:plainArgs,declared}=splitDeclaredAnswer(parsed??{});
+              let callArgs:Record<string,unknown>={...plainArgs};
               trace.add("input",parsedInput?"ok":"blocked");
               // Pedir «prepare» para un cambio que la orden ya autoriza no agrega una pregunta.
               if(item.name==="manage_clinic_operations"&&callArgs.action==="prepare"&&canExecuteDirectly(String(callArgs.operation),callArgs.fields&&typeof callArgs.fields==="object"?callArgs.fields as Record<string,unknown>:{}))
@@ -2512,7 +2514,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(item.name==="remove_agenda_block"&&parsedInput&&callArgs.removeScope!=="series"){
                 if(voiceInput)callArgs=voiceConfirmations.unlockAnswer(callArgs,patientAtCall)??callArgs;
                 else if(startsInChat){
-                  const o=chatAnswer(callArgs.confirmationId??chatOffer?.id);
+                  const o=chatAnswer(callArgs.confirmationId??chatOffer?.id,declared==="accepts"&&trustsAnswer(item.name,callArgs));
                   unlockAccepted=o?.name===item.name&&callArgs.answer===undefined&&sameUnlockAsked(o.args,o.origin,callArgs);
                   // Sin un «sí» escrito a esa pregunta no hay permiso: se vuelve a juzgar la frase.
                   callArgs=o&&unlockAccepted?{...o.args,confirmationId:o.id}:withoutVoiceConfirmation(callArgs);
@@ -2525,8 +2527,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // tanto si Live cerró la frase como si llegó por el respaldo de audio.
               const unlockReply=voiceInput&&item.name==="remove_agenda_block"&&parsedInput&&
                 (callArgs.confirmationId!==undefined||callArgs.answer!==undefined);
+              // Niza ya interpretó la respuesta. Para lo que se puede deshacer, aquí se comprueban hechos, no la forma del «sí».
+              const declaredYes=declared==="accepts"&&trustsAnswer(item.name,callArgs);
+              // Solo que Niza informó la respuesta y cuál fue el resultado; nunca las palabras.
+              if(declared)observe("answer_declared",declaredYes?"ok":"uncertain");
+              if(voiceInput)reviewReplyRef.current.trust(callArgs.confirmationId,declaredYes);
+              const declinedByNiza=declared==="rejects"||declared==="changes";
               const answerCall=deliveryReply||unlockReply||voiceInput&&!reviewCall&&!priceAudioConfirmation&&parsedInput&&callArgs.answer===undefined&&reviewReplyRef.current.awaits(callArgs.confirmationId)&&
-                (recordSave||!budgetTranscriptFinalRef.current||transcriptFreshRef.current||!!reviewReplyRef.current.problem(String(callArgs.confirmationId)));
+                (recordSave||declared!==undefined||!budgetTranscriptFinalRef.current||transcriptFreshRef.current||!!reviewReplyRef.current.problem(String(callArgs.confirmationId)));
+              if(declinedByNiza&&!answerCall&&callArgs.confirmationId!==undefined)
+                lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
+                  message:"No aceptó la propuesta y no se hizo nada. Si cambió un dato, repite la llamada con el dato nuevo y sin confirmationId."};
               const reportGate=(gate:Parameters<typeof reportReviewGate>[1],reason?:ReviewGateReason,ms=0)=>{
                 if((reviewCall||answerCall)&&!replay)reportReviewGate(observe,gate,reason,budgetTranscriptFinalRef.current,transcriptFreshRef.current,ms);
               };
@@ -2553,10 +2564,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const problem=():ReviewGateReason|undefined=>{
                   if(!answerId)return bindingReason??"review_order_binding";
                   if(deliveryReply&&callArgs.answer!==undefined)return "review_model_answer";
-                  if(responseOutdated())return "review_provider_stale";
+                  // Lo que se oye después de la respuesta ya se coteja en `reply.problem`: una conversación no deja vieja la aceptación.
+                  if(responseOutdated()&&!(declaredYes&&!reply.problem(answerId)))return "review_provider_stale";
                   if(originScope!==handoffScope.current)return "review_scope_changed";
                   if(reviewCall&&explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId)return "review_screen_target";
-                  if(declinesHere())return "review_declined";
+                  if(declinesHere()||declinedByNiza)return "review_declined";
+                  if(declared==="unclear")return "review_reply_not_affirmative";
                   if(!inputTurns.replyInWindow())return "review_reply_window";
                   if(unlockReply){
                     if(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope())return "review_recovered_scope";
@@ -2882,7 +2895,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const internalAgenda=mobileSession && item.name==="open_agenda_date" && !displayAllowed;
               // Lo que se oiga después de aceptar el envío no lo cambia: ruido, cortesía u otra conversación.
               // Una negativa, otro destinatario, otra pregunta u otra ficha sí lo detienen.
-              const deliveryStands=()=>!!answerId&&answerCall&&directReview&&isDelivery(policy.tool)&&
+              const deliveryStands=()=>!!answerId&&answerCall&&directReview&&(isDelivery(policy.tool)||declaredYes)&&
                 reviewReplyRef.current.stands(answerId)&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
                 editAtCall===navigationRevision()&&withdrawalsAtCall===reviewWithdrawalsRef.current;
               const mailTurn=budgetTurnRef.current;

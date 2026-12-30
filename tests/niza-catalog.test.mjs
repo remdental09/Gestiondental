@@ -16,6 +16,7 @@ test("el catÃ¡logo compartido expone cada herramienta documental con confirmaciÃ
     if (path === "@/app/mcp/route") return { POST: async () => ({ json: async () => ({ result: { tools: [] } }) }) };
     return new Proxy({}, { get: (_, key) => {
       if (key === "DIRECT_WRITES") return new Set();
+      if (key === "declaresAnswer") return () => false;
       if (key === "VOICE_CONFIRM_PROPERTY") return { confirmationId: { type: "string" } };
       if (String(key).endsWith("Functions") || String(key).endsWith("Tools")) return [];
       return { type: "function", name: String(key), strict: false, description: "", parameters: { properties: {} } };

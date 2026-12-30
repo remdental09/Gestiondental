@@ -46,6 +46,7 @@ export const checkpoints={
   order_target:"La ficha no coincide con la propuesta",
   order_confirmed:"Orden validada contra la propuesta",
   confirmation_direct:"Confirmación directa de la evolución",
+  answer_declared:"Respuesta interpretada por Niza",
   confirmation_late:"Comprobación de la respuesta de voz",
   confirmation_incomplete:"Audio incompleto. Se conservó la propuesta sin escribir",
   confirmation_mismatch:"La respuesta no corresponde a la propuesta vigente",

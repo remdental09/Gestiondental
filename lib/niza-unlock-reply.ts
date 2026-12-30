@@ -11,6 +11,7 @@ const months="enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octub
 const weekdays="lunes|martes|miercoles|jueves|viernes|sabado|domingo";
 const chileToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago"}).format(new Date());
 const plain=(text:string)=>digitsFromWords(text).replace(/[^\p{L}\p{N}:]+/gu," ").replace(/\s+/g," ").trim();
+export const plainUnlock=plain;
 const literal=(text:string)=>text.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
 
 /** La pregunta ya trae fecha, horas, box y motivo exactos: se lee de ahí, sin otra copia de los datos. */
@@ -32,7 +33,7 @@ const around=new Set(("ya po pues bueno niza por favor porfa gracias muchas perf
   "el la lo los me se ese esa este esta dia fecha bloqueo agenda horario hora completo completa entero entera todo te dije pedi que quiero necesito").split(" "));
 
 /** Quita del texto lo que repite la propuesta. Lo que quede sin reconocer es otra cosa. */
-function withoutOffer(said:string,question:string,today:string){
+export function withoutOffer(said:string,question:string,today=chileToday()){
   const o=offered(question);
   let text=" "+said+" ";
   const drop=(pattern:string)=>{text=text.replace(new RegExp(" "+pattern+"(?= )","g")," ");};

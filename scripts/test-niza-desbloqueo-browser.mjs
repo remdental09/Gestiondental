@@ -39,7 +39,27 @@ const variants=[
 ];
 // 7f9aaf01: el intento de retirar llegó después de crear y antes de volver
 // a listar. La transcripción era final, sin palabras en la traza.
+// 30-dic: Niza informa qué contestó la persona. Frases que ninguna lista conoce, sobre las acciones de agenda que se pueden deshacer.
+const actions={
+ remove_agenda_block:{day:"2099-07-07",removeScope:"single"},
+ create_agenda_block:{...single,scope:"box",boxId:1,previewToken:"fixture",blockId:undefined,revision:undefined,removeScope:undefined},
+ create_appointment:{fullName:"Ficha Ficticia",patientId:9,day:"2099-07-07",time:"10:00",minutes:30,reason:"Control"},
+ move_app_appointment:{appointmentId:4,patientId:9,fullName:"Ficha Ficticia",day:"2099-07-07",time:"10:00"},
+};
+const declared=Object.keys(actions).flatMap(action=>[
+ {answer:"Métele nomás",reply:"accepts",partial:true,writes:1},
+ {answer:"Ya pues, si para eso te llamé",reply:"accepts",writes:1},
+ {answer:"Obvio",reply:"accepts",later:"Abra la boca, por favor",newTurn:true,writes:1},
+ {answer:"No, espera",reply:"accepts",writes:0},
+ {answer:"Métele, pero el 8 de julio",reply:"accepts",partial:true,writes:0},
+ {answer:"Métele nomás",reply:"accepts",later:"No, espera",newTurn:true,writes:0},
+ {answer:"Sí",reply:"rejects",writes:0},
+ {answer:"Sí",reply:"changes",partial:true,writes:0},
+ {answer:"",reply:"accepts",writes:0},
+ {answer:"Sí",writes:1},
+].map(spec=>({...spec,declared:true,action})));
 const cases=[
+ ...declared,
  {direct:true,route:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
  // 29-dic: lo que se oye después de la orden solo la detiene si la niega o la cambia. Igual al bloquear y al desbloquear.
  {direct:true,unison:true,order:"Desbloquea el 7 de julio de 2099",compact:true,newTurn:true,later:"Gracias",writes:1,reads:1},
@@ -150,11 +170,11 @@ try {
  for(const [profile,userAgent] of profiles){
   if(process.env.WEBKIT&&profile!=="iPhone"||process.env.PROFILE&&profile!==process.env.PROFILE)continue;
   const mobile=profile!=="PC";
-  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)&&(!process.env.SECOND_ONLY||spec.second)).map(async spec=>{
-   const args=spec.createOnly?{...single,reason:"Bloqueado"}:spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
+  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)&&(!process.env.SECOND_ONLY||spec.second)&&(!process.env.DECLARED_ONLY||spec.declared)).map(async spec=>{
+   const args=spec.declared?single:spec.createOnly?{...single,reason:"Bloqueado"}:spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
-   const errors=[],writes=[],reads=[],createdRows=[];page.on("pageerror",e=>errors.push(e.message));
+   const errors=[],writes=[],reads=[],createdRows=[],others=[];page.on("pageerror",e=>errors.push(e.message));
    try{
    await page.route("**/*",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -168,6 +188,10 @@ try {
     if(path==="/api/live/action"&&body.name==="create_agenda_block"){
      createdRows.push(body);
      return route.fulfill({json:{saved:true,verified:true,block:{...args,id:args.blockId}}});
+    }
+    if(path==="/api/live/action"&&["create_appointment","move_app_appointment"].includes(body.name)){
+     others.push(body);
+     return route.fulfill({json:{saved:true,created:true,moved:true,verified:true}});
     }
     if(path==="/api/live/action"&&body.name==="list_agenda_blocks"){
      reads.push(body.args);
@@ -247,12 +271,27 @@ try {
       const item_id=(options.newTurn?"changed-":"said-")+id;
       if(options.newTurn)mock.emit({type:"input_audio_buffer.speech_started",item_id});
       mock.emit({type:"session.input_transcript.done",transcript:options.later,item_id});
-    },300);
+    },options.laterAt??300);
    },{id,item,text,options});
    await page.waitForFunction(()=>!!window.receipt);
    return page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
   };
 
+  if(spec.declared){
+    const args=JSON.parse(JSON.stringify(actions[spec.action]));
+    const orders={remove_agenda_block:"Desbloquea ese día",create_agenda_block:"Bloquea el 7 de julio de 2099 de 10 a 11",create_appointment:"Agenda a Ficha Ficticia el 7 de julio de 2099 a las 10",move_app_appointment:"Mueve la cita de Ficha Ficticia al 7 de julio de 2099 a las 10"};
+    // Otra frase después de la orden deja una duda: SpeakDent pregunta con los datos exactos.
+    const offer=await call(spec.action,args,orders[spec.action],spec.action==="remove_agenda_block"?{}:{later:"El jueves viene mi hermana",laterAt:20,newTurn:true,partial:true});
+    assert.ok(offer.confirmationId&&offer.question,JSON.stringify(offer));
+    const done=()=>writes.length+createdRows.length+others.length;
+    assert.equal(done(),0);
+    await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),offer.question);
+    const result=await call(spec.action,{...args,confirmationId:offer.confirmationId,...(spec.reply?{professionalReply:spec.reply}:{})},spec.answer,{partial:spec.partial,later:spec.later,newTurn:spec.newTurn});
+    assert.equal(done(),spec.writes,JSON.stringify(result));
+    for(const body of [...writes,...createdRows,...others]){assert.equal(body.args.professionalReply,undefined);assert.equal(body.approved,true);}
+    assert.deepEqual(errors,[]);
+    console.log("OK",profile,JSON.stringify(spec));return;
+  }
   const backup=spec.backup!==undefined;
   if(spec.order){
     const day=args.occurrenceDay??args.day;
