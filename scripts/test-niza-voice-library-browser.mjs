@@ -18,28 +18,31 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/opt/pw-browsers/chromium",args:["--no-sandbox"]});
 const shots=process.env.CAPTURE;
 const devices={
+ Android:{userAgent:"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36",viewport:{width:412,height:915},isMobile:true,hasTouch:true},
  iPhone:{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",viewport:{width:390,height:850},isMobile:true,hasTouch:true},
  PC:{userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",viewport:{width:1280,height:850}},
 };
 async function run(name,allowed){
   const page=await browser.newPage({...devices[name],deviceScaleFactor:2});page.setDefaultTimeout(9000);
-  const errors=[],stored=[],receipts=new Set();let on=allowed,runs=[],failedOpen=false;page.on("pageerror",e=>errors.push(e.message));
+  const errors=[],stored=[],receipts=new Set();let attempts=0,on=allowed,runs=[],failedOpen=false;page.on("pageerror",e=>errors.push(e.message));
   await page.route(/^https?:/,async route=>{
     const req=route.request(),url=new URL(req.url()),json=v=>route.fulfill({json:v});
     if(url.pathname==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
     if(url.pathname==="/api/live/operations"){
       if(req.method()==="GET")return json({authorized:true});
-      const rows=req.postDataJSON();for(const e of rows)receipts.add(e.id+e.result);
+      const rows=req.postDataJSON();if(process.env.TRACE)console.log(name,rows.map(e=>[e.tool,e.result,e.points.map(p=>p.stage)]));for(const e of rows)receipts.add(e.id+e.result);
       return json({recorded:true,receipts:rows.map(({id,result})=>({id,result}))});
     }
     if(url.pathname==="/api/live/simulation")return json(url.searchParams.has("real")?{at:Date.now(),total:0,flows:0,truncated:false,excluded:0,cases:[],offset:0}:{samples:[]});
     if(url.pathname==="/api/live/voice-library"){
       const action=url.searchParams.get("action");
+      if(action==="arm"&&name==="iPhone")await new Promise(resolve=>setTimeout(resolve,1700));
       if(action==="arm")return json(on?{scope:"b".repeat(64),grant:"pase",until:Date.now()+3600000}:{off:true});
       if(action==="store"){
         assert.equal(req.headers()["x-niza-grant"],"pase");
         const body=req.postDataBuffer(),r=readRecording(body,Date.now(),true);
         assert.ok(r&&receipts.has(r.info.event.id+r.info.event.result),"audio válido y con acuse");
+        if(++attempts===1&&name==="Android")return route.fulfill({status:503,body:"{}"});
         stored.push({body,info:r.info});return json({ok:true});
       }
       if(action==="enable"){assert.equal(req.postDataJSON().consent,true);on=true;return json({ok:true});}
@@ -80,17 +83,20 @@ async function run(name,allowed){
   await page.waitForFunction(()=>window.live);
   const mark=page.getByText("Grabando tus órdenes").first();
   if(allowed){await mark.waitFor();if(shots)await page.screenshot({path:shots+"/aviso-"+name+".png"});}
-  else assert.equal(await mark.count(),0);
+  else {await page.waitForTimeout(2000);assert.equal(await mark.count(),0);}
   await page.waitForTimeout(500);
-  await page.evaluate(()=>{voiceGain.gain.value=.15;});await page.waitForTimeout(500);
+  await page.evaluate(()=>{voiceGain.gain.value=.15;});await page.waitForTimeout(1000);
   await page.evaluate(()=>{voiceGain.gain.value=0;
     mock.emit({type:"session.input_transcript.delta",delta:"Busca a Ficha Ficticia",event_id:"e1",start_ms:150,end_ms:900});
     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r1"}}});
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r1",item:{type:"function_call",name:"find_patient",arguments:'{"fullName":"Ficha Ficticia"}',call_id:"c1"}}});});
   await page.waitForFunction(()=>window.receipt);
-  await page.waitForTimeout(allowed?10500:9000);
+  // Espera el acuse tras la ventana de agrupación de ocho segundos.
+  for(let i=0;i<(allowed?150:90)&&!stored.length;i++)await page.waitForTimeout(100);
   assert.equal(stored.length,allowed?1:0,name+": grabaciones");
+  assert.equal(await page.evaluate(()=>!!window.receipt),true);
   if(allowed){
+    assert.equal(attempts,name==="Android"?2:1);
     assert.equal(stored[0].info.event.tool,"find_patient");assert.equal(stored[0].info.live,"Busca a Ficha Ficticia");
     await page.getByText("Detener en esta sesión").first().click();
     assert.equal(await mark.count(),0,"el aviso desaparece al detener");
@@ -106,6 +112,8 @@ async function run(name,allowed){
     await row.click();await box.getByText("No se pudo abrir la grabación.").waitFor();
     assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
     await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await box.getByText("Operaciones de esta grabación").waitFor();
+    await box.getByText(new RegExp(stored[0].info.event.id.slice(0,8))).waitFor();
     assert.equal(await held(),true,"mientras se escucha, Niza no inicia");
     await box.locator("details select").first().selectOption("find_patient");await box.getByRole("button",{name:"Usar como ejemplo"}).click();
     await box.getByRole("button",{name:"Simular ahora"}).click();await box.getByText("Última simulación").waitFor();
@@ -125,4 +133,4 @@ async function run(name,allowed){
   assert.deepEqual(errors,[]);await page.close();
   console.log("OK",name,allowed?"con permiso: guardó la orden":"sin permiso: no guardó nada");
 }
-try{await Promise.all([run("iPhone",true),run("PC",true),run("iPhone",false)]);}finally{await browser.close();}
+try{for(const profile of process.env.PROFILE?[process.env.PROFILE]:Object.keys(devices))await Promise.all([run(profile,true),run(profile,false)]);}finally{await browser.close();}

@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Grabación por turno · 30 de diciembre de 2026
+
+En la sesión de las 09:22 la consulta de permiso devolvió HTTP 200 sin solicitudes posteriores de guardado. No se conoce el contenido de esa respuesta. Se reprodujo por separado la pérdida de la captura cuando el permiso llega después de crear el canal. El panel comprueba el permiso en cada sesión y conecta el observador aunque llegue tarde. Los códigos técnicos de audio distinguen permiso, falta de segmento, acuse y entrega. El audio y los textos solo se conservan en la biblioteca cifrada. Una grabación puede contener varias operaciones del mismo turno verificadas contra D1. Sin permiso no se inicia la captura. Los fragmentos ausentes no se reconstruyen. Pruebas en scripts/test-niza-voice-library-browser.mjs y scripts/test-niza-voice-library-worker.mjs.
+
+
 ## Coordinador de agenda · 30 de diciembre de 2026
 
 GPT-Live 1.2 conserva el nivel de razonamiento tras consultar bloqueos o preparar cambios. Una orden de bloqueo, edición o desbloqueo activa gestión y redirige desvíos visuales a lecturas. El panel espera el cierre del turno pendiente y distingue las tres operaciones en diagnóstico. El servidor comprueba alcance, revisión y permiso antes de despachar. Las series completas siguen requiriendo confirmación. Pruebas en tests/niza-agenda-coordinador.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.

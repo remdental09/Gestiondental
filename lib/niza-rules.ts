@@ -93,6 +93,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-audio-incident.test.mjs", estado: "vigente",
   },
   {
+    id: "audio-acciones-turno", tipo: "motor", motores: "base",
+    orden: ["revisa mi grabacion"], ejemplo: "Revisa mi grabación de voz",
+    regla: "Asocia a la grabación autorizada solo la transcripción y las acciones del mismo turno. Si falta evidencia, indícalo sin reconstruir las palabras.",
+    codigo: { archivo: "lib/niza-audio-capture.ts", contiene: "const links=u.calls" },
+    origen: { fecha: "2026-12-30", motivo: "Operaciones registradas en iPhone sin entrega de audio a la biblioteca y pérdida de acciones secundarias." },
+    prueba: "tests/niza-biblioteca-voz.test.mjs", estado: "vigente",
+  },
+  {
     id: "permiso-biblioteca-voz", tipo: "permiso", motores: "base",
     orden: ["graba mis sesiones"], ejemplo: "Graba mis sesiones",
     regla: "Solo cada desarrollador activa o detiene su grabación, en su cuenta. Un ensayo nunca ejecuta la orden.",

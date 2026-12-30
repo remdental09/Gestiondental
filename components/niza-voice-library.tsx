@@ -65,6 +65,10 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
       <Clip clip={record.clips.reply} label={remote?"Respuesta":"Tu respuesta"}/>
       {!record.info.final&&<p>Transcripción parcial. El audio y el texto pueden cubrir tramos distintos del turno.</p>}
       <p><b>Lo que entendió Niza</b> · {record.info.live||"Sin palabras recibidas"}</p>
+      {record.info.reference&&<p><b>Transcripción recuperada</b> · {record.info.reference}</p>}
+      <p><b>Operaciones de esta grabación</b></p>
+      <ol className="list-decimal pl-5">{[record.info.event,...record.info.links??[]].sort((a,b)=>a.at-b.at).map(op=>
+        <li key={op.id}>{name(op.tool)} · {results[op.result]} · <small>Recorrido {op.flow.slice(0,8)} · operación {op.id.slice(0,8)}</small></li>)}</ol>
     </>}
     {run?.outcome&&<p><b>Última simulación</b> · {outcomes[run.outcome]}{run.heard&&run.outcome!=="ok"?" · "+name(run.heard):""} · {time.format(run.ranAt)}</p>}
     {!remote&&<>
