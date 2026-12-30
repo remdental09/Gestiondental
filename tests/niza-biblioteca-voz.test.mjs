@@ -217,3 +217,14 @@ test("los atascos de una sola sesión siguen sin voz mezclada",t=>{
   cap.frame(frame,true,false);cap.words(1,"prueba",true);cap.observe(event({tool:"mark_teeth",result:"blocked"}),1);cap.finish();
   assert.equal(sent.length,0);
 });
+test("un tramo ya unido a su turno no se entrega a la frase siguiente",async t=>{
+  const {cap,sent}=harness(t),part=n=>new Int16Array(3200).fill(n),quiet=()=>cap.frame(new Int16Array(11200),false,true);
+  cap.frame(part(400),true,true);cap.words(1,"bloquea",false);quiet();
+  cap.frame(part(401),true,false);cap.words(1,"bloquea el viernes",false);cap.observe(event(),1);
+  cap.frame(new Int16Array(3200),false,false);
+  cap.frame(part(402),true,false);cap.words(2,"y el lunes",true);cap.observe(event(),2);cap.finish();
+  const clips=await Promise.all(sent.map(async s=>readRecording(await bytes(s.body),Date.now(),true)));
+  const heard=await Promise.all(clips.map(async c=>new Set(new Int16Array(await c.clips.order.arrayBuffer(),44))));
+  assert.ok(heard[0].has(400)&&heard[0].has(401)&&!heard[0].has(402));
+  assert.deepEqual([...heard[1]],[402]);assert.equal(clips[1].info.mixed,true);
+});

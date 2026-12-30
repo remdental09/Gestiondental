@@ -35,6 +35,8 @@ class Segment{
   n=0;voiced=0;silence=0;
   /** Se oyó voz mientras Niza también hablaba: puede traer algo de ella. */
   mixed=false;
+  /** Ya pertenece a un turno, aunque después se haya unido a otro tramo. */
+  used=false;
   ended=0;
   created=Date.now();
   add(frame:Int16Array,voice:boolean){
@@ -224,7 +226,7 @@ export class IncidentCapture{
   }
   /** Tramo reciente que ningún turno usa todavía. */
   private free(s?:Segment){
-    return s&&!(s.ended&&Date.now()-s.ended>10000)&&![...this.turns.values()].some(t=>t.audio===s)?s:undefined;
+    return s&&!(s.ended&&Date.now()-s.ended>10000)&&!s.used?s:undefined;
   }
   remote(samples:Int16Array,voice:boolean){
     if(!this.valid()||!this.pending)return;
@@ -258,7 +260,7 @@ export class IncidentCapture{
       this.prefix=undefined;
       this.pending=undefined;
       u={turn,audio,live:"",reference:"",final:false,question:question&&question.turn+1===turn?question:undefined};
-      this.turns.set(turn,u);
+      this.turns.set(turn,u);audio.used=true;
       const early=this.early.get(turn);
       this.early.delete(turn);
       for(const e of early??[])this.observe(e,turn);
@@ -270,12 +272,12 @@ export class IncidentCapture{
     }else if(this.library&&!recovered&&!u.final&&!u.reference&&!this.pending&&u.audio.ended&&text!==u.live&&
        this.free(this.over)&&this.over!.created>=u.audio.ended&&[...this.turns.values()].at(-1)===u){
       // La misma frase siguió mientras hablaba Niza.
-      this.over!.prepend(u.audio);u.audio=this.over!;
+      this.over!.prepend(u.audio);u.audio=this.over!;u.audio.used=true;
     }else if(!recovered&&!u.final&&!u.reference&&!this.pending&&!this.activeQuestion&&
        this.mic&&this.mic!==u.audio&&text!==u.live&&[...this.turns.values()].at(-1)===u&&
        ![...this.turns.values()].some(t=>t.audio===this.mic)){
       this.mic.prepend(u.audio);
-      u.audio=this.mic;
+      u.audio=this.mic;u.audio.used=true;
     }
     if(recovered)u.reference=text.slice(0,4000);
     else {u.live=text.slice(0,4000);u.final=final;}
