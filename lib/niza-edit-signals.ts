@@ -4,6 +4,7 @@ export const unlockStops={
   unlock_missing:"Falta la lectura vigente del bloqueo",
   unlock_scope:"El alcance no corresponde a una fecha individual",
   unlock_order:"No se pudo distinguir una orden directa",
+  unlock_unclear:"No quedó claro qué bloqueo quitar",
   unlock_corrected:"La orden se corrigió o cambió de alcance",
   unlock_date:"La fecha indicada no coincide con la solicitada",
   unlock_input:"Entrada de voz pendiente de resolver",

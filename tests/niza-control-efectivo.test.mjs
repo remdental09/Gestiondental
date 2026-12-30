@@ -59,6 +59,6 @@ test("odontograma: la hoja que bloquea la página es solo del teléfono", () => 
 
 test("el «sí» a salir de la pantalla conserva el permiso de vista con que se preguntó (teléfono)", () => {
   const panel = read("components/gpt-live-panel.tsx");
-  assert.match(panel, /const displayAllowed = displayGateOpen \|\| !!exitQuestionRef\.current && callArgs\.confirmationId === exitQuestionRef\.current;/);
+  assert.match(panel, /const displayAllowed = displayGateOpen \|\| viewAnswered \|\| !!exitQuestionRef\.current && callArgs\.confirmationId === exitQuestionRef\.current;/);
   assert.match(panel, /exitQuestionRef\.current=question\.confirmationId;/);
 });

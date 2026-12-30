@@ -4,6 +4,7 @@ import { waLink } from "./appointment-cycle.ts";
 import { longDayLabel } from "./confirmacion-whatsapp.ts";
 import { isFutureChileAppointment } from "./appointment-booking.ts";
 import { normalizeHangUp } from "./live-hangup.ts";
+import { messageContradicted } from "./niza-doubt.ts";
 
 export const APPOINTMENT_WHATSAPP = "prepare_appointment_whatsapp";
 export const appointmentWhatsAppFunction = {
@@ -118,7 +119,8 @@ export function communicationFinished(tool:string,output:string){
 const screenControls = new Set(["press_button", "complete_task", "click", "press_key", "type_text", "choose_option", "fill_field", "select_option", "fill_form", "scroll_screen", "zoom_screen", "list_buttons", "get_screen_state", "look_at_screen"]);
 const stateChanges = new Set(["set_appointment_status", "create_appointment", "move_app_appointment", "move_agenda_event", "cancel_app_appointment", "cancel_agenda_event"]);
 export function appointmentCommunicationBlocked(name: string, mode: AppointmentCommunication, explicitDisplay: boolean, text: string, isNavigation: boolean, hasConfirmationId = false): boolean {
-  if (!mode) return name === APPOINTMENT_WHATSAPP || name === "send_appointment_email";
+  // Sin canal reconocido, WhatsApp solo prepara un enlace que la persona envía: basta que nada lo contradiga. El correo pregunta antes.
+  if (!mode) return name === APPOINTMENT_WHATSAPP ? messageContradicted(text,"whatsapp") : name === "send_appointment_email";
   if (name === "send_appointment_email") return mode !== "email";
   if (name === APPOINTMENT_WHATSAPP) return mode !== "whatsapp";
   if (stateChanges.has(name)) return true;

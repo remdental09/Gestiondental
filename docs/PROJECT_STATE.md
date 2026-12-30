@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Si SpeakDent no reconoce la frase, pregunta · 29 de diciembre de 2026
+
+Se recorrieron las 139 funciones del catálogo con una frase que ninguna lista reconoce. Nueve bloqueaban solo por la forma de decirlo: desbloquear la agenda, el correo y el WhatsApp de una cita, cuatro vistas en el teléfono y dos de presupuesto. Ahora una duda no bloquea. `doubtProblem` separa lo que contradice la orden (un «no», otra fecha, un tramo, bloquear, consultar) de lo que no se entiende; en ese caso se lee el día y se pregunta con el bloqueo exacto. El «sí» debe ser posterior a la pregunta y vale solo para esos datos. El correo pregunta con el destinatario real también en el chat. WhatsApp prepara el enlace, que envía la persona. Las vistas ofrecen «¿Te lo muestro en pantalla?»: Niza sigue sin abrirlas por su cuenta y no desplaza otra pregunta pendiente.
+
+Las órdenes que ya se reconocían no preguntan más que antes. Siguen deteniéndose las que dependen del estado: ficha sin comprobar, documento sin abrir o evolución sin propuesta. Pruebas en tests/niza-duda-pregunta.test.mjs y scripts/test-niza-duda-pregunta-browser.mjs, que GitHub ejecuta en cada PR que toque la voz. Falta voz real.
+
 ## Bloqueos nombrados por su motivo, hora en el chat y «Sí, no guardes» · 29 de diciembre de 2026
 
 Chat escrito, 22:01: con dos bloqueos el mismo día, «quita el de… y deja el de…» se rechazó dos veces (`unlock_order`), porque la orden debía decir «bloqueo» y la fecha. Ahora `namedBlock` reconoce el motivo entre los bloqueos recién listados, y un «sí» escrito acepta solo la propuesta que Niza acaba de escribir. Si la orden nombra dos, se corrige, trae otra fecha o un tramo, no se libera nada y Niza pregunta. El servidor sigue comprobando dueño, revisión y ocurrencia.

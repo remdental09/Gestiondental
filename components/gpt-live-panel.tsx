@@ -15,6 +15,7 @@ import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, mobileMailDecision, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
+import { viewOffer } from "@/lib/niza-doubt";
 import { APPOINTMENT_WHATSAPP, settledAppointmentMail, communicationFinished, routeAppointmentContext, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
@@ -101,7 +102,7 @@ import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
-import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, declinesAction, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
+import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, declinesAction, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, VOICE_CONFIRM_TTL_MS, voiceActionKey, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
 import { mobileMarks, mobileMarkConfirmation, applyMobileChart, chartProblem } from "@/lib/mobile-chart";
 import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, withScreenPatient, type LiveScreen } from "@/lib/live-screen";
@@ -176,7 +177,7 @@ import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } 
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
 import {decodeOrder,dispatchPlan,DispatchSignal,closeDispatch} from "@/lib/niza-dispatch";
 import {executionPolicy, TurnEffects,  checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
-import {settledContext, explicitPdfView, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem} from "@/lib/niza-coordination";
+import {settledContext, explicitPdfView, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem, sameUnlockAsked} from "@/lib/niza-coordination";
 import {reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
@@ -627,6 +628,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const mobileDisplayRequestRef = useRef(false);
   /** Pregunta de salida pendiente («Hay campos editados…»): su «sí» conserva el permiso de vista con que se preguntó. */
   const exitQuestionRef = useRef<string | undefined>(undefined);
+  const viewOfferRef = useRef<string | undefined>(undefined);
   const chatOpenRef = useRef(false);
   const [chatText, setChatText] = useState("");
   const [attachedImage,setAttachedImage]=useState<File|null>(null);
@@ -648,6 +650,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   // Lo que Niza preguntó justo antes de este mensaje: un «sí» escrito contesta a eso.
   const chatHistoryRef=useRef(chatHistory);chatHistoryRef.current=chatHistory;
   const chatAskedRef=useRef("");
+  const chatSentAtRef=useRef(0);
   const chatHistoryElement = useRef<HTMLDivElement>(null);
   const chatFollowLatest = useRef(true);
   const chatDrafts = useRef(new Map<string,string>());
@@ -736,7 +739,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       chatReplyRef.current=""; chatSpeechRef.current="";
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
-      budgetTurnRef.current++;
+      budgetTurnRef.current++;chatSentAtRef.current=Date.now();
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       if(withdrawsReviewSave(text))reviewWithdrawalsRef.current++;
       utteranceRef.current=text.slice(-600);
@@ -1885,10 +1888,20 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         setCaptureStatus("on");
       }
       const inputTurns=new LiveInputTurns();
+      // La pregunta escrita vigente: su «sí» debe ser un mensaje posterior, de la misma ficha.
+      let chatOffer:{id:string;name:string;args:Record<string,unknown>;turn:number;scope:number;patient?:number;origin?:string}|undefined;
+      const chatAnswer=(id:unknown)=>{
+        const o=chatOffer;
+        return o&&startsInChat&&o.id===id&&o.scope===handoffScope.current&&o.patient===screenRef.current?.patientId&&
+          budgetTurnRef.current===o.turn+1&&lateVoiceAffirmation(o.name,utteranceRef.current)&&
+          pendingVoiceConfirmation(o.name,{...o.args,confirmationId:o.id})?o:undefined;
+      };
       const createVoiceConfirmation:typeof voiceConfirmations.ask = (name,args,question,now,pendingDrafts)=>{
         if(startsInChat&&name!=="discard_budget_draft"&&name!=="save_clinical_review"){
           voiceConfirmations.revoke();
-          return standardVoiceQuestion(name,args,question,now);
+          const offer=standardVoiceQuestion(name,args,question,now);
+          chatOffer={id:offer.confirmationId,name,args,turn:budgetTurnRef.current,scope:handoffScope.current,patient:screenRef.current?.patientId};
+          return offer;
         }
         const previous=voiceConfirmations.active();
         const offer=voiceConfirmations.ask(name,args,question,now,pendingDrafts);
@@ -2457,6 +2470,19 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(prior?.name===item.name&&prior.origin?.patient!==patientAtCall)voiceConfirmations.revoke();
                 }
               }
+              // El «sí» a un bloqueo preguntado vale para los datos exactos de esa pregunta, aunque Niza repita la llamada abreviada.
+              let unlockAccepted=false;
+              if(item.name==="remove_agenda_block"&&parsedInput&&callArgs.removeScope!=="series"){
+                if(voiceInput)callArgs=voiceConfirmations.unlockAnswer(callArgs,patientAtCall)??callArgs;
+                else if(startsInChat){
+                  const o=chatAnswer(callArgs.confirmationId??chatOffer?.id);
+                  unlockAccepted=o?.name===item.name&&callArgs.answer===undefined&&sameUnlockAsked(o.args,o.origin,callArgs);
+                  // Sin un «sí» escrito a esa pregunta no hay permiso: se vuelve a juzgar la frase.
+                  callArgs=o&&unlockAccepted?{...o.args,confirmationId:o.id}:withoutVoiceConfirmation(callArgs);
+                }
+              }
+              // «Sí, muéstramelo» ya es la petición: no necesita además el permiso de la pregunta.
+              if(viewOfferRef.current&&callArgs.confirmationId===viewOfferRef.current&&explicitMobileDisplay(utteranceRef.current))callArgs=withoutVoiceConfirmation(callArgs);
               const deliveryReply=voiceInput&&isDelivery(policy.tool)&&typeof callArgs.confirmationId==="string";
               // La misma respuesta de desbloqueo debe pasar por los mismos controles
               // tanto si Live cerró la frase como si llegó por el respaldo de audio.
@@ -2796,7 +2822,20 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 await speechSignal.wait(()=>sameTurnAtCall()&&(!phraseDone()||emailAction&&!budgetTranscriptFinalRef.current&&Date.now()-(userVoiceAtRef.current??0)<1800)&&!canViewDraft()&&!canPreview()&&!(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)),budgetDisplayCall?6000:emailAction?3000:1500);
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
-              const displayAllowed = displayGateOpen || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
+              // Igual con el «sí» a «¿Te lo muestro en pantalla?».
+              const viewAnswered = typeof callArgs.confirmationId==="string" && callArgs.confirmationId===viewOfferRef.current &&
+                pendingVoiceConfirmation(item.name,callArgs) && (startsInChat ? !!chatAnswer(callArgs.confirmationId) : !lateConfirmationStop && reviewReplyRef.current.agreed(callArgs.confirmationId));
+              const askToShow=()=>{
+                if(retryReasoning||engineCall)return;
+                // No desplazar otra pregunta que espera respuesta: ahí basta no abrir la vista.
+                const waiting=startsInChat?chatOffer&&pendingVoiceConfirmation(chatOffer.name,{...chatOffer.args,confirmationId:chatOffer.id}):voiceConfirmations.active();
+                if(waiting&&(startsInChat?chatOffer?.name:voiceConfirmations.active()?.name)!==item.name)
+                  return {shown:false,displayNotRequested:true,message:"No abrí la pantalla: hay otra pregunta pendiente. Continúa con esa respuesta."};
+                const offer=viewOffer(utteranceRef.current,question=>askVoiceConfirmation(item.name,callArgs,question));
+                if("confirmationId" in offer)viewOfferRef.current=offer.confirmationId;
+                return offer;
+              };
+              const displayAllowed = displayGateOpen || viewAnswered || !!exitQuestionRef.current && callArgs.confirmationId === exitQuestionRef.current;
               // La transcripción final puede llegar después de la llamada: lo que decide show_app y la navegación abajo se alinea con la orden ya leída.
               if (mobileSession && displayAllowed) mobileDisplayRequestRef.current = true;
               const internalRecord = mobileSession && item.name === "open_patient_record" && !displayAllowed;
@@ -2816,15 +2855,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 hangUpRef.current.settled(Date.now())??utteranceRef.current;
               // La respuesta a la pregunta vigente ya pasó sus controles: no se vuelve a interpretar.
               const mailAnswered=emailAction&&answerCall&&directReview;
+              // En el chat, una orden sin canal reconocido también se pregunta; el «sí» es un mensaje posterior a la pregunta.
+              const chatMail=emailAction&&startsInChat&&appointmentCommunicationRef.current!=="email";
               const recovery=mobileMail&&!mailAnswered&&mailCurrent()?mobileMailDecision(appointmentEmailSession.current,callArgs,spokenMail,
-                mailInput,Date.now(),budgetTranscriptFinalRef.current):"missing";
+                mailInput,Date.now(),budgetTranscriptFinalRef.current):
+                chatMail?mobileMailDecision(appointmentEmailSession.current,callArgs,utteranceRef.current,chatSentAtRef.current,chatSentAtRef.current,true,VOICE_CONFIRM_TTL_MS):"missing";
               const confirmMail=mailAnswered||recovery==="confirm";
               if(recovery==="confirm")callArgs={...callArgs,confirmationId:appointmentEmailSession.current.pending?.id};
               const reviewMail=recovery==="clarify"||(recovery==="review"||recovery==="ask") && (!budgetTranscriptFinalRef.current&&!settledMail() ||
                 budgetTranscriptFinalRef.current&&appointmentCommunicationRef.current!=="email");
               const mailComplete=()=>mailAnswered?deliveryStands():!responseOutdated()&&mailCurrent() && (!mobileMail||mailInput===(userVoiceAtRef.current??0)) &&
                 (budgetTranscriptFinalRef.current || settledMail() || confirmMail || reviewMail || directReview);
-              const channelMode=mobileMail&&recovery==="denied"?null:confirmMail||reviewMail?"email" as const:
+              const channelMode=(mobileMail||chatMail)&&recovery==="denied"?null:confirmMail||reviewMail?"email" as const:
                 emailAction && !budgetTranscriptFinalRef.current
                 ? (settledMail()||directReview?"email" as const:null) : appointmentCommunicationRef.current;
               const mailIncomplete=emailAction&&!mailComplete();
@@ -2900,7 +2942,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
                 : visibleAction && !displayAllowed && !internalRecord
-                ? {blocked:true,displayNotRequested:true,message:"Sin petición visual, usa la herramienta directa de consulta o gestión correspondiente. Recupera el contexto identificado sin pedir que el profesional abra una pantalla. Si no existe una vía directa, explica el motivo y pregunta solo si desea verla."}
+                ? askToShow()
                 : incomplete);
               const listStop=listConflict?{ok:false,saved:false,needsChoice:true,reason:"draft_identity_required",
                 message:"La lista no identifica un único borrador para esta ficha. Pregunta cuál guardar antes de continuar."}:listOrder?(!listCurrent()
@@ -3123,9 +3165,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   observe(reason,"blocked");
                 }
               }
-              if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"){
+              if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"&&!unlockAccepted&&!(unlockReply&&directReview)){
                 const issue=dayIssue;
-                const context=()=>({turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall,
+                const context=()=>({words:!!agendaOrder().text.trim(),turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall,
                   asked:startsInChat?chatAskedRef.current:undefined,
                   latest:voiceInput&&agendaOrder().turn!==budgetTurnRef.current?utteranceRef.current:undefined});
                 const prepare=()=>{
@@ -3171,7 +3213,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     }
                   }
                 }
-                if("args" in plan){callArgs=plan.args;commitDay=plan.commit;}
+                // En la duda se completa el bloqueo real y la pregunta de siempre lo confirma más abajo.
+                if("args" in plan){callArgs=plan.args;if(!plan.ask)commitDay=plan.commit;}
                 else {taskStop=plan;observe(plan.reason,"blocked");}
               }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
@@ -3721,10 +3764,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     (screenRef.current?.patientId===patientId||budgetDraftPatientRef.current===patientId||lastBudgetPatientRef.current===patientId||
                       ["preview_budget_pdf","prepare_budget_email","send_budget_email"].includes(item.name));
                   if(!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(budgetId)||budgetId<1||!current())output=JSON.stringify({ok:false,message:"Abre primero la ficha exacta."});
-                  else if(item.name==="preview_budget_pdf"&&!phraseDone()&&!canPreview())
+                  else if(item.name==="preview_budget_pdf"&&!viewAnswered&&!phraseDone()&&!canPreview())
                     output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. La vista no se abrió; vuelve a pedirla."});
-                  else if(item.name==="preview_budget_pdf"&&!isBudgetDisplayRequest(utteranceRef.current,true))
-                    output=JSON.stringify({shown:false,displayNotRequested:true,message:"La vista previa se abrirá cuando el profesional pida verla."});
+                  else if(item.name==="preview_budget_pdf"&&!viewAnswered&&!isBudgetDisplayRequest(utteranceRef.current,true))
+                    output=JSON.stringify(askToShow()??{shown:false});
                   else if((item.name==="prepare_budget_email"||item.name==="send_budget_email")&&
                     (activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId)){
                     if(item.name==="prepare_budget_email"||!args.reviewId&&!isBudgetActionDenied(utteranceRef.current)){
@@ -3833,10 +3876,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   }
                   if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
-                    if(item.name==="show_budget_draft"&&!phraseDone()&&!canViewDraft())
+                    if(item.name==="show_budget_draft"&&!viewAnswered&&!phraseDone()&&!canViewDraft())
                       output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
-                    else if(item.name==="show_budget_draft"&&!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()))
-                      output=JSON.stringify({shown:false,displayNotRequested:true,message:"Espera a que el profesional solicite ver el borrador."});
+                    else if(item.name==="show_budget_draft"&&!viewAnswered&&!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()))
+                      output=JSON.stringify(askToShow());
                     else if(item.name==="discard_budget_draft"&&!budgetDiscardAuthorization({text:utteranceRef.current,approved:voiceApproved,orderTurn:discardOrderTurnRef.current,turn:speechPendingAtCall&&budgetTurnRef.current===budgetTurnAtCall+1?budgetTurnAtCall+1:budgetTurnAtCall}))
                       output=JSON.stringify({discarded:false,notRequested:true,message:"El profesional no pidió descartar en este turno: no se descartó nada. Cuando lo ordene, llama discard_budget_draft en ese mismo turno (sin preguntar tú): la herramienta descarta los vacíos y hace la única pregunta para los que tienen prestaciones."});
                     else if(item.name==="print_budget"&&isBudgetActionDenied(utteranceRef.current))
@@ -4704,7 +4747,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const missing = appointmentMissingFields(args);
                   output = JSON.stringify({created:false, missing, nextQuestion:"Me falta: " + missing.join(", ") + ". Pregunta solo estos datos juntos; conserva el resto."});
                 }
-                else if (label && !approved) output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
+                else if (label && !approved) {
+                  output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
+                  if(startsInChat&&chatOffer&&item.name==="remove_agenda_block")chatOffer.origin=voiceActionKey(item.name,requestedArgs);
+                }
                 else {
                   const writeArgs = withoutVoiceConfirmation(args);
                   if(individualMark)clinicalMeasure?.marks(1,approved?1:0);

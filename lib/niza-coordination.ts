@@ -110,6 +110,11 @@ export function explicitReviewSave(text:string){
   const words=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[,.!]+/g," ").replace(/\s+/g," ").trim();
   return /^(?:niza )?(?:si |por favor )?(?:guarda|guardala|guarda la evolucion|registra la evolucion|registrala)(?: por favor| ahora| gracias)?$/.test(words);
 }
+/** La llamada repite el bloqueo preguntado, entero o tal como se pidió antes de completar sus datos. */
+export function sameUnlockAsked(asked:Args,origin:string|undefined,args:Args){
+  return origin===voiceActionKey("remove_agenda_block",args)||Object.entries(args).every(([key,value])=>
+    key==="confirmationId"||value===undefined||value===null||value===asked[key]);
+}
 export class VoiceConfirmationTurns {
   private latest?:VoiceTicket;
   private question:typeof askVoiceConfirmation;
@@ -271,6 +276,14 @@ export class VoiceConfirmationTurns {
     const turn=this.turn();
     if(turn<=o.turn)return turn===o.turn?"review_turn_same":"review_turn_before";
     if(turn!==o.turn+1)return "review_turn_after";
+  }
+  /** El «sí» a un bloqueo de una sola fecha. Niza puede repetir la llamada tal como la pidió, sin los datos que completó la
+   * pregunta: se usan los de la pregunta. Un dato distinto es otra orden y no se vincula. */
+  unlockAnswer(args:Args,patient:unknown):Args|undefined{
+    const o=this.active();
+    if(!o?.origin||o.name!=="remove_agenda_block"||o.args.removeScope==="series"||args.confirmationId!==o.id||
+      args.answer!==undefined||o.origin.patient!==patient)return;
+    return sameUnlockAsked(o.args,o.origin.key,args)?{...o.args}:undefined;
   }
   /** Una aclaración por propuesta, nunca renovar el permiso ni contar un
    * reintento de la herramienta como una intervención del profesional. */
