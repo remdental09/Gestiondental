@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PaymentVoid } from "@/components/payment-void";
 import { FinanceTriad } from "@/components/finance-triad";
 import { PatientFinanceSummary } from "@/components/patient-finance-summary";
 import { PatientPaymentSummary } from "@/components/patient-payment-summary";
@@ -245,7 +246,7 @@ export function PatientPaymentsTab({
               <ul className="space-y-2">
                 {linkedPayments.map(payment => <li key={payment.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-[#efe9e3] bg-white px-3 py-2 text-sm">
                   <span className="min-w-0"><strong>{money(payment.amount)}</strong> · {paymentMethodLabel[payment.method] ?? payment.method}{payment.concept ? " · " + payment.concept : ""} · {payment.date}</span>
-                  <div className="flex flex-wrap gap-2">{payment.hasReceipt && <a className="inline-flex min-h-9 items-center rounded-md border border-[#594775] px-3 text-[#594775]" href={"/api/payment-receipts?paymentId="+payment.id} target="_blank" rel="noopener noreferrer">Ver voucher original</a>}<Button type="button" size="sm" variant="outline" onClick={() => printReceipt(budget, payment)} data-testid="patient-payment-receipt">Comprobante interno</Button></div>
+                  <div className="flex flex-wrap gap-2">{payment.hasReceipt && <a className="inline-flex min-h-9 items-center rounded-md border border-[#594775] px-3 text-[#594775]" href={"/api/payment-receipts?paymentId="+payment.id} target="_blank" rel="noopener noreferrer">Ver voucher original</a>}<Button type="button" size="sm" variant="outline" onClick={() => printReceipt(budget, payment)} data-testid="patient-payment-receipt">Comprobante interno</Button><PaymentVoid key={[patient.id,budget.id,payment.id,payment.amount,payment.method,payment.paidOn].join("-")} patientId={patient.id} budgetId={budget.id} paymentId={payment.id}/></div>
                 </li>)}
               </ul>
             </div>}

@@ -38,10 +38,10 @@ export const specialtyManageTool={
 };
 export const financeManageTool={
   type:"function" as const,name:"manage_patient_finance",strict:false,
-  description:"Consulta pagos y cuotas, corrige un pago con motivo, planifica cuotas o guarda/comparte un enlace personal de cobro. Usa list para identificar folios y pagos. prepare solo muestra revisión, apply requiere confirmación del profesional. Nunca anula, elimina ni retira un pago: eso lo hace una persona a mano en la cartola; dilo así si te lo piden. Nunca registra un cobro como recibido por enviar un enlace.",
+  description:"Consulta pagos y cuotas, corrige un pago con motivo, planifica cuotas o guarda/comparte un enlace personal de cobro. Usa list para identificar folios y pagos. prepare solo muestra revisión, apply requiere confirmación del profesional. Para anular un registro usa void_payment con paymentId exacto y motivo. No devuelve dinero. Tras prepare llama apply con reviewId para pedir una sola confirmación. Nunca registra un cobro como recibido por enviar un enlace.",
   parameters:{type:"object",additionalProperties:false,required:["patientId","action"],properties:{
     patientId:{type:"integer",minimum:1},action:{type:"string",enum:["list","prepare","apply"]},
-    operation:{type:"string",enum:["edit_payment","plan_installments","save_link","send_link"]},
+    operation:{type:"string",enum:["edit_payment","void_payment","plan_installments","save_link","send_link"]},
     paymentId:{type:"integer",minimum:1},budgetId:{type:"integer",minimum:1},reason:{type:"string"},
     changes:{type:"object",additionalProperties:true,description:"Pago amount, method, paidOn, concept y allocations [{index,amount}] si cambia monto asignado. Cuotas installmentCount, frequency weekly/biweekly/monthly, firstDueOn. Enlace provider mercadopago/transbank, paymentUrl para guardar, amount opcional para enviar."},
     reviewId:{type:"string"},offset:{type:"integer",minimum:0}
@@ -88,6 +88,10 @@ export class NizaSpecialtyActions {
       if(action==="apply"){
         const r=this.review;
         if(!r||r.patientId!==patientId||r.name!==name||r.expires<Date.now()||r.request.reviewId!==args.reviewId)return {error:"Prepara una revisión nueva."};
+        if(r.request.operation==="void_payment"&&["operation","paymentId","budgetId","reason","changes"].some(k=>args[k]!==undefined&&!equal(args[k],r.request[k]))){
+          this.review=null;
+          return {error:"Cambió la anulación. Prepara otra revisión."};
+        }
         if(!approved)return {question:r.summary,reviewId:args.reviewId};
         if(!current())fail("La ficha cambió.");
         const key=JSON.stringify([patientId,r.name,r.request.operation,r.request.recordId,r.request.childId,r.request.paymentId,r.request.budgetId,r.request.specialty,r.request.changes]);
@@ -123,7 +127,13 @@ export class NizaSpecialtyActions {
               if(keys.some(k=>body[k]!==undefined&&actual[k]!==body[k])||p.kind==="productos"&&body.details!==undefined&&!equal(parseDetails(actual.details),parseDetails(body.details)))fail("Los campos guardados no coinciden con la revisión.");
             }
           }else if(p.kind==="adjust"){
-            result=await request(this.fetcher,"/api/niza/payment-adjustments","POST",{...obj(p.body),commit:true});
+            const voiding=obj(p.body).action==="void";
+            result=await request(this.fetcher,"/api/niza/payment-adjustments","POST",{...obj(p.body),commit:true,...(voiding?{confirmed:true}:{})});
+            if(voiding){
+              if(!result.saved||!result.verified||result.action!=="void"||result.paymentId!==r.request.paymentId||!str(result.adjustmentId))fail("No se pudo verificar la anulación.");
+              const fresh=await read();
+              if(!current()||obj(fresh.patient).id!==patientId||!Array.isArray(fresh.payments)||rows(fresh.payments).some(x=>x.id===result.paymentId))fail("La cartola no confirmó la anulación.");
+            }
             if(result.verified!==true)fail("No se pudo verificar la corrección.");
           }else if(p.kind==="schedule"){
             result=await request(this.fetcher,"/api/clinical","POST",p.body);
@@ -140,7 +150,7 @@ export class NizaSpecialtyActions {
             if(result.ok!==true||result.to!==obj(p.body).expectedRecipient)fail("No se pudo verificar el envío.");
           }else fail("Operación desconocida.");
           this.uncertain.delete(key);this.review=null;
-          return {saved:p.kind!=="link_send",sent:p.kind==="link_send",verified:true,message:r.summary};
+          return {saved:p.kind!=="link_send",sent:p.kind==="link_send",verified:true,message:r.request.operation==="void_payment"?"Pago anulado y verificado en la cartola. No se realizó una devolución bancaria.":r.summary};
         }catch(e){
           this.review=null;
           return {verified:false,uncertain:true,error:(e instanceof Error?e.message:"No se pudo verificar.")+" Revisa el registro antes de repetir."};
@@ -190,14 +200,20 @@ export class NizaSpecialtyActions {
         }else fail("Especialidad inválida.");
       }else if(name==="manage_patient_finance"){
         const budget=rows(before.budgets).find(b=>b.id===args.budgetId),pay=rows(before.payments).find(p=>p.id===args.paymentId);
-        if(operation==="void_payment")fail("Niza no anula ni retira pagos. Debe hacerlo una persona a mano desde la cartola.");
-        if(operation==="edit_payment"){
-          const body={patientId,paymentId:args.paymentId,action:"edit",reason:args.reason,changes};
+        if(operation==="edit_payment"||operation==="void_payment"){
+          const voiding=operation==="void_payment";
+          if(!pay||args.budgetId!==undefined&&pay.budgetId!==args.budgetId)fail("Pago no encontrado en esta ficha y presupuesto.");
+          if(voiding&&(obj(before.patient).id!==patientId||!str(obj(before.patient).name)||!str(args.reason)||str(args.reason).length>500||Object.keys(changes).length))fail("Verifica la ficha e indica solo el pago y motivo de anulación.");
+          const body={patientId,paymentId:pay.id,action:voiding?"void":"edit",reason:args.reason,...(voiding?{}:{changes})};
           const preview=await request(this.fetcher,"/api/niza/payment-adjustments","POST",body);
-          if(!pay)fail("Pago no encontrado.");
+          const review=obj(preview.summary),prior=obj(review.before);
+          if(!str(preview.revision)||voiding&&(review.action!=="void"||review.paymentId!==pay.id||review.after!==null||review.reason!==str(args.reason)||
+            ["budgetId","amount","method","paidOn","concept"].some(k=>prior[k]!==pay[k])))fail("El pago cambió. Consulta nuevamente la cartola.");
           payload={kind:"adjust",body:{...body,revision:preview.revision}};
-          summary="Corregir pago "+args.paymentId+" de $"+pay.amount+". "+Object.entries(changes).map(([k,v])=>k+": "+(typeof v==="string"?v:JSON.stringify(v))).join(", ").slice(0,180)+". Motivo: "+str(args.reason).slice(0,80)+".";
-          lines=linesOf(obj(preview.summary));
+          summary=voiding
+            ?"Anular pago "+pay.id+" de "+str(obj(before.patient).name)+(pay.budgetId?" en presupuesto "+pay.budgetId:"")+" por $"+pay.amount+", "+pay.method+", "+pay.paidOn+". Motivo: "+review.reason+". Sin devolución bancaria."
+            :"Corregir pago "+args.paymentId+" de $"+pay.amount+". "+Object.entries(changes).map(([k,v])=>k+": "+(typeof v==="string"?v:JSON.stringify(v))).join(", ").slice(0,180)+". Motivo: "+str(args.reason).slice(0,80)+".";
+          lines=linesOf(review);
         }else if(operation==="plan_installments"){
           if(!budget||budget.isAlternative||Number(budget.balance)<=0)fail("Selecciona un presupuesto vigente con saldo.");
           const count=Number(changes.installmentCount),frequency=str(changes.frequency) as PaymentScheduleFrequency,firstDueOn=str(changes.firstDueOn);

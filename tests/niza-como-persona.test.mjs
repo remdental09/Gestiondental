@@ -28,7 +28,7 @@ test('Niza como persona: lo delicado sigue pidiendo el «sí» hablado y no hay 
   assert.match(code, /needsSpokenYes\(el, label\) && !approved\) return askVoiceConfirmation\("click"/);
   assert.match(code, /needsSpokenYes\(activates \? target : submitter, acting\) && !approved/);
   assert.match(code, /settleAlertDialog/);
-  assert.match(code, /protectedControl\(el, label\)\) { pointAt\(el\); return PAYMENT_VOID_MESSAGE; }/);
+  assert.doesNotMatch(code,/PAYMENT_VOID_MESSAGE/);
   assert.doesNotMatch(code, /HUMAN_ONLY/);
   assert.match(code, /type === "password"/);
   assert.doesNotMatch(code, /window\.confirm|alert\(/);

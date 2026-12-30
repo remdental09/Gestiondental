@@ -3,8 +3,8 @@ import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton, unaskedDestructive } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt, PAYMENT_VOID_MESSAGE,
-  missingButtonMessage, needsSpokenYes, labelledBy, likelyAsks, own, protectedControl, SELECTOR, setNativeValue, visible, type Control,
+  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt,
+  missingButtonMessage, needsSpokenYes, labelledBy, likelyAsks, own, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
 import { elementForRef, noteRef, refFor, refNote } from "./live-refs.ts";
@@ -309,9 +309,7 @@ export function snapshot(options: { all?: boolean; query?: string; maxLines?: nu
       if (style?.display !== "contents") return;
     }
     if (isInteractive(el)) {
-      const label = elementLabel(el);
-      // Anular/eliminar un pago: Niza lo ve y lo señala, pero no lo pulsa (único límite, 20-dic-2026).
-      if (where(el)) push(describe(el, place) + (protectedControl(el, label) ? " [solo a mano: puedes señalarlo]" : ""), el);
+      if (where(el)) push(describe(el, place), el);
       // Una fila o tarjeta clicable puede tener botones adentro: también se ven.
       if (!el.matches(NATIVE)) for (const child of Array.from(el.children)) walk(child as HTMLElement, false);
       return;
@@ -398,7 +396,7 @@ export function preciseControl(args:Record<string,unknown>,tool:string) {
     if(controls.has(el)||own(el)||!visible(el)||!isInteractive(el)||el.matches('input[type=password],input[type=file]'))continue;
     if(fields && !el.matches(CONTROL) && !isTextTarget(el) && !opensAsList(el))continue;
     const name=elementLabel(el);
-    if(!name||protectedControl(el,name)||unaskedDestructive(name,label))continue;
+    if(!name||isPaymentVoidControl(name)||unaskedDestructive(name,label))continue;
     const group=contextLabel(el);
     if(context&&!normalizeLabel(group).includes(context))continue;
     controls.set(el,{el,label:name,context:group});
@@ -457,7 +455,6 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
   }
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
   if (!wanted) return { error: { done: false, uiIssue:"ui_target_required",message: "Dime qué elemento: usa la referencia de look_at_screen (ref) o su texto (label)." } };
-  if (isPaymentVoidControl(wanted)) return { error: { done: false, uiIssue:"ui_restricted", message: PAYMENT_VOID_MESSAGE } };
   // Buscar por texto recorre toda la pantalla: el tope de caracteres es para lo que se le muestra a Niza, no para buscar
   // (en una ficha larga dejaba fuera los botones del final y Niza tenía que volver a mirar y desplazarse).
   const shot = snapshot({ all: true, deep: true, maxLines: 600, maxChars: 60_000 });
@@ -655,14 +652,13 @@ async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?
 const expected = (args: Record<string, unknown>) => typeof args.expect === "string" ? args.expect.trim() : "";
 
 function blockedReason(el: HTMLElement, label: string): string | null {
-  if (protectedControl(el, label)) { pointAt(el); return PAYMENT_VOID_MESSAGE; }
   if (el.matches('input[type="file"]')) return "Elegir un archivo del dispositivo requiere tocar la pantalla; puedo abrir la sección para que lo hagas cuando puedas.";
   if (el.matches(":disabled") || el.closest('[aria-disabled="true"]')) return `«${label}» está desactivado: probablemente falta llenar algo antes. Revisa con look_at_screen.`;
   return null;
 }
 
 function clickBlock(el:HTMLElement,message:string):ComputerResult{
-  const uiIssue=message===PAYMENT_VOID_MESSAGE?"ui_restricted":el.matches('input[type="file"]')?"ui_manual":"ui_disabled";
+  const uiIssue=el.matches('input[type="file"]')?"ui_manual":"ui_disabled";
   return {done:false,pressed:false,uiIssue,message};
 }
 
@@ -834,7 +830,6 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
   if (outside === "blocked") return { done: false, popupBlocked: true, message: popupBlockedMessage(elementLabel(target)) };
   if (outside) return { done: true, message: "Abrí el enlace en una pestaña nueva; SpeakDent sigue aquí." };
   const label = elementLabel(target);
-  if ((name === "Enter" || name === " " || name === "Space") && protectedControl(target, label)) { pointAt(target); return { done: false, message: PAYMENT_VOID_MESSAGE }; }
   // Enter/Space activan el botón con foco o envían el formulario: lo delicado igual pide el «sí».
   const form = target.closest("form");
   const submitter = name === "Enter" && form && target instanceof HTMLInputElement ? form.querySelector<HTMLElement>('button[type=submit], button:not([type]), input[type=submit]') : null;

@@ -21,8 +21,7 @@
  *
  * Para agregar un arreglo: una ficha aquí + su id en el fixture + regenerar docs/NIZA-MANUAL.md
  * (`node --experimental-strip-types scripts/niza-manual-md.mjs`). Sin datos de pacientes.
- * Reglas de Luis que no se tocan: Niza nunca anula ni elimina pagos (sí los señala). 20-dic-2026: todo lo demás que haría
- * una persona en SpeakDent también lo hace Niza (permiso-pulsa-cualquier-boton).
+ * Paridad operativa con la cuenta activa por voz y chat.
  */
 import type { InstructionScope } from "./niza-instructions.ts";
 
@@ -59,6 +58,14 @@ export const NIZA_RULE_KINDS: Record<NizaRuleKind, string> = {
 const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuestos y las recetas, di el folio una sola vez al confirmar el guardado verificado. Si el profesional ya dijo el folio, no lo repitas. En los pasos siguientes di solo la acción o el estado, sin leer el número ni los identificadores internos de las herramientas. Repite el folio únicamente si te lo piden, cambió o hace falta distinguir documentos.";
 
 export const NIZA_RULES: NizaRule[] = [
+  {
+    id:"paridad-operativa",tipo:"permiso",motores:"base",
+    orden:["que no puedes","limitaciones","bloqueo por speakdent","bloqueos que tiene speakdent","que puedes hacer","permisos de niza"],ejemplo:"Dime qué cosas tienes bloqueo por SpeakDent",
+    regla:"Regla principal: por voz y chat opera como el profesional autenticado, con iguales permisos, confirmaciones y verificación. Antes de negar una capacidad consulta manage_clinic_operations action=capabilities y busca la función o control habilitado. Las limitaciones de Niza no son bloqueos de agenda. Distingue permisos comprobados, datos faltantes, fallos e integraciones externas. No inventes vetos ni ejecutes una consulta de capacidades como orden de cambio.",
+    capaVoz:"Opera como el profesional autenticado. Comprueba tus capacidades antes de negarlas. Distingue limitaciones de Niza de bloqueos de agenda.",
+    origen:{fecha:"2026-12-30",motivo:"Luis prioriza las mismas operaciones manuales en voz y chat."},
+    prueba:"tests/niza-reglas-registradas.test.mjs",estado:"vigente",
+  },
   {
     id:"ingreso-desde-adjunto",tipo:"comportamiento",motores:"base",
     orden:["paciente nuevo","nuevo paciente","ficha del adjunto","esa orden"],ejemplo:"Abre paciente nuevo y genera esa orden",
@@ -824,18 +831,24 @@ export const NIZA_RULES: NizaRule[] = [
     id: "permiso-nunca-anular-pagos", tipo: "permiso", motores: "base",
     orden: ["pago", "abono", "anul", "elimin", "retir", "cartola"], ejemplo: "Anula el pago de Juan Pérez",
     regla: "Nunca anules, elimines ni retires un pago o abono, aunque lo pida o confirme: dile que eso lo hace una persona a mano en la cartola. Sí puedes señalarlo (scroll_screen con su ref lo trae a la vista y lo marca). Corregir un pago con motivo y confirmación sí está permitido.",
-    ancla: { texto: "Nunca anules, elimines ni retires un pago", motores: "gestion" },
-    codigo: { archivo: "app/api/niza/payment-adjustments/route.ts", contiene: "if(action===\"void\")return json({error:\"Niza no anula ni retira pagos" },
-    capaVoz: "Nunca anules, elimines ni retires un pago: eso lo hace una persona a mano en la cartola.",
     origen: { pr: 1080, fecha: "2026-12-19", motivo: "Regla de Luis del 14-dic-2026, restituida: Niza nunca anula pagos." },
-    prueba: "tests/niza-specialty-finance.test.mjs", estado: "vigente",
+    prueba: "tests/niza-specialty-finance.test.mjs", estado: "retirada",
+    retiro:{fecha:"2026-12-30",motivo:"La paridad operativa sustituye el veto por revisión, confirmación y auditoría."},
+  },
+  {
+    id:"permiso-anular-pagos",tipo:"permiso",motores:"base",
+    orden:["anul","retir","eliminar pago","pago","abono"],ejemplo:"Anula el pago",
+    regla:"Anular un pago en cartola: usa manage_patient_finance list, prepare con void_payment, pago exacto y motivo, luego apply con reviewId. Transmite su única pregunta y aplica con confirmationId tras el sí. No reembolsa dinero.",
+    codigo:{archivo:"lib/live-specialty-actions.ts",contiene:'operation==="void_payment"'},
+    origen:{fecha:"2026-12-30",motivo:"Paridad en la cartola por voz, chat y pantalla."},
+    prueba:"tests/niza-specialty-finance.test.mjs",estado:"vigente",
   },
   {
     id: "permiso-pulsa-cualquier-boton", tipo: "permiso", motores: "base",
     orden: ["pulsa", "aprieta", "presiona", "toca", "clic", "cobr", "cuota", "link de pago", "enlace de pago", "imprim", "pauta", "presupuest", "cotizac", "plan de tratamiento"], ejemplo: "Pulsa Cobrar en esta evolución",
-    regla: "Puedes pulsar cualquier botón, pestaña o enlace de SpeakDent, igual que una persona: presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica, importar pauta, impresión, descargas y enlaces externos (se abren en otra pestaña). Lo único que no pulsas es eliminar, anular o retirar un pago.",
-    codigo: { archivo: "lib/live-ui.ts", contiene: "export const protectedControl = (_el: HTMLElement, label: string) => isPaymentVoidControl(label);" },
-    capaVoz: "Puedes pulsar cualquier botón de SpeakDent como una persona; solo eliminar o anular un pago no lo haces (sí lo señalas).",
+    regla: "Puedes pulsar cualquier botón, pestaña o enlace de SpeakDent, igual que una persona: presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de pago, revisión farmacológica, importar pauta, impresión, descargas y enlaces externos (se abren en otra pestaña). Respeta la confirmación de cada operación.",
+    codigo: { archivo: "lib/live-ui.ts", contiene: "export const needsSpokenYes" },
+    capaVoz: "Puedes pulsar cualquier botón habilitado de SpeakDent con los permisos y confirmaciones del profesional.",
     origen: { fecha: "2026-12-20", motivo: "Luis: «No debe haber nada que Niza no pueda hacer que haría un humano… debe poder hacer click en cada botón existente». Se retiraron data-live-human-only, HUMAN_ONLY y el bloqueo por nombre (presupuesto, plan de tratamiento, cotización)." },
     prueba: "tests/niza-sin-inhibiciones.test.mjs", estado: "vigente",
   },

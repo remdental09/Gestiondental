@@ -33,7 +33,7 @@ test("integración de abonos: folio, alcance, saldo, versión, relectura y no re
  assert.ok(route.includes('input.expectedPaid!==paid||input.expectedPaymentCount!==existingPayments.length'));
  assert.ok(route.includes('existing.budgetId !== budgetId || existing.amount !== amount'));
 });
-// Abono a un tratamiento concreto por voz y regla de Luis (14-dic-2026): Niza nunca anula ni retira un pago.
+// Abono a un tratamiento concreto por voz y ajustes auditados.
 import {cartola,splitAcross,sanitizeAllocations} from "../lib/payment-allocation.ts";
 import {nizaInstructions} from "../lib/niza-instructions.ts";
 test("abono por voz a una prestación del folio: se reparte hasta su saldo y el servidor lo acepta",()=>{
@@ -57,5 +57,5 @@ test("Niza corrige pagos mediante revisión y no repite escrituras inciertas",()
  const register=liveBudgetFunctions.find(fn=>fn.name==="register_budget_payment");
  assert.match(register.description,/No cobra dinero/);
  assert.match(register.description,/corregir un pago/);
- assert.match(register.description,/anular o retirar un pago lo hace siempre una persona/);
+ assert.match(register.description,/void_payment con revisión y confirmación/);
 });

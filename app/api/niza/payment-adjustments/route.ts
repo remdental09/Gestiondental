@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { and, eq, isNull } from "drizzle-orm";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
+import { canAdjustPayments } from "@/lib/role-policy";
 import { getDb } from "@/db";
 import { budgets, patients, payments, paymentScheduleAllocations, paymentScheduleInstallments, paymentSchedules } from "@/db/schema";
 import { decodeBudgetData, budgetTotals } from "@/lib/budget-plans";
@@ -15,14 +16,14 @@ const methods=new Set(["efectivo","debito","credito","transferencia","mercadopag
 const validDay=(v:unknown):v is string=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const digest=async(value:unknown)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value))))).map(x=>x.toString(16).padStart(2,"0")).join("");
-type Stmt={bind(...v:unknown[]):Stmt;run():Promise<unknown>};
+type Stmt={bind(...v:unknown[]):Stmt;run():Promise<unknown>;first<T>():Promise<T|null>};
 type Db={prepare(sql:string):Stmt;batch(s:Stmt[]):Promise<unknown[]>};
 
 
 
 export async function GET(request:Request){
   const user=await getChatGPTUser();
-  if(!user||!["titular","admin","dentista"].includes(spaceRoleOf(user)))return json({error:"Acceso no permitido."},403);
+  if(!user||!canAdjustPayments(spaceRoleOf(user)))return json({error:"Acceso no permitido."},403);
   const patientId=Number(new URL(request.url).searchParams.get("patientId"));
   if(!Number.isSafeInteger(patientId)||patientId<1)return json({error:"Identifica la ficha."},400);
   try{
@@ -42,12 +43,10 @@ export async function GET(request:Request){
 
 export async function POST(request:Request){
   const user=await getChatGPTUser();
-  if(!user||!["titular","admin","dentista"].includes(spaceRoleOf(user))||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no permitido."},403);
+  if(!user||!canAdjustPayments(spaceRoleOf(user))||request.headers.get("origin")!==new URL(request.url).origin)return json({error:"Acceso no permitido."},403);
   const b=await request.json().catch(()=>null) as Record<string,unknown>|null;
   const patientId=Number(b?.patientId), paymentId=Number(b?.paymentId), action=b?.action;
-  // Regla de Luis (14-dic-2026): Niza NUNCA anula ni retira un pago; lo hace y revisa una persona a mano. Esta ruta es solo de Niza.
-  if(action==="void")return json({error:"Niza no anula ni retira pagos. Debe hacerlo una persona a mano desde la cartola.",humanOnly:true},403);
-  if(!b||!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(paymentId)||paymentId<1||action!=="edit")return json({error:"Identifica el pago y la ficha."},400);
+  if(!b||!Number.isSafeInteger(patientId)||patientId<1||!Number.isSafeInteger(paymentId)||paymentId<1||(action!=="edit"&&action!=="void"))return json({error:"Identifica el pago y la ficha."},400);
   try{
     const db=getDb(),owner=user.userId;
     const [patient]=await db.select({id:patients.id}).from(patients).where(and(eq(patients.id,patientId),eq(patients.ownerId,owner))).limit(1);
@@ -67,11 +66,13 @@ export async function POST(request:Request){
     const scheduleOthers=schedule?await db.select().from(paymentScheduleAllocations).where(and(eq(paymentScheduleAllocations.ownerId,owner),eq(paymentScheduleAllocations.scheduleId,schedule.id))):[];
     const installments=schedule?await db.select().from(paymentScheduleInstallments).where(and(eq(paymentScheduleInstallments.ownerId,owner),eq(paymentScheduleInstallments.scheduleId,schedule.id))):[];
     const snapshot={payment:p,allocations:allocRows.results,scheduleAllocations,budgetItems:budget?.items??null,schedules,scheduleOthers,installments,otherPayments:allPayments.filter(x=>x.id!==p.id)};
-    const revision=await digest(snapshot);
+
     const reason=typeof b.reason==="string"?b.reason.trim().slice(0,500):"";
     const patch=b.changes&&typeof b.changes==="object"?b.changes as Record<string,unknown>:{};
     if(!reason)return json({error:"Indica el motivo de la corrección."},400);
-    const next={
+    if(action==="void"&&b.changes!==undefined)return json({error:"Separa la anulación de cualquier corrección."},400);
+    const revision=await digest({snapshot,actor:personalIdOf(user),action,reason,patch});
+    const next=action==="void"?null:{
       amount:patch.amount===undefined?p.amount:Number(patch.amount),
       method:patch.method===undefined?p.method:String(patch.method),
       concept:patch.concept===undefined?p.concept:String(patch.concept).trim().slice(0,240),
@@ -89,7 +90,8 @@ export async function POST(request:Request){
     if(schedule&&amountChanged&&!allocatedToActive)return json({error:"Este pago es anterior al plan de cuotas activo. Reorganiza el plan antes de cambiar su monto o anularlo."},409);
     const planned=next&&schedule&&amountChanged&&allocatedToActive?distributePaymentAcrossPlan(next.amount,installments,scheduleOthers.filter(x=>x.paymentId!==p.id).map(x=>({id:x.id,scheduleId:x.scheduleId,installmentId:x.installmentId,paymentId:x.paymentId,amount:x.amount}))):[];
     if(next&&schedule&&amountChanged&&allocatedToActive&&planned.reduce((s,x)=>s+x.amount,0)!==next.amount)return json({error:"Las cuotas no cubren el monto. Reorganiza el plan primero."},409);
-    if(b.commit!==true)return json({revision,summary:{action,paymentId,before:{amount:p.amount,method:p.method,paidOn:p.paidOn,concept:p.concept},after:next,reason}});
+    if(b.commit!==true)return json({revision,summary:{action,paymentId,before:{budgetId:p.budgetId,amount:p.amount,method:p.method,paidOn:p.paidOn,concept:p.concept},after:next,reason}});
+    if(action==="void"&&b.confirmed!==true)return json({error:"Confirma la anulación del pago revisado."},400);
     if(b.revision!==revision)return json({error:"El pago o sus cuotas cambiaron. Prepara una nueva revisión."},409);
     const id=crypto.randomUUID(),at=new Date().toISOString();
     const statements=[
@@ -100,13 +102,15 @@ export async function POST(request:Request){
       raw.prepare("INSERT INTO payment_adjustments (id,owner_id,patient_id,payment_id,actor_id,action,reason,before_json,after_json,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,owner,patientId,p.id,personalIdOf(user),action,reason,JSON.stringify(snapshot),JSON.stringify({payment:next,allocations,scheduleAllocations:amountChanged?planned:scheduleAllocations}),at),
       raw.prepare("DELETE FROM payment_allocations WHERE owner_id=? AND payment_id=?").bind(owner,p.id),
       ...(amountChanged?[raw.prepare("DELETE FROM payment_schedule_allocations WHERE owner_id=? AND patient_id=? AND payment_id=?").bind(owner,patientId,p.id)]:[]),
-      raw.prepare("UPDATE payments SET amount=?,method=?,concept=?,paid_on=? WHERE owner_id=? AND patient_id=? AND id=?").bind(next.amount,next.method,next.concept,next.paidOn,owner,patientId,p.id),
+      next?raw.prepare("UPDATE payments SET amount=?,method=?,concept=?,paid_on=? WHERE owner_id=? AND patient_id=? AND id=?").bind(next.amount,next.method,next.concept,next.paidOn,owner,patientId,p.id)
+        :raw.prepare("DELETE FROM payments WHERE owner_id=? AND patient_id=? AND id=?").bind(owner,patientId,p.id),
       ...allocations.map(a=>raw.prepare("INSERT INTO payment_allocations (owner_id,payment_id,budget_id,item_index,item_label,amount,created_at) VALUES (?,?,?,?,?,?,?)").bind(owner,p.id,p.budgetId,a.index,a.label,a.amount,at)),
       ...planned.map(a=>raw.prepare("INSERT INTO payment_schedule_allocations (id,owner_id,patient_id,budget_id,schedule_id,installment_id,payment_id,amount,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),owner,patientId,p.budgetId,schedule!.id,a.installmentId,p.id,a.amount,at)),
     ];
     try{await raw.batch(statements)}catch{return json({error:"No se pudo verificar la corrección. Revisa la cartola antes de repetir.",uncertain:true},409)}
     const [saved]=await db.select().from(payments).where(and(eq(payments.id,p.id),eq(payments.ownerId,owner))).limit(1);
-    const verified=next?!!saved&&saved.amount===next.amount&&saved.method===next.method&&saved.concept===next.concept&&saved.paidOn===next.paidOn:!saved;
+    const audit=next?null:await raw.prepare("SELECT id FROM payment_adjustments WHERE id=? AND owner_id=? AND patient_id=? AND payment_id=? AND actor_id=? AND action='void'").bind(id,owner,patientId,p.id,personalIdOf(user)).first<{id:string}>();
+    const verified=next?!!saved&&saved.amount===next.amount&&saved.method===next.method&&saved.concept===next.concept&&saved.paidOn===next.paidOn:!saved&&audit?.id===id;
     return json({saved:verified,verified,adjustmentId:id,action,paymentId:p.id,...(!verified?{uncertain:true}:{})},verified?200:503);
   }catch{return json({error:"No se pudo completar la revisión. Verifica la cartola antes de repetir.",uncertain:b?.commit===true},503)}
 }

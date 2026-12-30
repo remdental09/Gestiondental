@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { NIZA_RULES, NIZA_RULE_KINDS, activeNizaRules, rulesForOrder, ruleLine, voiceLayerRules } from "../lib/niza-rules.ts";
 import { nizaInstructions } from "../lib/niza-instructions.ts";
-import { orderGuide } from "../lib/niza-order-guide.ts";
+import { engineForOrder, orderGuide } from "../lib/niza-order-guide.ts";
 import { consultNizaManual, nizaManualMarkdown } from "../lib/niza-manual.ts";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -33,8 +33,8 @@ test("registro: toda regla está tipificada, con origen y prueba que existe; las
   }
 });
 
-test("reglas de Luis que nunca se retiran: nunca anular pagos y confirmaciones destructivas", () => {
-  for (const id of ["permiso-nunca-anular-pagos", "confirmar-acciones-destructivas", "confirmar-por-voz-sin-ventanas"])
+test("reglas de Luis que nunca se retiran: paridad y confirmaciones destructivas", () => {
+  for (const id of ["paridad-operativa", "permiso-anular-pagos", "confirmar-acciones-destructivas", "confirmar-por-voz-sin-ventanas"])
     assert.equal(NIZA_RULES.find(rule => rule.id === id)?.estado, "vigente", id);
 });
 
@@ -72,7 +72,7 @@ test("capa que habla: las reglas marcadas capaVoz se entregan completas", () => 
   const marked = activeNizaRules().filter(rule => rule.capaVoz);
   assert.ok(marked.length >= 4);
   for (const rule of marked) assert.ok(voice.includes(rule.capaVoz), rule.id);
-  assert.match(voice, /Nunca anules, elimines ni retires un pago/);
+  assert.match(voice, /Opera como el profesional autenticado/);
 });
 
 // ── 3. El texto que ya vive en instructivos largos y en el código no se reescribe sin querer ──────────────────────────────
@@ -95,7 +95,7 @@ test("guía por orden: la frase de ejemplo de cada regla la trae, sin que Niza t
     assert.ok(orderGuide(rule.ejemplo, "Inicio").length > 0, rule.id);
   }
   // Las reglas más críticas viajan en la guía aunque la frase toque varios temas.
-  assert.match(orderGuide("Anula el pago de Juan Pérez"), /\[permiso-nunca-anular-pagos\]/);
+  assert.match(orderGuide("Anula el pago de Juan Pérez"), /\[permiso-anular-pagos\]/);
   assert.match(orderGuide("Elimina ese control de la agenda"), /\[confirmar-acciones-destructivas\]/);
   assert.match(orderGuide("Guárdalo, déjalo listo el presupuesto"), /\[confirmar-presupuesto-guardalo\]/);
   assert.match(orderGuide("Muéstrame la receta de Juan Pérez"), /\[vista-telefono-solo-si-lo-pide\]/);
@@ -104,8 +104,20 @@ test("guía por orden: la frase de ejemplo de cada regla la trae, sin que Niza t
 
 test("consult_speakdent_manual y docs/NIZA-MANUAL.md también traen los arreglos registrados", () => {
   const answer = consultNizaManual({ query: "Anula el pago de Juan Pérez" });
-  assert.ok(answer.fixes?.some(fix => fix.id === "permiso-nunca-anular-pagos"));
+  assert.ok(answer.fixes?.some(fix => fix.id === "permiso-anular-pagos"));
   const doc = read("docs/NIZA-MANUAL.md");
   assert.equal(doc, nizaManualMarkdown(), "docs/NIZA-MANUAL.md desactualizado: node --experimental-strip-types scripts/niza-manual-md.mjs");
   for (const rule of NIZA_RULES) assert.ok(doc.includes("**" + rule.id + "**"), rule.id);
+});
+
+test("la consulta real de capacidades se dirige a paridad y el veto retirado no vuelve",()=>{
+  assert.equal(engineForOrder("Dime que cosas tienes bloqueo por speakdent?"),"directo");
+  assert.equal(engineForOrder("Qué bloqueos tiene mi agenda para mañana"),"gestion");
+  assert.doesNotMatch(orderGuide("Dime que cosas tienes bloqueo por speakdent?"),/list_agenda_blocks/);
+  assert.match(orderGuide("Dime que cosas tienes bloqueo por speakdent?"),/\[paridad-operativa\]/);
+  assert.match(orderGuide("No me refiero a bloqueos de agenda, sino a bloqueos que tiene speakdent y que no puedes gerenciar"),/\[paridad-operativa\]/);
+  assert.equal(NIZA_RULES.find(r=>r.id==="permiso-nunca-anular-pagos").estado,"retirada");
+  for(const text of [voiceLayerRules(),instructionsFor("todos","pantalla"),instructionsFor("todos","manos")]){
+    assert.doesNotMatch(text,/nunca anules.*pago|una persona a mano en la cartola/i);
+  }
 });

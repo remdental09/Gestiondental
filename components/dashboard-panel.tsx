@@ -174,8 +174,8 @@ export function DashboardPanel() {
             <Pie slices={d.pagos.income} money empty="Sin pagos registrados en el período."/>
             {d.pagos.incomeTotal > 0 && <p className="pb-3 text-center text-sm font-semibold text-[#342e44]">Total {clp(d.pagos.incomeTotal)}</p>}
           </Card>
-          <Card title="Devoluciones y anulaciones" info="Devoluciones de dinero y pagos anulados del período. Gestión Dental aún no registra devoluciones ni anulación de pagos.">
-            <p className="flex min-h-36 items-center justify-center px-4 text-center text-sm text-[#37353e]">No existen devoluciones ni anulaciones en el período seleccionado.</p>
+          <Card title="Devoluciones y anulaciones" info="La anulación de un registro de pago no devuelve dinero al paciente.">
+            <p className="flex min-h-36 items-center justify-center px-4 text-center text-sm text-[#37353e]">Las anulaciones se consultan en Finanzas y Auditoría, en la sección Auditoría general, según los permisos de la cuenta.</p>
           </Card>
           <Card title="Presupuestos" info="Planes creados en el mes según su estado actual: Pendientes (sin iniciar o expirados), Iniciados (con alguna prestación realizada) y Terminados (todo realizado o dado de alta).">
             <Pie slices={d.pagos.budgets} empty="Sin presupuestos creados en el período."/>
