@@ -46,7 +46,10 @@ function withoutOffer(said:string,question:string,today:string){
   if(o.reason)drop(`(?:de|del|por|motivo)(?: el| la| los| las)? ${literal(o.reason)}`);
   if(o.date){
     const [,week,day,month]=o.date,number="0?"+Number(day);
-    drop(`(?:(?:el|del|de) )?(?:dia )?(?:${week} )?(?:dia )?${number} de ${month}(?: (?:de|del) \\d{4})?`);
+    // La pregunta no lee el año, pero su día de la semana lo delata: el 31 de diciembre de 2026 es jueves y el de 2027, viernes.
+    const year=/ (?:de|del) (\d{4}) /.exec(text)?.[1];
+    const sameYear=!!year&&weekdays.split("|")[(new Date(Date.UTC(Number(year),months.split("|").indexOf(month),Number(day))).getUTCDay()+6)%7]===week;
+    drop(`(?:(?:el|del|de) )?(?:dia )?(?:${week} )?(?:dia )?${number} de ${month}${sameYear?`(?: (?:de|del) ${year})?`:""}`);
     drop(`(?:(?:el|del|de) )?(?:dia )?${week}(?: ${number})?`);drop(`(?:el|del) (?:dia )?${number}`);
     for(const word of ["pasado manana","manana","hoy"]){
       const iso=relativeDay(word,today)?.split("-");
@@ -80,8 +83,11 @@ export function confirmsUnlock(text:string,question="",today=chileToday()):boole
   return words.some(word=>yes.test(word)||orders.test(word))||/^ya(?: po| pues)?$/.test(main);
 }
 
-const names=new RegExp(`\\d|\\b(?:${weekdays}|${months}|hoy|manana|tarde|noche|solo|solamente|serie|todos|tambien|box|otr[ao]s?|dej[ae]\\w*|manten\\w*|bloque\\w*|desbloque\\w*|liber\\w*|quit\\w*|cambi\\w*|cancel\\w*|elimin\\w*|borr\\w*|si (?:puedes|se puede))\\b`);
+const names=new RegExp(`\\d|\\b(?:${weekdays}|${months}|hoy|manana|tarde|noche|solo|solamente|serie|todos|tambien|box|otr[ao]s?|dej[ae]\\w*|manten\\w*|bloque\\w*|desbloque\\w*|liber\\w*|quit\\w*|cambi\\w*|cancel\\w*|elimin\\w*|borr\\w*|retir\\w*|levant\\w*|sac(?:a|ar|al[oa])|abr(?:e|ir)|si (?:puedes|se puede)|despues|luego|cuando|antes|primero|(?:mas|todavia|aun) (?:tarde|rato)|otro momento)\\b|^(?:(?:si|ya|bueno|ah|digo|es|era) )*(?:el|la|los|las|ese|esa|lo) (?:de|del|que)\\b`);
 /** Otra frase, ya dada la respuesta, que nombra algo que podría cambiarla. Una conversación o un «gracias» no. */
 export function reopensUnlock(text:string,question="",today=chileToday()):boolean {
-  return names.test(withoutOffer(plain(text),question,today))&&!confirmsUnlock(text,question,today);
+  if(confirmsUnlock(text,question,today))return false;
+  const rest=withoutOffer(plain(text),question,today),other=rest.split(" ").filter(word=>word&&!around.has(word)&&!yes.test(word));
+  // Una respuesta breve que no es cortesía («vacaciones») puede estar nombrando otro bloqueo: se pregunta.
+  return names.test(rest)||!!other.length&&rest.split(" ").length<=3;
 }

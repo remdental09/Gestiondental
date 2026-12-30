@@ -133,14 +133,14 @@ for(const [flow,backupAt,completed,gateAt,cause] of rejections){
 const offer=describeLiveWrite(tool,{...args,day:"2026-12-31",reason:"Año nuevo"}),today="2026-12-30";
 test("la respuesta se coteja con la pregunta, no con una lista de frases",()=>{
   for(const t of ["Sí po","Claro","Correcto","Ya po","Sí, desbloquea el jueves","Desbloquea el jueves 31 de diciembre","Quita ese","Sí, bórralo","Sí, el de las diez",
-    "Sí, el de año nuevo","Sí, mañana","Sí, porque no viajo","Sí, de diez a once","Te dije que sí","Sí, desbloquea el 31 en el Box A","Quiero que lo desbloquees","¿Me desbloqueas el jueves?","¿Puedes desbloquear el jueves?"])
+    "Sí, el de año nuevo","Sí, mañana","Sí, porque no viajo","Sí, de diez a once","Te dije que sí","Sí, desbloquea el 31 en el Box A","Quiero que lo desbloquees","Sí, desbloquea el 31 de diciembre de 2026","¿Me desbloqueas el jueves?","¿Puedes desbloquear el jueves?"])
     assert.ok(confirmsUnlock(t,offer,today),t);
   for(const t of ["","Gracias","Perfecto","¿Sí?","¿Lo desbloqueo?","¿Cómo puedes desbloquear el jueves?","Sí, desbloquea el viernes","Sí. Desbloquea también el viernes","Sí, el 30","Sí, a las diez",
-    "Sí, el de las once","Sí, solo ese día","Sí, Box B","Quita la cita","Sí, déjalo bloqueado","Sí, si puedes","Sí, pasado mañana","Sí, ya no quiero","Sí, está bloqueado","Sí, porque mejor el viernes","Los dos","Que no lo quites",offer])
+    "Sí, el de las once","Sí, solo ese día","Sí, Box B","Quita la cita","Sí, déjalo bloqueado","Sí, si puedes","Sí, pasado mañana","Sí, ya no quiero","Sí, está bloqueado","Sí, porque mejor el viernes","Los dos","Que no lo quites","Sí, desbloquea el 31 de diciembre de 2027","Sí, el 31 de diciembre del 2027",offer])
     assert.ok(!confirmsUnlock(t,offer,today),t);
 });
 test("un «sí» ya dado sigue en pie tras otra frase, salvo que la niegue o cambie la propuesta",()=>{
-  for(const [later,stands] of [["Gracias",true],["Abra la boca, por favor",true],["Sí",true],["No, espera",false],["Mejor el viernes",false],["El 8 de julio",false],["Solo la tarde",false],["Déjalo",false]]){
+  for(const [later,stands] of [["Gracias",true],["Abra la boca, por favor",true],["Sí",true],["No, espera",false],["Mejor el viernes",false],["El 8 de julio",false],["Solo la tarde",false],["Déjalo",false],["El de vacaciones",false],["Vacaciones",false],["Retíralo después",false],["Más tarde",false],["Cuando termine",false],["El 31 de diciembre de 2027",false]]){
     const s=session();
     s.next();s.hear("Sí");s.next();s.hear(later);
     assert.equal(!(s.c.unlockProblem(s.call,undefined)??s.reply.problem(s.id)),stands,later);
