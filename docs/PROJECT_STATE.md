@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Motivo opcional al bloquear y desbloquear · 29 de diciembre de 2026
+
+En las dos ventanas de agenda se puede dejar el motivo vacío. El bloqueo conserva la etiqueta «Bloqueado» si no se indica uno. El motivo escrito al desbloquear se incluye en la actividad del equipo para ese retiro, sin alterar el bloqueo original ni las demás fechas. Niza pregunta una sola vez después de verificar la operación si el profesional aún no dio ni descartó el motivo. La respuesta posterior queda en la conversación, sin otra escritura ni confirmación. Siguen vigentes las comprobaciones del destino y del alcance de las series. Pruebas en tests/agenda-motivo-opcional.test.mjs, tests/mcp-agenda-blocks.test.mjs y tests/niza-dia-agenda.test.mjs.
+
 ## Tras un clic, Niza retoma con la orden siguiente · 29 de diciembre de 2026
 
 En el PC, un clic o una tecla mientras Niza trabaja la pausan. Para retomar, `resumesWork` exigía un verbo y un objeto de una lista: el registro del 29 de diciembre muestra seis llamadas rechazadas entre las 9:35 y las 9:37. Ahora, si la pausa vino de un clic o una tecla y Niza ya convirtió una frase nueva en una llamada, `readyForCall` solo comprueba que la frase no la contradiga. «Detente», el botón Detener y Esc dos veces conservan la exigencia anterior, y lo cancelado no revive. Además, «No, bloquea mañana» ordena, igual que al desbloquear. tests/niza-regla-comun-catalogo.test.mjs recorre todas las acciones que escriben del catálogo real, incluidas las futuras. Recorrido: scripts/test-niza-toma-control-browser.mjs. Falta voz real.

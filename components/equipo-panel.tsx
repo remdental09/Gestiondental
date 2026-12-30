@@ -209,9 +209,17 @@ const KIND_LABEL: Record<string, string> = {
 };
 const ROLE_SHORT: Record<string, string> = { titular: "Titular", admin: "Administrador", dentista: "Dentista", recepcion: "Recepción", asistente: "Asistente" };
 
+function withdrawalReason(kind: string, detail?: string) {
+  if (kind !== "agenda.desbloquear" || !detail) return null;
+  try {
+    const reason = JSON.parse(detail)?.unlockReason;
+    return typeof reason === "string" && reason ? <span className="basis-full break-words">Motivo del desbloqueo · {reason}</span> : null;
+  } catch { return null; }
+}
+
 /** Quién hizo cada cambio (citas, pagos, presupuestos, pacientes). Se carga solo al abrirlo. */
 function TeamActivity() {
-  type Event = { id: number; actor_email: string; actor_role: string; kind: string; at: string };
+  type Event = { id: number; actor_email: string; actor_role: string; kind: string; detail?: string; at: string };
   const [events, setEvents] = useState<Event[] | null>(null);
   const load = () => { if (events) return; fetch("/api/actividad", { cache: "no-store" }).then(async r => (r.ok ? await r.json() as { events?: Event[] } : { events: [] })).then(d => setEvents(d.events ?? [])).catch(() => setEvents([])); };
   return (
@@ -219,7 +227,7 @@ function TeamActivity() {
       <summary className="cursor-pointer font-medium text-[#594775]">Actividad del equipo (quién hizo cada cambio)</summary>
       {!events ? <p className="mt-2">Cargando…</p> : !events.length ? <p className="mt-2">Aún no hay cambios registrados.</p> : (
         <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{events.map(ev => (
-          <li key={ev.id} className="flex flex-wrap gap-x-2"><span className="text-[#6e6b7b]">{new Date(ev.at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}</span><span className="text-[#37353e]">{KIND_LABEL[ev.kind] ?? ev.kind}</span><span className="text-[#6e6b7b]">· {ev.actor_email} ({ROLE_SHORT[ev.actor_role] ?? ev.actor_role})</span></li>
+          <li key={ev.id} className="flex flex-wrap gap-x-2"><span className="text-[#6e6b7b]">{new Date(ev.at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}</span><span className="text-[#37353e]">{KIND_LABEL[ev.kind] ?? ev.kind}</span><span className="text-[#6e6b7b]">· {ev.actor_email} ({ROLE_SHORT[ev.actor_role] ?? ev.actor_role})</span>{withdrawalReason(ev.kind, ev.detail)}</li>
         ))}</ul>
       )}
     </details>

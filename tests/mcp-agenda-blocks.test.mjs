@@ -41,7 +41,7 @@ test('preview no escribe, identifica impacto y advierte cobertura Google',async(
  const p=await api.previewAgendaBlock('A',input);
  assert.equal(p.ready,true);assert.equal(p.affectedCount,2);assert.equal(p.affected.find(x=>x.ref==='cal:2').possible,true);
  assert.equal(p.googleCheck,'imported_only');assert.equal(blocks.length,0);
- assert.ok((await api.previewAgendaBlock('A',{...input,reason:''})).error);
+ assert.equal((await api.previewAgendaBlock('A',{...input,reason:''})).ready,true);
  assert.ok((await api.previewAgendaBlock('A',{...input,scope:'all'})).error);
 });
 test('bloqueo confirmado, revisión nueva si cambian citas, reintento idempotente y aislamiento',async()=>{
@@ -160,4 +160,24 @@ test("la relectura libera el turno de voz mientras Google sigue pendiente",async
  assert.equal((await api.removeAgendaBlock("A",remove,hold)).removed,false);
  assert.deepEqual(requests,[["A",b.id],["A",b.id]]);
  assert.equal(jobs.length,2);finish("sincronizado");await Promise.all(jobs);
+});
+
+test("motivo opcional al bloquear y desbloqueo con el dato original, sin otra escritura",async()=>{
+ for(const reason of [undefined,"","   ","Reunión"]){
+  const {api,blocks}=setup();
+  const order={...input,reason};
+  if(reason===undefined)delete order.reason;
+  const p=await api.previewAgendaBlock("A",order);
+  assert.equal(p.ready,true);
+  const created=await api.createAgendaBlock("A",{...order,boxName:p.normalized.boxName,previewToken:p.previewToken,confirmed:true});
+  assert.equal(created.verified,true);
+  assert.equal(created.block.reason,reason?.trim()||"Bloqueado");
+  const list=await api.listAgendaBlocks("A",{from:input.day,to:input.day});
+  const b=list.blocks[0];
+  const unlock={blockId:b.id,revision:b.revision,removeScope:"single",day:b.day,start:b.start,end:b.end,reason:b.reason,repeat:b.repeat,boxName:b.boxName,confirmed:true};
+  assert.equal((await api.removeAgendaBlock("A",{...unlock,reason:"Otra cosa"})).removed,false);
+  assert.equal((await api.removeAgendaBlock("A",unlock)).verified,true);
+  assert.equal(blocks.length,1);
+  assert.ok(blocks[0].removed);
+ }
 });
