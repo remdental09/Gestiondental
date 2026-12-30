@@ -127,6 +127,7 @@ type SaveRun = {
   handler:Handler|undefined;
   current:()=>boolean;
   confirmed:boolean;
+  serverTarget?:boolean;
   contextualRecovery?:boolean;
   /** La transcripción de la orden no llegó (voz): se sigue el camino del chat, una pregunta hablada atada al borrador exacto. */
   transcriptMissing?:boolean;
@@ -161,7 +162,13 @@ export async function runBudgetSave(options:SaveRun):Promise<Args> {
   const needsTarget=()=>!options.trustModelCall&&auth()==="direct"&&!options.editorControl&&!isActiveBudgetSaveRequest(options.text())&&!isBudgetUndefinedValueAuthorization(options.text())&&!validDraft(supplied.draftId)&&!validPatient(supplied.patientId);
   if(needsTarget()){trace?.add("context","failed");return resultOf(fail("draft_identity_required","Identifica el paciente o borrador exacto antes de guardar el presupuesto solicitado."));}
   trace?.add("input","ok");
-  const resolved=await resolveTarget(supplied,activePatient,handler,current,trace);
+  // El coordinador ya resuelve y relee el borrador en la misma operación.
+  // Solo omitir el viaje previo cuando la revisión exacta está vinculada.
+  const direct=options.serverTarget&&handler&&validDraft(supplied.draftId)&&validPatient(supplied.patientId)&&
+    (!activePatient||activePatient===supplied.patientId)&&typeof supplied.revision==="string"&&/^[1-9]\d*$/.test(supplied.revision);
+  const resolved:Resolution=direct?{args:{draftId:supplied.draftId,patientId:supplied.patientId,revision:supplied.revision,
+    ...(supplied.allowUndefinedValues===true?{allowUndefinedValues:true}:{})}}:
+    await resolveTarget(supplied,activePatient,handler,current,trace);
   if ("error" in resolved) {trace?.add("context",resolved.details?.needsChoice===true?"waiting":"failed");return resultOf(resolved);}
   if (!current()) {trace?.add("context","failed");return resultOf(stale());}
   trace?.add("context","ok");

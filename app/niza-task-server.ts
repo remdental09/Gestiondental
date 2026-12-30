@@ -1,4 +1,5 @@
-import {digest,liveTaskId,resultPhase,validTaskId,statusURL,type TaskStatus,type Delivery} from "../lib/niza-task.ts";
+import {offerReturn,waitForOwner} from "./niza-control-return.ts";
+import {digest,draftPath,liveTaskId,resultPhase,validTaskId,statusURL,type TaskStatus,type Delivery} from "../lib/niza-task.ts";
 import {safeId} from "../lib/niza-sideband.ts";
 import {attachReturn,type CallReturn} from "./niza-task-return.ts";
 
@@ -45,15 +46,30 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
   }else if(id.length===64)return fail("Falta la sesión.",403);
   // Idempotencia por orden, no por paciente. La huella incluye el destino,
   // revisión, permiso y argumentos exactos. No guarda JSON, nombres ni audio.
-  const fingerprint=await digest(JSON.stringify([id,request.method,url.pathname,url.search,raw]));
+  const fingerprintFor=(body:string)=>digest(JSON.stringify([id,request.method,url.pathname,url.search,body]));
+  const fingerprint=await fingerprintFor(raw);
+  let retried=false;
   const reservation=await db.prepare(`INSERT INTO niza_tasks(task_key,actor,space,role,fingerprint,phase,delivery,created_at)
     VALUES (?,?,?,?,?,'running','pending',?) ON CONFLICT(task_key) DO NOTHING`)
     .bind(id,...fields(s),fingerprint,now()).run();
   if(reservation.meta.changes!==1){
     const r=await receipt(db,s,id,now());
-    if(!r||r.fingerprint!==fingerprint)return fail("La orden ya pertenece a otro destino o contexto.");
-    return reply({duplicate:true,phase:r.phase,delivery:r.delivery,uncertain:r.phase!=="verified",
-      message:"Orden ya recibida. Consulta el resultado. No repitas la escritura."},409);
+    if(r?.fingerprint===fingerprint){
+      const duplicate=reply({duplicate:true,phase:r.phase,delivery:r.delivery,uncertain:r.phase!=="verified",
+        message:"Orden ya recibida. Consulta el resultado. No repitas la escritura."},409);
+      duplicate.headers.set("x-niza-delivery","duplicate");
+      duplicate.headers.set("x-niza-phase",r.phase);
+      return duplicate;
+    }
+    // Solo una llamada rechazada, sin escritura, puede tener reservada la
+    // huella exacta de su siguiente revisión. El cambio de estado es atómico.
+    if(r?.phase==="rejected"&&r.fingerprint==="revision:"+fingerprint){
+      const retry=await db.prepare(`UPDATE niza_tasks SET phase='running',delivery='pending',fingerprint=?
+        WHERE task_key=? AND actor=? AND space=? AND role=? AND phase='rejected' AND fingerprint=? AND created_at>?`)
+        .bind(fingerprint,id,...fields(s),r.fingerprint,now()-60000).run();
+      retried=retry.meta.changes===1;
+    }
+    if(!retried)return fail("La orden ya pertenece a otro destino o contexto.");
   }
   let wire:CallReturn|undefined,closed=false;
   const socket=live&&session&&call&&deps.apiKey&&headers.get("x-niza-return")==="sideband"&&data.approved===true&&
@@ -65,14 +81,25 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
     // el usuario real y aplica el mismo rol, validación, auditoría y relectura.
     const result=await deps.run(new Request(request.url,{headers,method:request.method,body:raw}));
     const value=await result.clone().json().catch(()=>null) as Record<string,unknown>|null;
-    const phase=resultPhase(result.status,value);
+    const phase=resultPhase(result.status,value,url.pathname,data);
     if(socket&&phase==="verified")await Promise.race([socket,pause(350)]);
     const owner=preview?deps.preview:wire;
     const deliver=(preview||phase==="verified")&&!!owner?.ready()&&session&&await active(db,s,session,now());
-    let delivery:Delivery=deliver?"sideband":"client";
-    const claimed=await db.prepare("UPDATE niza_tasks SET phase=?,delivery=? WHERE task_key=? AND phase='running' AND delivery='pending'")
-      .bind(phase,delivery,id).run();
+    const shared=!!session&&!!call&&phase==="verified"&&headers.get("x-niza-return")==="control"&&
+      await active(db,s,session,now())&&!!value&&await offerReturn(db,id,url.pathname,data,now(),value).catch(()=>false);
+    let delivery:Delivery=shared?"pending":deliver?"sideband":"client";
+    // composeWithRevision compara las filas antes de volver a pedir la operación.
+    // No se renueva una aceptación de precio ni se cambia ningún otro campo.
+    const safeRetry=!retried&&session&&call&&phase==="rejected"&&url.pathname===draftPath&&
+      data.op==="compose"&&data.target==="en_curso"&&!data.priceReview&&data.draftId&&
+      value?.ok===false&&value.reason==="stale_revision"&&value.conflict===true&&value.changed===false&&
+      !value.saved&&!value.uncertain&&!value.verified&&value.patientId===data.patientId&&value.draftId===data.draftId&&
+      typeof value.revision==="string"&&/^\d+$/.test(value.revision)&&Number(value.revision)>Number(data.revision);
+    const next=safeRetry?"revision:"+await fingerprintFor(JSON.stringify({...data,revision:value!.revision})):fingerprint;
+    const claimed=await db.prepare("UPDATE niza_tasks SET phase=?,delivery=?,fingerprint=? WHERE task_key=? AND phase='running' AND delivery='pending'")
+      .bind(phase,delivery,next,id).run();
     if(claimed.meta.changes!==1)throw new Error("Reserva no disponible");
+    if(shared)delivery=await waitForOwner(db,id).catch(()=>"uncertain" as const);
     if(deliver&&owner&&value){
       try{
         if(!owner.send(value))delivery=preview?"uncertain":"client";

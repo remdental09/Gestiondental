@@ -682,7 +682,7 @@ async function privateAppFetch(request: Request, env: OAuthEnv, context: Executi
     for(const name of [ACCESS_EMAIL_HEADER,ACCESS_OWNER_ID_HEADER,PERSONAL_ID_HEADER,SPACE_ROLE_HEADER,ACCESS_NAME_HEADER])
       inner.set(name,headers.get(name)!);
     return openPreview(request,env.OPENAI_API_KEY?.trim()??"",{
-      db:env.DB,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},origin,
+      db:env.DB,email:identity.email,developers:env.DEVELOPER_EMAILS,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},origin,
       authorize:async()=>{
         const who=await identify(request,env,context);
         if(who instanceof Response||who.owner.ownerId!==identity.owner.ownerId)return false;

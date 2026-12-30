@@ -337,6 +337,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: clinico. Ejemplo: «Abre la ficha de Ana y evoluciona la pieza 22». Origen: 2026-12-27: La ficha se halló y se bloqueó al abrirla: otro trozo de la orden descartaba la búsqueda y la propia apertura anulaba la frase completada por el respaldo de audio. Recorrido: scripts/test-niza-abrir-ficha-browser.mjs. Prueba: `tests/niza-abrir-ficha-orden-sigue.test.mjs`.
 - **voz-inicio-aislado**: Un fragmento no acredita una orden completa.
   - Motor: todos. Ejemplo: «Revisa mi grabación». Origen: 2026-12-28: El inicio aislado podía perderse al llegar tarde la primera transcripción del turno. Prueba: `tests/niza-biblioteca-voz.test.mjs`.
+- **presupuesto-comprobante-unico**: Consulta de arancel sin editar. Si priceProposed, usa la pregunta y sus argumentos exactos. Anuncia guardado solo con saved y verified. Anuncia el envío solo con sent y receiptVerified.
+  - Motor: presupuestos. Ejemplo: «Envía el presupuesto». Origen: 2026-12-30: En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante. Prueba: `tests/niza-control-unico.test.mjs`.
 
 ### Qué se muestra en pantalla
 

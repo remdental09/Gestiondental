@@ -33,7 +33,7 @@ test("las herramientas están registradas, se exigen ficha y revisión y no escr
  // La revisión ya no vive en React: la exige el motor persistente (pruebas de comportamiento en budget-draft-engine.test.mjs).
  const engine=readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8");
  assert.match(engine,/String\(expected\) !== draft\.revision/);
- assert.match(page,/draftRequest\(op,body\)/);
+ assert.match(page,/draftRequest\(op,body,request\)/);
  assert.match(page,/onBudgetAction=\{liveBudgetAction\}/);
  assert.match(route,/personalIdOf\(user\)/);
  assert.match(route,/loadVoiceTariffs\(owner\)/);
@@ -102,7 +102,7 @@ test("voz reutiliza PDF y envío reales, no llama a un motor alternativo",()=>{
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  assert.match(dialog,/matchesBudgetMailReview\(voiceReview.current/);
  assert.match(dialog,/if\(!approved\)return \{sent:false,question:/);
- assert.match(dialog,/return sendNow\(\)/);
+ assert.match(dialog,/return sendNow\(undefined,request,args.reviewId\)/);
  assert.match(dialog,/uncertainDelivery.current=true/);
  assert.match(panel,/waitBudgetDelivery\(patientId,budgetId,current\)/);
 });

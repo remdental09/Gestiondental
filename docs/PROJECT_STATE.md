@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Presupuestos y control de Niza · 30 de diciembre de 2026
+
+GPT-Live 1.2 conserva el audio en WebRTC. El canal de control comparte una conexión Sideband con el diagnóstico cuando está autorizado. El Worker reserva la orden y ejecuta composición, cambios, guardado, preparación del PDF y correo con los permisos de la sesión. Solo la respuesta comprobada puede tomar el turno de voz. Si se pierde el canal antes de tomarlo, responde el cliente. Si se corta durante la entrega, se consulta el estado y se evita repetir la escritura.
+
+La interfaz sigue recogiendo la orden, la revisión y la confirmación. Un precio sin respaldo en el parcial se propone para ese borrador y revisión. El arancel queda intacto hasta aceptar la propuesta. Las negativas y cifras contradictorias impiden aplicarla. El Centro distingue la coordinación del dispositivo, del servidor y la entrega por Sideband cuando hay evidencia de ruta. Los registros anteriores no se reclasifican.
+
+Para reproducir el caso de voz, ejecutar también el laboratorio de presupuestos con la opción `--control-only` después de compilar. Usa datos aislados, perfiles de navegador y voz simulada. La validación de micrófonos, red celular y salida audible requiere dispositivos físicos.
+
 ## Niza y GPT-Live 1.2 · 30 de diciembre de 2026
 
 La retirada inequívoca de una orden prevalece sobre su repetición y la cortesía final. Un rechazo tardío de Responses invalida la actualización de motor correspondiente.

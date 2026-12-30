@@ -204,3 +204,79 @@ test("cliente tras pérdida HTTP: pide solo el estado propio y un 503 con advert
   assert.deepEqual(urls,["/api/live/action",statusURL,"/api/clinical"]);
   assert.doesNotMatch(JSON.stringify([...memory]),/2099|test_session|desbloquea/i);
 });
+
+// 30-dic 02:01. En iOS estaban activas las señales de observación y todos
+// los resultados quedaron a cargo del cliente. Se reproduce la carrera en SQLite.
+test("un canal activo devuelve el comprobante solo al cerrar la llamada correcta",async()=>{
+  for(const variant of ["save","draftOnly","mail","compose","denied","interrupt","other","lost","wrong","wrongPatient","pending"]){
+    const f=fixture(),sent=[],mail=variant==="mail",compose=variant==="compose";
+    f.sql.exec(readFileSync(new URL("../drizzle/0088_niza_sideband_returns.sql",import.meta.url),"utf8"));
+    const name=mail?"send_budget_email":compose?"make_budget":"save_budget_draft";
+    const args=mail?{budgetId:17,reviewId:"offer",patientId:4}:compose?
+      {patientId:4,target:"nuevo",items:[{treatment:"control-local",price:"123 mil"}],save:true}:
+      {draftId:"draft7",patientId:4,revision:"1"};
+    const proof={digest:"d".repeat(64),issuedAt:new Date().toISOString(),to:"recipient@example.test",from:"sender@example.test"};
+    const body=mail?{...args,confirmation:proof}:{...args,op:compose?"compose":"save"};
+    const url=origin+(mail?"/api/presupuesto/enviar":"/api/presupuesto/borradores");
+    const result=mail?{ok:true,...proof,receiptId:crypto.randomUUID()}:
+      {ok:true,verified:true,saved:true,patientId:4,draftId:"draft7",budgetId:17,pending:variant==="pending"};
+    let writes=0;
+    const deps={...f,run:async()=>{writes++;return Response.json(result)},origin,authorize:async()=>variant!=="denied"};
+    const watch=observePreview({send:text=>{sent.push(JSON.parse(text));if(variant==="lost")throw Error("network")}},session,deps);
+    const emit=e=>watch.listen(JSON.stringify({type:"response.event",session_id:session,event:e}));
+    await emit({type:"response.created",response:{id:"r"}});
+    await emit({type:"response.output_item.done",response_id:"r",item:{type:"function_call",name,call_id:call,
+      arguments:JSON.stringify(variant==="wrong"?{...args,revision:"9"}:variant==="wrongPatient"?{draftId:args.draftId,patientId:8}:
+        variant==="draftOnly"?{draftId:args.draftId}:args)}});
+    const end=emit({type:"response.completed",response:{id:"r",status:"completed"}}).catch(e=>{assert.equal(variant,"lost");});
+    if(variant==="interrupt")await emit({type:"input_audio_buffer.speech_started"});
+    if(variant==="other")await emit({type:"response.created",response:{id:"another"}});
+    const req=()=>new Request(url,{method:"POST",headers:{...Object.fromEntries(request().headers),"x-niza-return":"control"},body:JSON.stringify(body)});
+    const response=await runTask(req(),deps);
+    await end;
+    const good=["save","draftOnly","mail","compose"].includes(variant);
+    assert.equal(response.headers.get("x-niza-delivery"),good?"sideband":variant==="lost"?"uncertain":"client",variant);
+    assert.equal(sent.length,good?2:variant==="lost"?1:0,variant);
+    if(good){
+      const receipt=JSON.parse(sent[0].item.output);
+      assert.equal(mail?receipt.receiptVerified:receipt.verified,true);
+      assert.equal(sent[0].item.call_id,call);
+      assert.doesNotMatch(JSON.stringify(sent),/123 mil|draft7|patientId|@example/);
+    }
+    assert.equal((await runTask(req(),deps)).status,409);
+    assert.equal(writes,1);
+    assert.doesNotMatch(JSON.stringify(f.sql.prepare("SELECT * FROM niza_sideband_returns").all()),/draft7|control-local|@example/);
+    watch.close();
+  }
+});
+
+test("el reintento por revisión conserva la llamada y solo admite el cambio exacto sin escritura",async t=>{
+  const {composeWithRevision,rememberBudget}=await import("../lib/niza-budget-revision.ts");
+  const {taskFetch}=await import("../lib/niza-task-client.ts");
+  const url="/api/presupuesto/borradores",calls=[],live={session,call,sideband:false};
+  const draft={ok:true,patientId:7,draftId:"d",revision:"2",status:"draft",items:[{label:"Control",amount:0}]};
+  const input={op:"compose",patientId:7,draftId:"d",target:"en_curso",items:[{index:0,price:"85 mil"}],save:true};
+  const stale={...draft,ok:false,changed:false,conflict:true,reason:"stale_revision",revision:"3"};
+  const deps={...fixture(),run:async req=>{
+    const args=await req.json();calls.push(args);
+    return Response.json(calls.length===1?stale:{ok:true,verified:true,saved:true,patientId:7,draftId:"d",budgetId:12});
+  }};
+  t.mock.method(globalThis,"fetch",async(path,init)=>{
+    const h=new Headers(init.headers);h.set("origin",origin);
+    return runTask(new Request(origin+path,{...init,headers:h}),deps);
+  });
+  const send=body=>taskFetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)},live);
+  const result=await composeWithRevision(rememberBudget([],draft,1),input,1,()=>true,async body=>{
+    if(body.revision==="3"){
+      for(const patch of [{draftId:"e"},{patientId:8},{revision:"4"},{items:[{index:0,price:"95 mil"}]},{save:false}]){
+        assert.equal((await send({...body,...patch})).status,409);
+      }
+    }
+    return (await send(body)).json();
+  });
+  assert.equal(result.verified,true,JSON.stringify(result));
+  assert.deepEqual(calls.map(c=>c.revision),["2","3"]);
+  for(const body of calls)assert.equal((await send(body)).status,409);
+  assert.equal(calls.length,2);
+  assert.equal((await (await runTask(status(),deps)).json()).phase,"verified");
+});

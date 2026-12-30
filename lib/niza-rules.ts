@@ -1527,6 +1527,15 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-29", motivo: "Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. A las 23:42 pidió bajar los controles: otra frase oída después de la orden rechazaba 62 de 63 acciones que escriben; ahora se hace o se pregunta. El 30-dic se corrigió que una retirada con cortesía se tomara por repetición (#1308)." },
     prueba: "tests/niza-duda-pregunta.test.mjs", estado: "vigente",
   },
+  {
+    id: "presupuesto-comprobante-unico", tipo: "motor", motores: "presupuestos",
+    orden: ["presupuesto", "cotizacion"], ejemplo: "Envía el presupuesto",
+    regla: "Consulta de arancel sin editar. Si priceProposed, usa la pregunta y sus argumentos exactos. Anuncia guardado solo con saved y verified. Anuncia el envío solo con sent y receiptVerified.",
+    capaVoz:"Anuncia solo lo verificado. Envío exige sent y receiptVerified.",
+    codigo: { archivo: "lib/niza-receipts.ts", contiene: "export function checkedAnnouncement" },
+    origen: { fecha: "2026-12-30", motivo: "En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante." },
+    prueba: "tests/niza-control-unico.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

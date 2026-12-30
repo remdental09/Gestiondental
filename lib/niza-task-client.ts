@@ -1,4 +1,4 @@
-import {liveTaskId,validTaskId,statusURL,taskPath,type TaskStatus} from "./niza-task.ts";
+import {draftPath,liveTaskId,validTaskId,statusURL,taskPath,type TaskStatus} from "./niza-task.ts";
 
 // Solo referencias opacas en la pestaña. Nunca guardar aquí el cuerpo de una orden.
 const key="speakdent.tasks.v1";
@@ -21,7 +21,9 @@ export async function taskStatus(id:string):Promise<TaskStatus|undefined>{
   const r=await fetch(statusURL,{method:"POST",credentials:"same-origin",cache:"no-store",
     headers:{"x-niza-task":id}}).catch(()=>undefined);
   if(!r?.ok)return;
-  return await r.json().catch(()=>undefined) as TaskStatus|undefined;
+  const value=await r.json().catch(()=>undefined) as TaskStatus|undefined;
+  if(value&&["running","verified","answered","rejected","uncertain"].includes(value.phase)&&
+    ["client","sideband","pending","uncertain"].includes(value.delivery))return value;
 }
 export function watchTasks(notice:(s:string)=>void){
   let closed=false,busy=false,attempt=0,timer:ReturnType<typeof setTimeout>|undefined;
@@ -62,7 +64,7 @@ export function watchTasks(notice:(s:string)=>void){
   };
 }
 
-type LiveCall={session:string;call:string;sideband:boolean};
+export type LiveCall={session:string;call:string;sideband:boolean};
 export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:LiveCall){
   if(typeof url!=="string"||!taskPath(url.split("?")[0])||!init||typeof init.body!=="string"||
     !["POST","PUT","PATCH","DELETE"].includes(init.method??""))return fetch(url,init);
@@ -70,12 +72,13 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
   if(!headers.get("content-type")?.startsWith("application/json"))return fetch(url,init);
   const data=JSON.parse(init.body);
   if(url==="/api/live/action"&&data?.approved!==true&&!(live&&data?.name==="preview_agenda_block"))return fetch(url,init);
+  if(url===draftPath&&["list","get","status","validate","remember"].includes(data?.op))return fetch(url,init);
   const id=live?await liveTaskId(live.session,live.call):crypto.randomUUID();
   headers.set("x-niza-task",id);
   if(live){
     headers.set("x-niza-session",live.session);
     headers.set("x-niza-call",live.call);
-    if(live.sideband)headers.set("x-niza-return","sideband");
+    if(live.sideband)headers.set("x-niza-return","control");
   }
   remember(id,true);inFlight.add(id);
   try{
@@ -84,7 +87,14 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
       // Un error puede informar qué parte se guardó. Preservar exactamente
       // esa respuesta y consultar por separado si quedó un efecto pendiente.
       const info=await r.clone().json().catch(()=>null);
-      if(info&&typeof info==="object")return r;
+      if(info&&typeof info==="object"){
+        if(live?.sideband&&!r.headers.has("x-niza-delivery")){
+          const safe=new Response(r.body,r);
+          safe.headers.set("x-niza-delivery","uncertain");
+          return safe;
+        }
+        return r;
+      }
       throw new Error("No se pudo comprobar la respuesta.");
     }
     // Consumir el cuerpo antes de soltar la referencia: pueden llegar las
@@ -94,13 +104,23 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
     return r;
   }catch{
     const state=await taskStatus(id).catch(()=>undefined);
+    if(state?.phase==="verified"&&url===draftPath&&typeof data.draftId==="string"&&data.op==="save"){
+      // El estado técnico no contiene el folio. Releer sin repetir un POST de guardado.
+      const read=await fetch(draftPath,{method:"POST",credentials:"same-origin",cache:"no-store",
+        headers:{"content-type":"application/json"},body:JSON.stringify({op:"get",draftId:data.draftId,patientId:data.patientId})}).catch(()=>null);
+      const draft=await read?.json().catch(()=>null) as Record<string,unknown>|null|undefined;
+      if(read?.ok&&draft?.ok&&draft.saved===true&&draft.draftId===data.draftId&&draft.patientId===data.patientId&&Number.isSafeInteger(draft.savedBudgetId))
+        return Response.json({ok:true,saved:true,verified:true,recovered:true,draftId:draft.draftId,budgetId:draft.savedBudgetId,patientId:draft.patientId},
+          {headers:{"x-niza-delivery":state.delivery,"x-niza-phase":state.phase}});
+    }
     if(state?.phase==="verified")return Response.json({verified:true,recovered:true,targetStateVerified:true,
       ...(url==="/api/live/action"?{saved:true,...(data.name==="remove_agenda_block"?{removed:true,blockId:data.args.blockId,
         ...(data.args.removeScope==="occurrence"?{seriesPreserved:true,occurrenceDay:data.args.occurrenceDay}:{})}:{})}:{}),
       message:"SpeakDent verificó la orden antes del corte. Actualiza la vista sin repetirla."},
       {headers:{"x-niza-delivery":state.delivery,"x-niza-phase":state.phase}});
     // Si la entrega a Live quedó incierta, no disputar el turno por WebRTC.
-    return Response.json({uncertain:true,verificationUnavailable:true,error:"Resultado pendiente. Consulta el registro antes de repetir."},
+    return Response.json({uncertain:true,verificationUnavailable:true,
+      ...(url===draftPath&&!state?{offline:true,reason:"offline"}:{}),error:"Resultado pendiente. Consulta el registro antes de repetir."},
       {status:503,headers:{"x-niza-delivery":live?.sideband?(state?.delivery??"uncertain"):"client"}});
   }finally{
     inFlight.delete(id);
@@ -108,15 +128,3 @@ export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:Live
   }
 }
 export const commandFetch:typeof fetch=(url,init)=>taskFetch(url,init);
-
-// El móvil enlaza la sesión y no envía argumentos por este canal.
-// Si no hay conexión lateral, la lectura HTTP compite con la misma clave.
-export function openTaskControl(session:string){
-  try{
-    const url=new URL("/api/live/task-control",location.href);
-    url.protocol="wss:";
-    const control=new WebSocket(url);
-    control.addEventListener("open",()=>{if(control.readyState===WebSocket.OPEN)control.send(session);});
-    return {close:()=>{try{control.close();}catch{/* cerrada */}}};
-  }catch{return undefined;}
-}

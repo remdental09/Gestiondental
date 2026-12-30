@@ -119,6 +119,8 @@ export class TurnEffects {
       v.verified===true||v.pressed===true||v.discarded===true||v.applied===true||Number(v.applied)>0){
     entry.state=v.verified===true?"done":"reported";return;
    }
+   // Se preparó el borrador con el arancel. Solo el valor propuesto sigue pendiente.
+   if(v.priceProposed===true&&v.prepared===true){entry.state="reported";return;}
    if(v.needsVoiceConfirmation||v.needsConfirmation||v.question||v.nextQuestion||v.needsChoice||v.blocked||v.cancelled||
       v.needsPriceDecision||v.executed===false||v.retryWithHigherReasoning){this.seen.delete(key);return;}
    entry.state=v.ready===true||v.done===true||v.prepared===true||v.ok===true?"reported":"uncertain";

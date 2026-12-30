@@ -26,6 +26,7 @@ export function rememberBudget(history: BudgetHistory, data: Data, scope: number
 // Una revisión anterior solo sirve si conocemos la fila exacta antes y después.
 // Nunca reasignar un índice por parecido ni extender un permiso de guardado a otro plan.
 export function bindBudgetRevision(history: BudgetHistory, input: Data, scope: number, edit = false) {
+  if(input.priceReview===true)return false;
   const latest = history[0];
   if (!latest || latest.scope !== scope || input.patientId !== latest.patientId || input.draftId !== latest.draftId ||
       input.budgetId != null || input.allowUndefinedValues || input.title != null || input.discountPercent != null) return false;

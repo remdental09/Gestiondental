@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {mkdir} from "node:fs/promises";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
-import {createHash} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {PDFDocument} from "pdf-lib";
 import {createServer} from "vite";
 import react from "@vitejs/plugin-react";
@@ -35,7 +35,8 @@ try{
     if(route.request().method()==="GET")return uncertain?route.fulfill({status:409,json:{uncertain:true,error:"Envío pendiente de verificar",pending:{receiptId:"fake-receipt",state:"uncertain",createdAt:"2026-12-12",canReconcile:true}}}):route.fulfill({json:{preview:{to:"paciente@example.test",from:"clinica@example.test"}}});
     sent++;payload=route.request().postDataJSON();
     if(uncertain)return route.fulfill({status:502,json:{error:"Resultado incierto ficticio"}});
-    return route.fulfill({json:{ok:true,to:"paciente@example.test"}});
+    return route.fulfill({json:{ok:true,to:"paciente@example.test",from:"clinica@example.test",
+      issuedAt:payload.confirmation.issuedAt,digest,receiptId:randomUUID(),replayed:false}});
    }
    if(url.pathname.startsWith("/api/"))return route.fulfill({status:403,json:{error:"No corresponde al fixture"}});
    return route.continue();
@@ -73,7 +74,7 @@ try{
   const stale=await voice("send_budget_email",{reviewId:prep.reviewId,confirmationId:question.confirmationId});assert.equal(stale.sent,false);assert.equal(sent,0);
   const prep2=await voice("prepare_budget_email");assert.equal(prep2.prepared,true,JSON.stringify(prep2));
   const q2=await voice("send_budget_email",{reviewId:prep2.reviewId});assert.equal(q2.needsVoiceConfirmation,true,JSON.stringify(q2));assert.equal(sent,0);
-  const done=await voice("send_budget_email",{reviewId:prep2.reviewId,confirmationId:q2.confirmationId});assert.equal(done.sent,true,JSON.stringify(done));assert.equal(sent,1);
+  const done=await voice("send_budget_email",{reviewId:prep2.reviewId,confirmationId:q2.confirmationId});assert.equal(done.sent,true,JSON.stringify(done));assert.equal(done.receiptVerified,true);assert.ok(done.receiptId);assert.equal(sent,1);
   assert.equal(payload.mode,"total");assert.equal(payload.budgetId,99);assert.equal(payload.confirmation.digest,digest);assert.equal(payload.confirmation.to,"paciente@example.test");
   const replay=await voice("send_budget_email",{reviewId:prep2.reviewId,confirmationId:q2.confirmationId});assert.equal(replay.sent,false,JSON.stringify(replay));assert.equal(sent,1);
   const closeReview=await voice("prepare_budget_email");assert.equal(closeReview.prepared,true,JSON.stringify(closeReview));

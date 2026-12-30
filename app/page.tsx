@@ -1703,7 +1703,7 @@ export default function Home(){
       origin.patientId===selectedIdRef.current&&origin.mode===modalRef.current&&!budgetHiddenRef.current?origin:null;
   };
   const visibleBudgetChanged=()=>({ok:false,saved:false,reason:"editor_changed",message:"Cambió el editor de presupuesto. No se guardó nada; vuelve a indicar qué borrador quieres guardar."});
-  const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown):Promise<Record<string,unknown>>=>{
+  const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,request:typeof fetch=commandFetch):Promise<Record<string,unknown>>=>{
     if(name==="get_visible_budget_draft"){
       if(!tabAllowed(spaceRole,"presupuestos"))return {ok:false,reason:"permission",message:"Tu rol no permite acceder a Presupuestos en esta clínica."};
       const origin=visibleBudgetOrigin(args.editorKey);
@@ -1743,14 +1743,14 @@ export default function Home(){
     }
     if(name==="save_budget_draft"&&!approved)return {ok:true,saved:false,question:"¿Guardo el presupuesto?"};
     const body:Record<string,unknown>={...target,channel:"niza"};
-    for(const key of ["budgetId","title","newDraft","revision","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","expectedDiscardVersions","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
+    for(const key of ["budgetId","title","newDraft","revision","priceReview","operation","index","row","notes","allowUndefinedValues","includeClosed","draftIds","contentNeedsConfirmation","confirmed","expectedDiscardVersions","target","items","discountPercent","save"])if(args[key]!==undefined)body[key]=args[key];
     if(op==="edit"&&tariff)body.tariff=tariff;
     if(op==="edit"||op==="compose")body.numbering=voiceNumbering;
     const saves=op==="save"||op==="compose"&&args.save===true;
     if(op==="protocol")body.protocolRows=protocolRows;
     if(saves){savingRef.current=true;setSaving(true);}
     let result:DraftResponse;
-    try{result=await draftRequest(op,body);}finally{if(saves){savingRef.current=false;setSaving(false);}}
+    try{result=await draftRequest(op,body,request);}finally{if(saves){savingRef.current=false;setSaving(false);}}
     reflectShownDraft(result);
     if(op!=="list"&&op!=="status"&&op!=="get"&&op!=="validate")window.dispatchEvent(new Event("gd-budget-drafts-changed"));
     if((op==="save"||op==="compose")&&result.saved===true&&result.verified===true&&typeof result.patientId==="number"){
@@ -1776,8 +1776,8 @@ export default function Home(){
     try{const r=await fetch("/api/clinical",{cache:"no-store",credentials:"same-origin"});if(r.ok){const loaded=await r.json() as ClinicalLoadResponse;applyClinicalLoad(loaded);return pick(loaded.budgets as Budget[]);}}catch{/* sin conexión */}
     return undefined;
   };
-  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,previewCurrent?:()=>boolean):Promise<Record<string,unknown>>=>{
-    if(name==="get_visible_budget_draft"||budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows);
+  const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,previewCurrent?:()=>boolean,request:typeof fetch=commandFetch):Promise<Record<string,unknown>>=>{
+    if(name==="get_visible_budget_draft"||budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows,request);
     if(name==="remember_budget_preview"){void draftRequest("remember",{patientId:args.patientId,budgetId:args.budgetId,operation:"preview_budget_pdf",pdf:String(args.pdf??"")});return {ok:true};}
     if(name==="print_budget"){
       // Impresión separada de la vista previa: se genera el PDF exacto del folio y va a SpeakDent Print.
@@ -1830,7 +1830,7 @@ export default function Home(){
         return {ok:true,located:true,navigationStarted:true,opened:true,budgetId:budget.id,mode:budget.items.length>0&&budget.items.every(item=>item.amount===0)?"no-prices":"detailed"};
       }
       const mode=budget.items.length>0&&budget.items.every(item=>item.amount===0)?"no-prices":"detailed";
-      const delivered=await budgetMail.current.run(name,args,approved,{request:fetch,active:()=>budgetScopeRef.current===scope,scope,patientId:queryPatient.id,budgetId:budget.id,mode});
+      const delivered=await budgetMail.current.run(name,args,approved,{request,central:true,active:()=>budgetScopeRef.current===scope,scope,patientId:queryPatient.id,budgetId:budget.id,mode});
       if(name==="send_budget_email"&&(delivered.sent===true||delivered.uncertain===true))void draftRequest("remember",{patientId:queryPatient.id,budgetId:budget.id,operation:"send_budget_email",delivery:delivered.sent===true?"accepted":"uncertain"});
       return delivered;
     }
