@@ -116,6 +116,14 @@ function professionalName(selector:string){
   return name.replace(/(?:^| )(?:(?:para|de) )?(?:(?:el|del) )?(?:dia )?(?:hoy|(?:pasado )?manana|(?:proximo )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|\d{4}-\d{2}-\d{2}|\d{1,2}(?:[/-]\d{1,2}(?:[/-]\d{4})?| de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: (?:de |del )?\d{4})?)?)$/,"").trim();
 }
 
+// Un tramo dentro del bloqueo: horas, medias jornadas o «de diez a doce».
+const partOfDay=/\d:\d|\b(?:mediodia|medio dia|media (?:hora|jornada)|horas?|rato|tramo|mitad|parte|primeras|ultimas|temprano|(?:de|entre|desde) (?:las? )?\w+ (?:a|y|hasta) (?:las? )?(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)|a las? \w+)\b/;
+/** Repetir el horario completo del bloqueo («de 08:00 a 20:00») no lo reduce. */
+function withoutOwnHours(text:string,b:AgendaBlock){
+  const hour=(time:string)=>{const [h,m]=time.split(":");return `0?${Number(h)}${m==="00"?"(?::00)?":":"+m}`;};
+  return b.start&&b.end?text.replace(new RegExp(`(?<![\\p{L}\\d])(?:de|desde) (?:las? )?${hour(b.start)} (?:a|hasta) (?:las? )?${hour(b.end)}(?![:\\d])`,"giu")," "):text;
+}
+
 /** Una sola espera para la orden de una fecha, nunca para confirmar una serie. */
 export function singleAgendaChange(name:string,args:Data){
   if(args.confirmationId!==undefined||args.answer!==undefined)return false;
@@ -199,12 +207,21 @@ export class ListedDayUnlock {
     const p=this.last;
     if(!p||!p.complete||p.scope!==ctx.scope||p.patient!==ctx.patient||day<today||day<p.from||day>p.to||now<p.at||now-p.at>600000)return;
     const blocks=p.blocks.filter(b=>b&&isIsoDay(b.day)&&blockOccursOn(b,day));
-    const id=(said:string,answers:boolean)=>declinesClinicalWrite(said)||voiceWithdrawal("remove_agenda_block","effect",said)?undefined:namedBlock(said,blocks,answers);
-    const words=(said:string)=>blocks.reduce((rest,b)=>fold(b.reason??"")?rest.split(fold(b.reason)).join(" "):rest,fold(said));
     // «El de año nuevo», sin verbo, solo vale si contesta a una pregunta o completa la orden de desbloquear.
     const answer=ctx.latest??(ctx.asked&&/\?\s*$/.test(ctx.asked)&&proposedUnlock(ctx.asked)?text:undefined);
-    const found=(answer!==undefined?id(answer,true):undefined)??id(text,false);
-    return found!==undefined&&dateMatches(words(text),day,today)?blocks.find(b=>b.id===found):undefined;
+    const found=blocks.filter(b=>{
+      const reason=fold(b.reason??"");
+      if(!reason)return false;
+      const full=(said:string)=>withoutOwnHours(said,b);
+      const id=(said:string,answers:boolean)=>declinesClinicalWrite(said)||voiceWithdrawal("remove_agenda_block","effect",said)?undefined:namedBlock(full(said),blocks,answers);
+      // Nombrar el bloqueo no autoriza a retirarlo entero si se pidió solo una parte u otra fecha.
+      const fits=[text,...(ctx.latest===undefined?[]:[ctx.latest])].every(said=>{
+        const rest=blocks.reduce((left,x)=>fold(x.reason??"")?left.split(fold(x.reason)).join(" "):left,fold(full(said)));
+        return dateMatches(rest,day,today)&&!partOfDay.test(rest);
+      });
+      return fits&&((answer!==undefined?id(answer,true):undefined)??id(text,false))===b.id;
+    });
+    return found.length===1?found[0]:undefined;
   }
   // 7f9aaf01. Live puede pedir retirar antes de listar. Solo se adelanta
   // una lectura. Para «ese día» hace falta la creación comprobada del canal.

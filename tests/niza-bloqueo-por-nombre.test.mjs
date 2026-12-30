@@ -24,7 +24,7 @@ const run=(text,{blocks=two,args={},ctx={},reread=true}={})=>{
 test("se quita el bloqueo nombrado por su motivo, aunque un nombre contenga al otro",()=>{
   for(const [text,id] of [["Quita el de año nuevo y deja el de feliz año nuevo",1],["Quita el de feliz año nuevo",2],["Deja el de feliz año nuevo y quita el de año nuevo",1],
     ["Elimina «Año Nuevo»",1],["Sí, quita el de año nuevo",1],["¿Puedes quitar el de feliz año nuevo?",2],["Saca el de año nuevo por favor",1],
-    ["Quita el bloqueo de año nuevo y deja el de feliz año nuevo",1],["Quita el de año nuevo del 1 de enero",1]])
+    ["Quita el bloqueo de año nuevo y deja el de feliz año nuevo",1],["Quita el de año nuevo del 1 de enero",1],["Quita el de año nuevo del día primero de enero",1]])
     assert.equal(run(text),id,text);
 });
 test("un «sí» o el nombre solo contestan a lo que Niza acaba de preguntar",()=>{
@@ -46,6 +46,14 @@ test("una negativa, una corrección, otra fecha, un tramo u otro bloqueo no libe
     assert.equal(typeof run(text),"string",text);
     if(text.startsWith("No"))assert.equal(typeof run(text,{ctx:{asked}}),"string",text);
   }
+  for(const part of ["de 10:00 a 12:00","de 8:00 a 12:00","de 10 a 12","de diez a doce","de una a dos","entre las 10 y las 12","a las 10","el mediodía","media jornada","las primeras horas","de 1 a 1"]){
+    assert.equal(typeof run("Quita el de año nuevo "+part),"string",part);
+    assert.equal(typeof run("Quita el bloqueo de año nuevo "+part),"string",part);
+    assert.equal(typeof run("Desbloquea el 1 de enero",{ctx:{latest:"el de año nuevo "+part,since:1}}),"string",part);
+    assert.equal(typeof run("Sí",{ctx:{asked:"¿Quieres que quite el de «Año Nuevo» "+part+"?"}}),"string",part);
+  }
+  assert.equal(run("Quita el de año nuevo de 08:00 a 20:00"),1,"el horario completo");
+  assert.equal(run("Sí",{ctx:{asked:"¿Quieres que quite el bloqueo «Año Nuevo» del 1 de enero, de 8 a 20?"}}),1);
   assert.equal(run("Quita el de año nuevo",{args:{blockId:2}}),"unlock_identity","Niza eligió otro");
   assert.equal(typeof run("Quita el de año nuevo",{blocks:[block(1,"Año nuevo"),block(3,"año nuevo")]}),"string","dos con el mismo nombre");
   assert.equal(run("Quita el de año nuevo",{ctx:{scope:2}})===1,false);

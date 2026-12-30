@@ -247,6 +247,6 @@ test("otra voz no borra la negativa ya grabada; tampoco puede autorizar",async()
 });
 test("la respuesta cortada no cruza de ficha, no retiene más de 4,5 s y cede ante el final nativo",async()=>{
  const a=answerRig();a.frames(24);a.frames(4,true);a.move();a.frames(1);assert.equal(a.r.hearingCut(),false);await a.finish("Sí, no guardes");assert.deepEqual(a.cut,[]);
- const b=answerRig();b.frames(24);b.frames(4,true);b.wait(4501);assert.equal(b.r.hearingCut(),false);
+ const b=answerRig();b.frames(24);b.frames(4,true);b.wait(4501);assert.equal(b.r.hearingCut(),false);await b.finish("Sí, no guardes");assert.equal(b.cut.length,1,"un «no» tardío todavía detiene");
  const c=answerRig();c.frames(24);c.r.nativeFinal();assert.equal(c.r.hearingCut(),false);assert.equal(c.signal.aborted,true);
 });

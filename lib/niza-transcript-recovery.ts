@@ -145,6 +145,7 @@ export class TranscriptRecovery {
     if(cut?.clip!==c)return;
     this.cut=undefined;
     if(!c.question||cut.controller.signal.aborted||!this.env.valid()||cut.scope!==this.env.scope()||text.length>600)return;
+    // El plazo limita la espera, no el «no»: si llega tarde y aún no se escribió, igual detiene. Nunca autoriza.
     // Sin palabras de Live, el turno de la respuesta es el siguiente al de la pregunta.
     this.env.cutAnswer?.({question:c.question,turn:stamp.partial?stamp.turn:stamp.turn+1},text);
   }
