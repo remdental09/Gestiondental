@@ -58,7 +58,7 @@ const cases=[
  {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,writes:1},
  {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",partial:true,writes:1},
  {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,cancel:true,writes:0},
- {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,correction:"El 8 de julio de 2099",writes:0},
+ {direct:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,correction:"El 8 de julio de 2099",asks:true,writes:0},
  {direct:true,createOnly:true,order:"No bloquees el 7 de julio de 2099",writes:0},
  {direct:true,createOnly:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
  {direct:true,created:true,order:"Desbloquea ese día",compact:true,writes:1,reads:1},
@@ -67,7 +67,7 @@ const cases=[
  {direct:true,order:"Desbloquea el 7 de julio de 2099 porque no viajo",compact:true,partial:true,writes:1,reads:1},
  {direct:true,order:"Desbloquea el 14 de julio de 2099",compact:true,occurrence:true,writes:1,reads:1},
  {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,multiple:true,writes:0,reads:1},
- {direct:true,order:"Desbloquea ese día",compact:true,writes:0,reads:0},
+ {direct:true,order:"Desbloquea ese día",compact:true,asks:true,writes:0,reads:1},
  {direct:true,order:"No desbloquees el 7 de julio de 2099",compact:true,writes:0,reads:0},
  {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,offline:true,writes:0,reads:1},
  {direct:true,order:"Desbloquea el 7 de julio de 2099",compact:true,later:"No, espera",repeatWithdrawn:true,writes:0,reads:1},
@@ -253,7 +253,7 @@ try {
       const created=await call("create_agenda_block",{...args,scope:"box",boxId:1,previewToken:"fixture"},spec.order,spec);
       assert.equal(createdRows.length,spec.writes,JSON.stringify(created));
       assert.equal(writes.length,0);
-      assert.ok(!created.needsVoiceConfirmation);
+      assert.equal(!!created.needsVoiceConfirmation,!!spec.asks);
       if(spec.writes){assert.ok(created.verified);assert.ok(createdRows[0].approved);assert.equal(created.optionalReasonQuestion,"¿Quiere agregar un motivo?");}
       assert.deepEqual(errors,[]);
       console.log("OK",profile,JSON.stringify(spec));return;
@@ -273,7 +273,7 @@ try {
       assert.equal(writes.length,0);
     }
     const result=await call(tool,request,spec.direct||spec.later?spec.order:"",{partial:spec.partial,later:spec.later,newTurn:spec.newTurn,noise:spec.noise,...(spec.direct&&backup?{backup:spec.backup,echo:spec.echo,prefix:spec.prefix??"Quita el bloqueo"}:{})});
-    assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
+    assert.equal(!!(result.needsVoiceConfirmation||result.confirmationId),!!spec.asks,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));
       assert.equal(result.optionalReasonQuestion,"¿Quiere agregar un motivo?");

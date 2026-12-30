@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Otra frase después de la orden ya no la rechaza · 29 de diciembre de 2026
+
+Registro de las 23:34: dos `unlock_corrected` seguidos al desbloquear. Causas reproducidas: repetir la orden o decir «pero ahora» se leía como corrección, y cualquier frase posterior con un dato (por ejemplo, un día) invalidaba el turno. Con esa segunda frase, el panel publicado rechazaba 62 de 63 funciones que escriben, por cuatro controles que miraban lo mismo (`contextGate` en tres momentos y `sensitiveTurnChanged`).
+
+Ahora ninguno la rechaza. Bloquear, desbloquear, agendar, mover, contacto y pieza dental (`canAsk`) preguntan con sus datos exactos y un «sí» lo hace; las demás devuelven `askWhatStands`: no ejecutan y piden a Niza una sola pregunta. Repetir la misma orden de desbloqueo se ejecuta sin preguntar. Siguen deteniendo la acción un «no», la pausa del profesional, otra ficha y un formulario que cambió. Una pregunta se registra como espera, no como bloqueo. Pruebas: PART=despues en scripts/test-niza-duda-pregunta-browser.mjs, en GitHub. Falta voz real.
+
 ## Si SpeakDent no reconoce la frase, pregunta · 29 de diciembre de 2026
 
 Se recorrieron las 139 funciones del catálogo con una frase que ninguna lista reconoce. Nueve bloqueaban solo por la forma de decirlo: desbloquear la agenda, el correo y el WhatsApp de una cita, cuatro vistas en el teléfono y dos de presupuesto. Ahora una duda no bloquea. `doubtProblem` separa lo que contradice la orden (un «no», otra fecha, un tramo, bloquear, consultar) de lo que no se entiende; en ese caso se lee el día y se pregunta con el bloqueo exacto. El «sí» debe ser posterior a la pregunta y vale solo para esos datos. El correo pregunta con el destinatario real también en el chat. WhatsApp prepara el enlace, que envía la persona. Las vistas ofrecen «¿Te lo muestro en pantalla?»: Niza sigue sin abrirlas por su cuenta y no desplaza otra pregunta pendiente.

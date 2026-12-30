@@ -1524,7 +1524,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["despeja", "hagale", "le llegue el aviso"], ejemplo: "Despeja el martes, que voy a atender",
     regla: "Si SpeakDent no reconoce la orden, no la des por rechazada: haz la única pregunta que devuelve y con el «sí» repite la misma llamada con su confirmationId. Un «no», otra fecha u otra petición la dejan sin efecto.",
     codigo: { archivo: "lib/niza-doubt.ts", contiene: "export function viewOffer" },
-    origen: { fecha: "2026-12-29", motivo: "Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla." },
+    origen: { fecha: "2026-12-29", motivo: "Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. A las 23:42 pidió bajar los controles: otra frase oída después de la orden rechazaba 62 de 63 acciones que escriben; ahora se hace o se pregunta." },
     prueba: "tests/niza-duda-pregunta.test.mjs", estado: "vigente",
   },
 ];

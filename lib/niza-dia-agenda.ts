@@ -22,7 +22,7 @@ export function unlockStop(reason:UnlockStop){
       "Vuelve a consultar internamente solo el día solicitado. No repitas una escritura.":
     reason==="unlock_absent"?"No se modificó la agenda.":"No se ejecutó. Espera la orden vigente.";
   // Las dudas no son un bloqueo: devuelven la pregunta que falta.
-  const asks=reason==="unlock_unclear"||reason==="unlock_ambiguous"||reason==="unlock_hours";
+  const asks=reason==="unlock_unclear"||reason==="unlock_ambiguous"||reason==="unlock_hours"||reason==="unlock_date";
   return {blocked:true as const,executed:false as const,reason,...(asks?{needsChoice:true as const}:{}),message:unlockStops[reason]+". "+next+" No pidas motivos, datos técnicos ni confirmación."};
 }
 const reasonBoundary=/\b(?:porque|ya que|por (?!la (?:manana|tarde|noche)|favor|hoy|manana|el dia|una hora|media hora)|debido a|pues|que ya|asi que|que (?:tengo|voy|viene|vienen|hay|necesito|quiero|me)|para (?:que|poder|poner|agendar\w*|atender|dar|recibir|trabajar|citar\w*)|que no (?:voy|viajo|tengo|salgo|puedo|hay|necesito)|es que|ahora puedo|ya no|ya puedo|ya se)\b/;
@@ -162,6 +162,13 @@ export function blockDateConflict(heard:string,day:unknown,today:string){
   return /\b(?:desbloqu\w*|quita el bloqueo)\b/.test(spoken);
 }
 
+/** «Desbloquea el jueves, desbloquéalo» o «…, pero ahora» repiten o apuran la misma orden: no la corrigen.
+ * Vale si no nombra otra fecha, otro alcance ni una rectificación. */
+function sameUnlock(text:string,said:string,day:string,today:string){
+  return !!commandPart(text)&&!/[¿?]/.test(text)&&dateMatches(said,day,today)&&!partOfDay.test(said)&&
+    !/\b(?:no|nunca|jamas|ni|sin|si|solo|solamente|tarde|noche|la manana|serie|tod[ao]s?|cada|semana|ambos|mejor|perdon|digo|corrijo|corrige|cambia\w*|quise|quiero decir|en realidad|en vez|mas bien|sino|otr[ao]s?|salvo|excepto|box|agenda del?|profesional|doctor|doctora|dr|dra|dentista|desde|hasta|cuando|despues|luego|todavia|espera\w*|recuerd\w*|record\w*|pregunt\w*|como|bloque(?:a|ar|ame|alo|ala|es))\b/.test(said.replace(/^si /,"").replace(/\bsi (?=(?:desbloqu|libera|quita)\w*)/g,""));
+}
+
 // Una explicación del profesional nunca sustituye el motivo del bloqueo ni cambia
 // la fecha. Las negativas y rectificaciones se comprueban sobre la orden completa.
 function orderProblem(text:string,day:string,today:string):UnlockStop|undefined{
@@ -170,7 +177,7 @@ function orderProblem(text:string,day:string,today:string):UnlockStop|undefined{
   if(/\b(?:me retracto|olvidalo|ya no quiero|mejor no|no lo hagas|detente|espera|dejalo bloqueado|manten(?:lo)? bloqueado|no desbloquees|no lo desbloquees|no hagas nada)\b/.test(said))return "unlock_order";
   if(/\b(?:no|cancelalo|cancela eso|cancela el desbloqueo|dejalo asi)$/.test(said))return "unlock_order";
   if(!unlockVerb.test(said))return declaredDay(text,day,today)?undefined:"unlock_order";
-  if(changesUnlock(said))return "unlock_corrected";
+  if(changesUnlock(said))return sameUnlock(text,said,day,today)?undefined:"unlock_corrected";
   const command=commandPart(text);
   if(!command||/\b(?:no|nunca|si|mejor|serie|todos los|cada semana|toda la semana|solo la mitad|hasta|desde|telefono|celular|cuenta|pantalla|usuario|clave|paciente|cita|ficha|correo)\b/.test(command))return "unlock_order";
   if(/\bla (?:manana|tarde|noche)\b|\b(?:a las?|entre las|solo de|solo las|de las|media jornada|medio dia|mediodia|una hora|media hora|un rato|un tramo)\b|\bde \w+ a \w+/.test(command))return "unlock_hours";
@@ -194,9 +201,18 @@ const freesDay=/\b(?:ya )?no (?:viajo|salgo|tengo|viene|vienen|hay|voy a (?:viaj
  * Un «no», otra fecha, una parte del horario, bloquear o consultar no son una duda. */
 function doubtProblem(text:string,day:string,today:string):UnlockStop|undefined{
   const problem=orderProblem(text,day,today);
-  if(problem!=="unlock_order"||!isIsoDay(day)||day<today)return problem;
+  if(problem!=="unlock_order"&&problem!=="unlock_corrected"||!isIsoDay(day)||day<today)return problem;
   const said=fold(text);
-  if(!said||declinesClinicalWrite(text)||voiceWithdrawal("remove_agenda_block","effect",text)||
+  // Una orden que se rectificó («el jueves, no, el viernes») no se rechaza: se pregunta. Solo la detiene retirarla.
+  if(problem==="unlock_corrected"){
+    if(/\b(?:espera\w*|detente|olvid\w*|cancela(?:lo|la)?|me retracto|dejalo|manten\w*|cuando|despues|luego|todavia)\b/.test(said)||
+      /\b(?:dime|muestra\w*|cual(?:es)?|recuerd\w*|record\w*|como)\b/.test(said))return problem;
+    if(partOfDay.test(said)||/\b(?:solo|solamente) (?:(?:en|por|de) )?(?:la )?(?:manana|tarde|noche)\b/.test(said))return "unlock_hours";
+    return dateMatches(said,day,today)&&!/\b(?:no|mejor|serie|tod[ao]s|cada|semana|ambos|los dos)\b/.test(said.replace(freesDay," "))?undefined:"unlock_unclear";
+  }
+  // Niza llamó y todavía no llega lo que se dijo: se pregunta.
+  if(!said)return undefined;
+  if(declinesClinicalWrite(text)||voiceWithdrawal("remove_agenda_block","effect",text)||
     /\b(?:no|nunca|jamas|ni|sin|tampoco|espera\w*|detente|olvid\w*|cancela(?:lo|la)?|me retracto|dejalo|manten\w*|mejor|cuando|despues|luego|todavia|si (?!por favor|porfa|dale|hazlo)\w+ \w+)\b/.test(said.replace(freesDay," ").replace(/^si /,""))||
     /\bbloque(?:a|ar|ame|alo|ala|es)\b/.test(said)||/\b(?:dime|muestra\w*|lee(?:me)?|cual(?:es)?|cuant\w+|que (?:bloqueos?|tengo|hay|dias?)|quien|consult\w*|revis\w*|busc\w*|recuerd\w*|record\w*|como)\b/.test(said)||
     /[¿?]/.test(text)&&!/\b(?:puedes|podrias|podras|me (?:haces|ayudas))\b/.test(said))return problem;
@@ -269,7 +285,8 @@ export class ListedDayUnlock {
     const p=this.last;
     const seen=p&&p.scope===ctx.scope&&p.patient===ctx.patient&&p.complete&&p.from===day&&p.to===day&&ctx.turn>=p.turn&&
       now>=p.at&&now-p.at<=60000&&p.blocks.filter(b=>b&&isIsoDay(b.day)&&blockOccursOn(b,day)).length===1;
-    if(!linked&&!explicit&&!seen)return;
+    // Sin fecha en la frase, la que entendió Niza se consulta y se pregunta antes de quitar nada.
+    if(!linked&&!explicit&&!seen)return ctx.words?{query:{from:day,to:day},expected:undefined,guessed:true}:undefined;
     if(linked&&args.blockId!==undefined&&args.blockId!==created.id)return;
     return {query:{from:day,to:day},expected:linked?created.id:undefined};
   }
@@ -324,6 +341,9 @@ export class ListedDayUnlock {
       named?blocks.filter(b=>b.professionalId!=null&&fold(b.boxName).replace(/^profesional: ?(?:(?:dr|dra|doctor|doctora) )?/,"")===named):blocks;
     if(candidates.length!==1)return {...unlockStop("unlock_ambiguous"),options:candidates.slice(0,6).map(b=>({blockId:b.id,day,start:b.start,end:b.end,reason:b.reason,boxName:b.boxName}))};
     const b=candidates[0];
+    // En la duda, el box que se nombró también tiene que ser el del bloqueo.
+    const otherBox=doubt&&fold(text).match(/\bbox (?:numero )?(\w+)/)?.[1];
+    if(otherBox&&fold(b.boxName)!=="box "+otherBox)return unlockStop("unlock_ambiguous");
     const hours=command.match(/\b\d{1,2}:\d{2}\b/g);
     if(hours&&(hours.length!==2||hours[0]!==b.start||hours[1]!==b.end))return unlockStop("unlock_hours");
     if(!Number.isSafeInteger(b.id)||b.id<=0||args.blockId!==undefined&&args.blockId!==b.id)return unlockStop("unlock_identity");

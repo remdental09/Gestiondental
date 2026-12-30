@@ -1,7 +1,8 @@
 // Regla general (29-dic-2026, Luis: «que los bloqueos no sigan»), en el panel real con servidor simulado.
 // 1) Recorre TODAS las funciones del catálogo con una frase que SpeakDent no reconoce: ninguna puede bloquear por la forma de decirlo.
 // 2) Comprueba la pregunta que la reemplaza: «sí» hace exactamente lo preguntado; «no», otra fecha o el silencio no hacen nada.
-// PART=catalogo|dialogos, PROFILE=iPhone|Android|PC, ONLY=función,función
+// 3) Repite el catálogo con otra frase oída justo después de la orden: tampoco puede rechazarla.
+// PART=catalogo|despues|dialogos, PROFILE=iPhone|Android|PC, ONLY=función,función
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 const require=createRequire(import.meta.url);
@@ -41,6 +42,7 @@ const talk=async(mode,profile,steps)=>{
   if(p==="/api/live/action"&&b.name==="find_patient")return route.fulfill({json:{mobileIdentified:"name",matchCount:1,matches:[{id:101,name:"Ficha Ficticia"}]}});
   if(p==="/api/live/action"&&b.name==="list_agenda_blocks")return route.fulfill({json:{total:1,blocks:[block]}});
   if(p==="/api/live/action"&&b.name==="remove_agenda_block"){posts.push({name:b.name,args:b.args});return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:b.args.blockId}});}
+  if(p==="/api/live/action"&&["create_agenda_block","create_appointment","move_app_appointment"].includes(b.name)){posts.push({name:b.name,args:b.args});return route.fulfill({json:{saved:true,created:true,verified:true,block:{id:2,day}}});}
   if(p==="/api/appointment-mail"){
    if(r.method()==="POST"){posts.push({name:"mail",args:b});return route.fulfill({json:{delivery:"gmail_accepted"}});}
    return route.fulfill({json:{preview:{eventId:-1,patientId:101,startAt:"2099-07-07T14:00:00Z",patientName:"Ficha Ficticia",email:"prueba@example.com",from:"clinica@example.com",day:"martes 7 de julio",time:"10:00",previousSentAt:null}}});}
@@ -55,14 +57,17 @@ const talk=async(mode,profile,steps)=>{
  if(mode==="chat")await page.getByText("Escribir a Niza",{exact:true}).first().click();
  else{await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();await page.waitForFunction(()=>window.live);}
  for(let n=1;n<=steps.length;n++){
-  const step=steps[n-1],call={name:step.name,args:typeof step.args==="function"?step.args(results.at(-1)):step.args};
+  const step=steps[n-1];if(step.skip?.(results.at(-1)))continue;
+  const call={name:step.name,args:typeof step.args==="function"?step.args(results.at(-1)):step.args};
   if(mode==="chat"){
    const say="Recibido "+n;receipt=null;plans.push(call,{say});
    await page.locator('[data-testid="niza-chat"] textarea').fill(step.text);await page.getByTestId("niza-chat-send").click();
    await page.getByTestId("niza-chat-history").getByText(say).waitFor();results.push(receipt);
   }else{
-   await page.evaluate(({t,text,n})=>{window.receipt=null;mock.emit({type:"input_audio_buffer.speech_started",item_id:"s"+n});mock.emit({type:"session.input_transcript.delta",delta:text,item_id:"s"+n});mock.emit({type:"session.input_transcript.done",transcript:text,item_id:"s"+n});
-    mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r"+n}}});mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r"+n,item:{type:"function_call",name:t.name,arguments:JSON.stringify(t.args),call_id:"c"+n}}});},{t:call,text:step.text,n});
+   await page.evaluate(({t,text,n})=>{window.receipt=null;mock.emit({type:"input_audio_buffer.speech_started",item_id:"s"+n});mock.emit({type:"session.input_transcript.delta",delta:text,item_id:"s"+n});if(!t.open)mock.emit({type:"session.input_transcript.done",transcript:text,item_id:"s"+n});
+    mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r"+n}}});mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r"+n,item:{type:"function_call",name:t.name,arguments:JSON.stringify(t.args),call_id:"c"+n}}});
+    // Lo que se oye justo después de que Niza llamó.
+    if(t.late)setTimeout(()=>{mock.emit({type:"input_audio_buffer.speech_started",item_id:"l"+n});mock.emit({type:"session.input_transcript.delta",delta:t.late,item_id:"l"+n});mock.emit({type:"session.input_transcript.done",transcript:t.late,item_id:"l"+n});},20);},{t:{...call,late:step.late,open:step.open},text:step.text,n});
    await page.waitForFunction(()=>!!window.receipt);results.push(await page.evaluate(()=>window.receipt));
    await page.evaluate(n=>mock.emit({type:"response.event",event:{type:"response.done",response:{id:"r"+n}}}),n);
   }
@@ -78,10 +83,15 @@ const jobs=[];
 // Lo que se detiene por el estado y no por la frase: falta la ficha comprobada, el documento abierto o la evolución propuesta.
 // Se detiene igual con una orden clara. No agregar aquí una función para tapar un bloqueo por palabras.
 const byState=/^(?:Verifica la ficha con find_patient|Identifica la ficha con find_patient|Los documentos no están disponibles|No se pudo abrir la ficha|La respuesta no autoriza guardar|Comprueba el estado de esta revisión)/;
-if(part!=="dialogos")for(const [mode,profile] of [["voz","iPhone"],["chat","PC"]].filter(x=>want(x[1])))for(const t of tools.filter(t=>!only||only.includes(t.name)))
+if(!part||part==="catalogo")for(const [mode,profile] of [["voz","iPhone"],["chat","PC"]].filter(x=>want(x[1])))for(const t of tools.filter(t=>!only||only.includes(t.name)))
  jobs.push(()=>check(`catálogo ${mode} ${profile} ${t.name}`,async()=>{
   const first=mode==="voz"&&(t.props.includes("patientId")||t.kind!=="read")?[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}}]:[];
   const {results}=await talk(mode,profile,[...first,{text:NEUTRAL,name:t.name,args:t.args}]),r=results.at(-1);
+  assert.ok(!r?.blocked||byState.test(String(r.message)),JSON.stringify(r));
+ }));
+if(!part||part==="despues")for(const profile of ["iPhone","PC"].filter(want))for(const t of tools.filter(t=>(!only||only.includes(t.name))&&["effect","draft"].includes(t.kind)))
+ jobs.push(()=>check(`otra frase después ${profile} ${t.name}`,async()=>{
+  const {results}=await talk("voz",profile,[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}},{text:NEUTRAL,name:t.name,args:t.args,late:"el jueves viene mi hermana",open:true}]),r=results.at(-1);
   assert.ok(!r?.blocked||byState.test(String(r.message)),JSON.stringify(r));
  }));
 const short={removeScope:"single",day},withId=args=>r=>({...args,confirmationId:r.confirmationId});
@@ -94,7 +104,7 @@ const talks=[
  ["desbloqueo: no se entiende la respuesta","remove_agenda_block",short,"Qué rico el café",0],
  ["desbloqueo: negativa inicial","remove_agenda_block",short,null,0,"No, déjalo así"],
 ];
-if(part!=="catalogo"){
+if(!part||part==="dialogos"){
  for(const [mode,profile] of [["voz","iPhone"],["voz","Android"],["voz","PC"],["chat","PC"],["chat","Android"]].filter(x=>want(x[1]))){
   for(const [label,name,args,answer,writes,first] of talks)jobs.push(()=>check(`${mode} ${profile} ${label}`,async()=>{
    const steps=[{text:first??NEUTRAL,name,args}];if(answer)steps.push({text:answer,name,args:withId(args)});
@@ -105,6 +115,30 @@ if(part!=="catalogo"){
    if(writes){assert.equal(posts[0].args.blockId,1);assert.equal(posts[0].args.revision,"r1");}
    assert.deepEqual(errors,[]);
   }));
+  // Repetir o apurar la orden no la corrige; lo que se oiga después no la rechaza: se hace o se pregunta. Solo un «no» la detiene.
+  const make={boxName:"Box A",day,start:"10:00",end:"11:00",reason:"Texto de prueba",repeat:"none",previewToken:"r1"};
+  const visit={patientId:101,fullName:"Ficha Ficticia",day,time:"10:00",minutes:30,reason:"Control",boxName:"Box A"};
+  const cases=[
+   ["remove_agenda_block",short,"Desbloquea el 7 de julio de 2099",[["desbloquéalo","hace"],["pero ahora","hace"],["Sí, desbloquéalo","hace"],["perdón, el 8 de julio","pregunta"],["no, no lo desbloquees","nada"]]],
+   ["create_agenda_block",make,"Bloquea el 7 de julio de 2099 de 10 a 11",[["bloquéalo","hace"],["pero ahora","hace"],["no, no lo bloquees","nada"]]],
+   ["create_appointment",visit,"Agenda a Ficha Ficticia el 7 de julio de 2099 a las 10",[["agéndala","hace"],["pero ahora","hace"],["no, no la agendes","nada"]]],
+  ];
+  for(const [name,args,order,tails] of cases)for(const [tail,want] of tails.filter(x=>mode==="voz"||x[1]!=="nada"||name!=="create_appointment"))for(const when of mode==="voz"?["junto","después"]:["junto"])
+   jobs.push(()=>check(`${mode} ${profile} ${name} «… ${tail}» ${when}`,async()=>{
+    const first=mode==="voz"&&name==="create_appointment"?[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}}]:[];
+    const {results,posts}=await talk(mode,profile,[...first,when==="junto"?{text:order+", "+tail,name,args}:{text:order,name,args,late:tail,open:true}]);
+    const r=results.at(-1),wrote=posts.filter(p=>p.name===name).length,asks=!!(r.needsVoiceConfirmation||r.needsChoice||r.question);
+    const detail=JSON.stringify({r,wrote});
+    if(want==="nada")assert.equal(wrote,0,detail);
+    else if(want==="pregunta")assert.ok(!wrote&&asks,detail);
+    else assert.ok(wrote===1||asks&&when==="después",detail);
+   }));
+  if(mode==="voz")for(const [name,args,order] of cases)jobs.push(()=>check(`${mode} ${profile} ${name}: otra frase después, pregunta y «sí»`,async()=>{
+    const first=name==="create_appointment"?[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}}]:[];
+    const {results,posts}=await talk(mode,profile,[...first,{text:order,name,args,late:"el jueves viene mi hermana",open:true},{text:"Sí",skip:r=>!r.confirmationId,name,args:withId(args)}]);
+    assert.ok(results.every(r=>!r.blocked),JSON.stringify(results));
+    assert.equal(posts.filter(p=>p.name===name).length,1,JSON.stringify(results));
+   }));
   jobs.push(()=>check(`${mode} ${profile} desbloqueo: orden conocida no pregunta`,async()=>{
    const {results,posts}=await talk(mode,profile,[{text:"Desbloquea el 7 de julio de 2099",name:"remove_agenda_block",args:short}]);
    assert.equal(posts.length,1,JSON.stringify(results));

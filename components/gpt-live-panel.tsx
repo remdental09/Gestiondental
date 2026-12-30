@@ -15,7 +15,7 @@ import type { VoiceReviewPlan } from "@/lib/live-review-revision";
 import { ClinicalVisit } from "@/lib/live-clinical-visit";
 
 import { APPOINTMENT_EMAIL, mobileMailDecision, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
-import { viewOffer } from "@/lib/niza-doubt";
+import { viewOffer, stopsNow } from "@/lib/niza-doubt";
 import { APPOINTMENT_WHATSAPP, settledAppointmentMail, communicationFinished, routeAppointmentContext, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
 import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
@@ -2916,12 +2916,23 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const independentRead=detachedRead(callScope);
               const directAgendaAction=callScope==="direct-agenda";
               const originalView=()=>patientAtCall===screenRef.current?.patientId&&originSection===screenRef.current?.section&&editAtCall===navigationRevision();
-              const contextChanged = !budgetByIdentity && !independentCatalog(item.name) && screenChangeBlocks(callScope,{
+              // «No, espera» puede llegar solo, pegado a la misma frase de la orden o en un cierre que la contradice.
+              const stoppedNow=()=>voiceInput&&inputTurns.finalContradicted()||stopsNow(utteranceRef.current)||!!turnAtCall&&utteranceRef.current.startsWith(turnAtCall)&&stopsNow(utteranceRef.current.slice(turnAtCall.length));
+              // El resto de las acciones: nada se ejecuta, pero se devuelve una pregunta en vez de un rechazo.
+              const heardMore=()=>voiceInput&&typeof callArgs.confirmationId!=="string"&&!withdrawn()&&!declinesHere()&&!stoppedNow()&&uninterrupted()&&
+                patientAtCall===screenRef.current?.patientId&&originScope===handoffScope.current;
+              const asksBack=(stop:object)=>"needsChoice" in stop&&stop.needsChoice===true;
+              const askWhatStands={needsChoice:true as const,executed:false as const,saved:false as const,reason:"stale_turn" as const,
+                message:"Se oyó otra frase después de la orden y todavía no se hizo nada. Si esa frase cambió algún dato, corrígelo; di en una sola frase lo que vas a hacer y pregunta si lo haces. Con el «sí», repite la llamada con esos datos."};
+              const screenChange=(turnChanged:boolean)=>!budgetByIdentity && !independentCatalog(item.name) && screenChangeBlocks(callScope,{
                 patientChanged:patientAtCall !== screenRef.current?.patientId,
-                sensitiveTurnChanged:item.name==="save_budget_draft" ? !turnIsCurrent()&&!orderHolds() :
-                  !sameTurnAtCall() && (liveUiNames.has(item.name)||!orderHolds()) && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name)),
+                sensitiveTurnChanged:turnChanged&&(item.name==="save_budget_draft" ? !turnIsCurrent()&&!orderHolds() :
+                  !sameTurnAtCall() && (liveUiNames.has(item.name)||!orderHolds()) && (item.name==="save_periodontal_exam" || budgetDraftTools.has(item.name) || liveBudgetDeliveryNames.has(item.name) || liveUiNames.has(item.name))),
                 editChanged:(liveUiNames.has(item.name) || visibleAction) && editAtCall !== navigationRevision(),
               });
+              const contextChanged=screenChange(true);
+              // Solo siguió la conversación: la ficha y el formulario son los mismos.
+              const onlyHeardMore=contextChanged&&!screenChange(false)&&heardMore();
               const uiPaused = (liveUiNames.has(item.name) || visibleAction) && stopLedgerRef.current.blocksScreen(item.name);
               if(uiPausedRef.current&&!uiPaused&&["get_screen_state","look_at_screen","list_buttons"].includes(item.name))
                 observe("pause_inspect","ok");
@@ -2940,6 +2951,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 ? { blocked: true, stopped: true, executed: false, message: pauseMessage() }
                 : uiPaused
                 ? { blocked: true, message: pauseMessage() }
+                : onlyHeardMore
+                ? askWhatStands
                 : contextChanged
                 ? {blocked:true,reason:"context_changed",message:"Cambió la ficha o el formulario. Revisa el contexto antes de continuar."}
                 : visibleAction && !displayAllowed && !internalRecord
@@ -2965,9 +2978,20 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const contextGate=(kind:string,scopeChanged:boolean)=>executionContextProblem({
                 kind,turnCurrent:(turnIsCurrent()&&!amended()||orderHolds()||deliveryStands())&&documentCurrent()&&!(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope()),responseStale:responseOutdated()&&!orderHolds()&&!deliveryStands(),scopeChanged
               });
-              const staleEffect = accepted ? (reviewStands()?undefined:"turn_sequence" as const) : contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current&&patientAtCall===screenRef.current?.patientId);
+              // Que se oiga algo más después de la orden no la rechaza: si se puede deshacer o editar, se pregunta con sus datos.
+              // Siguen deteniéndola un «no», la pausa del profesional y otra ficha.
+              let askInstead=false;
+              const canAsk=()=>voiceInput&&(item.name==="create_agenda_block"&&singleDay||item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"||
+                ["create_appointment","move_app_appointment","move_agenda_event","set_appointment_status","update_patient_contact","set_tooth_status","set_tooth_surface"].includes(item.name))&&
+                typeof callArgs.confirmationId!=="string"&&callArgs.answer===undefined&&!withdrawn()&&!declinesHere()&&!stoppedNow()&&uninterrupted()&&
+                patientAtCall===screenRef.current?.patientId&&originScope===handoffScope.current;
+              const doubtful=<T,>(problem:T|undefined)=>{
+                if(problem===undefined||!canAsk())return problem;
+                askInstead=true;return undefined;
+              };
+              const staleEffect = accepted ? (reviewStands()?undefined:"turn_sequence" as const) : doubtful(contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current&&patientAtCall===screenRef.current?.patientId));
               const budgetNotSaved=item.name==="save_budget_draft"||item.name==="make_budget"?{saved:false}:undefined;
-              const coordinationStop=patientConflict||staleEffect?{blocked:true,executed:false,reason:patientConflict?"patient_mismatch":"stale_turn",
+              const coordinationStop=!patientConflict&&staleEffect&&heardMore()?askWhatStands:patientConflict||staleEffect?{blocked:true,executed:false,reason:patientConflict?"patient_mismatch":"stale_turn",
                 message:patientConflict?"La ficha resuelta no coincide con la solicitada. No ejecuté la acción.":"Cambió la orden o la ficha antes de ejecutar. Comprueba el destino."}:undefined;
               const withdrawal=()=>({blocked:true as const,executed:false as const,cancelled:true,saved:false,reason:"order_declined",
                 ...(policy.tool==="print_budget"||policy.tool==="document_print"||policy.tool==="print_local_document"?{printRequested:false}:{}),
@@ -2990,7 +3014,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(taskStop&&taskStop===draftStop)observe(draftAtCall?"revision":"doc_missing","blocked");
               if(taskStop&&taskStop===documentHint)observe("doc_route","blocked");
               if(taskStop&&taskStop===clinicalStop&&clinicalStopReason)observe(clinicalStopReason,"blocked");
-              if(taskStop&&taskStop===coordinationStop)observe(patientConflict?"patient_mismatch":staleEffect||"stale_turn","blocked");
+              if(taskStop&&taskStop===coordinationStop)observe(patientConflict?"patient_mismatch":staleEffect||"stale_turn",coordinationStop===askWhatStands?"waiting":"blocked");
               const docTarget = item.name === "fill_clinical_document" && !taskStop && !retryReasoning && !engineCall && documentPatientRef.current
                 ? directDocumentTarget(callArgs, screenRef.current?.patientId, getLiveDocumentHandler()?.patientId, channel, callArgs.newDraft===true && displayAllowed) : undefined;
               if (docTarget?.mode === "screen" && docTarget.patientId !== undefined && callArgs.patientId === undefined) callArgs.patientId=docTarget.patientId;
@@ -3082,7 +3106,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Reservar solo tras los controles y antes de consumir confirmaciones. La cola serializa las llamadas del canal.
               const effectPatient=callArgs.patientId??(savingDocument&&draftAtCall?draftAtCall.patientId:budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
               const receiptPatient=callArgs.patientId??(policy.kind==="effect"&&item.name!=="fill_new_patient_form"&&!editorKeyAtCall?effectPatient:undefined);
-              const changedBeforeDispatch=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect" && contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current);
+              const changedBeforeDispatch=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect" && doubtful(contextGate(policy.kind,!directAgendaAction&&originScope!==handoffScope.current));
               // Revalidar después de las esperas de la cola. El ejecutor consume el permiso
               // una sola vez contra sus datos definitivos, incluidos folio y destinatario.
               if(!taskStop&&answerCall&&directReview&&isDelivery(policy.tool)){
@@ -3156,9 +3180,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   transcriptFreshRef.current||voiceInput&&(agendaOrder().turn===budgetTurnRef.current&&!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&singleDay&&item.name==="create_agenda_block"){
                 const order=agendaOrder().text;
-                const stop=dayIssue()??agendaOrderProblem(item.name,callArgs,order,santiagoToday());
+                const stop=doubtful(dayIssue())??(order.trim()?doubtful(agendaOrderProblem(item.name,callArgs,order,santiagoToday())):doubtful("unlock_input" as const));
                 const wrongDay=stop==="unlock_date";
-                if(stop||!order.trim()){
+                if(stop){
                   const reason=stop==="unlock_patient"?"edit_step_patient":stop==="unlock_context"?"edit_agenda_changed":wrongDay?"edit_block_date":
                     stop==="unlock_corrected"?"order_declined":stop==="unlock_turn"?"stale_turn":"confirmation_incomplete";
                   const stoppedDay={blocked:true as const,executed:false,saved:false,reason,message:"No se bloqueó la agenda. Conserva la propuesta y espera la orden vigente, sin repetir la escritura."};
@@ -3167,19 +3191,27 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
               }
               if(!taskStop&&!retryReasoning&&!engineCall&&item.name==="remove_agenda_block"&&callArgs.removeScope!=="series"&&!unlockAccepted&&!(unlockReply&&directReview)){
-                const issue=dayIssue;
-                const context=()=>({words:!!agendaOrder().text.trim(),turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall,
+                const issue=()=>doubtful(dayIssue());
+                const context=()=>({words:!!agendaOrder().text.trim()||canAsk(),turn:budgetTurnRef.current,since:agendaOrder().turn,scope:originScope,patient:patientAtCall,
                   asked:startsInChat?chatAskedRef.current:undefined,
                   latest:voiceInput&&agendaOrder().turn!==budgetTurnRef.current?utteranceRef.current:undefined});
                 const prepare=()=>{
                   const stop=issue();
-                  return stop?unlockStop(stop):listedDay.plan(callArgs,agendaOrder().text,context(),santiagoToday());
+                  if(stop)return unlockStop(stop);
+                  const text=agendaOrder().text,found=listedDay.plan(callArgs,text,context(),santiagoToday());
+                  // Lo que se oyó después no se entiende como parte de la orden: se pregunta por el bloqueo que ya se había pedido.
+                  if("blocked" in found&&["unlock_unclear","unlock_date"].includes(found.reason)&&turnAtCall.trim()&&turnAtCall!==text&&canAsk()){
+                    const original=listedDay.plan(callArgs,turnAtCall,context(),santiagoToday());
+                    if("args" in original){askInstead=true;return original;}
+                    if(["unlock_missing","unlock_turn","unlock_expired"].includes(original.reason))return original;
+                  }
+                  return found;
                 };
                 let plan=prepare();
                 // Si la llamada se adelantó a la fecha de una orden parcial, aprovechar
                 // el cierre del mismo turno antes de devolver «falta lectura». Nunca reenviar.
-                if("blocked" in plan&&plan.reason==="unlock_missing"&&voiceInput&&!budgetTranscriptFinalRef.current&&
-                  !listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday())){
+                const undated=()=>{const found=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday());return !found||"guessed" in found;};
+                if("blocked" in plan&&plan.reason==="unlock_missing"&&voiceInput&&!budgetTranscriptFinalRef.current&&undated()){
                   const before=utteranceRef.current,turn=budgetTurnRef.current;
                   await speechSignal.wait(()=>!budgetTranscriptFinalRef.current&&turn===budgetTurnRef.current&&
                     before===utteranceRef.current&&!issue()&&channelRef.current===channel&&channel.readyState==="open",450);
@@ -3190,7 +3222,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   // «Quita el bloqueo» puede completar el dictado mientras se espera el audio.
                   // Cotejar cambios posteriores a esa resolución, no correcciones de otras herramientas.
                   const withdrawalsBeforeRead=reviewWithdrawalsRef.current;
-                  const lookup=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday());
+                  const lookup=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday())??
+                    (canAsk()?listedDay.lookup(callArgs,turnAtCall,context(),santiagoToday()):undefined);
                   if(lookup){
                     // Nunca reintentar la escritura. El listado privado precede a la
                     // reserva y una interrupción durante la lectura invalida la acción.
@@ -3201,22 +3234,23 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       return response.ok?await response.json() as {blocks?:Array<{id?:unknown}>}:null;
                     },v=>Array.isArray(v?.blocks)?"ok":"failed").catch(()=>null);
                     if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
-                    const stop=issue();
+                    const changed=withdrawalsBeforeRead!==reviewWithdrawalsRef.current;
+                    const stop=issue()??(changed?doubtful("unlock_corrected" as const):undefined);
                     // Lo oído durante la lectura se vuelve a juzgar entero en `prepare`: un «por favor» no anula, otra fecha o un «no» sí.
-                    if(stop||withdrawalsBeforeRead!==reviewWithdrawalsRef.current)
-                      plan=unlockStop(stop??"unlock_corrected");
+                    if(stop)plan=unlockStop(stop);
                     else if(!Array.isArray(rows?.blocks))plan=unlockStop("unlock_read_failed");
                     else if(lookup.expected!==undefined&&!rows.blocks.some(b=>b?.id===lookup.expected))plan=unlockStop("unlock_identity");
                     else {
                       if(lookup.expected!==undefined)callArgs={...callArgs,blockId:lookup.expected};
+                      if("guessed" in lookup&&canAsk())askInstead=true;
                       listedDay.listed(lookup.query,rows,context());
                       plan=prepare();
                     }
                   }
                 }
                 // En la duda se completa el bloqueo real y la pregunta de siempre lo confirma más abajo.
-                if("args" in plan){callArgs=plan.args;if(!plan.ask)commitDay=plan.commit;}
-                else {taskStop=plan;observe(plan.reason,"blocked");}
+                if("args" in plan){callArgs=plan.args;if(!plan.ask&&!askInstead)commitDay=plan.commit;}
+                else {taskStop=plan;observe(plan.reason,asksBack(plan)?"waiting":"blocked");}
               }
               const reservation=!taskStop&&!retryReasoning&&!engineCall?effects.reserveOrder({
                 courtesySince:voiceInput&&onlyCourtesy(utteranceRef.current)?lastOrderTurnRef.current:undefined,response:responseKey(message),
@@ -3328,8 +3362,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 output=JSON.stringify({...duplicate,...budgetNotSaved});
               }else if(taskStop){
                 if(taskStop===coordinationStop){
-                  observe(patientConflict?"patient_mismatch":"stale_turn","blocked");
-                  if(!patientConflict&&staleEffect)observe(staleEffect,"blocked");
+                  const code=coordinationStop===askWhatStands?"waiting" as const:"blocked" as const;
+                  observe(patientConflict?"patient_mismatch":"stale_turn",code);
+                  if(!patientConflict&&staleEffect)observe(staleEffect,code);
                 }
                 const recordSignal = "recordSignal" in recordScope && recordScope.recordSignal || "record_scope";
                 rejectRecord(unavailable?"record_engine":recordScope.problem?recordSignal:stoppedByHuman?"record_stop":
@@ -3341,12 +3376,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 if(!opening&&!rutCheck.question&&!phoneCheck.question&&!lateConfirmationStop)observe(
                   unavailable?"engine_missing":recordScope.problem?recordSignal:stoppedByHuman&&!stopLedgerRef.current.modelPause?"human_stop":stoppedByHuman||uiPaused?"screen_pause":contextChanged?"context_change":
                   visibleAction&&!displayAllowed&&!internalRecord?"display_gate":listStop?"task_gate":mailIncomplete?"appointment_voice":
-                  communicationBlocked?(emailAction?"appointment_channel":"communication_gate"):"task_gate","blocked");
-                if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":"blocked");
+                  communicationBlocked?(emailAction?"appointment_channel":"communication_gate"):"task_gate",asksBack(taskStop)?"waiting":"blocked");
+                if(clinicalMeasure&&!rutCheck.question&&!phoneCheck.question)clinicalMeasure.step(unavailable?"motor":"context",unavailable?"failed":asksBack(taskStop)?"waiting":"blocked");
                 if(item.name==="save_budget_draft"){
                   trace.add(unavailable?"motor":"context","failed");
                   output=JSON.stringify({...taskStop,ok:false,saved:false,reason:contextChanged?"save_context_changed":unavailable?"engine_unavailable":listStop?.reason??"save_context_blocked"});
-                }else output=JSON.stringify({...taskStop,...budgetNotSaved});
+                }else{
+                  // Una pregunta no es un rechazo: Niza y el Centro la reciben como espera de respuesta.
+                  const {blocked:_refused,...asking}=taskStop as Record<string,unknown>;
+                  output=JSON.stringify({...(asksBack(taskStop)?asking:taskStop),...budgetNotSaved});
+                }
               }
               else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
@@ -3500,8 +3539,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   wait:()=>new Promise<void>(resolve=>setTimeout(resolve,100)),
                 });
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel||channel.readyState!=="open")return;
-                const changedDuringPreparation=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect"&&contextGate(policy.kind,
-                  callArgs.patientId==null&&!directAgendaAction&&originScope!==handoffScope.current);
+                const changedDuringPreparation=accepted ? (reviewStands()?undefined:"turn_sequence" as const) : policy.kind==="effect"&&doubtful(contextGate(policy.kind,
+                  callArgs.patientId==null&&!directAgendaAction&&originScope!==handoffScope.current));
+                if(changedDuringPreparation&&heardMore()){
+                  observe("stale_turn","waiting");
+                  output=JSON.stringify({...budgetNotSaved,...askWhatStands});
+                  return;
+                }
                 if(changedDuringPreparation){
                   observe("stale_turn","blocked");
                   observe(changedDuringPreparation,"blocked");
@@ -4741,7 +4785,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
-                const approved = item.name !== "append_clinical_evolution" && !!label && (voiceApproved || directDay || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
+                const approved = item.name !== "append_clinical_evolution" && !!label && !askInstead && (voiceApproved || directDay || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
                 // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
                 if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
                 else if (item.name === "create_appointment" && appointmentMissingFields(args).length) {
@@ -4749,7 +4793,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   output = JSON.stringify({created:false, missing, nextQuestion:"Me falta: " + missing.join(", ") + ". Pregunta solo estos datos juntos; conserva el resto."});
                 }
                 else if (label && !approved) {
-                  output = JSON.stringify(askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args)));
+                  const offer=askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args));
+                  output = JSON.stringify(askInstead?{...offer,message:offer.message+" Si lo último que se oyó cambió algún dato, no preguntes: repite la llamada con el dato corregido y sin confirmationId."}:offer);
                   if(startsInChat&&chatOffer&&item.name==="remove_agenda_block")chatOffer.origin=voiceActionKey(item.name,requestedArgs);
                 }
                 else {

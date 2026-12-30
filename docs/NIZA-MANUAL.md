@@ -238,7 +238,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 - **respuesta-insiste-comun**: Si a tu pregunta responden con un «no» o un «pero» y también con la orden («no, agéndala»), no ejecutes ni canceles: repite la pregunta una vez. Un «no» solo o al final cancela.
   - Motor: gestion. Ejemplo: «Sí, pero agéndala ahora». Origen: 2026-12-29: Luis: «esto pasa en todos lados». En ocho de diez acciones, un «no» junto a la orden repetida se leía como negativa. Prueba: `tests/niza-insiste-regla-comun.test.mjs`.
 - **duda-se-pregunta**: Si SpeakDent no reconoce la orden, no la des por rechazada: haz la única pregunta que devuelve y con el «sí» repite la misma llamada con su confirmationId. Un «no», otra fecha u otra petición la dejan sin efecto.
-  - Motor: gestion. Ejemplo: «Despeja el martes, que voy a atender». Origen: 2026-12-29: Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. Prueba: `tests/niza-duda-pregunta.test.mjs`.
+  - Motor: gestion. Ejemplo: «Despeja el martes, que voy a atender». Origen: 2026-12-29: Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. A las 23:42 pidió bajar los controles: otra frase oída después de la orden rechazaba 62 de 63 acciones que escriben; ahora se hace o se pregunta. Prueba: `tests/niza-duda-pregunta.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 
