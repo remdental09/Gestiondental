@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Resultados de Niza en el Centro de Diagnóstico · 30 de diciembre de 2026
+
+En Desarrollo, «Resultados de Niza» usa el mismo acceso privado del Centro. La lectura de indicadores agrega el intervalo completo en D1, sin mezclar llamadas auxiliares con órdenes ni condicionar la tasa por el resultado o la etapa elegidos para el detalle. Solo se mide el primer intento de órdenes instrumentadas. Un reintento, una confirmación posterior o una recuperación no cuentan como éxito directo. Se exige evidencia del efecto y se excluyen los casos sin medición, las esperas y las cancelaciones. La recuperación corresponde a la misma orden y no se infiere entre turnos. La confiabilidad cuenta intentos de escritura con verificación y sin alertas de repetición o de identidad. La telemetría no ejecuta acciones ni sustituye una auditoría clínica.
+
+El ahorro compara el tiempo hasta comprobar una tarea individual con la referencia manual de esa tarea y plataforma en el navegador. El gasto de voz se estima para el conjunto de sesiones del período y se omite la tasa si hay sesiones pendientes. Para calcular el costo completo por éxito se ingresan los totales de IA e infraestructura de la selección. Esos importes son temporales. Sin migraciones, audio ni contenido de fichas. Pruebas en tests/niza-impacto.test.mjs y scripts/test-niza-operation-center-browser.mjs (IMPACT_ONLY=1). Pendiente medir la cobertura con órdenes posteriores al despliegue.
+
 ## Inicio de la grabación · 30 de diciembre de 2026
 
 El acceso rápido ya comunica el rol de desarrollador. Si llega con el canal abierto, el panel comprueba el permiso en esa sesión. Hasta recibir autorización no guarda muestras. Se reprodujo la omisión de la consulta al recibir el rol tarde en laboratorio. El recorrido de iPhone no permite demostrar que fuera la única causa. Pendiente comprobar la próxima orden autorizada en producción.

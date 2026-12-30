@@ -59,7 +59,7 @@ test("una afirmación de éxito sin llamada conserva la alerta y la orden omitid
   f.m.intent.reply("Listo, guardé el presupuesto.",true);
   assert.deepEqual(f.finish(),["unsupported_claim"]);
   const review=f.events.at(-1);
-  assert.deepEqual(review.points.map(p=>[p.stage,p.code]),[["want_save_budget","failed"],["said_done","uncertain"],["voice_final","ok"]]);
+  assert.deepEqual(review.points.map(p=>[p.stage,p.code]),[["want_save_budget","failed"],["said_done","uncertain"],["order_once","failed"],["voice_final","ok"]]);
 });
 function voice(){
   const events=[],m=new ClinicalMonitor(e=>events.push(e));

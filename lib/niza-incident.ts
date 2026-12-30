@@ -54,7 +54,7 @@ export function incident(row:Operation,now=Date.now()){
   const knownBudget=detail&&detail.kind!=="unclassified"&&detail.kind!=="http";
   const failed=points.filter(p=>!p.budgetDiagnostic&&!p.stage.startsWith("origin_")&&
     !p.stage.startsWith("want_")&&!p.stage.startsWith("assist_")&&!p.stage.startsWith("link_")&&
-    !["result","said_done","multiple_attempts","voice_missing","voice_overflow"].includes(p.stage)&&
+    !["result","said_done","order_once","order_followup","order_disruption","multiple_attempts","voice_missing","voice_overflow"].includes(p.stage)&&
     !["ok","waiting"].includes(p.code));
   const step=failed.find(p=>p.code.startsWith("http_")||p.code==="network_or_exception")??failed.at(-1);
   let area=location(origin);

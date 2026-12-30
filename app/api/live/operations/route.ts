@@ -3,6 +3,7 @@ import {getChatGPTUser,personalIdOf,managesSpace,spaceRoleOf} from "@/app/chatgp
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
 import {budgetPdfDigest} from "@/lib/budget-document-proof";
 import {actor,tagIncidents} from "@/app/niza-real-incidents";
+import {readImpact} from "@/app/niza-impact-db";
 import {readLearning} from "@/app/niza-learning-db";
 import {parseBatch} from "@/lib/niza-operation-input";
 import {readFilters} from "@/lib/niza-operation-report";
@@ -46,8 +47,11 @@ export async function GET(request:Request){
       if(!/^[0-9a-f-]{36}$/.test(flow))return json({error:"Recorrido inválido."},400);
       return json(await flowHistory(env.DB,flow));
     }
+    const impact=params.get("impact")==="1";
+    if(impact)params.delete("impact");
     const filter=readFilters(params);
     if(!filter)return json({error:"Filtro inválido."},400);
+    if(impact)return json(await readImpact(env.DB,filter));
     return json(await operationReport(env.DB,filter));
   }catch{return json({error:"Diagnóstico temporalmente no disponible."},503);}
 }

@@ -8,6 +8,7 @@ import {realPanel} from "../app/niza-real-incidents.ts";
 import {recordOperations,operationReport,flowHistory} from "../app/niza-operations-db.ts";
 import {recordEngine,engineReport} from "../app/niza-engine-health-db.ts";
 import {watchReport} from "../app/niza-sideband-watch-db.ts";
+import {readImpact} from "../app/niza-impact-db.ts";
 import {readFilters} from "../lib/niza-operation-report.ts";
 
 const root=process.env.NIZA_BROWSER_MODULES || process.cwd();
@@ -27,7 +28,7 @@ const {outputFiles}=await build({
 mkdirSync("artifacts/niza-diagnostico",{recursive:true});
 const sqlite=new DatabaseSync(':memory:');
  sqlite.exec(readFileSync("drizzle/0083_niza_operations.sql","utf8"));
- const db={prepare(query){const stmt=sqlite.prepare(query);return {bind(...v){return {all:()=>({results:stmt.all(...v)})}}}},batch:s=>s.map(v=>v.all())};
+ const db={prepare(query){const stmt=sqlite.prepare(query);return {bind(...v){return {all:()=>({results:stmt.all(...v)}),first:()=>stmt.get(...v)}}}},batch:s=>s.map(v=>v.all())};
  sqlite.exec(readFileSync("drizzle/0087_niza_engine_health.sql","utf8"));
  await recordEngine(db,{engine:"clinico",build:1,platform:"ios",bytes:229000,ms:3500,count:55,split:false,recovered:false,result:"engine_timeout"});
  let flow=crypto.randomUUID(),n=0;
@@ -48,6 +49,16 @@ const sqlite=new DatabaseSync(':memory:');
    await recordOperations(db,[{id:crypto.randomUUID(),flow:voiceFlow,at:Date.now()-50000+n++*1000,build:0,tool,result,signal,ms:450,platform:"ios",mode:"hands",browser:"safari",requested:0,confirmed:0,checked:null,points:steps.map(stage=>({stage,code:stage==="recipient"?"http_4xx":"ok",ms:30}))}]);
  }
  await recordOperations(db,[{id:crypto.randomUUID(),flow:crypto.randomUUID(),at:Date.now()-40*3600000,build:0,tool:"audio_route_check",result:"read",signal:"none",ms:0,platform:"pc",mode:"hands",browser:"edge",requested:0,confirmed:0,checked:null,points:[{stage:"side_connected",code:"ok",ms:0}]}]);
+ // Fuera de las 24 h, para probar el cambio real de intervalo y las cinco tarjetas.
+ const at=Date.now()-36*3600000;
+ sqlite.exec("CREATE TABLE live_session_usage(created_at TEXT,day TEXT,status TEXT,estimated_cost_micros INTEGER)");
+ sqlite.prepare("INSERT INTO live_session_usage VALUES(?,?,?,?)").run(new Date(at).toISOString(),"","final",240000);
+ for(const retry of [false,true]){
+   const points=["want_unlock_day",retry?"order_followup":"order_once","link_remove_agenda_block","order_elapsed",...(retry?["order_disruption"]:[])];
+   await recordOperations(db,[{id:crypto.randomUUID(),flow:crypto.randomUUID(),at,build:0,tool:"intent_review",result:"intent_met",signal:"none",ms:12000,
+     platform:"ios",mode:"hands",browser:"safari",requested:0,confirmed:0,checked:null,
+     points:points.map(stage=>({stage,code:"ok",ms:stage==="order_elapsed"?5000:0}))}]);
+ }
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:['--no-sandbox']});
  try{
  for(let [name,width,height] of [['desktop',1440,1050],['android',360,800],['iphone',390,844],['small',320,680]]){
@@ -87,6 +98,10 @@ const sqlite=new DatabaseSync(':memory:');
     else if(f==='/api/live/engine-health')return route.fulfill({json:await engineReport(db)});
     else if(f==='/api/live/sideband-watch')return route.fulfill({json:{on:true,report:await watchReport(db)}});
     else if(f==='/api/live/operations'){
+      if(u.searchParams.get("impact")==="1"){
+        u.searchParams.delete("impact");
+        return route.fulfill({json:await readImpact(db,readFilters(u.searchParams))});
+      }
       let data=u.searchParams.get("flow")?await flowHistory(db,u.searchParams.get("flow")):await operationReport(db,readFilters(u.searchParams));
       contentType="application/json";body=JSON.stringify(data)
     }else return route.abort()
@@ -94,6 +109,44 @@ const sqlite=new DatabaseSync(':memory:');
  });
  try{
  await page.goto('http://localhost/');await page.getByText("Incidencias frecuentes").waitFor({timeout:5000});
+ const impact=page.getByTestId("niza-impact");
+ await impact.getByText(/0 órdenes comprobadas/).waitFor({timeout:5000});
+ const period=page.getByRole("combobox",{name:"Período",exact:true});
+ await period.selectOption("7d");
+ await impact.getByText(/2 órdenes comprobadas de 2/).waitFor({timeout:5000});
+ const cards=impact.locator(".ni-grid>div");
+ assert.equal(await cards.count(),5);
+ assert.match(await cards.nth(0).innerText(),/50 %/);
+ assert.match(await cards.nth(2).innerText(),/100 %/);
+ assert.match(await cards.nth(4).innerText(),/0,12/);
+ await impact.locator("summary").first().click();
+ await impact.getByRole("button",{name:"Cronometrar"}).click();
+ await impact.getByRole("button",{name:"Detener cronómetro"}).click();
+ await impact.getByLabel("Segundos manuales").fill("35");
+ await impact.getByText("Guardar referencia").click();
+ assert.match(await cards.nth(3).innerText(),/1 min/);
+ await impact.getByLabel("IA total",{exact:false}).fill("2");
+ await impact.getByLabel("Infraestructura").fill("1,5");
+ assert.match(await cards.nth(4).innerText(),/1,75/);
+ assert.ok(await page.evaluate(()=>document.body.scrollWidth===innerWidth));
+ await impact.screenshot({path:"artifacts/niza-diagnostico/"+name+"-indicadores.png"});
+ await period.selectOption("24h");
+ await impact.getByText(/0 órdenes comprobadas/).waitFor();
+ await period.selectOption("7d");
+ await impact.getByText(/2 órdenes comprobadas de 2/).waitFor();
+ await cards.nth(3).getByText("1 min",{exact:true}).waitFor();
+ assert.match(await cards.nth(4).innerText(),/0,12/);
+ await impact.locator("summary").first().click();
+ await impact.getByText("Quitar referencia").click();
+ assert.match(await cards.nth(3).innerText(),/Sin referencia/);
+ await period.selectOption("24h");
+ await impact.getByText(/0 órdenes comprobadas/).waitFor();
+ if(process.env.IMPACT_ONLY==="1"){
+   assert.deepEqual(errors,[]);
+   console.log("Indicadores OK",profile,width);
+   await page.close();
+   continue;
+ }
  await page.getByText(/Motores de Niza.*1 por revisar/).click({timeout:5000});
  await page.getByText("Cerca de la referencia",{exact:false}).click();
  assert.ok(await page.getByText(/Sin respuesta 1/).isVisible());
@@ -169,4 +222,4 @@ const sqlite=new DatabaseSync(':memory:');
  }finally{await browser.close()}
 sqlite.close();
 
-await import("./test-niza-visual-history.mjs");
+if(process.env.IMPACT_ONLY!=="1")await import("./test-niza-visual-history.mjs");
