@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Hablarle al chat de Niza · 30 de diciembre de 2026
+
+Pedido de Luis: hablarle al chat «igual como a un WhatsApp». El micrófono junto a la caja (`components/niza-chat-voice.tsx`) graba con el motor del dictado, muestra el texto en vivo y entrega las palabras como mensaje de texto. «Enviar» transcribe y manda; «Revisar» deja el texto en la caja; la X descarta. Si la grabación termina sola (4 minutos, llamada entrante) o Niza está ocupada, el texto queda en la caja y no se envía. Pasa por `submitChat`, con los mismos permisos y confirmaciones que lo escrito. No abre la conversación de voz ni usa sus minutos; cuenta como dictado. El audio no se guarda. Recorrido: `scripts/test-niza-chat-voz-browser.mjs`. Falta voz real en teléfono.
+
 ## Evidencia de voz de Niza · 30 de diciembre de 2026
 
 La biblioteca autorizada mantiene en memoria 240 ms de inicio aislado y segmentos de hasta 35 s. Separa el parcial del final, conserva respaldos incompatibles y relaciona cada resultado por turno dentro del archivo cifrado. Un corte o menos de 120 ms de voz deja el archivo solo para revisión, al igual que una incompatibilidad. El diagnóstico recibe códigos técnicos por incidencia. El ensayo del recorrido de las 15:53 usa los tiempos observados y muestras de laboratorio. Falta verificar la siguiente sesión real autorizada.

@@ -59,6 +59,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"chat-mensaje-hablado",tipo:"clic-espera",motores:"base",
+    orden:["hablarte por el chat","hablarle al chat","mensaje de voz","microfono del chat","dictar el mensaje"],ejemplo:"¿Puedo mandarte un mensaje de voz en el chat?",
+    regla:"En el chat se puede hablar con el micrófono junto a la caja: «Enviar» manda lo transcrito, «Revisar» lo deja en la caja y la X lo descarta. Llega como texto y vale igual que lo escrito.",
+    codigo:{archivo:"components/niza-chat-voice.tsx",contiene:"now = send.current && written === startedWith.current"},
+    origen:{pr:1324,fecha:"2026-12-30",motivo:"Luis: hablarle al chat igual como se le habla a un WhatsApp."},
+    prueba:"tests/niza-chat-voz.test.mjs",estado:"vigente",
+  },
+  {
     id:"paridad-operativa",tipo:"permiso",motores:"base",
     orden:["que no puedes","limitaciones","bloqueo por speakdent","bloqueos que tiene speakdent","que puedes hacer","permisos de niza"],ejemplo:"Dime qué cosas tienes bloqueo por SpeakDent",
     regla:"Regla principal: por voz y chat opera como el profesional autenticado, con iguales permisos, confirmaciones y verificación. Antes de negar una capacidad consulta manage_clinic_operations action=capabilities y busca la función o control habilitado. Las limitaciones de Niza no son bloqueos de agenda. Distingue permisos comprobados, datos faltantes, fallos e integraciones externas. No inventes vetos ni ejecutes una consulta de capacidades como orden de cambio.",
