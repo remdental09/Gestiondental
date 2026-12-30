@@ -6,7 +6,7 @@ import {claim,type LabEnv} from "@/app/niza-lab";
 import {currentRehearsal,dropAll,dropRun,libraryOwner,libraryVault,readConsent,readRuns,replay,saveRun,syncExamples,type Consent} from "@/app/niza-replay";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
 import {limitedBody} from "@/lib/limited-body";
-import {evidenceId,maxIncidentBytes,readRecording} from "@/lib/niza-audio-incident";
+import {evidenceId,maxIncidentBytes,readRecording,reviewOnly} from "@/lib/niza-audio-incident";
 import {goalChoices,libraryEvent,libraryReport,type Run} from "@/lib/niza-voice-library";
 
 export const runtime="edge";
@@ -48,7 +48,7 @@ export async function POST(request:Request){
       }
       if((await readConsent(vault))?.since!==consent.since)return fail(403);
       if(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
-        reply:record.clips.reply?"1":"0"}))return json({ok:true});
+        ...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0"}))return json({ok:true});
       // Si se perdió la respuesta del primer envío, solo aceptar los mismos bytes.
       if(request.headers.get("x-niza-audio-retry")==="1"){
         const prior=await vault.open(event);
@@ -81,7 +81,7 @@ export async function POST(request:Request){
     if(!data)return fail(404);
     if(action==="open")return new Response(new Uint8Array(data),{headers:{...headers,"Content-Type":"application/octet-stream"}});
     const record=readRecording(data,Date.now(),true);
-    if(!record)return fail(409);
+    if(!record||reviewOnly(record.info))return fail(409);
     if(action==="goal"){
       if(record.clips.reply||!goalChoices().some(([name])=>name===body.expected))return fail(400);
       const run:Run={...entry,expected:String(body.expected),manual:true,build:0,ranAt:0};

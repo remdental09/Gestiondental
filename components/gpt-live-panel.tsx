@@ -1899,9 +1899,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           const observer=new IncidentCapture(pass.until,()=>taskScopeRef.current===taskScope&&browserDeveloperRef.current?"on":"",
             ()=>voiceConfirmations.active()?.id,
             (event,body,signal,linked)=>uploadIncident(pass,recordingReceipts(event,linked),body,signal,libraryEndpoint,
-              stage=>monitor.audioObservation(intentMode(),stage==="receipt"?"audio_library_receipt":stage==="saved"?"audio_library_saved":"audio_library_upload",stage==="saved"?"ok":"uncertain")),
+              stage=>{
+                const code=stage==="receipt"?"audio_library_receipt":stage==="saved"?"audio_library_saved":"audio_library_upload";
+                for(const call of [event,...linked])monitor.audioObservation(call.mode,code,stage==="saved"?"ok":"uncertain",undefined,{},call);
+              }),
             state=>{if(recording.current===observer)setCaptureStatus(state);},true,
-            ()=>monitor.audioObservation(intentMode(),"audio_library_no_clip","uncertain"));
+            (reason,event)=>monitor.audioObservation(event.mode,reason,"uncertain",undefined,{},event));
           observer.model=captureModel;
           review=observer;recording.current=observer;
           monitor.observer=(event,turn)=>observer.observe(event,turn);
@@ -1927,6 +1930,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         setCaptureStatus("on");
       }
       const inputTurns=new LiveInputTurns();
+      let diagnosticInput:{key:symbol;turn:number}|undefined;
       // La pregunta escrita vigente: su «sí» debe ser un mensaje posterior, de la misma ficha.
       let chatOffer:{id:string;name:string;args:Record<string,unknown>;turn:number;scope:number;patient?:number;origin?:string;question?:string}|undefined;
       const chatAnswer=(id:unknown,accepts=false)=>{
@@ -1984,7 +1988,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         !!streamRef.current?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
       let localSpeechSequence=0;
       const recoveryStamp=():RecoveryStamp|null=>!budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&utteranceRef.current.trim()
-        ?{turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",question:voiceConfirmations.active()?.id}:null;
+        ?{diagnosticTurn:diagnosticInput?.key===inputTurns.responseInput?diagnosticInput.turn:undefined,
+          turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",question:voiceConfirmations.active()?.id}:null;
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
       // Niza está abriendo la ficha que se pidió: ese cambio de pantalla es parte de la orden y no la anula.
@@ -2030,7 +2035,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       };
       const transcriptRecovery:TranscriptRecovery|null=recoveryContext?new TranscriptRecovery({
         android:androidVoice,
-        captureLoss:stage=>monitor.audioObservation(intentMode(),stage==="capture_overlap"||stage==="capture_output"?"audio_capture_overlap":"audio_capture_cut","uncertain"),
+        captureLoss:stage=>monitor.audioObservation(intentMode(),`audio_${stage}`,"uncertain"),
+        incompatible:(stamp,text)=>{
+          if(stamp.diagnosticTurn!==undefined&&stamp.diagnosticTurn===diagnosticInput?.turn&&diagnosticInput.key===inputTurns.responseInput&&
+             stamp.scope===recoveryScope()&&stamp.turn===budgetTurnRef.current)review?.incompatible(stamp.diagnosticTurn,text);
+        },
         isolatedAnswer:()=>{
           const ticket=voiceConfirmations.active();
           if(ticket?.name!=="save_clinical_review"||budgetTurnRef.current!==ticket.turn||
@@ -2135,6 +2144,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           else if(voiceEvent==="end")expectedVoiceAt.current=0;
           if(inputEvent){
             const accepted=monitor.voice.event(message,intentMode(),inputEvent.begin??false);
+            if(accepted&&!recovered)diagnosticInput={key:inputTurns.responseInput,turn:accepted.turn};
             try{if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered,
               typeof message.end_ms==="number"&&typeof message.start_ms==="number"?message.end_ms-message.start_ms:0);}catch{/* Solo diagnóstico. */}
           }
@@ -5540,7 +5550,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         const stopCapture=attachTranscriptRecovery(recoveryContext,()=>({
           mic:streamRef.current,remote:remoteStreamRef.current,valid:recoveryValid(),quiet,
         }),transcriptRecovery,librarySession||review?{
-          frame:(...args)=>review?.frame(...args),remote:(...args)=>review?.remote(...args)
+          disconnect:()=>review?.disconnect(),frame:(...args)=>review?.frame(...args),remote:(...args)=>review?.remote(...args)
         }:undefined);
         // Safari puede suspender Web Audio al perder el foco aunque WebRTC continúe.
         const ctx=recoveryContext;

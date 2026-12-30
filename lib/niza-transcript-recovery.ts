@@ -4,7 +4,7 @@ import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
  * El audio permanece en RAM, se corta por voz/silencio y nunca se sube si llegó el final nativo.
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
-export type RecoveryStamp={review?:boolean;turn:number;scope:string;partial:string;question?:string};
+export type RecoveryStamp={diagnosticTurn?:number;review?:boolean;turn:number;scope:string;partial:string;question?:string};
 type Clip={failed?:boolean;recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
@@ -59,6 +59,7 @@ export function recoveryWave(frames:readonly Int16Array[],samples:number):Blob{
 }
 type RecoveryEnv={
   android?:boolean;
+  incompatible?:(stamp:RecoveryStamp,text:string)=>void;
   captureLoss?:(stage:CaptureLoss)=>void;
   stamp:()=>RecoveryStamp|null;
   // Solo una pregunta activa. Un segmento iniciado antes de ofrecerla nunca puede contestarla.
@@ -328,6 +329,10 @@ export class TranscriptRecovery {
     if(c.ended)c.deadline??=now+clipWait(c);
     this.lastPartial=now;this.tick();
   }
+  private rejectTranscript(c:Clip,stamp:RecoveryStamp,text:string){
+    try{this.env.incompatible?.(stamp,text);}catch{/* El diagnóstico no decide la orden. */}
+    this.observe(c,"discarded","incompatible");
+  }
   private same(c:Clip,stamp:RecoveryStamp){
     const current=stamp.partial?this.env.stamp():this.env.isolatedAnswer?.();
     return this.clip===c&&this.env.valid()&&this.env.scope()===stamp.scope&&
@@ -369,7 +374,7 @@ export class TranscriptRecovery {
         if(this.cut?.clip===c){this.hearCut(c,stamp,text);return;}
         if(!this.same(c,stamp))return;
         if(c.fragmentOnly){
-          if(!compatibleRecovery(stamp.partial,text)){this.observe(c,"discarded","incompatible");return;}
+          if(!compatibleRecovery(stamp.partial,text)){this.rejectTranscript(c,stamp,text);return;}
           this.env.fragment?.(stamp,text);
           this.observe(c,"fragment");
           return;
@@ -384,7 +389,7 @@ export class TranscriptRecovery {
           // Un respaldo incompatible jamás concede autorización. Permite
           // retirar la de la misma pregunta aunque el comienzo difiera.
           if(stamp.question&&text.length<=600)this.env.cutAnswer?.({question:stamp.question,turn:stamp.turn},text);
-          this.observe(c,"discarded","incompatible");return;
+          this.rejectTranscript(c,stamp,text);return;
         }
         if(!this.env.accept(stamp,text)){this.observe(c,"discarded","unbound");return;}
         if(ordinary)c.recoveredText=text;
@@ -460,7 +465,7 @@ export class OutputEcho {
 }
 
 /** Captura mono efímera desde la misma pista ya autorizada para Live. Salida siempre muda. */
-export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">){
+export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">&{disconnect?:()=>void}){
   let source:MediaStreamAudioSourceNode|undefined,remoteSource:MediaStreamAudioSourceNode|undefined;
   let processor:ScriptProcessorNode|undefined,mute:GainNode|undefined,mic:MediaStream|null=null,remote:MediaStream|null=null,analyser:AnalyserNode|undefined;
   let remoteSamples:Float32Array<ArrayBuffer>|undefined;
@@ -468,7 +473,8 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   let closed=false;
   let output:ScriptProcessorNode|undefined;
   const echo=new OutputEcho();
-  const disconnect=()=>{echo.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
+  const disconnected=()=>{try{review?.disconnect?.();}catch{/* Observador opcional. */}};
+  const disconnect=()=>{if(mic)disconnected();echo.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
   const sync=()=>{
     if(closed)return;
@@ -507,7 +513,7 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
         }catch{/* La salida de Niza no está disponible. */}
         processor.onaudioprocess=e=>{
           const current=read();
-          if(!current.valid||!activeTrack(current.mic)||current.mic!==mic||current.remote!==remote){recovery.interrupt();return;}
+          if(!current.valid||!activeTrack(current.mic)||current.mic!==mic||current.remote!==remote){disconnected();recovery.interrupt();return;}
           // No se recupera audio mezclado con la voz de Niza ni cuando se desconoce su salida.
           let isolated=current.quiet;
           const knownOutput=!!(activeTrack(remote)&&(channels?e.inputBuffer.numberOfChannels===2:analyser&&remoteSamples));

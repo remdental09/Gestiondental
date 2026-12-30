@@ -9,7 +9,7 @@ export const upsert = `INSERT INTO niza_operations
   WHERE niza_operations.result='running' AND excluded.result!='running'
     AND niza_operations.flow=excluded.flow AND niza_operations.tool=excluded.tool AND niza_operations.at_ms=excluded.at_ms`;
 export const bindings=(v:Operation)=>[v.id,v.flow,v.at,chileDay(v.at),v.build,v.platform,v.browser,v.mode,v.tool,
-  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points.map(({stage,code,ms,budgetDiagnostic,timeline})=>({stage,code,ms,...(budgetDiagnostic?{budgetDiagnostic}:{}),...(timeline?{timeline}:{})})))];
+  v.result,v.signal,v.ms,v.requested,v.confirmed,v.checked,JSON.stringify(v.points.map(({stage,code,ms,budgetDiagnostic,timeline,recordingFor})=>({stage,code,ms,...(budgetDiagnostic?{budgetDiagnostic}:{}),...(timeline?{timeline}:{}),...(recordingFor?{recordingFor}:{})})))];
 
 /** ¿Existe en D1 exactamente este evento? Acredita que un audio corresponde a una operación registrada. */
 export async function operationExists(db:D1Database,event:Operation){

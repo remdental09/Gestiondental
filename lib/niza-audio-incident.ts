@@ -18,7 +18,12 @@ export function validPrivateState(v:PrivateState){
    typeof v.section==="string"&&typeof v.tab==="string"&&
    [v.section,v.tab,v.patient,v.revision,v.reviewId,v.draftId,v.kind,v.operation].every(t=>t===undefined||typeof t==="string"&&t.length<=320);
 }
+export const minimumVoiced=1920;
+type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"overlap"|"limit"|"interrupted"};
+export const reviewOnly=(info:Evidence)=>!!info.capture&&
+  (info.capture.voiced<minimumVoiced||!!info.capture.cut||!!info.capture.incompatible);
 export type Evidence={
+  capture?:CaptureDetail;
   links?:Pick<Operation,"id"|"flow"|"at"|"tool"|"result">[];
   state?:PrivateState;
   event:Operation; model:string; live:string; final:boolean; reference:string;
@@ -38,8 +43,8 @@ export function needsEvidence(e:Operation){
 }
 
 // El único formato de reproducción permitido es WAV PCM mono de 16 kHz generado por el capturador.
-function pcm(bytes:Uint8Array){
-  if(bytes.length<44+3200||bytes.length>44+35*32000||bytes.length%2)return false;
+function pcm(bytes:Uint8Array,short=false){
+  if(bytes.length<44+(short?2:3200)||bytes.length>44+35*32000||bytes.length%2)return false;
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   return v.getUint32(0)===0x52494646&&v.getUint32(4,true)===bytes.length-8&&v.getUint32(8)===0x57415645&&
     v.getUint32(12)===0x666d7420&&v.getUint32(16,true)===16&&v.getUint16(20,true)===1&&
@@ -61,6 +66,13 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
     if(n>100000||4+n>=bytes.length)return null;
     const info:Evidence=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(4,n+4)));
     const keys=["event","model","live","final","reference","origin","question","offer","sizes"];
+    if(info&&Object.hasOwn(info,"capture")){
+      const c=info.capture;
+      if(!library||!c||Object.keys(c).length!==6||!evidenceId(c.session)||!Number.isSafeInteger(c.turn)||c.turn<0||
+         !Number.isSafeInteger(c.voiced)||c.voiced<1||c.voiced>35*16000||!["","overlap","limit","interrupted"].includes(c.cut)||
+         ![c.partial,c.incompatible].every(t=>typeof t==="string"&&t.length<=4000))return null;
+      keys.push("capture");
+    }
     if(info&&Object.hasOwn(info,"links")){
       if(!library||!Array.isArray(info.links)||!info.links.length||info.links.length>63)return null;
       const seen=new Set([info.event.id]);
@@ -74,7 +86,7 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
       keys.push("links");
     }
     if(info&&Object.hasOwn(info,"state")){
-      if(!info.state||!validPrivateState(info.state)||Math.abs(info.state.at-info.event.at)>10000)return null;
+      if(!info.state||!validPrivateState(info.state)||info.capture&&(info.state.turn!==info.capture.turn||info.state.session!==info.capture.session)||Math.abs(info.state.at-info.event.at)>10000)return null;
       keys.push("state");
     }
     if(!info||Object.keys(info).length!==keys.length||keys.some(k=>!Object.hasOwn(info,k))||
@@ -89,7 +101,8 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
       if(!Number.isSafeInteger(len)||len<0||offset+len>bytes.length)return null;
       if(!len)continue;
       const part=bytes.subarray(offset,offset+len);
-      if(!pcm(part))return null;
+      const capture=i===(info.sizes[2]?2:0)?info.capture:undefined;
+      if(capture&&capture.voiced*2>len-44||!pcm(part,!!capture&&capture.voiced<minimumVoiced))return null;
       clips[clipKinds[i]]=new Blob([new Uint8Array(part)],{type:"audio/wav"});
       offset+=len;
     }
