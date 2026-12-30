@@ -12,6 +12,8 @@ export type DictationHandlers = {
   onTranscript: (text: string, interim: string) => void;
   /** Texto provisional de esta grabación; si está, `onTranscript` se llama una sola vez, con el definitivo. */
   onPreview?: (text: string) => void;
+  /** Grabación completa ya transcrita, justo antes de `onTranscript`. Solo motores que graban. */
+  onAudio?: (audio: Blob, durationMs: number) => void;
   onError: (message: string) => void;
   onEnd: () => void;
   /** `reason`: código técnico corto cuando no hay vista en vivo; nunca contiene texto dictado. */

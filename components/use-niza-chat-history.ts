@@ -141,8 +141,8 @@ export function chatStamp(at: string) {
   return `${part.day} ${part.month.replace(".", "")} ${part.year}, ${part.hour}:${part.minute}`;
 }
 export function chatTurnMessages(rows: ChatTurn[]) {
-  return rows.flatMap<{ id: string; role: "user" | "assistant"; text: string; source: "text"; at?: string }>(row => {
-    const user = { id: row.turn_id + "-u", role: "user" as const, text: row.user_text, source: "text" as const, at: row.created_at };
+  return rows.flatMap<{ id: string; role: "user" | "assistant"; text: string; source: "text"; at?: string; audio?: ChatTurn["audio"] }>(row => {
+    const user = { id: row.turn_id + "-u", role: "user" as const, text: row.user_text, source: "text" as const, at: row.created_at, ...(row.audio ? { audio: row.audio } : {}) };
     const answer = row.assistant_text ?? (row.status !== "complete" ? "Respuesta pendiente o interrumpida. Escribe «Continúa» en esta conversación para retomar. Si solicitaste una modificación, verifica su estado antes de repetirla." : "");
     return answer ? [user, { id: row.turn_id + "-a", role: "assistant" as const, text: answer, source: "text" as const, at: row.completed_at ?? undefined }] : [user];
   });

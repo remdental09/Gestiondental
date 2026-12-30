@@ -1,12 +1,13 @@
 "use client";
 /**
  * Hablarle al chat escrito de Niza (Luis, 30-dic-2026: «igual como se le habla a un WhatsApp»). Se graba, se transcribe con el
- * mismo motor del dictado y las palabras entran como un mensaje de texto. No abre la conversación de voz ni gasta sus minutos.
+ * mismo motor del dictado y las palabras entran como un mensaje de texto; con «Enviar» va además el audio. No abre la conversación de voz ni gasta sus minutos.
  * Solo «Enviar» manda el mensaje: si la grabación termina de otra forma (4 minutos, llamada entrante), queda en la caja.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle, Mic, X } from "lucide-react";
 import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
+import { pauseChatNotes } from "@/components/niza-chat-note";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
 
@@ -20,7 +21,7 @@ export function NizaChatVoice({ draft, conversation, disabled, onText, onActivit
   draft: string;
   conversation: string | null;
   disabled: boolean;
-  onText: (text: string, send: boolean) => void;
+  onText: (text: string, send: boolean, audio: { blob: Blob; ms: number } | null) => void;
   onActivity: () => void;
   /** Caja de texto y botón Enviar, visibles cuando no se está grabando. */
   children: ReactNode;
@@ -28,6 +29,7 @@ export function NizaChatVoice({ draft, conversation, disabled, onText, onActivit
   const engine = useRef(createAudioTranscription());
   const preview = useLivePreview();
   const heard = useRef("");
+  const audio = useRef<{ blob: Blob; ms: number } | null>(null);
   const send = useRef(false);
   const startedWith = useRef("");
   // La transcripción llega varios renders después de empezar: se usa siempre la función vigente.
@@ -55,16 +57,18 @@ export function NizaChatVoice({ draft, conversation, disabled, onText, onActivit
   const start = () => {
     setError(""); setPending(false);
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); return; }
-    heard.current = ""; send.current = false; setElapsed(0); preview.reset(); startedWith.current = draft;
+    pauseChatNotes(); heard.current = ""; audio.current = null; send.current = false; setElapsed(0); preview.reset(); startedWith.current = draft;
     engine.current.start("", {
       ...preview.handlers,
+      onAudio: (blob, ms) => { audio.current = { blob, ms }; },
       onTranscript: text => { heard.current = text; },
       onError: message => { setError(message); setPending(engine.current.hasPendingAudio?.() ?? false); setStatus("error"); },
       onEnd: () => {
         // Tras una falla se puede corregir o enviar lo escrito antes de reintentar: entonces el audio solo se agrega, no se envía.
         const written = latest.current.draft, now = send.current && written === startedWith.current;
         send.current = false; setStatus("idle");
-        if (heard.current.trim()) latest.current.onText([written.trim(), heard.current.trim()].filter(Boolean).join(" "), now);
+        if (heard.current.trim()) latest.current.onText([written.trim(), heard.current.trim()].filter(Boolean).join(" "), now, audio.current);
+        audio.current = null;
       },
       onStatus: setStatus,
     });

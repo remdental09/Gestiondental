@@ -61,7 +61,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"chat-mensaje-hablado",tipo:"clic-espera",motores:"base",
     orden:["hablarte por el chat","hablarle al chat","mensaje de voz","microfono del chat","dictar el mensaje"],ejemplo:"¿Puedo mandarte un mensaje de voz en el chat?",
-    regla:"En el chat se puede hablar con el micrófono junto a la caja: «Enviar» manda lo transcrito, «Revisar» lo deja en la caja y la X lo descarta. Llega como texto y vale igual que lo escrito.",
+    regla:"En el chat se habla con el micrófono junto a la caja: «Enviar» manda la nota de voz con su texto y «Revisar» deja el texto en la caja. Recibes el texto; vale igual que lo escrito.",
     codigo:{archivo:"components/niza-chat-voice.tsx",contiene:"now = send.current && written === startedWith.current"},
     origen:{pr:1324,fecha:"2026-12-30",motivo:"Luis: hablarle al chat igual como se le habla a un WhatsApp."},
     prueba:"tests/niza-chat-voz.test.mjs",estado:"vigente",

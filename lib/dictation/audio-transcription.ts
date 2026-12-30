@@ -196,6 +196,7 @@ export function createAudioTranscription(): TranscriptionEngine {
       if (!valid(session)) return;
       const text = [session.base, data.text.trim()].filter(Boolean).join(" ");
       if (text.length > 8_000) throw new Error("El texto acumulado supera 8.000 caracteres. Conserva el dictado anterior y procesa esta grabación por separado.");
+      session.handlers.onAudio?.(session.audio, session.durationMs ?? 0);
       session.audio = undefined;
       session.handlers.onTranscript(text, "");
       session.handlers.onStatus?.("idle");

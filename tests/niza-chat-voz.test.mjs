@@ -12,7 +12,7 @@ test("chat por voz: usa el dictado, no la conversación en vivo",()=>{
 test("chat por voz: solo el botón Enviar manda el mensaje; cualquier otro cierre lo deja en la caja",()=>{
   assert.equal(voice.match(/finish\(true\)/g)?.length,1);
   assert.match(voice,/finish\(true\)\}[^>]*niza-chat-voice-send/);
-  assert.match(voice,/heard\.current = ""; send\.current = false/);
+  assert.match(voice,/heard\.current = ""; audio\.current = null; send\.current = false/);
   assert.match(voice,/now = send\.current && written === startedWith\.current;/);
 });
 test("chat por voz: pasa por el mismo envío que lo escrito y descarta al cambiar de conversación",()=>{
