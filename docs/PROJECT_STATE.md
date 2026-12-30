@@ -2,7 +2,7 @@
 
 ## Pausa de Niza · 30 de diciembre de 2026
 
-Una orden inequívoca de voz o chat levanta la pausa sin exigir que se repita el módulo. El inicio de la frase nueva separa las respuestas tardías de las vigentes. Se mantienen las validaciones de cada operación. El recorrido 0a775019 no tenía clip. Las frases de regresión son de laboratorio. Pendiente comprobar la siguiente orden real en consulta.
+Una orden inequívoca de voz o chat levanta la pausa sin exigir que se repita el módulo. La identidad del turno de voz separa las respuestas tardías de las vigentes, incluso si la transcripción llega después de la respuesta. Se mantienen las validaciones de cada operación. El recorrido 0a775019 no tenía clip. Las frases de regresión son de laboratorio. Pendiente comprobar la siguiente orden real en consulta.
 
 ## Paridad operativa de Niza · 30 de diciembre de 2026
 

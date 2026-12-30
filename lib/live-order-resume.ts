@@ -85,8 +85,9 @@ export class OrderAfterStop {
   private startedAt = 0;
   private boundary=false;
   // Solo un turno con palabras aceptado por LiveInputTurns, nunca speech_started.
-  beginPhrase(){ if(this.stopped)this.boundary=true; }
-  get phraseStart(){return this.fresh?this.startedAt:undefined;}
+  private input?:symbol;
+  beginPhrase(input=Symbol()){ if(this.stopped){this.boundary=true;this.input=input;} }
+  get phraseInput(){return this.fresh?this.input:undefined;}
   get settledText(){ return this.text; }
   get hasWordsAfterStop(){return this.fresh;}
   complete(text:string,now:number){
@@ -97,8 +98,8 @@ export class OrderAfterStop {
   }
 
   /** Niza quedó detenida: lo dicho hasta aquí ya no reanuda. */
-  stop(): void { this.boundary=false; this.stopped = true; this.fresh = false; this.text = ""; }
-  resume(): void { this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
+  stop(): void { this.input=undefined; this.boundary=false; this.stopped = true; this.fresh = false; this.text = ""; }
+  resume(): void { this.input=undefined; this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
 
   /** Trozo de la voz del profesional. Se llama siempre, también sin pausa, para saber cuándo habló por última vez. */
   heard(delta: string, now: number, identified=false): void {
@@ -106,6 +107,7 @@ export class OrderAfterStop {
     // Un fragmento de un turno identificado nunca inaugura otra orden por
     // retraso de red. Sin identificador se conserva el respaldo por silencio.
     const newPhrase = this.boundary || !identified && now - this.lastAt > NEW_ORDER_GAP_MS;
+    if(this.stopped && newPhrase && !this.boundary)this.input=Symbol();
     this.boundary=false;
     this.lastAt = now;
     if (!this.stopped) return;

@@ -36,9 +36,9 @@ test("Orden nueva por voz parcial, final y chat sin exigir el nombre del módulo
    if(final)order.complete(text,300);
    assert.ok(order.mayBelong(310));
    assert.equal(order.ready(330),false);
-   ledger.queued("first","create_agenda_block",310);
+   ledger.queued("first","create_agenda_block",ledger.responseOrigin(order.phraseInput));
    assert.ok(order.readyForCall(300+ORDER_SETTLE_MS,ledger.takeover),text);
-   ledger.newOrder(1300,order.phraseStart);order.resume();
+   ledger.newOrder(1300,order.phraseInput);order.resume();
    ledger.release("first");
    assert.equal(ledger.blocks("first","write","create_agenda_block"),false);
   }
@@ -61,4 +61,28 @@ test("Un fragmento retrasado del mismo turno identificado no cuenta como orden n
  assert.equal(order.ready(4000),false);
  order.beginPhrase();order.heard("Bloquea mañana",4100,true);
  assert.equal(order.ready(5200),true);
+});
+
+import {LiveInputTurns} from "../lib/live-transcript-turn.ts";
+test("Una respuesta temprana pertenece al turno aceptado aunque su transcripción llegue tarde",()=>{
+ const turns=new LiveInputTurns(),ledger=new LiveStopLedger(),order=new OrderAfterStop();
+ ledger.stop("stop_button");order.stop();
+ turns.read({type:"input_audio_buffer.speech_started",item_id:"ruido"});
+ const noise=ledger.responseOrigin(turns.responseInput);
+ turns.noise();
+ turns.read({type:"input_audio_buffer.speech_started",item_id:"nueva"});
+ turns.read({type:"response.created",response:{id:"temprana"}});
+ const early=ledger.responseOrigin(turns.responseInput);
+ assert.equal(ledger.stopped,true);
+ const final=turns.read({type:"session.input_transcript.done",item_id:"nueva",transcript:"Bloquea mañana"});
+ assert.ok(final.begin);
+ order.beginPhrase(turns.responseInput);order.complete(final.message.transcript,900);
+ assert.equal(early.input,order.phraseInput);
+ assert.ok(resumesWork(order.settledText));
+ ledger.newOrder(901,order.phraseInput);order.resume();
+ ledger.queued("ok","create_agenda_block",early);
+ ledger.queued("ruido","create_agenda_block",noise);
+ assert.equal(ledger.blocks("ok","write","create_agenda_block"),false);
+ ledger.release("ruido");
+ assert.equal(ledger.blocks("ruido","write","create_agenda_block"),true);
 });

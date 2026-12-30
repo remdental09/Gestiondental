@@ -69,7 +69,7 @@ const reasons=["create_agenda_block",tool].flatMap(action=>[
 ].map(spec=>({...spec,reasoned:true,action})));
 // 0a775019: botón Detener, consulta vacía, preparación y primer intento de bloqueo.
  // La traza solo identifica el tipo de orden. Las palabras y la fecha son controles.
-const cases=process.env.PAUSE_ONLY?[{pause:true,partial:true},{pause:true,partial:false},{pause:true,partial:true,withdraw:true}]:[
+const cases=process.env.PAUSE_ONLY?[{pause:true,early:true},{pause:true,partial:true},{pause:true,partial:false},{pause:true,partial:true,withdraw:true}]:[
  ...reasons,
  ...declared,
  {direct:true,route:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
@@ -280,7 +280,8 @@ try {
         if(options.backup)setTimeout(recover,options.backup);else recover();
       }else if(!options.partial)mock.emit({type:"session.input_transcript.done",transcript:text,item_id});
     };
-    if(!options.late)words();
+    if(options.early)mock.emit({type:"input_audio_buffer.speech_started",item_id:"said-"+id});
+    if(!options.late&&!options.early)words();
     if(options.noise){
       const item_id="mic-"+id;
       mock.emit({type:"input_audio_buffer.speech_started",item_id});
@@ -288,6 +289,7 @@ try {
       if(options.cancel||options.correction)setTimeout(()=>mock.emit({type:"session.input_transcript.done",item_id,transcript:options.correction||"No, espera"}),330);
     }
     mock.emit({type:"response.event",event:{type:"response.created",response:{id}}});
+    if(options.early)words();
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:id,item}});
     if(options.late)setTimeout(words,200);
     if(options.later)setTimeout(()=>{
@@ -309,9 +311,9 @@ try {
     const before=await call("create_agenda_block",request,"Gracias");
     assert.ok(before.blocked&&createdRows.length===0,JSON.stringify(before));
     const words="Bloquea el 7 de julio de 2099 de 10 a 11";
-    await call("preview_agenda_block",{...request,previewToken:undefined},words,
+    await call("preview_agenda_block",{...request,previewToken:undefined},spec.early?"":words,
       {partial:spec.partial,...(spec.withdraw?{later:words+", no, espera"}:{})});
-    const result=await call("create_agenda_block",request,"");
+    const result=await call("create_agenda_block",request,spec.early?words:"",{early:spec.early});
     assert.equal(createdRows.length,spec.withdraw?0:1,JSON.stringify(result));
     if(!spec.withdraw)assert.equal(result.verified,true,JSON.stringify(result));
     assert.deepEqual(errors,[]);

@@ -39,12 +39,13 @@ test("La pausa separa la cola, las respuestas tardías y la llamada nueva en tod
     if(name==="stop_ui_actions")continue;
     const ledger=new LiveStopLedger(),kind=toolKind(name);
     const read=kind==="read"||["get_screen_state","look_at_screen","list_buttons"].includes(name);
-    ledger.queued("old",name,10);
+    const old=ledger.responseOrigin(Symbol()),input=Symbol();
+    ledger.queued("old",name,old);
     ledger.stop("stop_button");
-    ledger.queued("new",name,110);
+    ledger.queued("new",name,ledger.responseOrigin(input));
     assert.equal(ledger.blocks("new",kind,name),!read,name);
-    ledger.newOrder(150,100);
-    ledger.queued("late",name,30);
+    ledger.newOrder(150,input);
+    ledger.queued("late",name,old);
     for(const id of ["late","old","new"]){
       ledger.release(id);
       assert.equal(ledger.blocks(id,kind,name),!read&&id!=="new",name+" "+id);
