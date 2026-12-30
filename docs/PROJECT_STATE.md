@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Inicio de la grabación · 30 de diciembre de 2026
+
+El acceso rápido ya comunica el rol de desarrollador. Si llega con el canal abierto, el panel comprueba el permiso en esa sesión. Hasta recibir autorización no guarda muestras. Se reprodujo la omisión de la consulta al recibir el rol tarde en laboratorio. El recorrido de iPhone no permite demostrar que fuera la única causa. Pendiente comprobar la próxima orden autorizada en producción.
+
 ## Niza interpreta la respuesta y SpeakDent comprueba hechos · 30 de diciembre de 2026
 
 Al repetir una acción de agenda con su confirmationId, Niza informa en `professionalReply` qué contestó la persona (accepts, rejects, changes, unclear). Vale para bloquear, desbloquear un día, agendar y mover citas. `lib/niza-declared-answer.ts` no decide si fue un «sí»: comprueba que se oyó a alguien después de la pregunta, que los datos son los ofrecidos y que nada de lo oído los niega o cambia. Un «no» claro detiene siempre. No agregar ahí formas de aceptar.

@@ -162,3 +162,25 @@ test("al colgar no se envía el audio hasta recibir el último acuse del turno",
   release();assert.equal(await done,true);assert.equal(uploaded,true);
   assert.equal(await recordingReceipts(first,[{...last}]),false);
 });
+
+test("a450ac12: conservar audio independiente en espera, rechazo y verificación",async t=>{
+  // Solo tiempos relativos y estados técnicos reales. Señal de laboratorio, sin atribuir palabras.
+  const {cap,sent}=harness(t),flow=crypto.randomUUID(),start=Date.now()-20000;
+  const trace=[[0,"waiting",3889],[8699,"blocked",2558],[14714,"verified",8902]];
+  for(const [i,[offset,result,ms]] of trace.entries()){
+    const e=event({flow,at:start+offset,tool:"remove_agenda_block",result,ms,
+      signal:i===1?"review_turn_same":"none"});
+    cap.frame(new Int16Array(3200).fill(400+i),true,true);
+    cap.words(i,"",i===2);
+    cap.observe(e,i);
+    cap.frame(frame,false,false);
+  }
+  cap.finish();
+  assert.equal(sent.length,3);
+  for(const [i,{body}] of sent.entries()){
+    const r=readRecording(await bytes(body),Date.now(),true);
+    assert.equal(r.info.event.result,trace[i][1]);
+    assert.equal(r.info.event.flow,flow);
+    assert.equal(new DataView(await r.clips.order.arrayBuffer()).getInt16(44,true),400+i);
+  }
+});

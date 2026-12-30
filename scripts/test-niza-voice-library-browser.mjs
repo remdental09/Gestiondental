@@ -10,7 +10,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
  import SimulationPage from './app/desarrollador/simulacion/page';
  import {createRoot} from 'react-dom/client';
  const root=createRoot(document.querySelector('#app'));
- window.showPanel=()=>root.render(<GptLivePanel browserDeveloper taskScope={"a".repeat(64)} floating recordsReady screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}}/>);
+ window.showPanel=(ready=true)=>root.render(<GptLivePanel browserDeveloper={ready} taskScope={"a".repeat(64)} floating recordsReady screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}}/>);
  window.showCenter=()=>root.render(<SimulationPage/>);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",tsconfig:"tsconfig.json",
  define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-25T19:23:00Z"'},
@@ -24,7 +24,7 @@ const devices={
 };
 async function run(name,allowed){
   const page=await browser.newPage({...devices[name],deviceScaleFactor:2});page.setDefaultTimeout(9000);
-  const errors=[],stored=[],receipts=new Set();let attempts=0,on=allowed,runs=[],failedOpen=false;page.on("pageerror",e=>errors.push(e.message));
+  const errors=[],stored=[],receipts=new Set();let arms=0,attempts=0,on=allowed,runs=[],failedOpen=false;page.on("pageerror",e=>errors.push(e.message));
   await page.route(/^https?:/,async route=>{
     const req=route.request(),url=new URL(req.url()),json=v=>route.fulfill({json:v});
     if(url.pathname==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
@@ -36,6 +36,7 @@ async function run(name,allowed){
     if(url.pathname==="/api/live/simulation")return json(url.searchParams.has("real")?{at:Date.now(),total:0,flows:0,truncated:false,excluded:0,cases:[],offset:0}:{samples:[]});
     if(url.pathname==="/api/live/voice-library"){
       const action=url.searchParams.get("action");
+      if(action==="arm")arms++;
       if(action==="arm"&&name==="iPhone")await new Promise(resolve=>setTimeout(resolve,1700));
       if(action==="arm")return json(on?{scope:"b".repeat(64),grant:"pase",until:Date.now()+3600000}:{off:true});
       if(action==="store"){
@@ -78,9 +79,13 @@ async function run(name,allowed){
   });
   if(process.env.PANEL_CSS)await page.addStyleTag({content:readFileSync(process.env.PANEL_CSS,"utf8")});
   await page.addScriptTag({content:app.text});
-  await page.evaluate(()=>showPanel());await page.waitForTimeout(400);
+  await page.evaluate(ready=>showPanel(ready),name==="PC");await page.waitForTimeout(400);
   await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
   await page.waitForFunction(()=>window.live);
+  if(name!=="PC"){
+    assert.equal(arms,0,"no se consulta sin rol");
+    await page.evaluate(()=>showPanel(true));
+  }
   const mark=page.getByText("Grabando tus órdenes").first();
   if(allowed){await mark.waitFor();if(shots)await page.screenshot({path:shots+"/aviso-"+name+".png"});}
   else {await page.waitForTimeout(2000);assert.equal(await mark.count(),0);}
@@ -93,6 +98,7 @@ async function run(name,allowed){
   await page.waitForFunction(()=>window.receipt);
   // Espera el acuse tras la ventana de agrupación de ocho segundos.
   for(let i=0;i<(allowed?150:90)&&!stored.length;i++)await page.waitForTimeout(100);
+  assert.equal(arms,1,"permiso único aunque el rol llegue con el canal abierto");
   assert.equal(stored.length,allowed?1:0,name+": grabaciones");
   assert.equal(await page.evaluate(()=>!!window.receipt),true);
   if(allowed){
@@ -112,6 +118,11 @@ async function run(name,allowed){
     await row.click();await box.getByText("No se pudo abrir la grabación.").waitFor();
     assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
     await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await box.locator("audio").first().evaluate(async el=>{
+      el.muted=true;await el.play();
+      if(!(el.duration>0.1))throw Error("Audio sin duración");
+      el.pause();
+    });
     await box.getByText("Operaciones de esta grabación").waitFor();
     await box.getByText(new RegExp(stored[0].info.event.id.slice(0,8))).waitFor();
     assert.equal(await held(),true,"mientras se escucha, Niza no inicia");

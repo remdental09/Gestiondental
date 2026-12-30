@@ -431,9 +431,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     return ()=>{window.removeEventListener("focus",sync);rescue.backup=undefined;backup.close();};
   },[browserDeveloper,taskScope,backup,rescue]);
   const [libraryOn,setLibraryOn]=useState(false);
+  const pendingLibraryStart=useRef<(()=>void)|null>(null);
   const browserDeveloperRef=useRef(browserDeveloper);
   useLayoutEffect(()=>{
     browserDeveloperRef.current=browserDeveloper;
+    if(browserDeveloper)pendingLibraryStart.current?.();
     return ()=>{browserDeveloperRef.current=false;rescue.close();};
   },[rescue,browserDeveloper,taskScope]);
   useEffect(()=>{
@@ -1042,6 +1044,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     onGreetingPlayback.current=null;
     rescue.endCall();
     monitorRef.current?.stop("closed");
+    pendingLibraryStart.current=null;
     recording.current?.hangUp();
     localOffer.current?.cancel();
     accessRef.current?.stop();
@@ -1864,12 +1867,23 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       let review:IncidentCapture|undefined;
       const grant=directTap&&recoveryContext?pendingConsent(taskScope,true):undefined;
       let captureModel="";
-      if(!grant&&permit){
-        channel.addEventListener("close",()=>permitRequest.abort());
+      const librarySession=!grant&&!startsInChat&&!!recoveryContext&&!!taskScope;
+      if(librarySession){
+        channel.addEventListener("close",()=>{
+          permitRequest.abort();
+          if(pendingLibraryStart.current===startLibrary)pendingLibraryStart.current=null;
+        });
         const current=()=>!permitRequest.signal.aborted&&channelRef.current===channel&&channel.readyState!=="closed"&&
           monitorRef.current===monitor&&taskScopeRef.current===taskScope&&browserDeveloperRef.current&&orchestratorRef.current.isCurrent(operationEpoch);
-        void (async()=>{
-          let library=await permit;
+        // El acceso rápido puede abrir Manos libres antes de conocer el rol.
+        // Esperar el rol de esta sesión sin guardar muestras antes del permiso.
+        const startLibrary=()=>{
+          if(!current()||pendingLibraryStart.current!==startLibrary)return;
+          pendingLibraryStart.current=null;
+          void attachLibrary();
+        };
+        const attachLibrary=async()=>{
+          let library=await (permit??libraryPermit(permitRequest.signal));
           if(library===undefined&&current())library=await libraryPermit(permitRequest.signal);
           if(!current())return;
           if(!library||library.until<=Date.now()){
@@ -1889,7 +1903,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           channel.addEventListener("close",()=>observer.finish());
           monitor.audioObservation(intentMode(),"audio_library_ready","ok");
           setLibraryOn(true);setCaptureStatus("on");
-        })();
+        };
+        pendingLibraryStart.current=startLibrary;
+        startLibrary();
       }else if(grant){
         setLibraryOn(false);
         review=new IncidentCapture(grant.until,
@@ -5482,7 +5498,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if(recoveryContext&&transcriptRecovery){
         const stopCapture=attachTranscriptRecovery(recoveryContext,()=>({
           mic:streamRef.current,remote:remoteStreamRef.current,valid:recoveryValid(),quiet,
-        }),transcriptRecovery,permit||review?{
+        }),transcriptRecovery,librarySession||review?{
           frame:(...args)=>review?.frame(...args),remote:(...args)=>review?.remote(...args)
         }:undefined);
         // Safari puede suspender Web Audio al perder el foco aunque WebRTC continúe.
