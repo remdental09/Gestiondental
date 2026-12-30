@@ -2,6 +2,7 @@
 // El capturador y el lector son los de la aplicación. Solo se simulan PCM y servidor.
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {mkdir} from "node:fs/promises";
 const require=createRequire(import.meta.url);
 const {chromium,webkit,devices}=require("playwright"),{build}=require("esbuild");
@@ -48,6 +49,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
   createRoot(document.querySelector('#app')).render(<Library/>);
 `,loader:"tsx",resolveDir:process.cwd()},bundle:true,write:false,jsx:"automatic",
   define:{"process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-30T15:00:00Z"'}});
+const styles=(await readFile("app/desarrollador/simulacion/page.tsx","utf8")).split("<style>{`").at(-1).split("`}</style>")[0];
 await mkdir("artifacts/niza-audio",{recursive:true});
 for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,height:850}}],["android",chromium,devices["Pixel 7"]],["ios",webkit,devices["iPhone 15"]]]){
   const browser=await engine.launch();
@@ -56,16 +58,24 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
     const errors=[];
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width,initial-scale=1"><main id="app"></main>'}));
-    await page.goto("https://audio.test/");
+    await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+styles+'</style><main class="nsim" id="app"></main>'}));
+    await page.goto("http://localhost/");
     await page.evaluate(p=>window.profile=p,profile);
     await page.addScriptTag({content:app.text});
     const rows=page.locator("details.record");
     await rows.nth(2).waitFor();
     for(let i=0;i<3;i++){
       const row=rows.nth(i);
-      await row.locator("summary").click();
-      await row.locator("audio").waitFor();
+      await row.locator("summary").scrollIntoViewIfNeeded();
+      if(options.hasTouch)await row.locator("summary").tap();
+      else await row.locator("summary").click();
+      try{await row.locator("audio").waitFor();}
+      catch(error){
+        console.error(profile,errors,await row.evaluate(el=>({open:el.open,actions:window.actions,locks:!!navigator.locks,
+          text:el.innerText,rect:el.querySelector("audio")?.getBoundingClientRect().toJSON()})));
+        throw error;
+      }
       const content=await row.innerText();
       assert.match(content,/Parcial de Live/);assert.match(content,/Final de Live/);
       assert.equal(await row.locator("li").count(),2);
@@ -85,7 +95,9 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
       });
       assert.ok(Math.abs(duration-(i===0?.064:.2))<.002);
       if(i===1)await page.screenshot({path:"artifacts/niza-audio/"+profile+".png",fullPage:true});
-      await row.locator("summary").click();
+      await row.locator("summary").scrollIntoViewIfNeeded();
+      if(options.hasTouch)await row.locator("summary").tap();
+      else await row.locator("summary").click();
       await row.locator("audio").waitFor({state:"detached"});
     }
     assert.deepEqual(await page.evaluate(()=>window.actions),["status","open","open","open"]);
