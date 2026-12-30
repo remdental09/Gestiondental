@@ -35,11 +35,13 @@ function directRequest(s:string){
 
   // Un imperativo con su destino basta. Puede ser un día, un nombre, un
   // importe, una pieza o una referencia, sin repetir "agenda", "paciente", etc.
+  const command=s.replace(/^(?:quiero |necesito |me )/,"").replace(/^(\w+a)(?:r|s)\b/,"$1");
   const verb=/^(?:aplica|valida|ajusta|ejecuta|evalua|estructura|gestiona|asigna|clasifica|vincula|archiva|restaura|renombra|bloquea|desbloquea|libera|habilita|agenda|reagenda|programa|reserva|reprograma|cancela|mueve|abre|busca|encuentra|muestra|ensena|consulta|revisa|lista|lee|imprime|descarga|exporta|importa|prepara|crea|genera|redacta|evoluciona|registra|anota|marca|pinta|agrega|anade|incluye|incorpora|edita|modifica|cambia|corrige|actualiza|selecciona|pulsa|presiona|escribe|ingresa|completa|guarda|descarta|elimina|borra|quita|anula|cobra|abona|envia|reenvia|firma|emite|adjunta|amplia|reduce|ordena|filtra|configura|activa|desactiva|sincroniza|recupera|duplica|cierra)(?:me|le)?(l[ao]s?)?(?: (.+))?$/;
-  const action=verb.exec(s.replace(/^(?:me )?(?:puedes |podrias )?/,""));
+  const action=verb.exec(command);
   if(!action)return false;
   if(!action[2])return !!action[1];
-  return !/^(?:el|la|los|las|un|una|mi|su|al|a|de|del|en|para|con|que|por|mas tarde|la boca|los ojos|la puerta|la ventana del auto|el espejo)$/.test(action[2]);
+  if(/^(?:la boca|los ojos|la puerta|el espejo|la mandibula|la mano|la cabeza)\b/.test(action[2]))return false;
+  return !/^(?:el|la|los|las|un|una|mi|su|al|a|de|del|en|para|con|que|por|mas tarde)$/.test(action[2]);
 }
 
 /** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
@@ -66,8 +68,7 @@ export function resumesWork(text: string): boolean {
   // sin añadir cada verbo a la lista de imperativos (por ejemplo, "digitaliza la receta").
 
   const command = s.replace(/^(?:(?:me )?(?:puedes|podrias)|quiero que|necesito que) /, "");
-  return /^(?:\w{3,}(?:a|e)(?:me|le|lo|la)?|abrir|buscar|editar|agregar|guardar|preparar|crear|haz|hazme|ve|quiero|necesito)\b/.test(command)
-    && !/^(?:ella|este|esta|tiene|dice|dijo|paciente|para|sobre|porque|parece|seria|habia|estaba|otra|como|donde|quien|cada|niza|nisa|nizza|nissa)\b/.test(command)
+  return /^(?:\w{3,}(?:iza|ifica|ciona)(?:me|le|lo|la)?|abrir|buscar|editar|agregar|guardar|preparar|crear|haz|hazme|ve|vuelve|baja|sube|mira|quiero|necesito)\b/.test(command)
     && /\b(?:caja|inventario|finanzas|aranceles|imaginologia|configuracion|pagos|cartola|presupuestos?|borrador|cotizacion|pacientes?|fichas?|datos|rut|run|nombre|agenda|horas?|citas?|box|controles?|pagos?|saldo|historial|documentos?|recetas?|certificado|orden|odontograma|periodontograma|evolucion|evoluciones|anamnesis|radiografia|imagenes|pieza|diente|corona|resina|ventana|pantalla|boton|formulario|menu|pestana|seccion|clic|click|scroll|calendario|correo|telefono|direccion|tratamiento|implante|prestacion|material|arancel|examenes|inicio)\b/.test(command);
 }
 
@@ -100,9 +101,11 @@ export class OrderAfterStop {
   resume(): void { this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
 
   /** Trozo de la voz del profesional. Se llama siempre, también sin pausa, para saber cuándo habló por última vez. */
-  heard(delta: string, now: number): void {
+  heard(delta: string, now: number, identified=false): void {
     if (!/[\p{L}\p{N}]/u.test(delta)) { if (this.fresh) this.text += delta; return; }
-    const newPhrase = this.boundary || now - this.lastAt > NEW_ORDER_GAP_MS;
+    // Un fragmento de un turno identificado nunca inaugura otra orden por
+    // retraso de red. Sin identificador se conserva el respaldo por silencio.
+    const newPhrase = this.boundary || !identified && now - this.lastAt > NEW_ORDER_GAP_MS;
     this.boundary=false;
     this.lastAt = now;
     if (!this.stopped) return;

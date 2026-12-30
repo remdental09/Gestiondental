@@ -21,7 +21,7 @@ test("0a775019 · una pausa, dos consultas y dos preparaciones, tres escrituras 
  assert.equal(ledger.stopped,true);
 });
 
-const orders=["Bloquea el viernes","Bloquea el día de mañana","Desbloquea ese día","Libérame el lunes",
+const orders=["¿Me bloqueas el viernes?","Necesito bloquear mañana","Desbloquear el lunes","Bloquea el viernes","Bloquea el día de mañana","Desbloquea ese día","Libérame el lunes",
  "Necesito que me desbloquees mañana","Bloquea el 7 de julio de 2099 de 10 a 11","Niza, ¿puedes exportarlo?",
  "Abre la sala de espera","Muéstrame la cartola","Digitaliza la receta","Anula el último abono",
  "Guarda la evolución","Marca la 2.6","Envía el presupuesto","Reagenda a las diez","Firma el documento",
@@ -45,7 +45,7 @@ test("Orden nueva por voz parcial, final y chat sin exigir el nombre del módulo
  }
 });
 test("Sin pedido o con retiro, incluso final corregido, se respeta la pausa",()=>{
- for(const text of ["No","Niza","Gracias","Sí","El viernes","La agenda","Abre la boca","Quiero comer",
+ for(const text of ["No","Niza","Gracias","Sí","El viernes","La agenda","Abre la boca","Quiero comer","Silla de la paciente","Abre la boca un poco",
   "Bloquea el viernes si hay tiempo","Quizás bloquea mañana","Si puedes bloquea mañana","Bloquea el viernes, olvídalo",
   "La paciente dice que abra la ficha","No bloquees","Bloquea el lunes, no","Cuando puedas guarda la receta","Espera"]){
   assert.equal(resumesWork(text),false,text);
@@ -53,4 +53,12 @@ test("Sin pedido o con retiro, incluso final corregido, se respeta la pausa",()=
   order.complete(text,450);
   assert.equal(order.ready(2000),false,text);
  }
+});
+test("Un fragmento retrasado del mismo turno identificado no cuenta como orden nueva",()=>{
+ const order=new OrderAfterStop();
+ order.heard("Niza",100,true);order.stop();
+ order.heard("Bloquea mañana",3000,true);
+ assert.equal(order.ready(4000),false);
+ order.beginPhrase();order.heard("Bloquea mañana",4100,true);
+ assert.equal(order.ready(5200),true);
 });
