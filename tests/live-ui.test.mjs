@@ -136,3 +136,11 @@ test("las distintas etiquetas de anulación requieren confirmación", async () =
   for (const label of ["Registrar pago o abono", "Imprimir cartola", "Comprobante interno", "Ver voucher original", "Guardar evolución", "Anular cita"]) assert.equal(isPaymentVoidControl(label), false, label);
   assert.ok(needsSpokenYes(null,"Revertir cobro"));
 });
+
+test("abrir el formulario de anulación no pide el «sí»; confirmarla, sí",()=>{
+  const opener={closest:selector=>selector==="[data-live-opens]"?{}:null};
+  assert.equal(needsSpokenYes(opener,"Anular pago"),false);
+  assert.equal(needsSpokenYes({closest:()=>null},"Confirmar anulación"),true);
+  assert.equal(needsSpokenYes(null,"Anular pago"),true);
+  assert.match(readFileSync(new URL("../components/payment-void.tsx",import.meta.url),"utf8"),/data-live-opens onClick=\{\(\)=>setOpen\(true\)\}/);
+});

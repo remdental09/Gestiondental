@@ -34,9 +34,10 @@ export const liveUiNames = new Set(["close_window", "press_button", "list_button
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
 /** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
 export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label)) || isPaymentVoidControl(label);
-/** Igual que isMutatingButton, más los formularios marcados data-live-confirm (p. ej. registrar un pago o abono: su botón
+/** data-live-opens marca un botón que solo abre un formulario («Anular pago»): el «sí» se pide una vez, en el que ejecuta.
+ * Igual que isMutatingButton, más los formularios marcados data-live-confirm (p. ej. registrar un pago o abono: su botón
  * «Confirmar y registrar» guarda el pago al instante, así que pide el mismo «sí» hablado que register_budget_payment). */
-export const needsSpokenYes = (el: Element | null | undefined, label: string) => isMutatingButton(label) || !!el?.closest?.("[data-live-confirm]");
+export const needsSpokenYes = (el: Element | null | undefined, label: string) => !el?.closest?.("[data-live-opens]") && (isMutatingButton(label) || !!el?.closest?.("[data-live-confirm]"));
 
 // 20-dic-2026, Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se retiraron las zonas y nombres
 // reservados a la persona (presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de cobro, revisión

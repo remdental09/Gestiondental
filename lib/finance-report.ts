@@ -92,7 +92,8 @@ export function makeFinanceReport(input:FinanceInput, from:string, to:string, pe
   const cashIn=personalId?null:total(active.filter(m=>m.kind==="ingreso").map(m=>money(m.amount)));
   const events=input.events.filter(e=>inside(chileDay(e.at))&&(!personalId||e.actor_id===personalId)).map(({actor_id,...e})=>e);
   const paymentIds=new Set(payments.map(p=>p.id));
-  const adjustments=input.adjustments.filter(a=>inside(chileDay(a.created_at))&&(!personalId||paymentIds.has(a.payment_id)&&a.actor_id===personalId)).map(a=>{
+  // El pago anulado ya no existe: quien lo anuló igual ve su propia anulación.
+  const adjustments=input.adjustments.filter(a=>inside(chileDay(a.created_at))&&(!personalId||a.actor_id===personalId&&(a.action==="void"||paymentIds.has(a.payment_id)))).map(a=>{
     const before=JSON.parse(a.before_json).payment,after=JSON.parse(a.after_json).payment;
     const fields=(p:{amount?:number;method?:string;paidOn?:string}|null|undefined)=>p?{amount:p.amount,method:p.method,paidOn:p.paidOn}:null;
     return {id:a.id,paymentId:a.payment_id,actorId:a.actor_id,action:a.action,reason:a.reason,before:fields(before),after:fields(after),at:a.created_at};

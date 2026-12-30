@@ -64,3 +64,9 @@ test("dashboard incluye paciente pagado y pago sin plan solo en ámbito autoriza
  assert.equal(r.patients.find(p=>p.patientId===4).collected,3000);
  assert.equal(r.debtors.some(p=>p.patientId===3),false);
 });
+test("quien anuló un pago ve su anulación aunque el pago ya no exista; las ajenas no",()=>{
+ const adjustment=(id,actor_id,action="void")=>({id,payment_id:99,actor_id,action,reason:"Duplicado",before_json:JSON.stringify({payment:{amount:1000,method:"efectivo",paidOn:"2026-12-05"}}),after_json:JSON.stringify({payment:null}),created_at:"2026-12-05T12:00:00Z"});
+ const adjustments=[adjustment("propia","a"),adjustment("ajena","b"),adjustment("correccion","a","edit")];
+ assert.deepEqual(makeFinanceReport({...input,adjustments},"2026-12-01","2026-12-31","a").adjustments.map(a=>a.id),["propia"]);
+ assert.equal(makeFinanceReport({...input,adjustments},"2026-12-01","2026-12-31").adjustments.length,3);
+});
