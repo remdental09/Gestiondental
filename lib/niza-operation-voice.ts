@@ -99,6 +99,10 @@ const stopSources = {
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  route_server:"Solicitud procesada por el coordinador del servidor",
+  route_sideband:"Comprobante enviado por Sideband",
+  route_pending:"Entrega pendiente de comprobación o llamada repetida",
+  route_device:"Coordinación en el dispositivo",
   pause_released:"Control reanudado con otra orden",pause_ignored:"Pausa anterior ya superada",pause_inspect:"Lectura durante la pausa",
   causal_trace:"Cronología causal del canal y coordinador",causal_final_required:"El coordinador exige el final de la respuesta",
   capture_unavailable:"Captura local inactiva o interrumpida",
@@ -201,9 +205,8 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if(v.printRequested===true||v.printed===false)step("doc_print",v.printRequested===true?"ok":"failed");
   if(v.downloadRequested!==undefined)step("doc_download",v.downloadRequested===true?"ok":"failed");
   if(v.signatureRequested===true&&v.emailed===true)step("mail_ack","ok");
-  // El diálogo de PDF comprueba respuesta y destinatario, la vía directa además coteja el comprobante.
-  const fromDialog=typeof v.replayed==="boolean"&&typeof v.previouslyVerified==="boolean";
-  if(tool==="send_budget_email"&&(v.receiptVerified===true||fromDialog)){
+  // Tanto el diálogo como la vía directa cotejan folio, documento, destinatario y comprobante.
+  if(tool==="send_budget_email"&&v.receiptVerified===true){
     if(v.replayed===true||v.previouslyVerified===true||v.manualVerified===true)step("mail_previous","ok");
     else if(v.sent===true)step("mail_ack","ok");
   }

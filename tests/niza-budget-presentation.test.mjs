@@ -88,7 +88,7 @@ test("el panel escrito y de voz usa la solicitud explícita para mostrar y guard
   const [beforeShow, rest] = action.split('if(name==="show_budget_draft"){');
   const afterShow = rest.slice(rest.indexOf('if(name==="save_budget_draft"&&!approved)'));
   for (const part of [beforeShow, afterShow]) assert.doesNotMatch(part, /navigateTo\(|setModal\((?!null)|setPrintingBudgetId\(/);
-  assert.match(afterShow, /draftRequest\(op,body\)/);
+  assert.match(afterShow, /draftRequest\(op,body,request\)/);
 });
 
 test("un borrador oculto se reconoce como propuesta y espera antes de mostrarse", () => {

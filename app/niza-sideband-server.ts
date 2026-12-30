@@ -13,6 +13,8 @@ type Wire={
 type Scope={owner:string;space:string;role:string;email:string;developers?:string};
 const serverStages={partial:"side_server_voice",final:"side_server_final",call:"side_server_call",sent:"side_server_return"} as const;
 type Dependencies={
+  control?:(wire:Wire,session:string,sent:()=>void)=>{listen:(raw:unknown)=>Promise<void>;close:()=>void};
+  diagnostic?:boolean;
   observe?:(stage:typeof serverStages[keyof typeof serverStages],hands:boolean)=>void;
   attach:(id:string)=>Promise<Wire|undefined>;
   active:(id:string)=>Promise<boolean>;
@@ -47,6 +49,8 @@ export async function reserveReturn(db:D1Database,owner:string,id:string,p:Proof
 type Candidate={tail:string;kind:string;call:string;source:unknown;patient:unknown;at:number;response:string;done:boolean;phase:"seen"|"checking"|"checked"};
 export function supervise(browser:Wire,deps:Dependencies){
   let hands=false,id="",recover=false,up:Wire|undefined,closed=false,checking=false;
+  let control:ReturnType<NonNullable<Dependencies["control"]>>|undefined;
+  let operating=false;
   let candidate:Candidate|undefined,awaiting="",waiting=false;
   const seen=new Set<string>();
   const timer=setTimeout(stop,9000);
@@ -58,12 +62,13 @@ export function supervise(browser:Wire,deps:Dependencies){
   },15000);
   function stop(){
     if(closed)return;
-    closed=true;candidate=undefined;clearTimeout(timer);clearInterval(lease);
+    closed=true;control?.close();candidate=undefined;clearTimeout(timer);clearInterval(lease);
     try{up?.close();}catch{/* cerrado */}
     try{browser.close();}catch{/* cerrado */}
   }
   const logged=new Set<string>();
   function tell(type:string,call?:string){
+    if(operating&&type!=="ready"&&type!=="ended")return;
     if(!closed&&Object.hasOwn(serverStages,type)&&!logged.has(type)){
       if(type!=="sent")logged.add(type);
       try{deps.observe?.(serverStages[type as keyof typeof serverStages],hands);}catch{/* Solo diagnóstico. */}
@@ -130,7 +135,8 @@ export function supervise(browser:Wire,deps:Dependencies){
     try{
       const msg=JSON.parse(data);
       if(!id){
-        if(!safeId(msg.id)||!["observe","recover"].includes(msg.mode))return stop();
+        operating=msg.mode==="operate"&&!!deps.control;
+        if(!safeId(msg.id)||!operating&&(!["observe","recover"].includes(msg.mode)||deps.diagnostic===false))return stop();
         hands=msg.hands===true;id=msg.id;recover=msg.mode==="recover";
         if(!await deps.active(id)||closed)return stop();
         const socket=await deps.attach(id);
@@ -138,7 +144,11 @@ export function supervise(browser:Wire,deps:Dependencies){
         if(closed){socket.close();return;}
         up=socket;
         socket.addEventListener("close",stop);socket.addEventListener("error",stop);
-        socket.addEventListener("message",observe);socket.accept();
+        control=deps.control?.(socket,id,()=>tell("sent"));
+        socket.addEventListener("message",e=>{
+          if(control)void control.listen(e.data).catch(stop);
+          observe(e);
+        });socket.accept();
         clearTimeout(timer);tell("ready");
         return;
       }
@@ -186,8 +196,11 @@ export function supervise(browser:Wire,deps:Dependencies){
   return stop;
 }
 
-export function openPilot(req:Request,scope:Scope,db:D1Database|undefined,key:string){
-  if(!db||!key||!allowedSideband(req,scope))return new Response(null,{status:403});
+export function openPilot(req:Request,scope:Scope,db:D1Database|undefined,key:string,
+  tasks?:Pick<Dependencies,"control"|"active">){
+  const diagnostic=allowedSideband(req,scope);
+  if(!db||!key||(!diagnostic&&!tasks?.control)||req.method!=="GET"||req.headers.get("upgrade")?.toLowerCase()!=="websocket"||
+    req.headers.get("origin")!==new URL(req.url).origin)return new Response(null,{status:403});
   const pair=new WebSocketPair();
   const flow=crypto.randomUUID();
   const platform=device(req.headers.get("user-agent")??"",0);
@@ -199,7 +212,7 @@ export function openPilot(req:Request,scope:Scope,db:D1Database|undefined,key:st
         mode:hands?"hands":"screen",tool:"audio_route_check",result:"read",signal:"none",
         requested:0,confirmed:0,checked:null,ms:0,points:[{stage,code:"ok",ms:0}]}]).catch(()=>undefined);
     },
-    active:id=>activeSession(db,scope.owner,id),
+    control:tasks?.control,diagnostic,active:tasks?.active??(id=>activeSession(db,scope.owner,id)),
     claim:(id,p)=>reserveReturn(db,scope.owner,id,p),
     async attach(id){
       const response=await fetch("https://api.openai.com/v1/live/sessions/"+encodeURIComponent(id)+"/attach",

@@ -29,12 +29,19 @@ function OperationRow({row,now}:{row:Operation;now:number}){
   const stalled=row.result==="running"&&now-row.at>=180000;
   const badge=row.result==="mismatch"?"red":issues.includes(row.result)||stalled?"amber":row.result==="verified"?"green":"blue";
   const order=row.tool==="intent_review";
+  const path=row.points.map(p=>p.stage);
+  const device=row.platform==="pc"?"PC":"Teléfono";
+  const route=path.includes("route_sideband")?"Servidor · respuesta por Sideband":
+    path.includes("route_pending")?"Entrega sin comprobar":
+    path.includes("route_server")?"Servidor · respuesta al dispositivo":
+    path.includes("route_device")?"Coordinación en "+device:null;
   const side=row.points.find(point=>point.stage.startsWith("side_"));
   const kind=row.points.find(p=>Object.hasOwn(kinds,p.stage));
 
   return <article className="nd-row">
     <div className="nd-line"><strong>{side?operationStages[side.stage]:tools[row.tool][1]}{kind?" · "+operationStages[kind.stage]:""}</strong><span className={"nd-tag "+badge}>{stalled?"Sin cierre recibido":order&&row.result==="unverified"?"Resultado sin verificar":results[row.result]}</span></div>
     <div className="nd-meta">{stamp.format(row.at)} · {seconds(row.ms)}{row.ms>=10000?" · Lenta":""} · {platforms[row.platform]} · {browsers[row.browser]} · {modes[row.mode]}</div>
+    {route&&<div className="nd-meta"><strong>{route}</strong></div>}
     {order&&<div className="nd-note">{row.points.filter(p=>p.stage.startsWith("want_")).map(p=>
       <div key={p.stage}>{operationStages[p.stage]} · {p.code==="ok"?"Con evidencia":p.code==="uncertain"?"Intento sin comprobar":"Sin acción asociada"}</div>)}
       {row.points.filter(p=>p.stage==="first_call").map(p=><div key={p.stage}>Hasta la primera acción · {seconds(p.ms)}</div>)}</div>}

@@ -268,3 +268,21 @@ test("desconectar corta la sesión en curso aunque el navegador bloquee el almac
   assert.throws(()=>setPilot("off"));
   assert.equal(sockets[0].readyState,3);
 });
+
+test("un solo attach para control y observación, sin entregar telemetría a un rol no autorizado",async t=>{
+  for(const mode of ["operate","observe","recover"]){
+    const browser=new Wire(),live=new Wire();
+    let added=0,received=0,closed=0;
+    const stop=supervise(browser,{active:async()=>true,diagnostic:mode!=="operate",
+      attach:async()=>{added++;return live},claim:async()=>false,
+      control:()=>({listen:async()=>{received++},close:()=>closed++})});
+    t.after(stop);
+    await browser.emit({mode,id:"live_a"});
+    live.emit({type:"session.input_transcript.delta",delta:"privado"});
+    assert.equal(added,1);
+    assert.equal(received,1);
+    assert.deepEqual(browser.sent.map(x=>x.type),mode==="operate"?["ready"]:["ready","partial"]);
+    assert.doesNotMatch(JSON.stringify(browser.sent),/privado/);
+    stop();assert.equal(closed,1);
+  }
+});

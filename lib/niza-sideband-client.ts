@@ -5,8 +5,8 @@ type Pair={local?:string;remote?:boolean;reported?:boolean;timer?:ReturnType<typ
 
 // Una sola vía para el comprobante. Un envío aceptado por WebRTC nunca se reenvía,
 // aunque falte el evento siguiente. El servidor no recibe el texto del resultado.
-export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=false,account=false){
-  const mode=pilotMode()==="recover"?"recover":account?"observe":"off";
+export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=false,account=false,control=false){
+  const mode=pilotMode()==="recover"?"recover":account?"observe":control?"operate":"off";
   if(mode==="off"||!safeId(id))return;
   const pairs=new Map<string,Pair>();
   const attempted=new Set<string>();
@@ -16,6 +16,7 @@ export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=
   // Lo normal se anota una vez por sesión: repetirlo en cada llamada tapaba los registros del Centro.
   const routine=new Set<SideStage>();
   const report=(stage:SideStage,call?:string)=>{
+    if(mode==="operate")return;
     if(stage==="side_call"||stage==="side_primary"){
       if(routine.has(stage))return;
       routine.add(stage);
@@ -68,7 +69,7 @@ export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=
   function connect(){
     if(!valid())return close();
     let ws:WebSocket;
-    try{ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/api/live/sideband");}
+    try{ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+(control?"/api/live/task-control":"/api/live/sideband"));}
     catch{report("side_lost");close();return;}
     socket=ws;
     const deadline=setTimeout(()=>{if(!ready)ws.close();},8000);
@@ -113,10 +114,11 @@ export function startSideband(id:string,current:()=>boolean,signal:Signal,hands=
   connect();
   return {
     close,
+    operational:()=>control&&valid()&&ready,
     recovering:()=>valid()&&ready&&mode==="recover",
-    received:(call:string,flow:string)=>pair(call,flow),
+    received:(call:string,flow:string)=>{if(mode!=="operate")pair(call,flow);},
     result(call:string,kind:string,patient:unknown,output:string,sent:boolean,stillCurrent:()=>boolean){
-      if(!valid()||!safeId(call)||attempted.has(call))return;
+      if(mode==="operate"||!valid()||!safeId(call)||attempted.has(call))return;
       attempted.add(call);
       const proof=verifiedProof(call,kind,patient,output);
       if(proof)report("side_verified",call);

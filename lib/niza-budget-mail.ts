@@ -1,3 +1,4 @@
+import { matchesMailReceipt } from "./niza-receipts.ts";
 import { verifyBudgetDocument, readDocumentProof, type BudgetDocumentProof } from "./budget-document-proof.ts";
 import { readEmailAloud } from "./spoken-email.ts";
 
@@ -8,6 +9,7 @@ type Review = {
 };
 type Dependencies = {
   request: typeof fetch;
+  central?: boolean;
   active: () => boolean;
   scope: string;
   patientId: number;
@@ -32,17 +34,21 @@ export class NizaBudgetMail {
       this.review = null;
       this.busy = true;
       try {
-        const pdf = await request("/api/presupuesto/pdf", {
-          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ budgetId, mode }),
-        });
-        if (!pdf.ok) return fail("No se pudo preparar el PDF del presupuesto.");
-        const proof = readDocumentProof({ issuedAt: pdf.headers.get("X-Budget-Issued-At"), digest: pdf.headers.get("X-Budget-Digest") });
-        if (!proof || !(await verifyBudgetDocument(proof, new Uint8Array(await pdf.arrayBuffer())))) return fail("No se pudo verificar el PDF.");
-        const response = await request("/api/presupuesto/enviar?budgetId=" + budgetId, { cache: "no-store", credentials: "same-origin" });
-        const data = await response.json() as { preview?: { to?: string; from?: string }; error?: string; uncertain?: boolean };
+        let proof:BudgetDocumentProof|null=null;
+        if(!deps.central){
+          const pdf=await request("/api/presupuesto/pdf",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({budgetId,mode})});
+          if(!pdf.ok)return fail("No se pudo preparar el PDF del presupuesto.");
+          proof=readDocumentProof({issuedAt:pdf.headers.get("X-Budget-Issued-At"),digest:pdf.headers.get("X-Budget-Digest")});
+          if(!proof||!await verifyBudgetDocument(proof,new Uint8Array(await pdf.arrayBuffer())))return fail("No se pudo verificar el PDF.");
+        }
+        const response=deps.central?await request("/api/presupuesto/enviar",{method:"POST",credentials:"same-origin",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify({op:"prepare",patientId,budgetId,mode})}):
+          await request("/api/presupuesto/enviar?budgetId="+budgetId,{cache:"no-store",credentials:"same-origin"});
+        const data=await response.json() as {patientId?:number;budgetId?:number;mode?:string;prepared?:boolean;proof?:unknown;preview?:{to?:string;from?:string};error?:string;uncertain?:boolean};
+        if(deps.central&&data.prepared&&data.patientId===patientId&&data.budgetId===budgetId&&data.mode===mode)
+          proof=readDocumentProof(data.proof);
         if (data.uncertain) { this.uncertain.add(key); return fail(data.error || "Revisa el envío anterior.", true); }
-        if (!response.ok || typeof data.preview?.to !== "string" || !data.preview.to.trim() || typeof data.preview.from !== "string" || !data.preview.from.trim()) return fail(data.error || "No se pudo verificar el destinatario.");
+        if (!response.ok || !proof || typeof data.preview?.to !== "string" || !data.preview.to.trim() || typeof data.preview.from !== "string" || !data.preview.from.trim()) return fail(data.error || "No se pudo verificar el destinatario.");
         if (!active()) return fail("Cambió la clínica. No se envió el correo.");
         const review = { id: crypto.randomUUID(), scope, patientId, budgetId, mode, proof, to: data.preview.to, from: data.preview.from, expires: Date.now() + 120000 };
         this.review = review;
@@ -61,7 +67,7 @@ export class NizaBudgetMail {
     try {
       const response = await request("/api/presupuesto/enviar", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ budgetId, mode, confirmation: { ...review.proof, to: review.to, from: review.from } }),
+        body: JSON.stringify({ patientId,budgetId,reviewId:review.id, mode, confirmation: { ...review.proof, to: review.to, from: review.from } }),
       });
       const data = await response.json() as { receiptId?: string; digest?: string; issuedAt?: string; from?: string; ok?: boolean; to?: string; error?: string; uncertain?: boolean; replayed?: boolean; manualVerified?: boolean };
       if (!response.ok) {
@@ -69,9 +75,7 @@ export class NizaBudgetMail {
         if (uncertain) this.uncertain.add(key);
         return fail(data.error || "No se pudo enviar el correo.", uncertain);
       }
-      if (!active() || data.ok !== true || data.uncertain === true || data.to !== review.to || data.from !== review.from ||
-          data.digest !== review.proof.digest || data.issuedAt !== review.proof.issuedAt ||
-          typeof data.receiptId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(data.receiptId)) {
+      if (!active() || !matchesMailReceipt(data,{...review.proof,to:review.to,from:review.from})) {
         this.uncertain.add(key);
         return fail("No se pudo verificar el comprobante del correo. Revisa Enviados antes de repetir.", true);
       }

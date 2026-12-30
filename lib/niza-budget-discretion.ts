@@ -52,3 +52,24 @@ export function dictatedAmount(price:unknown,order:string){
       (!before&&/^(?:[.,\s]*(?:y )?gu[aá]rdalo)?[.! ]*$/i.test(order.slice(start+token.length)));
   });
 }
+
+// Un parcial incompleto solo permite proponer el valor en el borrador.
+// La orden de guardar, la revisión y el destinatario se comprueban aparte.
+export function priceDecision(price:unknown,text:string,final:boolean,prices:unknown[]=[price]){
+  const words=normalizeSpokenThousands(text);
+  const value=typeof price==="string"?spokenPesos(price):price;
+  if(typeof value!=="number"||!Number.isSafeInteger(value)||value<0||
+    /\b(?:no|nunca|tampoco|sin|cancel\w*|esper\w*|alto|deten\w*|mejor|corrig\w*|perdon|rectific\w*|quise decir|en vez de)\b/.test(words))return "conflict";
+  if(/\b(?:arancel|segun tu arancel|segun mi arancel)\b/.test(words)&&!dictatedAmount(price,text))return "conflict";
+  // Detectar alternativas incluso sin «mejor». En una lista cada importe
+  // distinto debe tener una fila correspondiente en la misma propuesta.
+  const requested=prices.map(p=>typeof p==="string"?spokenPesos(p):p);
+  const amounts=words.match(/\b(?:un|\d+(?:[.,]\d+)*)\s*(?:millones?|millon)(?: y medio| \d+ mil)?\b|\b\d+(?:[.,]\d+)*\s*(?:mil|lucas?|pesos|k|clp)\b|\b(?:\d{4,}|\d{1,3}(?:[.]\d{3})+)\b/g)??[];
+  if(amounts.some(raw=>{
+    const amount=spokenPesos(raw);
+    return amount!=null&&!requested.includes(amount)&&dictatedAmount(amount,text);
+  }))return "conflict";
+  if(dictatedAmount(price,text))return "confirmed";
+  if(final||value<1000||/\b(?:\d{4,}|\d+(?:[.,]\d+)*\s*(?:mil|millones?|millon|k|lucas?|pesos|clp)|\d{1,3}[.]\d{3})\b|\$\s*\d/.test(words))return "conflict";
+  return "proposed";
+}

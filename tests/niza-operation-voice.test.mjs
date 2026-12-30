@@ -99,9 +99,10 @@ test("firma, salida local, comprobante anterior, emisión y borrador",()=>{
   assert.equal(finish({emitted:true,emailed:true,signatureRequested:true,signed:false,verified:true},{kind:"consentimiento",email:true}).result,"signature_sent");
   assert.equal(finish({printRequested:true,done:true,emitted:true},{print:true}).result,"printing");
   assert.equal(finish({downloadRequested:true,done:true,emitted:true},{downloadPdf:true}).result,"download");
+  assert.notEqual(finish({sent:true,replayed:false,previouslyVerified:false},{},"send_budget_email").result,"mail_sent");
   assert.equal(finish({receiptVerified:true,replayed:true,sent:false},{},"send_budget_email").result,"mail_previous");
-  assert.equal(finish({sent:true,replayed:true,previouslyVerified:false},{},"send_budget_email").result,"mail_previous");
-  assert.equal(finish({sent:true,replayed:false,previouslyVerified:false},{},"send_budget_email").result,"mail_sent");
+  assert.equal(finish({sent:true,receiptVerified:true,replayed:true,previouslyVerified:false},{},"send_budget_email").result,"mail_previous");
+  assert.equal(finish({sent:true,receiptVerified:true,replayed:false,previouslyVerified:false},{},"send_budget_email").result,"mail_sent");
   assert.equal(finish({sent:true},{},"send_budget_email").result,"mail_unknown");
   assert.equal(finish({verified:true,emitted:true},{emit:true}).result,"verified");
   assert.equal(finish({saved:false,ready:true,revision:2},{save:true}).result,"blocked");

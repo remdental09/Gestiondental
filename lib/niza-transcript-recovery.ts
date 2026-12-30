@@ -1,3 +1,4 @@
+import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
 /**
  * Respaldo de transcripción por intervención, no por herramienta.
  * El audio permanece en RAM, se corta por voz/silencio y nunca se sube si llegó el final nativo.
@@ -24,11 +25,19 @@ export class RecoveryError extends Error {readonly reason:RecoveryReason;constru
 const normalized=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
 /** El transcriptor no puede contradecir ni omitir las palabras que sí llegaron. */
 export function compatibleRecovery(partial:string,full:string){
-  const a=normalized(partial),b=normalized(full);
+  // Solo equivalencias completas de miles. Nunca completar el prefijo de una cifra.
+  const canonical=(s:string)=>normalized(normalizeSpokenThousands(s)
+    .replace(/\b([1-9]\d{0,2})[.](\d{3})\b(?![.]\d)/g,"$1$2")
+    .replace(/\b([1-9]\d{0,2})\s+(?:mil|lucas?)\b(?!\s+\d)/g,"$1000"));
+  const a=canonical(partial),b=canonical(full);
   if(!a||!b||full.length>600)return false;
   if(b===a||b.startsWith(a+" "))return true;
   // El corte dentro del verbo no permite completar cifras, nombres ni un «sí».
   const stem=a.split(" ").at(-1)!;
+  if(stem.length>=5&&b.startsWith(a)){
+    const word=b.slice(a.length-stem.length).split(" ")[0];
+    if(/^(?:presupuestos?|arancel(?:es)?|prestacion(?:es)?|evolucion(?:es)?|borrador(?:es)?|correo|guarda(?:r|lo|la|me|melo|mela)?|envia(?:r|lo|la|me|melo|mela)?|agrega(?:r|lo|la)?)$/.test(word))return true;
+  }
   if(!/^(?:des)?bloqu(?:e)?$/.test(stem)||!b.startsWith(a))return false;
   return /^(?:des)?bloque(?:a|ar|es|alo|ala|ame|amelo|amela)$/.test(b.slice(a.length-stem.length).split(" ")[0]);
 }
@@ -371,7 +380,12 @@ export class TranscriptRecovery {
         const isolated=stamp===c.isolatedAnswer&&!stamp.partial&&!!stamp.question&&text.trim().length>0&&text.length<=120;
         const answer=!!stamp.question&&text.length<=600&&this.env.sameAnswer?.(stamp.partial,text)===true;
         const ordinary=this.ordinary(c);
-        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)){this.observe(c,"discarded","incompatible");return;}
+        if(!(isolated||compatibleRecovery(stamp.partial,text)||splitYes||answer)){
+          // Un respaldo incompatible jamás concede autorización. Permite
+          // retirar la de la misma pregunta aunque el comienzo difiera.
+          if(stamp.question&&text.length<=600)this.env.cutAnswer?.({question:stamp.question,turn:stamp.turn},text);
+          this.observe(c,"discarded","incompatible");return;
+        }
         if(!this.env.accept(stamp,text)){this.observe(c,"discarded","unbound");return;}
         if(ordinary)c.recoveredText=text;
         this.observe(c,"recovered");

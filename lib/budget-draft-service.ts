@@ -219,7 +219,7 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   if ("error" in found) return found.error;
   let draft = found.draft;
   const name = found.name;
-  if (byIndex && String(body.revision ?? "") !== draft.revision)
+  if ((byIndex || body.priceReview===true) && String(body.revision ?? "") !== draft.revision)
     return { ok: false, changed: false, conflict: true, reason: "stale_revision", revisionIssue: body.revision == null || body.revision === "" ? "missing" : "different", ...composeView(draft, name), message: "El borrador cambió. No se modificó nada: ubica la fila en rows y repite con esta revision." };
 
   // Al seguir dictando, conservar los pendientes sin volver a interrumpir por ellos.
@@ -233,7 +233,7 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   // Sin index, un cruce con otra edición se resuelve solo: se relee y se aplica sobre lo vigente.
   for (let attempt = 0; pending(); attempt++) {
     const written = await editDraft(ctx.db, ctx.owner, draft, { revision: draft.revision, operation: step.added || step.updated ? "rows" : "title", items: step.items, title }, {});
-    if (written.ok !== true && (written.conflict !== true || byIndex || attempt >= 2)) return { ...written, patientId, patientName: name, saved: false };
+    if (written.ok !== true && (written.conflict !== true || byIndex || body.priceReview===true || attempt >= 2)) return { ...written, patientId, patientName: name, saved: false };
     const now = await getDraft(ctx.db, ctx.owner, draft.id);
     if (!now) return { ok: false, message: "No se pudo releer el borrador." };
     draft = now;

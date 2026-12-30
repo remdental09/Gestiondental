@@ -1,3 +1,4 @@
+import {contradictory,budgetReceipt,matchesMailReceipt} from "./niza-receipts.ts";
 // El identificador de la orden no depende del contenido ni lo contiene.
 // Para una llamada de Live, el mismo replay produce siempre la misma clave.
 export async function digest(text:string){
@@ -10,16 +11,25 @@ export type TaskPhase="running"|"verified"|"answered"|"rejected"|"uncertain";
 export type Delivery="pending"|"client"|"sideband"|"uncertain";
 export type TaskStatus={phase:TaskPhase;delivery:Delivery};
 export const statusURL="/api/live/task-status";
-export function resultPhase(status:number,body:unknown):TaskPhase{
+export const draftPath="/api/presupuesto/borradores",mailPath="/api/presupuesto/enviar";
+export function resultPhase(status:number,body:unknown,path="",request:Record<string,unknown>={}):TaskPhase{
   if(status>=500||status===408)return "uncertain";
-  if(status>=400)return "rejected";
+  if(status>=400)return body&&typeof body==="object"&&(body as Record<string,unknown>).uncertain?"uncertain":"rejected";
   if(!body||typeof body!=="object"||status<200||status>=300)return "uncertain";
   const r=body as Record<string,unknown>;
   if(r.uncertain||r.verificationFailed||r.verificationUnavailable||r.partial||r.verified===false)return "uncertain";
+  if(path===mailPath&&request.op!=="prepare"){
+    if(!request.confirmation||!matchesMailReceipt(r,request.confirmation as Record<string,unknown>))return "uncertain";
+    return r.replayed||r.manualVerified?"answered":"verified";
+  }
+  if(path===draftPath&&r.ok===false&&!r.saved)return "rejected";
+  if(path===draftPath&&r.saved===true)return budgetReceipt("save_budget_draft",r,request)?"verified":"uncertain";
+  if(r.verified===true&&contradictory(r))return "uncertain";
+  if(path===draftPath&&r.ok===true&&r.prepared===true&&!contradictory(r))return "answered";
   if(r.error||r.blocked||r.needsConfirmation||r.needsVoiceConfirmation||r.saved===false)return "rejected";
   return r.verified===true?"verified":"answered";
 }
-const paths=new Set(["/api/live/action","/api/clinical","/api/agenda-box","/api/appointment-mail",
+const paths=new Set([draftPath,mailPath,"/api/live/action","/api/clinical","/api/agenda-box","/api/appointment-mail",
   "/api/appointment-confirmation","/api/documentos","/api/recordatorios","/api/anamnesis",
   "/api/agenda-digest","/api/aranceles","/api/aranceles/custom","/api/box","/api/caja","/api/clinica",
   "/api/controles","/api/dental-numbering","/api/equipo","/api/inbox","/api/inventario","/api/llamar",

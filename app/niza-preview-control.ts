@@ -1,3 +1,5 @@
+import {canReturn,relayReceipt} from "./niza-control-return.ts";
+import {openPilot} from "./niza-sideband-server.ts";
 import {active,runTask,type Actor} from "./niza-task-server.ts";
 import {safeId} from "../lib/niza-sideband.ts";
 import {liveTaskId} from "../lib/niza-task.ts";
@@ -6,7 +8,7 @@ import type {ReturnWire} from "./niza-task-return.ts";
 type Data=Record<string,unknown>;
 const record=(value:unknown):Data=>value&&typeof value==="object"&&!Array.isArray(value)?value as Data:{};
 type Control={scope:Actor;db:D1Database;run:(request:Request)=>Promise<Response>;
-  authorize:()=>Promise<boolean>;origin:string;now?:()=>number};
+  email?:string;developers?:string;sent?:()=>void;authorize:()=>Promise<boolean>;origin:string;now?:()=>number};
 
 // Único ejecutor autónomo de la vista previa. Las órdenes de escritura no
 // tienen entrada aquí. Solo acepta eventos de la conexión de OpenAI y vuelve
@@ -14,17 +16,17 @@ type Control={scope:Actor;db:D1Database;run:(request:Request)=>Promise<Response>
 export function observePreview(up:ReturnWire,session:string,deps:Control){
   const seen=new Set<string>();
   let current="",generation=0,stopped=false;
-  let pending:{id:string;call:string;args:Data}|undefined;
+  let pending:{id:string;call:string;args:Data;name:string}|undefined;
   const close=()=>{stopped=true;generation++;pending=undefined;};
   const listen=async(raw:unknown)=>{
     if(stopped||typeof raw!=="string"||raw.length>262144)return;
     const envelope=record(JSON.parse(raw));
     if(envelope.session_id&&envelope.session_id!==session)return;
     if(envelope.type==="session.closed"){close();return;}
-    if(envelope.type==="session.input_transcript.delta"||envelope.type==="input_audio_buffer.speech_started"){
+    const e=envelope.type==="response.event"?record(envelope.event):envelope;
+    if(["error","session.input_transcript.delta","session.input_transcript.done","session.input_transcript.completed","input_audio_buffer.speech_started","response.canceled"].includes(String(e.type))){
       generation++;pending=undefined;return;
     }
-    const e=envelope.type==="response.event"?record(envelope.event):envelope;
     if(!["response.created","response.output_item.done","response.done","response.completed","response.cancelled","response.failed","response.incomplete"].includes(String(e.type)))return;
     const event=e.event_id??envelope.event_id;
     if(safeId(event)){
@@ -39,16 +41,24 @@ export function observePreview(up:ReturnWire,session:string,deps:Control){
     if(e.type==="response.output_item.done"){
       const id=e.response_id??envelope.response_id??current;
       if(item.type!=="function_call"||!safeId(id)||id!==current)return;
-      if(item.name!=="preview_agenda_block"||!safeId(item.call_id)){pending=undefined;return;}
+      generation++;pending=undefined;
+      if(typeof item.name!=="string"||!safeId(item.call_id)||item.name!=="preview_agenda_block"&&!canReturn(item.name))return;
       const args=record(JSON.parse(String(item.arguments)));
-      if(typeof args.day==="string")pending={id,call:item.call_id,args};
+      if(item.name!=="preview_agenda_block"||typeof args.day==="string")pending={id,call:item.call_id,args,name:item.name};
       return;
     }
     if(!pending||res.id!==pending.id)return;
-    const {args,call}=pending,turn=generation;
+    const {args,call,name}=pending,turn=generation;
     pending=undefined;
     if(!(e.type==="response.done"&&res.status==="completed"||e.type==="response.completed"&&(!res.status||res.status==="completed")))return;
     const relevant=()=>!stopped&&generation===turn;
+    if(name!=="preview_agenda_block"){
+      // La llamada de Live por sí sola nunca concede permiso para escribir.
+      if(await relayReceipt(up,deps.db,deps.scope,session,call,name,args,relevant,
+          async()=>await deps.authorize()&&await active(deps.db,deps.scope,session,(deps.now??Date.now)()),deps.now))
+        deps.sent?.();
+      return;
+    }
     const id=await liveTaskId(session,call);
     if(!await deps.authorize()||!relevant())return;
     const req=new Request(deps.origin+"/api/live/action",{method:"POST",headers:{origin:deps.origin,
@@ -73,33 +83,9 @@ export function openPreview(req:Request,key:string,deps:Control){
   if(!key||!deps.db||req.method!=="GET"||req.headers.get("upgrade")?.toLowerCase()!=="websocket"||
     req.headers.get("origin")!==deps.origin||!["titular","admin","dentista"].includes(deps.scope.role))
     return new Response(null,{status:403});
-  const pair=new WebSocketPair(),browser=pair[1];
-  let started=false,closed=false,up:ReturnWire|undefined,control:ReturnType<typeof observePreview>|undefined;
-  const stop=()=>{
-    if(closed)return;
-    closed=true;control?.close();
-    try{browser.close();}catch{/* ya cerrado */}
-    try{up?.close();}catch{/* ya cerrado */}
-  };
-  browser.addEventListener("close",stop);browser.addEventListener("error",stop);
-  // El navegador únicamente entrega el ID de su sesión una vez. Nunca
-  // puede inyectar una llamada, argumentos o un resultado.
-  browser.addEventListener("message",async({data})=>{
-    if(started||!safeId(data))return stop();
-    started=true;
-    try{
-      if(!await active(deps.db,deps.scope,data,Date.now())||closed)return stop();
-      const r=await fetch("https://api.openai.com/v1/live/sessions/"+encodeURIComponent(data)+"/attach",
-        {headers:{Authorization:"Bearer "+key,Upgrade:"websocket"},signal:AbortSignal.timeout(5000)});
-      if(r.status!==101||!r.webSocket)return stop();
-      up=r.webSocket as unknown as ReturnWire;
-      if(closed){up.accept();up.close();return;}
-      const monitor=observePreview(up,data,deps);control=monitor;
-      up.addEventListener("close",stop);up.addEventListener("error",stop);
-      up.addEventListener("message",async e=>{try{await monitor.listen(e.data);}catch{stop();}});
-      up.accept();browser.send("ready");
-    }catch{stop();}
-  });
-  browser.accept();
-  return new Response(null,{status:101,webSocket:pair[0]} as ResponseInit);
+  return openPilot(req,{owner:deps.scope.actor,space:deps.scope.space,role:deps.scope.role,
+    email:deps.email??"",developers:deps.developers},deps.db,key,{
+      active:id=>active(deps.db,deps.scope,id,Date.now()),
+      control:(up,id,sent)=>observePreview(up,id,{...deps,sent})
+    });
 }

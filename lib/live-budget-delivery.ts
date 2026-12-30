@@ -1,6 +1,6 @@
 /** The visible PDF dialog is the only source of a voice email confirmation. */
 export const liveBudgetDeliveryNames=new Set(["preview_budget_pdf","prepare_budget_email","send_budget_email","close_budget_preview","output_budget_pdf"]);
-export type BudgetVoiceDeliveryHandler={patientId:number;budgetId:number;run:(name:string,args:Record<string,unknown>,approved:boolean)=>Promise<Record<string,unknown>>};
+export type BudgetVoiceDeliveryHandler={patientId:number;budgetId:number;run:(name:string,args:Record<string,unknown>,approved:boolean,request?:typeof fetch)=>Promise<Record<string,unknown>>};
 let current:BudgetVoiceDeliveryHandler|null=null;
 export function registerBudgetDelivery(handler:BudgetVoiceDeliveryHandler){current=handler;return ()=>{if(current===handler)current=null;};}
 export async function waitBudgetDelivery(patientId:number,budgetId:number,active:()=>boolean,timeoutMs=6000){

@@ -1,3 +1,4 @@
+import {offerReturn,waitForOwner} from "./niza-control-return.ts";
 import {digest,liveTaskId,resultPhase,validTaskId,statusURL,type TaskStatus,type Delivery} from "../lib/niza-task.ts";
 import {safeId} from "../lib/niza-sideband.ts";
 import {attachReturn,type CallReturn} from "./niza-task-return.ts";
@@ -52,8 +53,11 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
   if(reservation.meta.changes!==1){
     const r=await receipt(db,s,id,now());
     if(!r||r.fingerprint!==fingerprint)return fail("La orden ya pertenece a otro destino o contexto.");
-    return reply({duplicate:true,phase:r.phase,delivery:r.delivery,uncertain:r.phase!=="verified",
+    const duplicate=reply({duplicate:true,phase:r.phase,delivery:r.delivery,uncertain:r.phase!=="verified",
       message:"Orden ya recibida. Consulta el resultado. No repitas la escritura."},409);
+    duplicate.headers.set("x-niza-delivery","duplicate");
+    duplicate.headers.set("x-niza-phase",r.phase);
+    return duplicate;
   }
   let wire:CallReturn|undefined,closed=false;
   const socket=live&&session&&call&&deps.apiKey&&headers.get("x-niza-return")==="sideband"&&data.approved===true&&
@@ -65,14 +69,17 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
     // el usuario real y aplica el mismo rol, validación, auditoría y relectura.
     const result=await deps.run(new Request(request.url,{headers,method:request.method,body:raw}));
     const value=await result.clone().json().catch(()=>null) as Record<string,unknown>|null;
-    const phase=resultPhase(result.status,value);
+    const phase=resultPhase(result.status,value,url.pathname,data);
     if(socket&&phase==="verified")await Promise.race([socket,pause(350)]);
     const owner=preview?deps.preview:wire;
     const deliver=(preview||phase==="verified")&&!!owner?.ready()&&session&&await active(db,s,session,now());
-    let delivery:Delivery=deliver?"sideband":"client";
+    const shared=!!session&&!!call&&phase==="verified"&&headers.get("x-niza-return")==="control"&&
+      await active(db,s,session,now())&&await offerReturn(db,id,url.pathname,data,now()).catch(()=>false);
+    let delivery:Delivery=shared?"pending":deliver?"sideband":"client";
     const claimed=await db.prepare("UPDATE niza_tasks SET phase=?,delivery=? WHERE task_key=? AND phase='running' AND delivery='pending'")
       .bind(phase,delivery,id).run();
     if(claimed.meta.changes!==1)throw new Error("Reserva no disponible");
+    if(shared)delivery=await waitForOwner(db,id).catch(()=>"uncertain" as const);
     if(deliver&&owner&&value){
       try{
         if(!owner.send(value))delivery=preview?"uncertain":"client";

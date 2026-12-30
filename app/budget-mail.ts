@@ -88,9 +88,10 @@ export async function previewBudgetMail(ownerId: string, budgetId: number) {
 }
 
 /** Genera el PDF del presupuesto y lo envía de inmediato al correo registrado del paciente. */
-export async function sendBudgetPdf(ownerId: string, budgetId: number, mode: BudgetPdfMode, confirmation: BudgetSendConfirmation, resendOf?:string) {
+export async function sendBudgetPdf(ownerId: string, budgetId: number, mode: BudgetPdfMode, confirmation: BudgetSendConfirmation, resendOf?:string, expectedPatient?:number) {
   const { email, sender } = await mailTarget(ownerId, budgetId);
   const pdf = await renderBudgetPdf(ownerId, budgetId, mode, undefined, new Date(confirmation.issuedAt),true);
+  if (expectedPatient!==undefined&&expectedPatient!==pdf.patient.id)throw new BudgetDocumentChanged();
   if (email !== confirmation.to || sender.google_email !== confirmation.from || pdf.patient.email.trim() !== email || pdf.sender?.google_email !== sender.google_email || !(await verifyBudgetDocument(confirmation, pdf.bytes))) throw new BudgetDocumentChanged();
   const clinicName = pdf.clinicName;
   const mail = budgetEmail({ patientName: pdf.patient.name, clinicName, professionalName: pdf.profile ? displayName(pdf.profile) : "", title: pdf.title, isAlternative: pdf.isAlternative });

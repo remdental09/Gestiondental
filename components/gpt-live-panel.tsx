@@ -1,5 +1,5 @@
 "use client";
-import {commandFetch,taskFetch,watchTasks,openTaskControl} from "@/lib/niza-task-client";
+import {commandFetch,taskFetch,watchTasks} from "@/lib/niza-task-client";
 import {voiceQuestion,routeDoubt,unconfirmedRetry} from "@/lib/niza-voice-completeness";
 import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
 import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
@@ -132,7 +132,8 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
-import { discreetBudgetOutput, dictatedAmount } from "@/lib/niza-budget-discretion";
+import { BudgetAnnouncements, checkedAnnouncement } from "@/lib/niza-receipts";
+import { discreetBudgetOutput, priceDecision } from "@/lib/niza-budget-discretion";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
@@ -222,7 +223,7 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * en Configuración se ve completo con el consumo; en las demás secciones queda como una tarjeta flotante
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
-export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { desktopDock?: HTMLElement | null; browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
+export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { desktopDock?: HTMLElement | null; browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean,request?:typeof fetch)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
   const specialtyActions=useRef(new NizaSpecialtyActions(commandFetch));
   const clinicOperations=useRef(new NizaClinicOperations(commandFetch));
   const clinicalTargetRef=useRef(onClinicalTarget);
@@ -723,6 +724,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       setConfirmDeleteChat(false); archive.cancel(); chatOpenRef.current = false; setChatOpen(false); setError("");
     }
   };
+  const announcements=useRef(new BudgetAnnouncements());
   const sendQueuedChat = () => {
     const text=queuedChatRef.current, channel=channelRef.current;
     if (!text || !chatOpenRef.current || !textTransportRef.current || chatBusyRef.current || !channel || channel.readyState!=="open" || !liveStartedRef.current || voiceStatusRef.current!=="connected" || !requestChatResponseRef.current) return;
@@ -741,6 +743,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       chatFollowLatest.current=true;
       appendChat("user",text,"text"); archive.noteMessage(text); setChatText(""); setError("");
       budgetTurnRef.current++;chatSentAtRef.current=Date.now();
+      announcements.current.begin(budgetTurnRef.current,text);
       budgetTranscriptFinalRef.current=true;transcriptFreshRef.current=false;heldFinalRef.current=true;
       if(withdrawsReviewSave(text))reviewWithdrawalsRef.current++;
       utteranceRef.current=text.slice(-600);
@@ -793,7 +796,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     const reply=chatReplyRef.current.trim() || chatSpeechRef.current.trim();
     if(failed)monitorRef.current?.intent.stop("connection");
     else monitorRef.current?.intent.reply(reply,true);
-    if (reply) appendChat("assistant",reply,"text");
+    if (reply) appendChat("assistant",announcements.current.reply(budgetTurnRef.current,reply),"text");
     else if (failed) setError("Niza no pudo completar el mensaje. Revisa el estado de la tarea antes de reintentar.");
     else setError("La tarea terminó sin una respuesta escrita. Revisa su resultado en SpeakDent.");
     chatBusyRef.current=false;setChatBusy(false);
@@ -1041,10 +1044,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (!response.ok) throw new Error("No se pudo registrar el consumo de la sesión.");
   }, []);
 
-  const controlRef=useRef<ReturnType<typeof openTaskControl>>(undefined);
   const pilotRef=useRef<ReturnType<typeof startSideband>>(undefined);
   const releaseMedia = useCallback(() => {
-    controlRef.current?.close();controlRef.current=undefined;
     pilotRef.current?.close();
     pilotRef.current=undefined;
     lastMotion.current=null;
@@ -1702,6 +1703,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       (launcherRef.current||launcherUsedRef.current||nizaModeRef.current==="manos");
     let greetingSuperseded=false;
     let taskSession="";
+    // Propuesta solo en memoria, vinculada a la ficha y la revisión de esta sesión.
+    let priceOffer:{id:string;scope:number;screen:unknown;turn:number;input:Record<string,unknown>}|undefined;
     let live12=false,professionalStarted=false,greetingTextAt=0,speechOpenAt=-Infinity;
     const androidVoice=!startsInChat&&!quiet&&floating&&enginePlatform()==="android";
     activityRef.current = false;
@@ -2368,7 +2371,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const diagnosticStarted=performance.now();
               const trace=new NizaTrace(item.name,diagnosticStarted-enqueuedAt);
               operationTrace=trace;
-              let serverReturned=false;
+              let serverReturned=false,serverProcessed=false;
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               let closeAfterHandoff=false;
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
@@ -3291,13 +3294,32 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   lastMotion.current=null;
               }
               const voiceApproved = !taskStop && !duplicate && item.name!=="track_patient_tasks" && !retryReasoning && !engineCall && (navigationTool ? exitApproved : (deferredBudgetPriceConfirmation||liveChartNames.has(item.name) || liveDocumentNames.has(item.name) || recordManagementNames.has(item.name) ? false : takeVoiceConfirmation(item.name, callArgs) || reviewCall && reviewStands()));
+              // La lectura previa no consume la clave de la escritura. Cada acción
+              // de voz comparte la misma clave con el control de esa llamada.
+              const recordRoute=(response:Response)=>{
+                const delivery=response.headers?.get?.("x-niza-delivery");
+                if(response.headers?.get?.("x-niza-phase")){serverProcessed=true;clinicalMeasure?.step("route_server","ok");}
+                if(delivery&&delivery!=="client"){
+                  serverReturned=true;
+                  clinicalMeasure?.step(delivery==="sideband"?"route_sideband":"route_pending",delivery==="sideband"?"ok":"uncertain");
+                }
+              };
+              const budgetRequest:typeof fetch=async(url,init)=>{
+                const live=taskSession&&voiceInput?{session:taskSession,call:item.call_id,
+                  sideband:live12&&!!pilot?.operational()&&!quiet&&item.name===requestedItem?.name}:undefined;
+                const response=await taskFetch(url,init,live);
+                recordRoute(response);
+                return response;
+              };
+              const budgetAction:typeof onBudgetAction=budgetActionRef.current?
+                (name,args,tariff,approved,protocolRows,previewCurrent)=>budgetActionRef.current!(name,args,tariff,approved,protocolRows,previewCurrent,budgetRequest):undefined;
               const offerBudgetEmail=async(patientId:number,budgetId:number)=>{
                 const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                 if(!activeBudgetDelivery()||activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId){
-                  const prepared=await budgetActionRef.current?.("prepare_budget_email",{patientId,budgetId});
+                  const prepared=await budgetAction?.("prepare_budget_email",{patientId,budgetId});
                   if(!active()||prepared?.prepared!==true||typeof prepared.reviewId!=="string")return prepared??{ok:false,sent:false,message:"No se pudo preparar el correo."};
                   const args={patientId,budgetId,reviewId:prepared.reviewId};
-                  const question=await monitor.nested("send_budget_email",mode,patientId,()=>budgetActionRef.current?.("send_budget_email",args,undefined,false),diagnosticTurn);
+                  const question=await monitor.nested("send_budget_email",mode,patientId,()=>budgetAction?.("send_budget_email",args,undefined,false),diagnosticTurn);
                   if(!active()||typeof question?.question!=="string")return question??{ok:false,sent:false,message:"No se pudo preparar la confirmación."};
                   return {...askVoiceConfirmation("send_budget_email",args,question.question),prepared:true,sent:false,action:"send_budget_email",arguments:args,
                     message:"El correo está preparado sin abrir la vista previa. Lee la pregunta y espera la confirmación."};
@@ -3599,7 +3621,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   // Omitir no hace ni deshace nada: basta la orden.
                   output=JSON.stringify(clinicalVisit.control(callArgs,screenRef.current?.patientId));
                 } else if(item.name==="complete_budget_treatment"){
-                  const result=await budgetActionRef.current?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
+                  const result=await budgetAction?.(item.name,withoutVoiceConfirmation(callArgs),undefined,voiceApproved)??{saved:false,message:"Presupuestos no disponible."};
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                 } else if(clinicOperationsNames.has(item.name)){
                   const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
@@ -3655,7 +3677,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       const response=await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(12000)});
                       return response.ok?await response.json():null;
                     },
-                    budgets:async budgetId=>budgetActionRef.current?.("list_patient_budgets",{patientId:callArgs.patientId,budgetId})
+                    budgets:async budgetId=>budgetAction?.("list_patient_budgets",{patientId:callArgs.patientId,budgetId})
                   }));
                 } else if (item.name==="track_patient_tasks"){
                   output=JSON.stringify(patientTasks.control(callArgs,screenRef.current?.patientId));
@@ -3814,7 +3836,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const budgetId=Number(args.budgetId);
                   // Un folio basta («muéstrame el presupuesto 3270», «envía el 3270»): la ficha se ubica sin navegar.
                   if(Number.isSafeInteger(budgetId)&&budgetId>0&&!(Number.isSafeInteger(Number(args.patientId))&&Number(args.patientId)>0)){
-                    const located=await budgetActionRef.current?.("locate_budget",{budgetId});
+                    const located=await budgetAction?.("locate_budget",{budgetId});
                     if(located?.ok===true&&typeof located.patientId==="number"){args.patientId=located.patientId;callArgs.patientId=located.patientId;}
                   }
                   const patientId=Number(args.patientId);
@@ -3831,7 +3853,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     if(item.name==="prepare_budget_email"||!args.reviewId&&!isBudgetActionDenied(utteranceRef.current)){
                       output=JSON.stringify(await offerBudgetEmail(patientId,budgetId));
                     }else{
-                      const result=await budgetActionRef.current?.("send_budget_email",args,undefined,voiceApproved)??{sent:false,message:"Correo no disponible."};
+                      const result=await budgetAction?.("send_budget_email",args,undefined,voiceApproved)??{sent:false,message:"Correo no disponible."};
                       output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation("send_budget_email",args,result.question):result);
                     }
                   }else if(item.name==="preview_budget_pdf"){
@@ -3839,7 +3861,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     const previewCurrent=()=>current()&&turnIsCurrent()&&!responseOutdated()&&!uiPausedRef.current&&
                       !transcriptFreshRef.current&&previewWords===utteranceRef.current&&originScope===handoffScope.current&&
                       patientAtCall===screenRef.current?.patientId&&editAtCall===navigationRevision();
-                    const opened=await budgetActionRef.current?.("preview_budget_pdf",args,undefined,false,undefined,previewCurrent);
+                    const opened=await budgetAction?.("preview_budget_pdf",args,undefined,false,undefined,previewCurrent);
                     if(!opened?.ok)output=JSON.stringify({shown:false,...(opened??{ok:false,reason:"unavailable",message:"No se pudo abrir el presupuesto."})});
                     else{
                       // Manos libres: la pantalla del micrófono taparía el PDF pedido; se retira como con «muéstrame».
@@ -3847,7 +3869,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       const mode=typeof args.mode==="string"?args.mode:String(opened.mode??"detailed");
                       let result=await trace.run("post_read",()=>waitBudgetPreview({patientId,budgetId,mode,active:current}),r=>r.shown===true?"ok":"failed");
                       if(result.shown===true&&isBudgetEmailRequest(utteranceRef.current,true))result=await offerBudgetEmail(patientId,budgetId);
-                      void budgetActionRef.current?.("remember_budget_preview",{patientId,budgetId,pdf:result.shown===true?"visible":String(result.reason??"failed")});
+                      void budgetAction?.("remember_budget_preview",{patientId,budgetId,pdf:result.shown===true?"visible":String(result.reason??"failed")});
                       if(result.shown===true)lastBudgetPatientRef.current=patientId;
                       output=JSON.stringify(result);
                     }
@@ -3862,7 +3884,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           (item.name==="send_budget_email" && !args.reviewId && !callArgs.confirmationId && !isBudgetActionDenied(utteranceRef.current));
                         let result:Record<string,unknown>=preparingOffer
                           ?await offerBudgetEmail(patientId,budgetId)
-                          :await handler.run(item.name,args,voiceApproved);
+                          :await handler.run(item.name,args,voiceApproved,budgetRequest);
                         if(item.name==="preview_budget_pdf" && (result.shown===true || result.pending===true) &&
                           isBudgetEmailRequest(utteranceRef.current,true)) {
                           result=await offerBudgetEmail(patientId,budgetId);
@@ -3903,15 +3925,41 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
-                  const args=withoutVoiceConfirmation(callArgs);
+                  const acceptingPrice=!!priceOffer&&voiceApproved&&priceOffer.id===callArgs.confirmationId&&
+                    (priceOffer.scope===originScope&&priceOffer.screen===patientAtCall||
+                      priceOffer.screen==null&&priceOffer.scope+1===originScope&&patientAtCall===priceOffer.input.patientId&&
+                      typeof patientAtCall==="number"&&priceOffer.input.draftId===callArgs.draftId)&&
+                    priceOffer.turn<budgetTurnRef.current&&
+                    turnIsCurrent()&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                    !isBudgetActionDenied(utteranceRef.current)&&!isBudgetSaveDenied(utteranceRef.current);
+                  const args=acceptingPrice?priceOffer!.input:withoutVoiceConfirmation(callArgs);
+                  if(["make_budget","edit_budget_draft","save_budget_draft","discard_budget_draft"].includes(item.name))priceOffer=undefined;
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&(policy.kind==="read"||uninterrupted());
                   let tariff:VoiceTariff|undefined;
                   let protocolRows:unknown;
                   const row=args.row&&typeof args.row==="object"?args.row as Record<string,unknown>:null;
+                  let priceConflict=false,proposedPrice=false;
+                  const proposed=new Set<unknown>();
+                  const askPrice=(input:Record<string,unknown>,reference:Record<string,unknown>)=>{
+                    const offer=askVoiceConfirmation(item.name,reference,input.save===true?
+                      "¿Aplico el valor que interpreté y guardo el presupuesto?":"¿Aplico el valor que interpreté al borrador?");
+                    priceOffer={id:offer.confirmationId,scope:originScope,screen:patientAtCall,turn:budgetTurnRef.current,input};
+                    return {...offer,priceProposed:true,saved:false,action:item.name,arguments:reference,
+                      message:"El importe queda pendiente. Lee la pregunta una vez. Con el sí, repite la acción solo con arguments y confirmationId."};
+                  };
+                  const prices=Array.isArray(args.items)?args.items.map(r=>r?.price):undefined;
+                  const considerPrice=(value:unknown)=>{
+                    if(acceptingPrice)return "confirmed";
+                    const decision=turnIsCurrent()&&!transcriptFreshRef.current?
+                      priceDecision(value,utteranceRef.current,!voiceInput||budgetTranscriptFinalRef.current,prices):"conflict";
+                    priceConflict||=decision==="conflict";
+                    proposedPrice||=decision==="proposed";
+                    return decision;
+                  };
                   if(item.name==="edit_budget_draft"&&row){
                     const patch={...row};
                     if(voiceInput&&("priceInput" in patch||"unitPrice" in patch))await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
-                    for(const k of ["priceInput","unitPrice"])if(k in patch&&(!turnIsCurrent()||!dictatedAmount(patch[k],utteranceRef.current)))delete patch[k];
+                    for(const k of ["priceInput","unitPrice"])if(k in patch)considerPrice(patch[k]);
                     args.row=patch;
                     if(current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftPatientRef.current===args.patientId&&budgetDraftIdRef.current===args.draftId)
                       bindBudgetRevision(budgetHistory.current,args,originScope,true);
@@ -3932,7 +3980,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     else if(item.name==="list_budget_protocols")output=JSON.stringify(result);
                     else protocolRows=result.rows;
                   }
-                  if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
+                  const priceDoubt={ok:false,saved:false,changed:false,needsClarification:true,reason:"price_conflict",
+                    question:"¿Qué valor quieres dejar en esa prestación?",message:"No se cambió el borrador. Aclara el valor antes de continuar."};
+                  if(priceConflict||!acceptingPrice&&callArgs.confirmationId&&["edit_budget_draft","make_budget"].includes(item.name))output=JSON.stringify(priceDoubt);
+                  else if(proposedPrice&&item.name==="edit_budget_draft")output=JSON.stringify(args.draftId&&args.revision?
+                    askPrice({...args,priceReview:true},{draftId:args.draftId,revision:args.revision,operation:args.operation,...(args.patientId?{patientId:args.patientId}:{})}):priceDoubt);
+                  else if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(item.name==="show_budget_draft"&&!viewAnswered&&!phraseDone()&&!canViewDraft())
                       output=JSON.stringify({shown:false,pending:true,reason:"transcript_pending",message:"Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir verlo."});
@@ -3997,10 +4050,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           if(isBudgetSaveDenied(utteranceRef.current))delete input.save;
                         }
                         if(hasPrice&&voiceInput)await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
-                        if(Array.isArray(input.items))input.items=input.items.map(raw=>{
-                          if(!raw||typeof raw!=="object"||!("price" in raw)||turnIsCurrent()&&dictatedAmount(raw.price,utteranceRef.current))return raw;
-                          const clean={...raw};delete clean.price;delete clean.priceIsTotal;delete input.save;return clean;
-                        });
+                        if(Array.isArray(input.items))for(const raw of input.items){
+                          if(raw&&typeof raw==="object"&&"price" in raw&&considerPrice(raw.price)==="proposed")proposed.add(raw);
+                        }
+                        if(proposedPrice){
+                          // El importe sugerido y si es total quedan en args. No sustituir el arancel con una inferencia.
+                          input.save=false;
+                          if(Array.isArray(input.items))input.items=input.items.map(raw=>{
+                            if(!proposed.has(raw))return raw;
+                            const {price:_price,...base}=raw;
+                            return base;
+                          });
+                        }
                         const pendingPrice=pendingBudgetPrice();
                         const priceReply=turnIsCurrent()&&budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&budgetPriceReplyRequiresSave(utteranceRef.current,pendingPrice,budgetTurnRef.current);
                         const priceTicket=budgetSaveConfirmationRef.current;
@@ -4016,12 +4077,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           :uncorrelatedNewFinal&&pendingPrice?repeatPriceQuestion(pendingPrice)
                           :uncorrelatedDecision?{ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
+                          :priceConflict?priceDoubt
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await composeWithRevision(turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftIdRef.current===input.draftId&&budgetDraftPatientRef.current===input.patientId?budgetHistory.current:[],input,originScope,
                             ()=>current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetTurnRef.current===composeTurn&&
                               patientAtCall===screenRef.current?.patientId&&budgetDraftIdRef.current===input.draftId&&
                               !isBudgetActionDenied(utteranceRef.current)&&!isBudgetSaveDenied(utteranceRef.current)&&!correctsMeanwhile(turnAtCall,utteranceRef.current,policy.tool),
-                            async body=>await (budgetActionRef.current?.(item.name,body,undefined,body.save===true)??{ok:false,message:"Editor de presupuestos no disponible."}));
+                            async body=>await (budgetAction?.(item.name,body,undefined,body.save===true)??{ok:false,message:"Editor de presupuestos no disponible."}));
                         result=checkedReceiptData(result,input.patientId);
                         if(priceReply&&pendingPrice&&result.reason==="price_reply_save_only"&&current()&&turnIsCurrent())
                           budgetPricesAskedRef.current={...pendingPrice,redirectTurn:composeTurn};
@@ -4037,7 +4099,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         const rememberedPatient=budgetDraftPatientRef.current;
                         const rememberedDraft=budgetDraftIdRef.current;
                         const ticket=budgetSaveConfirmationRef.current;
-                        const handler=budgetActionRef.current;
+                        const handler=budgetAction;
                         const baseCurrent=()=>current()&&channel.readyState==="open"&&(turnIsCurrent()||orderHolds())&&originScope===handoffScope.current&&screenRef.current?.patientId===patientAtCall;
                         // Live puede emitir la llamada mientras termina el reconocimiento del turno.
                         const waitStartedAt=performance.now();
@@ -4111,6 +4173,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           const ambiguous=!editorKey&&(partialConflict||typeof args.draftId!=="string"&&args.patientId==null&&visible!==null&&rememberedPatient!==null&&visible!==rememberedPatient);
                           const useRemembered=rememberedDraft&&typeof args.draftId!=="string"&&(args.patientId==null||args.patientId===rememberedPatient);
                           const effectiveArgs=priceReply&&pendingPrice?{...args,draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision}:editorKey?(confirmed&&args.allowUndefinedValues===true?args:{}):useRemembered?{...args,draftId:rememberedDraft}:args;
+                          const lastDraft=budgetHistory.current[0];
+                          const exact=!!lastDraft&&!editorKey&&!listTarget&&lastDraft.scope===originScope&&
+                            lastDraft.draftId===effectiveArgs.draftId&&(effectiveArgs.patientId==null||lastDraft.patientId===effectiveArgs.patientId)&&
+                            (effectiveArgs.revision==null||lastDraft.revision===String(effectiveArgs.revision));
+                          const pinned=exact?{...effectiveArgs,patientId:lastDraft.patientId,revision:lastDraft.revision}:effectiveArgs;
                           if(uncorrelatedNewFinal&&pendingPrice){trace.add("context","waiting");result=repeatPriceQuestion(pendingPrice);}
                           else if(uncorrelatedPending){trace.add("context","waiting");result={ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."};}
                           else if(priceTicket&&!confirmed&&!complete&&matchingTicket){trace.add("context","waiting");result={ok:false,saved:false,executed:false,reason:"price_transcript_pending",message:"La respuesta todavía no se transcribió completa. Espera el texto final antes de volver a comprobar esta confirmación; no guardes ni prepares otro borrador."};}
@@ -4118,7 +4185,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           else if(priceTargetMismatch){trace.add("context","failed");result={ok:false,saved:false,reason:"price_reply_target_mismatch",message:"La decisión de precio estaba vinculada a otro borrador o revisión. No se guardó nada. Usa únicamente el borrador de la pregunta pendiente.",arguments:{draftId:pendingPrice!.draftId,patientId:pendingPrice!.patientId,revision:pendingPrice!.revision,allowUndefinedValues:true}};}
                           else if(ambiguous&&!priceReply){trace.add("context","failed");result={ok:false,saved:false,reason:"patient_mismatch",message:"Las referencias del presupuesto no coinciden. Identifica el borrador y su paciente."};}
                           else result=await runBudgetSave({
-                            text:()=>audioText||(phraseDone()?utteranceRef.current:""),denied:()=>!transcriptFreshRef.current&&isBudgetSaveDenied(utteranceRef.current),supplied:effectiveArgs,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
+                            text:()=>audioText||(phraseDone()?utteranceRef.current:""),denied:()=>!transcriptFreshRef.current&&isBudgetSaveDenied(utteranceRef.current),supplied:pinned,serverTarget:exact,activePatient:listTarget?listTarget.patientId:editorKey?null:rememberedPatient??visible,
                             handler:handler?(name,input,approved)=>{
                               const run=()=>editorKey
                                 ?name==="get_budget_draft"?handler("get_visible_budget_draft",{editorKey},undefined,false)
@@ -4134,7 +4201,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         }
                       }else if(item.name==="discard_budget_draft"){
                         // Una sola confirmación, vinculada a estos borradores y esta ficha: el confirmationId solo sirve para la misma llamada.
-                        result=await (budgetActionRef.current?.(item.name,{...args,contentNeedsConfirmation:true,confirmed:voiceApproved,expectedDiscardVersions:voiceApproved?discardVersions:undefined},undefined,voiceApproved)??{ok:false,discarded:false,message:"Editor de presupuestos no disponible."});
+                        result=await (budgetAction?.(item.name,{...args,contentNeedsConfirmation:true,confirmed:voiceApproved,expectedDiscardVersions:voiceApproved?discardVersions:undefined},undefined,voiceApproved)??{ok:false,discarded:false,message:"Editor de presupuestos no disponible."});
                         // El «sí» queda atado a los borradores ya resueltos (no a un draftId omitido que luego podría apuntar a otro).
                         const pendingIds=Array.isArray(result.pendingConfirmation)?(result.pendingConfirmation as Array<{draftId?:unknown}>).map(d=>d.draftId).filter((id):id is string=>typeof id==="string"):[];
                         if(result.needsConfirmation===true&&typeof result.question==="string"&&!voiceApproved&&pendingIds.length&&typeof result.patientId==="number"){
@@ -4147,8 +4214,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         result=await statusReader({turn:budgetTurnRef.current,
                           order:turnIsCurrent()&&phraseDone()?utteranceRef.current:"",
                           patient:args.patientId,visible:screenRef.current?.patientId,attempted},
-                          async()=>await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."}));
-                      }else result=await (budgetActionRef.current?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
+                          async()=>await (budgetAction?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."}));
+                      }else result=await (budgetAction?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       result=checkedReceiptData(result,receiptPatient);
                       if(item.name==="list_budget_drafts"&&current()&&turnIsCurrent()&&originScope===handoffScope.current){
                         // Una lista vacía o ambigua también invalida el borrador anterior.
@@ -4168,6 +4235,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         budgetPricesAskedRef.current={draftId:result.draftId,patientId:result.patientId,revision:result.revision,turn:budgetTurnRef.current,screenPatient:screenRef.current?.patientId??null};
                       if(result.saved===true&&result.verified===true&&result.draftId===budgetPricesAskedRef.current?.draftId)budgetPricesAskedRef.current=null;
                       if(item.name==="discard_budget_draft"){const gone=Array.isArray(result.discardedDraftIds)?result.discardedDraftIds:result.discarded===true?[result.draftId]:[];if(gone.includes(budgetDraftIdRef.current)){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}}
+                      if(proposedPrice&&current()&&turnIsCurrent()&&result.ok===true&&result.saved!==true&&
+                          result.draftId&&result.revision&&result.patientId===args.patientId&&result.status!=="saved"){
+                        const reference={patientId:result.patientId,target:"en_curso",draftId:result.draftId,revision:result.revision};
+                        result={...result,...askPrice({...args,...reference,priceReview:true},reference)};
+                      }
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true&&turnIsCurrent()&&originScope===handoffScope.current){
                         spokenList=null;
                         lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
@@ -4815,15 +4887,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(individualMark)clinicalMeasure?.marks(1,approved?1:0);
                   // Una sola orden al servidor. Solo las consultas restantes
                   // se recuperan en el cliente. Nunca reintentar una escritura.
-                  const serverPreview=!!taskSession&&live12&&!pilot&&!quiet&&item.name==="preview_agenda_block"&&requestedItem?.name===item.name;
+                  const serverPreview=!!taskSession&&live12&&!!pilot?.operational()&&!quiet&&item.name==="preview_agenda_block"&&requestedItem?.name===item.name;
                   const executeAction=async(name:string,actionArgs:Record<string,unknown>)=>{
                     const effect=approved&&name===item.name;
-                    const live=(effect||serverPreview)&&taskSession?{session:taskSession,call:item.call_id,sideband:live12&&!pilot&&!quiet}:undefined;
+                    const live=(effect||serverPreview)&&taskSession?{session:taskSession,call:item.call_id,sideband:live12&&!!pilot?.operational()&&!quiet}:undefined;
                     const response=await trace.run("http",()=>taskFetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                       body:JSON.stringify({name,args:actionArgs,approved:effect,...(effect&&serverDay?{dayOrder:serverDay}:{})})
                     },live),r=>traceHttp(r.status));
                     const body=await response.json().catch(()=>null);
+                    recordRoute(response);
                     const delivery=response.headers?.get?.("x-niza-delivery");
                     if(live?.sideband&&(delivery&&delivery!=="client"||(body as {duplicate?:boolean}|null)?.duplicate))serverReturned=true;
                     if(response.ok&&body===null)throw new Error("Respuesta incompleta");
@@ -4877,7 +4950,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               if(!taskStop&&!retryReasoning&&!engineCall&&!duplicate){
+                output=checkedAnnouncement(item.name,output,callArgs);
                 output=closeDispatch(output,receiptPatient,reservation&&"finish" in reservation?reservation:undefined);
+                if(startsInChat&&turnIsCurrent())announcements.current.observe(budgetTurnRef.current,item.name,output,callArgs);
               }
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
@@ -4889,6 +4964,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     observe("read_return",failed?"failed":reply&&typeof reply==="object"?"ok":"uncertain");
                   }catch{observe("read_return","uncertain");}
                 }
+                if(!serverProcessed&&!serverReturned)clinicalMeasure.step("route_device","ok");
                 const measure=clinicalMeasure;
                 // Comprobar solo el borrador ya montado, sin retrasar la voz ni repetir la modificación.
                 const reviewId=callArgs.reviewId,patient=Number(callArgs.patientId);
@@ -5062,7 +5138,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   delivered=true;
                 }catch(error){if(!pilot?.recovering()||!["save_clinical_review","save_budget_draft"].includes(item.name))throw error;}
               }
-              if(pilot)try{
+              if(pilot&&!serverReturned)try{
                 const target=receiptPatient??patientAtCall;
                 pilot.result(item.call_id,item.name,target,output,delivered,()=>
                   voiceInput&&!textTransportRef.current&&!chatOpenRef.current&&!document.hidden&&
@@ -5471,18 +5547,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.
       sessionIdRef.current = data.sessionId;
-      if(data.browserVisualRescue&&live12&&!quiet)try{
+      if((data.browserVisualRescue||taskSession)&&live12&&!quiet)try{
         const id=data.sessionId;
         pilotRef.current?.close();
         pilot=pilotRef.current=startSideband(id,()=>sessionIdRef.current===id&&channelRef.current===channel&&
           taskScopeRef.current===taskScope&&orchestratorRef.current.isCurrent(operationEpoch)&&
           !["closing","closed","error","unconfirmed"].includes(voiceStatusRef.current),
-          (stage,flow)=>monitor.sideObservation(intentMode(),stage,flow),intentMode()==="hands",data.sidebandWatch===true);
+          (stage,flow)=>monitor.sideObservation(intentMode(),stage,flow),intentMode()==="hands",data.browserVisualRescue===true&&data.sidebandWatch===true,!!taskSession);
       }catch{/* El piloto nunca condiciona el arranque. */}
-      if(taskSession&&live12&&!pilot&&!quiet){
-        controlRef.current?.close();
-        controlRef.current=openTaskControl(taskSession);
-      }
       if (data.credit) startCreditTimer(data.credit);
       await waitForLiveTrack(micReady);
       if (!orchestratorRef.current.isCurrent(operationEpoch) || peerRef.current !== peer || sessionIdRef.current !== data.sessionId) return;

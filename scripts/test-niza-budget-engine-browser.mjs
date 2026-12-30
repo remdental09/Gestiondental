@@ -12,6 +12,7 @@ import {learningReport} from '../lib/niza-learning.ts';
 import {parseBatch} from '../lib/niza-operation-input.ts';
 import {readFilters} from '../lib/niza-operation-report.ts';
 import {recordOperations,operationReport,flowHistory} from '../app/niza-operations-db.ts';
+import {runTask} from '../app/niza-task-server.ts';
 import {runDraftOperation} from '../lib/budget-draft-service.ts';
 import {PRESTACIONES,prestacionLabel} from '../lib/prestaciones-catalog.ts';
 import {effectiveTariffUnit} from '../lib/arancel-smart.ts';
@@ -42,6 +43,8 @@ const sql=readFileSync(new URL('../drizzle/0079_budget_drafts.sql',import.meta.u
 await db.batch(sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const operations=readFileSync(new URL('../drizzle/0083_niza_operations.sql',import.meta.url),'utf8');
 await db.batch(operations.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+const taskSchema=readFileSync(new URL('../drizzle/0090_niza_tasks.sql',import.meta.url),'utf8');
+await db.batch(taskSchema.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 const store={budgets:[],nextId:3270,writes:0,emails:0,prints:0,lostOnce:false};
 const patients=[1,2].map(id=>({id,name:'Ficha de prueba '+id,phone:'',birthDate:'',status:'',allergies:'',history:'',reason:'',rut:'',email:'paciente'+id+'@example.test'}));
 const tariffs=PRESTACIONES.map(p=>({key:'catalog:'+p.code,label:prestacionLabel(p.name),original:p.name,group:p.group,price:p.code==='5003001'?40000:null,unit:effectiveTariffUnit(p.name),favorite:false}));
@@ -67,8 +70,8 @@ const draftCtx=()=>({tariffs:async()=>tariffs,db,owner:{space:diagnostics?'diagn
 
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/opt/pw-browsers/chromium',args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
 const results=[];
-async function session({width,voice,label}){
- const p=await browser.newPage({viewport:{width,height:850},isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
+async function session({width,voice,label,profile}){
+ const p=await browser.newPage({viewport:{width,height:850},isMobile:width<600,hasTouch:width<600,...(width<600?{userAgent:profile==='iPhone'?'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36'}:{})});
  p.setDefaultTimeout(15000);
  const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack?.slice(0,600))});
  let call,receipt,seq=0;
@@ -98,7 +101,16 @@ async function session({width,voice,label}){
   }
   if(path==='/api/presupuesto/borradores'){
    if(store.offline)return route.abort('internetdisconnected');
-   const {op,...rest}=body;return send(await runDraftOperation(op,rest,draftCtx()));
+   const {op,...rest}=body;
+   if(profile&&op==="compose"){
+    const task=await runTask(new Request(url,{method:"POST",headers:{"content-type":"application/json",origin:url.origin,
+      "x-niza-task":r.headers()["x-niza-task"]??""},body:r.postData()}),{
+       db,scope:{actor:"dentista-prueba",space:"diagnostico-prueba",role:"titular"},
+       run:async()=>Response.json(await runDraftOperation(op,rest,draftCtx()))
+      });
+    return route.fulfill({status:task.status,headers:Object.fromEntries(task.headers),body:await task.text()});
+   }
+   return send(await runDraftOperation(op,rest,draftCtx()));
   }
   if(path==='/api/dental-numbering')return send({numbering:'chile'});
   if(path==='/api/anamnesis')return send({anamnesis:null});
@@ -108,6 +120,8 @@ async function session({width,voice,label}){
   if(path==='/api/presupuesto/formato')return send({error:'sin diseño propio: usa el formato base'},404);
   if(path==='/api/presupuesto/pdf')return route.fulfill({body:pdfBytes,contentType:'application/pdf',headers:{'X-Budget-Issued-At':new Date().toISOString(),'X-Budget-Digest':pdfDigest}});
   if(path==='/api/presupuesto/enviar'){
+   if(body?.op==='prepare')return send({prepared:true,sent:false,patientId:body.patientId,budgetId:body.budgetId,mode:body.mode,
+    proof:{issuedAt:new Date().toISOString(),digest:pdfDigest},preview:{to:'paciente1@example.test',from:'clinica@example.test'}});
    if(r.method()==='POST'){store.emails++;return send({ok:true,...body.confirmation,receiptId:randomUUID()})}
    return send({preview:{to:'paciente1@example.test',from:'clinica@example.test'}});
   }
@@ -172,6 +186,35 @@ async function session({width,voice,label}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
+ if(process.argv.includes("--control-only")){
+  for(const profile of ["iPhone","Android","PC"]){
+   const s=await session({profile,width:profile==="PC"?1280:390,voice:true});
+   const writes=store.writes;
+   const before=await db.prepare("SELECT count(*) n FROM niza_operations WHERE tool='make_budget' AND points LIKE '%route_server%'").first('n');
+   const made=await s.run("","make_budget",{patientId:1,target:"nuevo",save:true,items:[{treatment:"Exodoncia simple",where:"2.7",price:"65 mil"}]},
+     {fragments:[{type:"session.input_transcript.delta",delta:"Prepara un presupuesto de exodoncia"}]});
+   assert.equal(made.priceProposed,true,JSON.stringify(made));
+   assert.equal(store.writes,writes);
+   assert.doesNotMatch(JSON.stringify(made),/65 mil|65000|65[.]000/);
+   const accepted=await s.run("Sí","make_budget",{...made.arguments,confirmationId:made.confirmationId});
+   assert.equal(accepted.verified,true,JSON.stringify(accepted));
+   assert.equal(store.writes,writes+1);
+   assert.equal(store.budgets.at(-1).items.length,1);assert.equal(store.budgets.at(-1).items[0].amount,65000);
+   const again=await s.run("Sí","make_budget",{...made.arguments,confirmationId:made.confirmationId});
+   assert.notEqual(again.saved,true,JSON.stringify(again));assert.equal(store.writes,writes+1);
+   const changed=await s.run("No, espera, mejor noventa mil","make_budget",{patientId:1,target:"nuevo",save:true,items:[{treatment:"Exodoncia simple",where:"2.7",price:"65 mil"}]});
+   assert.notEqual(changed.saved,true);assert.equal(store.writes,writes+1);
+   const orders=await db.prepare("SELECT count(*) n FROM niza_tasks WHERE phase='verified'").first('n');
+   assert.equal(orders,writes+1);
+   for(let i=0;i<50;i++){
+    const now=await db.prepare("SELECT count(*) n FROM niza_operations WHERE tool='make_budget' AND points LIKE '%route_server%'").first('n');
+    if(now>=before+2)break;
+    if(i===49)assert.fail("Faltan las dos rutas del servidor en el Centro");
+    await s.p.waitForTimeout(100);
+   }
+   await s.close();ok("Propuesta, aceptación, repetición y negativa · "+profile);
+  }
+ }else{
  if(!process.argv.includes("--recovery-only")){
  // La respuesta de Niza y el Centro deben coincidir, incluso después de releer D1.
  for(const [width,voice] of [[1280,false],[390,true]]){
@@ -206,7 +249,7 @@ try{
   }else{
    await s.p.locator('[data-testid="niza-chat"] textarea').fill(order);
    await s.p.getByTestId('niza-chat-send').click();
-   await s.p.waitForFunction(()=>document.querySelector('[data-testid=niza-chat]')?.innerText.includes('Listo, guardé el presupuesto.'));
+   await s.p.waitForFunction(()=>document.querySelector('[data-testid=niza-chat]')?.innerText.includes('Falta comprobar el guardado del presupuesto.'));
   }
   for(let n=0;n<60;n++){
    const row=await db.prepare("SELECT points FROM niza_operations WHERE tool='intent_review' AND result='unsupported_claim' AND "+mode).first();
@@ -630,6 +673,7 @@ try{
   assert.equal(store.writes,before+1);
   await early.close();
   ok('Audio anterior a la pregunta no autoriza precios pendientes');
+ }
  }
  console.log('\nTodos los escenarios del navegador pasaron:',results.length);
 }finally{await browser.close();await mf.dispose()}

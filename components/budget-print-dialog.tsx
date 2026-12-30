@@ -10,6 +10,7 @@ import { embeddedPdfWorks } from "@/lib/pdf-embed";
 import { checkBudgetFormat, previewActions, type BudgetClinicData, type BudgetFormat } from "@/lib/budget-format";
 import type { BudgetPlan } from "@/components/budget-plan";
 import { readDocumentProof, type BudgetDocumentProof } from "@/lib/budget-document-proof";
+import { matchesMailReceipt } from "@/lib/niza-receipts";
 import { matchesBudgetMailReview, registerBudgetDelivery, type BudgetVoiceMailReview } from "@/lib/live-budget-delivery";
 import { printBudgetLocally } from "@/lib/live-local-print";
 import { readEmailAloud } from "@/lib/spoken-email";
@@ -238,7 +239,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     finally { preparing.current=false;setBusy(""); }
     return null;
   };
-  const sendNow = async (deliberate?:{receiptId:string;to:string;from:string;token:number;digest:string}):Promise<Record<string,unknown>> => {
+  const sendNow = async (deliberate?:{receiptId:string;to:string;from:string;token:number;digest:string},request:typeof fetch=fetch,reviewId?:unknown):Promise<Record<string,unknown>> => {
     const target=deliberate??targetRef.current;
     if(deliberate&&(deliberate.token!==requestToken.current||deliberate.digest!==documentProof?.digest))return {sent:false,message:"La vista cambió. Prepara otra vez el envío."};
     if (!actions.canSend || !target || !documentProof || sending.current || preparing.current || uncertainDelivery.current) return {sent:false,message:"El envío no está disponible o hay un envío pendiente de verificar."};
@@ -247,13 +248,13 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     sending.current = true;
     setBusy("send"); setNotice(null);
     try {
-      const response = await fetch("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id, mode, confirmation:{...documentProof,to:target.to,from:target.from},...(deliberate?{resendOf:deliberate.receiptId}:{}) }) });
+      const response = await request("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id,patientId:budget.patientId,reviewId, mode, confirmation:{...documentProof,to:target.to,from:target.from},...(deliberate?{resendOf:deliberate.receiptId}:{}) }) });
       const result = await response.json().catch(() => ({})) as { ok?:boolean; to?: string; error?: string;uncertain?:boolean;receiptId?:string;replayed?:boolean;manualVerified?:boolean;resendRequired?:string;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean} };
       if (!response.ok) { const uncertain=result.uncertain===true||response.status>=500; if (response.status === 409&&!uncertain&&!result.resendRequired) refreshPreview(); if(uncertain)markUncertain(result.pending); if(result.resendRequired)setResend({receiptId:result.resendRequired,token:requestToken.current,digest:documentProof.digest,to:target.to,from:target.from}); setNotice({ kind: "error", text: result.error ?? "No se pudo enviar el correo." }); setTarget(null); return {sent:false,uncertain,message:result.error??"No se pudo enviar el correo."}; }
-      if(result.ok!==true||result.to!==target.to){markUncertain();setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el destinatario del envío. Revisa el correo enviado."};}
+      if(!matchesMailReceipt(result,{...documentProof,to:target.to,from:target.from})){markUncertain();setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el destinatario del envío. Revisa el correo enviado."};}
       if(result.receiptId)setResend({receiptId:result.receiptId,token:requestToken.current,digest:documentProof.digest,to:target.to,from:target.from});
       const message=result.manualVerified?`Envío anterior a ${result.to} verificado por el profesional. No se envió otra copia.`:result.replayed?`Este documento ya estaba enviado a ${result.to}. No se envió otro correo.`:`Correo aceptado por el proveedor para ${result.to}.`;
-      setNotice({ kind: "ok", text: message }); setTarget(null); return {sent:!result.manualVerified,previouslyVerified:result.manualVerified===true,replayed:result.replayed===true,to:result.to,budgetId:budget.id,message};
+      setNotice({ kind: "ok", text: message }); setTarget(null); return {sent:!result.manualVerified&&!result.replayed,receiptVerified:true,receiptId:result.receiptId,previouslyVerified:result.manualVerified===true||result.replayed===true,replayed:result.replayed===true,to:result.to,budgetId:budget.id,message};
     } catch { markUncertain();setNotice({ kind: "error", text: "Se perdió la conexión. No puedo confirmar si se envió. Revisa el correo enviado antes de reintentar." }); setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el envío. No lo repitas; revisa el correo enviado."}; }
     finally { sending.current = false; setBusy(""); }
   };
@@ -273,7 +274,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
       uncertainDelivery.current=false;setDeliveryUncertain(false);setPendingDelivery(null);voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);setNotice({kind:"ok",text:resolution==="sent"?"Comprobación del envío registrada. No se envió otra copia.":"Comprobación registrada. Si deseas enviar una copia, vuelve a revisar el PDF y confirma el reenvío deliberado."});
     }catch(e){setNotice({kind:"error",text:e instanceof Error?e.message:"No se pudo comprobar el envío."});}finally{preparing.current=false;setBusy("");}
   };
-  useEffect(()=>registerBudgetDelivery({patientId:budget.patientId,budgetId,run:async(name,args,approved)=>{
+  useEffect(()=>registerBudgetDelivery({patientId:budget.patientId,budgetId,run:async(name,args,approved,request)=>{
     if(args.patientId!==budget.patientId||args.budgetId!==budgetId)return {ok:false,message:"La vista abierta no corresponde al presupuesto."};
     if(closingPreview.current)return {ok:false,sent:false,message:"La vista previa se está cerrando."};
     if(name==="close_budget_preview"){
@@ -315,7 +316,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     const target=targetRef.current;
     if(name!=="send_budget_email"||!target||!matchesBudgetMailReview(voiceReview.current,{id:args.reviewId,mode,...documentProof,...target,requestToken:requestToken.current}))return {sent:false,message:"Cambió el PDF o venció la revisión. Prepara nuevamente el correo."};
     if(!approved)return {sent:false,question:`¿Envío el presupuesto número ${budgetId}, formato ${modes.find(m=>m.value===mode)?.title}, al correo ${readEmailAloud(target.to)}?`};
-    return sendNow();
+    return sendNow(undefined,request,args.reviewId);
   }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,actions.canDownload,canPrint,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
   const blockSend = canEdit && dirty;
 
