@@ -86,7 +86,7 @@ test("todas las ediciones comparten recuperación de audio y protección del des
   const receipt=new TurnEffects().reserveOrder({name,args:{},explicitPatient:7,patient:8,stale:false,turn:1});
   assert.equal(receipt.reason,"patient_mismatch",name);
  }
- assert.equal(n,76);
+ assert.equal(n,77);
  assert.equal(dispatchPlan("list_agenda_blocks",{}).awaitBackup,false);
 });
 test("una pausa previa al envío no consume el paso ni autoriza repetir una escritura incierta",()=>{

@@ -8,8 +8,8 @@ import {LiveOrchestrator} from "../lib/live-orchestrator.ts";
 import {operationPhase} from "../lib/live-orchestrator.ts";
 import {accountRead} from "../lib/niza-coordination.ts";
 
-test("los 162 tipos tienen política, sin convertir diagnósticos en escrituras",()=>{
- assert.equal(Object.keys(tools).length,162);
+test("los 163 tipos tienen política, sin convertir diagnósticos en escrituras",()=>{
+ assert.equal(Object.keys(tools).length,163);
  for(const tool of Object.keys(tools)){
   const policy=executionPolicy(tool,{});
   assert.equal(policy.tool,tool);

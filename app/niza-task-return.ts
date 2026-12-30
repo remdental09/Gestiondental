@@ -1,3 +1,4 @@
+import {reasonHint} from "../lib/niza-dia-agenda.ts";
 import {safeId} from "../lib/niza-sideband.ts";
 
 // La sesión web conserva el audio. El Worker entrega únicamente un comprobante
@@ -57,7 +58,7 @@ export function observeCall(socket:ReturnWire,session:string,call:string,name:st
       const output=JSON.stringify({saved:true,verified:true,
         ...(value.removed===true?{removed:true}:{}),...(value.created===true?{created:true}:{}),
         ...(value.optionalReasonQuestion?{optionalReasonQuestion:"¿Quiere agregar un motivo?"}:{}),
-        message:"La operación se completó y se verificó en SpeakDent. No la repitas."});
+        message:"La operación se completó y se verificó en SpeakDent. No la repitas."+(value.optionalReasonQuestion?reasonHint:"")});
       socket.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:call,output}}));
       socket.send(JSON.stringify({type:"response.create",event_id:"speakdent_task_"+crypto.randomUUID()}));
       return true;

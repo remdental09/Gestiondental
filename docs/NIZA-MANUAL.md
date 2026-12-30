@@ -110,8 +110,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Vuelve a desbloquear el 31 de diciembre». Origen: 2026-12-29: 2e2c62ee y 9a619963 registraron entradas pendientes, reintentos y anuncios sin correlación. Prueba: `tests/niza-agenda-voz-29.test.mjs`.
 - **agenda-edicion-directa**: Edita el bloqueo individual por ID y revisión, conserva los demás datos y comprueba el resultado. Si la orden de desbloqueo llega parcial, espera el cierre del mismo turno antes de rechazarla.
   - Motor: gestion. Ejemplo: «Cambia el bloqueo del jueves de nueve a once». Origen: 2026-12-30: La orden de desbloqueo se detuvo antes del envío con transcripción parcial. Prueba: `tests/mcp-agenda-blocks.test.mjs`.
-- **agenda-motivo-opcional**: Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Recibe la respuesta en la conversación sin guardar ni volver a ejecutar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.
-  - Motor: gestion. Ejemplo: «Bloquea el jueves». Origen: 2026-12-29: El profesional puede omitir el motivo tanto en voz como en chat y pantalla. Prueba: `tests/niza-dia-agenda.test.mjs`.
+- **agenda-motivo-opcional**: Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Cuando lo diga, guárdalo con set_agenda_block_reason, sin listar, revisar, editar ni confirmar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.
+  - Motor: gestion. Ejemplo: «Bloquea el jueves». Origen: 2026-12-30: El motivo es opcional. Niza lo preguntaba y la regla le impedía guardarlo: agregarlo exigía listar, revisar y editar. Prueba: `tests/niza-motivo-bloqueo.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
