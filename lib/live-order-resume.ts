@@ -23,9 +23,15 @@ export function holdsBack(text: string): boolean {
     /\b(?:no|espera|detente|despues|mas tarde|todavia)$/.test(s);
 }
 
+/** «Bloquea el viernes» ya dice qué hacer y sobre qué: no necesita nombrar la agenda (30-dic-2026, tres rechazos seguidos). */
+const agendaBlock=/^(?:(?:me )?(?:puedes|podrias|quiero|necesito)(?: que)?(?: me)? )?(?:des)?bloque(?:a|ar|arme|es|ame|al[oa]|amel[oa])\b(?!.*\b(?:pantalla|usuarios?|cuentas?|telefono|celular)\b)/;
+
 /** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
 export function resumesWork(text: string): boolean {
-  const s = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
+  // «Sí, continúa» acompaña a la instrucción. Un «sí» solo no la reemplaza y «si…» sin acento ni coma es condicional.
+  const said = text.replace(/^\s*(?:(?:niza|oye)[\s,.]+)?(?:s[ií]\s*[,.;:]|sí\s)\s*(?=\S)/i, "");
+  const s = normalizeHangUp(said).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
+  if (s && !isStopUiOrder(text) && agendaBlock.test(s) && !/\b(?:no|espera|detente|pausa|alto|todavia|nunca|cancela\w*|olvida\w*|despues(?! de))\b/.test(s)) return true;
   if (!s || isStopUiOrder(text) || /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca)\b/.test(s)) return false;
   // Una petición breve puede referirse a la ficha que se acaba de identificar.
   // Solo admite la frase completa. El destino sigue sujeto a la validación de identidad.

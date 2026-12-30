@@ -131,11 +131,11 @@ test("los eventos adelantados se descartan al cambiar de paciente",t=>{
   cap.target(1,23);cap.observe(event(),1);cap.target(1,24);say(1,"prueba");cap.finish();
   assert.equal(sent.length,0);
 });
-test("sin audio aislado informa la pérdida y no toma otro turno",t=>{
+test("sin audio informa la pérdida y no toma otro turno",t=>{
   let lost=0;
   const cap=new IncidentCapture(Date.now()+30000,()=>"A",()=>undefined,async()=>assert.fail(),()=>{},true,()=>lost++);
   t.after(()=>cap.stop());
-  cap.frame(frame,true,false);cap.words(1,"prueba",true);cap.observe(event(),1);
+  cap.frame(frame,false,false);cap.words(1,"prueba",true);cap.observe(event(),1);
   cap.frame(frame,true,true);cap.words(2,"otra orden",true);cap.finish();
   assert.equal(lost,1);
 });
@@ -183,4 +183,37 @@ test("a450ac12: conservar audio independiente en espera, rechazo y verificación
     assert.equal(r.info.event.flow,flow);
     assert.equal(new DataView(await r.clips.order.arrayBuffer()).getInt16(44,true),400+i);
   }
+});
+
+test("30-dic 15:04: hablar encima de Niza ya no pierde la grabación",async t=>{
+  // Primera frase limpia; las órdenes siguientes se dicen mientras Niza contesta por el altavoz.
+  const {cap,sent}=harness(t),part=n=>new Int16Array(3200).fill(n),quiet=new Int16Array(3200);
+  cap.frame(part(400),true,true);cap.words(1,"hola",true);
+  for(const turn of [2,3]){
+    for(let i=0;i<4;i++)cap.frame(part(500+turn),true,false);
+    cap.words(turn,"bloquea el viernes",false);
+    cap.frame(quiet,false,false);
+    cap.observe(event({tool:"create_agenda_block",result:"blocked",signal:"human_stop"}),turn);
+  }
+  cap.finish();
+  assert.equal(sent.length,2);
+  for(const [i,{body}] of sent.entries()){
+    const data=readRecording(await bytes(body),Date.now(),true),pcm=new Int16Array(await data.clips.order.arrayBuffer(),44);
+    assert.equal(data.info.mixed,true);assert.equal(readRecording(await bytes(body)),null);
+    assert.deepEqual([...new Set(pcm)],[502+i,0],"cada turno conserva solo su voz");
+  }
+  assert.equal(automaticGoal("open_patient_record","selected",false,true),undefined,"no entra solo al simulador");
+});
+test("si Niza contesta antes de que termine la frase, el final no se corta",async t=>{
+  const {cap,sent}=harness(t),part=n=>new Int16Array(3200).fill(n);
+  cap.frame(part(400),true,true);cap.words(1,"bloquea",false);
+  cap.frame(part(401),true,false);cap.words(1,"bloquea el viernes",true);
+  cap.observe(event(),1);cap.finish();
+  const data=readRecording(await bytes(sent[0].body),Date.now(),true);
+  assert.deepEqual([...new Set(new Int16Array(await data.clips.order.arrayBuffer(),44))],[400,401]);
+});
+test("los atascos de una sola sesión siguen sin voz mezclada",t=>{
+  const {cap,sent}=harness(t,false);
+  cap.frame(frame,true,false);cap.words(1,"prueba",true);cap.observe(event({tool:"mark_teeth",result:"blocked"}),1);cap.finish();
+  assert.equal(sent.length,0);
 });

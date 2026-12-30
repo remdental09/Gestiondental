@@ -63,6 +63,7 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
       <Clip clip={record.clips.order} label={remote?"Orden":"Tu orden"}/>
       <Clip clip={record.clips.question} label="Pregunta de Niza"/>
       <Clip clip={record.clips.reply} label={remote?"Respuesta":"Tu respuesta"}/>
+      {record.info.mixed&&<p>Niza hablaba al mismo tiempo. Puede oírse su voz.</p>}
       {!record.info.final&&<p>Transcripción parcial. El audio y el texto pueden cubrir tramos distintos del turno.</p>}
       <p><b>Lo que entendió Niza</b> · {record.info.live||"Sin palabras recibidas"}</p>
       {record.info.reference&&<p><b>Transcripción recuperada</b> · {record.info.reference}</p>}

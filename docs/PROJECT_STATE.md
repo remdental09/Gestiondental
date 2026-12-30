@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Voz encima de Niza y retomar tras «Detener» · 30 de diciembre de 2026
+
+La sesión de iPhone de las 15:04 tenía la grabación activa y no guardó ningún audio. La biblioteca descartaba todo bloque de micrófono recibido mientras sonaba Niza. El recorrido muestra voz superpuesta desde la segunda frase, lo que calza con esa pérdida; no permite demostrar que fuera la única causa. Ahora la biblioteca conserva ese tramo aparte (`overlapped` en `lib/niza-audio-capture.ts`) y lo marca con `mixed`. Prefiere siempre un tramo limpio, no llega al transcriptor, no autoriza nada y no entra solo al simulador. El depósito de atascos de una sesión no cambia.
+
+En la misma sesión se usó el botón «Detener» y después se rechazaron tres `create_agenda_block`. `resumesWork` exigía nombrar un objeto de una lista, y «Bloquea el viernes» no traía ninguno. Ahora bloquear o desbloquear cuenta como instrucción clara, igual que «sí, continúa». Un «sí» solo sigue sin reanudar y Niza lo explica al detenerse. No se conocen las palabras exactas de esa sesión. Pruebas en `tests/niza-biblioteca-voz.test.mjs`, `tests/niza-toma-de-control.test.mjs` y `scripts/test-niza-toma-control-browser.mjs`. Falta voz real en iPhone.
+
 ## Paridad operativa de Niza · 30 de diciembre de 2026
 
 La cuenta activa determina los permisos en pantalla, voz y chat. Se retira la excepción de anulación de pagos. La cartola y manage_patient_finance comparten revisión, confirmación, autorización, ajuste auditado, protección de concurrencia y relectura. La anulación corrige la cartola interna y no ordena devoluciones bancarias. Los proveedores externos conservan sus propios pasos. El mapa de capacidades describe rutas, no concede permisos. Pendiente verificar la cobertura de cada acción manual con voz real.

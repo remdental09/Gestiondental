@@ -903,7 +903,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "control-humano-toma-el-mando", tipo: "comportamiento", motores: "base",
     orden: ["detente", "detener", "pausa", "yo lo hago", "para"], ejemplo: "Detente, yo lo hago",
-    regla: "El profesional siempre manda: el botón «Detener», Esc dos veces, o un clic o una tecla mientras actúas pausan tu cola. Desplazarse con la rueda no te detiene. No retomes ni repitas nada hasta que dé una orden nueva; dile en una frase qué quedó hecho y qué no.",
+    regla: "El profesional siempre manda: el botón «Detener», Esc dos veces, o un clic o una tecla mientras actúas pausan tu cola. Desplazarse con la rueda no te detiene. No retomes ni repitas nada hasta que dé una orden nueva («bloquea el viernes», «continúa»); un «sí» solo no basta; dile en una frase qué quedó hecho y qué no.",
     codigo: { archivo: "lib/live-human-stop.ts", contiene: "Esc dos veces seguidas" },
     origen: { fecha: "2026-12-20", motivo: "Auditoría de escritorio (agentes de pantalla de OpenAI): solo la voz o el chat podían detener a Niza; el mouse y el teclado del profesional no." },
     prueba: "tests/niza-detener-humano.test.mjs", estado: "vigente",

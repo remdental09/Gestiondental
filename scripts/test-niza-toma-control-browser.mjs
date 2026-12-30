@@ -54,6 +54,9 @@ const cases=[
  {name:"clic, «detente» y una orden clara",halt:true,next:"Abre la ficha de Alba Ejemplo",opens:true},
  {name:"botón Detener y una frase cualquiera",stop:true,next:"La ficha de Alba Ejemplo"},
  {name:"botón Detener y una orden clara",stop:true,next:"Abre la ficha de Alba Ejemplo",opens:true},
+ {name:"botón Detener y bloquear una fecha",stop:true,next:"Bloquea el viernes",opens:true},
+ {name:"botón Detener y «sí, continúa»",stop:true,next:"Sí, continúa",opens:true},
+ {name:"botón Detener y un «sí» solo",stop:true,next:"Sí"},
 ].filter(c=>!process.env.CASE||c.name.includes(process.env.CASE));
 let failed=0;
 async function run(profile,userAgent,{name,key,stop,halt,next,opens}){

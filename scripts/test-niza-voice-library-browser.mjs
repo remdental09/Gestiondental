@@ -22,7 +22,7 @@ const devices={
  iPhone:{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",viewport:{width:390,height:850},isMobile:true,hasTouch:true},
  PC:{userAgent:"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",viewport:{width:1280,height:850}},
 };
-async function run(name,allowed){
+async function run(name,allowed,overlap=false){
   const page=await browser.newPage({...devices[name],deviceScaleFactor:2});page.setDefaultTimeout(9000);
   const errors=[],stored=[],receipts=new Set();let arms=0,attempts=0,on=allowed,runs=[],failedOpen=false;page.on("pageerror",e=>errors.push(e.message));
   await page.route(/^https?:/,async route=>{
@@ -68,7 +68,8 @@ async function run(name,allowed){
     const send=window.fetch.bind(window);window.fetch=async(url,init)=>send(url,init?.body instanceof Blob?{...init,body:await init.body.arrayBuffer()}:init);
     const graph=()=>{if(window.testMic)return testMic;const ctx=new AudioContext();void ctx.resume();
       const osc=ctx.createOscillator(),gain=ctx.createGain(),mic=ctx.createMediaStreamDestination(),remote=ctx.createMediaStreamDestination();
-      gain.gain.value=0;osc.connect(gain);gain.connect(mic);osc.start();window.voiceGain=gain;window.testRemote=remote.stream;return window.testMic=mic.stream;};
+      gain.gain.value=0;osc.connect(gain);gain.connect(mic);osc.start();window.voiceGain=gain;
+      const niza=ctx.createOscillator(),out=ctx.createGain();out.gain.value=0;niza.frequency.value=700;niza.connect(out);out.connect(remote);niza.start();window.nizaGain=out;window.testRemote=remote.stream;return window.testMic=mic.stream;};
     document.addEventListener("click",graph,{once:true,capture:true});
     Object.defineProperty(navigator.mediaDevices??Object.defineProperty(navigator,"mediaDevices",{value:new EventTarget(),configurable:true}).mediaDevices,"getUserMedia",{value:async()=>graph(),configurable:true});
     window.RTCPeerConnection=class extends EventTarget{iceGatheringState="complete";addTransceiver(){return {sender:{track:null,async replaceTrack(t){this.track=t;}}};}close(){}
@@ -90,8 +91,10 @@ async function run(name,allowed){
   if(allowed){await mark.waitFor();if(shots)await page.screenshot({path:shots+"/aviso-"+name+".png"});}
   else {await page.waitForTimeout(2000);assert.equal(await mark.count(),0);}
   await page.waitForTimeout(500);
+  // Niza suena por el altavoz durante toda la orden.
+  if(overlap){await page.evaluate(()=>{nizaGain.gain.value=.15;});await page.waitForTimeout(300);}
   await page.evaluate(()=>{voiceGain.gain.value=.15;});await page.waitForTimeout(1000);
-  await page.evaluate(()=>{voiceGain.gain.value=0;
+  await page.evaluate(()=>{voiceGain.gain.value=nizaGain.gain.value=0;
     mock.emit({type:"session.input_transcript.delta",delta:"Busca a Ficha Ficticia",event_id:"e1",start_ms:150,end_ms:900});
     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r1"}}});
     mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r1",item:{type:"function_call",name:"find_patient",arguments:'{"fullName":"Ficha Ficticia"}',call_id:"c1"}}});});
@@ -104,6 +107,8 @@ async function run(name,allowed){
   if(allowed){
     assert.equal(attempts,name==="Android"?2:1);
     assert.equal(stored[0].info.event.tool,"find_patient");assert.equal(stored[0].info.live,"Busca a Ficha Ficticia");
+    assert.equal(stored[0].info.mixed,overlap||undefined,"marca la voz superpuesta");
+    if(overlap){assert.deepEqual(errors,[]);await page.close();console.log("OK",name,"hablando encima de Niza: guardó la orden");return;}
     await page.getByText("Detener en esta sesión").first().click();
     assert.equal(await mark.count(),0,"el aviso desaparece al detener");
   }
@@ -144,4 +149,4 @@ async function run(name,allowed){
   assert.deepEqual(errors,[]);await page.close();
   console.log("OK",name,allowed?"con permiso: guardó la orden":"sin permiso: no guardó nada");
 }
-try{for(const profile of process.env.PROFILE?[process.env.PROFILE]:Object.keys(devices))await Promise.all([run(profile,true),run(profile,false)]);}finally{await browser.close();}
+try{for(const profile of process.env.PROFILE?[process.env.PROFILE]:Object.keys(devices))await Promise.all([run(profile,true),run(profile,false),...(profile==="iPhone"?[run(profile,true,true)]:[])]);}finally{await browser.close();}

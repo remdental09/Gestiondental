@@ -42,3 +42,11 @@ test("«No, bloquea mañana» ordena; «no bloquees» sigue retirando",()=>{
  for(const text of ["No, bloquea mañana de 3 a 5","No, bloquéalo"])assert.equal(veto(text),false,text);
  for(const text of ["No bloquees mañana","No, no lo bloquees","No","Bloquea mañana, no"])assert.equal(veto(text),true,text);
 });
+test("30-dic: tras «Detener», bloquear una fecha es una instrucción clara",()=>{
+ for(const source of ["stop_voice","stop_button","stop_escape"]){
+  for(const text of ["Bloquea el viernes","Bloquéame el 2 de enero todo el día","Necesito que bloquees el lunes","Bloquea el viernes después de las tres","Sí, continúa","Sí, bloquéalo","Desbloquea el lunes"])
+   assert.equal(run(source,text),true,source+": "+text);
+  for(const text of ["Sí","No bloquees el viernes","Bloquea el viernes, no","Todavía no bloquees nada","Espera, bloquea después","Si bloqueas el viernes, avísame","Si abre la agenda, me avisas","Bloquea al usuario nuevo","Ayer bloqueamos el viernes"])
+   assert.equal(run(source,text),false,source+": "+text);
+ }
+});

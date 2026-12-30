@@ -21,6 +21,8 @@ export function validPrivateState(v:PrivateState){
 export type Evidence={
   links?:Pick<Operation,"id"|"flow"|"at"|"tool"|"result">[];
   state?:PrivateState;
+  /** Solo biblioteca: Niza hablaba a la vez. */
+  mixed?:true;
   event:Operation; model:string; live:string; final:boolean; reference:string;
   origin:string; question:string; offer:string; sizes:[number,number,number];
 };
@@ -72,6 +74,10 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
         seen.add(link.id);
       }
       keys.push("links");
+    }
+    if(info&&Object.hasOwn(info,"mixed")){
+      if(!library||info.mixed!==true)return null;
+      keys.push("mixed");
     }
     if(info&&Object.hasOwn(info,"state")){
       if(!info.state||!validPrivateState(info.state)||Math.abs(info.state.at-info.event.at)>10000)return null;

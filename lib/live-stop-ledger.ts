@@ -64,7 +64,7 @@ export class LiveStopLedger {
   }
   recoveryHint(){
     if(!this.halted||++this.blockedMoves!==1)return "";
-    return " Si aún necesitas aclaración, pregunta una vez si quiere continuar. Acepta «continúa» o una nueva orden. No repitas lo cancelado.";
+    return " Si aún necesitas aclaración, pregunta una vez si quiere continuar. Un «sí» solo no basta: pídele «continúa» o la orden completa. No repitas lo cancelado.";
   }
   private entries = new Map<string, Entry>();
   /** Llamadas que ya no deben correr nunca: esperaban en cola al oírse «detente» o llegaron durante la pausa. */
