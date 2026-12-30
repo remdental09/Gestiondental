@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Voz encima de Niza y retomar tras «Detener» · 30 de diciembre de 2026
+
+La sesión de iPhone de las 15:04 tenía la grabación activa y no guardó ningún audio. La biblioteca descartaba todo bloque de micrófono recibido mientras sonaba Niza. El recorrido muestra voz superpuesta desde la segunda frase, lo que calza con esa pérdida; no permite demostrar que fuera la única causa. Ahora la biblioteca conserva ese tramo aparte (`overlapped` en `lib/niza-audio-capture.ts`) y lo marca con `mixed`. Prefiere siempre un tramo limpio, no llega al transcriptor, no autoriza nada y no entra solo al simulador. El depósito de atascos de una sesión no cambia.
+
+Sobre la pausa del PR 1322 se agrega que «sí, continúa» y una hora («después de las tres») no impiden retomar. Un «sí» solo sigue sin reanudar y Niza lo explica. También se corrige que, tras un «detente» cerrado sin identificador, la orden siguiente quedara bloqueada por no reconocerse su turno. Pruebas en `tests/niza-biblioteca-voz.test.mjs`, `tests/niza-toma-de-control.test.mjs` y `scripts/test-niza-toma-control-browser.mjs`. Falta voz real en iPhone.
+
 ## Pausa de Niza · 30 de diciembre de 2026
 
 Una orden inequívoca de voz o chat levanta la pausa sin exigir que se repita el módulo. La identidad del turno de voz separa las respuestas tardías de las vigentes, incluso si la transcripción llega después de la respuesta. Se mantienen las validaciones de cada operación. El recorrido 0a775019 no tenía clip. Las frases de regresión son de laboratorio. Pendiente comprobar la siguiente orden real en consulta.

@@ -33,6 +33,10 @@ export function voiceLock(mode:"shared"|"exclusive"):Promise<(()=>void)|undefine
 class Segment{
   frames:Int16Array[]=[];
   n=0;voiced=0;silence=0;
+  /** Se oyó voz mientras Niza también hablaba: puede traer algo de ella. */
+  mixed=false;
+  /** Ya pertenece a un turno, aunque después se haya unido a otro tramo. */
+  used=false;
   ended=0;
   created=Date.now();
   add(frame:Int16Array,voice:boolean){
@@ -47,7 +51,7 @@ class Segment{
   // al final las últimas palabras de una rectificación, incluso al alcanzar el límite.
   prepend(previous:Segment){
     this.frames=[...previous.frames,...this.frames];
-    this.n+=previous.n;this.voiced+=previous.voiced;
+    this.n+=previous.n;this.voiced+=previous.voiced;this.mixed||=previous.mixed;
     while(this.n>35*16000){
       const first=this.frames[0],trim=Math.min(first.length,this.n-35*16000);
       if(trim===first.length)this.frames.shift();else this.frames[0]=first.slice(trim);
@@ -110,6 +114,10 @@ export class IncidentCapture{
   // Solo audio aislado. Un inicio débil puede preceder al detector de voz.
   private lead=new Int16Array(0);
   private prefix?:Segment;
+  // Con el altavoz del teléfono es normal hablar encima de Niza. Solo la biblioteca conserva ese tramo,
+  // aparte del aislado: nunca llega al transcriptor ni autoriza nada.
+  private over?:Segment;
+  private overQuestion?:string;
   private interrupted=false;
   private pending?:Question;
   private alarms=new Map<string,{turn:number;timer:ReturnType<typeof setTimeout>}>();
@@ -148,7 +156,7 @@ export class IncidentCapture{
   }
   clear(){
     for(const u of this.turns.values())clearTimeout(u.timer);
-    this.early.clear();this.turns.clear();this.pending=undefined;this.prefix=undefined;this.lead=new Int16Array(0);this.activeQuestion=undefined;this.interrupted=false;this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
+    this.early.clear();this.turns.clear();this.pending=undefined;this.prefix=undefined;this.lead=new Int16Array(0);this.activeQuestion=undefined;this.interrupted=false;this.mic=this.over=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
     for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
   }
@@ -171,6 +179,7 @@ export class IncidentCapture{
   }
   frame(samples:Int16Array,voice:boolean,isolated:boolean){
     if(!this.valid())return;
+    if(this.library&&this.overlapped(samples,voice,isolated))return;
     if(!isolated){
       if(this.mic)this.mic.ended||=Date.now();
       this.prefix=undefined;this.lead=new Int16Array(0);this.interrupted=true;
@@ -194,6 +203,31 @@ export class IncidentCapture{
     this.mic?.add(samples,voice);
     if(this.mic?.ended&&Date.now()-this.mic.ended>10000)this.mic=undefined;
   }
+  /** Devuelve si el bloque ya quedó en un tramo de la biblioteca. */
+  private overlapped(samples:Int16Array,voice:boolean,isolated:boolean){
+    if(this.over?.ended&&Date.now()-this.over.ended>10000)this.over=undefined;
+    if(isolated){
+      // La voz limpia siempre empieza su propio tramo: lo anterior pudo ser el eco de Niza.
+      if(voice&&(!this.mic||this.mic.ended)){if(this.over)this.over.ended||=Date.now();if(this.free(this.over))this.over=undefined;}
+      else if(this.over&&!this.over.ended)this.over.add(samples,voice);
+      return false;
+    }
+    // Niza contesta encima antes de que termine la frase: seguir el mismo tramo hasta que el profesional calle.
+    let open=[this.mic,this.over].find(s=>s&&!s.ended);
+    if(!open){
+      if(!voice)return false;
+      open=this.over=new Segment();this.overQuestion=this.pending?.id;
+    }
+    open.add(samples,voice);
+    if(voice)open.mixed=true;
+    else if(open.silence>=3200)open.ended||=Date.now();
+    this.prefix=undefined;this.lead=new Int16Array(0);this.interrupted=true;
+    return true;
+  }
+  /** Tramo reciente que ningún turno usa todavía. */
+  private free(s?:Segment){
+    return s&&!(s.ended&&Date.now()-s.ended>10000)&&!s.used?s:undefined;
+  }
   remote(samples:Int16Array,voice:boolean){
     if(!this.valid()||!this.pending)return;
     if(voice&&!this.pending.audio)this.pending.audio=new Segment();
@@ -216,9 +250,9 @@ export class IncidentCapture{
     if(!this.valid()||this.skipped.has(turn))return;
     let u=this.turns.get(turn);
     if(!u){
-      const audio=this.mic;
-      if(!audio||audio.ended&&Date.now()-audio.ended>10000||[...this.turns.values()].some(t=>t.audio===audio))return;
-      const question=this.activeQuestion===this.pending?.id?this.pending:undefined;
+      const alone=this.free(this.mic),audio=alone??this.free(this.over);
+      if(!audio)return;
+      const question=(alone?this.activeQuestion:this.overQuestion)===this.pending?.id?this.pending:undefined;
       // Un texto tardío solo puede recuperar un inicio sin asignar si el intervalo
       // de Live abarca ambos tramos. Nunca usar palabras de otro turno como prueba.
       if(this.prefix&&!question&&!recovered&&Number.isFinite(spanMs)&&spanMs<=35000&&
@@ -226,7 +260,7 @@ export class IncidentCapture{
       this.prefix=undefined;
       this.pending=undefined;
       u={turn,audio,live:"",reference:"",final:false,question:question&&question.turn+1===turn?question:undefined};
-      this.turns.set(turn,u);
+      this.turns.set(turn,u);audio.used=true;
       const early=this.early.get(turn);
       this.early.delete(turn);
       for(const e of early??[])this.observe(e,turn);
@@ -235,11 +269,15 @@ export class IncidentCapture{
         const old=free??(this.turns.size>6?this.turns.keys().next().value:undefined);
         if(old!==undefined){this.flush(this.turns.get(old));this.turns.delete(old);}
       }
+    }else if(this.library&&!recovered&&!u.final&&!u.reference&&!this.pending&&u.audio.ended&&text!==u.live&&
+       this.free(this.over)&&this.over!.created>=u.audio.ended&&[...this.turns.values()].at(-1)===u){
+      // La misma frase siguió mientras hablaba Niza.
+      this.over!.prepend(u.audio);u.audio=this.over!;u.audio.used=true;
     }else if(!recovered&&!u.final&&!u.reference&&!this.pending&&!this.activeQuestion&&
        this.mic&&this.mic!==u.audio&&text!==u.live&&[...this.turns.values()].at(-1)===u&&
        ![...this.turns.values()].some(t=>t.audio===this.mic)){
       this.mic.prepend(u.audio);
-      u.audio=this.mic;
+      u.audio=this.mic;u.audio.used=true;
     }
     if(recovered)u.reference=text.slice(0,4000);
     else {u.live=text.slice(0,4000);u.final=final;}
@@ -335,7 +373,8 @@ export class IncidentCapture{
     const state=this.snapshots.get(e.id);
     const related=(u.calls??[]).filter(x=>x!==e);
     const links=related.map(({id,flow,at,tool,result})=>({id,flow,at,tool,result}));
-    const body=packRecording({...(links?.length?{links}:{}),...(state?.turn===turn&&Math.abs(state.at-e.at)<=10000?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
+    const mixed=[q?.order,u.audio].some(s=>s?.mixed);
+    const body=packRecording({...(mixed?{mixed:true as const}:{}),...(links?.length?{links}:{}),...(state?.turn===turn&&Math.abs(state.at-e.at)<=10000?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
       origin:q?.origin??"",question:q?.said??"",offer:q?.offer??""},clips);
     u.sent=true;u.calls=[];
     // En la biblioteca, colgar no corta una entrega ya preparada: el servidor vuelve a comprobar el permiso.

@@ -96,7 +96,7 @@ export async function syncExamples(bucket:R2Bucket,owner:string,vault:Vault){
   const known=new Set(runs.map(r=>r.id));
   for(const e of entries){
     if(known.has(e.id))continue;
-    const expected=automaticGoal(e.meta?.tool??"",e.meta?.result??"",e.meta?.reply==="1");
+    const expected=automaticGoal(e.meta?.tool??"",e.meta?.result??"",e.meta?.reply==="1",e.meta?.mixed==="1");
     if(!expected)continue;
     const run:Run={id:e.id,at:e.at,expected,manual:false,build:0,ranAt:0};
     await saveRun(bucket,owner,run);runs.push(run);

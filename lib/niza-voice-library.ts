@@ -25,9 +25,9 @@ export function mainEvent(events:Operation[]):Operation|undefined{
 }
 
 /** Lo que terminó bien sirve de respuesta correcta sin que nadie lo marque.
- * Una respuesta («sí») depende de la conversación y no se puede repetir suelta. */
-export const automaticGoal=(tool:string,result:string,reply:boolean):Tool|undefined=>
-  !reply&&isTool(tool)&&!support.has(tool)&&good.has(result as Operation["result"])?tool:undefined;
+ * Una respuesta («sí») depende de la conversación y no se puede repetir suelta. Con la voz de Niza encima, el ensayo mediría otra cosa. */
+export const automaticGoal=(tool:string,result:string,reply:boolean,mixed=false):Tool|undefined=>
+  !reply&&!mixed&&isTool(tool)&&!support.has(tool)&&good.has(result as Operation["result"])?tool:undefined;
 
 /** Solo se marcan como respuesta correcta acciones que Niza puede elegir de verdad. */
 export const goalChoices=():[Tool,string][]=>(Object.keys(tools) as Tool[])

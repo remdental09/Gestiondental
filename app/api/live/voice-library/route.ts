@@ -48,7 +48,7 @@ export async function POST(request:Request){
       }
       if((await readConsent(vault))?.since!==consent.since)return fail(403);
       if(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
-        reply:record.clips.reply?"1":"0"}))return json({ok:true});
+        reply:record.clips.reply?"1":"0",...(record.info.mixed?{mixed:"1"}:{})}))return json({ok:true});
       // Si se perdió la respuesta del primer envío, solo aceptar los mismos bytes.
       if(request.headers.get("x-niza-audio-retry")==="1"){
         const prior=await vault.open(event);

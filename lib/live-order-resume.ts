@@ -46,9 +46,11 @@ function directRequest(s:string){
 
 /** Después de una pausa hace falta una instrucción, no solo nueva actividad de micrófono. */
 export function resumesWork(text: string): boolean {
-  const s = normalizeHangUp(text).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
+  // «Sí, continúa» acompaña a la instrucción. Un «sí» solo no la reemplaza y «si…» sin acento ni coma es condicional.
+  const said = text.replace(/^\s*(?:(?:niza|oye)[\s,.]+)?(?:s[ií]\s*[,.;:]|sí\s)\s*(?=\S)/i, "");
+  const s = normalizeHangUp(said).replace(/^(?:(?:niza|nisa|nizza|nissa|oye|ahora si|ahora|ya|ok|por favor|porfa|entonces|dale) )+/, "");
   if (!s || isStopUiOrder(text) || retractsOrder(text) || declinesClinicalWrite(text) ||
-      /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca|quizas|tal vez|mas tarde|mejor espera|si|cuando|en caso de|por ahora no)\b/.test(s.replace(/\b(?:sala|lista) de espera\b/g,""))) return false;
+      /\b(?:no|espera|detente|pausa|alto|todavia|despues|nunca|quizas|tal vez|mas tarde|mejor espera|si|cuando|en caso de|por ahora no)\b/.test(s.replace(/\b(?:(?:sala|lista) de espera|despues de las? (?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce))\b/g,""))) return false;
   // Una petición breve puede referirse a la ficha que se acaba de identificar.
   // Solo admite la frase completa. El destino sigue sujeto a la validación de identidad.
   const request = s.replace(/ (?:por favor|porfa)$/, "").replace(/ en pantalla$/, "");
@@ -86,6 +88,7 @@ export class OrderAfterStop {
   private boundary=false;
   // Solo un turno con palabras aceptado por LiveInputTurns, nunca speech_started.
   private input?:symbol;
+  private lastTurn?:symbol;
   beginPhrase(input=Symbol()){ if(this.stopped){this.boundary=true;this.input=input;} }
   get phraseInput(){return this.fresh?this.input:undefined;}
   get settledText(){ return this.text; }
@@ -102,12 +105,16 @@ export class OrderAfterStop {
   resume(): void { this.input=undefined; this.boundary=false; this.stopped = false; this.fresh = false; this.text = ""; }
 
   /** Trozo de la voz del profesional. Se llama siempre, también sin pausa, para saber cuándo habló por última vez. */
-  heard(delta: string, now: number, identified=false): void {
+  heard(delta: string, now: number, identified=false, turn?:symbol): void {
+    const nextTurn=turn&&turn!==this.lastTurn?turn:undefined;
+    if(turn)this.lastTurn=turn;
     if (!/[\p{L}\p{N}]/u.test(delta)) { if (this.fresh) this.text += delta; return; }
     // Un fragmento de un turno identificado nunca inaugura otra orden por
     // retraso de red. Sin identificador se conserva el respaldo por silencio.
     const newPhrase = this.boundary || !identified && now - this.lastAt > NEW_ORDER_GAP_MS;
-    if(this.stopped && newPhrase && !this.boundary)this.input=Symbol();
+    if(this.stopped && newPhrase && !this.boundary)
+      // Tras un cierre sin identificador, Live abre otro turno sin anunciarlo: la respuesta llega con esa identidad.
+      this.input=nextTurn??Symbol();
     this.boundary=false;
     this.lastAt = now;
     if (!this.stopped) return;
