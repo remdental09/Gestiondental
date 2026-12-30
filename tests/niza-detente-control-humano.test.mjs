@@ -107,7 +107,7 @@ test("del prompt pegado solo entran las reglas que faltaban, enrutadas por su fr
   }
   assert.match(voiceLayerRules(), /«detente», «pausa» o «yo lo hago», para de inmediato/);
   // Lo decidido por Luis sigue intacto.
-  for (const id of ["permiso-nunca-anular-pagos", "confirmar-acciones-destructivas", "vista-telefono-solo-si-lo-pide"]) assert.equal(NIZA_RULES.find(rule => rule.id === id)?.estado, "vigente", id);
+  for (const id of ["paridad-operativa", "permiso-anular-pagos", "confirmar-acciones-destructivas", "vista-telefono-solo-si-lo-pide"]) assert.equal(NIZA_RULES.find(rule => rule.id === id)?.estado, "vigente", id);
   // No se pegó el prompt entero ni se inventó una referencia externa.
   assert.ok(!/skydive/i.test(read("lib/niza-rules.ts")));
 });
