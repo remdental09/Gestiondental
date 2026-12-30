@@ -32,18 +32,22 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
   }
   recorder.finish();
   window.actions=calls;
+  const get=window.fetch.bind(window);
   window.fetch=async(url,init)=>{
+    if(url.startsWith("blob:"))return get(url,init);
     if(!url.startsWith(libraryEndpoint))throw Error("Destino inesperado");
     const action=url.slice(libraryEndpoint.length);calls.push(action);
     if(action==="status"){
       for(const row of rows){
-        const entry=readRecording(new Uint8Array(await data.get(row.id).arrayBuffer()),Date.now(),true);
+        const bytes=new Uint8Array(await data.get(row.id).arrayBuffer());
+        const entry=readRecording(bytes,Date.now(),true);
+        await window.serveClip(row.id,btoa(String.fromCharCode(...bytes)));
         if(!entry)throw Error("Grabación no válida");
         row.meta.review=reviewOnly(entry.info)?"1":"0";
       }
       return Response.json({entries:rows,runs:[],on:true,since:Date.now(),goals:[]});
     }
-    if(action==="open")return new Response(data.get(JSON.parse(init.body).id));
+    if(action==="open")return get(url,init);
     throw Error("Acción inesperada");
   };
   createRoot(document.querySelector('#app')).render(<Library/>);
@@ -58,8 +62,19 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
     const errors=[];
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(10000);
-    await page.route("**/*",route=>route.fulfill({contentType:"text/html",body:
-      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+styles+'</style><main class="nsim" id="app"></main>'}));
+    const files=new Map();
+    await page.exposeFunction("serveClip",(id,base64)=>{files.set(id,Buffer.from(base64,"base64"));});
+    await page.route("**/*",route=>{
+      const req=route.request();
+      if(req.url()==="http://localhost/api/live/voice-library?action=open"){
+        const bytes=files.get(req.postDataJSON().id);
+        assert.ok(bytes);
+        return route.fulfill({contentType:"application/octet-stream",body:bytes,headers:{"Cache-Control":"private, no-store"}});
+      }
+      if(req.url()!=="http://localhost/")return route.abort();
+      return route.fulfill({contentType:"text/html",body:
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+styles+'</style><main class="nsim" id="app"></main>'});
+    });
     await page.goto("http://localhost/");
     await page.evaluate(p=>window.profile=p,profile);
     await page.addScriptTag({content:app.text});
@@ -83,15 +98,9 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
       if(i===0)assert.match(content,/Fragmento incompleto/);
       if(i===1)assert.match(content,/Respaldo incompatible descartado/);
       const duration=await row.locator("audio").evaluate(async a=>{
-        const raw=await (await fetchBlob(a.src)).arrayBuffer();
+        const raw=await (await fetch(a.src)).arrayBuffer();
         const ctx=new OfflineAudioContext(1,16000,16000);
         return (await ctx.decodeAudioData(raw)).duration;
-        function fetchBlob(url){
-          return new Promise((resolve,reject)=>{
-            const xhr=new XMLHttpRequest();xhr.open("GET",url);xhr.responseType="blob";
-            xhr.onload=()=>resolve(xhr.response);xhr.onerror=reject;xhr.send();
-          });
-        }
       });
       assert.ok(Math.abs(duration-(i===0?.064:.2))<.002);
       if(i===1)await page.screenshot({path:"artifacts/niza-audio/"+profile+".png",fullPage:true});
