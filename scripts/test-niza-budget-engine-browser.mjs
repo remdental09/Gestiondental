@@ -212,6 +212,15 @@ try{
     if(i===49)assert.fail("Faltan las dos rutas del servidor en el Centro");
     await s.p.waitForTimeout(100);
    }
+   if(process.env.CENTER_SCREENSHOT){
+    await s.p.evaluate(()=>window.showCenter());
+    const center=s.p.getByTestId("niza-operation-center");
+    await center.getByRole("button",{name:"Presupuestos",exact:true}).click();
+    const operation=center.locator(".nd-row").filter({hasText:"Servidor · respuesta al dispositivo"}).first();
+    await operation.waitFor();
+    assert.ok(await center.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await operation.screenshot({path:process.env.CENTER_SCREENSHOT+"-"+profile+".png"});
+   }
    await s.close();ok("Propuesta, aceptación, repetición y negativa · "+profile);
   }
  }else{

@@ -5,7 +5,7 @@ import type {ReturnWire} from "./niza-task-return.ts";
 type Data=Record<string,unknown>;
 const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const fields:Record<string,string[]>={
-  create_agenda_block:["day","start","end","boxId","previewToken"],
+  create_agenda_block:["day","start","end","boxId","previewToken","reason"],
   remove_agenda_block:["blockId","day","occurrenceDay","revision","removeScope"],
   save_budget_draft:["patientId","draftId","revision","allowUndefinedValues"],
   make_budget:["patientId","target","draftId","budgetId","revision","items","save"],
@@ -26,12 +26,31 @@ async function ticket(id:string,name:string,args:Data){
   if(name==="send_budget_email"&&(!args.reviewId||!args.budgetId||!args.patientId))return;
   return digest(JSON.stringify(["control-v1",id,name,fields[name].map(k=>canonical(args[k]))]));
 }
-export async function offerReturn(db:D1Database,id:string,path:string,data:Data,now:number){
+const askReason=(name:string,args:Data)=>name==="remove_agenda_block"||!args.reason;
+export async function offerReturn(db:D1Database,id:string,path:string,data:Data,now:number,result:Data){
   const name=path===draftPath?(data.op==="save"?"save_budget_draft":data.op==="compose"?"make_budget":""):
     path===mailPath?"send_budget_email":path==="/api/live/action"?String(data.name):"";
-  const token=await ticket(id,name,path==="/api/live/action"?data.args as Data:data);
+  const args=path==="/api/live/action"?data.args as Data:data;
+  const token=await ticket(id,name,args);
   if(!token)return false;
-  await db.prepare("INSERT OR IGNORE INTO niza_sideband_returns(token,expires_at) VALUES(?,?)").bind(token,now+20000).run();
+  if(name.endsWith("_agenda_block")&&(!result.saved||!result[name==="remove_agenda_block"?"removed":"created"]||
+    Boolean(result.optionalReasonQuestion)!==askReason(name,args)))return false;
+  const tokens=new Set([token]);
+  // Live puede identificar el borrador solo por su id. El coordinador le
+  // añade el paciente y la versión de la lectura. Si Live sí indicó alguno,
+  // debe coincidir, sin sustituir la versión ni el permiso de valores pendientes.
+  if(name==="save_budget_draft"&&typeof args.draftId==="string"&&args.draftId&&
+    args.patientId===result.patientId&&args.draftId===result.draftId&&args.revision){
+    for(const drop of [["patientId"],["revision"],["patientId","revision"]]){
+      const original={...args};
+      for(const key of drop)delete original[key];
+      const t=await ticket(id,name,original);
+      if(t)tokens.add(t);
+    }
+  }
+  const values=Array.from(tokens,()=>"(?,?)").join(",");
+  await db.prepare("INSERT OR IGNORE INTO niza_sideband_returns(token,expires_at) VALUES"+values)
+    .bind(...Array.from(tokens).flatMap(t=>[t,now+20000])).run();
   return true;
 }
 export async function waitForOwner(db:D1Database,id:string):Promise<Delivery>{
@@ -63,7 +82,7 @@ export async function relayReceipt(up:ReturnWire,db:D1Database,s:Actor,session:s
       const mail=name==="send_budget_email",block=name.endsWith("_agenda_block");
       const output=JSON.stringify(mail?{sent:true,receiptVerified:true,message:"Correo aceptado por el proveedor. No vuelvas a enviarlo."}:
         {saved:true,verified:true,...(block?{[name==="remove_agenda_block"?"removed":"created"]:true,
-          ...(!args.reason?{optionalReasonQuestion:"¿Quiere agregar un motivo?"}:{})}:{}),
+          ...(askReason(name,args)?{optionalReasonQuestion:"¿Quiere agregar un motivo?"}:{})}:{}),
           message:block?"Cambio de agenda verificado. No repitas la acción.":"Presupuesto guardado y verificado. No repitas el guardado ni anuncies un envío."});
       up.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:call,output}}));
       up.send(JSON.stringify({type:"response.create",event_id:"speakdent_task_"+crypto.randomUUID()}));

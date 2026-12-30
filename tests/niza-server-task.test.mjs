@@ -208,7 +208,7 @@ test("cliente tras pérdida HTTP: pide solo el estado propio y un 503 con advert
 // 30-dic 02:01. En iOS estaban activas las señales de observación y todos
 // los resultados quedaron a cargo del cliente. Se reproduce la carrera en SQLite.
 test("un canal activo devuelve el comprobante solo al cerrar la llamada correcta",async()=>{
-  for(const variant of ["save","mail","compose","denied","interrupt","other","lost","wrong","pending"]){
+  for(const variant of ["save","draftOnly","mail","compose","denied","interrupt","other","lost","wrong","wrongPatient","pending"]){
     const f=fixture(),sent=[],mail=variant==="mail",compose=variant==="compose";
     f.sql.exec(readFileSync(new URL("../drizzle/0088_niza_sideband_returns.sql",import.meta.url),"utf8"));
     const name=mail?"send_budget_email":compose?"make_budget":"save_budget_draft";
@@ -226,14 +226,15 @@ test("un canal activo devuelve el comprobante solo al cerrar la llamada correcta
     const emit=e=>watch.listen(JSON.stringify({type:"response.event",session_id:session,event:e}));
     await emit({type:"response.created",response:{id:"r"}});
     await emit({type:"response.output_item.done",response_id:"r",item:{type:"function_call",name,call_id:call,
-      arguments:JSON.stringify(variant==="wrong"?{...args,revision:"9"}:args)}});
+      arguments:JSON.stringify(variant==="wrong"?{...args,revision:"9"}:variant==="wrongPatient"?{draftId:args.draftId,patientId:8}:
+        variant==="draftOnly"?{draftId:args.draftId}:args)}});
     const end=emit({type:"response.completed",response:{id:"r",status:"completed"}}).catch(e=>{assert.equal(variant,"lost");});
     if(variant==="interrupt")await emit({type:"input_audio_buffer.speech_started"});
     if(variant==="other")await emit({type:"response.created",response:{id:"another"}});
     const req=()=>new Request(url,{method:"POST",headers:{...Object.fromEntries(request().headers),"x-niza-return":"control"},body:JSON.stringify(body)});
     const response=await runTask(req(),deps);
     await end;
-    const good=["save","mail","compose"].includes(variant);
+    const good=["save","draftOnly","mail","compose"].includes(variant);
     assert.equal(response.headers.get("x-niza-delivery"),good?"sideband":variant==="lost"?"uncertain":"client",variant);
     assert.equal(sent.length,good?2:variant==="lost"?1:0,variant);
     if(good){

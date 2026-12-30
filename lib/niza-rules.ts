@@ -1531,7 +1531,7 @@ export const NIZA_RULES: NizaRule[] = [
     id: "presupuesto-comprobante-unico", tipo: "motor", motores: "presupuestos",
     orden: ["presupuesto", "cotizacion"], ejemplo: "Envía el presupuesto",
     regla: "Consulta de arancel sin editar. Si priceProposed, usa la pregunta y sus argumentos exactos. Anuncia guardado solo con saved y verified. Anuncia el envío solo con sent y receiptVerified.",
-    capaVoz:"Espera el comprobante de cada acción antes de anunciarla. Guardar el presupuesto no envía el correo. Solo sent y receiptVerified confirman su envío.",
+    capaVoz:"Anuncia solo lo verificado. Envío exige sent y receiptVerified.",
     codigo: { archivo: "lib/niza-receipts.ts", contiene: "export function checkedAnnouncement" },
     origen: { fecha: "2026-12-30", motivo: "En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante." },
     prueba: "tests/niza-control-unico.test.mjs", estado: "vigente",

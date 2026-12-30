@@ -21,7 +21,9 @@ export async function taskStatus(id:string):Promise<TaskStatus|undefined>{
   const r=await fetch(statusURL,{method:"POST",credentials:"same-origin",cache:"no-store",
     headers:{"x-niza-task":id}}).catch(()=>undefined);
   if(!r?.ok)return;
-  return await r.json().catch(()=>undefined) as TaskStatus|undefined;
+  const value=await r.json().catch(()=>undefined) as TaskStatus|undefined;
+  if(value&&["running","verified","answered","rejected","uncertain"].includes(value.phase)&&
+    ["client","sideband","pending","uncertain"].includes(value.delivery))return value;
 }
 export function watchTasks(notice:(s:string)=>void){
   let closed=false,busy=false,attempt=0,timer:ReturnType<typeof setTimeout>|undefined;

@@ -74,7 +74,7 @@ export async function runTask(request:Request,deps:Deps):Promise<Response>{
     const owner=preview?deps.preview:wire;
     const deliver=(preview||phase==="verified")&&!!owner?.ready()&&session&&await active(db,s,session,now());
     const shared=!!session&&!!call&&phase==="verified"&&headers.get("x-niza-return")==="control"&&
-      await active(db,s,session,now())&&await offerReturn(db,id,url.pathname,data,now()).catch(()=>false);
+      await active(db,s,session,now())&&!!value&&await offerReturn(db,id,url.pathname,data,now(),value).catch(()=>false);
     let delivery:Delivery=shared?"pending":deliver?"sideband":"client";
     const claimed=await db.prepare("UPDATE niza_tasks SET phase=?,delivery=? WHERE task_key=? AND phase='running' AND delivery='pending'")
       .bind(phase,delivery,id).run();
