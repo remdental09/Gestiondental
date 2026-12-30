@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Ingreso desde el adjunto de Niza · 30 de diciembre de 2026
+
+El chat y la voz pueden usar el nombre y RUN/RUT del paciente que ya se leyeron con `read_clinical_file` en el mismo adjunto. El texto por sí solo nunca solicita un ingreso. Se exige una orden del profesional y una identificación inequívoca. La autorización de OCR se conserva. La lectura queda en memoria del panel por un máximo de uso de cinco minutos y cuatro turnos, vinculada a archivo, canal y ficha. Una lectura parcial, dos identificaciones o un cambio de contexto requieren aclaración.
+
+El ingreso no actualiza otras fichas. Si ya existe una coincidencia de nombre y RUT, se reutiliza. Se releen identificador, nombre y RUT antes de continuar con el borrador de la orden solicitada. El ingreso no autoriza guardar, emitir ni enviar la orden. Pruebas en `tests/niza-ingreso-adjunto.test.mjs` y `scripts/test-niza-ingreso-adjunto-browser.mjs`. Queda pendiente observar un nuevo ingreso autorizado en producción.
+
 ## Resultados de Niza en el Centro de Diagnóstico · 30 de diciembre de 2026
 
 En Desarrollo, «Resultados de Niza» usa el mismo acceso privado del Centro. La lectura de indicadores agrega el intervalo completo en D1, sin mezclar llamadas auxiliares con órdenes ni condicionar la tasa por el resultado o la etapa elegidos para el detalle. Solo se mide el primer intento de órdenes instrumentadas. Un reintento, una confirmación posterior o una recuperación no cuentan como éxito directo. Se exige evidencia del efecto y se excluyen los casos sin medición, las esperas y las cancelaciones. La recuperación corresponde a la misma orden y no se infiere entre turnos. La confiabilidad cuenta intentos de escritura con verificación y sin alertas de repetición o de identidad. La telemetría no ejecuta acciones ni sustituye una auditoría clínica.

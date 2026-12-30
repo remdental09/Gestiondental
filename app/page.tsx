@@ -2106,6 +2106,29 @@ export default function Home(){
         return {saved:true,verified:true,patientId,name,message:"Nombre corregido y verificado. No preguntes otros datos."};
       }catch(e){return {saved:false,message:e instanceof Error?e.message:"No pude confirmar la corrección. Revisa la ficha antes de repetir."};}
     }
+    // Un adjunto identifica un ingreso independiente. Nunca parcha un homónimo en curso
+    // ni hereda el borrador, la dirección o los antecedentes de otra persona.
+    if(spoken.attachmentIdentity){
+      const {name,rut,docType}=spoken.fields;
+      if(spoken.problems.length||!name||docType!=="rut"||!rut||!validRut(rut)||!saveNow)
+        return {filled:false,created:false,message:"Revisa el nombre y RUT del adjunto antes de continuar."};
+      if(modalRef.current || savingRef.current || selectedPatientIntakeId)
+        return {filled:false,created:false,message:"Hay otro formulario o ingreso pendiente. Consérvalo y resuélvelo antes de continuar."};
+      const matches=registeredMatches(spoken.fields,patients);
+      if(matches.byRut.length){
+        observe?.("duplicate_id","blocked");
+        const known=matches.byRut[0];
+        if(matches.byRut.length!==1 || !sameRut(rut,known.rut) || normalizePatientName(known.name)!==normalizePatientName(name))
+          return {filled:false,created:false,blocked:true,message:"El RUT no identifica una sola ficha con ese nombre. Aclara la identidad antes de preparar la orden."};
+        return {filled:false,created:false,alreadyRegistered:true,patientId:known.id,name:known.name,message:"Ya existe la ficha. No crees otra."};
+      }
+      if(matches.byName.length){
+        observe?.("duplicate_name","blocked");
+        return {filled:false,created:false,blocked:true,message:"Hay una ficha con ese nombre sin coincidencia de RUT. ¿Es la misma persona?"};
+      }
+      // Un ingreso guiado anterior ya guardado no es el destino de esta ficha nueva.
+      liveIntakeRef.current=null;
+    }
     // Género, estado civil o educación que no calzan dos veces: se dejan en blanco y se sigue (no quedar pegada en «Datos adicionales»).
     const {intake,autoSkipped}=settleProfileMisses(spoken,newPatientMissRef.current),skippedNote=autoSkippedNote(autoSkipped);
     // «Ficha rápida» (21-dic-2026): con nombre y apellido (y RUT si lo dijo) se crea y no se pregunta nada más.
