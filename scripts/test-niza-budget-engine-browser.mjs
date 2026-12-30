@@ -11,6 +11,7 @@ import {ClinicalMonitor} from '../lib/niza-operation-client.ts';
 import {learningReport} from '../lib/niza-learning.ts';
 import {parseBatch} from '../lib/niza-operation-input.ts';
 import {readFilters} from '../lib/niza-operation-report.ts';
+import {readImpact} from '../app/niza-impact-db.ts';
 import {recordOperations,operationReport,flowHistory} from '../app/niza-operations-db.ts';
 import {runTask} from '../app/niza-task-server.ts';
 import {runDraftOperation} from '../lib/budget-draft-service.ts';
@@ -97,7 +98,14 @@ async function session({width,voice,label,profile}){
     return send(learningReport(report.recent));
    }
    const flow=url.searchParams.get('flow');
-   return send(flow?await flowHistory(db,flow):await operationReport(db,readFilters(url.searchParams),Date.now()));
+   if(flow)return send(await flowHistory(db,flow));
+   // Como en GET /api/live/operations, impact selecciona el informe y no es un filtro.
+   const params=new URLSearchParams(url.searchParams);
+   const impact=params.get('impact')==='1';
+   if(impact)params.delete('impact');
+   const filter=readFilters(params);
+   if(!filter)return send({error:"Filtro inválido."},400);
+   return send(impact?await readImpact(db,filter):await operationReport(db,filter,Date.now()));
   }
   if(path==='/api/presupuesto/borradores'){
    if(store.offline)return route.abort('internetdisconnected');
