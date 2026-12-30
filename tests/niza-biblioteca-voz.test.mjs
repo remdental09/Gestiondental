@@ -139,3 +139,26 @@ test("sin audio aislado informa la pérdida y no toma otro turno",t=>{
   cap.frame(frame,true,true);cap.words(2,"otra orden",true);cap.finish();
   assert.equal(lost,1);
 });
+test("al colgar no se envía el audio hasta recibir el último acuse del turno",async t=>{
+  const {ReportQueue,recordingReceipts,operationReceipt}=await import("../lib/niza-operation-client.ts");
+  const first=event(),last=event({tool:"get_dental_chart",result:"read"});
+  let release;
+  const late=new Promise(resolve=>{release=resolve;});
+  const queue=new ReportQueue(async batch=>{
+    if(batch.includes(last))await late;
+    return batch.map(({id,result})=>({id,result}));
+  });
+  t.after(()=>queue.stop());
+  queue.push(first);assert.equal(await operationReceipt(first),true);
+  queue.push(last);
+  let uploaded=false,done;
+  const capture=new IncidentCapture(Date.now()+30000,()=>"on",()=>undefined,(e,body,signal,linked)=>{
+    assert.equal(e,first);assert.deepEqual(linked,[last]);
+    return done=recordingReceipts(e,linked).then(ok=>{uploaded=ok;return ok;});
+  },()=>{},true);
+  capture.frame(frame,true,true);capture.words(1,"prueba",true);
+  capture.observe(first,1);capture.observe(last,1);capture.finish();
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(uploaded,false);
+  release();assert.equal(await done,true);assert.equal(uploaded,true);
+  assert.equal(await recordingReceipts(first,[{...last}]),false);
+});

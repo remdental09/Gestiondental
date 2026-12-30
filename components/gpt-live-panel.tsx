@@ -76,7 +76,7 @@ import { NizaVoiceIncidents } from "@/components/niza-voice-incidents";
 import { isLiveVoiceModel, LIVE_VOICE_12 } from "@/lib/live-models";
 import { IncidentCapture, libraryPermit, pendingConsent, uploadIncident, voiceLock } from "@/lib/niza-audio-capture";
 import { startSideband } from "@/lib/niza-sideband-client";
-import { operationReceipt } from "@/lib/niza-operation-client";
+import { operationReceipt, recordingReceipts } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
 import { liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
@@ -1877,7 +1877,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           const pass=library;
           const observer=new IncidentCapture(pass.until,()=>taskScopeRef.current===taskScope&&browserDeveloperRef.current?"on":"",
             ()=>voiceConfirmations.active()?.id,
-            (event,body,signal)=>uploadIncident(pass,operationReceipt(event),body,signal,libraryEndpoint,
+            (event,body,signal,linked)=>uploadIncident(pass,recordingReceipts(event,linked),body,signal,libraryEndpoint,
               stage=>monitor.audioObservation(intentMode(),stage==="receipt"?"audio_library_receipt":stage==="saved"?"audio_library_saved":"audio_library_upload",stage==="saved"?"ok":"uncertain")),
             state=>{if(recording.current===observer)setCaptureStatus(state);},true,
             ()=>monitor.audioObservation(intentMode(),"audio_library_no_clip","uncertain"));

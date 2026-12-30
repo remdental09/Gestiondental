@@ -60,14 +60,14 @@ class Segment{
 type Question={id:string;offer:string;said:string;audio?:Segment;order?:Segment;origin:string;turn:number};
 type Utterance={turn:number;live:string;final:boolean;reference:string;audio:Segment;question?:Question;sent?:boolean;
   calls?:Operation[];timer?:ReturnType<typeof setTimeout>};
-type Delivery=(e:Operation,body:Blob,signal:AbortSignal)=>Promise<boolean>;
+type Delivery=(e:Operation,body:Blob,signal:AbortSignal,linked:Operation[])=>Promise<boolean>;
 
 export async function uploadIncident(grant:Grant,receipt:Promise<boolean>|undefined,body:Blob,signal:AbortSignal,endpoint=incidentEndpoint,report?:(status:"receipt"|"upload"|"saved")=>void){
   if(signal.aborted)return false;
   if(!receipt){report?.("receipt");return false;}
   let timeout:ReturnType<typeof setTimeout>|undefined;
   try{
-    if(!await Promise.race([receipt,new Promise<false>(resolve=>{timeout=setTimeout(()=>resolve(false),15000);})])||
+    if(!await Promise.race([receipt,new Promise<false>(resolve=>{timeout=setTimeout(()=>resolve(false),endpoint===libraryEndpoint?45000:15000);})])||
        signal.aborted||Date.now()>=grant.until){if(!signal.aborted)report?.("receipt");return false;}
   }finally{clearTimeout(timeout);}
   for(let attempt=0;attempt<(endpoint===libraryEndpoint?3:1);attempt++){
@@ -333,12 +333,13 @@ export class IncidentCapture{
     if(!clip){this.lost?.();this.notice("missing");return;}
     const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:{order:clip};
     const state=this.snapshots.get(e.id);
-    const links=u.calls?.filter(x=>x!==e).map(({id,flow,at,tool,result})=>({id,flow,at,tool,result}));
+    const related=(u.calls??[]).filter(x=>x!==e);
+    const links=related.map(({id,flow,at,tool,result})=>({id,flow,at,tool,result}));
     const body=packRecording({...(links?.length?{links}:{}),...(state?.turn===turn&&Math.abs(state.at-e.at)<=10000?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
       origin:q?.origin??"",question:q?.said??"",offer:q?.offer??""},clips);
     u.sent=true;u.calls=[];
     // En la biblioteca, colgar no corta una entrega ya preparada: el servidor vuelve a comprobar el permiso.
     const signal=this.library?this.uploads.signal:this.cancel.signal;
-    void this.send(receipt,body,signal).catch(()=>false).then(ok=>{if(!this.cancel.signal.aborted)this.notice(ok?"saved":"missing");});
+    void this.send(receipt,body,signal,related.map(call=>this.receipts.get(call)??call)).catch(()=>false).then(ok=>{if(!this.cancel.signal.aborted)this.notice(ok?"saved":"missing");});
   }
 }
