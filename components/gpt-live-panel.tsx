@@ -489,8 +489,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     }
     setUiStopNotice("");
     scrollStoppedRef.current = false;
+    stopLedgerRef.current.newOrder(performance.now(),orderAfterStopRef.current.phraseStart);
     orderAfterStopRef.current.resume();
-    stopLedgerRef.current.newOrder();
   };
   const resumeIfNewOrder = () => { if (uiPausedRef.current && orderAfterStopRef.current.ready(performance.now())) resumeUiControl(orderAfterStopRef.current.settledText); };
   const hearOrderAfterStop = (delta: string) => {
@@ -2230,7 +2230,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             const awaitsOrder = uiPausedRef.current && item.name !== "stop_ui_actions" && orderAfterStopRef.current.mayBelong(responseStart??responseStartedAtRef.current);
             // La orden de detenerse no espera su turno en la cola: frena de inmediato lo que viene detrás.
             if (item.name === "stop_ui_actions" && !staleStop && !uiPausedRef.current) pauseUiControl();
-            stopLedgerRef.current.queued(item.call_id, item.name);
+            stopLedgerRef.current.queued(item.call_id, item.name, responseStart);
+            const phraseAtCall=orderAfterStopRef.current.phraseStart;
             const pauseAtCall=stopLedgerRef.current.pauseId;
             const uninterrupted=()=>stopLedgerRef.current.uninterrupted(pauseAtCall);
             const pauseSource=stopLedgerRef.current.stopSource;
@@ -2948,8 +2949,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if (awaitsOrder) {
                 for (let waited = 0; uiPausedRef.current && !orderAfterStopRef.current.settled(performance.now()) && waited < 6000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
-                if (uiPausedRef.current && orderAfterStopRef.current.readyForCall(performance.now(),stopLedgerRef.current.takeover)) resumeUiControl(orderAfterStopRef.current.settledText);
-                stopLedgerRef.current.release(item.call_id,pauseAtCall);
+                if (pauseAtCall===stopLedgerRef.current.pauseId && !responseOutdated() && turnIsCurrent()) {
+                  if (uiPausedRef.current && phraseAtCall===orderAfterStopRef.current.phraseStart &&
+                      orderAfterStopRef.current.readyForCall(performance.now(),stopLedgerRef.current.takeover))
+                    resumeUiControl(orderAfterStopRef.current.settledText);
+                  stopLedgerRef.current.release(item.call_id,pauseAtCall);
+                }
               }
               // Dar cabida a la cola de la frase, incluido un «no» tardío, también en PC.
               // Si no hay cierre, basta que se estabilice. Nunca se vuelve a llamar al modelo.

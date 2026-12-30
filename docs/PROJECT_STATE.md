@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Pausa de Niza · 30 de diciembre de 2026
+
+Una orden inequívoca de voz o chat levanta la pausa sin exigir que se repita el módulo. El inicio de la frase nueva separa las respuestas tardías de las vigentes. Se mantienen las validaciones de cada operación. El recorrido 0a775019 no tenía clip. Las frases de regresión son de laboratorio. Pendiente comprobar la siguiente orden real en consulta.
+
 ## Paridad operativa de Niza · 30 de diciembre de 2026
 
 La cuenta activa determina los permisos en pantalla, voz y chat. Se retira la excepción de anulación de pagos. La cartola y manage_patient_finance comparten revisión, confirmación, autorización, ajuste auditado, protección de concurrencia y relectura. La anulación corrige la cartola interna y no ordena devoluciones bancarias. Los proveedores externos conservan sus propios pasos. El mapa de capacidades describe rutas, no concede permisos. Pendiente verificar la cobertura de cada acción manual con voz real.

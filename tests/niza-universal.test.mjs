@@ -1,3 +1,5 @@
+import {LiveStopLedger} from "../lib/live-stop-ledger.ts";
+import {toolKind} from "../lib/live-adaptive-reasoning.ts";
 import {incident} from "../lib/niza-incident.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -30,6 +32,25 @@ async function catalog(){
   const mod=await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
   return mod.names();
 }
+test("La pausa separa la cola, las respuestas tardías y la llamada nueva en todo el catálogo",async t=>{
+  const names=await catalog();
+  t.diagnostic(names.length+" herramientas de la sesión y del chat");
+  for(const name of names){
+    if(name==="stop_ui_actions")continue;
+    const ledger=new LiveStopLedger(),kind=toolKind(name);
+    const read=kind==="read"||["get_screen_state","look_at_screen","list_buttons"].includes(name);
+    ledger.queued("old",name,10);
+    ledger.stop("stop_button");
+    ledger.queued("new",name,110);
+    assert.equal(ledger.blocks("new",kind,name),!read,name);
+    ledger.newOrder(150,100);
+    ledger.queued("late",name,30);
+    for(const id of ["late","old","new"]){
+      ledger.release(id);
+      assert.equal(ledger.blocks(id,kind,name),!read&&id!=="new",name+" "+id);
+    }
+  }
+});
 function database(){
   const sqlite=new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("drizzle/0083_niza_operations.sql","utf8"));

@@ -51,6 +51,9 @@ export class LiveStopLedger {
   private halted = false;
   private generation=0;
   private blockedMoves=0;
+  // Las respuestas que empezaron antes de la nueva frase pueden entregar
+  // llamadas tarde, incluso cuando ya se levantó la pausa.
+  private orderFloor=Number.NEGATIVE_INFINITY;
   private resumedAt=Number.NEGATIVE_INFINITY;
   get pauseId(){return this.generation;}
   uninterrupted(id:number){return !this.halted&&id===this.generation;}
@@ -82,8 +85,8 @@ export class LiveStopLedger {
   }
 
   /** Una orden nueva (que no es «detente») reanuda; el registro empieza de cero, salvo lo que sigue en cola sin poder correr. */
-  newOrder(now=performance.now()): void {
-    if(this.halted)this.resumedAt=now;
+  newOrder(now=performance.now(),phraseStart=now): void {
+    if(this.halted){this.resumedAt=now;this.orderFloor=phraseStart;}
     this.halted = false;
     for (const [id, entry] of this.entries) if (entry.state !== "running" && !this.cancelled.has(id)) this.entries.delete(id);
   }
@@ -91,9 +94,12 @@ export class LiveStopLedger {
   get stopped(): boolean { return this.halted; }
 
   /** Anota una llamada al entrar a la cola (antes de esperar su turno). */
-  queued(id: string, name: string): void {
+  queued(id: string, name: string, responseStart?:number): void {
     this.entries.set(id, { name, state: "queued" });
-    if (this.halted && name !== "stop_ui_actions") this.cancelled.add(id);
+    if (name !== "stop_ui_actions" && responseStart!==undefined && responseStart<this.orderFloor) {
+      this.entries.get(id)!.state="notRun";
+      this.cancelled.add(id);
+    } else if (this.halted && name !== "stop_ui_actions") this.cancelled.add(id);
     while (this.entries.size > MAX_ENTRIES) this.entries.delete(this.entries.keys().next().value as string);
     // MAX_ENTRIES limita el informe, nunca las cancelaciones que esperan su turno.
     // skipped y started liberan los identificadores al resolver la llamada.
