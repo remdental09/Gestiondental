@@ -12,6 +12,8 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
   import Library from './components/niza-voice-library';
   import {IncidentCapture} from './lib/niza-audio-capture';
   import {readRecording,reviewOnly} from './lib/niza-audio-incident';
+  import {LiveInputTurns} from './lib/live-transcript-turn';
+  import {ClinicalMonitor} from './lib/niza-operation-client';
   import {libraryEndpoint} from './lib/niza-voice-library';
   const calls=[],rows=[],data=new Map();
   const recorder=new IncidentCapture(Date.now()+30000,()=>"test",()=>undefined,async(e,body)=>{
@@ -32,6 +34,45 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
     recorder.observe({...e,id:crypto.randomUUID(),tool:"create_agenda_block",result:"verified"},turn);
   }
   recorder.finish();
+  // Límites de Live, PCM disjunto y avisos tardíos del recorrido de PC.
+  window.beginTrace=()=>{
+    const saved=[],links=[],loss=[],monitor=new ClinicalMonitor(()=>{}),live=new LiveInputTurns();
+    const cap=new IncidentCapture(Date.now()+200000,()=>"test",()=>undefined,async(e,body)=>{
+      saved.push({e,body});return true;
+    },()=>{},true,reason=>loss.push(reason),(e,id)=>links.push(id));
+    const action=(tool,ms,result="executed")=>({flow,id:crypto.randomUUID(),at:Date.now(),build:Date.now()-1000,
+      platform:window.profile,browser:window.profile==="ios"?"safari":"chrome",mode:"hands",
+      tool,result,ms,signal:"none",requested:0,confirmed:0,checked:null,points:[]});
+    const ids=[];
+    for(const [i,ms] of [454,469,155].entries()){
+      if(i)cap.frame(new Int16Array(3200),false,true);
+      cap.frame(new Int16Array(3200).fill(501+i),true,true);
+      const message={type:"session.input_transcript.delta",item_id:"test"+i,delta:i<2?"baja":"cierra"};
+      const input=live.read(message);
+      const accepted=monitor.voice.event(message,"hands",input.begin);
+      if(!input.begin||accepted?.turn!==i+1)throw Error("No se identificó la intervención");
+      cap.words(accepted.turn,accepted.text,false,false,200,input.begin);
+      const op=action(i<2?"scroll_screen":"close_window",ms);
+      ids.push(op.id);cap.observe(op,accepted.turn);
+    }
+    monitor.stop("closed");
+    window.endTrace=async()=>{
+      for(let turn=4;turn<=96;turn++){
+        cap.frame(new Int16Array(2000).fill(900),true,true);cap.words(turn,"prueba",true);
+      }
+      for(const [turn,n] of [[1,6],[2,3]]){
+        for(let i=0;i<n;i++)cap.observe(action("intent_review",turn===1?111489:80766,i?"omitted":"intent_met"),turn);
+      }
+      cap.finish();
+      const samples=[];
+      for(const {body} of saved){
+        const record=readRecording(new Uint8Array(await body.arrayBuffer()),Date.now(),true);
+        const pcm=new Int16Array(await record.clips.order.arrayBuffer(),44);
+        samples.push([...new Set(pcm.filter(Boolean))]);
+      }
+      return {loss,samples,links:links.map(id=>ids.indexOf(id))};
+    };
+  };
   window.actions=calls;
   // Observar el Blob entregado al reproductor y su revocación. El lector
   // del simulador nunca hace un segundo GET de una URL local de WebKit.
@@ -125,6 +166,12 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
       await page.waitForFunction(()=>window.audioFiles.size===0);
     }
     assert.deepEqual(await page.evaluate(()=>window.actions),["status","open","open","open"]);
+    await page.clock.install();
+    await page.evaluate(()=>window.beginTrace());
+    await page.clock.fastForward(111489);
+    const trace=await page.evaluate(()=>window.endTrace());
+    assert.deepEqual(trace,{loss:[],samples:[[501],[502],[503]],links:[0,0,0,0,0,0,1,1,1]});
+    console.log(profile,"OK · tres turnos sin compartir muestras, nueve evaluaciones tardías sin copiar archivos");
     assert.deepEqual(errors,[]);
     console.log(profile,engine.name(),"OK · WAV de 64 ms, incompatible aislado, orden completa y dos resultados por turno");
   }finally{server.close();await browser.close();}

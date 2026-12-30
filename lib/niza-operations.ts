@@ -108,9 +108,11 @@ export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is O
     !bounded(x.ms,3600000)||!bounded(x.requested,10000)||!bounded(x.confirmed,x.requested)||
     !(x.checked===null||bounded(x.checked,x.confirmed)))return false;
   return Array.isArray(x.points)&&x.points.length<=32&&x.points.every(p=>p&&typeof p==="object"&&
-    (Object.keys(p).length===3 || Object.keys(p).length===4 && Object.hasOwn(p,"budgetDiagnostic") &&
+    (p.stage!=="audio_library_linked"&&Object.keys(p).length===3 || Object.keys(p).length===4 && Object.hasOwn(p,"budgetDiagnostic") &&
       tools[x.tool][0]==="budgets" && p.stage==="content" && p.code==="blocked" && validBudgetDiagnostic(p.budgetDiagnostic) ||
-      Object.keys(p).length===4 && x.tool==="audio_route_check" && typeof p.stage==="string" && p.stage.startsWith("audio_library_") &&
+      Object.keys(p).length===5 && x.tool==="audio_route_check" && p.stage==="audio_library_linked" && p.code==="ok" &&
+      uuid(p.recordingFor) && uuid(p.recordingId) && p.recordingFor!==p.recordingId ||
+      Object.keys(p).length===4 && x.tool==="audio_route_check" && typeof p.stage==="string" && p.stage.startsWith("audio_library_") && p.stage!=="audio_library_linked" &&
       Object.hasOwn(p,"recordingFor") && uuid(p.recordingFor) ||
       Object.keys(p).length===4 && p.stage==="causal_trace" && p.code==="ok" && Object.hasOwn(p,"timeline") && validCausalTimeline(p.timeline)) &&
     allowed(operationStages,p.stage)&&allowed(traceCodeLabels,p.code)&&bounded(p.ms,300000));
