@@ -8,8 +8,8 @@ import {EngineSwitch,ENGINE_CONFIRM_MS} from "../lib/niza-engines.ts";
 import {runCausalLab} from "../lib/niza-causal-lab.ts";
 import {validCausalTimeline} from "../lib/niza-causal-trace.ts";
 
-test("las 162 rutas comparten política sin conceder permisos por la clasificación",()=>{
-  assert.equal(Object.keys(tools).length,162);
+test("las 163 rutas comparten política sin conceder permisos por la clasificación",()=>{
+  assert.equal(Object.keys(tools).length,163);
   for(const name of Object.keys(tools)){
     const plan=dispatchPlan(name,{});
     assert.deepEqual(plan.policy,executionPolicy(name,{}),name);

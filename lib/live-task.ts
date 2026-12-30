@@ -10,7 +10,7 @@ export const TASK_IDLE_NOTICE = "Niza se desactivó tras " + LIVE_TASK_IDLE_SECO
 
 export type LiveTaskKind = "ingreso" | "formulario" | "documento" | "agenda" | "presupuesto" | "verificacion" | "evolucion";
 
-export const AGENDA_WRITE_TOOLS = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "move_agenda_event", "cancel_agenda_event", "create_agenda_block", "remove_agenda_block", "set_appointment_status"]);
+export const AGENDA_WRITE_TOOLS = new Set(["create_appointment", "move_app_appointment", "cancel_app_appointment", "move_agenda_event", "cancel_agenda_event", "create_agenda_block", "remove_agenda_block", "set_agenda_block_reason", "set_appointment_status"]);
 
 /** Solo una intención de modificar la agenda, no consultar fechas o abrir la vista. */
 export function agendaWriteIntent(text: unknown): boolean {

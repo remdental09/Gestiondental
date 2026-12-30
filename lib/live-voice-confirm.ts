@@ -1,3 +1,4 @@
+import {BLOCK_REASON,refusesReason} from "./niza-block-reason.ts";
 import {retractsOrder} from "./niza-order-stop.ts";
 import type {ReviewGateAudit} from "./niza-review-gates.ts";
 import { saysYesToSave } from "./live-evolution-consent.ts";
@@ -239,7 +240,7 @@ export function orderIsEnough(name: string, args: Record<string, unknown>): bool
 }
 
 /** Escrituras que no borran, anulan ni cobran: se hacen con la orden del profesional, sin un segundo «sí» (14-dic-2026: estado y estrella de una cita). */
-export const DIRECT_WRITES: ReadonlySet<string> = new Set(["set_appointment_status"]);
+export const DIRECT_WRITES: ReadonlySet<string> = new Set(["set_appointment_status","set_agenda_block_reason"]);
 
 /** Datos para enviar al servidor: sin el confirmationId (es solo de la conversación). */
 export function withoutVoiceConfirmation<T extends Record<string, unknown>>(args: T): Omit<T, "confirmationId"> {
@@ -494,10 +495,12 @@ export function aboutAction(tool:string,text:string):string{
 // La intención negativa se evalúa también con transcripción nativa, antes de reservar.
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
 /** Retira esta orden, no otra: los bloqueos de agenda se juzgan por lo que se dice de bloquear. */
-export const declinesAction=(tool:string,text:string)=>tool==="create_agenda_block"?voiceWithdrawal(tool,"effect",text):
+export const declinesAction=(tool:string,text:string)=>tool===BLOCK_REASON?refusesReason(text):tool==="create_agenda_block"?voiceWithdrawal(tool,"effect",text):
   declinesClinicalWrite(aboutAction(tool,text));
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;
+  // El motivo puede llevar un «no» («no atiendo ese día»): solo lo retira negarse a darlo.
+  if(tool===BLOCK_REASON)return refusesReason(heard);
   if((tool==="remove_agenda_block"||tool==="create_agenda_block")&&retractsOrder(heard))return true;
   if(tool==="create_agenda_block"){
     // «No, bloquea mañana» corrige y ordena, igual que al desbloquear; la prohibición es «no bloquees».

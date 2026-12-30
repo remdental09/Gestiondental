@@ -49,7 +49,7 @@ const agendaActions = new Map([
   ["list_agenda", "Consultar agenda"], ["agenda_confirmations", "Consultar confirmaciones de citas"],
   ["get_appointment_availability", "Consultar disponibilidad"], ["search_agenda_availability", "Buscar disponibilidad"],
   ["list_agenda_blocks", "Consultar bloqueos"], ["preview_agenda_block", "Revisar impacto del bloqueo"],
-  ["create_agenda_block", "Bloquear agenda"], ["remove_agenda_block", "Desbloquear agenda"],
+  ["create_agenda_block", "Bloquear agenda"], ["remove_agenda_block", "Desbloquear agenda"], ["set_agenda_block_reason", "Guardar el motivo del bloqueo"],
   ["list_app_appointments", "Consultar citas"], ["create_appointment", "Agendar cita"],
   ["move_app_appointment", "Mover cita"], ["cancel_app_appointment", "Cancelar cita"],
   ["move_agenda_event", "Mover evento de agenda"], ["cancel_agenda_event", "Cancelar evento de agenda"],

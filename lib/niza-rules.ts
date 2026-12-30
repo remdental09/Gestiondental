@@ -1506,11 +1506,11 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "agenda-motivo-opcional", tipo: "comportamiento", motores: "gestion",
     orden: ["bloquea", "desbloquea", "libera el día"], ejemplo: "Bloquea el jueves",
-    regla: "Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Recibe la respuesta en la conversación sin guardar ni volver a ejecutar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.",
-    capaVoz: "Tras bloquear o desbloquear, comunica el resultado verificado y la pregunta opcional de SpeakDent una sola vez. La respuesta no confirma ni repite la operación.",
-    codigo: { archivo: "lib/niza-dia-agenda.ts", contiene: "optionalAgendaReason" },
-    origen: { fecha: "2026-12-29", motivo: "El profesional puede omitir el motivo tanto en voz como en chat y pantalla." },
-    prueba: "tests/niza-dia-agenda.test.mjs", estado: "vigente",
+    regla: "Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Cuando lo diga, guárdalo con set_agenda_block_reason, sin listar, revisar, editar ni confirmar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.",
+    capaVoz: "Tras bloquear o desbloquear, comunica el resultado verificado y la pregunta opcional de SpeakDent una sola vez. Guarda el motivo que dé con set_agenda_block_reason; no repite la operación.",
+    codigo: { archivo: "lib/niza-block-reason.ts", contiene: "LastBlockChange" },
+    origen: { fecha: "2026-12-30", motivo: "El motivo es opcional. Niza lo preguntaba y la regla le impedía guardarlo: agregarlo exigía listar, revisar y editar." },
+    prueba: "tests/niza-motivo-bloqueo.test.mjs", estado: "vigente",
   },
   {
     id: "desbloqueo-dia-orden", tipo: "confirmacion", motores: "gestion",

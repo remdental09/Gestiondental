@@ -1,4 +1,5 @@
 import {digest,liveTaskId,draftPath,mailPath,type Delivery} from "../lib/niza-task.ts";
+import {reasonHint} from "../lib/niza-dia-agenda.ts";
 import type {Actor} from "./niza-task-server.ts";
 import type {ReturnWire} from "./niza-task-return.ts";
 
@@ -83,7 +84,7 @@ export async function relayReceipt(up:ReturnWire,db:D1Database,s:Actor,session:s
       const output=JSON.stringify(mail?{sent:true,receiptVerified:true,message:"Correo aceptado por el proveedor. No vuelvas a enviarlo."}:
         {saved:true,verified:true,...(block?{[name==="remove_agenda_block"?"removed":"created"]:true,
           ...(askReason(name,args)?{optionalReasonQuestion:"¿Quiere agregar un motivo?"}:{})}:{}),
-          message:block?"Cambio de agenda verificado. No repitas la acción.":"Presupuesto guardado y verificado. No repitas el guardado ni anuncies un envío."});
+          message:block?"Cambio de agenda verificado. No repitas la acción."+(askReason(name,args)?reasonHint:""):"Presupuesto guardado y verificado. No repitas el guardado ni anuncies un envío."});
       up.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:call,output}}));
       up.send(JSON.stringify({type:"response.create",event_id:"speakdent_task_"+crypto.randomUUID()}));
       await db.prepare("UPDATE niza_tasks SET delivery='sideband' WHERE task_key=? AND delivery='uncertain'").bind(id).run();

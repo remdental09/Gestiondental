@@ -144,6 +144,7 @@ import {confirmsUnlock} from "@/lib/niza-unlock-reply";
 import {changesOffer,refusesOffer,splitDeclaredAnswer,trustsAnswer} from "@/lib/niza-declared-answer";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
 import {agendaRoute,agendaWrite} from "@/lib/niza-agenda-route";
+import { BLOCK_REASON, LastBlockChange, missingReasonTarget } from "@/lib/niza-block-reason";
 import { directDayOrder, ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { changesOrder, correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
@@ -1860,6 +1861,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
       const listedDay=new ListedDayUnlock();
+      const lastBlock=new LastBlockChange();
       let agendaReadTurn=-1;
       let draftBackupTurn=-1,draftBackupUntil=0;
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
@@ -4905,7 +4907,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   // Consultas de una ficha sin patientId: se usa la ficha abierta (antes respondía «Ficha inválida»).
                   const scoped = withScreenPatient(item.name, parsedArgs, screenRef.current);
                   const args = scoped.args;
-                const writeLabels: Record<string,string> = {set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:args.editBlockId?"Editar bloqueo":"Bloquear agenda",remove_agenda_block:"Desbloquear agenda"};
+                const writeLabels: Record<string,string> = {set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:args.editBlockId?"Editar bloqueo":"Bloquear agenda",remove_agenda_block:"Desbloquear agenda",set_agenda_block_reason:"Motivo del bloqueo"};
                 const label = writeLabels[item.name];
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
@@ -4915,13 +4917,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const missing = appointmentMissingFields(args);
                   output = JSON.stringify({created:false, missing, nextQuestion:"Me falta: " + missing.join(", ") + ". Pregunta solo estos datos juntos; conserva el resto."});
                 }
+                else if(item.name===BLOCK_REASON&&!lastBlock.target())output=JSON.stringify(missingReasonTarget);
                 else if (label && !approved) {
                   const offer=askVoiceConfirmation(item.name, args, describeLiveWrite(item.name, args));
                   output = JSON.stringify(askInstead?{...offer,message:offer.message+" Si lo último que se oyó cambió algún dato, no preguntes: repite la llamada con el dato corregido y sin confirmationId."}:offer);
                   if(startsInChat&&chatOffer&&item.name==="remove_agenda_block")chatOffer.origin=voiceActionKey(item.name,requestedArgs);
                 }
                 else {
-                  const writeArgs = withoutVoiceConfirmation(args);
+                  const writeArgs = item.name===BLOCK_REASON?{reason:args.reason,...lastBlock.target()}:withoutVoiceConfirmation(args);
                   if(agendaWrite(item.name))clinicalMeasure?.step(item.name==="remove_agenda_block"?"agenda_remove":args.editBlockId?"agenda_edit":"agenda_create","ok");
                   if(individualMark)clinicalMeasure?.marks(1,approved?1:0);
                   // Una sola orden al servidor. Solo las consultas restantes
@@ -4963,6 +4966,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(item.name==="create_agenda_block")listedDay.created(reply.status===200?data:null,
                     {turn:budgetTurnAtCall,scope:originScope,patient:patientAtCall});
                   if(item.name==="remove_agenda_block")listedDay.clear();
+                  if(agendaWrite(item.name)&&reply.status===200)lastBlock.observe(item.name,resultData);
+                  if(item.name===BLOCK_REASON&&(resultData as {verified?:boolean}|null)?.verified===true)lastBlock.clear();
                   if(item.name==="find_patient" && reply.status===200)rememberSearch(data);
                   if (item.name==="find_patient" && reply.status===200) rememberClinicalSearch(data);
                   if ((item.name === "create_agenda_block" || item.name === "remove_agenda_block") && reply.status >= 200 && reply.status < 300 && data && typeof data === "object" && (data as Record<string, unknown>).verified === true) window.dispatchEvent(new Event(AGENDA_CHANGED));

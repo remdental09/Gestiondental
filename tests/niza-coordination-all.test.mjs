@@ -60,8 +60,8 @@ test("18:44: el permiso externo del documento acompaña al audio sin cambiar el 
  }
 });
 
-test("162 tipos: la recuperación nunca repite un efecto al perder la respuesta",async()=>{
- assert.equal(Object.keys(tools).length,162);
+test("163 tipos: la recuperación nunca repite un efecto al perder la respuesta",async()=>{
+ assert.equal(Object.keys(tools).length,163);
  for(const name of Object.keys(tools)){
   const p=executionPolicy(name,{});
   let calls=0;

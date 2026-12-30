@@ -37,6 +37,7 @@ export const universalTools = {
   prepare_appointment_whatsapp:["appointments","Preparar WhatsApp de cita"],
   preview_agenda_block:["appointments","Revisar bloqueo"],
   remove_agenda_block:["appointments","Desbloquear agenda"],
+  set_agenda_block_reason:["appointments","Motivo del bloqueo"],
   search_agenda_availability:["appointments","Buscar horario"],
   send_appointment_email:["appointments","Enviar correo de cita"],
   set_appointment_status:["appointments","Cambiar estado de cita"],

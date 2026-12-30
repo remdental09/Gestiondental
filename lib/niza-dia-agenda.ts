@@ -416,7 +416,8 @@ export function standingAgendaOrder(heard:{turn:number;text:string}[],now:{turn:
   return now;
 }
 
-/** La operación ya terminó. La pregunta opcional no abre otra confirmación ni escritura. */
+/** La operación ya terminó. Si responde con un motivo, se guarda en ese mismo bloqueo, sin otra confirmación. */
+export const reasonHint=" Si da un motivo, guárdalo con set_agenda_block_reason.";
 export function optionalAgendaReason(name:string,raw:unknown){
   const r=raw as Data;
   if(!r || r.verified!==true || r.saved!==true || r.error || r.verificationFailed) return raw;

@@ -2,7 +2,7 @@
 
 Corte del 26 de diciembre de 2026 a las 18:45 en Santiago. El Centro de Diagnóstico registró 956 eventos de 38 tipos desde medianoche. Un recorrido puede producir varios eventos. Cero significa que no hay registro en este intervalo. Las columnas cuentan eventos, sin identificar pacientes ni reproducir conversaciones. La última suma incluye bloqueos, fallos e interrupciones, incluso los preventivos.
 
-El catálogo contiene 162 tipos, incluidos observadores técnicos. La matriz usa argumentos vacíos. En ejecución se decide según los argumentos. Por ejemplo, preparar un documento es un borrador, listar es lectura y solicitar correo es envío. Preparar un presupuesto y guardarlo también difieren. Una prueba automática verifica las 162 políticas. La ejecución real de cada variante requiere su propio comprobante.
+El catálogo contiene 163 tipos, incluidos observadores técnicos. La matriz usa argumentos vacíos. En ejecución se decide según los argumentos. Por ejemplo, preparar un documento es un borrador, listar es lectura y solicitar correo es envío. Preparar un presupuesto y guardarlo también difieren. Una prueba automática verifica las 163 políticas. La ejecución real de cada variante requiere su propio comprobante.
 
 ## Decisiones
 
@@ -151,6 +151,7 @@ Diez trazas técnicas reales alimentan el laboratorio. Ocho permiten probar el c
 | select_option | Borrador | Sesión | — | 0 | 0 | 0 | 0 |
 | send_appointment_email | Acción | Sesión | — | 0 | 0 | 0 | 0 |
 | send_budget_email | Acción | Sesión | — | 0 | 3 | 4 | 3 |
+| set_agenda_block_reason | Acción | Sesión | — | 0 | 0 | 0 | 0 |
 | set_appointment_status | Acción | Sesión | — | 0 | 0 | 0 | 0 |
 | set_tooth_status | Acción | Sesión | — | 0 | 0 | 2 | 0 |
 | set_tooth_surface | Acción | Sesión | — | 0 | 0 | 0 | 0 |

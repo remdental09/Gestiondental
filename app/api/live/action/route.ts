@@ -12,6 +12,7 @@ import { bookingProfessionals, listProfessionals, setProfessionalDefaultBox } fr
 import { ownerSeedOf } from "@/app/professional-owner";
 import {agendaWrite} from "@/lib/niza-agenda-route";
 import {runCommand} from "@/app/niza-command";
+import {BLOCK_REASON} from "@/lib/niza-block-reason";
 type LiveUser=NonNullable<Awaited<ReturnType<typeof getChatGPTUser>>>;
 type LiveData={name:string;agendaPermission?:string;dayOrder?:string;args:Record<string,unknown>;approved?:boolean;mobileChartCheck?:boolean;androidChartCheck?:boolean};
 export async function POST(request: Request) {
@@ -44,6 +45,11 @@ async function execute(user:LiveUser,data:LiveData){
     if (offset !== 0 || responseOffset !== 0 || responseVersion !== undefined) return new Response(null,{status:400}); // nunca repetir una escritura por paginación
     if (data.approved !== true) return new Response(null,{status:409});
     args.confirmed = true;
+  }
+  if (data.name === BLOCK_REASON) {
+    const {saveBlockReason} = await import("@/app/niza-block-reason");
+    const {waitUntil} = await import("cloudflare:workers");
+    return Response.json(await saveBlockReason(user, args, waitUntil),{headers:{"Cache-Control":"no-store"}});
   }
   if (data.name === APPOINTMENT_WHATSAPP) {
     const headers = { "Cache-Control": "no-store" };

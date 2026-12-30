@@ -3,6 +3,9 @@
 ## Inicio de la grabación · 30 de diciembre de 2026
 
 El acceso rápido ya comunica el rol de desarrollador. Si llega con el canal abierto, el panel comprueba el permiso en esa sesión. Hasta recibir autorización no guarda muestras. Se reprodujo la omisión de la consulta al recibir el rol tarde en laboratorio. El recorrido de iPhone no permite demostrar que fuera la única causa. Pendiente comprobar la próxima orden autorizada en producción.
+## Motivo del bloqueo en un paso · 30 de diciembre de 2026
+
+Niza preguntaba «¿Quiere agregar un motivo?» tras bloquear o desbloquear, y su regla le impedía guardar la respuesta: agregarlo exigía listar, revisar y editar. Ahora `set_agenda_block_reason` recibe solo el motivo. El panel recuerda el último cambio de agenda verificado y sin motivo, hasta diez minutos (`lib/niza-block-reason.ts`), y el servidor lo guarda (`app/niza-block-reason.ts`). Al bloquear completa el motivo de ese bloqueo y nunca reemplaza uno existente. Al desbloquear lo deja en la actividad del equipo, como la pantalla, y conserva el motivo original. No pide otra confirmación; «no» o «déjalo así» lo descartan y un «no» dentro del motivo se guarda. Pruebas: tests/niza-motivo-bloqueo.test.mjs y scripts/test-niza-desbloqueo-browser.mjs (REASON_ONLY=1). Pendiente de voz real.
 
 ## Niza interpreta la respuesta y SpeakDent comprueba hechos · 30 de diciembre de 2026
 

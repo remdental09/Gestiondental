@@ -79,7 +79,7 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
 type Retain = (task:Promise<unknown>)=>void;
 // La cola persistente de agenda_block_google_sync conserva los reintentos.
 // El recibo acredita solo la lectura local. Nunca publicar «sincronizado» por anticipado.
-function afterVerification(owner:string,id:number,verified:boolean,retain?:Retain){
+export function afterVerification(owner:string,id:number,verified:boolean,retain?:Retain){
   if(verified){
     const job=syncAgendaBlock(owner,id).catch(()=>"pendiente" as const);
     try{retain?.(job);}catch{/* El cambio local ya se verificó. La cola sigue pendiente. */}

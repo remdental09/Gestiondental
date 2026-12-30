@@ -204,13 +204,13 @@ const KIND_LABEL: Record<string, string> = {
   "cita.crear": "Agendó una cita", "cita.editar": "Editó una cita", "cita.borrar": "Borró una cita", "cita.motivo": "Cambió el motivo de una cita", "cita.mover": "Movió una cita", "cita.estado": "Cambió el estado de una cita",
   "pago.crear": "Registró un pago", "presupuesto.crear": "Creó un presupuesto", "presupuesto.editar": "Editó un presupuesto", "presupuesto.estado": "Cambió el estado de un presupuesto", "presupuesto.items": "Agregó prestaciones a un presupuesto",
   "presupuesto.alternativa": "Eligió una alternativa de presupuesto", "presupuesto.avance": "Marcó avance de una prestación", "presupuesto.realizado": "Marcó una prestación realizada",
-  "paciente.crear": "Creó un paciente", "paciente.editar": "Editó datos de un paciente", "agenda.bloquear": "Bloqueó un horario", "agenda.desbloquear": "Quitó un bloqueo", "agenda.horario": "Cambió horarios",
+  "paciente.crear": "Creó un paciente", "paciente.editar": "Editó datos de un paciente", "agenda.bloquear": "Bloqueó un horario", "agenda.desbloquear": "Quitó un bloqueo", "agenda.desbloquear.motivo": "Indicó el motivo de un desbloqueo", "niza.agenda.block_reason": "Agregó el motivo de un bloqueo", "agenda.horario": "Cambió horarios",
   "espera.agregar": "Agregó a la lista de espera", "espera.quitar": "Quitó de la lista de espera",
 };
 const ROLE_SHORT: Record<string, string> = { titular: "Titular", admin: "Administrador", dentista: "Dentista", recepcion: "Recepción", asistente: "Asistente" };
 
 function withdrawalReason(kind: string, detail?: string) {
-  if (kind !== "agenda.desbloquear" || !detail) return null;
+  if (kind !== "agenda.desbloquear" && kind !== "agenda.desbloquear.motivo" || !detail) return null;
   try {
     const reason = JSON.parse(detail)?.unlockReason;
     return typeof reason === "string" && reason ? <span className="basis-full break-words">Motivo del desbloqueo · {reason}</span> : null;

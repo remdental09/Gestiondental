@@ -58,7 +58,17 @@ const declared=Object.keys(actions).flatMap(action=>[
  {answer:"",reply:"accepts",writes:0},
  {answer:"Sí",writes:1},
 ].map(spec=>({...spec,declared:true,action})));
+// 30-dic, 11:21: el motivo dado después de bloquear o desbloquear se guarda en ese mismo cambio, en un paso.
+const reasons=["create_agenda_block",tool].flatMap(action=>[
+ {answer:"Sí, por vacaciones",reason:"vacaciones",writes:1},
+ {answer:"No atiendo pacientes ese día",reason:"no atiendo pacientes ese día",partial:true,writes:1},
+ {answer:"Reunión de equipo",reason:"reunión de equipo",partial:true,later:"Gracias",newTurn:true,writes:1},
+ {answer:"No, gracias",reason:"no",writes:0},
+ {answer:"No, déjalo así",reason:"sin motivo",partial:true,writes:0},
+ {answer:"Por vacaciones",reason:"vacaciones",orphan:true,writes:0},
+].map(spec=>({...spec,reasoned:true,action})));
 const cases=[
+ ...reasons,
  ...declared,
  {direct:true,route:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
  // 29-dic: lo que se oye después de la orden solo la detiene si la niega o la cambia. Igual al bloquear y al desbloquear.
@@ -170,17 +180,21 @@ try {
  for(const [profile,userAgent] of profiles){
   if(process.env.WEBKIT&&profile!=="iPhone"||process.env.PROFILE&&profile!==process.env.PROFILE)continue;
   const mobile=profile!=="PC";
-  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)&&(!process.env.SECOND_ONLY||spec.second)&&(!process.env.DECLARED_ONLY||spec.declared)).map(async spec=>{
-   const args=spec.declared?single:spec.createOnly?{...single,reason:"Bloqueado"}:spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
+  for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)&&(!process.env.SECOND_ONLY||spec.second)&&(!process.env.DECLARED_ONLY||spec.declared)&&(!process.env.REASON_ONLY||spec.reasoned)).map(async spec=>{
+   const args=spec.declared?single:spec.reasoned?{...single,reason:"Bloqueado"}:spec.createOnly?{...single,reason:"Bloqueado"}:spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
-   const errors=[],writes=[],reads=[],createdRows=[],others=[];page.on("pageerror",e=>errors.push(e.message));
+   const errors=[],saved=[],writes=[],reads=[],createdRows=[],others=[];page.on("pageerror",e=>errors.push(e.message));
    try{
    await page.route("**/*",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
     const body=req.postData()?.startsWith("{")?req.postDataJSON():{};
     if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",sdp:"v=0",startupSeeded:true,engines:null}});
+    if(path==="/api/live/action"&&body.name==="set_agenda_block_reason"){
+     saved.push(body);
+     return route.fulfill({json:{saved:true,verified:true,operation:body.args.operation,blockId:body.args.blockId,reason:body.args.reason}});
+    }
     if(path==="/api/live/action"&&body.name===tool){
      writes.push(body);
      return route.fulfill({json:{removed:true,saved:true,verified:true,blockId:args.blockId,...(args.occurrenceDay?{occurrenceDay:args.occurrenceDay,seriesPreserved:true}:{})}});
@@ -277,6 +291,30 @@ try {
    return page.evaluate(id=>{mock.emit({type:"response.event",event:{type:"response.done",response:{id}}});return window.receipt},id);
   };
 
+  if(spec.reasoned){
+    const removing=spec.action===tool;
+    if(!spec.orphan){
+      const changed=await call(spec.action,removing?{day:args.day,removeScope:"single"}:{...args,scope:"box",boxId:1,previewToken:"fixture"},removing?"Desbloquea el 7 de julio de 2099":"Bloquea el 7 de julio de 2099");
+      assert.equal(changed.verified,true,JSON.stringify(changed));
+      await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),changed.optionalReasonQuestion);
+    }
+    const before=reads.length;
+    const result=await call("set_agenda_block_reason",{reason:spec.reason},spec.answer,{partial:spec.partial,later:spec.later,newTurn:spec.newTurn});
+    assert.equal(saved.length,spec.writes,JSON.stringify(result));
+    if(spec.writes){
+      assert.equal(result.verified,true,JSON.stringify(result));
+      assert.deepEqual(saved[0].args,{reason:spec.reason,blockId:args.blockId,operation:removing?"removed":"created"});
+      assert.equal(saved[0].approved,true);
+      // Un reintento no vuelve a escribir.
+      await call("set_agenda_block_reason",{reason:spec.reason},"");
+      assert.equal(saved.length,1);
+    }
+    if(spec.orphan)assert.equal(result.needsBlock,true,JSON.stringify(result));
+    assert.equal(reads.length,before);
+    assert.equal(writes.length+createdRows.length,spec.orphan?0:1);
+    assert.deepEqual(errors,[]);
+    console.log("OK",profile,JSON.stringify(spec));return;
+  }
   if(spec.declared){
     const args=JSON.parse(JSON.stringify(actions[spec.action]));
     const orders={remove_agenda_block:"Desbloquea ese día",create_agenda_block:"Bloquea el 7 de julio de 2099 de 10 a 11",create_appointment:"Agenda a Ficha Ficticia el 7 de julio de 2099 a las 10",move_app_appointment:"Mueve la cita de Ficha Ficticia al 7 de julio de 2099 a las 10"};
