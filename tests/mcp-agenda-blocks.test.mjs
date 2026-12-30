@@ -21,6 +21,7 @@ const setup = (syncAgendaBlock=async () => "sincronizado") => {
     '@/app/agenda-box-db': {
       listBlocks:async owner=>blocks.filter(b=>b.owner===owner&&!b.removed).map(b=>b.block),
       getActiveBlock:async(owner,id)=>stored(owner,id),
+      editBlock:async(owner,b,v)=>{assert.equal(stored(owner,b.id),b);Object.assign(b,{start:v.start,end:v.end,reason:v.reason,note:v.note});return {ok:true,block:b};},
       addBlock:async(owner,input,deduplicate)=>{ const b={id:0,boxId:input.boxId,...(input.professionalId!=null?{professionalId:input.professionalId}:{}),day:input.day,start:input.start,end:input.end,repeat:input.repeat,until:input.until??null,reason:input.reason,note:input.note};const match=blocks.find(x=>x.owner===owner&&!x.removed&&JSON.stringify({...x.block,id:0})===JSON.stringify(b));if(deduplicate&&match)return {ok:true,block:match.block};b.id=++seq;blocks.push({owner,block:b});return {ok:true,block:b};},
       skipBlockOccurrence:async(owner,block,day)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===block.id&&!x.removed);if(!row||!rules.blockOccursOn(row.block,day))return false;row.block={...row.block,excludedDays:[...(row.block.excludedDays??[]),day].sort()};return true;},
       removeBlock:async(owner,id)=>{const row=blocks.find(x=>x.owner===owner&&x.block.id===id&&!x.removed);if(!row)return false;row.removed=true;return true;},
@@ -180,4 +181,24 @@ test("motivo opcional al bloquear y desbloqueo con el dato original, sin otra es
   assert.equal(blocks.length,1);
   assert.ok(blocks[0].removed);
  }
+});
+
+test("editar conserva ID, nota, alcance y rechaza revisiones viejas sin crear otro bloqueo",async()=>{
+ const {api,blocks}=setup();
+ const first=await api.previewAgendaBlock("A",{...input,note:"Mantener"});
+ const write=p=>api.createAgendaBlock("A",{...p.normalized,previewToken:p.previewToken,confirmed:true});
+ await write(first);
+ const [b]=(await api.listAgendaBlocks("A",{from:input.day,to:input.day})).blocks;
+ const edit={...input,editBlockId:b.id,editRevision:b.revision,end:"15:00",reason:"Cambio"};
+ for(const invalid of [{boxId:8},{day:"2099-11-21"},{editRevision:"vieja"},{repeat:"daily",until:"2099-11-24"}])
+   assert.ok((await api.previewAgendaBlock("A",{...edit,...invalid})).error);
+ assert.ok((await api.previewAgendaBlock("B",edit)).error);
+ const preview=await api.previewAgendaBlock("A",edit);
+ assert.equal(preview.normalized.note,"Mantener");
+ assert.equal((await api.createAgendaBlock("A",{...first.normalized,previewToken:preview.previewToken,confirmed:true})).saved,false);
+ const result=await write(preview);
+ assert.equal(result.verified,true);assert.equal(result.edited,true);assert.equal(result.block.id,b.id);
+ assert.equal(result.block.end,"15:00");assert.equal(result.block.reason,"Cambio");
+ assert.equal((await write(preview)).saved,false);
+ assert.equal(blocks.length,1);
 });

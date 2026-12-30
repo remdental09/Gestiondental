@@ -73,6 +73,31 @@ export async function getActiveBlock(ownerId: string, id: number): Promise<Agend
   return row ? blockOf(row) : null;
 }
 
+/** Mantiene el ID y el enlace de Calendar. La comparación y el cambio son una sola sentencia. */
+export async function editBlock(owner:string, previous:AgendaBlock, patch:Record<string,unknown>){
+  const fail=(error:string)=>({ok:false as const,error});
+  const {id,boxId,professionalId,day,repeat,until}=previous;
+  if(!Number.isSafeInteger(id)||repeat!=="none"||until!=null||!isIsoDay(day)||day<(chileDayTime(now())?.day??"9999-12-31"))
+    return fail("Elige un bloqueo individual vigente.");
+  const checked=checkBlock({day,start:patch.start,end:patch.end});
+  if(!checked.ok)return checked;
+  if(typeof patch.reason!=="string"||typeof patch.note!=="string")return fail("Revisa el motivo y la observación.");
+  const reason=text(patch.reason,120)||"Bloqueado", note=text(patch.note,500);
+  const db=await database();
+  const row=await db.prepare(`UPDATE agenda_blocks SET start_time=?, end_time=?, reason=?, note=?
+    WHERE owner_id=? AND id=? AND removed_at IS NULL AND repeat='none' AND until IS NULL
+    AND day=? AND box_id IS ? AND professional_id IS ? AND start_time=? AND end_time=? AND reason=? AND note=?
+    AND NOT EXISTS (SELECT 1 FROM agenda_blocks b WHERE b.owner_id=? AND b.id<>? AND b.removed_at IS NULL
+      AND b.day=? AND b.box_id IS ? AND b.professional_id IS ? AND b.repeat='none' AND b.start_time=? AND b.end_time=? AND b.reason=? AND b.note=?)
+    RETURNING id, box_id, day, start_time, end_time, repeat, until, reason, note, excluded_days, professional_id`)
+    .bind(checked.start,checked.end,reason,note,owner,id,day,boxId,professionalId??null,previous.start,previous.end,previous.reason,previous.note,
+      owner,id,day,boxId,professionalId??null,checked.start,checked.end,reason,note).first<BlockRow>();
+  if(!row)return fail("El bloqueo cambió o ya existe otro igual. Actualiza la agenda.");
+  const block=blockOf(row);
+  if(JSON.stringify(await getActiveBlock(owner,id))!==JSON.stringify(block))return fail("No pude verificar la edición. Consulta la agenda antes de repetir.");
+  return {ok:true as const,block};
+}
+
 export async function addBlock(ownerId: string, input: Record<string, unknown>, deduplicate = false): Promise<{ ok: true; block: AgendaBlock } | { ok: false; error: string }> {
   const db = await database();
   const checked = checkBlock(input as { day: unknown; start: unknown; end: unknown; repeat?: unknown; until?: unknown });

@@ -92,6 +92,8 @@ const blockReadAnnotations = { readOnlyHint: true, destructiveHint: false, openW
 const blockWriteAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 const blockRangeProps = { from: { type: "string", description: "Fecha inicial AAAA-MM-DD, Chile" }, to: { type: "string", description: "Fecha final AAAA-MM-DD, inclusive" }, offset: { type: "integer", minimum: 0 } };
 const agendaBlockProps = {
+  editBlockId: {type:"integer",description:"Solo al editar un bloqueo individual, ID de list_agenda_blocks. Conserva día y alcance."},
+  editRevision: {type:"string",description:"Revisión exacta del bloqueo a editar, junto con editBlockId."},
   day: { type: "string", description: "Primer día AAAA-MM-DD, Chile" },
   start: { type: "string", description: "Hora inicial HH:MM. Día completo: 00:00" },
   end: { type: "string", description: "Hora final HH:MM. Día completo: 24:00" },
