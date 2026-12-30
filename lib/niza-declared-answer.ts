@@ -30,10 +30,11 @@ export function splitDeclaredAnswer(args:Record<string,unknown>):{args:Record<st
 export function refusesOffer(name:string,text:string):boolean {
   const said=normalizeHangUp(text).replace(/\bno mas\b/g," ").replace(/\s+/g," ").trim();
   return !!said&&(voiceWithdrawal(name,"effect",text)||declinesAction(name,text)||retractsOrder(text)||
-    /\bno(?: gracias| por favor)?$|^(?:mejor|todavia|aun) no\b|\bno (?:quiero|me sirve|puedo|ese|esa|esta bien|era)\b/.test(said));
+    /^(?:(?:ya|niza|oye|ay|eh|pero) )*para(?: ya| niza| por favor| ahi)*$|\b(?:nunca|jamas|tampoco|negativo|nones|nica|ni se te ocurra|para nada|de ningun(?:a manera| modo)|arrepent\w*|(?:un|espera un) (?:momento|segundo|minuto))\b/.test(said)||
+    /\bno(?: gracias| por favor)?$|^(?:mejor|todavia|aun) no\b|\bno (?:se|quiero|me sirve|puedo|ese|esa|esta bien|era)\b/.test(said));
 }
 
-const facts=/\b(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|hoy|ayer|box|otr[ao]s?|serie|tambien|solo|solamente|cada|despues|luego|cuando|tarde|noche|mediodia|media hora|dej[ae]\w*|manten\w*)\b|(?<!\bla )\bmanana\b|\bmas rato\b|\ba las? \d|\d{1,2}:\d\d|\bel \d{1,2}\b/;
+const facts=/\b(?!1\b)\d+\b|\b(?:1|una) hora\b|\b(?:doctora?|dra?|profesional|dentista|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|hoy|ayer|box|otr[ao]s?|serie|tambien|solo|solamente|cada|despues|luego|cuando|tarde|noche|mediodia|media hora|dej[ae]\w*|manten\w*)\b|\bmanana\b|\bmas rato\b|\ba las? \d|\d{1,2}:\d\d|\bel \d{1,2}\b/;
 const asks=/^(?:(?:y|pero|niza|oye) )*(?:que|cual|cuales|cuando|cuanto|cuantos|quien|como|donde|por que|a que)(?: |$)/;
 /** Nombra un dato que no estaba en la pregunta, aplaza o pregunta otra cosa: ya no es la propuesta que se leyó. */
 export function changesOffer(text:string,question:string,today?:string):boolean {
@@ -41,7 +42,10 @@ export function changesOffer(text:string,question:string,today?:string):boolean 
   // Las horas exactas de la pregunta se pueden repetir («sí, a las diez» para una cita a las 10:00).
   for(const [,hour,minute] of question.matchAll(/ a las (\d{1,2}):(\d\d)/g)){
     const n=Number(hour),names=[n,...(n>12?[n-12]:[])].join("|");
-    rest=rest.replace(new RegExp(` a las? 0?(?:${names})${minute==="00"?"(?::00)?":":"+minute}(?= )`,"g")," ");
+    const shape=minute==="00"?"(?::00)?":minute==="30"?"(?::30| 30| y media| y 0.5)":minute==="15"?"(?::15| 15| y cuarto)":`(?::| y | )${minute}`;
+    const part=n<12?"manana":n<20?"tarde":"noche";
+    rest=rest.replace(new RegExp(` a las? 0?(?:${names})${shape}(?= )`,"g")," ").replace(new RegExp(` (?:de|en|por) la ${part}(?= )`,"g")," ");
   }
+  for(const [,minutes] of question.matchAll(/\b(\d{1,3}) min/g))rest=rest.replace(new RegExp(` ${minutes} min(?:utos?)?(?= )`,"g")," ");
   return facts.test(rest)||/[¿?]/.test(text)&&asks.test(normalizeHangUp(text));
 }
