@@ -1480,6 +1480,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-agenda-voz-29.test.mjs", estado: "vigente",
   },
   {
+    id: "agenda-ruta-directa", tipo: "motor", motores: "gestion",
+    orden: ["desbloquea el","bloquea el"], ejemplo: "Desbloquea el jueves",
+    regla: "Usa las herramientas de agenda sin abrir pantallas ni pulsar botones salvo petición visual expresa.",
+    codigo: { archivo: "lib/niza-agenda-route.ts", contiene: "agendaPermit" },
+    origen: { fecha: "2026-12-30", motivo: "Desvío visual y espera de confirmación tras la vista previa en iPhone." },
+    prueba: "tests/niza-agenda-coordinador.test.mjs", estado: "vigente",
+  },
+  {
     id: "agenda-edicion-directa", tipo: "comportamiento", motores: "gestion",
     orden: ["cambia el bloqueo","edita el bloqueo","modifica el bloqueo","editar bloqueo","cambiar horario del bloqueo","cambia el motivo del bloqueo"], ejemplo: "Cambia el bloqueo del jueves de nueve a once",
     regla: "Edita el bloqueo individual por ID y revisión, conserva los demás datos y comprueba el resultado. Si la orden de desbloqueo llega parcial, espera el cierre del mismo turno antes de rechazarla.",

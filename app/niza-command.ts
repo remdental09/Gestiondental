@@ -1,10 +1,11 @@
+import {agendaPermit,agendaWrite} from "../lib/niza-agenda-route.ts";
 import {recoverAction,type RecoveryCall} from "../lib/niza-recovery.ts";
 import {verifiedWriteNames,verifyWrite} from "../lib/live-write-verify.ts";
 import {checkedUnlock,optionalAgendaReason,directDayOrder,ListedDayUnlock,unlockStop} from "../lib/niza-dia-agenda.ts";
 
 // Se ejecuta dentro del mismo contexto autenticado que la ruta de la acción.
 // Las consultas de verificación no heredan la autorización de escritura.
-export async function runCommand(name:string,args:Record<string,unknown>,run:RecoveryCall,order?:{words:string;today:string}){
+export async function runCommand(name:string,args:Record<string,unknown>,run:RecoveryCall,order?:{words:string;today:string},permission:unknown="direct"){
   if(order){
     if(name!=="remove_agenda_block"||!directDayOrder(args,order.words,order.today))return {status:409,body:unlockStop("unlock_order")};
     const query={from:args.day,to:args.day};
@@ -15,6 +16,9 @@ export async function runCommand(name:string,args:Record<string,unknown>,run:Rec
     const chosen=listed.take(args,order.words,ctx,order.today);
     if("blocked" in chosen)return {status:200,body:chosen};
     args=chosen.args;
+  }
+  if(!agendaPermit(name,args,permission)){
+    return {status:409,body:{blocked:true,agendaAuthorized:false,verified:false,saved:false,reason:"agenda_permission",message:"Comprueba el alcance y la revisión de la agenda antes de continuar."}};
   }
   let dispatched=false;
   const once:RecoveryCall=async(tool,input)=>{
@@ -34,5 +38,6 @@ export async function runCommand(name:string,args:Record<string,unknown>,run:Rec
     });
     body=JSON.parse(output);
   }
-  return {status:result.status,body:optionalAgendaReason(name,body)};
+  const receipt=optionalAgendaReason(name,body);
+  return {status:result.status,body:agendaWrite(name)&&receipt&&typeof receipt==="object"?{...receipt,agendaAuthorized:true}:receipt};
 }

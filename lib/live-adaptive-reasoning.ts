@@ -70,6 +70,7 @@ export function nextReasoning(name: string, output: string, baseline: ReasoningP
   if (EVOLUTION_MOTOR_TOOLS.has(name) || CLINICAL_REPORT_TOOLS.has(name)) return isAmbiguous(parse(output)) ? "high" : baseline;
   const kind = toolKind(name);
   const value = parse(output);
+  if(name==="preview_agenda_block"||name==="list_agenda_blocks")return isAmbiguous(value)?"high":baseline;
   // La consulta de boxes es preparación de una escritura; no bajar para luego rechazar el agendamiento.
   if (name === "get_appointment_availability" && value?.bookingSetup === true) return baseline;
   const phase = value ? operationPhase(value) : "unknown";

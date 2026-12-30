@@ -1,5 +1,10 @@
 # Estado del proyecto
 
+## Coordinador de agenda · 30 de diciembre de 2026
+
+GPT-Live 1.2 conserva el nivel de razonamiento tras consultar bloqueos o preparar cambios. Una orden de bloqueo, edición o desbloqueo activa gestión y redirige desvíos visuales a lecturas. El panel espera el cierre del turno pendiente y distingue las tres operaciones en diagnóstico. El servidor comprueba alcance, revisión y permiso antes de despachar. Las series completas siguen requiriendo confirmación. Pruebas en tests/niza-agenda-coordinador.test.mjs y scripts/test-niza-desbloqueo-browser.mjs.
+
+
 ## Dictado de evoluciones de Niza · 30 de diciembre de 2026
 
 El coordinador ofrece una sola entrada para preparar evoluciones en GPT-Live 1.2. Convierte las órdenes antiguas antes de encolarlas y descarta permisos de guardado anteriores. El revisor conserva el relato en la ficha abierta. Solo un error explícito de corrección habilita ofrecer el dictado literal con confirmación nueva, sin cambios estructurados. Un corte, un rechazo de acceso o una nomenclatura pendiente permiten reintentar en la misma revisión. El canal de audio WebRTC puede reproducir texto antes de que llegue su transcripción. La interfaz aclara afirmaciones de indisponibilidad según el resultado de la orden.
