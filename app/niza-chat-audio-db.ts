@@ -1,6 +1,6 @@
 // Audio de los mensajes hablados del chat de Niza (Luis, 30-dic-2026: «como en wasap»). El archivo vive en R2 y solo lo abre
 // el dueño de la conversación. Se elimina junto con ella.
-import { validChatId, type ChatDb, type ChatOwner, type ChatTurn } from "./niza-chat-history-db.ts";
+import { conversation, deleteConversation, validChatId, type ChatDb, type ChatOwner, type ChatTurn } from "./niza-chat-history-db.ts";
 
 export const NIZA_CHAT_AUDIO_DDL = `CREATE TABLE IF NOT EXISTS niza_chat_audio (
   conversation_id TEXT NOT NULL REFERENCES niza_chat_conversations(id) ON DELETE CASCADE,
@@ -47,14 +47,21 @@ export async function saveChatAudio(db: ChatDb, bucket: AudioBucket, o: ChatOwne
   if (saved) await db.prepare("UPDATE niza_chat_conversations SET updated_at=? WHERE id=? AND space_id=? AND user_id=?").bind(now, id, o.space, o.user).run();
   return saved || !!await chatAudio(db, o, id, turnId);
 }
-/** Se llama antes de eliminar la conversación: si el archivo no se puede borrar, la conversación se conserva y se puede reintentar. */
-export async function deleteChatAudio(db: ChatDb, bucket: AudioBucket | undefined, o: ChatOwner, id: string) {
-  const { results } = await db.prepare("SELECT a.object_key FROM niza_chat_audio a JOIN niza_chat_conversations c ON c.id=a.conversation_id WHERE a.conversation_id=? AND c.space_id=? AND c.user_id=?")
-    .bind(id, o.space, o.user).all<{ object_key: string }>();
-  if (!results.length) return;
-  if (!bucket) throw new Error("Almacenamiento no disponible");
-  const keys = results.map(row => row.object_key);
-  for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
+/** Elimina la conversación y sus audios. Si un archivo no se puede borrar, la conversación se conserva y se puede reintentar. */
+export async function deleteConversationWithAudio(db: ChatDb, bucket: AudioBucket | undefined, o: ChatOwner, id: string): Promise<boolean> {
+  // Se repite si otro equipo alcanzó a adjuntar un audio entre la lectura y la eliminación.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { results } = await db.prepare("SELECT a.turn_id,a.object_key FROM niza_chat_audio a JOIN niza_chat_conversations c ON c.id=a.conversation_id WHERE a.conversation_id=? AND c.space_id=? AND c.user_id=?")
+      .bind(id, o.space, o.user).all<{ turn_id: string; object_key: string }>();
+    if (results.length && !bucket) throw new Error("Almacenamiento no disponible");
+    for (const row of results) {
+      await bucket!.delete(row.object_key);
+      await db.prepare("DELETE FROM niza_chat_audio WHERE object_key=? AND conversation_id=? AND turn_id=?").bind(row.object_key, id, row.turn_id).run();
+    }
+    if (await deleteConversation(db, o, id)) return true;
+    if (!await conversation(db, o, id)) return false;
+  }
+  throw new Error("La conversación sigue recibiendo audio");
 }
 /** Añade a los mensajes de una página dónde escuchar su audio. */
 export async function withChatAudio<T extends ChatTurn>(db: ChatDb, o: ChatOwner, id: string, rows: T[]): Promise<(T & { audio?: { src: string; ms: number } })[]> {

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { NIZA_CHAT_DDL } from "../app/niza-chat-history-schema.ts";
-import { beginTurn, createConversation, deleteConversation, pageTurns } from "../app/niza-chat-history-db.ts";
-import { audioMime, chatAudio, deleteChatAudio, NIZA_CHAT_AUDIO_DDL, saveChatAudio, withChatAudio } from "../app/niza-chat-audio-db.ts";
+import { beginTurn, conversation, createConversation, deleteConversation, pageTurns } from "../app/niza-chat-history-db.ts";
+import { audioMime, chatAudio, deleteConversationWithAudio, NIZA_CHAT_AUDIO_DDL, saveChatAudio, withChatAudio } from "../app/niza-chat-audio-db.ts";
 import { chatTurnMessages } from "../components/use-niza-chat-history.ts";
 import { byteRange } from "../lib/byte-range.ts";
 const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
@@ -49,13 +49,20 @@ test("envíos simultáneos del mismo audio dejan un solo archivo",async()=>{
 test("al eliminar la conversación se borra el audio; si no se puede borrar, la conversación queda",async()=>{
   const {db,sql,files,bucket}=setup(),c=await createConversation(db,owner),turn=crypto.randomUUID();
   await beginTurn(db,owner,c.id,turn,"Hola");await saveChatAudio(db,bucket,owner,c.id,turn,note);
-  await deleteChatAudio(db,bucket,others[0],c.id);assert.equal(files.size,1,"otro usuario no borra");
-  await assert.rejects(deleteChatAudio(db,{async delete(){throw new Error("R2");}},owner,c.id));
-  await assert.rejects(deleteChatAudio(db,undefined,owner,c.id));
-  await deleteChatAudio(db,bucket,owner,c.id);await deleteConversation(db,owner,c.id);
+  assert.equal(await deleteConversationWithAudio(db,bucket,others[0],c.id),false);assert.equal(files.size,1,"otro usuario no borra");
+  await assert.rejects(deleteConversationWithAudio(db,{async delete(){throw new Error("R2");}},owner,c.id));
+  await assert.rejects(deleteConversationWithAudio(db,undefined,owner,c.id));
+  assert.ok(await conversation(db,owner,c.id));
+  assert.equal(await deleteConversationWithAudio(db,bucket,owner,c.id),true);
   assert.equal(files.size,0);assert.equal(sql.prepare("SELECT count(*) AS n FROM niza_chat_audio").get().n,0);
-  const route=read("app/api/niza/chat/history/route.ts");
-  assert.ok(route.indexOf("await deleteChatAudio(")<route.indexOf("await deleteConversation("));
+});
+test("un audio que llega mientras se elimina la conversación también se borra",async()=>{
+  const {db,files,bucket}=setup(),c=await createConversation(db,owner),[one,two]=[crypto.randomUUID(),crypto.randomUUID()];
+  await beginTurn(db,owner,c.id,one,"Hola");await beginTurn(db,owner,c.id,two,"Otra");await saveChatAudio(db,bucket,owner,c.id,one,note);
+  let late=true;
+  const racing={...bucket,async delete(keys){await bucket.delete(keys);if(late){late=false;assert.equal(await saveChatAudio(db,bucket,owner,c.id,two,note),true);}}};
+  assert.equal(await deleteConversationWithAudio(db,racing,owner,c.id),true);
+  assert.equal(files.size,0);assert.equal(await conversation(db,owner,c.id),null);
 });
 test("si la conversación se elimina durante la subida, el archivo no queda suelto",async()=>{
   const {db,files,bucket}=setup(),c=await createConversation(db,owner),turn=crypto.randomUUID();

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getChatGPTUser, personalIdOf, spaceRoleOf } from "@/app/chatgpt-auth";
-import { beginTurn, conversation, createConversation, deleteConversation, exportTurnPage, listConversations, pageTurns, validChatId, validChatText } from "@/app/niza-chat-history-db";
-import { deleteChatAudio, withChatAudio } from "@/app/niza-chat-audio-db";
+import { beginTurn, conversation, createConversation, exportTurnPage, listConversations, pageTurns, validChatId, validChatText } from "@/app/niza-chat-history-db";
+import { deleteConversationWithAudio, withChatAudio } from "@/app/niza-chat-audio-db";
 import { ensureChatHistory } from "@/app/niza-chat-history-schema";
 
 export const runtime = "edge";
@@ -81,8 +81,7 @@ export async function DELETE(request: Request) {
     if (!session) return json({ error: "Acceso no permitido." }, 403);
     const id = new URL(request.url).searchParams.get("id");
     if (!validChatId(id)) return json({ error: "Conversación inválida." }, 400);
-    await deleteChatAudio(session.db, env.BUCKET, session.owner, id);
-    if (!await deleteConversation(session.db, session.owner, id)) return json({ error: "Conversación no encontrada." }, 404);
+    if (!await deleteConversationWithAudio(session.db, env.BUCKET, session.owner, id)) return json({ error: "Conversación no encontrada." }, 404);
     return json({ ok: true });
   } catch { return unavailable(); }
 }

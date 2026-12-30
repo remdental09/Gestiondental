@@ -45,8 +45,9 @@ export async function pageTurns(db: ChatDb, o: ChatOwner, id: string, before: nu
   const rows = await all<ChatTurn>(db, "SELECT seq,turn_id,user_text,assistant_text,status,created_at,completed_at FROM niza_chat_turns WHERE conversation_id=? AND (? IS NULL OR seq<?) AND " + turnOwned + " ORDER BY seq DESC LIMIT ?", id, before, before, o.space, o.user, size + 1);
   return { rows: rows.slice(0, size).reverse(), next: rows.length > size ? rows[size - 1].seq : null };
 }
+/** No elimina mientras queden audios anotados: así uno que llegó a último momento no deja su archivo suelto. */
 export async function deleteConversation(db: ChatDb, o: ChatOwner, id: string) {
-  return changed(await run(db, "DELETE FROM niza_chat_conversations WHERE id=? AND " + owned, id, o.space, o.user));
+  return changed(await run(db, "DELETE FROM niza_chat_conversations WHERE id=? AND NOT EXISTS(SELECT 1 FROM niza_chat_audio a WHERE a.conversation_id=niza_chat_conversations.id) AND " + owned, id, o.space, o.user));
 }
 export async function beginTurn(db: ChatDb, o: ChatOwner, id: string, turnId: string, text: string) {
   if (!validChatId(id) || !validChatId(turnId) || !validChatText(text)) return false;

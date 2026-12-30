@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { NIZA_CHAT_DDL } from "../app/niza-chat-history-schema.ts";
 import { beginTurn, claimChatStep, conversation, createConversation, deleteConversation, exportTurnPage, finishChatStep, listConversations, pageTurns, recentContextTurns, validChatId } from "../app/niza-chat-history-db.ts";
+import { NIZA_CHAT_AUDIO_DDL } from "../app/niza-chat-audio-db.ts";
 import { chatContext } from "../lib/niza-chat-context.ts";
 import { NizaTextChannel } from "../lib/niza-text-channel.ts";
 
@@ -13,7 +14,7 @@ function database() {
   const migration = readFileSync(new URL("../drizzle/0076_niza_chat_history.sql", import.meta.url), "utf8");
   const statements = migration.split("--> statement-breakpoint").map(s=>s.trim()).filter(Boolean);
   assert.deepEqual(NIZA_CHAT_DDL, statements);
-  for (const statement of statements) sql.exec(statement);
+  for (const statement of [...statements, NIZA_CHAT_AUDIO_DDL]) sql.exec(statement);
   const db = { prepare(query) {
     let args=[];
     return {

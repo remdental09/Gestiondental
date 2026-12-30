@@ -645,6 +645,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [chatHistory, setChatHistory] = useState<{id?:string;role:"user"|"assistant";text:string;source:"voice"|"text";at?:string;audio?:ChatNote}[]>([]);
   // Audio del mensaje hablado: se adjunta solo al mensaje con ese mismo texto y en esa conversación.
   const chatNoteRef=useRef<{conversation:string|null;text:string;blob:Blob;note:ChatNote}|null>(null);
+  const chatNoteUrls=useRef(new Set<string>());
+  // Libera la grabación local cuando su mensaje ya no está o pasó a leerse del servidor.
+  useEffect(()=>{
+    const used=new Set(chatHistory.map(item=>item.audio?.src));
+    for(const url of chatNoteUrls.current)if(!used.has(url)&&url!==chatNoteRef.current?.note.src){URL.revokeObjectURL(url);chatNoteUrls.current.delete(url);}
+  },[chatHistory]);
+  useEffect(()=>{const urls=chatNoteUrls.current;return ()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();};},[]);
   // Lo que Niza preguntó justo antes de este mensaje: un «sí» escrito contesta a eso.
   const chatHistoryRef=useRef(chatHistory);chatHistoryRef.current=chatHistory;
   const chatAskedRef=useRef("");
@@ -792,6 +799,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   /** Mensaje hablado en el chat, ya transcrito. Lo que no se pueda enviar queda en la caja. */
   const receiveChatVoice = (text:string, send:boolean, audio:{blob:Blob;ms:number}|null) => {
     chatNoteRef.current=send && audio ? {conversation:archive.selectedId(),text,blob:audio.blob,note:{src:URL.createObjectURL(audio.blob),ms:audio.ms}} : null;
+    if(chatNoteRef.current)chatNoteUrls.current.add(chatNoteRef.current.note.src);
     setChatText(text);setError("");lastActivityAtRef.current=Date.now();
     if (send && chatBusyRef.current && !isStopUiOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
     else if (send || text.length>4000) submitChat(text);
