@@ -293,6 +293,10 @@ export class Measure {
       const signal=rejected&&(status===401||status===403||v.reason==="permission")?"permission":
         rejected&&(status===409||v.reason==="stale_revision"||v.reason==="source_changed")?"conflict":
         rejected&&v.reason==="timeout"?"timeout":cause(result,points,typeof navigator==="undefined"||navigator.onLine!==false);
+      // Solo evidencia de diagnóstico. No modifica clasificación, permisos ni resultados.
+      if(v.recovered===true)this.step("receipt_recovered","ok");
+      if(v.previouslyVerified===true||v.replayed===true||v.duplicate===true||v.alreadySaved===true)this.step("receipt_previous","ok");
+      if((v.reason==="same_turn_retry"||v.reason==="patient_mismatch")&&!points.some(p=>p.stage===v.reason))this.step(v.reason,"blocked");
       this.publish(result,this.providerError&&signal==="unknown"?"model":signal);
     }catch{this.publish("unknown","invalid_response");}
   }

@@ -6,6 +6,9 @@ import type {Operation,Result,Signal,Tool} from "./niza-operations.ts";
 import type {Point} from "./niza-operation-voice.ts";
 
 export const intentStages={
+  order_once:"Orden sin reintento observado",order_followup:"Orden con reintento o intervención",
+  order_disruption:"Interrupción de la orden",order_elapsed:"Tiempo hasta comprobar la acción",
+  receipt_recovered:"Resultado recuperado por comprobante",receipt_previous:"Resultado de una ejecución anterior",
   multiple_attempts:"Varios intentos para la misma orden",multiple_goals:"Turno con varias órdenes",voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
   voice_unclear:"Intención no identificada",voice_overflow:"Lista de herramientas parcial",
   agenda_early_claim:"Anuncio anterior al recibo de agenda",early_claim:"Anuncio anterior al recibo de la acción",agenda_opposite_claim:"La respuesta anuncia el cambio de agenda contrario",
@@ -80,9 +83,9 @@ function catalogGoal(part:string,catalog:Catalog){
   return labels.get(request);
 }
 type Mode=Operation["mode"];
-type Call={signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
+type Call={proof?:boolean;finished?:number;disrupted?:boolean;previous?:boolean;unsafe?:boolean;signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={agenda?:"want_block_day"|"want_unlock_day";all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
+type Turn={continuation?:boolean;id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
@@ -285,11 +288,35 @@ function explainCall(item:IntentReport,goal:Goal|undefined,matched:Call[]){
     ["failed","blocked","interrupted","mismatch","unverified","mail_failed","mail_unknown"].includes(call.result??""))
     item.points.push({stage:`origin_${call.signal}`,code:"blocked",ms:0});
 }
+// El cierre del turno puede demorarse hasta la siguiente frase. Medir hasta el
+// efecto observado, sin deducir reintentos por proximidad entre dos órdenes.
+function measureOrder(item:IntentReport,t:Turn,goal:Goal,matched:Call[]){
+  if(["waiting","cancelled","intent_unclear"].includes(item.result)||item.signal==="human_stop"||item.signal==="record_stop")return;
+  const calls=t.calls.filter(c=>matched.includes(c)||c.result==="retrying"&&match(goal,c));
+  if(calls.some(c=>c.signal==="human_stop"||c.signal==="record_stop"))return;
+  const hit=calls.find(c=>evidence(goal,c));
+  const disrupted=calls.filter(c=>c.disrupted);
+  const repeated=t.continuation||calls.length>1||disrupted.length>0||calls.some(c=>c.previous);
+  const confirmed=item.result==="intent_met"&&item.signal==="none"&&!!hit&&hit.proof&&!hit.previous&&
+    !calls.some(c=>c.unsafe||c.flow&&hit.flow&&c.flow!==hit.flow)&&calls.filter(c=>evidence(goal,c)).length===1;
+  item.points.push({stage:repeated?"order_followup":"order_once",code:confirmed?"ok":"failed",ms:0});
+  if(disrupted.length||item.result==="interrupted"){
+    const resumed=confirmed&&disrupted.length>0&&disrupted.every(c=>c===hit||
+      c.tool===hit.tool&&c.flow&&c.flow===hit.flow&&c.finished!==undefined&&c.finished<=hit.start);
+    item.points.push({stage:"order_disruption",code:resumed?"ok":"failed",ms:0});
+  }
+  // No sumar tiempos simultáneos ni atribuir solo la última parte de una confirmación.
+  if(confirmed&&!t.continuation&&t.goals.length===1&&hit.finished!==undefined){
+    const ms=Math.round(hit.finished-t.start);
+    if(ms>0&&ms<=300000)item.points.push({stage:"order_elapsed",code:"ok",ms});
+  }
+}
 function chatOrder(t:Turn,reason?:Signal){
   const item=assess(t,reason);
-  if(t.goals.length!==1||item.result==="intent_met")return item;
+  if(t.goals.length!==1)return item;
   const calls=t.calls.filter(c=>!c.tool.startsWith("stall_")&&c.result!=="redirected"&&c.result!=="retrying");
   const matched=calls.filter(c=>match(t.goals[0],c));
+  measureOrder(item,t,t.goals[0],matched);
   explainCall(item,t.goals[0],matched);
   for(const c of calls){
     if(item.points.length>=31){item.points.push({stage:"voice_overflow",code:"uncertain",ms:0});break;}
@@ -346,6 +373,7 @@ function voiceOrders(t:Turn,reason?:Signal):IntentReport[]{
     if(t.goals.length>1&&item.points.length<29)item.points.push({stage:"multiple_goals",code:"ok",ms:0});
     // Las llamadas no reservadas también pueden ser reintentos con otro motivo de fallo.
     const attempts=[...calls,...[...available].filter(other=>match(goal,other))];
+    measureOrder(item,t,goal,attempts);
     explainCall(item,goal,attempts);
     return annotate(item,calls,i===0?[...available]:[]);
   });
@@ -431,7 +459,10 @@ export class IntentMonitor {
     const pending=this.pending;
     this.pending=undefined;
     if(cancel){t.goals=[];t.cancelled=true;return;}
-    t.goals=pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)?pending.goals:goalsOf(s,this.catalog);
+    if(pending&&pending.until>Date.now()&&/^(?:si|dale|confirmo|adelante|hazlo|correcto)[.! ]*$/.test(s)){
+      t.goals=pending.goals;
+      t.continuation=true;
+    }else t.goals=goalsOf(s,this.catalog);
     this.arm(t,t.responses?.size||t.calls.some(c=>!c.result)?180000:45000);
   }
   // Un cierre tardío del proveedor pertenece al turno identificado, nunca confirma ni vuelve a lanzar acciones.
@@ -471,6 +502,14 @@ export class IntentMonitor {
     return (op:Operation)=>{
       if(t.closed||op.result==="running")return;
       c.result=op.result;c.flow=op.flow;c.signal=op.signal;
+      c.finished=performance.now();
+      c.disrupted=op.signal!=="human_stop"&&op.signal!=="record_stop"&&(op.result==="interrupted"||
+        ["timeout","offline","connection","audio"].includes(op.signal)||
+        op.points.some(p=>p.stage==="receipt_recovered"||p.code==="timeout"||p.code==="network_or_exception"||p.code==="http_5xx"));
+      c.proof=op.points.some(p=>p.code==="ok"&&(p.stage==="effect"||p.stage==="post_read"))&&
+        (!op.requested||op.requested===op.confirmed&&op.confirmed===op.checked);
+      c.previous=op.result==="mail_previous"||op.points.some(p=>p.stage==="receipt_previous");
+      c.unsafe=op.points.some(p=>["same_turn_retry","patient_mismatch","order_target","edit_step_patient","unlock_patient"].includes(p.stage));
       c.checked=op.signal==="none"&&(op.result==="verified"||op.points.some(p=>p.stage==="effect"&&p.code==="ok"));
       if(t.ending)this.end(t,t.ending==="none"?undefined:t.ending);
       else if(!t.responses?.size&&t.calls.every(v=>v.result))this.arm(t,45000);

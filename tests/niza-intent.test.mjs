@@ -29,7 +29,7 @@ test("éxito anunciado sin llamada, filtro, recepción y ausencia de texto ident
     assert.equal(row.mode,mode);
     assert.equal(row.result,"unsupported_claim");
     assert.ok(issues.includes(row.result));
-    assert.deepEqual(row.points.map(p=>p.stage),["want_save_budget","said_done"]);
+    assert.deepEqual(row.points.map(p=>p.stage),["want_save_budget","said_done","order_once"]);
     assert.doesNotMatch(JSON.stringify(row),/PRIVADO|98765432|guardé|Folio/);
     const req=new Request("https://example.test/api/live/operations",{method:"POST",headers:{origin:"https://example.test","content-type":"application/json"},body:JSON.stringify([row])});
     assert.deepEqual(await parseBatch(req),[row]);

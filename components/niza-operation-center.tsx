@@ -8,6 +8,7 @@ import { initial, periods, stats, type Report, type ReportFilter } from "@/lib/n
 import { extraStages, kinds } from "@/lib/niza-operation-voice";
 import { traceCodeLabels } from "@/lib/live-diagnostic-trace";
 import {EngineHealth} from "./niza-engine-health";
+import { NizaImpact } from "./niza-impact";
 import { SidebandPilot } from "./niza-sideband-pilot";
 import { NizaVisualIncidents } from "./niza-visual-incidents";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
@@ -165,6 +166,7 @@ export function NizaOperationCenter(){
     {error&&<p role="alert">No se pudo consultar el diagnóstico. Vuelve a actualizar.</p>}
     {!error&&!report&&<p role="status">Consultando registros…</p>}
     {report&&<>
+      <NizaImpact key={JSON.stringify([filter,refresh])} filter={filter}/>
       {total.mismatch>0&&<div className="nd-line nd-note"><strong>Alta prioridad · {total.mismatch} con discrepancias al releer</strong>
         <button type="button" onClick={()=>change("status","mismatch")}>Ver discrepancias</button></div>}
       {filter.area==="intentions"&&<p className="nd-meta">Señales orientativas para órdenes reconocidas. Una aclaración o una confirmación pendiente no es una omisión. Revisa el recorrido antes de repetir una acción.</p>}
