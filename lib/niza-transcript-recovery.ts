@@ -12,6 +12,8 @@ const nativeGrace=450, maxAge=4500;
 const ANSWER_GAP=RATE*.1, ANSWER_TAIL=RATE*.45;
 type CaptureLoss="capture_early"|"capture_overlap"|"capture_output"|"capture_short"|"capture_limit"|"capture_interrupted"|"capture_turn";
 export const recoveryDeadlineMs=8500;
+// Espera máxima por una respuesta cortada por otra voz. Al vencer, todo sigue como si no hubiera respaldo.
+export const cutAnswerWaitMs=4500;
 // Permitir el final nativo tardío incluso si ya terminó el respaldo. No renueva permisos.
 export const reviewFinalWaitMs=18000;
 const clipWait=(clip:Clip)=>clip.isolatedAnswer||clip.stamp?.review?reviewFinalWaitMs:recoveryDeadlineMs;
@@ -67,6 +69,8 @@ type RecoveryEnv={
   unverifiedVoice?:()=>void;
   observeOverlap?:(state:"observed"|"preserved"|"discarded")=>void;
   suspendAuthority:()=>void;
+  /** Lo que decía una respuesta cuyo respaldo cortó otra voz. Solo sirve para retirar el permiso; nunca lo concede. */
+  cutAnswer?:(answer:{question:string;turn:number},text:string)=>void;
 };
 /** Un solo segmento candidato, sin cola, sin almacenamiento y una sola solicitud por segmento. */
 export class TranscriptRecovery {
@@ -110,6 +114,7 @@ export class TranscriptRecovery {
       c.scope===this.env.scope()&&!/^(?:s|si|no|ok|dale|confirmo|autorizo|adelante|espera|detente|cancela|mejor no)(?: |$)/.test(normalized(c.recoveredText??c.stamp.partial)));
   }
   private priorTurn?:number;
+  private cut?:{clip:Clip;scope:string;until:number;controller:AbortController};
   private ambiguous=false;
   private env:RecoveryEnv;
   constructor(env:RecoveryEnv){this.env=env;}
@@ -117,14 +122,44 @@ export class TranscriptRecovery {
     const attempt=c.attempt;if(!attempt)return;
     this.env.observe(state,{id:attempt.id,ms:Math.max(0,Math.round(this.env.now()-attempt.started)),reason});
   }
-  private erase(){
+  // Otra voz corta el respaldo de una respuesta («Sí, no guardes» que Live entregó como «Sí»). Lo ya grabado, siempre
+  // anterior a esa voz, se termina de transcribir solo para saber si negaba. Pierde toda autoridad para aceptar.
+  private keepCut(){
+    const c=this.clip,now=this.env.now(),stamp=c?.stamp??c?.isolatedAnswer;
+    if(!this.env.cutAnswer||!c?.question||!stamp||this.finished||c.voiced<MIN_VOICE||this.cut||
+       !this.env.valid()||c.scope!==this.env.scope()||c.question!==this.env.question?.())return false;
+    const inFlight=this.pending,controller=inFlight??new AbortController();
+    const cut={clip:c,scope:c.scope,until:now+cutAnswerWaitMs,controller};
+    this.cut=cut;
+    if(!inFlight){
+      const wave=recoveryWave(c.frames,c.samples);
+      const timeout=setTimeout(()=>controller.abort(),cutAnswerWaitMs);
+      void this.env.transcribe(wave,Math.round(c.samples/RATE*1000),controller.signal)
+        .then(text=>this.hearCut(c,stamp,text),()=>undefined)
+        .finally(()=>{clearTimeout(timeout);if(this.cut===cut)this.cut=undefined;});
+    }
+    return true;
+  }
+  private hearCut(c:Clip,stamp:RecoveryStamp,text:string){
+    const cut=this.cut;
+    if(cut?.clip!==c)return;
+    this.cut=undefined;
+    if(!c.question||cut.controller.signal.aborted||!this.env.valid()||cut.scope!==this.env.scope()||text.length>600)return;
+    // Sin palabras de Live, el turno de la respuesta es el siguiente al de la pregunta.
+    this.env.cutAnswer?.({question:c.question,turn:stamp.partial?stamp.turn:stamp.turn+1},text);
+  }
+  private dropCut(){this.cut?.controller.abort();this.cut=undefined;}
+  /** Falta saber si la respuesta que otra voz cortó era una negativa. */
+  hearingCut(){return !!this.cut&&this.env.now()<this.cut.until&&this.env.valid()&&this.cut.scope===this.env.scope();}
+  private erase(keep=false){
     if(this.clip?.attempt&&this.pending&&!this.finished)this.observe(this.clip,"discarded","cancelled");
-    this.pending?.abort();this.pending=undefined;
+    if(!keep||!this.keepCut())this.pending?.abort();
+    this.pending=undefined;
     this.clip=undefined;this.early=undefined;this.pre=[];this.preSamples=0;this.lastPartial=0;this.requested=false;
     this.finished=false;
   }
-  cancel(){this.armed=undefined;this.erase();this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
-  interrupt(stage:CaptureLoss="capture_interrupted"){if(this.clip||stage!=="capture_interrupted")this.lost(stage);this.env.suspendAuthority();this.cancel();}
+  cancel(keep=false){this.armed=undefined;this.erase(keep);this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
+  interrupt(stage:CaptureLoss="capture_interrupted"){if(this.clip||stage!=="capture_interrupted")this.lost(stage);this.env.suspendAuthority();this.cancel(true);}
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(hasWords=true){if(hasWords)this.cancel();}
   speechStart(){
@@ -135,7 +170,7 @@ export class TranscriptRecovery {
     if(c?.failed&&this.finished&&c.ended&&!this.blocked&&this.quietSamples>=PRE&&
        c.stamp&&!c.question&&!c.stamp.review&&!this.env.question?.()&&
        this.env.valid()&&c.scope===this.env.scope())return;
-    if(c?.stamp){this.lost("capture_turn");this.cancel();}
+    if(c?.stamp){this.lost("capture_turn");this.cancel(true);}
   }
   private ordinary(c:Clip){
     const s=c.stamp;
@@ -156,6 +191,7 @@ export class TranscriptRecovery {
   // Invalida un turno anterior ante cambios de ficha, sesión, pausa, entrevista ajena o audio interrumpido.
   frame(samples:Int16Array,voice:boolean,isolated:boolean,knownOutput=true){
     const now=this.env.now(),scope=this.env.scope();
+    if(this.cut&&(!this.env.valid()||this.cut.scope!==scope))this.dropCut();
     if(!this.env.valid()){this.interrupt();return;}
     if(!isolated&&!knownOutput){
       if(voice&&!this.overlap)try{this.env.observeOverlap?.(this.clip&&!this.finished?"discarded":"observed");}catch{/* Solo diagnóstico. */}
@@ -194,7 +230,7 @@ export class TranscriptRecovery {
         const tail=c.samples-c.lastVoice;
         if(c.question&&c.stamp&&c.question===this.env.question?.()&&c.scope===scope&&tail>=ANSWER_TAIL){
           this.seal(c,now+(QUIET-tail)*1000/RATE);
-        }else{this.lost("capture_output");this.cancel();}
+        }else{this.lost("capture_output");this.cancel(true);}
       }else if(!c)this.cancel();
       this.armed=this.overlap?undefined:this.env.isolatedAnswer?.()??undefined;
       this.tick();
@@ -218,7 +254,7 @@ export class TranscriptRecovery {
       if(this.clip){
         this.priorTurn=this.clip.stamp?.turn;
         this.ambiguous=true;
-        this.erase();
+        this.erase(true);
       }
       const fast=!!this.armed;this.armed=undefined;this.loss=undefined;
       this.env.newVoice();
@@ -266,7 +302,7 @@ export class TranscriptRecovery {
       if(!newTurn||this.priorTurn===undefined||this.priorTurn===stamp.turn){this.cancel();return;}
       this.ambiguous=false;this.priorTurn=undefined;
     }
-    if(c.stamp&&c.stamp.turn!==stamp.turn){this.cancel();return;}
+    if(c.stamp&&c.stamp.turn!==stamp.turn){this.cancel(true);return;}
     if(this.requested){
       // El cierre asíncrono conserva esta misma copia. Exigir el prefijo más reciente
       // al aceptar el audio, sin lanzar otra petición ni cambiar una confirmación.
@@ -305,7 +341,7 @@ export class TranscriptRecovery {
     if(!c.stamp&&c.isolatedAnswer&&c.samples<=RATE*8){
       c.stamp=c.isolatedAnswer;c.deadline=now+clipWait(c);
     }
-    if(!c.stamp)return;
+    if(!c.stamp||this.hearingCut())return; // Una transcripción a la vez.
     const stamp=c.stamp;
     if(!this.same(c,stamp)){this.lost("capture_turn");this.cancel();return;}
     this.requested=true;
@@ -320,6 +356,7 @@ export class TranscriptRecovery {
         // Al reanudar una pestaña, la promesa puede resolverse antes que el temporizador.
         if(controller.signal.aborted||c.deadline!==undefined&&this.env.now()>=c.deadline)
           throw new RecoveryError("timeout");
+        if(this.cut?.clip===c){this.hearCut(c,stamp,text);return;}
         if(!this.same(c,stamp))return;
         if(c.fragmentOnly){
           if(!compatibleRecovery(stamp.partial,text)){this.observe(c,"discarded","incompatible");return;}
@@ -345,6 +382,7 @@ export class TranscriptRecovery {
       }
       finally{
         clearTimeout(timeout);
+        if(this.cut?.clip===c)this.cut=undefined;
         if(this.clip===c){this.finished=true;this.pending=undefined;c.frames=[];}
       }
     })();

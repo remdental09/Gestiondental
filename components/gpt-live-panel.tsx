@@ -1967,6 +1967,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const settleSpeech=async()=>{
         // El respaldo de audio corre mientras se relee la ficha: si oyó un «no», llega antes de escribir.
         const answering=()=>!!transcriptRecovery&&(transcriptRecovery.has(budgetTurnRef.current)||
+          transcriptRecovery.hearingCut()||
           !!voiceConfirmations.active()&&transcriptRecovery.receiving(voiceConfirmations.active()!.id));
         for(let waited=0;transcriptFreshRef.current&&waited<1500||answering()&&waited<4000;waited+=50)await new Promise<void>(resolve=>window.setTimeout(resolve,50));
       };
@@ -2000,6 +2001,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           if(recoveryValid()&&recoveryScope()===stamp.scope&&stamp.turn===budgetTurnRef.current&&
               (!budgetTranscriptFinalRef.current||recoveredAuthorityTurn===stamp.turn))
             setVoiceFragment({scope:stamp.scope,turn:stamp.turn,text});
+        },
+        cutAnswer:(answer,text)=>{
+          // Otra voz tapó la respuesta. Si negaba, se retira el permiso; un «sí» recuperado así no autoriza nada.
+          const reply=reviewReplyRef.current;
+          if(!reply.awaits(answer.question)||!withdrawsReviewSave(text))return;
+          // «No… sí, guárdala»: lo que se contestó después reemplaza a la respuesta cortada.
+          if(budgetTurnRef.current>answer.turn&&reply.replaced(utteranceRef.current))return;
+          reply.recovered(text);reviewWithdrawalsRef.current++;
         },
         unverifiedVoice:clearManualOnSpeech,suspendAuthority:()=>invalidateRecoveredAuthority(false,true),
         observe:(state,detail)=>monitor.audioObservation(intentMode(),state==="requested"?"audio_recovery_requested":state==="recovered"?"audio_recovery_completed":detail?.reason?`audio_recovery_${detail.reason}`:"audio_recovery_unresolved",state==="recovered"?"ok":state==="failed"?"failed":"uncertain",detail),
@@ -2491,11 +2500,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const answering=()=>!!answerId&&!!transcriptRecovery&&(transcriptRecovery.has(budgetTurnRef.current)||transcriptRecovery.receiving(answerId));
                 const undecided=()=>{
                   const reason=problem();
+                  // Otra voz cortó la respuesta: antes de actuar, saber si negaba.
+                  if(!reason&&transcriptRecovery?.hearingCut())return true;
                   // Una voz recién oída puede ser un «no»: sus palabras tienen un momento para llegar.
                   if(!reason&&(unlockReply||isDelivery(policy.tool))&&answering())return true;
                   return reason==="review_turn_same"||reason==="review_reply_not_affirmative"||!reason&&(transcriptFreshRef.current||performance.now()-localVoiceAt<1500||!speechSettled(600)||reply.wordless&&answering());
                 };
-                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current?4500:2500)){
+                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current||transcriptRecovery?.hearingCut()?4500:2500)){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
