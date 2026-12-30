@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { askVoiceConfirmation, describeLiveWrite, lateVoiceAffirmation, mobileVoiceQuestions, takeVoiceConfirmation, voiceWithdrawal } from "../lib/live-voice-confirm.ts";
 import { VoiceConfirmationTurns } from "../lib/niza-coordination.ts";
 import { ReviewReply, sameReviewAnswer } from "../lib/niza-review-acceptance.ts";
+import { confirmsUnlock, reopensUnlock } from "../lib/niza-unlock-reply.ts";
 import { TranscriptRecovery } from "../lib/niza-transcript-recovery.ts";
 
 const tool="remove_agenda_block";
@@ -58,9 +59,12 @@ test("8a31fb7a · misma pregunta, sin doble avance al retirar el audio recuperad
   s.switch();assert.equal(s.c.active(),undefined);s.c.revoke();
 });
 
-test("el rescate solo completa el mismo verbo, nunca cambia la respuesta",()=>{
+test("el rescate vale si el audio completo confirma y el parcial no lo contradice",()=>{
+  // 30-dic: es el mismo audio. Un comienzo mal oído («Se», «Sí») no descarta la respuesta completa.
+  for(const [p,f] of [["Sí","Desbloquéalo"],["Se","Sí, desbloquéalo"],["Desbloque","Sí, desbloquea el 7 de julio"]])
+    assert.ok(sameReviewAnswer(p,f,tool,question),p+" / "+f);
   assert.ok(sameReviewAnswer("Sí, quita el blo","Sí, quita el bloqueo",tool));
-  for(const [p,f] of [["No","Sí"],["Sí, pero","Sí"],["Sí","Desbloquéalo"],["Sí, quita","No lo quites"],["¿Sí?","Sí"],["Sí","Sí, a las cuatro"]])
+  for(const [p,f] of [["No","Sí"],["Sí, pero","Sí"],["El 8 de julio","Sí"],["Sí, quita","No lo quites"],["¿Sí?","Sí"],["Sí","Sí, a las cuatro"]])
     assert.equal(sameReviewAnswer(p,f,tool),false);
 });
 
@@ -123,3 +127,38 @@ for(const [flow,backupAt,completed,gateAt,cause] of rejections){
     }
   });
 }
+
+// 30-dic-2026, 9:55 a 9:56 (iPhone, manos libres): la segunda propuesta se rechazó tres veces y Niza quedó callada.
+// El registro no guarda la frase; estas son de laboratorio y cubren cada causa.
+const offer=describeLiveWrite(tool,{...args,day:"2026-12-31",reason:"Año nuevo"}),today="2026-12-30";
+test("la respuesta se coteja con la pregunta, no con una lista de frases",()=>{
+  for(const t of ["Sí po","Claro","Correcto","Ya po","Sí, desbloquea el jueves","Desbloquea el jueves 31 de diciembre","Quita ese","Sí, bórralo","Sí, el de las diez",
+    "Sí, el de año nuevo","Sí, mañana","Sí, porque no viajo","Sí, de diez a once","Te dije que sí","Sí, desbloquea el 31 en el Box A","Quiero que lo desbloquees","¿Me desbloqueas el jueves?","¿Puedes desbloquear el jueves?"])
+    assert.ok(confirmsUnlock(t,offer,today),t);
+  for(const t of ["","Gracias","Perfecto","¿Sí?","¿Lo desbloqueo?","¿Cómo puedes desbloquear el jueves?","Sí, desbloquea el viernes","Sí. Desbloquea también el viernes","Sí, el 30","Sí, a las diez",
+    "Sí, el de las once","Sí, solo ese día","Sí, Box B","Quita la cita","Sí, déjalo bloqueado","Sí, si puedes","Sí, pasado mañana","Sí, ya no quiero","Sí, está bloqueado","Sí, porque mejor el viernes","Los dos","Que no lo quites",offer])
+    assert.ok(!confirmsUnlock(t,offer,today),t);
+});
+test("un «sí» ya dado sigue en pie tras otra frase, salvo que la niegue o cambie la propuesta",()=>{
+  for(const [later,stands] of [["Gracias",true],["Abra la boca, por favor",true],["Sí",true],["No, espera",false],["Mejor el viernes",false],["El 8 de julio",false],["Solo la tarde",false],["Déjalo",false]]){
+    const s=session();
+    s.next();s.hear("Sí");s.next();s.hear(later);
+    assert.equal(!(s.c.unlockProblem(s.call,undefined)??s.reply.problem(s.id)),stands,later);
+    s.c.revoke();
+  }
+  // En la misma frase, lo que sigue al «sí» se lee completo.
+  const s=session();s.next();s.hear("Sí");s.hear("Sí, está bloqueado");assert.ok(s.reply.problem(s.id));s.c.revoke();
+  assert.ok(reopensUnlock("Mejor el viernes",offer,today));assert.ok(!reopensUnlock("Sí, el jueves",offer,today));
+});
+test("cada respuesta que no se entiende permite volver a preguntar; un reintento sin voz nueva no",()=>{
+  const s=session();
+  for(const t of ["¿Qué día es?","Eh, bueno, a ver","¿Cuál?"]){
+    s.next();s.hear(t);
+    assert.ok(s.reply.problem(s.id),t);
+    assert.equal(s.c.clarifyUnlock(s.id),true,t);
+    assert.equal(s.c.clarifyUnlock(s.id),false,t);
+  }
+  s.next();s.hear("Sí, desbloquéalo");
+  assert.equal(s.c.unlockProblem(s.call,undefined)??s.reply.problem(s.id),undefined);
+  assert.equal(takeVoiceConfirmation(tool,s.call),true);s.c.revoke();
+});

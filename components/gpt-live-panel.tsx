@@ -140,6 +140,7 @@ import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-
 import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
+import {confirmsUnlock} from "@/lib/niza-unlock-reply";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
 import {agendaRoute,agendaWrite} from "@/lib/niza-agenda-route";
 import { directDayOrder, ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
@@ -1899,18 +1900,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       }
       const inputTurns=new LiveInputTurns();
       // La pregunta escrita vigente: su «sí» debe ser un mensaje posterior, de la misma ficha.
-      let chatOffer:{id:string;name:string;args:Record<string,unknown>;turn:number;scope:number;patient?:number;origin?:string}|undefined;
+      let chatOffer:{id:string;name:string;args:Record<string,unknown>;turn:number;scope:number;patient?:number;origin?:string;question?:string}|undefined;
       const chatAnswer=(id:unknown)=>{
         const o=chatOffer;
         return o&&startsInChat&&o.id===id&&o.scope===handoffScope.current&&o.patient===screenRef.current?.patientId&&
-          budgetTurnRef.current===o.turn+1&&lateVoiceAffirmation(o.name,utteranceRef.current)&&
+          budgetTurnRef.current===o.turn+1&&(o.name==="remove_agenda_block"?confirmsUnlock(utteranceRef.current,o.question):lateVoiceAffirmation(o.name,utteranceRef.current))&&
           pendingVoiceConfirmation(o.name,{...o.args,confirmationId:o.id})?o:undefined;
       };
       const createVoiceConfirmation:typeof voiceConfirmations.ask = (name,args,question,now,pendingDrafts)=>{
         if(startsInChat&&name!=="discard_budget_draft"&&name!=="save_clinical_review"){
           voiceConfirmations.revoke();
           const offer=standardVoiceQuestion(name,args,question,now);
-          chatOffer={id:offer.confirmationId,name,args,turn:budgetTurnRef.current,scope:handoffScope.current,patient:screenRef.current?.patientId};
+          chatOffer={id:offer.confirmationId,name,args,question:offer.question,turn:budgetTurnRef.current,scope:handoffScope.current,patient:screenRef.current?.patientId};
           return offer;
         }
         const previous=voiceConfirmations.active();
@@ -2022,7 +2023,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           if(!asked)return false;
           reviewReplyRef.current.recovered(full);
           if(withdrawsReviewSave(full))reviewWithdrawalsRef.current++;
-          return reviewReplyRef.current.completesDelivery(asked.id,partial,full)||sameReviewAnswer(partial,full,asked.name);
+          return reviewReplyRef.current.completesDelivery(asked.id,partial,full)||sameReviewAnswer(partial,full,asked.name,asked.offer.question);
         },
         observeOverlap:state=>monitor.channelEvent(state==="preserved"?"backup_overlap_preserved":state==="discarded"?"backup_overlap_discarded":"backup_overlap"),
         fragment:(stamp,text)=>{
@@ -2565,7 +2566,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   observe("confirmation_direct","ok",waited);
                 }else{
                   const unanswered=reason==="review_turn_same";
-                  const unclear=unanswered||reason==="review_reply_not_affirmative"||reason==="review_final_missing";
+                  const unclear=unanswered||reason==="review_reply_not_affirmative"||reason==="review_final_missing"||
+                    unlockReply&&reason==="review_reply_question";
                   const askAgain=answerCall&&unclear&&(!unlockReply||voiceConfirmations.clarifyUnlock(answerId));
                   if(askAgain)inputTurns.asked();
                   if(unlockReply&&!unclear&&voiceConfirmations.active()?.id===answerId)voiceConfirmations.revoke();
@@ -2574,7 +2576,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       ?unclear?"No ejecuté el desbloqueo. Espera otra respuesta en silencio, sin repetir la pregunta ni la acción."
                         :"Esta llamada no ejecutó el desbloqueo. No la repitas. Ante una nueva solicitud, consulta los bloqueos y confirma el alcance."
                       :askAgain
-                      ?(unanswered?"No se oyó la respuesta y no se hizo nada. Dilo y vuelve":"No hubo un «sí» claro y no se hizo nada. Vuelve")+" a preguntar una sola vez; luego espera en silencio. "+reply.asks
+                      ?(unanswered?"No se oyó la respuesta y no se hizo nada. Dilo y vuelve":reason==="review_reply_question"?"Hizo una pregunta y no se hizo nada. Contéstala en una frase y vuelve":"No hubo un «sí» claro y no se hizo nada. Vuelve")+" a preguntar una sola vez; luego espera en silencio. "+reply.asks
                       :unanswered
                       ?"Todavía no se oyó una respuesta a la pregunta. Lo preparado sigue intacto; espera la respuesta sin repetir la acción."
                       :"La respuesta no autoriza guardar o cambió la propuesta. Conserva lo preparado: aplica la corrección si la hubo y pregunta una sola vez por la versión vigente."};
@@ -3173,7 +3175,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(!taskStop&&unlockReply){
                 const reason=voiceConfirmations.unlockProblem(callArgs,screenRef.current?.patientId)??
                   reviewReplyRef.current.problem(answerId)??
-                  (transcriptFreshRef.current?"review_fresh_input":!turnIsCurrent()||!inputTurns.replyInWindow()?"review_turn_stale":undefined);
+                  (transcriptFreshRef.current?"review_fresh_input":!inputTurns.replyInWindow()?"review_turn_stale":undefined);
                 if(reason){
                   reportGate("review_gate_order",reason);
                   taskStop={blocked:true,message:"La respuesta cambió. No liberé el horario."};
