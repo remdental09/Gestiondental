@@ -1,6 +1,6 @@
 import {normalizeHangUp} from "./live-hangup.ts";
 import {parseAgendaRef} from "./agenda-ref.ts";
-import {askVoiceConfirmation,pendingVoiceConfirmation,revokeVoiceQuestion,type VoiceQuestion,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
+import {askVoiceConfirmation,lateVoiceAffirmation,pendingVoiceConfirmation,revokeVoiceQuestion,type VoiceQuestion,VOICE_CONFIRM_TTL_MS} from "./live-voice-confirm.ts";
 import {readEmailAloud} from "./spoken-email.ts";
 import {insistsOnSend} from "./niza-review-acceptance.ts";
 export const APPOINTMENT_EMAIL="send_appointment_email";
@@ -22,11 +22,11 @@ const mailKey=(args:Record<string,unknown>)=>JSON.stringify([appointmentMailId(a
 /** Un fragmento ambiguo permite preguntar, nunca enviar. El sí debe ser nuevo y de la misma cita.
  * «ask» (29-dic-2026): Niza identificó la cita y la frase no niega el envío, aunque no nombre el correo («envíaselo»).
  * El servidor comprueba el destino y se pregunta; antes se bloqueaba. */
-export function mobileMailDecision(session:AppointmentEmailSession,args:Record<string,unknown>,words:string,lastInput:number,now:number,final=false){
+export function mobileMailDecision(session:AppointmentEmailSession,args:Record<string,unknown>,words:string,lastInput:number,now:number,final=false,replyMs=60000){
  const clean=normalizeHangUp(words);
  const pending=session.pending;
  if(!clean||!lastInput||(!final&&now-lastInput<1200)||now-lastInput>30000)return "missing";
- const answers=!!pending&&now-pending.askedAt<=60000&&pending.key===mailKey(args)&&(!args.confirmationId||args.confirmationId===pending.id);
+ const answers=!!pending&&now-pending.askedAt<=replyMs&&pending.key===mailKey(args)&&(!args.confirmationId||args.confirmationId===pending.id);
  // Una autocorrección puede iniciar una pregunta, jamás autorizar un envío.
  if(/^(?:no (?:pues|po|pu)|ya|claro)\b/.test(clean)&&/\b(?:avisarle|avisale|notificarle|notificale) al paciente\b/.test(clean)&&
     /\bcorreo\b/.test(clean)&&/\bcita\b/.test(clean)&&
@@ -38,7 +38,8 @@ export function mobileMailDecision(session:AppointmentEmailSession,args:Record<s
    return "denied";
  }
  if(answers&&lastInput>pending!.askedAt&&
-   /^(?:(?:niza|ya|ok) )?(?:si|confirmo|autorizo|dale|si confirmo|si envial[oa]|si por favor|si mandal[oa])$/.test(clean))return "confirm";
+   /^(?:(?:niza|ya|ok) )?(?:si|confirmo|autorizo|dale|si confirmo|si envial[oa]|si por favor|si mandal[oa])$/.test(clean)||
+    answers&&lastInput>pending!.askedAt&&lateVoiceAffirmation(APPOINTMENT_EMAIL,words))return "confirm";
  if(/\b(?:correo|mail|email|e mail)\b/.test(clean)&&/\b(?:envi\w*|mand\w*|reenvi\w*|confirmacion|recordatorio|remit\w*|avisa\w*|notifica\w*)\b/.test(clean))return "review";
  return "ask";
 }

@@ -10,13 +10,20 @@ type Listed=AgendaBlock&{revision:string;boxName:string};
 /** `since`: turno de la orden vigente, si después solo se oyó cortesía o conversación que no la cambia. */
 type Context={turn:number;since?:number;scope:number;patient?:number|null;
   /** `asked`: lo último que Niza escribió antes de este mensaje. `latest`: lo último oído, si la orden vigente es anterior. */
-  asked?:string;latest?:string};
+  asked?:string;latest?:string;
+  /** Hay una frase asentada: si no se reconoce, se puede preguntar. */
+  words?:boolean};
 export function unlockStop(reason:UnlockStop){
   const next=reason==="unlock_ambiguous"?"Aclara solo cuál de los bloqueos quiere liberar.":
+    reason==="unlock_unclear"?"Pregunta en una sola frase qué bloqueo quiere quitar y de qué día.":
+    reason==="unlock_hours"?"Un bloqueo se quita completo: dilo y pregunta si lo quiere así.":
+    reason==="unlock_date"?"Usa la fecha que pidió. Si no es segura, pregunta solo cuál es.":
     ["unlock_missing","unlock_revision","unlock_identity","unlock_page","unlock_expired","unlock_range","unlock_details"].includes(reason)?
       "Vuelve a consultar internamente solo el día solicitado. No repitas una escritura.":
     reason==="unlock_absent"?"No se modificó la agenda.":"No se ejecutó. Espera la orden vigente.";
-  return {blocked:true as const,executed:false as const,reason,message:unlockStops[reason]+". "+next+" No pidas motivos, datos técnicos ni confirmación."};
+  // Las dudas no son un bloqueo: devuelven la pregunta que falta.
+  const asks=reason==="unlock_unclear"||reason==="unlock_ambiguous"||reason==="unlock_hours";
+  return {blocked:true as const,executed:false as const,reason,...(asks?{needsChoice:true as const}:{}),message:unlockStops[reason]+". "+next+" No pidas motivos, datos técnicos ni confirmación."};
 }
 const reasonBoundary=/\b(?:porque|ya que|por (?!la (?:manana|tarde|noche)|favor|hoy|manana|el dia|una hora|media hora)|debido a|pues|que ya|asi que|que (?:tengo|voy|viene|vienen|hay|necesito|quiero|me)|para (?:que|poder|poner|agendar\w*|atender|dar|recibir|trabajar|citar\w*)|que no (?:voy|viajo|tengo|salgo|puedo|hay|necesito)|es que|ahora puedo|ya no|ya puedo|ya se)\b/;
 // Lo dicho antes del verbo no niega la orden, salvo que la niegue, la condicione, la cite, la pregunte o reduzca el horario.
@@ -181,6 +188,22 @@ function orderProblem(text:string,day:string,today:string):UnlockStop|undefined{
   return undefined;
 }
 
+// «Ya no viajo», «no tengo clases»: explican por qué se libera el día, no niegan la orden.
+const freesDay=/\b(?:ya )?no (?:viajo|salgo|tengo|viene|vienen|hay|voy a (?:viajar|salir))\b/g;
+/** Niza pidió quitar un bloqueo y la frase no se reconoce, pero tampoco lo contradice: se pregunta con el bloqueo real.
+ * Un «no», otra fecha, una parte del horario, bloquear o consultar no son una duda. */
+function doubtProblem(text:string,day:string,today:string):UnlockStop|undefined{
+  const problem=orderProblem(text,day,today);
+  if(problem!=="unlock_order"||!isIsoDay(day)||day<today)return problem;
+  const said=fold(text);
+  if(!said||declinesClinicalWrite(text)||voiceWithdrawal("remove_agenda_block","effect",text)||
+    /\b(?:no|nunca|jamas|ni|sin|tampoco|espera\w*|detente|olvid\w*|cancela(?:lo|la)?|me retracto|dejalo|manten\w*|mejor|cuando|despues|luego|todavia|si (?!por favor|porfa|dale|hazlo)\w+ \w+)\b/.test(said.replace(freesDay," ").replace(/^si /,""))||
+    /\bbloque(?:a|ar|ame|alo|ala|es)\b/.test(said)||/\b(?:dime|muestra\w*|lee(?:me)?|cual(?:es)?|cuant\w+|que (?:bloqueos?|tengo|hay|dias?)|quien|consult\w*|revis\w*|busc\w*|recuerd\w*|record\w*|como)\b/.test(said)||
+    /[¿?]/.test(text)&&!/\b(?:puedes|podrias|podras|me (?:haces|ayudas))\b/.test(said))return problem;
+  if(partOfDay.test(said))return "unlock_hours";
+  return dateMatches(said,day,today)&&!/\b(?:serie|todos|todas|cada|semana|ambos|los dos)\b/.test(said)?undefined:"unlock_unclear";
+}
+
 export function ordersDayUnlock(text:string,day:string,today:string){
   return !orderProblem(text,day,today);
 }
@@ -231,7 +254,10 @@ export class ListedDayUnlock {
     if(!isIsoDay(day))return;
     text=this.order(text,ctx);
     if(this.named(text,day,ctx,today,now))return {query:{from:day,to:day},expected:undefined};
-    if(!ordersDayUnlock(text,day,today))return;
+    if(!ordersDayUnlock(text,day,today)){
+      // En la duda se consulta el día para poder preguntar con el bloqueo real. Es solo una lectura.
+      return ctx.words&&!doubtProblem(text,day,today)?{query:{from:day,to:day},expected:undefined}:undefined;
+    }
     const created=this.createdBlock;
     const linked=created&&created.day===day&&created.scope===ctx.scope&&created.patient===ctx.patient&&
       ctx.turn>=created.turn&&ctx.turn<=created.turn+1&&now>=created.at&&now-created.at<=60000;
@@ -263,6 +289,7 @@ export class ListedDayUnlock {
   take(args:Data,text:string,ctx:Context,today:string,now=Date.now()){
     const p=this.plan(args,text,ctx,today,now);
     if("blocked" in p)return p;
+    if(p.ask)return unlockStop("unlock_unclear");
     return p.commit()?{args:p.args}:unlockStop("unlock_missing");
   }
   plan(args:Data,text:string,ctx:Context,today:string,now=Date.now()){
@@ -273,8 +300,10 @@ export class ListedDayUnlock {
        args.confirmationId!==undefined||args.answer!==undefined||args.confirmed===false)return unlockStop("unlock_scope");
     text=this.order(text,ctx);
     const chosen=this.named(text,day,ctx,today,now);
-    const problem=chosen?undefined:orderProblem(text,day,today);
+    const known=chosen?undefined:orderProblem(text,day,today);
+    const problem=known&&ctx.words?doubtProblem(text,day,today):known;
     if(problem)return unlockStop(problem);
+    const doubt=!!known;
     if(!prior)return unlockStop("unlock_missing");
     if(prior.scope!==ctx.scope)return unlockStop("unlock_context");
     if(prior.patient!==ctx.patient)return unlockStop("unlock_patient");
@@ -285,15 +314,15 @@ export class ListedDayUnlock {
     const blocks=prior.blocks.filter(b=>b&&isIsoDay(b.day)&&blockOccursOn(b,day));
     if(!blocks.length)return unlockStop("unlock_absent");
     // Nombrado por su motivo, la orden ya identifica un solo bloqueo y no trae box, horas ni otra agenda.
-    const command=chosen?"":commandPart(text);
+    const command=chosen||doubt?"":commandPart(text);
     const box=command.match(/\bbox (?:numero )?(\w+)/)?.[1];
     const professional=command.match(/\b(?:profesional|doctor|doctora|dentista|dr|dra)\b(.*)$/);
     if(box&&professional)return unlockStop("unlock_ambiguous");
     const named=professional&&professionalName(professional[1]);
     if(professional&&!named)return unlockStop("unlock_ambiguous");
-    const candidates=chosen?blocks.filter(b=>b.id===chosen.id):box?blocks.filter(b=>fold(b.boxName)==="box "+box):
+    const candidates=chosen?blocks.filter(b=>b.id===chosen.id):doubt&&args.blockId!==undefined?blocks.filter(b=>b.id===args.blockId):box?blocks.filter(b=>fold(b.boxName)==="box "+box):
       named?blocks.filter(b=>b.professionalId!=null&&fold(b.boxName).replace(/^profesional: ?(?:(?:dr|dra|doctor|doctora) )?/,"")===named):blocks;
-    if(candidates.length!==1)return unlockStop("unlock_ambiguous");
+    if(candidates.length!==1)return {...unlockStop("unlock_ambiguous"),options:candidates.slice(0,6).map(b=>({blockId:b.id,day,start:b.start,end:b.end,reason:b.reason,boxName:b.boxName}))};
     const b=candidates[0];
     const hours=command.match(/\b\d{1,2}:\d{2}\b/g);
     if(hours&&(hours.length!==2||hours[0]!==b.start||hours[1]!==b.end))return unlockStop("unlock_hours");
@@ -309,7 +338,8 @@ export class ListedDayUnlock {
     const exact:Data={blockId:b.id,revision:b.revision,removeScope:args.removeScope,day:b.day,start:b.start,end:b.end,
       reason:b.reason,repeat:b.repeat,boxName:b.boxName,...(b.until?{until:b.until}:{}),...(occurrence?{occurrenceDay:day}:{})};
     // Una reserva duplicada o una entrada provisional no consumen la lectura.
-    return {args:exact,commit:()=>{
+    // En la duda no hay orden que gastar: quien llama hace la pregunta con estos datos y espera el «sí».
+    return {args:exact,ask:doubt,commit:()=>{
       if(this.last!==prior)return false;
       this.sentTurn=ctx.turn;
       this.clear();

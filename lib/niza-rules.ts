@@ -1519,6 +1519,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen: { fecha: "2026-12-29", motivo: "Luis: «esto pasa en todos lados». En ocho de diez acciones, un «no» junto a la orden repetida se leía como negativa." },
     prueba: "tests/niza-insiste-regla-comun.test.mjs", estado: "vigente",
   },
+  {
+    id: "duda-se-pregunta", tipo: "confirmacion", motores: "gestion",
+    orden: ["despeja", "hagale", "le llegue el aviso"], ejemplo: "Despeja el martes, que voy a atender",
+    regla: "Si SpeakDent no reconoce la orden, no la des por rechazada: haz la única pregunta que devuelve y con el «sí» repite la misma llamada con su confirmationId. Un «no», otra fecha u otra petición la dejan sin efecto.",
+    codigo: { archivo: "lib/niza-doubt.ts", contiene: "export function viewOffer" },
+    origen: { fecha: "2026-12-29", motivo: "Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla." },
+    prueba: "tests/niza-duda-pregunta.test.mjs", estado: "vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");
