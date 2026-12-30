@@ -146,8 +146,11 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
      if(scenario==="sinRespuesta"){
       const retry=await call("amend_clinical_review",{patientId:42,reviewId:made.reviewId,transcript:pending.transcript});
       assert.equal(retry.updated,true,JSON.stringify(retry).slice(0,200));
-      const recovered=await call("get_clinical_review_plan",{patientId:42,reviewId:made.reviewId});
-      assert.ok(recovered.ready&&recovered.reviewId===made.reviewId&&recovered.saveOffer);
+      // El reintento es asíncrono. Como GPT-Live, solo releer el plan si la corrección sigue trabajando.
+      const readPlan=()=>call("get_clinical_review_plan",{patientId:42,reviewId:made.reviewId});
+      let recovered=await readPlan();
+      for(let i=0;i<12&&recovered.inProgress;i++){await page.waitForTimeout(150);recovered=await readPlan();}
+      assert.ok(recovered.ready&&recovered.reviewId===made.reviewId&&recovered.saveOffer,JSON.stringify(recovered).slice(0,240));
       assert.deepEqual(requests,[say,say]);assert.deepEqual(await page.evaluate(()=>window.saves),[]);
      }
     }
