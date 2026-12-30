@@ -40,7 +40,7 @@ const idOf = (value: unknown) => { const n = Number(value); return Number.isSafe
 /**
  * POST {action}:
  * «cita» {patientId | newPatient{name,phone}, day, time, minutes, boxId, reason, professionalId?} · «mover» {id, boxId?, time?, day?, minutes?, professionalId?}
- * «estado» {source:"app"|"cal", id, status} · «bloquear» {boxId, day, start, end, repeat, until, reason, note} · «quitarBloqueo» {id}
+ * «estado» {source:"app"|"cal", id, status} · «bloquear» {boxId, day, start, end, repeat, until, reason, note} · «quitarBloqueo» {id, occurrenceDay?, unlockReason?}
  * «horario» {id?, boxId, professionalId, weekdays[], start, end, validFrom, validTo, blockMinutes} · «borrarHorario» {id}
  */
 export async function POST(request: Request) {
@@ -54,7 +54,10 @@ export async function POST(request: Request) {
   const denied = agendaActionDenied(role, body.action) ?? (body.action === "estado" ? statusDenied(role, body.status) : null);
   if (denied) return fail(denied, 403);
   const response = await runAction(user, owner, body);
-  if (response.ok && AGENDA_AUDIT[String(body.action)]) await recordEvent(user, AGENDA_AUDIT[String(body.action)], body.id ?? body.patientId ?? "", { ...(typeof body.status === "string" ? { status: body.status } : {}), ...(body.day ? { day: body.day } : {}), ...(body.occurrenceDay ? { occurrenceDay: body.occurrenceDay } : {}), ...(body.time ? { time: body.time } : {}), ...(body.boxId !== undefined ? { boxId: body.boxId } : {}), ...(body.professionalId !== undefined ? { professionalId: body.professionalId } : {}) });
+  // La explicación pertenece al retiro, nunca al motivo original ni a las otras fechas.
+  const unlockReason = body.action === "quitarBloqueo" && typeof body.unlockReason === "string"
+    ? body.unlockReason.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  if (response.ok && AGENDA_AUDIT[String(body.action)]) await recordEvent(user, AGENDA_AUDIT[String(body.action)], body.id ?? body.patientId ?? "", { ...(unlockReason ? { unlockReason } : {}), ...(typeof body.status === "string" ? { status: body.status } : {}), ...(body.day ? { day: body.day } : {}), ...(body.occurrenceDay ? { occurrenceDay: body.occurrenceDay } : {}), ...(body.time ? { time: body.time } : {}), ...(body.boxId !== undefined ? { boxId: body.boxId } : {}), ...(body.professionalId !== undefined ? { professionalId: body.professionalId } : {}) });
   return response;
 }
 
@@ -93,7 +96,6 @@ async function runAction(user: NonNullable<Awaited<ReturnType<typeof getChatGPTU
       return Response.json({ ok: true }, { headers });
     }
     case "bloquear": {
-      if (typeof body.reason !== "string" || !body.reason.trim()) return fail("Indica el motivo del bloqueo.");
       const result = await addBlock(owner, body, true);
       if (!result.ok) return fail(result.error);
       const googleSync = await blockToGoogle(owner, result.block.id);

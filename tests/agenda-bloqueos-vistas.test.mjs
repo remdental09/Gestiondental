@@ -32,7 +32,11 @@ test("las vistas usan lectura limitada al espacio y el mismo servidor de bloques
   assert.match(reader, /listBoxes\(user.userId\)/);
   assert.doesNotMatch(reader, /loadBoxAppointments|syncAppEventsFromGoogle/);
   assert.match(dialog, /fetch\("\/api\/agenda-box",/);
-  assert.match(dialog, /reason.trim\(\).length > 0/);
+  const day = read("components/agenda-box-day.tsx");
+  for (const ui of [dialog,day]) assert.match(ui, /Motivo del bloqueo \(opcional\)/);
+  assert.doesNotMatch(dialog, /canSave = .*reason/);
+  assert.doesNotMatch(day, /required value=\{blockReason\}|!blockReason.trim/);
+  assert.doesNotMatch(route, /Indica el motivo del bloqueo/);
   assert.match(dialog, /occurrenceDay: day/);
   assert.match(dialog, /window.dispatchEvent\(new Event\(AGENDA_CHANGED\)\)/);
   assert.match(route, /agendaActionDenied\(role, body.action\)/);

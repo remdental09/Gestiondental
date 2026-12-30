@@ -79,3 +79,23 @@ test("una fecha numérica se coteja íntegra, incluso sin año y en el cambio de
   assert.ok(ordersDayUnlock("Desbloquea el 2/1","2027-01-02",today));
   assert.ok(!ordersDayUnlock("Desbloquea el 2/1","2028-01-02",today));
 });
+
+test("voz y chat reciben la pregunta solo después de la operación verificada",async()=>{
+  const {optionalAgendaReason,checkedUnlock}=await import("../lib/niza-dia-agenda.ts");
+  const question="¿Quiere agregar un motivo?";
+  for(const [engine,mode] of [["gestion","manos"],["gestion","pantalla"],["todos","pantalla"]]){
+    const rules=nizaInstructions(engine,{mode},"");
+    assert.ok(rules.includes(question));
+    assert.match(rules,/no insistas ni dejes tareas pendientes/);
+  }
+  const created={saved:true,verified:true,block:{id:8,reason:"Bloqueado"}};
+  const removed={saved:true,verified:true,removed:true,blockId:8};
+  for(const [name,receipt] of [["create_agenda_block",created],["remove_agenda_block",checkedUnlock(args,removed)]]){
+    assert.deepEqual(optionalAgendaReason(name,receipt),{...receipt,optionalReasonQuestion:question});
+    for(const value of [null,{}, {needsVoiceConfirmation:true},{...receipt,verified:false},{...receipt,saved:false},{...receipt,error:"error"}])
+      assert.equal(optionalAgendaReason(name,value),value);
+  }
+  assert.ok(!optionalAgendaReason("create_agenda_block",{...created,block:row}).optionalReasonQuestion);
+  assert.ok(!optionalAgendaReason("remove_agenda_block",checkedUnlock(args,{...removed,blockId:9})).optionalReasonQuestion);
+  assert.equal(optionalAgendaReason("preview_agenda_block",created),created);
+});
