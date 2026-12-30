@@ -250,6 +250,8 @@ export class ReviewReply {
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
     if(!this.heardWords&&!yes)this.spoke=false;
   }
+  /** Una frase posterior que sí autoriza la misma pregunta. */
+  replaced(later:string){return !!words(later)&&!this.withdraws(later)&&this.affirms(later);}
   /** Contestó, pero todavía no hay palabras que revisar. */
   get wordless(){return this.spoke&&!this.heardWords;}
   /** Ya hay una respuesta con palabras que permite guardar esta propuesta. */
