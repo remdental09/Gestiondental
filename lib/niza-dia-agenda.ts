@@ -2,12 +2,15 @@ import {unlockStops,type UnlockStop} from "./niza-edit-signals.ts";
 import {blockOccursOn,isIsoDay,type AgendaBlock} from "./agenda-box.ts";
 import {spokenDate,relativeDay} from "./spoken-datetime.ts";
 import {fold,mentionsUnlock,unlockVerb} from "./niza-agenda-words.ts";
-import {declinesClinicalWrite,voiceWithdrawal} from "./live-voice-confirm.ts";
+import {declinesClinicalWrite,lateVoiceAffirmation,voiceWithdrawal} from "./live-voice-confirm.ts";
+import {namedBlock,proposedUnlock} from "./niza-named-block.ts";
 
 type Data=Record<string,unknown>;
 type Listed=AgendaBlock&{revision:string;boxName:string};
 /** `since`: turno de la orden vigente, si después solo se oyó cortesía o conversación que no la cambia. */
-type Context={turn:number;since?:number;scope:number;patient?:number|null};
+type Context={turn:number;since?:number;scope:number;patient?:number|null;
+  /** `asked`: lo último que Niza escribió antes de este mensaje. `latest`: lo último oído, si la orden vigente es anterior. */
+  asked?:string;latest?:string};
 export function unlockStop(reason:UnlockStop){
   const next=reason==="unlock_ambiguous"?"Aclara solo cuál de los bloqueos quiere liberar.":
     ["unlock_missing","unlock_revision","unlock_identity","unlock_page","unlock_expired","unlock_range","unlock_details"].includes(reason)?
@@ -113,6 +116,14 @@ function professionalName(selector:string){
   return name.replace(/(?:^| )(?:(?:para|de) )?(?:(?:el|del) )?(?:dia )?(?:hoy|(?:pasado )?manana|(?:proximo )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|\d{4}-\d{2}-\d{2}|\d{1,2}(?:[/-]\d{1,2}(?:[/-]\d{4})?| de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: (?:de |del )?\d{4})?)?)$/,"").trim();
 }
 
+// Un tramo dentro del bloqueo: horas, medias jornadas o «de diez a doce».
+const partOfDay=/\d:\d|\b(?:mediodia|medio dia|media (?:hora|jornada)|horas?|rato|tramo|mitad|parte|primeras|ultimas|temprano|(?:de|entre|desde) (?:las? )?\w+ (?:a|y|hasta) (?:las? )?(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)|a las? \w+)\b/;
+/** Repetir el horario completo del bloqueo («de 08:00 a 20:00») no lo reduce. */
+function withoutOwnHours(text:string,b:AgendaBlock){
+  const hour=(time:string)=>{const [h,m]=time.split(":");return `0?${Number(h)}${m==="00"?"(?::00)?":":"+m}`;};
+  return b.start&&b.end?text.replace(new RegExp(`(?<![\\p{L}\\d])(?:de|desde) (?:las? )?${hour(b.start)} (?:a|hasta) (?:las? )?${hour(b.end)}(?![:\\d])`,"giu")," "):text;
+}
+
 /** Una sola espera para la orden de una fecha, nunca para confirmar una serie. */
 export function singleAgendaChange(name:string,args:Data){
   if(args.confirmationId!==undefined||args.answer!==undefined)return false;
@@ -187,12 +198,40 @@ export class ListedDayUnlock {
     if(result?.saved===true&&result.verified===true&&isIsoDay(b?.day)&&typeof b.id==="number"&&Number.isSafeInteger(b.id)&&b.id>0)
       this.createdBlock={...ctx,at:now,id:b.id,day:b.day};
   }
+  // La orden que se juzga. Un «sí» escrito a «¿Quieres que quite el de…?» acepta exactamente esa propuesta.
+  private order(text:string,ctx:Context){
+    return ctx.asked&&lateVoiceAffirmation("remove_agenda_block",text)?proposedUnlock(ctx.asked)??text:text;
+  }
+  // El bloqueo que se nombró por su motivo, entre los listados de ese día.
+  private named(text:string,day:string,ctx:Context,today:string,now:number){
+    const p=this.last;
+    if(!p||!p.complete||p.scope!==ctx.scope||p.patient!==ctx.patient||day<today||day<p.from||day>p.to||now<p.at||now-p.at>600000)return;
+    const blocks=p.blocks.filter(b=>b&&isIsoDay(b.day)&&blockOccursOn(b,day));
+    // «El de año nuevo», sin verbo, solo vale si contesta a una pregunta o completa la orden de desbloquear.
+    const answer=ctx.latest??(ctx.asked&&/\?\s*$/.test(ctx.asked)&&proposedUnlock(ctx.asked)?text:undefined);
+    const found=blocks.filter(b=>{
+      const reason=fold(b.reason??"");
+      if(!reason)return false;
+      const full=(said:string)=>withoutOwnHours(said,b);
+      const id=(said:string,answers:boolean)=>declinesClinicalWrite(said)||voiceWithdrawal("remove_agenda_block","effect",said)?undefined:namedBlock(full(said),blocks,answers);
+      // Nombrar el bloqueo no autoriza a retirarlo entero si se pidió solo una parte u otra fecha.
+      const fits=[text,...(ctx.latest===undefined?[]:[ctx.latest])].every(said=>{
+        const rest=blocks.reduce((left,x)=>fold(x.reason??"")?left.split(fold(x.reason)).join(" "):left,fold(full(said)));
+        return dateMatches(rest,day,today)&&!partOfDay.test(rest);
+      });
+      return fits&&((answer!==undefined?id(answer,true):undefined)??id(text,false))===b.id;
+    });
+    return found.length===1?found[0]:undefined;
+  }
   // 7f9aaf01. Live puede pedir retirar antes de listar. Solo se adelanta
   // una lectura. Para «ese día» hace falta la creación comprobada del canal.
   lookup(args:Data,text:string,ctx:Context,today:string,now=Date.now()){
     if(this.sentTurn!==undefined&&this.sentTurn>=(ctx.since??ctx.turn))return;
     const day=args.removeScope==="occurrence"?args.occurrenceDay:args.day;
-    if(!isIsoDay(day)||!ordersDayUnlock(text,day,today))return;
+    if(!isIsoDay(day))return;
+    text=this.order(text,ctx);
+    if(this.named(text,day,ctx,today,now))return {query:{from:day,to:day},expected:undefined};
+    if(!ordersDayUnlock(text,day,today))return;
     const created=this.createdBlock;
     const linked=created&&created.day===day&&created.scope===ctx.scope&&created.patient===ctx.patient&&
       ctx.turn>=created.turn&&ctx.turn<=created.turn+1&&now>=created.at&&now-created.at<=60000;
@@ -232,7 +271,9 @@ export class ListedDayUnlock {
     const day=occurrence?args.occurrenceDay:args.day;
     if(!isIsoDay(day)||(!occurrence&&(args.removeScope!=="single"||args.occurrenceDay!==undefined))||
        args.confirmationId!==undefined||args.answer!==undefined||args.confirmed===false)return unlockStop("unlock_scope");
-    const problem=orderProblem(text,day,today);
+    text=this.order(text,ctx);
+    const chosen=this.named(text,day,ctx,today,now);
+    const problem=chosen?undefined:orderProblem(text,day,today);
     if(problem)return unlockStop(problem);
     if(!prior)return unlockStop("unlock_missing");
     if(prior.scope!==ctx.scope)return unlockStop("unlock_context");
@@ -243,13 +284,14 @@ export class ListedDayUnlock {
     if(!prior.complete)return unlockStop("unlock_page");
     const blocks=prior.blocks.filter(b=>b&&isIsoDay(b.day)&&blockOccursOn(b,day));
     if(!blocks.length)return unlockStop("unlock_absent");
-    const command=commandPart(text);
+    // Nombrado por su motivo, la orden ya identifica un solo bloqueo y no trae box, horas ni otra agenda.
+    const command=chosen?"":commandPart(text);
     const box=command.match(/\bbox (?:numero )?(\w+)/)?.[1];
     const professional=command.match(/\b(?:profesional|doctor|doctora|dentista|dr|dra)\b(.*)$/);
     if(box&&professional)return unlockStop("unlock_ambiguous");
     const named=professional&&professionalName(professional[1]);
     if(professional&&!named)return unlockStop("unlock_ambiguous");
-    const candidates=box?blocks.filter(b=>fold(b.boxName)==="box "+box):
+    const candidates=chosen?blocks.filter(b=>b.id===chosen.id):box?blocks.filter(b=>fold(b.boxName)==="box "+box):
       named?blocks.filter(b=>b.professionalId!=null&&fold(b.boxName).replace(/^profesional: ?(?:(?:dr|dra|doctor|doctora) )?/,"")===named):blocks;
     if(candidates.length!==1)return unlockStop("unlock_ambiguous");
     const b=candidates[0];

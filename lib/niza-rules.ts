@@ -1500,7 +1500,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["desbloque", "bloquea", "libera"], ejemplo: "Desbloquea el jueves, que tengo un paciente",
     regla: "Al bloquear o liberar un día, la orden sigue vigente tras un «gracias», un corte o tu propia voz. Solo la detienen un «no», otra fecha u otra ficha. googleSync pendiente significa guardado: Google se actualiza solo; no repitas.",
     codigo: { archivo: "lib/niza-dia-agenda.ts", contiene: "standingAgendaOrder" },
-    origen: { fecha: "2026-12-29", motivo: "SpeakDent volvía a interpretar con listas de palabras lo que Niza ya había entendido: rechazó 21 de 42 formas válidas de pedir el desbloqueo en laboratorio." },
+    origen: { fecha: "2026-12-29", motivo: "SpeakDent volvía a interpretar con listas de palabras lo que Niza ya había entendido: rechazó 21 de 42 formas válidas de pedir el desbloqueo en laboratorio. A las 22:01, en el chat escrito, tampoco reconoció un bloqueo nombrado por su motivo entre dos del mismo día." },
     prueba: "tests/niza-unisono.test.mjs", estado: "vigente",
   },
   {

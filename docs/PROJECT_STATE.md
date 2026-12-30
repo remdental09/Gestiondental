@@ -4,6 +4,14 @@
 
 En las dos ventanas de agenda se puede dejar el motivo vacío. El bloqueo conserva la etiqueta «Bloqueado» si no se indica uno. El motivo escrito al desbloquear se incluye en la actividad del equipo para ese retiro, sin alterar el bloqueo original ni las demás fechas. Niza pregunta una sola vez después de verificar la operación si el profesional aún no dio ni descartó el motivo. La respuesta posterior queda en la conversación, sin otra escritura ni confirmación. Siguen vigentes las comprobaciones del destino y del alcance de las series. Pruebas en tests/agenda-motivo-opcional.test.mjs, tests/mcp-agenda-blocks.test.mjs y tests/niza-dia-agenda.test.mjs.
 
+## Bloqueos nombrados por su motivo, hora en el chat y «Sí, no guardes» · 29 de diciembre de 2026
+
+Chat escrito, 22:01: con dos bloqueos el mismo día, «quita el de… y deja el de…» se rechazó dos veces (`unlock_order`), porque la orden debía decir «bloqueo» y la fecha. Ahora `namedBlock` reconoce el motivo entre los bloqueos recién listados, y un «sí» escrito acepta solo la propuesta que Niza acaba de escribir. Si la orden nombra dos, se corrige, trae otra fecha o un tramo, no se libera nada y Niza pregunta. El servidor sigue comprobando dueño, revisión y ocurrencia.
+
+Los mensajes del chat y la lista de conversaciones muestran fecha y hora de Chile, con los datos ya guardados.
+
+«Sí, no guardes» podía guardar: si otra voz cortaba el respaldo de audio, solo quedaba el «Sí» parcial. Ahora lo ya grabado se termina de transcribir (`cutAnswer`, hasta 4,5 s) y solo puede retirar el permiso, nunca concederlo. Si esa transcripción falla o tarda más, se sigue con lo que oyó GPT-Live. Laboratorio: `overlap-cut-no` y `overlap-voice-no` guardaban siempre en la versión anterior. Falta voz real.
+
 ## Tras un clic, Niza retoma con la orden siguiente · 29 de diciembre de 2026
 
 En el PC, un clic o una tecla mientras Niza trabaja la pausan. Para retomar, `resumesWork` exigía un verbo y un objeto de una lista: el registro del 29 de diciembre muestra seis llamadas rechazadas entre las 9:35 y las 9:37. Ahora, si la pausa vino de un clic o una tecla y Niza ya convirtió una frase nueva en una llamada, `readyForCall` solo comprueba que la frase no la contradiga. «Detente», el botón Detener y Esc dos veces conservan la exigencia anterior, y lo cancelado no revive. Además, «No, bloquea mañana» ordena, igual que al desbloquear. tests/niza-regla-comun-catalogo.test.mjs recorre todas las acciones que escriben del catálogo real, incluidas las futuras. Recorrido: scripts/test-niza-toma-control-browser.mjs. Falta voz real.

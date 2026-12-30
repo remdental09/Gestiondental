@@ -28,6 +28,9 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
        await new Promise(done=>setTimeout(done,1500));await request.settle?.();
        if(!request.isCurrent()||request.canCommit?.()===false)return {saved:false,blocked:true,reason:'stale_turn'};
      }
+     // Como el guardado real: esperar el respaldo pendiente y volver a comprobar.
+     await request.settle?.();
+     if(!request.isCurrent()||request.canCommit?.()===false)return {saved:false,blocked:true,reason:request.commitProblem?.()};
      if(window.savedWrites)throw Error('duplicado');
      if(request.patientId!==101||request.reviewId!=='fixture'||request.revision!=='rev1')throw Error('destino');
      window.savedWrites++;
@@ -50,7 +53,7 @@ try{
   ["Guarda","direct-closed"],["Guarda","direct-open"],["Sí","direct"],["Sí, guárdala","direct"],["Sí, pero cambia la fecha","direct"],["No, no guardes","direct"],["Sí","direct-revoke"],["Sí","direct-missing"],["Sí","direct-other"],["Sí","recover"],["Sí, no guardes","recover"],["Sí","fast"],["No, no guardes","fast-no"],
   ["Sí","recovered-order"],["Sí","recovered-wrong-permission"],["Sí","recovered-independent"],["No, no guardes","recovered-independent"],
   ["Sí","independent"],["No, no guardes","independent"],
-  ["Sí","overlap"],["Sí, guárdala en la ficha nomás","overlap"],["Sí, no guardes","overlap-no"],["Sí","local-no"],["","unanswered"],["Sí","hands-retry"],
+  ["Sí","overlap"],["Sí, guárdala en la ficha nomás","overlap"],["Sí, no guardes","overlap-no"],["Sí","overlap-cut"],["Sí, no guardes","overlap-cut-no"],["Sí, no guardes","overlap-voice-no"],["Sí","overlap-voice"],["Sí","local-no"],["","unanswered"],["Sí","hands-retry"],
   ...["native","switch","conflict","local-new","noise-saving","patient","busy","quota","manual","manual-change","retry",
       "reread","idless","early","split","change","old-delta","late-reread"].map(x=>["Sí",x])
  ];
@@ -119,7 +122,7 @@ try{
      assert.ok(body.includes(Buffer.from("RIFF"))&&body.includes(Buffer.from("WAVE")),"audio WAV del mismo tramo");
      if(scenario==="busy"&&uploads===1)return route.fulfill({status:429,json:{code:"audio_busy"}});
      if(scenario==="quota")return route.fulfill({status:429,json:{limiteIa:true}});
-     if(["switch","patient","overlap","overlap-no"].includes(scenario))await new Promise(r=>setTimeout(r,1000));
+     if((["switch","patient"].includes(scenario)||scenario.startsWith("overlap")))await new Promise(r=>setTimeout(r,1000));
      return route.fulfill({json:{text:recoveredOrder&&uploads===1?"Revisa la evolución":answer}});
    }
    if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null}});
@@ -366,7 +369,9 @@ try{
    if(scenario.startsWith("overlap")){
      // Recorrido real del 26 de diciembre, 01:43: la voz de Niza se mezcla con el micrófono cuando la respuesta ya se está transcribiendo.
      const deadline=Date.now()+5000;while(!uploads&&Date.now()<deadline)await page.waitForTimeout(10);
-     await page.evaluate(()=>{questionGain.gain.value=.15;voiceGain.gain.value=.15});await page.waitForTimeout(300);
+     // «cut»: Niza calla antes que la otra voz. «voice»: solo otra persona. Ambas cortan el respaldo en curso.
+     await page.evaluate(both=>{if(both)questionGain.gain.value=.15;voiceGain.gain.value=.15},!scenario.includes("voice"));await page.waitForTimeout(300);
+     if(scenario.includes("cut")){await page.evaluate(()=>{questionGain.gain.value=0});await page.waitForTimeout(200);}
      await page.evaluate(()=>{questionGain.gain.value=0;voiceGain.gain.value=0});
    }
    if(scenario==="noise-saving"){
@@ -408,7 +413,7 @@ try{
    await page.waitForFunction(()=>!!window.receipt,{},{timeout:25000});
    const result=await page.evaluate(()=>window.receipt);
    const writes=await page.evaluate(()=>window.savedWrites);
-   const shouldSave=scenario==="overlap"||answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","quota","local-new","overlap","busy","retry","hands-retry","reread","late-reread","split","idless","early"].includes(scenario));
+   const shouldSave=scenario.startsWith("overlap")&&!scenario.endsWith("no")||answer==="Sí"&&(recoveredOrder||independent||["recover","fast","native","noise-saving","quota","local-new","overlap","busy","retry","hands-retry","reread","late-reread","split","idless","early"].includes(scenario));
    assert.equal(writes,shouldSave?1:0,JSON.stringify({scenario,uploads,result}));
    if(scenario==="recovered-wrong-permission"){
      await waitStage("blocked:review_gate_late");
