@@ -1,5 +1,13 @@
 # Estado del proyecto
 
+## Niza y GPT-Live 1.2 · 30 de diciembre de 2026
+
+La retirada inequívoca de una orden prevalece sobre su repetición y la cortesía final. Un rechazo tardío de Responses invalida la actualización de motor correspondiente.
+
+El Worker reserva las solicitudes de escritura identificadas en D1 por cuenta, espacio y rol. Voz, chat y formularios usan el mismo registro. Para una fecha inequívoca, el servidor de voz puede listar el día, comprobar el bloqueo y la revisión, retirarlo y verificar el resultado. Si hay varias opciones, no elige por el profesional. La recuperación de citas y la comprobación de las escrituras de Live se ejecutan en el servidor. La entrega directa por Sideband exige sesión activa, llamada correlacionada y resultado verificado. WebRTC conserva el audio. El piloto de diagnóstico mantiene su acceso restringido.
+
+La migración 0090 conserva estados y huellas durante siete días y vínculos de sesión durante un día. No almacena argumentos, fichas o audio. La pestaña consulta los recibos pendientes al volver. Una interrupción antes de recibir la solicitud no da permiso para ejecutarla. Tras un corte prolongado se debe comprobar el resultado, sin reintento automático. El cliente conserva interacción, contexto visible, preparación de formularios y confirmaciones. Pendiente de validación en dispositivos físicos con voz en consulta.
+
 ## Otra frase después de la orden ya no la rechaza · 29 de diciembre de 2026
 
 Registro de las 23:34: dos `unlock_corrected` seguidos al desbloquear. Causas reproducidas: repetir la orden o decir «pero ahora» se leía como corrección, y cualquier frase posterior con un dato (por ejemplo, un día) invalidaba el turno. Con esa segunda frase, el panel publicado rechazaba 62 de 63 funciones que escriben, por cuatro controles que miraban lo mismo (`contextGate` en tres momentos y `sensitiveTurnChanged`).

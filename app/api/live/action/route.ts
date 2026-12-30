@@ -2,7 +2,7 @@ import { getChatGPTUser, managesSpace, spaceRoleOf } from "@/app/chatgpt-auth";
 import { pageLiveRead, splitLiveReadArgs, validResponseOffset } from "@/lib/live-read-pagination";
 import { clinicalRpc, liveNames, liveWrites } from "@/lib/live-clinical";
 import { APPOINTMENT_WHATSAPP, validAppointmentMessageArgs, prepareAppointmentWhatsApp } from "@/lib/niza-appointment-message";
-import { loadAgendaRange } from "@/app/mcp-agenda";
+import { loadAgendaRange,todayInChile } from "@/app/mcp-agenda";
 import { canUseLiveAgendaWrite, liveAgendaAuditKind } from "@/lib/live-agenda-role";
 import { canUseLiveSharedWrite, liveSharedAuditKind } from "@/lib/live-shared-role";
 import { recordEvent } from "@/app/account-events";
@@ -10,12 +10,27 @@ import { listBoxes } from "@/app/box-db";
 import { bookingBoxChoice } from "@/lib/professional-box";
 import { bookingProfessionals, listProfessionals, setProfessionalDefaultBox } from "@/app/professionals-db";
 import { ownerSeedOf } from "@/app/professional-owner";
+import {runCommand} from "@/app/niza-command";
+type LiveUser=NonNullable<Awaited<ReturnType<typeof getChatGPTUser>>>;
+type LiveData={name:string;dayOrder?:string;args:Record<string,unknown>;approved?:boolean;mobileChartCheck?:boolean;androidChartCheck?:boolean};
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user || !["titular","admin","dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
-  const data = body as {name:string;args:Record<string,unknown>;approved?:boolean;mobileChartCheck?:boolean;androidChartCheck?:boolean};
+  const data=body as LiveData;
+  if(!request.headers.has("x-niza-task")||!liveWrites.includes(data.name)||data.approved!==true||
+    !data.args||typeof data.args!=="object"||Array.isArray(data.args))return execute(user,data);
+  // Validar el rol antes de leer siquiera la franja de una cita.
+  if(!managesSpace(user)&&!canUseLiveAgendaWrite(spaceRoleOf(user),data.name)&&!canUseLiveSharedWrite(spaceRoleOf(user),data.name))
+    return Response.json({error:"Realiza esta escritura mediante el formulario clínico de tu cuenta."},{status:403});
+  const result=await runCommand(data.name,data.args,async(name,args)=>{
+    const response=await execute(user,{name,args:{...args},approved:name===data.name});
+    return {status:response.status,body:await response.json().catch(()=>null)};
+  },typeof data.dayOrder==="string"?{words:data.dayOrder,today:todayInChile()}:undefined);
+  return Response.json(result.body,{status:result.status,headers:{"Cache-Control":"no-store"}});
+}
+async function execute(user:LiveUser,data:LiveData){
   if ((!liveNames.has(data.name) && data.name !== APPOINTMENT_WHATSAPP) || !data.args || typeof data.args !== "object" || Array.isArray(data.args)) return new Response(null,{status:400});
   const {responseOffset,responseVersion,clinicalArgs:args}=splitLiveReadArgs(data.args);
   const offset=args.offset??0;

@@ -1,0 +1,102 @@
+import {liveTaskId,validTaskId,statusURL,taskPath,type TaskStatus} from "./niza-task.ts";
+
+// Solo referencias opacas en la pestaña. Nunca guardar aquí el cuerpo de una orden.
+const key="speakdent.tasks.v1";
+const inFlight=new Set<string>();
+const pending=():string[]=>{
+  try{
+    const ids=JSON.parse(sessionStorage.getItem(key)??"[]");
+    return Array.isArray(ids)?ids.filter(x=>typeof x==="string"&&validTaskId(x)).slice(-32):[];
+  }catch{return [];}
+};
+function remember(id:string,keep:boolean){
+  try{
+    const ids=pending().filter(v=>v!==id);
+    if(keep)ids.push(id);
+    if(ids.length)sessionStorage.setItem(key,JSON.stringify(ids.slice(-32)));
+    else sessionStorage.removeItem(key);
+  }catch{/* Almacenamiento opcional. La reserva sigue vigente en D1. */}
+}
+export async function taskStatus(id:string):Promise<TaskStatus|undefined>{
+  const r=await fetch(statusURL,{method:"POST",credentials:"same-origin",cache:"no-store",
+    headers:{"x-niza-task":id}}).catch(()=>undefined);
+  if(!r?.ok)return;
+  return await r.json().catch(()=>undefined) as TaskStatus|undefined;
+}
+export function watchTasks(notice:(s:string)=>void){
+  let closed=false,busy=false,attempt=0,timer:ReturnType<typeof setTimeout>|undefined;
+  async function reconcile(){
+    if(busy||closed||document.hidden)return;
+    busy=true;
+    try{
+      let refresh=false,unresolved=false;
+      for(const id of pending()){
+        if(inFlight.has(id))continue;
+        const r=await taskStatus(id);
+        if(closed)return;
+        if(!r||r.phase==="running"){
+          unresolved=true;
+          continue;
+        }
+        remember(id,false);
+        if(r.phase==="verified"||r.phase==="answered")refresh=true;
+        if(r.phase!=="verified")notice(r.phase==="rejected"?"No se completó una operación anterior.":"Revisa el resultado de la operación anterior antes de repetirla.");
+      }
+      if(refresh){
+        window.dispatchEvent(new Event("gd-clinical-updated"));
+        window.dispatchEvent(new Event("gd-agenda-changed"));
+      }
+      if(unresolved&&++attempt<=6){clearTimeout(timer);timer=setTimeout(reconcile,Math.min(15000,1000*2**attempt));}
+      else if(unresolved)notice("Hay una operación sin comprobar. Revisa su estado antes de repetirla.");
+      else attempt=0;
+    }finally{busy=false;}
+  }
+  const events=["online","pageshow","focus","gd-niza-task-lost"];
+  events.forEach(e=>window.addEventListener(e,reconcile));
+  document.addEventListener("visibilitychange",reconcile);
+  void reconcile();
+  return ()=>{
+    closed=true;clearTimeout(timer);
+    events.forEach(e=>window.removeEventListener(e,reconcile));
+    document.removeEventListener("visibilitychange",reconcile);
+  };
+}
+
+type LiveCall={session:string;call:string;sideband:boolean};
+export async function taskFetch(url:RequestInfo|URL,init?:RequestInit,live?:LiveCall){
+  if(typeof url!=="string"||!taskPath(url.split("?")[0])||!init||typeof init.body!=="string"||
+    !["POST","PUT","PATCH","DELETE"].includes(init.method??""))return fetch(url,init);
+  const headers=new Headers(init.headers);
+  if(!headers.get("content-type")?.startsWith("application/json"))return fetch(url,init);
+  const data=JSON.parse(init.body);
+  if(url==="/api/live/action"&&data?.approved!==true)return fetch(url,init);
+  const id=live?await liveTaskId(live.session,live.call):crypto.randomUUID();
+  headers.set("x-niza-task",id);
+  if(live){
+    headers.set("x-niza-session",live.session);
+    headers.set("x-niza-call",live.call);
+    if(live.sideband)headers.set("x-niza-return","sideband");
+  }
+  remember(id,true);inFlight.add(id);
+  try{
+    const r=await fetch(url,{...init,headers});
+    if(r.status>=500)throw new Error("No se pudo comprobar la respuesta.");
+    // Consumir el cuerpo antes de soltar la referencia: pueden llegar las
+    // cabeceras y cortarse la red mientras se recibe el comprobante.
+    if(r.headers?.has?.("x-niza-phase"))await r.clone().arrayBuffer();
+    remember(id,false);
+    return r;
+  }catch{
+    const state=await taskStatus(id).catch(()=>undefined);
+    if(state?.phase==="verified")return Response.json({verified:true,recovered:true,targetStateVerified:true,
+      message:"SpeakDent verificó la orden antes del corte. Actualiza la vista sin repetirla."},
+      {headers:{"x-niza-delivery":state.delivery}});
+    // Si la entrega a Live quedó incierta, no disputar el turno por WebRTC.
+    return Response.json({uncertain:true,verificationUnavailable:true,error:"Resultado pendiente. Consulta el registro antes de repetir."},
+      {status:503,headers:{"x-niza-delivery":live?.sideband?(state?.delivery??"uncertain"):"client"}});
+  }finally{
+    inFlight.delete(id);
+    if(pending().includes(id))window.dispatchEvent(new Event("gd-niza-task-lost"));
+  }
+}
+export const commandFetch:typeof fetch=(url,init)=>taskFetch(url,init);

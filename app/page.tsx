@@ -1,4 +1,5 @@
 "use client";
+import {commandFetch} from "@/lib/niza-task-client";
 import { keepKnown, replaceOwned } from "@/lib/patient-load";
 import { QuickEvolutionRequests } from "@/lib/quick-evolution-retry";
 import { intakeInviteMessage } from "@/lib/intake-invite";
@@ -524,7 +525,7 @@ export default function Home(){
     const started=performance.now();
     try{
     beforePost?.();
-    const response=await fetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+    const response=await commandFetch("/api/clinical",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
     const data=await response.json() as ClinicalMutationResponse;
     if(!response.ok)throw new Error(data.error||"No se pudo guardar.");
     if(creation){if(!data.budget?.id||data.budget.patientId!==Number(input.patientId))throw new Error("No se pudo verificar el folio. Revisa el guardado pendiente.");clearBudgetCreation(budgetCreationScope,Number(input.patientId),creation.id);}

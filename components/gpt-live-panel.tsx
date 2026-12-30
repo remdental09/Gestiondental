@@ -1,4 +1,5 @@
 "use client";
+import {commandFetch,taskFetch,watchTasks} from "@/lib/niza-task-client";
 import {voiceQuestion,routeDoubt,unconfirmedRetry} from "@/lib/niza-voice-completeness";
 import {clinicalAreaForOrder,validArea} from "@/lib/niza-clinical-areas";
 import {enginePlatform,reportEngineLoad} from "@/lib/niza-engine-client";
@@ -139,7 +140,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
-import { ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
+import { directDayOrder, ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { changesOrder, correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
@@ -212,7 +213,7 @@ function desktopTransport(browserDeveloper:boolean){
   return transport;
 }
 const liveRead = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
-  const response = await fetch("/api/live/action", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, args }) });
+  const response = await commandFetch("/api/live/action", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, args }) });
   return response.ok ? await response.json() as unknown : null;
 };
 
@@ -222,8 +223,8 @@ const liveRead = async (name: string, args: Record<string, unknown>): Promise<un
  * para que la conversación siga al cambiar de pantalla y la voz pueda mostrar secciones y fichas.
  */
 export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope = "", recordsReady = true, floating = false, onNavigate, onNewPatient, onOpenDocuments, onDocumentPatient, onBudgetAction, onClinicalTarget, onSpecialty, place, screen }: { desktopDock?: HTMLElement | null; browserDeveloper?:boolean; taskScope?: string; recordsReady?: boolean; floating?: boolean; place?: string; screen?: LiveScreen; onNavigate?: (target: LiveNavigation) => NavigationResult; onNewPatient?: (intake: LivePatientIntake, save: boolean, observe?:Observe) => Promise<Record<string, unknown>>; onOpenDocuments?: () => { opened: boolean; patientId?: number; message: string }; onDocumentPatient?: (patientId: number) => { ok: true; patient: DirectPatient; alerts?: string[] } | { ok: false; message: string }; onClinicalTarget?:(id:number,readOnly?:boolean)=>{name:string;scope:string}|undefined; onSpecialty?:(args:Record<string,unknown>,active:()=>boolean)=>Promise<Record<string,unknown>>; onBudgetAction?: (name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved?:boolean,protocolRows?:unknown,previewCurrent?:()=>boolean)=>Record<string,unknown>|Promise<Record<string,unknown>> } = {}) {
-  const specialtyActions=useRef(new NizaSpecialtyActions());
-  const clinicOperations=useRef(new NizaClinicOperations());
+  const specialtyActions=useRef(new NizaSpecialtyActions(commandFetch));
+  const clinicOperations=useRef(new NizaClinicOperations(commandFetch));
   const clinicalTargetRef=useRef(onClinicalTarget);
   useEffect(()=>{clinicalTargetRef.current=onClinicalTarget},[onClinicalTarget]);
   const specialtyRef=useRef(onSpecialty);
@@ -554,7 +555,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     saving.current = true;
     setBusy(true);
     try {
-      const response = await fetch("/api/live/action", {
+      const response = await commandFetch("/api/live/action", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -581,7 +582,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if (!diagnosesCurrent && note.diagnoses?.length) message += " Corregiste el texto, así que no registré los diagnósticos con código; agrégalos desde la ficha si hacen falta.";
       if (tags.length) {
         try {
-          const saved = await fetch("/api/clinical", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setEvolutionDiagnoses", patientId: note.args.patientId, evolutionId: result.evolution.id, tags }) });
+          const saved = await commandFetch("/api/clinical", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setEvolutionDiagnoses", patientId: note.args.patientId, evolutionId: result.evolution.id, tags }) });
           message += saved.ok ? " Diagnósticos con código guardados: " + tags.length + "." : " No pude guardar los diagnósticos con código; revísalos en la ficha.";
         } catch {
           message += " No pude guardar los diagnósticos con código; revísalos en la ficha.";
@@ -996,6 +997,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const startupRejectedRef = useRef(false);
   const [reportMissing, setReportMissing] = useState(false);
   const [idleNotice, setIdleNotice] = useState("");
+  useEffect(()=>watchTasks(setIdleNotice),[]);
   const efficiencyRef=useRef(emptyEfficiency());
   const efficiencyTickRef=useRef(0);
   const heartbeatAtRef=useRef(0);
@@ -1697,6 +1699,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     const greetOnPlayback=!resumesMobileCall&&!startsInChat&&!quiet&&floating&&["android","ios"].includes(enginePlatform())&&
       (launcherRef.current||launcherUsedRef.current||nizaModeRef.current==="manos");
     let greetingSuperseded=false;
+    let taskSession="";
     let live12=false,professionalStarted=false,greetingTextAt=0,speechOpenAt=-Infinity;
     const androidVoice=!startsInChat&&!quiet&&floating&&enginePlatform()==="android";
     activityRef.current = false;
@@ -2363,6 +2366,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const diagnosticStarted=performance.now();
               const trace=new NizaTrace(item.name,diagnosticStarted-enqueuedAt);
               operationTrace=trace;
+              let serverReturned=false;
               let output = "No se pudo verificar el resultado. Comprueba la ficha antes de volver a intentar.";
               let closeAfterHandoff=false;
               // Sin ventanas emergentes: el «sí» hablado llega como confirmationId y los cuadros de la app se vuelven preguntas.
@@ -3166,7 +3170,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               // d14a972c: una fecha inequívoca no abre una segunda conversación.
               // Las series conservan el permiso de voz. Una lectura por sí sola no autoriza.
-              let directDay=false;
+              let directDay=false,serverDay="";
               let commitDay:(()=>boolean)|undefined;
               // Bloquear y desbloquear usan la misma orden vigente: un «gracias» o una frase al paciente no la reemplazan ni la anulan.
               const agendaOrder=()=>{
@@ -3224,11 +3228,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const withdrawalsBeforeRead=reviewWithdrawalsRef.current;
                   const lookup=listedDay.lookup(callArgs,agendaOrder().text,context(),santiagoToday())??
                     (canAsk()?listedDay.lookup(callArgs,turnAtCall,context(),santiagoToday()):undefined);
-                  if(lookup){
+                  if(lookup&&taskSession&&plan.reason==="unlock_missing"&&!askInstead&&!withdrawn()&&!stoppedNow()&&
+                    !("guessed" in lookup)&&lookup.expected===undefined&&directDayOrder(callArgs,agendaOrder().text,santiagoToday())){
+                    const words=agendaOrder().text;
+                    plan={args:callArgs,ask:false,commit:()=>{
+                      if(withdrawn()||stoppedNow()||issue()||words!==agendaOrder().text)return false;
+                      serverDay=words;return true;
+                    }};
+                  }else if(lookup){
                     // Nunca reintentar la escritura. El listado privado precede a la
                     // reserva y una interrupción durante la lectura invalida la acción.
                     const rows=await trace.run("pre_read",async()=>{
-                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",
+                      const response=await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",
                         headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(6000),
                         body:JSON.stringify({name:"list_agenda_blocks",args:lookup.query})});
                       return response.ok?await response.json() as {blocks?:Array<{id?:unknown}>}:null;
@@ -3408,7 +3419,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const stage=init?.method==="POST"?"appointment_submit":"appointment_check";
                   const start=performance.now();
                   try{
-                    const res=await fetch(url,init);
+                    const res=await commandFetch(url,init);
                     observe(stage,traceHttp(res.status),performance.now()-start);
                     return res;
                   }catch(error){observe(stage,"network_or_exception",performance.now()-start);throw error;}
@@ -3421,7 +3432,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               else if (!retryReasoning && !engineCall && directCommunication) try {
                 if(item.name===APPOINTMENT_WHATSAPP){
-                  const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(18000)}),r=>traceHttp(r.status));
+                  const res=await trace.run("http",()=>commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs)}),signal:AbortSignal.timeout(18000)}),r=>traceHttp(r.status));
                   const result=await res.json().catch(()=>null) as Record<string,unknown>|null;
                   if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
                   if(channelEpoch!==communicationEpoch.current||!sameTurnAtCall()||responseOutdated()){
@@ -3443,7 +3454,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   }else{
                     const name=internalAgenda?"list_agenda":item.name;
                     const args=range??withoutVoiceConfirmation(callArgs);
-                    const res=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(35000)}),r=>traceHttp(r.status));
+                    const res=await trace.run("http",()=>commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(35000)}),r=>traceHttp(r.status));
                     const data=await res.json().catch(()=>null);
                     const result=data && typeof data==="object" && !Array.isArray(data)?data as Record<string,unknown>:null;
                     const valid=res.ok && result && !result.error;
@@ -3464,14 +3475,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     current:()=>channelRef.current===channel && channel.readyState==="open" &&
                       orchestratorRef.current.isCurrent(operationEpoch) && handoffScope.current===originScope && !uiPausedRef.current&&(accepted?reviewStands():typeof callArgs.confirmationId==="string"?turnIsCurrent()||orderHolds():orderAlive()),
                     read:async patientId=>{
-                      const response = await trace.run("http",()=>fetch("/api/live/action",{
+                      const response = await trace.run("http",()=>commandFetch("/api/live/action",{
                         method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                         body:JSON.stringify({name:"get_dental_chart",args:{patientId},mobileChartCheck:true})
                       }),r=>traceHttp(r.status));
                       return response.ok ? response.json() : null;
                     },
                     write:async action=>{
-                      const response = await trace.run("http",()=>fetch("/api/live/action",{
+                      const response = await trace.run("http",()=>commandFetch("/api/live/action",{
                         method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                         body:JSON.stringify({...action,approved:true})
                       }),r=>traceHttp(r.status));
@@ -3639,7 +3650,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   output=JSON.stringify(await clinicalContext.current.resolve(callArgs,{
                     current:()=>samePatient(),today:santiagoToday(),
                     read:async(name,args)=>{
-                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(12000)});
+                      const response=await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args}),signal:AbortSignal.timeout(12000)});
                       return response.ok?await response.json():null;
                     },
                     budgets:async budgetId=>budgetActionRef.current?.("list_patient_budgets",{patientId:callArgs.patientId,budgetId})
@@ -3648,7 +3659,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   output=JSON.stringify(patientTasks.control(callArgs,screenRef.current?.patientId));
                 } else if (item.name==="consult_patient_sequence"){
                   output=JSON.stringify(await runPatientSequence(callArgs,()=>quietPatient?currentHome():samePatient(),async(name,args)=>{
-                    const response=await trace.run("http",()=>fetch("/api/live/action",{
+                    const response=await trace.run("http",()=>commandFetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
                       body:JSON.stringify({name,args}),signal:AbortSignal.timeout(12000)
                     }),r=>traceHttp(r.status));
@@ -3793,7 +3804,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   output = JSON.stringify(result);
                   // Verificador común: al cerrar el ingreso, relee la ficha antes de decir «verificado».
                   output = await trace.run("post_read",()=>verifyWrite(item.name, patientArgs, output, async (name, readArgs) => {
-                    const read = await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
+                    const read = await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
                     return read.ok ? await read.json() as unknown : null;
                   }),v=>{try{const p=JSON.parse(v) as Record<string,unknown>;return p.verificationUnavailable?"uncertain":p.verified===false?"failed":p.verifiedBy==="relectura"?"ok":"waiting";}catch{return "uncertain";}});
                 } else if (liveBudgetDeliveryNames.has(item.name)) {
@@ -3864,7 +3875,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const needsPatient=item.name==="read_patient_anamnesis"||item.name==="upload_cadcam_file"||(item.name==="read_clinical_file"&&callArgs.source==="patient");
                   const needsFile=item.name==="upload_cadcam_file"||item.name==="import_clinical_records"||(item.name==="read_clinical_file"&&callArgs.source==="attachment");
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open"&&(!needsPatient||(directRead?validDirectRead():screenRef.current?.patientId===callArgs.patientId))&&(!needsFile||attachedImageRef.current===file);
-                  const result=await runNizaFileTool(item.name,callArgs,{file,conversation:channel,approved:voiceApproved,current,request:fetch});
+                  const result=await runNizaFileTool(item.name,callArgs,{file,conversation:channel,approved:voiceApproved,current,request:commandFetch});
                   if(result.saved===true||result.imported===true){
                     if(needsFile)attachImage(null);
                     window.dispatchEvent(new Event("gd-clinical-updated"));
@@ -3874,7 +3885,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 } else if(item.name==="upload_patient_image"){
                   const patientId=callArgs.patientId, file=attachedImageRef.current;
                   const current=()=>typeof patientId==="number"&&screenRef.current?.patientId===patientId&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&attachedImageRef.current===file;
-                  const result=await runPatientImageUpload(callArgs,{file,conversation:channel,current,request:fetch});
+                  const result=await runPatientImageUpload(callArgs,{file,conversation:channel,current,request:commandFetch});
                   if(result.saved===true&&result.verified===true){attachImage(null);window.dispatchEvent(new Event("gd-clinical-updated"));}
                   else if(result.uncertain===true)attachImage(null);
                   output=JSON.stringify(result);
@@ -3886,7 +3897,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     (homeOperation ? currentHome() && (callArgs.operation==="list" || (!hasPendingWork() && sameTurnAtCall())) : item.name==="manage_clinical_document" ? screenRef.current?.patientId===patientAtCall : screenRef.current?.patientId===patientId)&&
                     orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                   const direct=typeof callArgs.confirmationId!=="string"&&recordOrderIsEnough(item.name,callArgs);
-                  const result=await runRecordManagement(item.name,callArgs,{request:item.name==="manage_clinical_document"?docRequest:fetch,conversation:channel,current:direct?()=>current()&&orderAlive():current,today:santiagoToday(),home:target,direct});
+                  const result=await runRecordManagement(item.name,callArgs,{request:item.name==="manage_clinical_document"?docRequest:commandFetch,conversation:channel,current:direct?()=>current()&&orderAlive():current,today:santiagoToday(),home:target,direct});
                   if(result.saved===true&&result.verified===true)window.dispatchEvent(new Event("gd-clinical-updated"));
                   output=JSON.stringify(result);
                 } else if (liveBudgetNames.has(item.name)) {
@@ -4210,7 +4221,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if (item.name === "delete_reminder" && !voiceApproved) output = JSON.stringify(askVoiceConfirmation(item.name, callArgs, "¿Elimino ese recordatorio?"));
                   else {
                     const call = async (body: Record<string, unknown> | null) => {
-                      const response = await trace.run("http",()=>fetch("/api/recordatorios", body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store", credentials: "same-origin" }),r=>traceHttp(r.status));
+                      const response = await trace.run("http",()=>commandFetch("/api/recordatorios", body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store", credentials: "same-origin" }),r=>traceHttp(r.status));
                       const data = await response.json().catch(() => ({})) as Record<string, unknown>;
                       return { ok: response.ok, data };
                     };
@@ -4284,7 +4295,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     clinicalMeasure?.marks(plan.actions.length,plan.actions.length);
                     for (const action of plan.actions) {
                       if(typeof callArgs.confirmationId!=="string"&&!orderAlive()){results.push({saved:false,message:"El profesional detuvo o cambió la orden; no se marcó."});continue;}
-                      const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})}),r=>traceHttp(r.status));
+                      const response = await trace.run("http",()=>commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:action.name,args:action.args,approved:true})}),r=>traceHttp(r.status));
                       results.push(response.ok ? await response.json().catch(() => null) : null);
                     }
                     window.dispatchEvent(new Event("gd-clinical-updated"));
@@ -4600,7 +4611,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     output=JSON.stringify({saved:false,message:"Cambió la ficha o la sesión; no se inició ninguna escritura."});
                   } else {
                     try {
-                      const response=await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs),approved:true})}),r=>traceHttp(r.status));
+                      const response=await trace.run("http",()=>commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:item.name,args:withoutVoiceConfirmation(callArgs),approved:true})}),r=>traceHttp(r.status));
                       const receipt=periodontalReceipt(response.status,await response.json().catch(()=>null),plan.summary.patientId,
                         orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&screenRef.current?.patientId===plan.summary.patientId);
                       output=JSON.stringify(receipt);
@@ -4707,7 +4718,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     output=JSON.stringify({done:false,message:"Indica ficha, evolución, si quieres anular o quitar y, para anular, el motivo."});
                   } else {
                     const read=async()=>{
-                      const response=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})});
+                      const response=await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})});
                       if(!response.ok)throw Error("No se pudo leer la evolución.");
                       return await response.json() as {found?:boolean;evolution?:{id:number;patientId:number;title:string;body:string;clinicalDate:string;status:string}};
                     };
@@ -4718,7 +4729,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     else {
                       const action=mode==="annul"?"annulEvolution":"deleteEvolution";
                       try{
-                        const response=await fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,patientId,evolutionId,expectedBody:note.body,expectedTitle:note.title,...(mode==="annul"?{reason}:{confirm:"eliminar"})})});
+                        const response=await commandFetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,patientId,evolutionId,expectedBody:note.body,expectedTitle:note.title,...(mode==="annul"?{reason}:{confirm:"eliminar"})})});
                         const result=await response.json() as {error?:string;annulled?:{id:number};deleted?:{id:number};revertedTeeth?:unknown;revertedLinks?:unknown};
                         if(!response.ok)output=JSON.stringify({done:false,message:result.error||"No se pudo completar la acción."});
                         else {
@@ -4742,7 +4753,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     output = JSON.stringify({updated:false,message:"Indica la ficha, el ID de la evolución y su texto íntegro anterior y corregido."});
                   } else {
                     const read = async () => {
-                      const response = await trace.run("http",()=>fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})}),r=>traceHttp(r.status));
+                      const response = await trace.run("http",()=>commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"get_evolution",args:{patientId,evolutionId}})}),r=>traceHttp(r.status));
                       if (!response.ok) throw new Error("No se pudo leer la evolución de la ficha.");
                       return await response.json() as {found?:boolean;evolution?:{id:number;title:string;body:string;status:string}};
                     };
@@ -4751,7 +4762,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     if (previous.evolution.id !== evolutionId) throw new Error("La evolución leída no corresponde al registro solicitado.");
                     if (previous.evolution.body !== args.expectedBody) {trace.add("pre_read","blocked");throw new Error("La evolución cambió. Léela otra vez antes de editarla.");}
                     const title = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0,180) : previous.evolution.title;
-                    const response = await trace.run("write",()=>fetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody})}),r=>traceHttp(r.status));
+                    const response = await trace.run("write",()=>commandFetch("/api/clinical",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"updateEvolution",patientId,evolutionId,title,body:args.body,expectedBody:args.expectedBody})}),r=>traceHttp(r.status));
                     const result = await response.json() as {error?:string;note?:{id:number}};
                     if (!response.ok || result.note?.id !== evolutionId) throw new Error(result.error || "No se pudo confirmar la corrección.");
                     const verified = await trace.run("post_read",async()=>{try{return await read();}catch{return read();}},v=>v.found&&v.evolution?.id===evolutionId&&v.evolution.status!=="anulada"&&v.evolution.body===args.body&&v.evolution?.title===title?"ok":"failed");
@@ -4800,18 +4811,27 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 else {
                   const writeArgs = withoutVoiceConfirmation(args);
                   if(individualMark)clinicalMeasure?.marks(1,approved?1:0);
-                  const reply=await recoverAction(item.name,writeArgs,async(name,actionArgs)=>{
-                    const response=await trace.run("http",()=>fetch("/api/live/action",{
+                  // Una sola orden al servidor. Solo las consultas restantes
+                  // se recuperan en el cliente. Nunca reintentar una escritura.
+                  const executeAction=async(name:string,actionArgs:Record<string,unknown>)=>{
+                    const effect=approved&&name===item.name;
+                    const live=effect&&taskSession?{session:taskSession,call:item.call_id,sideband:live12&&!pilot&&!quiet}:undefined;
+                    const response=await trace.run("http",()=>taskFetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-                      body:JSON.stringify({name,args:actionArgs,approved:approved&&name===item.name})
-                    }),r=>traceHttp(r.status));
+                      body:JSON.stringify({name,args:actionArgs,approved:effect,...(effect&&serverDay?{dayOrder:serverDay}:{})})
+                    },live),r=>traceHttp(r.status));
                     const body=await response.json().catch(()=>null);
+                    const delivery=response.headers?.get?.("x-niza-delivery");
+                    if(live?.sideband&&(delivery&&delivery!=="client"||(body as {duplicate?:boolean}|null)?.duplicate))serverReturned=true;
                     if(response.ok&&body===null)throw new Error("Respuesta incompleta");
-                    return {status:response.status,body};
-                  },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
+                    return {status:response.status,body,central:!!response.headers?.get?.("x-niza-phase")};
+                  };
+                  const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
                     (independentRead || item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
-                      (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
-                  const receipt=item.name==="remove_agenda_block"?checkedUnlock(writeArgs,reply.body):reply.body;
+                      (presentedSection!==undefined&&screenRef.current?.section===presentedSection));
+                  const reply=approved&&current()?await executeAction(item.name,writeArgs):
+                    await recoverAction(item.name,writeArgs,executeAction,current);
+                  const receipt=item.name==="remove_agenda_block"&&!serverDay?checkedUnlock(writeArgs,reply.body):reply.body;
                   const data=reply.status===200?optionalAgendaReason(item.name,receipt):receipt;
                   if(item.name==="remove_agenda_block"&&data&&typeof data==="object"&&"verified" in data&&data.verified===true)
                     clinicalMeasure?.step("post_read","ok");
@@ -4834,8 +4854,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   }
                   output=JSON.stringify(scoped.fromScreen && data && typeof data==="object" && !Array.isArray(data) ? { ...data, patientIdFrom:"ficha abierta" } : data??{error:"No se pudo completar la operación."});
                   // Una escritura se relee cuando hay un recibo; nunca se envía de nuevo para recuperarla.
-                  if(reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
-                      const read=await fetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
+                  if(!("central" in reply&&reply.central)&&reply.status>=200&&reply.status<300&&approved&&verifiedWriteNames.has(item.name)) output = await trace.run("post_read",()=>verifyWrite(item.name,writeArgs,output,async(name,readArgs)=>{
+                      const read=await commandFetch("/api/live/action",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args:readArgs})});
                       return read.ok?await read.json() as unknown:null;
                     }),postReadCode);
 
@@ -5021,7 +5041,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 quietQuestions.current?.ask(requiredQuestion(output));
               if(!retryReasoning)output=await reportFailure(output,clinicalMeasure?.terminal);
               let delivered=false;
-              if (channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&channel.readyState === "open") {
+              if (!serverReturned&&channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&channel.readyState === "open") {
                 // Las preguntas que arma otro módulo (documentos, clics, correos) también esperan su respuesta aquí.
                 if(voiceInput&&output.includes('"needsVoiceConfirmation":true'))try{
                   const asked=JSON.parse(output) as {confirmationId?:unknown;question?:unknown};
@@ -5434,7 +5454,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         response = await openSession();
       }
       startupTrace?.mark("server");
-      const data = await response.json() as { browserVisualRescue?:boolean; sidebandWatch?:boolean; model?: string; sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
+      const data = await response.json() as { serverTasks?:boolean; browserVisualRescue?:boolean; sidebandWatch?:boolean; model?: string; sessionId?: string; sdp?: string; error?: string; greeting?: string; startupSeeded?: boolean; interruptionGreeting?: string; credit?: LiveCredit; serverTiming?: LiveServerTiming; reasoning?: AdaptiveConfig | null; engines?: { tools: { name: string }[]; instructions?: Record<string, string> } | null };
       if(!orchestratorRef.current.isCurrent(operationEpoch)){
         if(data.sessionId)void requestLiveClose(data.sessionId, undefined).catch(()=>undefined);
         return;
@@ -5443,6 +5463,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if(response.status===401 || response.status===403)rescue.close();
       if (!response.ok || !data.sessionId || !data.sdp) throw new Error(data.error || "No se pudo iniciar GPT-Live.");
       live12=data.model===LIVE_VOICE_12;
+      if(data.serverTasks)taskSession=data.sessionId;
       monitor.setCausalModel(data.model);
       if (!startsInChat) setServerTiming(data.serverTiming ?? null);
       // Desde aquí releaseMedia puede cerrar esta sesión incluso si la captura falla.

@@ -237,6 +237,16 @@ export function ordersDayUnlock(text:string,day:string,today:string){
 
 /** Lectura del propio canal, nunca de una ficha ni del texto que proponga Live.
  * El servidor vuelve a comprobar dueño, revisión y ocurrencia antes de escribir. */
+// Solo el caso autónomo y sin referencias a un formulario o a una lectura
+// anterior viaja como orden de día. Una corrección, serie o elección usa su
+// contexto habitual. Esta comprobación también se repite en el servidor.
+export function directDayOrder(args:Data,words:string,today:string){
+  if(args.removeScope!=="single"||!isIsoDay(args.day)||Object.keys(args).some(k=>k!=="day"&&k!=="removeScope"))return false;
+  if(!/^(?:niza )?desbloquea(?:me)? (?:el )?(?:dia )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2} de [a-z]+(?: de \d{4})?)(?: por favor)?$/.test(fold(words)))return false;
+  const q=new ListedDayUnlock().lookup(args,words,{scope:0,turn:1,words:true},today);
+  return !!q&&!("guessed" in q)&&ordersDayUnlock(words,args.day,today);
+}
+
 export class ListedDayUnlock {
   private last?:Context&{from:string;to:string;at:number;blocks:Listed[];complete:boolean};
   private createdBlock?:Context&{at:number;id:number;day:string};

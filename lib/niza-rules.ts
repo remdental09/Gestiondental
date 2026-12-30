@@ -152,7 +152,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["comprueba si se guardo", "antes de volver a intentarlo", "repetir", "reintentar", "ya se guardo"], ejemplo: "Comprueba si se guardó antes de volver a intentarlo",
     regla: "Mantén el destino de cada orden. Una frase posterior que no niega ni corrige no anula la orden ya aceptada. Si cambia la ficha, comprueba el contexto. Ante una escritura incierta consulta su estado antes de repetir. No anuncies éxito sin evidencia ni abras vistas para resolver una consulta interna.",
     codigo: { archivo: "lib/niza-execution.ts", contiene: "TurnEffects" },
-    origen: { fecha: "2026-12-25", motivo: "Se detectaron órdenes de voz incompletas, reintentos y respuestas sin evidencia en varios módulos." },
+    origen: { fecha: "2026-12-25", motivo: "Se detectaron órdenes de voz incompletas, reintentos y respuestas sin evidencia en varios módulos. El 30-dic se centralizaron la reserva de la orden y la verificación en el servidor. Un resultado incierto se consulta sin reenviar. Pruebas en tests/niza-server-task.test.mjs." },
     prueba: "tests/niza-execution.test.mjs", estado: "vigente",
   },
   {
