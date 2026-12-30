@@ -358,19 +358,19 @@ export class ClinicalMonitor {
         ms:0,points:[{stage,code:uncertain?"uncertain":"ok",ms:0}],requested:0,confirmed:0,checked:null});
     }catch{/* Solo códigos técnicos. */}
   }
-  audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode,recovery?:{id:string;ms:number},measures:Partial<Record<AudioMeasure,number>>={}){
-    if(mode==="text"||mode==="quiet"&&!stage.startsWith("audio_recovery_"))return;
+  audioObservation(mode:Operation["mode"],stage:AudioStage,code:AudioCode,recovery?:{id:string;ms:number},measures:Partial<Record<AudioMeasure,number>>={},linked?:Operation){
+    if(mode==="text"||mode==="quiet"&&!linked&&!stage.startsWith("audio_recovery_"))return;
     if(stage.startsWith("audio_recovery_"))this.channelEvent(stage==="audio_recovery_requested"?"backup_requested":stage==="audio_recovery_completed"?"backup_completed":stage.includes("overlap")?"backup_overlap":"backup_lost");
     const key=stage+":"+code;
-    if(!recovery){if(this.audioSeen.has(key))return;this.audioSeen.add(key);}
+    if(!recovery&&!linked&&!stage.startsWith("audio_capture_")){if(this.audioSeen.has(key))return;this.audioSeen.add(key);}
     try{
       this.audioFlow??=crypto.randomUUID();
       const ms=recovery?Math.max(0,Math.min(60_000,Math.round(recovery.ms))):0;
-      this.emit({id:crypto.randomUUID(),flow:recovery?.id??this.audioFlow,at:Date.now(),
+      this.emit({id:crypto.randomUUID(),flow:linked?.flow??recovery?.id??this.audioFlow,at:Date.now(),
         build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
         ...device(navigator.userAgent,navigator.maxTouchPoints),mode,tool:"audio_route_check",
         result:code==="failed"?"failed":code==="ok"?"read":"waiting",signal:code==="failed"?(stage==="audio_connection"?"connection":"audio"):"none",
-        ms,points:[{stage,code,ms},...(Object.entries(measures) as [AudioMeasure,number][]).map(([measure,value])=>({stage:measure,code:"ok" as const,ms:value}))],requested:0,confirmed:0,checked:null});
+        ms,points:[{stage,code,ms,...(linked?{recordingFor:linked.id}:{})},...(Object.entries(measures) as [AudioMeasure,number][]).map(([measure,value])=>({stage:measure,code:"ok" as const,ms:value}))],requested:0,confirmed:0,checked:null});
     }catch{/* solo diagnóstico */}
   }
   private causalEnabled:boolean;

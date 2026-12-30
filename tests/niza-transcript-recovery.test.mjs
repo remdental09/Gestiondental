@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {TranscriptRecovery,compatibleRecovery,recoveryWave,transcribeRecovery} from "../lib/niza-transcript-recovery.ts";
 import {LiveInputTurns} from "../lib/live-transcript-turn.ts";
-const rig=(android=false)=>{
+const rig=(android=false,incompatible)=>{
  let now=100,scope="ficha-101:rev1",valid=true,stamp=null,resolve,requests=0,accepted=[],events=[],activeSignal;
- const r=new TranscriptRecovery({android,stamp:()=>stamp,now:()=>now,scope:()=>scope,valid:()=>valid,newVoice:()=>{},suspendAuthority:()=>events.push("suspended"),observe:e=>events.push(e),
+ const r=new TranscriptRecovery({android,incompatible,stamp:()=>stamp,now:()=>now,scope:()=>scope,valid:()=>valid,newVoice:()=>{},suspendAuthority:()=>events.push("suspended"),observe:e=>events.push(e),
  transcribe:async(wav,ms,signal)=>{requests++;assert.equal(wav.type,"audio/wav");assert.ok(ms>=300);activeSignal=signal;return new Promise(done=>resolve=done);},
  accept:(s,text)=>{accepted.push({s,text});return true;}});
  const frame=(voice,isolated=true)=>{now+=50;r.frame(new Int16Array(800),voice,isolated);};
@@ -249,4 +249,16 @@ test("la respuesta cortada no cruza de ficha, no retiene más de 4,5 s y cede an
  const a=answerRig();a.frames(24);a.frames(4,true);a.move();a.frames(1);assert.equal(a.r.hearingCut(),false);await a.finish("Sí, no guardes");assert.deepEqual(a.cut,[]);
  const b=answerRig();b.frames(24);b.frames(4,true);b.wait(4501);assert.equal(b.r.hearingCut(),false);await b.finish("Sí, no guardes");assert.equal(b.cut.length,1,"un «no» tardío todavía detiene");
  const c=answerRig();c.frames(24);c.r.nativeFinal();assert.equal(c.r.hearingCut(),false);assert.equal(c.signal.aborted,true);
+});
+
+test("el respaldo incompatible solo se observa en el turno vigente y nunca se acepta",async()=>{
+  const seen=[];
+  for(const stale of [true,false]){
+    const a=rig(false,(s,text)=>seen.push([s.turn,text]));
+    a.clip();if(stale)a.move();
+    await a.finish("No, no guardes.");
+    assert.deepEqual(a.accepted,[]);
+    assert.equal(seen.length,stale?0:1);
+  }
+  assert.deepEqual(seen,[[1,"No, no guardes."]]);
 });

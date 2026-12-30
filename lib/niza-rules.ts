@@ -118,9 +118,9 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "audio-acciones-turno", tipo: "motor", motores: "base",
     orden: ["revisa mi grabacion"], ejemplo: "Revisa mi grabación de voz",
-    regla: "Asocia a la grabación autorizada solo la transcripción y las acciones del mismo turno. Si falta evidencia, indícalo sin reconstruir las palabras.",
+    regla: "Audio autorizado, texto y acciones del mismo turno. Cortes y discrepancias solo para revisión. No completes lo inaudible.",
     codigo: { archivo: "lib/niza-audio-capture.ts", contiene: "const links=related.map" },
-    origen: { fecha: "2026-12-30", motivo: "Operaciones de iPhone sin audio. Consultar el permiso también cuando el rol llega después de abrir Manos libres. Vincular las acciones del turno." },
+    origen: { fecha: "2026-12-30", motivo: "Operaciones de iPhone sin audio. Consultar el permiso también cuando el rol llega después de abrir Manos libres. Vincular las acciones del turno. Tras el bloqueo de las 15:53, conservar fragmentos breves y discrepancias sin conceder autoridad." },
     prueba: "tests/niza-biblioteca-voz.test.mjs", estado: "vigente",
   },
   {

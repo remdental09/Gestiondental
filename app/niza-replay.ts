@@ -1,5 +1,5 @@
 import {incidentVault,purgeVoiceIncidents} from "../lib/niza-audio-vault.ts";
-import {readRecording,type Entry} from "../lib/niza-audio-incident.ts";
+import {readRecording,reviewOnly,type Entry} from "../lib/niza-audio-incident.ts";
 import {budgetPdfDigest} from "../lib/budget-document-proof.ts";
 import {aiAllowed,limitsFor,recordAiUsage} from "../lib/ai-usage.ts";
 import {isDeveloperEmail} from "../lib/developer-dashboard.ts";
@@ -81,7 +81,8 @@ export async function replay(env:LabEnv,owner:string,vault:Vault,who:Consent,run
   const previous=run.outcome&&run.outcome!=="error"?run.outcome:run.previous;
   const failed:Run={...run,outcome:"error",previous,heard:undefined,ranAt:Date.now(),build:buildNow()};
   const bytes=await vault.open(run);
-  const clip=bytes&&readRecording(bytes,Date.now(),true)?.clips.order;
+  const record=bytes&&readRecording(bytes,Date.now(),true);
+  const clip=record&&!reviewOnly(record.info)&&!record.clips.reply&&record.clips.order;
   if(!clip||!await aiAllowed(env.DB,who.personal,limitsFor({...env},who.email),"audio"))return failed;
   const view=new DataView(await clip.arrayBuffer(),44),samples=new Float32Array(view.byteLength/2);
   for(let i=0;i<samples.length;i++)samples[i]=view.getInt16(i*2,true)/32768;
@@ -95,7 +96,7 @@ export async function syncExamples(bucket:R2Bucket,owner:string,vault:Vault){
   const [{entries},runs]=await Promise.all([vault.list(),readRuns(bucket,owner)]);
   const known=new Set(runs.map(r=>r.id));
   for(const e of entries){
-    if(known.has(e.id))continue;
+    if(e.meta?.review==="1"||known.has(e.id))continue;
     const expected=automaticGoal(e.meta?.tool??"",e.meta?.result??"",e.meta?.reply==="1");
     if(!expected)continue;
     const run:Run={id:e.id,at:e.at,expected,manual:false,build:0,ranAt:0};

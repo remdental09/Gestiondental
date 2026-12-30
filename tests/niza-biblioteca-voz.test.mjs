@@ -184,3 +184,101 @@ test("a450ac12: conservar audio independiente en espera, rechazo y verificación
     assert.equal(new DataView(await r.clips.order.arrayBuffer()).getInt16(44,true),400+i);
   }
 });
+
+test("15:53 · bloqueo en iPhone, fragmento y respaldo tardío quedan juntos sin autoridad",async t=>{
+  // Intervalos reales relativos al inicio de la vista previa. PCM y palabras de control.
+  const {reviewOnly}=await import("../lib/niza-audio-incident.ts");
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+  const {cap,sent}=harness(t),at=Date.now(),flow=crypto.randomUUID();
+  cap.frame(new Int16Array(1024).fill(640),true,true);
+  cap.words(3,"bloquea",false);
+  t.mock.timers.tick(3809);
+  cap.observe(event({flow,at,ms:3809,tool:"preview_agenda_block",result:"ready"}),3);
+  t.mock.timers.tick(10401-3809);
+  cap.incompatible(3,"otra frase de control");
+  cap.words(3,"bloquea el domingo",true);
+  t.mock.timers.tick(4000);
+  assert.equal(sent.length,1);
+  const raw=await bytes(sent[0].body);
+  const {info,clips}=readRecording(raw,Date.now(),true);
+  assert.equal(info.event.flow,flow);
+  assert.equal(info.capture.turn,3);
+  assert.equal(info.capture.partial,"bloquea");
+  assert.equal(info.live,"bloquea el domingo");
+  assert.equal(info.capture.incompatible,"otra frase de control");
+  assert.equal(info.reference,"");
+  assert.equal(reviewOnly(info),true);
+  assert.equal(clips.order.size,44+2048);
+  assert.equal(readRecording(raw),null);
+  for(const extra of [{voiced:0},{voiced:1920},{cut:"otro"},{extra:true}]){
+    const bad=packRecording({...info,capture:{...info.capture,...extra}},clips);
+    assert.equal(readRecording(await bytes(bad),Date.now(),true),null);
+  }
+});
+test("el límite depende de la voz, sin rellenar ni confundir el inicio suave con voz",async t=>{
+  const {reviewOnly}=await import("../lib/niza-audio-incident.ts");
+  for(const n of [1,1024,1919,1920,3200]){
+    const {cap,sent}=harness(t);
+    cap.frame(new Int16Array(3500).fill(1),false,true);
+    cap.frame(new Int16Array(1300).fill(2),false,true);
+    cap.frame(new Int16Array(n).fill(400),true,true);
+    cap.words(1,"prueba",true);cap.observe(event(),1);cap.finish();
+    const {info,clips}=readRecording(await bytes(sent[0].body),Date.now(),true);
+    assert.equal(reviewOnly(info),n<1920);
+    const pcm=new Int16Array(await clips.order.arrayBuffer(),44);
+    assert.equal(pcm.length,3840+n);
+    assert.deepEqual([pcm[2539],pcm[2540],pcm[3839],pcm[3840]],[1,2,2,400]);
+  }
+});
+test("el solapamiento y la desconexión no aportan muestras al siguiente turno",async t=>{
+  const {reviewOnly}=await import("../lib/niza-audio-incident.ts");
+  for(const cut of ["overlap","interrupted"]){
+    const {cap,sent,say}=harness(t);
+    cap.frame(new Int16Array(3200).fill(900),true,true);
+    cap.words(1,"parte",false);cap.observe(event(),1);
+    if(cut==="overlap")cap.frame(new Int16Array(800).fill(700),true,false);
+    else cap.disconnect();
+    say(2,"segunda");cap.observe(event(),2);cap.finish();
+    const [a,b]=await Promise.all(sent.map(async x=>readRecording(await bytes(x.body),Date.now(),true)));
+    assert.equal(a.info.capture.cut,cut);
+    assert.ok(reviewOnly(a.info));assert.ok(!reviewOnly(b.info));
+    assert.ok(new Int16Array(await a.clips.order.arrayBuffer(),44).every(x=>x===900));
+    assert.ok(new Int16Array(await b.clips.order.arrayBuffer(),44).every(x=>x===400));
+  }
+});
+test("cada pérdida y cada entrega lleva su recorrido aunque coincidan los códigos",async t=>{
+  const {ClinicalMonitor}=await import("../lib/niza-operation-client.ts");
+  const {validOperation}=await import("../lib/niza-operations.ts");
+  const reports=[],m=new ClinicalMonitor(e=>reports.push(e));
+  const cap=new IncidentCapture(Date.now()+30000,()=>"on",()=>undefined,async()=>assert.fail(),()=>{},true,
+    (stage,e)=>m.audioObservation(e.mode,stage,"uncertain",undefined,{},e));
+  t.after(()=>cap.stop());
+  const calls=[event(),event(),event()];
+  cap.frame(frame,true,false);
+  for(let i=0;i<2;i++){cap.words(i,"texto privado",false);cap.observe(calls[i],i);}
+  cap.observe(calls[2],2);
+  cap.finish();
+  for(const e of calls)m.audioObservation(e.mode,"audio_library_saved","ok",undefined,{},e);
+  assert.deepEqual(reports.map(x=>x.flow),[...calls,...calls].map(x=>x.flow));
+  assert.deepEqual(reports.slice(0,3).map(x=>x.points[0].stage),["audio_library_mixed","audio_library_mixed","audio_library_no_words"]);
+  assert.ok(reports.every(x=>validOperation(x)));
+  const {bindings}=await import("../app/niza-operations-db.ts");
+  assert.deepEqual(reports.map(x=>JSON.parse(bindings(x).at(-1))[0].recordingFor),[...calls,...calls].map(e=>e.id));
+  assert.ok(!validOperation({...reports[0],points:[{...reports[0].points[0],recordingFor:"texto privado"}]}));
+  assert.ok(!JSON.stringify(reports).includes("privado"));
+});
+
+test("una muestra de revisión no se programa ni llega al modelo aunque se fuerce el ensayo",async t=>{
+  const {syncExamples,replay}=await import("../app/niza-replay.ts");
+  const {cap,sent}=harness(t);
+  const op=event({tool:"create_agenda_block",result:"verified"});
+  cap.frame(frame,true,true);cap.words(1,"bloquea",false);
+  cap.incompatible(1,"otra instrucción");cap.observe(op,1);cap.finish();
+  const raw=await bytes(sent[0].body),entry={id:op.id,at:op.at,meta:{tool:op.tool,result:op.result,review:"1"}};
+  const vault={list:async()=>({entries:[entry]}),open:async()=>raw};
+  const bucket={list:async()=>({objects:[]}),put:async()=>assert.fail("no debe programarse")};
+  const {runs}=await syncExamples(bucket,"test",vault);
+  assert.deepEqual(runs,[]);
+  const result=await replay({},"test",vault,{},entry,()=>assert.fail(),()=>assert.fail());
+  assert.equal(result.outcome,"error");
+});

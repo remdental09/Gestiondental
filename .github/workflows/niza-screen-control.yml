@@ -5,6 +5,10 @@ on:
       - 'lib/live-*.ts'
       - 'scripts/test-niza-desbloqueo-browser.mjs'
       - 'scripts/test-niza-chat-bloqueo-browser.mjs'
+      - 'scripts/test-niza-audio-browser.mjs'
+      - 'lib/niza-audio-*.ts'
+      - 'lib/niza-transcript-recovery.ts'
+      - 'components/niza-voice-library.tsx'
       - 'lib/niza-operation*.ts'
       - 'components/niza-operation-center.tsx'
       - 'scripts/test-niza-operation-center-browser.mjs'
@@ -86,3 +90,10 @@ jobs:
           PAUSE_ONLY=1 node scripts/test-niza-desbloqueo-browser.mjs
           PAUSE_ONLY=1 WEBKIT=$(node -p "require('playwright').webkit.executablePath()") node scripts/test-niza-desbloqueo-browser.mjs
           PAUSE_ONLY=1 node scripts/test-niza-chat-bloqueo-browser.mjs
+      - name: Revisar capturas de voz en PC, Android e iPhone
+        run: NODE_PATH="$RUNNER_TEMP/pausa/node_modules" node scripts/test-niza-audio-browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: niza-audio-sintetico
+          path: artifacts/niza-audio/
+          retention-days: 3
