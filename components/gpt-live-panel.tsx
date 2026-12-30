@@ -139,7 +139,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
-import { ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock } from "@/lib/niza-dia-agenda";
+import { ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { changesOrder, correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
 import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recoveryDeadlineMs, type RecoveryStamp } from "@/lib/niza-transcript-recovery";
@@ -4765,7 +4765,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   },()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&
                     (independentRead || item.name === "create_appointment" || patientAtCall===undefined||screenRef.current?.patientId===patientAtCall||
                       (presentedSection!==undefined&&screenRef.current?.section===presentedSection)));
-                  const data=item.name==="remove_agenda_block"?checkedUnlock(writeArgs,reply.body):reply.body;
+                  const receipt=item.name==="remove_agenda_block"?checkedUnlock(writeArgs,reply.body):reply.body;
+                  const data=reply.status===200?optionalAgendaReason(item.name,receipt):receipt;
                   if(item.name==="remove_agenda_block"&&data&&typeof data==="object"&&"verified" in data&&data.verified===true)
                     clinicalMeasure?.step("post_read","ok");
                   if(individualMark&&approved&&data&&typeof data==="object"){

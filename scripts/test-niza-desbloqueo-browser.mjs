@@ -142,7 +142,7 @@ try {
   if(process.env.WEBKIT&&profile!=="iPhone"||process.env.PROFILE&&profile!==process.env.PROFILE)continue;
   const mobile=profile!=="PC";
   for(let i=0;i<cases.length;i+=3)await Promise.all(cases.slice(i,i+3).filter(spec=>(!process.env.BACKUP_ONLY||spec.backup!==undefined)&&(!process.env.DIRECT_ONLY||spec.direct)&&(!process.env.UNISON_ONLY||spec.unison)).map(async spec=>{
-   const args=spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
+   const args=spec.createOnly?{...single,reason:"Bloqueado"}:spec.professional?{...single,boxName:"Profesional: Prueba Ficticia"}:spec.order?(spec.occurrence?occurrence:single):series;
    const page=await browser.newPage({userAgent,viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile});
    page.setDefaultTimeout(14000);
    const errors=[],writes=[],reads=[],createdRows=[];page.on("pageerror",e=>errors.push(e.message));
@@ -254,7 +254,7 @@ try {
       assert.equal(createdRows.length,spec.writes,JSON.stringify(created));
       assert.equal(writes.length,0);
       assert.ok(!created.needsVoiceConfirmation);
-      if(spec.writes){assert.ok(created.verified);assert.ok(createdRows[0].approved);}
+      if(spec.writes){assert.ok(created.verified);assert.ok(createdRows[0].approved);assert.equal(created.optionalReasonQuestion,"¿Quiere agregar un motivo?");}
       assert.deepEqual(errors,[]);
       console.log("OK",profile,JSON.stringify(spec));return;
     }
@@ -276,6 +276,7 @@ try {
     assert.ok(!result.needsVoiceConfirmation&&!result.confirmationId,JSON.stringify(result));
     if(spec.writes){
       assert.equal(result.verified,true,JSON.stringify(result));
+      assert.equal(result.optionalReasonQuestion,"¿Quiere agregar un motivo?");
       assert.equal(writes[0].approved,true);
       assert.deepEqual(writes[0].args,args);
       await call(tool,request,"");

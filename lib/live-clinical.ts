@@ -121,7 +121,7 @@ function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
     // El MCP conserva su contrato. Niza aporta el motivo original desde la agenda.
     const required=["day","removeScope"];
     return {...fn,description:"Lista solo la fecha pedida. Para un día basta day y removeScope=single, sin motivo ni confirmación. Para una fecha recurrente usa occurrence con day y occurrenceDay iguales a la fecha pedida. SpeakDent completa los datos técnicos. Solo para series copia el registro exacto y espera la confirmación de la serie completa. No modifica citas.",
-      parameters:{...fn.parameters,required,properties:{...parameters.properties,reason:{type:"string",description:"Motivo original del bloqueo listado. No solicites otro."},...VOICE_CONFIRM_PROPERTY}}};
+      parameters:{...fn.parameters,required,properties:{...parameters.properties,reason:{type:"string",description:"Dato interno del bloqueo original. No lo pidas para desbloquear."},...VOICE_CONFIRM_PROPERTY}}};
   }
   // Con la orden completa se hacen de inmediato (orderIsEnough); solo preguntan si falta algo o hay un cruce.
   const direct = ["move_app_appointment", "move_agenda_event", "update_patient_contact", "set_tooth_status", "set_tooth_surface", "mark_teeth", "create_agenda_block"].includes(fn.name);

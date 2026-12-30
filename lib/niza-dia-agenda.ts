@@ -373,3 +373,14 @@ export function standingAgendaOrder(heard:{turn:number;text:string}[],now:{turn:
   }
   return now;
 }
+
+/** La operación ya terminó. La pregunta opcional no abre otra confirmación ni escritura. */
+export function optionalAgendaReason(name:string,raw:unknown){
+  const r=raw as Data;
+  if(!r || r.verified!==true || r.saved!==true || r.error || r.verificationFailed) return raw;
+  if(name==="create_agenda_block"){
+    const block=r.block as Data|undefined;
+    if(!block?.id || (block.reason && block.reason!=="Bloqueado")) return raw;
+  }else if(name!=="remove_agenda_block" || r.removed!==true) return raw;
+  return {...r,optionalReasonQuestion:"¿Quiere agregar un motivo?"};
+}

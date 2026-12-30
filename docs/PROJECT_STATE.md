@@ -6,6 +6,10 @@ Se recorrieron las 139 funciones del catálogo con una frase que ninguna lista r
 
 Las órdenes que ya se reconocían no preguntan más que antes. Siguen deteniéndose las que dependen del estado: ficha sin comprobar, documento sin abrir o evolución sin propuesta. Pruebas en tests/niza-duda-pregunta.test.mjs y scripts/test-niza-duda-pregunta-browser.mjs, que GitHub ejecuta en cada PR que toque la voz. Falta voz real.
 
+## Motivo opcional al bloquear y desbloquear · 29 de diciembre de 2026
+
+En las dos ventanas de agenda se puede dejar el motivo vacío. El bloqueo conserva la etiqueta «Bloqueado» si no se indica uno. El motivo escrito al desbloquear se incluye en la actividad del equipo para ese retiro, sin alterar el bloqueo original ni las demás fechas. Niza pregunta una sola vez después de verificar la operación si el profesional aún no dio ni descartó el motivo. La respuesta posterior queda en la conversación, sin otra escritura ni confirmación. Siguen vigentes las comprobaciones del destino y del alcance de las series. Pruebas en tests/agenda-motivo-opcional.test.mjs, tests/mcp-agenda-blocks.test.mjs y tests/niza-dia-agenda.test.mjs.
+
 ## Bloqueos nombrados por su motivo, hora en el chat y «Sí, no guardes» · 29 de diciembre de 2026
 
 Chat escrito, 22:01: con dos bloqueos el mismo día, «quita el de… y deja el de…» se rechazó dos veces (`unlock_order`), porque la orden debía decir «bloqueo» y la fecha. Ahora `namedBlock` reconoce el motivo entre los bloqueos recién listados, y un «sí» escrito acepta solo la propuesta que Niza acaba de escribir. Si la orden nombra dos, se corrige, trae otra fecha o un tramo, no se libera nada y Niza pregunta. El servidor sigue comprobando dueño, revisión y ocurrencia.

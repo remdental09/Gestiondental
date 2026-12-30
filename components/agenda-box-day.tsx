@@ -1,6 +1,7 @@
 "use client";
 import { defaultBoxFor } from "@/lib/professional-box";
 
+import { AgendaUnlockReason } from "@/components/agenda-unlock-reason";
 import { AgendaBlockPeriod } from "@/components/agenda-block-period";
 import { CelularWarning } from "@/components/celular-warning";
 import { useEscape } from "@/components/use-escape";
@@ -320,8 +321,10 @@ export function AgendaBoxDay({ onOpenPatient, onChanged, spaceRole, clinicName, 
       <p className="font-medium">{selectedBlock.reason} · {selectedBlock.start}–{selectedBlock.end}</p>
       <p className="mt-1 text-sm text-[#646072]">{selectedBlock.professionalId!=null ? (professionals.find(p=>p.id===selectedBlock.professionalId)?.name??"Profesional")+" (todos sus boxes)" : boxName(selectedBlock.boxId === null ? null : selectedBlock.boxId)+(selectedBlock.boxId === null ? " (todos los box)" : "")} · {selectedBlock.repeat === "none" ? "Solo " + selectedBlock.day.split("-").reverse().join("-") : (selectedBlock.repeat === "daily" ? "Todos los días" : "Cada " + WEEKDAY_SHORT[weekdayOf(selectedBlock.day)]) + (selectedBlock.until ? " hasta " + selectedBlock.until.split("-").reverse().join("-") : "")}</p>
       {selectedBlock.note && <p className="mt-2 text-sm">{selectedBlock.note}</p>}
-      {!assistant && selectedBlock.repeat !== "none" && day >= chileToday() && <Button type="button" className="mt-4 w-full" variant="outline" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id, occurrenceDay: day }); setSelectedBlock(null); await changed("Solo este día fue liberado; el resto de la serie se mantiene."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo liberar el día."); } }}>Liberar solo este día ({day})</Button>}
-      {!assistant && <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Quitar bloqueo" : "Quitar bloqueo (toda la repetición)"}</Button>}
+      {!assistant && <AgendaUnlockReason key={day + ":" + selectedBlock.id}>{unlockReason => <>
+        {selectedBlock.repeat !== "none" && day >= chileToday() && <Button type="button" className="mt-4 w-full" variant="outline" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id, unlockReason, occurrenceDay: day }); setSelectedBlock(null); await changed("Solo este día fue liberado; el resto de la serie se mantiene."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo liberar el día."); } }}>Liberar solo este día ({day})</Button>}
+        <Button type="button" className="mt-4 w-full bg-[#a43542] hover:bg-[#8c2c38]" onClick={async () => { try { await post({ action: "quitarBloqueo", id: selectedBlock.id, unlockReason }); setSelectedBlock(null); await changed("Bloqueo quitado."); } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo quitar."); } }}>{selectedBlock.repeat === "none" ? "Quitar bloqueo" : "Quitar bloqueo (toda la repetición)"}</Button>
+      </>}</AgendaUnlockReason>}
     </Sheet>}
     {draft && <SlotSheet draft={draft} boxes={boxes.filter(b => b.enabled)} professionals={professionals} patients={data?.patients ?? []} onClose={() => setDraft(null)}
       onSaved={async message => { setDraft(null); await changed(message); }} />}
@@ -465,12 +468,12 @@ function SlotSheet({ draft, boxes, professionals, patients, onClose, onSaved }: 
       <label className="col-span-2 flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={blockAllDay} onChange={e=>setBlockAllDay(e.target.checked)}/> Día completo</label>
       <label className="space-y-1 text-sm font-medium">Desde<input type="time" step={900} disabled={blockAllDay} className={fieldCls} value={time} onChange={event => setTime(event.target.value)} /></label>
       <label className="space-y-1 text-sm font-medium">Hasta<input type="time" step={900} disabled={blockAllDay} className={fieldCls} value={end} onChange={event => setEnd(event.target.value)} /></label>
-      <label className="col-span-2 space-y-1 text-sm font-medium">Motivo (obligatorio)<input className={fieldCls} required value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
+      <label className="col-span-2 space-y-1 text-sm font-medium">Motivo del bloqueo (opcional)<input className={fieldCls} value={blockReason} maxLength={120} placeholder="Ej: Almuerzo, Congreso, Mantención" onChange={event => setBlockReason(event.target.value)} /></label>
       <label className="col-span-2 space-y-1 text-sm font-medium">Observación<textarea className="min-h-20 w-full rounded-md border border-[#e6dcd3] p-2 text-base sm:text-sm" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
     </div>}
     {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-950">{error}</p>}
     <div className="mt-4 flex gap-2">
-      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "bloqueo" && !blockReason.trim()) || (tab === "cita" && (boxId === null || !(isNew ? newName.trim().length >= 3 : patient)))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
+      <Button type="button" className={"min-h-11 flex-1 " + (tab === "cita" ? "bg-[#594775] hover:bg-[#4b3b62]" : "bg-[#c62828] hover:bg-[#a51f1f]")} disabled={busy || (tab === "cita" && (boxId === null || !(isNew ? newName.trim().length >= 3 : patient)))} onClick={() => void save()}>{busy ? "Guardando…" : tab === "cita" ? "Agendar cita" : "Guardar bloqueo"}</Button>
       <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Cancelar</Button>
     </div>
   </Sheet>;

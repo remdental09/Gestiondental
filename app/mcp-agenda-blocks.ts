@@ -50,8 +50,8 @@ export async function previewAgendaBlock(ownerId: string, input: Record<string, 
   const professionalId = input.scope === "professional" ? input.professionalId as number : null;
   const professional = professionalId === null ? null : await getProfessional(ownerId, professionalId);
   if (professionalId !== null && !professional?.active) return { error: "Ese profesional no está activo en la clínica." };
-  const reason = clean(input.reason, 120), note = clean(input.note, 500);
-  if (!reason) return { error: "Falta el motivo del bloqueo." };
+  // Misma etiqueta neutra que addBlock para que coincidan la vista previa y la relectura.
+  const reason = clean(input.reason, 120) || "Bloqueado", note = clean(input.note, 500);
   const block: AgendaBlock = { id: 0, boxId, ...(professionalId === null ? {} : { professionalId }), day: checked.day, start: checked.start, end: checked.end, repeat: checked.repeat, until: checked.until, reason, note };
   const boxName = professional ? "Profesional: " + professional.name : box?.name ?? "Toda la agenda";
   const agenda = await loadAgendaRange(ownerId, addDays(block.day, -1), block.until ?? block.day);

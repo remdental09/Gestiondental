@@ -122,7 +122,7 @@ test("GES-10 cierre: la interfaz oculta al personal lo que el servidor le rechaz
   assert.ok(page.includes('{!isStaffRole(spaceRole)&&<p className="mt-10 text-center text-xs text-[#8b849d]">La ficha se guarda'));
   const box = readFileSync(new URL("../components/agenda-box-day.tsx", import.meta.url), "utf8");
   assert.ok(box.includes('{appt.source === "app" && !assistant && <div className="mt-3 grid grid-cols-2 gap-2">'), "asistente: sin cambiar box / hora / profesional / duración");
-  assert.ok(box.includes("{!assistant && <Button") && box.includes('action: "quitarBloqueo"'));
+  assert.ok(box.includes("{!assistant && <AgendaUnlockReason") && box.includes('action: "quitarBloqueo"'));
   assert.ok(box.includes("selectableStatuses(spaceRole, [item.status], appt.status)"));
   assert.ok(box.includes("!isStaffRole(spaceRole) && <p"), "sin tip de Configuración → Box para el personal");
   const controls = readFileSync(new URL("../components/next-controls.tsx", import.meta.url), "utf8");
