@@ -145,6 +145,17 @@ try{
  const prepareClinical=(text)=>page.evaluate(t=>window.stagingPrepareClinical(t),text);
  const inspectClinical=(id)=>page.evaluate(id=>window.stagingClinicalPlan(id),id);
  const saveClinical=(reviewId,revision)=>page.evaluate(({reviewId,revision})=>window.stagingSaveClinical(reviewId,revision),{reviewId,revision});
+ // Una respuesta de infraestructura no prueba que haya fallado la corrección de la IA.
+ const unavailable=await prepareClinical(original);
+ assert.equal(unavailable.prepared,false);assert.notEqual(unavailable.motorFailed,true);
+ assert.equal(unavailable.transcriptPreserved,true);
+ await page.waitForFunction(id=>window.stagingClinicalPlan(id).inProgress===false,unavailable.reviewId);
+ const retained=await inspectClinical(unavailable.reviewId);
+ assert.equal(retained.transcript,original);assert.equal(retained.ready,false);assert.equal(retained.revision,undefined);
+ assert.equal(await page.getByTestId("dictation-save-literal").count(),0);assert.equal(syntheticNotes.length,0);
+ pass("HTTP 503 sin evidencia de la corrección conserva el relato sin habilitar el guardado literal");
+ await page.reload();await page.getByTestId("dictation-open").waitFor();
+ localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
  const prepared=await prepareClinical(original);assert.equal(prepared.motorFailed,true);
  await page.getByTestId("dictation-save-literal").waitFor();
  const plan=await inspectClinical(prepared.reviewId);assert.equal(plan.ready,true);assert.equal(plan.noteOnly,true);assert.equal(plan.body,original);
@@ -155,7 +166,7 @@ try{
  assert.equal(syntheticNotes.length,1);assert.equal(syntheticNotes[0].body,corrected,"se guarda el texto tal cual, sin avisos pegados");assert.ok(!syntheticNotes[0].body.includes("Pieza 2.4."));
  assert.equal(syntheticNotes[0].clinicalDate,"2026-12-01");
  const duplicate=await saveClinical(prepared.reviewId,current.revision);assert.equal(duplicate.saved,false);assert.equal(syntheticNotes.length,1);
- pass("Fallo HTTP: texto editado confirmado, revisión anterior rechazada, relectura exacta y sin duplicados");
+ pass("Fallo explícito de corrección con texto editado confirmado, revisión anterior rechazada, relectura exacta y sin duplicados");
  await page.reload();await page.getByTestId("dictation-open").waitFor();
  localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
  await page.getByTestId("dictation-open").click();
@@ -195,7 +206,7 @@ try{
  pass("Dictado desacoplado: epoch de voz cerrado antes de respuesta lenta, misma hoja clínica, sin duplicados ni guardado automático");
  if(process.env.STAGING_REAL_LIVE==="1"){
   await page.reload();await page.getByTestId("dictation-open").waitFor();
-  localFailure=null;
+  localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
   const livePrepared=await prepareClinical(original);assert.equal(livePrepared.motorFailed,true);
   await page.getByTestId("dictation-save-literal").waitFor();
   await page.getByTestId("dictation-transcript").fill(corrected);

@@ -19,12 +19,15 @@ export function settledSpeech(input: { text: string; fresh: boolean; lastInput: 
   return !input.fresh && !!input.text.trim() && input.lastInput > 0 && input.now - input.lastInput >= input.quietMs;
 }
 
-export type PendingReview = { patientId: number; reviewId: string; patientName: string };
+export type PendingReview = { patientId: number; reviewId: string; patientName: string; correctionPending?:boolean; literalFallback?:boolean };
 
 /** Qué dice Niza cuando una propuesta sin guardar impide seguir. Antes solo decía «hay una revisión abierta», sin salida. */
 export function pendingReviewBlock(pending: PendingReview) {
+  if(pending.correctionPending)return {prepared:false as const,saved:false as const,pendingReview:pending,
+    nextQuestion:"Se conserva el relato sin corregir. ¿Reintento la corrección o lo descarto?",
+    message:"No hay resultado confirmado. Lee get_clinical_review_plan y reintenta con amend_clinical_review y el mismo relato y reviewId. Solo descarta con autorización expresa. No ofrezcas guardar."};
   return { prepared: false as const, saved: false as const, pendingReview: pending,
-    nextQuestion: `Quedó sin guardar la evolución de ${pending.patientName}. ¿La guardo o la descarto?`,
+    nextQuestion: pending.literalFallback ? "Quedó un dictado literal sin corrección automática. ¿Lo revisamos?" : `Quedó sin guardar la evolución de ${pending.patientName}. ¿La guardo o la descarto?`,
     message: `Hay una propuesta sin guardar de ${pending.patientName}. No se procesó el relato nuevo: consérvalo. Haz solo esa pregunta. ` +
       `Para guardarla: get_clinical_review_plan con patientId=${pending.patientId} y ese reviewId (identifica antes a esa persona con find_patient si buscaste a otra). ` +
       "Para descartarla: amend_clinical_review con el mismo patientId, reviewId y discard=true. Después sigue con el relato nuevo sin pedirlo otra vez." };

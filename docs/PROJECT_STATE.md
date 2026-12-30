@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Dictado de evoluciones de Niza · 30 de diciembre de 2026
+
+El coordinador ofrece una sola entrada para preparar evoluciones en GPT-Live 1.2. Convierte las órdenes antiguas antes de encolarlas y descarta permisos de guardado anteriores. El revisor conserva el relato en la ficha abierta. Solo un error explícito de corrección habilita ofrecer el dictado literal con confirmación nueva, sin cambios estructurados. Un corte, un rechazo de acceso o una nomenclatura pendiente permiten reintentar en la misma revisión. El canal de audio WebRTC puede reproducir texto antes de que llegue su transcripción. La interfaz aclara afirmaciones de indisponibilidad según el resultado de la orden.
+
+La prueba de las 08:22 conserva únicamente los eventos técnicos relativos. Ejecutar el laboratorio de evoluciones con `--route-only` para repetir la secuencia con el panel y el revisor reales, datos ficticios y servicios aislados en los tres perfiles.
+
 ## Edición de bloqueos individuales · 30 de diciembre de 2026
 
 La agenda y Niza comparten editBlock para cambiar horas, motivo y observación sin retirar el bloqueo. Se valida la versión anterior dentro del UPDATE, se relee el mismo ID y se conserva el destino de Calendar. Niza usa editBlockId y editRevision en la vista previa y en el guardado. La edición no cambia fecha, profesional, box ni series. Un rechazo unlock_order con entrada parcial admite una espera acotada del mismo turno antes de reservar. Pruebas en agenda-edicion-sql, mcp-agenda-blocks y niza-server-task.

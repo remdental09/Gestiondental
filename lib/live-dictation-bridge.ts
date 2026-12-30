@@ -1,3 +1,4 @@
+import {confirmedDictationFailure} from "./niza-receipts.ts";
 import {checkReviewRequest,reviewBlock,type VoiceChartRequest,type VoiceReviewPlan,type VoiceSaveRequest} from "./live-review-revision.ts";
 import { pendingReviewBlock, type PendingReview } from "./live-evolution-flow.ts";
 import { reviewStatusOutput, type ReviewReceipt } from "./live-review-receipt.ts";
@@ -10,7 +11,7 @@ export function validClinicalDictationDate(value: unknown, today: string): value
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
 }
 /** evolutionId: sumar a esa atención ya guardada («Sumar a esta sesión»), con el mismo motor de dictado. */
-export type LiveDictationRequest = { originalTranscript?: string; mobileHandsFree?: boolean; /** Teléfono: la ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; /** HH:MM solo si el profesional dijo a qué hora fue la atención. */ clinicalTime?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
+export type LiveDictationRequest = { originalTranscript?: string; mobileHandsFree?: boolean; /** La ficha puede abrirse antes de que cargue su revisor. */ waitForReviewer?: boolean; mobileBackground?: boolean; patientId: number; transcript: string; clinicalDate?: string; /** HH:MM solo si el profesional dijo a qué hora fue la atención. */ clinicalTime?: string; evolutionId?: number; isCurrent: () => boolean; onAccepted?: () => void };
 export type LiveDictationResult = { prepared: boolean; shown: boolean; saved: false; motorFailed?: boolean; message: string; [key: string]: unknown };
 export type LiveDictationHandler = { patientId: number; prepare: (request: LiveDictationRequest) => Promise<LiveDictationResult>; isOpen: () => boolean; receipt?: () => ReviewReceipt | null; plan?: () => VoiceReviewPlan; /** Piezas dictadas en la evolución ya guardada, tras su propia pregunta. */ chart?: (request:VoiceChartRequest) => Promise<Record<string,unknown>>; save?: (request:VoiceSaveRequest) => Promise<Record<string,unknown>>; amend?: (request:LiveAmendRequest) => Record<string,unknown>; /** Propuesta de Niza sin guardar que se puede guardar o descartar. */ pending?: () => PendingReview | null; discard?: (reviewId:string) => boolean; resume?: (background:boolean) => void };
 /** Corrección del relato de la misma revisión abierta (nunca otra revisión). */
@@ -109,9 +110,18 @@ export class LiveDictationBridge {
     if (this.busy || handler.isOpen()) return blocked("Hay una revisión clínica abierta. Termínala o ciérrala antes de preparar otra; no se volvió a procesar.");
     this.busy = true;
     try {
-      const scoped = {...request,isCurrent:()=>this.handler===handler&&request.isCurrent(),onAccepted:()=>{if(this.handler===handler&&request.isCurrent())request.onAccepted?.();}};
+      let submitted = false;
+      const isCurrent = () => this.handler===handler && request.isCurrent();
+      const scoped = {...request,isCurrent,onAccepted:()=>{
+        if (submitted || !isCurrent()) return;
+        submitted = true;
+        request.onAccepted?.();
+      }};
       const result = await handler.prepare(scoped);
       if (this.handler !== handler || !request.isCurrent()) return blocked("La ficha o la sesión cambió durante el dictado. No confirmes que se mostró ni repitas automáticamente; comprueba la ficha.");
+      if (result.motorFailed && (!submitted || !confirmedDictationFailure(result))) {
+        return blocked("No se verificó el resultado de la corrección. Consulta la revisión antes de reintentar.");
+      }
       return result;
     } finally { this.busy = false; }
   }

@@ -10,6 +10,23 @@ export function decodeOrder(raw?:string):Args|undefined {
   } catch { /* El ejecutor informa la entrada inválida. */ }
 }
 
+// El catálogo actual ofrece una sola entrada. Una llamada de una sesión
+// anterior converge ANTES de clasificar, autorizar, deduplicar y diagnosticar.
+// Ni una confirmación antigua ni un texto parcial se vuelven permiso de guardar.
+export function routeEvolutionCall<T extends {name:string;arguments?:string}>(item:T):T {
+  if(item.name!=="append_clinical_evolution")return item;
+  const input=decodeOrder(item.arguments);
+  const args:Args={};
+  if(input){
+    for(const key of ["patientId","fullName","identityRut","identityBirthDate","clinicalDate","clinicalTime","lastVisit","evolutionId"]){
+      if(Object.hasOwn(input,key))args[key]=input[key];
+    }
+    const text=input.transcript??input.body;
+    if(typeof text==="string"&&(input.body===undefined||input.body===text))args.transcript=text;
+  }
+  return {...item,name:"structure_clinical_evolution",arguments:JSON.stringify(args)};
+}
+
 // La decisión al encolar nunca concede permisos. Una redirección o una acción
 // compuesta debe evaluarse con sus argumentos definitivos antes de ejecutar.
 export function dispatchPlan(name:string,input:Args|undefined){

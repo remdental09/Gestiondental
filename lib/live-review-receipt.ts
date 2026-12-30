@@ -1,7 +1,7 @@
 /** Comprobante efímero de revisión clínica, sin texto ni datos personales persistidos.
  * La UI y Niza comparten la misma relectura; un clic o un HTTP 200 no prueban guardado.
  */
-export type ReviewStage = "processing" | "proposal" | "awaiting_review" | "saving" | "verified" | "partial" | "uncertain" | "failed";
+export type ReviewStage = "correction_pending" | "processing" | "proposal" | "awaiting_review" | "saving" | "verified" | "partial" | "uncertain" | "failed";
 export type ReviewReceipt = {
   checkedSteps?: ("odontograma"|"pago"|"cita"|"presupuesto")[];
   reviewId: string; stage: ReviewStage; saved: boolean; verified: boolean; partial?: boolean;
@@ -27,6 +27,7 @@ export function reviewStatusOutput(receipt: ReviewReceipt): Record<string,unknow
   const {stage,...rest}=receipt;
   // Los pasos normales no deben aparecer como fallos de ejecución.
   if (stage==="processing" || stage==="saving" || stage==="awaiting_review") return {found:true,...rest,stage,inProgress:true};
+  if (stage==="correction_pending") return {found:true,...rest,stage,prepared:false,transcriptPreserved:true};
   if (stage==="proposal") return {found:true,...rest,stage,prepared:true};
   if (stage==="uncertain" || stage==="failed") return {found:true,...rest,stage,verificationFailed:true};
   return {found:true,...rest,stage};

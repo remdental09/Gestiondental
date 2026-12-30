@@ -309,6 +309,10 @@ export function ClinicalDictation({
   const [previewProblem, setPreviewProblem] = useState("");
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
+  // La respuesta HTTP puede llegar antes de que React publique la propuesta.
+  // Mientras no coincidan, una consulta no puede ofrecer el texto de la pasada anterior.
+  const correctionAttempt = useRef(0);
+  const [publishedAttempt, setPublishedAttempt] = useState(0);
   const voiceOriginRef = useRef(false);
   // El servidor compara este identificador opaco con propietario y profesional autenticados.
   const voiceCommitContext=useRef<(()=>boolean)|undefined>(undefined);
@@ -400,7 +404,7 @@ export function ClinicalDictation({
   /** Un dictado = una cuenta para el glosario personal; se renueva al empezar uno nuevo. */
   const glossaryScope = useRef(crypto.randomUUID());
   const [literalFallback, setLiteralFallback] = useState(false);
-  const literalWarning = "El motor de corrección no estuvo disponible. Se conserva el dictado visible revisado por el profesional, sin validación de IA ni cambios estructurados.";
+  const literalWarning = "Falló la corrección de este dictado. Se conserva el dictado visible revisado por el profesional, sin validación de IA ni cambios estructurados.";
   const stopFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Una orden dictada (anular/reemplazar una evolución) no se corrige como nota: se muestra su tarjeta.
   const [commandIgnored, setCommandIgnored] = useState(false);
@@ -564,9 +568,10 @@ export function ClinicalDictation({
   };
 
   // sessionBody: lo ya guardado de la atención a la que se suma (Niza abre «Sumar a esta sesión» antes de que el estado `amend` se actualice).
-  const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true, onAccepted?:()=>void, sessionBody?: string): Promise<StructureOutcome | null> => {
+  const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true, onAccepted?:()=>void, sessionBody?: string): Promise<StructureOutcome | "correction_failed" | null> => {
     if (transcribing || answering || structureBusyRef.current || saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
     structureBusyRef.current = true;
+    const attempt = ++correctionAttempt.current;
     updateVoiceReceipt("processing","El motor clínico está preparando la revisión.");
     setFormError("");
     setResult(null);
@@ -580,6 +585,10 @@ export function ClinicalDictation({
     setLiteralFallback(false);
     setStructuring(true);
     setPatientConfirmed(false);
+    // La evidencia pertenece a esta solicitud. Una espera, un rechazo de acceso o
+    // un corte sin respuesta no habilitan el guardado literal por voz.
+    // Incluso un 503 puede ser la lectura de nomenclatura antes de la IA.
+    let correctionFailed = false;
     try {
       const pendingResponse = fetch("/api/dictation/structure", {
         method: "POST",
@@ -599,7 +608,11 @@ export function ClinicalDictation({
       const response=await pendingResponse;
       const data = await response.json() as StructureOutcome & { error?: string; expressionGuided?:boolean };
       if (!current()) return null; // La ficha original ya no está disponible: no aplicar una respuesta tardía.
-      if (!response.ok) throw new Error(data.error || "No se pudo corregir el dictado.");
+      if (!response.ok || data.error) throw new Error(data.error || "No se pudo corregir el dictado.");
+      if (voiceOriginRef.current && data.aiError) {
+        correctionFailed = typeof data.aiError === "string" && !!data.aiError.trim();
+        throw new Error("Falló la corrección de este dictado.");
+      }
       // Antes de mostrarla: así la hora es parte de la propuesta y no parece una corrección a mano.
       if (voiceOriginRef.current && data.proposal.evolution) data.proposal.evolution.body = withAttentionTime(data.proposal.evolution.body ?? "", attentionTimeRef.current);
       setOutcome(data);
@@ -672,15 +685,18 @@ export function ClinicalDictation({
       return data;
     } catch (cause) {
       if (!current()) return null;
-      updateVoiceReceipt("proposal","El motor no pudo preparar la revisión; ofrece guardar el dictado literal con confirmación.");
+      updateVoiceReceipt(correctionFailed ? "proposal" : "correction_pending",correctionFailed
+        ? "Falló la corrección de esta solicitud. Revisa el texto literal antes de confirmar."
+        : "Sin resultado confirmado. Conserva el relato y reintenta la corrección en esta revisión.");
       setOutcome(null);
-      setLiteralFallback(true);
+      setLiteralFallback(!voiceOriginRef.current || correctionFailed);
       requestId.current = "";
       setFormError(`No se pudo corregir con IA: ${cause instanceof Error && !/failed to fetch|load failed|network/i.test(cause.message) ? cause.message : "sin conexión con el servidor"}. Nada se guardó.`);
-      return null;
+      return correctionFailed ? "correction_failed" : null;
     } finally {
       structureBusyRef.current = false;
       setStructuring(false);
+      setPublishedAttempt(attempt);
       // La llamada se cortó mientras el motor trabajaba: el relato queda y se vuelve a ordenar solo, en vez de quedar «procesando» para siempre.
       if (!current() && voiceReceiptRef.current?.stage === "processing") updateVoiceReceipt("awaiting_review", "La conversación se cortó; se vuelve a preparar el mismo relato.");
     }
@@ -1302,7 +1318,7 @@ export function ClinicalDictation({
   voiceReviewOpenRef.current = open || saving || structuring || listening || transcribing || !!answering || !!changesAsk || (Boolean(transcript.trim()) && !savedSinceOpen.current);
   const prepareVoiceReviewRef = useRef<(request: LiveDictationRequest) => Promise<LiveDictationResult>>(async () => ({prepared:false,shown:false,saved:false,message:"Revisor no disponible."}));
   prepareVoiceReviewRef.current = async request => {
-    if (request.patientId !== patientId || !request.isCurrent() || voiceReviewOpenRef.current || structureBusyRef.current) return {prepared:false,shown:false,saved:false,message:"Hay una revisión pendiente o cambió la ficha; no se procesó otro relato."};
+    if (request.patientId !== patientId || !request.isCurrent() || voiceReviewOpenRef.current || structureBusyRef.current || saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return {prepared:false,shown:false,saved:false,message:"Hay una revisión pendiente o cambió la ficha; no se procesó otro relato."};
     // «Sumar a esta sesión» por voz: la misma atención guardada, el mismo motor y el mismo guardado que la ventana a mano.
     const sessionNote = request.evolutionId === undefined ? undefined : notesRef.current.find(item => item.id === request.evolutionId && item.status !== "anulada");
     if (request.evolutionId !== undefined && !sessionNote) return {prepared:false,shown:false,saved:false,message:"No encontré esa evolución vigente en esta ficha. Busca el ID con list_patient_evolutions; no se procesó el relato."};
@@ -1328,7 +1344,9 @@ export function ClinicalDictation({
     const current=()=>request.isCurrent()&&voiceReceiptRef.current?.reviewId===reviewId;
     const data = await structure(request.transcript, true, current, request.onAccepted, sessionNote?.body);
     if(!current())return {prepared:false,shown:false,saved:false,message:"Cambió la ficha o la revisión; comprueba el dictado antes de repetirlo."};
-    if (!data || data.aiError) return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
+    if (!data || data === "correction_failed") setTranscript(source);
+    if (!data) return {reviewId,prepared:false,shown:!request.mobileBackground,saved:false,transcriptPreserved:true,reason:"dictation_unconfirmed",message:"Se conserva el relato en esta revisión. Sin resultado confirmado, no anuncies una caída ni guardes. Para reintentar, consulta get_clinical_review_plan y usa amend_clinical_review con el mismo reviewId y el relato íntegro."};
+    if (data === "correction_failed") return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,motorFailed:true,handedToFicha:true,message:"El motor clínico no corrigió el texto. Consulta get_clinical_review_plan del mismo reviewId para ofrecer guardar el dictado literal con advertencia y confirmación profesional. No abras otro borrador ni apliques campos estructurados."};
     return {reviewId,prepared:true,shown:!request.mobileBackground,saved:false,handedToFicha:true,clinicalDate:(sessionNote ? sessionNote.clinicalDate ?? sessionNote.date : request.clinicalDate) ?? chileTodayIso(),...(sessionNote?{addsToEvolutionId:sessionNote.id,addsToSession:sessionLabel(sessionNote)}:{}),clarifications:data.proposal.clarifications ?? [],pendingStructuredChanges:{odontogram:data.proposal.odontogram.length,perio:data.proposal.perio.length,diagnoses:(data.proposal.diagnoses ?? []).length},diagnoses:(data.proposal.diagnoses ?? []).map(item=>({code:item.code,cie11:item.code,cie10:item.code ? icd10For(item.code) || null : null,title:item.title,tooth:item.tooth??null})),next:"get_clinical_review_plan",message:"Propuesta preparada una sola vez en el revisor clínico de la ficha. Lee get_clinical_review_plan con este reviewId: di en corto cómo quedó y pregunta de una vez si la guardas, con los avisos; no repases las dudas del motor. Con el sí, save_clinical_review con su saveOffer.confirmationId. Los pagos, presupuestos y citas no se ejecutan desde este dictado de voz. No se ha guardado nada."};
   };
   useEffect(() => {
@@ -1400,6 +1418,9 @@ export function ClinicalDictation({
   const getVoicePlan = (): VoiceReviewPlan => {
     const receipt=voiceReceiptRef.current;
     if (!voiceOriginRef.current || !receipt || !open) return {found:false,ready:false,reviewId:receipt?.reviewId ?? "",message:"No hay una revisión de voz abierta."};
+    if (publishedAttempt !== correctionAttempt.current || structureBusyRef.current || receipt.stage==="processing") {
+      return {found:true,ready:false,inProgress:true,reviewId:receipt.reviewId,message:"Se está preparando la revisión. Vuelve a consultar get_clinical_review_plan con el mismo reviewId."};
+    }
     if (literalFallback) {
       const blockedReasons:string[]=[];
       if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering || noteOnlyAttempt.current || savedSinceOpen.current) blockedReasons.push("La revisión está ocupada o ya se guardó.");
@@ -1407,9 +1428,10 @@ export function ClinicalDictation({
       if (!transcript.trim()) blockedReasons.push("El dictado está vacío.");
       const clinicalDate=amend?.clinicalDate||attentionDate||chileTodayIso(), title=amend?.title||"Evolución dictada", body=transcript.trim(), warnings=[literalWarning];
       const revision=voiceRevisionRef.current.issue({professionalScope,reviewId:receipt.reviewId,patientId,clinicalDate,title,body,warnings,blockedReasons,patientConfirmed,literalFallback:true});
-      return {found:true,ready:blockedReasons.length===0,reviewId:receipt.reviewId,revision,patientName,clinicalDate,...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body,changes:{noteOnly:true},noteOnly:true,warnings,blockedReasons,message:blockedReasons.length ? blockedReasons.join(" ") : "Ofrece reintentar o guardar el dictado literal; pide confirmación. No se aplican campos estructurados."};
+      return {found:true,ready:blockedReasons.length===0,reviewId:receipt.reviewId,revision,patientName,clinicalDate,...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body,changes:{noteOnly:true},noteOnly:true,literalFallback:true,warnings,blockedReasons,message:blockedReasons.length ? blockedReasons.join(" ") : "Ofrece reintentar o guardar el dictado literal; pide confirmación. No se aplican campos estructurados."};
     }
-    if (!outcome) return {found:true,ready:false,inProgress:structureBusyRef.current,reviewId:receipt.reviewId,transcript:transcript.trim(),message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
+    if (!outcome) return {found:true,ready:false,inProgress:receipt.stage==="awaiting_review",reviewId:receipt.reviewId,transcript:transcript.trim(),
+      message:receipt.stage==="awaiting_review" ? "Espera la actualización de la misma revisión." : "El relato se conserva sin resultado confirmado. Reintenta con amend_clinical_review y este mismo relato y reviewId. No abras otro borrador."};
     const blockedReasons:string[]=[];
     if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering) blockedReasons.push("La revisión está ocupada, pendiente o ya fue guardada.");
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
@@ -1464,6 +1486,11 @@ export function ClinicalDictation({
     const newTime=!amend&&validAttentionTime(request.clinicalTime)&&request.clinicalTime!==attentionTimeRef.current;
     if (newTime) keepAttentionTime(request.clinicalTime!);
     if (newDate&&!newTime&&request.transcript===transcript.trim()) return {updated:true,reviewId:receipt.reviewId,saved:false,clinicalDate:newDate,message:"Fecha corregida en la misma revisión. Lee get_clinical_review_plan del mismo reviewId y ofrece guardar. No se guardó nada."};
+    if (request.transcript===transcript.trim() && !outcome) {
+      voiceRevisionRef.current.clear();
+      void structure(transcript, false, () => voiceReceiptRef.current?.reviewId === receipt.reviewId);
+      return {updated:true,reviewId:receipt.reviewId,saved:false,message:"Reintentando la corrección del mismo relato. Consulta get_clinical_review_plan de esta revisión."};
+    }
     if (!newTime&&request.transcript===transcript.trim()) return {updated:false,reviewId:receipt.reviewId,message:"El relato corregido es igual al actual; no hay nada que volver a ordenar."};
     voiceAmendNowRef.current=true;
     setTranscript(request.transcript);
@@ -1551,9 +1578,10 @@ export function ClinicalDictation({
   const voicePendingRef = useRef<()=>PendingReview|null>(()=>null);
   voicePendingRef.current=()=>{
     const receipt=voiceReceiptRef.current;
-    if (!voiceOriginRef.current || !receipt || !voiceReviewOpenRef.current || !["proposal","awaiting_review"].includes(receipt.stage) || saving || structuring || listening || transcribing || answering ||
+    if (!voiceOriginRef.current || !receipt || !voiceReviewOpenRef.current || !["proposal","awaiting_review","correction_pending"].includes(receipt.stage) || saving || structuring || listening || transcribing || answering ||
         saveInFlightRef.current || structureBusyRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
-    return {patientId,reviewId:receipt.reviewId,patientName};
+    return {patientId,reviewId:receipt.reviewId,patientName,
+      ...(receipt.stage==="correction_pending" ? {correctionPending:true} : literalFallback ? {literalFallback:true} : {})};
   };
   // Si cerraron la ventana sin guardar, el relato sigue ahí: se retoma la misma revisión, oculta en el teléfono, para poder guardarla.
   const voiceResumeRef = useRef<(background:boolean)=>void>(()=>undefined);

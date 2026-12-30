@@ -21,6 +21,12 @@ const bundle = await build({
 });
 const {clinicalFunctions} = await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 const all = [...await clinicalFunctions("fixture",{vademecum:true}),selectEngineFunction];
+test("evoluciones de Niza ofrecen un solo motor de entrada en voz y chat",()=>{
+  for(const tools of [all,engineTools(all,"clinico"),engineTools(all,"clinico","evolucion")]){
+    assert.equal(tools.filter(t=>t.name==="structure_clinical_evolution").length,1);
+    assert.equal(tools.some(t=>t.name==="append_clinical_evolution"),false);
+  }
+});
 const instructions = Object.fromEntries([...NIZA_ENGINES,"todos"].map(s=>[
   s,nizaInstructions(s,{engines:true,vademecum:true,mode:"manos"},"viernes, 25 de diciembre de 2026")]));
 const size = event => Buffer.byteLength(JSON.stringify(event));
