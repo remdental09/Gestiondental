@@ -51,6 +51,7 @@ import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { liveRequestSummary, waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
+import { NizaChatVoice } from "@/components/niza-chat-voice";
 import { useNizaChatHistory, chatTurnMessages, chatStamp } from "@/components/use-niza-chat-history";
 import { reviewMatches } from "@/lib/niza-verification";
 import { quietEvolutionForVoice, waitForReadyPlan, withReadyPlan } from "@/lib/live-evolution-fast";
@@ -765,8 +766,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       setError("No se pudo confirmar el envío del mensaje. Revisa el resultado antes de volver a enviarlo.");
     }
   };
-  const submitChat = () => {
-    const text=chatText.trim();
+  const submitChat = (message = chatText) => {
+    const text=message.trim();
     if (text && chatBusyRef.current && isStopUiOrder(text)) {
       const { stopped } = pauseUiControl("stop_chat");
       setChatText("");
@@ -774,6 +775,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       return;
     }
     if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current || archive.loading || !archive.selectedId()) return;
+    if (text.length>4000) { setError("El mensaje supera 4.000 caracteres. Quedó en la caja: acórtalo antes de enviarlo."); return; }
     if (voiceStatusRef.current==="closing") { setError("La sesión está cerrando. Tu texto se conserva."); return; }
     if (textTransportRef.current && channelRef.current?.readyState==="closed") { setError("Cierra y vuelve a abrir esta misma conversación antes de enviar. No pulses Nuevo si quieres continuar la tarea. Verifica las modificaciones anteriores."); return; }
     if (!textTransportRef.current && ["starting","connected"].includes(voiceStatusRef.current)) { setError("Finaliza la conversación de voz antes de escribir."); return; }
@@ -781,6 +783,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     chatConnectTimerRef.current=window.setTimeout(()=>{if(queuedChatRef.current){queuedChatRef.current=null;setChatConnecting(false);setError("No se pudo conectar con Niza. Tu mensaje se conserva; vuelve a pulsar Enviar.");if(voiceStatusRef.current==="starting")finishRef.current();}},45000);
     if (voiceStatusRef.current==="connected") sendQueuedChat();
     else if (voiceStatusRef.current!=="starting") void startSession("button","text");
+  };
+  /** Mensaje hablado en el chat, ya transcrito. Lo que no se pueda enviar queda en la caja. */
+  const receiveChatVoice = (text:string, send:boolean) => {
+    setChatText(text);setError("");lastActivityAtRef.current=Date.now();
+    if (send && chatBusyRef.current && !isStopUiOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
+    else if (send || text.length>4000) submitChat(text);
   };
   const completeChat = (failed:boolean) => {
     if (!chatBusyRef.current) return;
@@ -6140,6 +6148,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     <p className="mt-1 break-words text-xs">{mobileProgress.status}</p>
   </div>;
   const expandedChat = floating && launcher && !draft && chatOpen;
+  // La caja crece con el texto (hasta 6 líneas) para poder revisar un mensaje hablado.
+  const chatRows = Math.min(6, Math.max(expandedChat ? 1 : 2, chatText.split("\n").reduce((rows,line)=>rows+Math.max(1,Math.ceil(line.length/24)),0)));
   const whatsappHandoff = appointmentWhatsApp && <div className="shrink-0 space-y-1 rounded-xl border border-[#25a244]/50 bg-[#f1fbf4] p-3 text-left text-sm text-[#1d6b30]" data-testid="niza-appointment-whatsapp">
     <p className="font-semibold break-words">{appointmentWhatsApp.patientName} · {appointmentWhatsApp.day} · {appointmentWhatsApp.time}</p>
     <a className="block rounded-lg bg-[#1d6b30] px-3 py-2 text-center font-semibold text-white" href={appointmentWhatsApp.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
@@ -6208,7 +6218,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       <div ref={chatHistoryElement} onScroll={event=>{const el=event.currentTarget;chatFollowLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}} role="log" aria-live="polite" className={expandedChat ? "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4" : "max-h-44 space-y-2 overflow-y-auto"} data-testid="niza-chat-history">
         {archive.loading && <p role="status" className="text-xs text-[#473a6d]">Cargando historial…</p>}
         {archive.older!==null && <button type="button" disabled={archive.loading || chatBusy} onClick={()=>void archive.loadOlder()} className="block mx-auto rounded-full bg-white px-3 py-1 text-xs text-[#473a6d]">Ver mensajes anteriores</button>}
-        {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe a Niza. Esta conversación se guardará en tu historial.</p>}
+        {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe o háblale a Niza. Esta conversación se guardará en tu historial.</p>}
         {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}{item.at&&<time dateTime={item.at} className="ml-1.5 font-normal text-[#6b6a7c]">{chatStamp(item.at)}</time>}</strong>{item.text}</p></div>)}
         {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
@@ -6218,8 +6228,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       {attachmentControl}
       {expandedChat && error && <p role="alert" className="shrink-0 bg-white px-3 py-2 text-sm text-[#b42332]">{error}</p>}
       <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
-        <textarea rows={expandedChat ? 1 : 2} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}} enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
-        <button type="submit" disabled={archive.loading || !archive.selected || (chatBusy && !isStopUiOrder(chatText)) || chatConnecting || voiceStatus==="closing" || !chatText.trim()} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+        <NizaChatVoice draft={chatText} conversation={archive.selected} disabled={archive.loading || !archive.selected || chatConnecting || voiceStatus==="closing"} onText={receiveChatVoice} onActivity={()=>{lastActivityAtRef.current=Date.now();}}>
+        <textarea rows={chatRows} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}} enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
+        <button type="submit" disabled={archive.loading || !archive.selected || (chatBusy && !isStopUiOrder(chatText)) || chatConnecting || voiceStatus==="closing" || !chatText.trim() || chatText.length>4000} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+        </NizaChatVoice>
       </form>
       {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}
     </div>}
