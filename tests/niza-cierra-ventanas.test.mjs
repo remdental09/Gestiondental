@@ -43,12 +43,45 @@ test('tras enviar el correo, al volver al micrófono y al terminar la conversaci
 import { hasUnsavedTyping, isCloseLabel } from '../lib/live-cleanup.ts';
 import { voiceSavedClosesWindow } from '../lib/live-review-receipt.ts';
 import { engineHomes } from '../lib/niza-engines.ts';
-import { liveUiFunctions, liveUiNames } from '../lib/live-ui.ts';
+import { closeTopWindow, liveUiFunctions, liveUiNames } from '../lib/live-ui.ts';
 import { nizaInstructions } from '../lib/niza-instructions.ts';
 
 const typedDialog = ({ saved = false, values = [] } = {}) => ({
   getAttribute: name => name === 'data-live-saved' && saved ? 'true' : null,
   querySelectorAll: () => values.map(value => ({ value, getAttribute: () => null })),
+});
+
+test('bloqueo de agenda: cerrar con fecha y horas precargadas protege solo los cambios pendientes', () => {
+  const dialog = (dirty, nested = false) => ({
+    getAttribute: name => name === 'data-live-dirty' ? String(dirty) : null,
+    querySelectorAll: selector => selector === '[data-live-dirty="true"]'
+      ? (nested ? [{}] : []) : [{value:'2030-01-03'}, {value:'08:00'}, {value:'21:00'}],
+  });
+  assert.equal(hasUnsavedTyping(dialog(false)), false);
+  assert.equal(hasUnsavedTyping(dialog(true)), true);
+  assert.equal(hasUnsavedTyping(dialog(false, true)), true);
+  assert.equal(hasUnsavedTyping({...dialog(true), querySelectorAll:()=>[]}), true);
+});
+
+test('close_window pide permiso para un borrador y cierra al primer intento tras guardar el bloqueo', async t => {
+  let dirty = true;
+  const layer = {
+    isConnected: true, closest: () => null, getClientRects: () => [{}], matches: () => true,
+    getAttribute: key => ({'aria-label':'Bloquear o desbloquear agenda','data-live-dirty':String(dirty)})[key] ?? null,
+    querySelectorAll: selector => selector.includes('input') ? [{value:'2035-01-03'}] : [],
+    querySelector: selector => selector.includes('dialog-close') ? {click:()=>{layer.isConnected=false}} : null,
+  };
+  t.after(() => { delete globalThis.document; delete globalThis.getComputedStyle; });
+  globalThis.document = {
+    querySelector:()=>null,
+    querySelectorAll: selector => layer.isConnected && selector.includes('dialog-content') ? [layer] : [],
+  };
+  globalThis.getComputedStyle = () => ({visibility:'visible'});
+  assert.equal((await closeTopWindow({}, false)).needsVoiceConfirmation, true);
+  assert.equal(layer.isConnected, true);
+  dirty = false;
+  assert.equal((await closeTopWindow({}, false)).closed, true);
+  assert.equal(layer.isConnected, false);
 });
 
 test('«cierra» pregunta solo si se perdería algo escrito; una ventana ya guardada se cierra sin preguntar', () => {

@@ -48,6 +48,10 @@ type TypedDialog = { getAttribute(name: string): string | null; querySelectorAll
 /** ¿La ventana tiene algo escrito que se perdería al cerrarla? Las ya guardadas (data-live-saved) nunca. */
 export function hasUnsavedTyping(dialog: TypedDialog): boolean {
   if (dialog.getAttribute("data-mobile-voice-review") === "active") return true;
+  // El formulario conoce sus valores iniciales y los del último guardado.
+  const dirty = dialog.getAttribute("data-live-dirty");
+  if (dirty === "true") return true;
+  if (dirty === "false") return dialog.querySelectorAll('[data-live-dirty="true"]').length > 0;
   if (dialog.getAttribute(LIVE_SAVED_ATTR) === "true") return false;
   return Array.from(dialog.querySelectorAll(TYPED)).some(field => {
     const text = field.getAttribute?.("contenteditable") === "true" ? field.textContent : field.value;
@@ -112,7 +116,7 @@ export function popupsLeftOpen(root: PopupRoot | null = typeof document === "und
     if (dialog.getAttribute("data-state") === "closed") continue;
     // Con campos puede haber trabajo pendiente aunque estén vacíos: se pregunta antes. Sin campos, solo no se logró cerrar.
     const hasFields = !!dialog.querySelector(EDITABLE) || (typeof dialog.querySelectorAll === "function" && dialog.querySelectorAll(SELECT).length > 0);
-    left.push({ kind: hasFields || (typeof dialog.querySelectorAll === "function" && hasUnsavedTyping(dialog as TypedDialog)) ? "sin-guardar" : "sigue-abierta", title: titleOf(dialog) });
+    left.push({ kind: (hasFields && dialog.getAttribute("data-live-dirty") !== "false") || (typeof dialog.querySelectorAll === "function" && hasUnsavedTyping(dialog as TypedDialog)) ? "sin-guardar" : "sigue-abierta", title: titleOf(dialog) });
   }
   return left;
 }
