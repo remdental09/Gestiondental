@@ -431,3 +431,21 @@ test("al vencer los acuses no se reutiliza una grabación para otra intervenció
   cap.finish();await new Promise(r=>setImmediate(r));
   assert.deepEqual(sent,[e.id]);assert.deepEqual(links,[]);
 });
+
+test("la primera pausa pendiente separa el turno aunque el parcial llegue tras otra pausa interna",async t=>{
+  const {cap,sent}=harness(t);
+  cap.frame(new Int16Array(3200).fill(501),true,true);
+  cap.words(1,"baja",false,false,200,true);cap.observe(event(),1);
+  for(const sample of [502,503]){
+    cap.frame(new Int16Array(3200),false,true);
+    cap.frame(new Int16Array(3200).fill(sample),true,true);
+  }
+  cap.words(2,"cierra la ventana",false,false,600,true);cap.observe(event(),2);
+  cap.finish();
+  const samples=[];
+  for(const {body} of sent){
+    const {clips}=readRecording(await bytes(body),Date.now(),true);
+    samples.push([...new Set(new Int16Array(await clips.order.arrayBuffer(),44).filter(Boolean))]);
+  }
+  assert.deepEqual(samples,[[501],[502,503]]);
+});

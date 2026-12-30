@@ -47,6 +47,11 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
     for(const [i,ms] of [454,469,155].entries()){
       if(i)cap.frame(new Int16Array(3200),false,true);
       cap.frame(new Int16Array(3200).fill(501+i),true,true);
+      if(i===2){
+        // El primer parcial del cierre se retrasa hasta después de una pausa interna.
+        cap.frame(new Int16Array(3200),false,true);
+        cap.frame(new Int16Array(3200).fill(504),true,true);
+      }
       const message={type:"session.input_transcript.delta",item_id:"test"+i,delta:i<2?"baja":"cierra"};
       const input=live.read(message);
       const accepted=monitor.voice.event(message,"hands",input.begin);
@@ -170,7 +175,7 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
     await page.evaluate(()=>window.beginTrace());
     await page.clock.fastForward(111489);
     const trace=await page.evaluate(()=>window.endTrace());
-    assert.deepEqual(trace,{loss:[],samples:[[501],[502],[503]],links:[0,0,0,0,0,0,1,1,1]});
+    assert.deepEqual(trace,{loss:[],samples:[[501],[502],[503,504]],links:[0,0,0,0,0,0,1,1,1]});
     console.log(profile,"OK · tres turnos sin compartir muestras, nueve evaluaciones tardías sin copiar archivos");
     assert.deepEqual(errors,[]);
     console.log(profile,engine.name(),"OK · WAV de 64 ms, incompatible aislado, orden completa y dos resultados por turno");

@@ -87,7 +87,8 @@ class Segment{
       frame=frame.slice(0,remaining);
     }
     if(voice&&this.owner!==undefined&&this.silence>=pauseSamples)
-      this.boundary={frame:this.frames.length,n:this.n,voiced:this.voiced,silence:this.silence,at:Date.now()};
+      // La segunda pausa puede ser interna a una orden cuyo primer parcial aún no llegó.
+      this.boundary??={frame:this.frames.length,n:this.n,voiced:this.voiced,silence:this.silence,at:Date.now()};
     this.frames.push(frame);this.n+=frame.length;
     if(voice){this.voiced+=frame.length;this.silence=0;}
     else this.silence+=frame.length;
