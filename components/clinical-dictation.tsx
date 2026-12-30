@@ -309,6 +309,10 @@ export function ClinicalDictation({
   const [previewProblem, setPreviewProblem] = useState("");
   const [structuring, setStructuring] = useState(false);
   const structureBusyRef = useRef(false);
+  // La respuesta HTTP puede llegar antes de que React publique la propuesta.
+  // Mientras no coincidan, una consulta no puede ofrecer el texto de la pasada anterior.
+  const correctionAttempt = useRef(0);
+  const [publishedAttempt, setPublishedAttempt] = useState(0);
   const voiceOriginRef = useRef(false);
   // El servidor compara este identificador opaco con propietario y profesional autenticados.
   const voiceCommitContext=useRef<(()=>boolean)|undefined>(undefined);
@@ -567,6 +571,7 @@ export function ClinicalDictation({
   const structure = async (text = transcript, newVoice = false, current:()=>boolean=()=>true, onAccepted?:()=>void, sessionBody?: string): Promise<StructureOutcome | "correction_failed" | null> => {
     if (transcribing || answering || structureBusyRef.current || saveInFlightRef.current || savedSinceOpen.current || noteOnlyAttempt.current) return null;
     structureBusyRef.current = true;
+    const attempt = ++correctionAttempt.current;
     updateVoiceReceipt("processing","El motor clínico está preparando la revisión.");
     setFormError("");
     setResult(null);
@@ -691,6 +696,7 @@ export function ClinicalDictation({
     } finally {
       structureBusyRef.current = false;
       setStructuring(false);
+      setPublishedAttempt(attempt);
       // La llamada se cortó mientras el motor trabajaba: el relato queda y se vuelve a ordenar solo, en vez de quedar «procesando» para siempre.
       if (!current() && voiceReceiptRef.current?.stage === "processing") updateVoiceReceipt("awaiting_review", "La conversación se cortó; se vuelve a preparar el mismo relato.");
     }
@@ -1412,6 +1418,9 @@ export function ClinicalDictation({
   const getVoicePlan = (): VoiceReviewPlan => {
     const receipt=voiceReceiptRef.current;
     if (!voiceOriginRef.current || !receipt || !open) return {found:false,ready:false,reviewId:receipt?.reviewId ?? "",message:"No hay una revisión de voz abierta."};
+    if (publishedAttempt !== correctionAttempt.current || structureBusyRef.current || receipt.stage==="processing") {
+      return {found:true,ready:false,inProgress:true,reviewId:receipt.reviewId,transcript:transcript.trim(),message:"Se está preparando la revisión. Vuelve a consultar get_clinical_review_plan con el mismo reviewId."};
+    }
     if (literalFallback) {
       const blockedReasons:string[]=[];
       if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering || noteOnlyAttempt.current || savedSinceOpen.current) blockedReasons.push("La revisión está ocupada o ya se guardó.");
@@ -1421,7 +1430,8 @@ export function ClinicalDictation({
       const revision=voiceRevisionRef.current.issue({professionalScope,reviewId:receipt.reviewId,patientId,clinicalDate,title,body,warnings,blockedReasons,patientConfirmed,literalFallback:true});
       return {found:true,ready:blockedReasons.length===0,reviewId:receipt.reviewId,revision,patientName,clinicalDate,...(amend?{addsToSession:amend.label||clinicalDate}:{}),transcript:transcript.trim(),title,body,changes:{noteOnly:true},noteOnly:true,literalFallback:true,warnings,blockedReasons,message:blockedReasons.length ? blockedReasons.join(" ") : "Ofrece reintentar o guardar el dictado literal; pide confirmación. No se aplican campos estructurados."};
     }
-    if (!outcome) return {found:true,ready:false,inProgress:structureBusyRef.current,reviewId:receipt.reviewId,transcript:transcript.trim(),message:structureBusyRef.current ? "El motor está corrigiendo el dictado; espera el resultado." : "Falta corregir el relato actualizado. Usa Corregir texto si el motor no está trabajando; no abras otro borrador."};
+    if (!outcome) return {found:true,ready:false,inProgress:receipt.stage==="awaiting_review",reviewId:receipt.reviewId,transcript:transcript.trim(),
+      message:receipt.stage==="awaiting_review" ? "Espera la actualización de la misma revisión." : "El relato se conserva sin resultado confirmado. Reintenta con amend_clinical_review y este mismo relato y reviewId. No abras otro borrador."};
     const blockedReasons:string[]=[];
     if (receipt.stage!=="proposal" || saving || saveInFlightRef.current || structuring || structureBusyRef.current || changesAsk || listening || transcribing || answering) blockedReasons.push("La revisión está ocupada, pendiente o ya fue guardada.");
     if (patientBlocked) blockedReasons.push("Confirma la identidad del paciente.");
