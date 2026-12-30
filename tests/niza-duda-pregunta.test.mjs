@@ -1,6 +1,7 @@
 // 29-dic-2026, Luis: «que los bloqueos no sigan». Una frase que SpeakDent no reconoce se pregunta; solo la detiene lo que la contradice.
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {ListedDayUnlock,ordersDayUnlock} from "../lib/niza-dia-agenda.ts";
 import {messageContradicted,viewOffer,holdsBack} from "../lib/niza-doubt.ts";
 import {appointmentCommunicationBlocked} from "../lib/niza-appointment-message.ts";
@@ -88,4 +89,8 @@ test("vistas: ofrece una sola pregunta y nunca abre por su cuenta",()=>{
   assert.equal(offer.needsVoiceConfirmation,true);assert.ok(!offer.blocked);
   for(const text of ["No me la muestres","Sin abrir nada","","Todavía no"])assert.equal(viewOffer(text,ask).confirmationId,undefined,text);
   assert.equal(holdsBack("Dale con eso"),false);
+});
+test("ofrecer una vista no desplaza ninguna pregunta pendiente, escrita o hablada",()=>{
+  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+  assert.match(panel,/\[voiceConfirmations\.active\(\)\?\.name,written\]\.some\(name=>name&&name!==item\.name\)/);
 });

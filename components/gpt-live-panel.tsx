@@ -2828,8 +2828,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const askToShow=()=>{
                 if(retryReasoning||engineCall)return;
                 // No desplazar otra pregunta que espera respuesta: ahí basta no abrir la vista.
-                const waiting=startsInChat?chatOffer&&pendingVoiceConfirmation(chatOffer.name,{...chatOffer.args,confirmationId:chatOffer.id}):voiceConfirmations.active();
-                if(waiting&&(startsInChat?chatOffer?.name:voiceConfirmations.active()?.name)!==item.name)
+                // En el chat, guardar evoluciones y descartar borradores conservan su permiso en `voiceConfirmations`; el resto, en `chatOffer`.
+                const written=chatOffer&&pendingVoiceConfirmation(chatOffer.name,{...chatOffer.args,confirmationId:chatOffer.id})?chatOffer.name:undefined;
+                if([voiceConfirmations.active()?.name,written].some(name=>name&&name!==item.name))
                   return {shown:false,displayNotRequested:true,message:"No abrí la pantalla: hay otra pregunta pendiente. Continúa con esa respuesta."};
                 const offer=viewOffer(utteranceRef.current,question=>askVoiceConfirmation(item.name,callArgs,question));
                 if("confirmationId" in offer)viewOfferRef.current=offer.confirmationId;

@@ -109,6 +109,11 @@ if(part!=="catalogo"){
    const {results,posts}=await talk(mode,profile,[{text:"Desbloquea el 7 de julio de 2099",name:"remove_agenda_block",args:short}]);
    assert.equal(posts.length,1,JSON.stringify(results));
   }));
+  if(mode==="chat")jobs.push(()=>check(`${mode} ${profile} una vista no desplaza la pregunta pendiente`,async()=>{
+   const {results}=await talk(mode,profile,[{text:NEUTRAL,name:"remove_agenda_block",args:short},{text:NEUTRAL,name:"show_budget_draft",args:{}}]);
+   assert.equal(results[0].needsVoiceConfirmation,true);assert.equal(results[1].shown,false);
+   assert.equal(results[1].confirmationId,undefined,JSON.stringify(results));
+  }));
   for(const [answer,sent] of [["Sí",1],["No",0],["No, por WhatsApp",0]])jobs.push(()=>check(`${mode} ${profile} correo de cita: «${answer}»`,async()=>{
    const {results,posts}=await talk(mode,profile,[...(mode==="voz"?[{text:"Busca a Ficha Ficticia",name:"find_patient",args:{fullName:"Ficha Ficticia"}}]:[]),{text:"Que le llegue el aviso",name:"send_appointment_email",args:mail},{text:answer,name:"send_appointment_email",args:withId(mail)}]);
    assert.equal(results.at(-2).needsVoiceConfirmation,true,JSON.stringify(results));
