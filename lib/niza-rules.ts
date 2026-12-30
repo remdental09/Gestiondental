@@ -60,6 +60,15 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"dictado-clinico-primario",tipo:"motor",motores:"clinico",
+    orden:["evoluciona"],ejemplo:"Evoluciona la atención",
+    regla:"Entrega el relato íntegro a structure_clinical_evolution. Solo con motorFailed=true ofrece el texto literal en esa revisión y espera una confirmación nueva.",
+    capaVoz:"No anuncies que el motor de dictado está caído. Solo si SpeakDent comprobó el fallo de esa corrección, pregunta si guardas el dictado literal.",
+    codigo:{archivo:"lib/niza-dispatch.ts",contiene:"export function routeEvolutionCall"},
+    origen:{fecha:"2026-12-30",motivo:"En el recorrido de iPhone de las 08:22 se invocó el respaldo antes de solicitar la corrección del dictado."},
+    prueba:"tests/niza-dictado-0822.test.mjs",estado:"vigente",
+  },
+  {
     id:"sideband-retorno-unico",tipo:"motor",motores:"base",
     orden:["comprueba el guardado"],ejemplo:"Comprueba el guardado",
     regla:"Si se corta la comunicación, informa solo el comprobante verificado. Nunca repitas el guardado para recuperar una respuesta.",

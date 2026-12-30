@@ -20,6 +20,7 @@ export class ReviewRevision {
   clear(): void { this.fingerprint=""; this.token=""; }
 }
 export type VoiceReviewPlan = {
+  literalFallback?:boolean;
   found: boolean; ready: boolean; inProgress?: boolean; reviewId: string; revision?: string; patientName?: string; clinicalDate?: string; /** Hora dictada de la atención; va dentro del texto. */ clinicalTime?: string; transcript?: string;
   title?: string; body?: string; changes?: unknown; warnings?: string[]; noteOnly?: boolean; blockedReasons?: string[]; message: string;
   /** «Sumar a esta sesión»: fecha/hora de la atención guardada a la que se suma lo dictado. */

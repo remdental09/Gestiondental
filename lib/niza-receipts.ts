@@ -19,7 +19,21 @@ export function budgetReceipt(name:string,v:Data,request:Data){
     (request.patientId==null||request.patientId===v.patientId)&&
     (request.draftId==null||request.draftId===v.draftId);
 }
+// Solo la revisión que recibió el dictado puede indicar que falló su corrección.
+export function confirmedDictationFailure(value:Data) {
+  return value.motorFailed===true && value.prepared===true && value.handedToFicha===true &&
+    value.saved===false && typeof value.reviewId==="string" && !!value.reviewId.trim() && !contradictory(value);
+}
+
 export function checkedAnnouncement(name:string,output:string,request:Data){
+  if(name==="structure_clinical_evolution"){
+    try{
+      const result=JSON.parse(output);
+      if(result?.motorFailed===true&&!confirmedDictationFailure(result))
+        return JSON.stringify({prepared:false,saved:false,uncertain:true,message:"No se confirmó el resultado del dictado. Revisa la ficha antes de reintentar."});
+    }catch{ /* Sin comprobante no se atribuye un fallo al motor. */ }
+    return output;
+  }
   if(!["make_budget","save_budget_draft","send_budget_email"].includes(name))return output;
   try{
     const v=JSON.parse(output);
@@ -61,5 +75,26 @@ export class BudgetAnnouncements {
       if(!this.saved&&/\b(?:guarde|guardad[oa])\b/.test(part))return "Falta comprobar el guardado del presupuesto.";
     }
     return text;
+  }
+}
+
+// No se almacena el relato. Un fallo puntual tampoco demuestra una caída del servicio.
+export class DictationAnnouncements {
+  private turn=-1;
+  private failed=false;
+  observe(turn:number,name:string,output:string){
+    if(name!=="structure_clinical_evolution"&&name!=="amend_clinical_review"&&name!=="open_patient_record")return;
+    this.turn=turn;
+    this.failed=false;
+    if(name==="structure_clinical_evolution"){
+      try{this.failed=confirmedDictationFailure(JSON.parse(output));}catch{/* Sin evidencia. */}
+    }
+  }
+  correction(turn:number,text:string){
+    const words=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+    if(!/\b(?:motor (?:de )?(?:dictado|clinico)|dictado clinico)\b/.test(words) ||
+       !/\b(?:no (?:esta |estuvo |se encuentra |se encuentra actualmente |esta actualmente )?disponible|no (?:funciona|responde)|indisponible|caido|fuera de servicio|fallo)\b/.test(words))return;
+    if(turn===this.turn&&this.failed)return "Falló la corrección de este dictado. Puedes revisar el texto literal en la ficha.";
+    return "No hay una falla confirmada del motor de dictado. Revisa el estado de la evolución en la ficha.";
   }
 }

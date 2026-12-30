@@ -47,7 +47,8 @@ export const EVOLUTION_READY_MESSAGE = "Propuesta lista en la revisión clínica
 /** Resultado del motor con la propuesta y la pregunta de guardar incluidas, para que Niza no necesite otra vuelta. */
 export function withReadyPlan(result: Record<string, unknown>, plan: VoiceReviewPlan, saveOffer: unknown): Record<string, unknown> {
   const { next: _next, message: _message, ...motor } = result;
-  return { ...motor, ...plan, saveOffer, message: EVOLUTION_READY_MESSAGE };
+  return { ...motor, ...plan, saveOffer, message: plan.literalFallback?
+    "Falló la corrección de esta solicitud. Se conservó el dictado literal en la misma revisión. Pregunta solo saveOffer.question. Aún no se guardó nada.":EVOLUTION_READY_MESSAGE };
 }
 
 /** Campos con avisos, dudas y sugerencias del motor que Niza no debe leer en voz alta (15-dic-2026, Luis: «eliminemos tantas

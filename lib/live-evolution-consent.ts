@@ -10,7 +10,7 @@
  */
 import { stableReviewValue, type VoiceReviewPlan } from "./live-review-revision.ts";
 
-type Offered = Partial<Pick<VoiceReviewPlan, "reviewId" | "patientName" | "clinicalDate" | "title" | "body" | "changes" | "noteOnly" | "addsToSession">>;
+type Offered = Partial<Pick<VoiceReviewPlan, "reviewId" | "patientName" | "clinicalDate" | "title" | "body" | "changes" | "noteOnly" | "literalFallback" | "addsToSession">>;
 
 const YES = new Set(["si", "dale", "ok", "okey", "okay", "confirmo", "confirmado", "correcto", "perfecto", "hazlo", "guarda", "guardala", "guardalo", "guardar", "registrala", "claro"]);
 const FILLER = new Set(["niza", "por", "favor", "porfa", "porfavor", "gracias", "ya", "la", "esta", "esa", "evolucion", "bien", "listo", "asi", "de", "acuerdo", "que", "nomas", "ahora"]);
@@ -24,7 +24,7 @@ export function saysYesToSave(text: string): boolean {
 export class EvolutionSaveConsent {
   private offered: { reviewId: string; content: string; turn: number } | null = null;
   private static content(plan: Offered) {
-    return stableReviewValue([plan.patientName, plan.clinicalDate, plan.title, plan.body, plan.changes, plan.noteOnly === true, plan.addsToSession]);
+    return stableReviewValue([plan.patientName, plan.clinicalDate, plan.title, plan.body, plan.changes, plan.noteOnly === true, plan.literalFallback === true, plan.addsToSession]);
   }
   /** Se registra cada vez que Niza recibe la pregunta de guardar. */
   offer(plan: Offered, turn: number) {

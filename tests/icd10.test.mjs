@@ -14,7 +14,9 @@ test("CIE-10 equivalente de diagnósticos dentales comunes", () => {
 test("Niza usa el motor de dictado y guarda los diagnósticos con la evolución", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   const dictation = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
-  assert.match(panel, /motorTriedRef/);
+  assert.match(panel, /routeEvolutionCall\(incomingItem\)/);
+  assert.doesNotMatch(panel, /motorTriedRef/);
+  assert.match(panel, /liveDictationBridge\.prepare\(/);
   assert.match(panel, /action: "setEvolutionDiagnoses"/);
   assert.match(dictation, /cie10:item.code \? icd10For\(item.code\)/);
   assert.match(dictation, /action: "setEvolutionDiagnoses"/);

@@ -78,7 +78,7 @@ import { IncidentCapture, libraryPermit, pendingConsent, uploadIncident, voiceLo
 import { startSideband } from "@/lib/niza-sideband-client";
 import { operationReceipt } from "@/lib/niza-operation-client";
 import { NizaDiagnostics } from "@/components/niza-diagnostics";
-import { liveDraftOutput, liveDraftRevisionError } from "@/lib/live-draft";
+import { liveDraftRevisionError } from "@/lib/live-draft";
 import { toothOnScreen } from "@/lib/live-tooth-target";
 import { refreshDentalNumbering, useDentalNumbering } from "@/components/dental-numbering-settings";
 import { dictationWithNumbering, getNizaNumbering, numberingInstruction, numberingMatters, setNizaNumbering, withNumberingInstruction } from "@/lib/dental-numbering-preference";
@@ -132,7 +132,7 @@ import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
 import { bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
-import { BudgetAnnouncements, checkedAnnouncement } from "@/lib/niza-receipts";
+import { BudgetAnnouncements, DictationAnnouncements, checkedAnnouncement } from "@/lib/niza-receipts";
 import { discreetBudgetOutput, priceDecision } from "@/lib/niza-budget-discretion";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
@@ -177,7 +177,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
-import {decodeOrder,dispatchPlan,DispatchSignal,closeDispatch} from "@/lib/niza-dispatch";
+import {routeEvolutionCall,decodeOrder,dispatchPlan,DispatchSignal,closeDispatch} from "@/lib/niza-dispatch";
 import {executionPolicy, TurnEffects,  checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
 import {settledContext, explicitPdfView, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem, sameUnlockAsked} from "@/lib/niza-coordination";
 import {reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
@@ -349,7 +349,6 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   useEffect(() => () => { if (activityTimer.current) clearTimeout(activityTimer.current); }, []);
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
-  const motorTriedRef = useRef<Set<number>>(new Set());
   const orchestratorRef = useRef(new LiveOrchestrator());
   const monitorRef = useRef<ClinicalMonitor | null>(null);
   const [diagnosticMessage,setDiagnosticMessage]=useState("");
@@ -725,6 +724,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     }
   };
   const announcements=useRef(new BudgetAnnouncements());
+  const dictationAnnouncements=useRef(new DictationAnnouncements());
   const sendQueuedChat = () => {
     const text=queuedChatRef.current, channel=channelRef.current;
     if (!text || !chatOpenRef.current || !textTransportRef.current || chatBusyRef.current || !channel || channel.readyState!=="open" || !liveStartedRef.current || voiceStatusRef.current!=="connected" || !requestChatResponseRef.current) return;
@@ -793,7 +793,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (!chatBusyRef.current) return;
     if(chatResponseTimerRef.current!==null)window.clearTimeout(chatResponseTimerRef.current);
     chatResponseTimerRef.current=null;
-    const reply=chatReplyRef.current.trim() || chatSpeechRef.current.trim();
+    const raw=chatReplyRef.current.trim() || chatSpeechRef.current.trim();
+    const reply=dictationAnnouncements.current.correction(budgetTurnRef.current,raw) ?? raw;
     if(failed)monitorRef.current?.intent.stop("connection");
     else monitorRef.current?.intent.reply(reply,true);
     if (reply) appendChat("assistant",announcements.current.reply(budgetTurnRef.current,reply),"text");
@@ -1690,7 +1691,6 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     const taskMeter=new VoiceMeter();
     efficiencyRef.current=emptyEfficiency();
     heartbeatBusyRef.current=false;
-    motorTriedRef.current.clear();
     setError("");
     setUsage(null);
     usageRef.current = null;
@@ -2182,9 +2182,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           )?visibleListedBudgetDrafts(document,screenRef.current?.patientId):[];
           const recoveredRead=requestedItem?.type==="function_call"
             ?backgroundRead(requestedItem.name,requestedItem.arguments,mobileSession,utteranceRef.current):undefined;
-          const initialItem = recoveredRead && requestedItem ? {...requestedItem,...recoveredRead} : recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
+          const incomingItem = recoveredRead && requestedItem ? {...requestedItem,...recoveredRead} : recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
-          if (inner?.type === "response.output_item.done" && initialItem?.type === "function_call" && !handledCalls.has(initialItem.call_id)) {
+          if (inner?.type === "response.output_item.done" && incomingItem?.type === "function_call" && !handledCalls.has(incomingItem.call_id)) {
+            const initialItem=routeEvolutionCall(incomingItem);
             const item=initialItem;
             if(item.name!=="select_engine")voiceCalls.add(item.name);
             handledCalls.add(initialItem.call_id);
@@ -4629,14 +4630,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     } else {
                       const date = validClinicalDictationDate(args.clinicalDate, santiagoToday()) ? args.clinicalDate : undefined;
                       pendingVisit = undefined;
-                      motorTriedRef.current.delete(patientId);
                       const scope=handoffScope.current;
                       if (clinicalVoice) {
                         clinicalVoice.arrived(patientId,scope,screenRef.current?.patient);
                         mobileRecord.accept(patientId,scope);
                       }
                       const handoff=new DictationHandoff(()=>orchestratorRef.current.isCurrent(operationEpoch),()=>panelMounted.current&&handoffScope.current===scope&&screenRef.current?.patientId===patientId,DICTATION_HANDOFF_ENABLED&&(!mobileSession||mobileDisplayRequestRef.current)&&pendingCallsRef.current===1&&activeResponseIdsRef.current.size<=1&&!handoffInProgress.current&&voiceStatusRef.current==="connected");
-                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,...(validAttentionTime(args.clinicalTime)?{clinicalTime:args.clinicalTime}:{}),originalTranscript,...(clinicalVoice?{mobileHandsFree:true}:{}),...(mobileSession?{waitForReviewer:true}:{}),...(mobileSession&&!mobileDisplayRequestRef.current?{mobileBackground:true}:{}),...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
+                      const completion=trace.run("motor",async()=>await liveDictationBridge.prepare({patientId,transcript,clinicalDate:date,...(validAttentionTime(args.clinicalTime)?{clinicalTime:args.clinicalTime}:{}),originalTranscript,...(clinicalVoice?{mobileHandsFree:true}:{}),waitForReviewer:true,...(mobileSession&&!mobileDisplayRequestRef.current?{mobileBackground:true}:{}),...(evolutionId?{evolutionId}:{}),isCurrent:handoff.isCurrent,onAccepted:()=>handoff.accept()}),v=>v.motorFailed===true?"failed":v.prepared===true?"ok":"blocked");
                       if(handoff.detached){
                         const id=++handoffSequence.current;
                         handoffInProgress.current=true;
@@ -4654,12 +4654,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           recordNizaTrace(trace.finish(resultText));
                           if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:handoff.isCurrent()?handoffPhase(result):"uncertain"});
                         }).catch(()=>{
-                          clinicalMeasure?.finish({motorFailed:true});
+                          clinicalMeasure?.finish({uncertain:true,verificationUnavailable:true});
                           if(panelMounted.current&&handoffSequence.current===id)setHandoffNotice({id,phase:"uncertain"});
                         }).finally(()=>{if(handoffSequence.current===id)handoffInProgress.current=false;});
                       }else{
                         const result:LiveDictationResult={...await completion,...(visit?.dateNote?{dateNote:visit.dateNote}:{})};
-                        if (result.motorFailed === true) motorTriedRef.current.add(patientId);
                         // La propuesta y la pregunta de guardar van ya en esta respuesta: Niza no gasta otra vuelta en get_clinical_review_plan.
                         const reviewId=typeof result.reviewId==="string"?result.reviewId:"";
                         const plan=result.prepared===true&&reviewId?await waitForReadyPlan(()=>liveDictationBridge.inspect(patientId,reviewId),{isCurrent:()=>orchestratorRef.current.isCurrent(operationEpoch)&&screenRef.current?.patientId===patientId}):null;
@@ -4850,30 +4849,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const args = JSON.parse(item.arguments || "{}") as {expectedRevision?:unknown};
                   const problem = liveDictationBridge.isReviewOpen() ? "La propuesta está en el revisor de la ficha; usa look_at_screen y su guardado tras la confirmación, no este borrador de respaldo." : liveDraftRevisionError(!!draftRef.current, saving.current, draftRevision.current, args.expectedRevision);
                   output = JSON.stringify(problem ? {saved:false,message:problem} : await acceptDraft(false));
-                } else if (item.name === "append_clinical_evolution" && !draftRef.current && (liveDictationBridge.isReviewOpen() || !motorTriedRef.current.has(Number((JSON.parse(item.arguments || "{}") as {patientId?:unknown}).patientId)))) {
-                  output = JSON.stringify({prepared:false,saved:false,message:"Usa structure_clinical_evolution con la ficha abierta y el relato textual. Si hay una revisión pendiente, termínala; no prepares otro borrador. El respaldo solo está disponible tras fallo real del motor y sin revisión abierta."});
                 } else {
                   const parsedArgs = callArgs;
                   // Consultas de una ficha sin patientId: se usa la ficha abierta (antes respondía «Ficha inválida»).
                   const scoped = withScreenPatient(item.name, parsedArgs, screenRef.current);
                   const args = scoped.args;
-                  const draftExisted = !!draftRef.current;
-                if (item.name === "append_clinical_evolution" && !draftRef.current) {
-                  const report = (content:string) => {
-                    if (channel.readyState === "open") channel.send(JSON.stringify({type:"session.commentary.append", delegation_id:null, event_id:crypto.randomUUID(),content}));
-                  };
-                  replaceDraft({args:{...args,requestId:crypto.randomUUID()},body:String(args.body ?? ""),title:String(args.title || "Evolución clínica"),date:String(args.clinicalDate || new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())),report});
-                  setReviewMessage("");
-                }
-                const writeLabels: Record<string,string> = {append_clinical_evolution:"Guardar evolución",set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:"Bloquear agenda",remove_agenda_block:"Desbloquear agenda"};
+                const writeLabels: Record<string,string> = {set_tooth_status:"Cambiar estado de pieza",set_tooth_surface:"Actualizar superficie dental",update_patient_contact:"Actualizar contacto",create_appointment:"Agendar cita",move_app_appointment:"Mover cita",cancel_app_appointment:"Cancelar cita",cancel_agenda_event:"Cancelar o eliminar cita",move_agenda_event:"Mover cita",set_appointment_status:"Estado de la cita",create_agenda_block:"Bloquear agenda",remove_agenda_block:"Desbloquear agenda"};
                 const label = writeLabels[item.name];
                 const individualMark=item.name==="set_tooth_status"||item.name==="set_tooth_surface";
                 if(individualMark)clinicalMeasure?.marks(1,0);
                 // Cambios clínicos (pieza, cara, contacto, citas): Niza los describe en voz alta y espera el «sí»; nunca un cuadro en pantalla.
-                const approved = item.name !== "append_clinical_evolution" && !!label && !askInstead && (voiceApproved || directDay || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
-                // Borrador nuevo = paso normal (no es un fallo); si ya había uno, no se reemplaza y Niza debe leerlo.
-                if (item.name === "append_clinical_evolution") output = JSON.stringify(liveDraftOutput(draftExisted));
-                else if (item.name === "create_appointment" && appointmentMissingFields(args).length) {
+                const approved = !!label && !askInstead && (voiceApproved || directDay || (!patientTasks.awaitingConfirmation(item.name) && (orderIsEnough(item.name, args) || blockOrderIsEnough(item.name, args) || individualMark && chartOrdered([{args}]))) || DIRECT_WRITES.has(item.name));
+                if (item.name === "create_appointment" && appointmentMissingFields(args).length) {
                   const missing = appointmentMissingFields(args);
                   output = JSON.stringify({created:false, missing, nextQuestion:"Me falta: " + missing.join(", ") + ". Pregunta solo estos datos juntos; conserva el resto."});
                 }
@@ -4952,6 +4939,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(!taskStop&&!retryReasoning&&!engineCall&&!duplicate){
                 output=checkedAnnouncement(item.name,output,callArgs);
                 output=closeDispatch(output,receiptPatient,reservation&&"finish" in reservation?reservation:undefined);
+                if(turnIsCurrent())dictationAnnouncements.current.observe(budgetTurnRef.current,item.name,output);
                 if(startsInChat&&turnIsCurrent())announcements.current.observe(budgetTurnRef.current,item.name,output,callArgs);
               }
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
@@ -5268,7 +5256,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             monitor.intent.reply(nizaSaidRef.current.slice(-600));
           if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed"){
             const spoken=message.transcript??message.text;
-            monitor.intent.reply(typeof spoken==="string"?spoken:nizaSaidRef.current);
+            const words=typeof spoken==="string"?spoken:nizaSaidRef.current;
+            monitor.intent.reply(words);
+            // WebRTC puede haber reproducido la frase. Aclara el estado en pantalla sin repetir la acción.
+            const correction=dictationAnnouncements.current.correction(budgetTurnRef.current,words);
+            if(correction)setNavigationMessage(correction);
           }
         }
         if (message.type === "session.output_transcript.completed" || message.type === "session.output_transcript.done") {
@@ -5281,7 +5273,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         if (message.type === "session.output_transcript.delta" && !chatOpenRef.current) {
           askedByVoiceRef.current = endsWithQuestion(nizaSaidRef.current);
           window.clearTimeout(replyTimer);
-          if(unconfirmedRetry(nizaSaidRef.current,[...voiceCalls]))replyTimer=window.setTimeout(()=>{
+          const clarification=dictationAnnouncements.current.correction(budgetTurnRef.current,nizaSaidRef.current);
+          if(clarification) setNavigationMessage(clarification);
+          else if(unconfirmedRetry(nizaSaidRef.current,[...voiceCalls]))replyTimer=window.setTimeout(()=>{
             if(channelRef.current===channel&&channel.readyState==="open"&&unconfirmedRetry(nizaSaidRef.current,[...voiceCalls])&&!responseBusyRef.current&&!pendingCallsRef.current)
               setNavigationMessage("No se detectó la acción anunciada. Comprueba el resultado antes de repetirla.");
           },4200);

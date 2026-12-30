@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Dictado de evoluciones de Niza · 30 de diciembre de 2026
+
+El coordinador ofrece una sola entrada para preparar evoluciones en GPT-Live 1.2. Convierte las órdenes antiguas antes de encolarlas y descarta permisos de guardado anteriores. El revisor conserva el relato en la ficha abierta. Solo un error explícito de corrección habilita ofrecer el dictado literal con confirmación nueva, sin cambios estructurados. Un corte, un rechazo de acceso o una nomenclatura pendiente permiten reintentar en la misma revisión. El canal de audio WebRTC puede reproducir texto antes de que llegue su transcripción. La interfaz aclara afirmaciones de indisponibilidad según el resultado de la orden.
+
+La prueba de las 08:22 conserva únicamente los eventos técnicos relativos. Ejecutar el laboratorio de evoluciones con `--route-only` para repetir la secuencia con el panel y el revisor reales, datos ficticios y servicios aislados en los tres perfiles.
+
 ## Presupuestos y control de Niza · 30 de diciembre de 2026
 
 GPT-Live 1.2 conserva el audio en WebRTC. El canal de control comparte una conexión Sideband con el diagnóstico cuando está autorizado. El Worker reserva la orden y ejecuta composición, cambios, guardado, preparación del PDF y correo con los permisos de la sesión. Solo la respuesta comprobada puede tomar el turno de voz. Si se pierde el canal antes de tomarlo, responde el cliente. Si se corta durante la entrega, se consulta el estado y se evita repetir la escritura.

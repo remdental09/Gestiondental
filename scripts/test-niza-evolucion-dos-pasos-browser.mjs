@@ -57,17 +57,30 @@ const cases=[
  {name:"«No» a la evolución no guarda nada",say:crown,first:"No",nothing:true},
  {name:"sin piezas no hay segunda pregunta",say:"Evoluciona a Alba Ejemplo, se realiza control y se indica higiene oral.",first:"Sí",plain:true},
 ];
+// Orden de herramientas de las 08:22 (iPhone, manos libres). Relato y respuestas de laboratorio.
+const recoveryCases=["normal","literal","negativa","sinRespuesta","rechazo","nomenclatura","otraFicha","repetida"].map(route=>({
+ name:"08:22 · "+route,route,plain:true,say:"Evoluciona a Alba Ejemplo, se realiza control y se indica higiene oral.",first:route==="negativa"?"No":"Sí",nothing:route==="negativa"
+}));
 let failed=0;
-async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,plain,flaky}){
+async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,plain,flaky,route:scenario}){
  const phone=profile!=="PC";
  const page=await browser.newPage({userAgent,viewport:phone?{width:390,height:850}:{width:1280,height:850},isMobile:phone,hasTouch:phone});page.setDefaultTimeout(20000);
- const errors=[],reads=[];page.on("pageerror",error=>errors.push(error.message));
+ const requests=[];const errors=[],reads=[];page.on("pageerror",error=>errors.push(error.message));
  await page.route(/^https?:/i,async route=>{
   const request=route.request(),path=new URL(request.url()).pathname,body=request.postData()?.startsWith("{")?request.postDataJSON():{};
   if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
   if(path==="/api/audio-transcription")return route.fulfill({json:{text:""}});
   if(path==="/api/live/session")return route.fulfill({json:{sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true}});
-  if(path==="/api/dictation/structure")return route.fulfill({json:await page.evaluate(text=>window.propose(text),body.transcript)});
+  if(path==="/api/dictation/structure"){
+   requests.push(body.transcript);
+   if(scenario==="sinRespuesta"&&requests.length===1)return route.abort("internetdisconnected");
+   if(scenario==="rechazo")return route.fulfill({status:403,json:{error:"Acceso de prueba denegado"}});
+   if(scenario==="nomenclatura")return route.fulfill({status:503,json:{error:"No se pudo leer la nomenclatura"}});
+   if(scenario==="literal"||scenario==="negativa")return route.fulfill({json:{
+    ...await page.evaluate(text=>window.propose(text),body.transcript),engine:"reglas-locales",model:null,aiError:"Falló la corrección de prueba"
+   }});
+   return route.fulfill({json:await page.evaluate(text=>window.propose(text),body.transcript)});
+  }
   if(path==="/api/clinical"&&await page.evaluate(()=>window.offline))return route.fulfill({status:503,json:{error:"simulado"}});
   // Como el servidor: con ?paciente responde solo esa ficha.
   if(path==="/api/clinical"){const only=new URL(request.url()).searchParams.get("paciente");reads.push(only);
@@ -99,7 +112,9 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
   await page.locator('[aria-label="Iniciar Niza, asistente de voz"],[aria-label="Hablar con Niza"]').first().click();
   await page.waitForFunction(()=>window.live);await page.waitForTimeout(400);
   const hear=text=>page.evaluate(transcript=>mock.emit({type:"session.input_transcript.completed",transcript}),text);
-  await hear(say);await page.waitForTimeout(200);
+  if(scenario)await page.evaluate(delta=>mock.emit({type:"session.input_transcript.delta",delta}),say.slice(0,30));
+  else await hear(say);
+  await page.waitForTimeout(200);
   let calls=0;
   const call=async(tool,args)=>{
    const id="c"+(++calls);
@@ -116,11 +131,40 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
   // En el PC el panel comprueba el destino en la aplicación completa, que aquí no está: basta la ficha en pantalla.
   assert.ok(opened.internalAccess||opened.state?.patient==="Alba Ejemplo","abre la ficha: "+JSON.stringify(opened).slice(0,200));
   if(!phone)await page.waitForTimeout(400);
-  const made=await call("structure_clinical_evolution",{patientId:42,fullName:"Alba Ejemplo",transcript:say});
+  const legacy={patientId:scenario==="otraFicha"?43:42,fullName:"Alba Ejemplo",body:say,confirmed:true};
+  const made=scenario?await call("append_clinical_evolution",legacy):await call("structure_clinical_evolution",{patientId:42,fullName:"Alba Ejemplo",transcript:say});
+  if(scenario){
+   assert.deepEqual(await page.evaluate(()=>window.saves),[]);
+   assert.deepEqual(requests,scenario==="otraFicha"?[]:[say],JSON.stringify(made).slice(0,210));
+   if(["otraFicha","sinRespuesta","rechazo","nomenclatura"].includes(scenario)){
+    assert.notEqual(made.prepared,true);assert.notEqual(made.motorFailed,true);assert.ok(!made.saveOffer);
+    if(scenario!=="otraFicha"){
+     const pending=await call("get_clinical_review_plan",{patientId:42,reviewId:made.reviewId});
+     assert.equal(pending.transcript,say);assert.notEqual(pending.ready,true);
+     const status=await call("get_clinical_review_status",{patientId:42,reviewId:made.reviewId});
+     assert.equal(status.prepared,false);assert.equal(status.transcriptPreserved,true);
+     if(scenario==="sinRespuesta"){
+      const retry=await call("amend_clinical_review",{patientId:42,reviewId:made.reviewId,transcript:pending.transcript});
+      assert.equal(retry.updated,true,JSON.stringify(retry).slice(0,200));
+      const recovered=await call("get_clinical_review_plan",{patientId:42,reviewId:made.reviewId});
+      assert.ok(recovered.ready&&recovered.reviewId===made.reviewId&&recovered.saveOffer);
+      assert.deepEqual(requests,[say,say]);assert.deepEqual(await page.evaluate(()=>window.saves),[]);
+     }
+    }
+    assert.deepEqual(errors,[]);console.log("OK",profile,name);return;
+   }
+   if(scenario==="repetida"){
+    const twice=await call("append_clinical_evolution",legacy);
+    assert.notEqual(twice.saved,true);assert.equal(requests.length,1);
+   }
+  }
   assert.equal(made.prepared,true,JSON.stringify(made).slice(0,300));
   const plan=await call("get_clinical_review_plan",{patientId:42,reviewId:made.reviewId});
   assert.equal(plan.ready,true,JSON.stringify(plan).slice(0,300));
-  assert.match(plan.saveOffer.question,/¿Guardo la evolución de Alba Ejemplo\?$/);
+  if(scenario==="literal"||scenario==="negativa"){
+   assert.ok(made.motorFailed&&plan.noteOnly);assert.equal(plan.transcript,say);
+   assert.match(plan.saveOffer.question,/literal/i);
+  }else assert.match(plan.saveOffer.question,/¿Guardo la evolución de Alba Ejemplo\?$/);
   assert.equal(/^Primero guardo el texto/.test(plan.saveOffer.question),!plain,plan.saveOffer.question);
   // Como GPT-Live 1.2: Niza dice la pregunta y la respuesta llega por trozos, sin aviso de «frase terminada».
   const answer=async(question,text)=>{
@@ -138,6 +182,7 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
   }else{
    assert.equal(saved.verified,true,JSON.stringify(saved).slice(0,500));
    assert.deepEqual((await saves()).map(item=>item.action),["addNote"],"el primer paso solo guarda el texto");
+   if(scenario==="literal")assert.equal((await saves())[0].body,say);
    if(!second)assert.equal(saved.nextQuestion,undefined,saved.nextQuestion);
    else{
     assert.match(saved.nextQuestion,/^¿Marco en el odontograma: .*corona de zirconio\?$/);
@@ -169,7 +214,8 @@ async function run(profile,userAgent,{name,say,first,second,marks,loose,nothing,
  finally{await page.close();}
 }
 try{
- const jobs=profiles.flatMap(([profile,agent])=>cases.map(item=>()=>run(profile,agent,item)));
+ const chosen=process.argv.includes("--route-only")?recoveryCases:[...cases,...recoveryCases];
+ const jobs=profiles.flatMap(([profile,agent])=>chosen.map(item=>()=>run(profile,agent,item)));
  await Promise.all([0,1,2,3].map(async()=>{for(let job;(job=jobs.shift());)await job();}));
  assert.equal(failed,0,failed+" casos fallidos");
 }finally{await browser.close();}

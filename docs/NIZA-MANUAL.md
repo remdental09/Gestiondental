@@ -263,6 +263,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **dictado-clinico-primario**: Entrega el relato íntegro a structure_clinical_evolution. Solo con motorFailed=true ofrece el texto literal en esa revisión y espera una confirmación nueva.
+  - Motor: clinico. Ejemplo: «Evoluciona la atención». Origen: 2026-12-30: En el recorrido de iPhone de las 08:22 se invocó el respaldo antes de solicitar la corrección del dictado. Prueba: `tests/niza-dictado-0822.test.mjs`.
 - **sideband-retorno-unico**: Si se corta la comunicación, informa solo el comprobante verificado. Nunca repitas el guardado para recuperar una respuesta.
   - Motor: todos. Ejemplo: «Comprueba el guardado». Origen: 2026-12-27: Sideband conserva el comprobante ante ruido y coteja en D1 la ficha y el borrador resueltos por el editor. Prueba: `tests/niza-sideband.test.mjs`.
 - **continuidad-turno-voz**: Conserva la misma orden si la voz llega por partes. No la repitas ni traslades su autorización a otra ficha o propuesta.

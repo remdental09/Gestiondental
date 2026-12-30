@@ -93,7 +93,7 @@ test("el panel y el revisor usan estas reglas", () => {
   const panel = read("../components/gpt-live-panel.tsx"), review = read("../components/clinical-dictation.tsx");
   assert.match(panel, /namedWithNumbers\([^\n]+speechSettled\(SEARCH_QUIET_MS\)\)break/);
   assert.match(panel, /evolutionStep\(item\.name\) && speechSettled\(STEP_QUIET_MS\)/);
-  assert.match(panel, /mobileSession\?\{waitForReviewer:true\}/);
+  assert.match(panel, /waitForReviewer:true,/);
   assert.match(panel, /asksToDiscard\(utteranceRef\.current\)/);
   // Al retomar una suma a una atención guardada se conserva su destino (no crea otra evolución).
   assert.match(review, /if \(!voiceOriginRef\.current \|\| savedSinceOpen\.current \|\| !transcript\.trim\(\)\) setAmend\(null\)/);
