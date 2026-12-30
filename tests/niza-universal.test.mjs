@@ -5,7 +5,7 @@ import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {classify,tools,areas,modes,validOperation} from "../lib/niza-operations.ts";
-import {SECTION_ACCESS} from "../lib/niza-access-map.ts";
+import {PATIENT_ACCESS,SECTION_ACCESS} from "../lib/niza-access-map.ts";
 import {ClinicalMonitor} from "../lib/niza-operation-client.ts";
 import {parseBatch} from "../lib/niza-operation-input.ts";
 import {initial,stats} from "../lib/niza-operation-report.ts";
@@ -41,6 +41,14 @@ test("catálogo completo y 22 operaciones de presupuesto → monitor → recepto
   const names=await catalog();
   assert.ok(names.length>=141);
   assert.deepEqual(names.filter(n=>!Object.hasOwn(tools,n)),[]);
+  // Una ruta manual anunciada debe tener un ejecutor registrado en el catálogo que comparten voz y chat.
+  for(const [screen,access] of [...Object.entries(SECTION_ACCESS),...Object.entries(PATIENT_ACCESS)]){
+    for(const name of access.tools)assert.ok(names.includes(name),screen+" carece de "+name);
+  }
+  for(const screen of [SECTION_ACCESS.Pagos,PATIENT_ACCESS.pagos]){
+    assert.ok(screen.tools.includes("manage_patient_finance"));
+    assert.match(screen.note,/void_payment/);
+  }
   const budgets=SECTION_ACCESS.Presupuestos.tools;
   assert.ok(new Set(budgets).size>=22);
   for(const name of budgets){

@@ -28,7 +28,7 @@ test("agregar y corregir registros vale con la orden; quitar, anular y el dinero
   assert.ok(specialtyOrderIsEnough("manage_specialty_record",{operation:"add_session"}));
   for(const operation of ["delete","delete_session","delete_control","delete_template","finish","reopen"])
     assert.equal(specialtyOrderIsEnough("manage_specialty_record",{operation}),false,operation);
-  for(const operation of ["edit_payment","plan_installments","save_link","send_link","update"])
+  for(const operation of ["void_payment","edit_payment","plan_installments","save_link","send_link","update"])
     assert.equal(specialtyOrderIsEnough("manage_patient_finance",{operation}),false,operation);
 });
 test("bloquear una vez vale con la orden; una serie o un dato faltante pregunta",()=>{

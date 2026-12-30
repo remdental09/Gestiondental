@@ -1,10 +1,10 @@
 // 20-dic-2026, Luis: «No debe haber nada que Niza no pueda hacer que haría un humano… debe poder hacer click en cada botón
-// existente dentro de SpeakDent». «Solo no puede eliminar pagos, pero debe poder señalarlos.» Datos ficticios, sin voz real.
+// existente dentro de SpeakDent». Datos ficticios, sin voz real.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { protectedControl, isPaymentVoidControl, allowedLink, runLiveUi, needsSpokenYes } from "../lib/live-ui.ts";
+import { isPaymentVoidControl, allowedLink, runLiveUi, needsSpokenYes } from "../lib/live-ui.ts";
 import { patientGuard } from "../lib/live-context-route.ts";
 import { routeLiveContext } from "../lib/live-context-route.ts";
 
@@ -31,26 +31,23 @@ test("ninguna zona de SpeakDent queda reservada a la persona (data-live-human-on
 test("los botones que antes estaban bloqueados se pueden pulsar", () => {
   for (const label of ["Presupuesto rápido", "Añadir plan", "Nuevo plan de tratamiento", "Imprime cotización", "Cobrar", "Registrar pago o abono",
     "Planificar cuotas", "Reorganizar cuotas", "Enviar link de pago", "Ver presupuesto emitido", "Ver pauta revisada", "Incorporar al borrador", "Imprimir"])
-    assert.equal(protectedControl({}, label), false, label);
+    assert.equal(isPaymentVoidControl(label), false, label);
 });
 
-test("lo único que Niza no pulsa: eliminar, anular o retirar un pago", () => {
+test("Niza exige confirmación para eliminar, anular o retirar un pago", () => {
   for (const label of ["Anular pago", "Eliminar abono", "Retirar pago", "Revertir cobro"]) {
     assert.equal(isPaymentVoidControl(label), true, label);
-    assert.equal(protectedControl({}, label), true, label);
+    assert.equal(needsSpokenYes({}, label), true, label);
   }
-  // El servidor también lo rechaza, aunque llegue con confirmación.
-  assert.match(read("app/api/niza/payment-adjustments/route.ts"), /if\(action==="void"\)return json\(\{error:"Niza no anula ni retira pagos/);
 });
 
-test("un pago que no se puede anular sí se ve y se señala", () => {
+test("todo pago se puede localizar sin ejecutar la anulación", () => {
   const computer = read("lib/live-computer.ts");
-  assert.match(computer, /\[solo a mano: puedes señalarlo\]/);
-  assert.match(computer, /protectedControl\(el, label\)\) \{ pointAt\(el\); return PAYMENT_VOID_MESSAGE; \}/);
+  assert.doesNotMatch(computer,/solo a mano|PAYMENT_VOID_MESSAGE/);
   assert.match(read("lib/live-ui.ts"), /if \(anchor && !args.direction\) \{\s*const result = await revealUiElement\(anchor, dialog \?\? null\);\s*if \(result.done\) pointAt\(anchor, false\);/);
 });
 
-test("press_button sobre «Anular pago» lo señala y no lo pulsa; «Cobrar» sí se pulsa", async () => {
+test("press_button pide confirmación antes de anular o cobrar", async () => {
   const button = label => ({
     clicked: 0, isConnected: true, parentElement: null, style: { outline: "", outlineOffset: "" }, pointed: 0,
     getAttribute: k => k === "aria-label" ? label : null, setAttribute() { this.pointed++; }, removeAttribute() {},
@@ -64,9 +61,10 @@ test("press_button sobre «Anular pago» lo señala y no lo pulsa; «Cobrar» s�
     const listed = await runLiveUi("list_buttons", {});
     assert.ok(listed.buttons.includes("Anular pago") && listed.buttons.includes("Cobrar"), "los dos se ven");
     const voided = await runLiveUi("press_button", { label: "Anular pago" });
-    assert.equal(voided.pressed, false);
+    assert.ok(voided.needsVoiceConfirmation);
     assert.equal(anular.clicked, 0);
-    assert.equal(anular.pointed, 1, "lo señaló");
+    assert.ok((await runLiveUi("press_button",{label:"Anular pago"},true)).pressed);
+    assert.equal(anular.clicked,1);
     // «Cobrar» es delicado: pregunta en voz alta y, con el «sí», lo pulsa.
     const asked = await runLiveUi("press_button", { label: "Cobrar" });
     assert.ok(asked.needsVoiceConfirmation, "pide el sí hablado");

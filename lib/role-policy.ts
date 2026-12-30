@@ -15,6 +15,7 @@ export type AccessRole = "titular" | "admin" | "dentista" | "recepcion" | "asist
 export type StaffRole = "recepcion" | "asistente";
 
 /** Nisa reads only the signed-in professional’s personal tariffs, never clinic-wide settings. */
+export const canAdjustPayments = (role:unknown):boolean => role==="titular"||role==="admin"||role==="dentista";
 export const canUseVoiceBudgetTariffs = (role:unknown):boolean => role==="titular"||role==="admin"||role==="dentista";
 export const isStaffRole = (role: unknown): role is StaffRole => role === "recepcion" || role === "asistente";
 export const ACCESS_ROLE_LABEL: Record<AccessRole, string> = { titular: "Titular", admin: "Administrador", dentista: "Dentista colaborador", recepcion: "Recepción", asistente: "Asistente" };

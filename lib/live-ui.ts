@@ -33,22 +33,21 @@ export const liveUiNames = new Set(["close_window", "press_button", "list_button
 
 const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
 /** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
-export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label));
+export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label)) || isPaymentVoidControl(label);
 /** Igual que isMutatingButton, más los formularios marcados data-live-confirm (p. ej. registrar un pago o abono: su botón
  * «Confirmar y registrar» guarda el pago al instante, así que pide el mismo «sí» hablado que register_budget_payment). */
 export const needsSpokenYes = (el: Element | null | undefined, label: string) => isMutatingButton(label) || !!el?.closest?.("[data-live-confirm]");
 
 // 20-dic-2026, Luis: «No debe haber nada que Niza no pueda hacer que haría un humano». Se retiraron las zonas y nombres
 // reservados a la persona (presupuestos, planes, cotizaciones, Pagos, Cobrar, abonos, cuotas, enlaces de cobro, revisión
-// farmacológica, impresión). Solo queda una prohibición: eliminar, anular o retirar un pago (abajo, isPaymentVoidControl).
-// Esos botones Niza sí los ve y los señala, pero no los pulsa.
+// farmacológica, impresión).
 
 export const liveUiFunctions = [
   {
     type: "function" as const,
     name: "press_button",
     strict: false,
-    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Puede pulsar cualquier botón de SpeakDent (presupuestos, pagos, cobrar, cuotas, imprimir incluidos), salvo eliminar, anular o retirar un pago, que solo puedes señalar. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
+    description: "Pulsa botones, enlaces, pestañas, casillas y controles visibles o enfocables de SpeakDent por su nombre. Si no lo encuentras, usa list_buttons y vuelve a intentar si hay un único control claro. Si hay varios, usa su contexto. Puede pulsar cualquier botón de SpeakDent (presupuestos, pagos, cobrar, cuotas, imprimir incluidos). Para anular pagos usa manage_patient_finance con void_payment. Las acciones delicadas (eliminar, anular, descartar, cobrar, firmar, cerrar sesión) y las preguntas propias de la app no abren ventanas: devuelven needsVoiceConfirmation con la pregunta que debes hacer en voz alta; con su «sí» repite la llamada con confirmationId.",
     parameters: { type: "object", properties: { label: { type: "string", description: "Texto del botón tal como se ve en pantalla" }, context: { type: "string", description: "Sección o grupo que distingue controles repetidos" }, answer: { type: "string", description: "Respuesta dictada cuando la app pide escribir algo (por ejemplo el motivo de un rechazo)" }, ...VOICE_CONFIRM_PROPERTY }, required: ["label"], additionalProperties: false },
   },
   {
@@ -124,12 +123,9 @@ export const contextLabel = (element: HTMLElement) => {
 export function labelledBy(el: Element) {
   return (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent || "").join(" ").trim();
 }
-// Regla de Luis (14-dic-2026): Niza nunca anula, elimina ni retira un pago, aunque tenga confirmación. Lo hace una persona a mano.
+// Estas etiquetas requieren confirmación también al activar controles mediante teclado.
 const PAYMENT_VOID = /\b(anul\w*|elimin\w*|borr\w*|retir\w*|revert\w*|reembols\w*|devolu\w*|devolver)\b.*\b(pagos?|abonos?|cobros?|vouchers?)\b|\b(pagos?|abonos?|cobros?)\b.*\b(anul\w*|elimin\w*|borr\w*|retir\w*|revert\w*|reembols\w*)\b/;
 export const isPaymentVoidControl = (label: string) => PAYMENT_VOID.test(normalizeLabel(label));
-export const PAYMENT_VOID_MESSAGE = "Niza no anula, elimina ni retira pagos: lo hace una persona a mano desde la cartola. No se pulsó nada; puedes señalar el pago con scroll_screen y su ref.";
-/** Lo único que Niza no pulsa (20-dic-2026, Luis: «solo no puede eliminar pagos, pero debe poder señalarlos»). */
-export const protectedControl = (_el: HTMLElement, label: string) => isPaymentVoidControl(label);
 /** Todos los enlaces de SpeakDent se pueden abrir, descargas y pestañas nuevas incluidas (20-dic-2026). */
 export function allowedLink(_el: HTMLElement): boolean { return true; }
 /** Un enlace que saldría de SpeakDent en la misma pestaña cortaría a Niza: se abre en una pestaña nueva. */
@@ -285,7 +281,7 @@ function visibleControls(): { label: string; element: Control }[] {
   for (const element of Array.from(scope.querySelectorAll<Control>(CONTROL))) {
     if (own(element) || !visible(element) || element.matches(":disabled") || element.closest('[aria-disabled="true"]') || (element as HTMLInputElement).readOnly) continue;
     const label = controlLabel(element);
-    if (label && !protectedControl(element, label)) found.push({ label, element });
+    if (label) found.push({ label, element });
   }
   return found;
 }
@@ -363,7 +359,6 @@ function pickSpokenOption(label: string, said: string, options: ButtonInfo[]) {
 
 async function runControlAction(name: string, args: Record<string, unknown>): Promise<UiResult> {
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
-  if (isPaymentVoidControl(wanted)) return { done: false, message: PAYMENT_VOID_MESSAGE };
   const controls = visibleControls().filter(control => matchesFilter("", contextLabel(control.element), args.context));
   const isRut = name === "fill_field" && patientRutLabel(wanted);
   const marked = isRut ? controls.filter(c => c.element.getAttribute("data-patient-rut") === "true") : [];
@@ -527,11 +522,6 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (name === "select_option" || name === "fill_field") return runControlAction(name, args);
   if (name === "fill_form") return runFillForm(args);
   const wanted = typeof args.label === "string" ? args.label.slice(0, 120) : "";
-  if (isPaymentVoidControl(wanted)) {
-    const shown = buttons.find(button => isPaymentVoidControl(button.label));
-    if (shown) pointAt(shown.element);
-    return { pressed: false, message: PAYMENT_VOID_MESSAGE };
-  }
   const panel = openPanel();
   const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, rank: panel && !panel.contains(button.element) ? 1 : 0, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
   // «Pieza 2.5»: el odontograma muestra un cuadrante a la vez; se cambia al que corresponde antes de buscarla.
@@ -559,7 +549,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     target.element.scrollIntoView({ block: "center", behavior: "smooth" });
     if (!await showAct(target.element, "click")) return { pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
   }
-  if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]') || protectedControl(target.element, target.label)) {
+  if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]')) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
   const outside = openOutside(target.element);

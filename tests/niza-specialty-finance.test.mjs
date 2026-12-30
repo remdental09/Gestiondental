@@ -134,20 +134,51 @@ test("convierte solo la pieza dictada de un producto y preserva la guardada",()=
   assert.throws(()=>productDraft(current,{tooth:"99"},today));
 });
 
-test("Niza nunca anula ni retira un pago (regla de Luis): ni la herramienta ni la ruta lo permiten",async()=>{
-  const { financeManageTool } = await import("../lib/live-specialty-actions.ts");
-  assert.deepEqual(financeManageTool.parameters.properties.operation.enum.includes("void_payment"),false);
-  assert.match(financeManageTool.description,/Nunca anula, elimina ni retira un pago/);
-  let posted=false;
+import {financeManageTool} from "../lib/live-specialty-actions.ts";
+const tool="manage_patient_finance";
+const payment={id:9,budgetId:8,amount:1000,method:"efectivo",paidOn:today,concept:""};
+const prepare={patientId:7,action:"prepare",operation:"void_payment",paymentId:9,budgetId:8,reason:"Registro duplicado"};
+function fixture({changed=false,stale=false,denied=false}={}){
+  let writes=0;
   const fake=async(path,opts={})=>{
-    if(path.includes("?patientId="))return Response.json({patient:{name:"Prueba"},payments:[{id:9,amount:1000}],budgets:[]});
-    posted=true;return Response.json({revision:"r",summary:{}});
+    if(denied)return Response.json({error:"Acceso no permitido."},{status:403});
+    if(path.includes("?patientId="))return Response.json({patient:{id:7,name:"Prueba"},payments:writes&&!stale?[]:[payment],budgets:[]});
+    const body=JSON.parse(opts.body);
+    assert.equal(body.action,"void");
+    if(!body.commit)return Response.json({revision:"r",summary:{action:"void",paymentId:9,before:{...payment,amount:changed?2000:1000},after:null,reason:body.reason}});
+    assert.equal(body.confirmed,true);
+    assert.equal(body.revision,"r");
+    writes++;
+    return Response.json({saved:true,verified:true,adjustmentId:"audit",paymentId:9,action:"void"});
   };
-  const a=new NizaSpecialtyActions(fake,newid);
-  const r=await a.run("manage_patient_finance",{patientId:7,action:"prepare",operation:"void_payment",paymentId:9,reason:"x"},()=>true);
-  assert.match(r.error,/persona a mano/);
-  assert.equal(posted,false);
-  const route=(await import("node:fs")).readFileSync(new URL("../app/api/niza/payment-adjustments/route.ts",import.meta.url),"utf8");
-  assert.match(route,/if\(action==="void"\)return json\(\{error:"Niza no anula ni retira pagos/);
-  assert.doesNotMatch(route,/DELETE FROM payments/);
+  const service=new NizaSpecialtyActions(fake,newid);
+  return {writes:()=>writes,run:(args,ok=false,active=true)=>service.run(tool,args,()=>active,ok)};
+}
+test("anular en voz o chat exige confirmación única y relectura de cartola",async()=>{
+  assert.ok(financeManageTool.parameters.properties.operation.enum.includes("void_payment"));
+  const f=fixture(),p=await f.run(prepare);
+  const apply={patientId:7,action:"apply",reviewId:p.reviewId};
+  assert.match((await f.run(apply)).question,/Prueba.*1000.*Registro duplicado/);
+  assert.equal(f.writes(),0);
+  const results=await Promise.all([f.run(apply,true),f.run(apply,true)]);
+  assert.equal(results.filter(r=>r.verified).length,1);
+  assert.ok((await f.run(apply,true)).error);
+  assert.equal(f.writes(),1);
+});
+test("anulación no usa una revisión de otra ficha, otro pago o un importe cambiado",async()=>{
+  for(const args of [{paymentId:10},{patientId:8},{reason:"Otro"},{reviewId:"otra"}]){
+    const f=fixture(),p=await f.run(prepare);
+    assert.ok((await f.run({patientId:7,reviewId:p.reviewId,action:"apply",...args},true)).error);
+    assert.equal(f.writes(),0);
+  }
+  for(const change of [{reason:""},{budgetId:2},{paymentId:1},{changes:{amount:50}}])assert.ok((await fixture().run({...prepare,...change})).error);
+  for(const mode of [{changed:true},{denied:true}])assert.ok((await fixture(mode).run(prepare)).error);
+});
+test("anulación sin comprobación no anuncia éxito ni repite la escritura",async()=>{
+  const f=fixture({stale:true}),p=await f.run(prepare);
+  const apply={patientId:7,reviewId:p.reviewId,action:"apply"};
+  assert.ok((await f.run(apply,true)).uncertain);
+  await f.run(prepare);
+  assert.ok((await f.run(apply,true)).uncertain);
+  assert.equal(f.writes(),1);
 });

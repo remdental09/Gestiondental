@@ -18,6 +18,9 @@ import { formGuideForOrder } from "./niza-form-map.ts";
 const plain = (text: string) => " " + text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9.]+/g, " ") + " ";
 
 // Raíces sin tildes; el espacio inicial exige comienzo de palabra.
+const asksCapabilities = (text:string) =>
+  / (?:bloqueos? (?:por|que (?:tiene|tienes)) speakdent|que (?:cosas )?(?:no )?puedes (?:hacer|gestionar|gerenciar)|(?:tus |que |cuales son tus )(?:limitaciones|capacidades|restricciones)|permisos de niza) /.test(text)
+  && !/ (?:mi agenda|mi horario|para hoy|para manana|bloqueos? de la agenda) /.test(text);
 const CLINICAL = / (evoluci|dicta|dictado|anota |hoy le hice|odontograma|periodont|sondaje|pieza|diente|molar|caries|corona|obturaci|resina|endodonci|exodonci|implante|radiograf|tomograf|imagen|foto|anamnesis|receta|recet|certificado|consentimiento|farmac|dosis|medicamento|antibiotic|alergi|diagnostic|tratamiento|limpieza|higiene|ortodonci|cad cam)/;
 const MANAGEMENT = / (agenda|agend|cita|reagend|disponibilidad|horas? libres?|presupuest|cotiz|pagos?|pagad|pagu|abono|cobr|caja|saldo|deud|moros|me deben|me debe |deben en total|por cobrar|boleta|recordator|recuerdame|avisame|anotame|rut |run |telefono|celular|correo|mail |direccion|bloque|confirmacion|lista de llamadas|nuevo ingreso|nuevo paciente)/;
 
@@ -43,6 +46,7 @@ export function continuesEvolution(order: string, previous: string[]) {
 /** Motor que necesita la orden; null si no se reconoce o si pide ambos (entonces decide Niza). */
 export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));
+  if(asksCapabilities(text))return "directo";
   if(agendaIntent(order))return "gestion";
   const clinical = CLINICAL.test(text), management = MANAGEMENT.test(text);
   if (evolutionAtLastVisit(text)) return "clinico";
@@ -87,6 +91,10 @@ export function orderGuide(order: string, screen?: string, engine?: NizaEngine |
   const query = order.trim();
   // Saludos y frases sueltas («hola Niza», «gracias») no son una orden: no llevan guía.
   if (query.split(/\s+/).filter(Boolean).length < 3 && !/^(?:niza[, ]+)?cuelga[.!]?$/i.test(query)) return "";
+  if(asksCapabilities(plain(query))){
+    const rule=rulesForOrder("Permisos de Niza").find(r=>r.id==="paridad-operativa");
+    if(rule)return "[paridad-operativa] "+rule.regla+" Consulta solo las capacidades solicitadas, sin abrir fichas ni listar la agenda.";
+  }
   const answer = consultNizaManual({ query, screen }, { topics: 2, examples: 2 });
   const fixes = rulesForOrder(query);
   // Un paciente nuevo se ingresa con fill_new_patient_form: su formulario no es «Editar datos».

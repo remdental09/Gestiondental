@@ -6,18 +6,19 @@ const budgetTools = ["list_patient_budgets","search_budget_tariffs","list_budget
   "make_budget","open_budget_draft","get_budget_draft","list_budget_drafts","resume_budget_draft","validate_budget_draft","get_budget_operation_status","edit_budget_draft","discard_budget_draft","show_budget_draft","save_budget_draft",
   "preview_budget_pdf","print_budget","close_budget_preview","output_budget_pdf","prepare_budget_email","send_budget_email","complete_budget_treatment"];
 const paymentTools = ["list_patient_payments","manage_patient_finance","prepare_budget_payment","register_budget_payment","open_payment_receipt_scanner"];
+const paymentNote = "manage_patient_finance permite corregir (edit_payment) y anular (void_payment) el registro con motivo y confirmación. Sin devolución bancaria.";
 const operations = "manage_clinic_operations";
 export const SECTION_ACCESS: Record<string, Access> = {
   Inicio: access(["open_section", "list_agenda", "structure_clinical_evolution", "fill_new_patient_form"]),
   Resumen: access(["open_section", "list_agenda", operations], ["dashboard"], "Las cifras del panel mensual se consultan en Dashboard."),
   Dashboard: access(["open_section", operations], ["dashboard"]),
   Pacientes: access(["import_clinical_records", "update_patient_contact", "find_patient", "get_patient_record", "open_patient_record", "fill_new_patient_form", "rename_patient", operations], ["pacientes", "patient_delete"]),
-  Agenda: access(["open_agenda_date", "shift_agenda", "list_agenda_blocks", "preview_agenda_block", "search_agenda_availability", "list_app_appointments", "agenda_confirmations", "list_agenda", "get_appointment_availability", "create_appointment", "move_app_appointment", "cancel_app_appointment", "set_appointment_status", "create_agenda_block", "remove_agenda_block", "set_agenda_block_reason", "send_appointment_email", "prepare_appointment_whatsapp", operations], ["horarios", "boxes", "profesionales", "correo_agenda", "resumen_agenda"]),
+  Agenda: access(["open_agenda_date", "shift_agenda", "list_agenda_blocks", "preview_agenda_block", "search_agenda_availability", "list_app_appointments", "agenda_confirmations", "list_agenda", "get_appointment_availability", "create_appointment", "move_app_appointment", "cancel_app_appointment", "set_appointment_status", "create_agenda_block", "remove_agenda_block", "set_agenda_block_reason", "send_appointment_email", "prepare_appointment_whatsapp", operations], ["horarios", "boxes", "profesionales", "correo_agenda", "resumen_agenda"], "WhatsApp abre el mensaje preparado, el envío se completa en la aplicación externa."),
   Controles: access([operations, "list_call_lists"], ["controles", "control_create", "control_update", "control_delete", "contactos", "contact_mark"]),
   Presupuestos: access(budgetTools, undefined, "La emisión requiere revisión del profesional."),
   "Finanzas y Auditoría": access(["open_section","get_finance_report"], undefined, "Consulta server-side de finanzas y eventos; conciliación de cartola y simulación de liquidación en pantalla."),
   Caja: access(["get_cash_status", operations], ["caja", "cash_open", "cash_movement", "cash_void", "cash_close"]),
-  Pagos: access(paymentTools),
+  Pagos: access(paymentTools,undefined,paymentNote),
   "Imagenología recibida": access(["list_received_imaging", "open_received_file", operations], ["bandeja", "inbox_classify", "inbox_assign", "inbox_discard"]),
   "Exámenes y pases": access(["list_received_medical", "open_received_file", operations], ["bandeja", "inbox_classify", "inbox_assign", "inbox_discard"]),
   Aranceles: access(["search_budget_tariffs", operations], ["aranceles", "tariff_price", "tariff_catalog", "tariff_preference", "tariff_custom_create", "tariff_custom_update", "tariff_custom_delete"]),
@@ -37,7 +38,7 @@ export const PATIENT_ACCESS: Record<string, Access> = {
   implantologia: access(["consult_specialty_record","manage_implant_record"]),
   ortodoncia: access(["consult_specialty_record", "manage_specialty_record"], ["ortodoncia"]),
   presupuestos: access([...budgetTools, ...paymentTools], undefined, "La emisión requiere revisión del profesional."),
-  pagos: access(paymentTools),
+  pagos: access(paymentTools,undefined,paymentNote),
   aranceles: access(["search_budget_tariffs", operations], ["aranceles"]),
 };
 
