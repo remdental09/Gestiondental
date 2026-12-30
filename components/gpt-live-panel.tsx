@@ -141,6 +141,7 @@ import { channelCausalStage } from "@/lib/niza-causal-trace";
 import { textOnly } from "@/lib/niza-review-chart";
 import { isDelivery, ReviewReply, reviewSaveStands, sameReviewAnswer, savesToRecord, withdrawsReviewSave, type ReviewAnswer } from "@/lib/niza-review-acceptance";
 import { isEditStop,type UnlockStop } from "@/lib/niza-edit-signals";
+import {agendaRoute,agendaWrite} from "@/lib/niza-agenda-route";
 import { directDayOrder, ListedDayUnlock, singleAgendaChange, agendaOrderProblem, standingAgendaOrder, unlockStop, checkedUnlock, optionalAgendaReason } from "@/lib/niza-dia-agenda";
 import { blockOrderIsEnough, chartOrderIsEnough, recordOrderIsEnough, specialtyOrderIsEnough } from "@/lib/niza-direct-order";
 import { changesOrder, correctsMeanwhile, onlyCourtesy, orderStands, rememberHeard, searchStands, type HeardTurn, type OrderMark } from "@/lib/niza-order-hold";
@@ -1864,6 +1865,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const clinicalVoice = createMobileClinicalScope(mobileSession, floating, startsInChat);
       let lastDirectSave:{patientId:number;reviewId:string;revision:string;permission:string;scope:number}|undefined;
       const listedDay=new ListedDayUnlock();
+      let agendaReadTurn=-1;
       let draftBackupTurn=-1,draftBackupUntil=0;
       const voiceConfirmations=new VoiceConfirmationTurns(clinicalVoice ? mobileVoiceQuestions(() => budgetTurnRef.current) : standardVoiceQuestion,
         ()=>budgetTurnRef.current,()=>handoffScope.current);
@@ -2180,7 +2182,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               try{return isListedBudgetControl(JSON.parse(requestedItem!.arguments||"{}"),elementForRef);}catch{return false;}
             })()
           )?visibleListedBudgetDrafts(document,screenRef.current?.patientId):[];
-          const recoveredRead=requestedItem?.type==="function_call"
+          const agendaPath=requestedItem?.type==="function_call"&&!recoverBudgetSave
+            ?agendaRoute(requestedItem.name,requestedItem.arguments||"{}",utteranceRef.current,santiagoToday()):undefined;
+          const recoveredRead=agendaPath&&agendaPath.day&&agendaReadTurn!==budgetTurnRef.current?{name:"list_agenda_blocks",arguments:JSON.stringify({from:agendaPath.day,to:agendaPath.day})}:agendaPath?{name:SELECT_ENGINE,arguments:JSON.stringify({engine:"gestion"})}:requestedItem?.type==="function_call"
             ?backgroundRead(requestedItem.name,requestedItem.arguments,mobileSession,utteranceRef.current):undefined;
           const incomingItem = recoveredRead && requestedItem ? {...requestedItem,...recoveredRead} : recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
@@ -2639,6 +2643,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               const background=mobileSession && (!!recoveredRead || policy.kind==="read");
               if(readOnlyCall(item.name,callArgs)||recoveredRead)observe("background_read","ok");
+              if(agendaPath)observe("agenda_redirect","ok");
               if(recoveredRead)observe("read_redirect","ok");
               if(item.name==="find_patient" || item.name===SELECT_ENGINE && callArgs.patient)recentSearch=undefined;
               const rememberSearch=(data:unknown)=>{
@@ -2793,13 +2798,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 lookup?.step("motor",loaded.loaded?"ok":"failed",engineMs);
                 lookup?.finish(patientSearch ?? {ok:false});
                 if(search)rememberSearch(patientSearch);
-                output = JSON.stringify({ ...loaded, ...(loaded.loaded && engines?.clinicalArea?{area:engines.clinicalArea}:{}), ...(patientSearch ? {patientSearch} : {}), ...(loadingWarning && loaded.loaded ? {toolsRecovered:true} : {}) });
+                output = JSON.stringify({ ...loaded, ...(agendaPath&&loaded.loaded?{nextAction:agendaPath.hint}:{}), ...(loaded.loaded && engines?.clinicalArea?{area:engines.clinicalArea}:{}), ...(patientSearch ? {patientSearch} : {}), ...(loadingWarning && loaded.loaded ? {toolsRecovered:true} : {}) });
                 } finally {selectingTools=false;lookup?.abandon();clinicalMeasure?.abandon();}
                 if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
 
-              const redirectedBy = recoveredRead?.name === item.name ? requestedItem?.name : undefined;
+              const redirectedBy = agendaPath?undefined:recoveredRead?.name === item.name ? requestedItem?.name : undefined;
               const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name,redirectedBy,observe) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
@@ -3189,6 +3194,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   originScope!==handoffScope.current?"unlock_context":patientAtCall!==screenRef.current?.patientId?"unlock_patient":
                   transcriptFreshRef.current||voiceInput&&(agendaOrder().turn===budgetTurnRef.current&&!phraseDone(600)||transcriptRecovery?.has(budgetTurnRef.current))?"unlock_input":undefined;
               if(!taskStop&&!retryReasoning&&!engineCall&&singleDay&&item.name==="create_agenda_block"){
+                if(voiceInput&&dayIssue()==="unlock_input"){
+                  const turn=budgetTurnRef.current;
+                  await speechSignal.wait(()=>turn===budgetTurnRef.current&&dayIssue()==="unlock_input"&&channelRef.current===channel&&channel.readyState==="open",650);
+                  if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+                }
                 const order=agendaOrder().text;
                 const stop=doubtful(dayIssue())??(order.trim()?doubtful(agendaOrderProblem(item.name,callArgs,order,santiagoToday())):doubtful("unlock_input" as const));
                 const wrongDay=stop==="unlock_date";
@@ -4875,6 +4885,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
                 else {
                   const writeArgs = withoutVoiceConfirmation(args);
+                  if(agendaWrite(item.name))clinicalMeasure?.step(item.name==="remove_agenda_block"?"agenda_remove":args.editBlockId?"agenda_edit":"agenda_create","ok");
                   if(individualMark)clinicalMeasure?.marks(1,approved?1:0);
                   // Una sola orden al servidor. Solo las consultas restantes
                   // se recuperan en el cliente. Nunca reintentar una escritura.
@@ -4884,7 +4895,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     const live=(effect||serverPreview)&&taskSession?{session:taskSession,call:item.call_id,sideband:live12&&!!pilot?.operational()&&!quiet}:undefined;
                     const response=await trace.run("http",()=>taskFetch("/api/live/action",{
                       method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},
-                      body:JSON.stringify({name,args:actionArgs,approved:effect,...(effect&&serverDay?{dayOrder:serverDay}:{})})
+                      body:JSON.stringify({name,args:actionArgs,approved:effect,...(effect&&agendaWrite(name)?{agendaPermission:voiceApproved?"confirmed":"direct"}:{}),...(effect&&serverDay?{dayOrder:serverDay}:{})})
                     },live),r=>traceHttp(r.status));
                     const body=await response.json().catch(()=>null);
                     recordRoute(response);
@@ -4899,13 +4910,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const reply=(approved||serverPreview)&&current()?await executeAction(item.name,writeArgs):
                     await recoverAction(item.name,writeArgs,executeAction,current);
                   const receipt=item.name==="remove_agenda_block"&&!serverDay?checkedUnlock(writeArgs,reply.body):reply.body;
-                  const data=reply.status===200?optionalAgendaReason(item.name,receipt):receipt;
+                  const resultData=reply.status===200?optionalAgendaReason(item.name,receipt):receipt;
+                  if(agendaWrite(item.name)&&resultData&&typeof resultData==="object"&&"agendaAuthorized" in resultData)
+                    clinicalMeasure?.step("agenda_permit",resultData.agendaAuthorized===true?"ok":"blocked");
+                  const data=agendaPath&&reply.status===200&&resultData&&typeof resultData==="object"?{...resultData,nextAction:agendaPath.hint}:resultData;
                   if(item.name==="remove_agenda_block"&&data&&typeof data==="object"&&"verified" in data&&data.verified===true)
                     clinicalMeasure?.step("post_read","ok");
                   if(individualMark&&approved&&data&&typeof data==="object"){
                     if("verified" in data&&data.verified===true)clinicalMeasure?.marks(1,1,1);
                     if("verificationFailed" in data&&data.verificationFailed===true)clinicalMeasure?.step("post_read","failed");
                   }
+                  if(item.name==="list_agenda_blocks"&&reply.status===200&&data&&typeof data==="object"&&"blocks" in data&&Array.isArray(data.blocks)&&turnIsCurrent())agendaReadTurn=budgetTurnRef.current;
                   if(item.name==="list_agenda_blocks")listedDay.listed(writeArgs,reply.status===200?data:null,
                     {turn:budgetTurnAtCall,scope:originScope,patient:patientAtCall});
                   if(item.name==="create_agenda_block")listedDay.created(reply.status===200?data:null,

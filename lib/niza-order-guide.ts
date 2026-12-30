@@ -1,3 +1,4 @@
+import {agendaIntent} from "./niza-agenda-route.ts";
 import {tariffQuestion} from "./niza-background.ts";
 /**
  * Guía automática por orden (20-dic-2026, Luis: «no podemos depender de que Niza se acuerde»).
@@ -42,6 +43,7 @@ export function continuesEvolution(order: string, previous: string[]) {
 /** Motor que necesita la orden; null si no se reconoce o si pide ambos (entonces decide Niza). */
 export function engineForOrder(order: string): NizaEngine | null {
   const text = plain(order.slice(0, 400));
+  if(agendaIntent(order))return "gestion";
   const clinical = CLINICAL.test(text), management = MANAGEMENT.test(text);
   if (evolutionAtLastVisit(text)) return "clinico";
   if (tariffQuestion(text)||/ protocolos? (?:de presupuesto|de tratamiento)/.test(text)) return "presupuestos";

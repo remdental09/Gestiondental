@@ -102,7 +102,7 @@ test("el servidor lista, escoge por revisión y comprueba sin que el cliente sig
   },order);
   assert.equal(many.body.needsChoice,true);
   assert.equal(dispatch.length,2);
-  const mismatch=await runCommand(name,{...args,blockId:8},async()=>({status:200,body:receipt}));
+  const mismatch=await runCommand(name,{...args,blockId:8,revision:"rev",repeat:"none"},async()=>({status:200,body:receipt}));
   assert.equal(mismatch.body.verificationFailed,true);
 });
 test("un fallo con resultado desconocido y un comprobante contradictorio nunca cuentan como éxito",async()=>{

@@ -13,6 +13,7 @@ export function liveAgendaAuditKind(name: string, result: unknown): string | nul
   if (!AGENDA_WRITES.has(name) || !result || typeof result !== "object" || Array.isArray(result)) return null;
   const value = result as Record<string, unknown>;
   if (value.error || value.needsConfirmation || value.needsOverlapConfirmation || value.needsBoxSelection) return null;
+  if(name==="create_agenda_block"&&value.edited===true&&value.verified===true&&value.saved===true)return "niza.agenda.edit_agenda_block";
   if (value.created === true || value.changed === true || value.done === true || value.saved === true || value.ok === true || value.removed === true) return "niza.agenda." + name;
   return null;
 }

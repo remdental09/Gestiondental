@@ -99,6 +99,8 @@ const stopSources = {
 } as const;
 export type StopSource = keyof typeof stopSources;
 export const extraStages={
+  agenda_create:"Crear bloqueo",agenda_edit:"Editar bloqueo",agenda_remove:"Desbloquear agenda",
+  agenda_redirect:"Ruta de agenda sin navegación",agenda_permit:"Autorización de agenda en el servidor",
   route_server:"Solicitud procesada por el coordinador del servidor",
   route_sideband:"Comprobante enviado por Sideband",
   route_pending:"Entrega pendiente de comprobación o llamada repetida",

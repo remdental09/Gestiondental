@@ -10,15 +10,18 @@ import { listBoxes } from "@/app/box-db";
 import { bookingBoxChoice } from "@/lib/professional-box";
 import { bookingProfessionals, listProfessionals, setProfessionalDefaultBox } from "@/app/professionals-db";
 import { ownerSeedOf } from "@/app/professional-owner";
+import {agendaWrite} from "@/lib/niza-agenda-route";
 import {runCommand} from "@/app/niza-command";
 type LiveUser=NonNullable<Awaited<ReturnType<typeof getChatGPTUser>>>;
-type LiveData={name:string;dayOrder?:string;args:Record<string,unknown>;approved?:boolean;mobileChartCheck?:boolean;androidChartCheck?:boolean};
+type LiveData={name:string;agendaPermission?:string;dayOrder?:string;args:Record<string,unknown>;approved?:boolean;mobileChartCheck?:boolean;androidChartCheck?:boolean};
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user || !["titular","admin","dentista"].includes(spaceRoleOf(user)) || request.headers.get("origin") !== new URL(request.url).origin) return new Response(null,{status:403});
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
   const data=body as LiveData;
+  if(agendaWrite(data.name)&&(!request.headers.has("x-niza-task")||!data.args||typeof data.args!=="object"||Array.isArray(data.args)||data.approved!==true))
+    return Response.json({blocked:true,agendaAuthorized:false,saved:false,error:"Falta la orden de agenda vigente."},{status:409});
   if(!request.headers.has("x-niza-task")||!liveWrites.includes(data.name)||data.approved!==true||
     !data.args||typeof data.args!=="object"||Array.isArray(data.args))return execute(user,data);
   // Validar el rol antes de leer siquiera la franja de una cita.
@@ -27,7 +30,7 @@ export async function POST(request: Request) {
   const result=await runCommand(data.name,data.args,async(name,args)=>{
     const response=await execute(user,{name,args:{...args},approved:name===data.name});
     return {status:response.status,body:await response.json().catch(()=>null)};
-  },typeof data.dayOrder==="string"?{words:data.dayOrder,today:todayInChile()}:undefined);
+  },typeof data.dayOrder==="string"?{words:data.dayOrder,today:todayInChile()}:undefined,data.agendaPermission);
   return Response.json(result.body,{status:result.status,headers:{"Cache-Control":"no-store"}});
 }
 async function execute(user:LiveUser,data:LiveData){

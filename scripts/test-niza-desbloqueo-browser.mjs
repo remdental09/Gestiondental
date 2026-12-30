@@ -40,6 +40,7 @@ const variants=[
 // 7f9aaf01: el intento de retirar llegó después de crear y antes de volver
 // a listar. La transcripción era final, sin palabras en la traza.
 const cases=[
+ {direct:true,route:true,order:"Desbloquea el 7 de julio de 2099",writes:0},
  // 29-dic: lo que se oye después de la orden solo la detiene si la niega o la cambia. Igual al bloquear y al desbloquear.
  {direct:true,unison:true,order:"Desbloquea el 7 de julio de 2099",compact:true,newTurn:true,later:"Gracias",writes:1,reads:1},
  {direct:true,unison:true,createOnly:true,order:"Bloquea el 7 de julio de 2099",noise:true,correction:"Gracias",writes:1},
@@ -249,6 +250,13 @@ try {
     const day=args.occurrenceDay??args.day;
     const request=spec.compact?{day,removeScope:args.removeScope,...(spec.occurrence?{occurrenceDay:day}:{}),...spec.change}:
       {...args,reason:spec.reason,...spec.change};
+    if(spec.route){
+      const read=await call("press_button",{label:"Desbloquear"},spec.order);
+      assert.equal(read.blocks?.length,1,JSON.stringify(read));
+      assert.equal(writes.length+createdRows.length,0);
+      assert.deepEqual(errors,[]);
+      console.log("OK",profile,JSON.stringify(spec));return;
+    }
     if(spec.createOnly){
       const created=await call("create_agenda_block",{...args,scope:"box",boxId:1,previewToken:"fixture"},spec.order,spec);
       assert.equal(createdRows.length,spec.writes,JSON.stringify(created));
