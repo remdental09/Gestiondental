@@ -100,6 +100,8 @@ const talks=[
  ["desbloqueo: «sí» con la llamada abreviada","remove_agenda_block",short,"Sí",1],
  ["desbloqueo: «sí, dale»","remove_agenda_block",short,"Sí, dale",1],
  ["desbloqueo: «no»","remove_agenda_block",short,"No",0],
+ ["desbloqueo sin fecha dicha: «sí»","remove_agenda_block",short,"Sí",1,"Desbloquea ese día"],
+ ["desbloqueo sin fecha dicha: «no»","remove_agenda_block",short,"No",0,"Desbloquea ese día"],
  ["desbloqueo: otra fecha","remove_agenda_block",short,"Mejor el 8 de julio de 2099",0],
  ["desbloqueo: no se entiende la respuesta","remove_agenda_block",short,"Qué rico el café",0],
  ["desbloqueo: negativa inicial","remove_agenda_block",short,null,0,"No, déjalo así"],

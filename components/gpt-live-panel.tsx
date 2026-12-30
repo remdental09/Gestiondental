@@ -3242,7 +3242,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     else if(lookup.expected!==undefined&&!rows.blocks.some(b=>b?.id===lookup.expected))plan=unlockStop("unlock_identity");
                     else {
                       if(lookup.expected!==undefined)callArgs={...callArgs,blockId:lookup.expected};
-                      if("guessed" in lookup&&canAsk())askInstead=true;
+                      if("guessed" in lookup)askInstead=true;
                       listedDay.listed(lookup.query,rows,context());
                       plan=prepare();
                     }
