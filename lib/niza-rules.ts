@@ -1553,6 +1553,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-insiste-regla-comun.test.mjs", estado: "vigente",
   },
   {
+    id: "respuesta-informada-por-niza", tipo: "confirmacion", motores: "gestion",
+    orden: ["desbloque", "bloquea", "agenda", "mueve la cita"], ejemplo: "Desbloquea el jueves",
+    regla: "Al repetir una acción de agenda con confirmationId, informa en professionalReply qué contestó: accepts con cualquier frase que acepte, rejects, changes o unclear. No pidas que diga «sí». SpeakDent comprueba los datos; un «no» siempre detiene.",
+    codigo: { archivo: "lib/niza-declared-answer.ts", contiene: "refusesOffer" },
+    origen: { fecha: "2026-12-30", motivo: "Luis: «¿vamos a solucionar palabra por palabra… o esto se va solucionar de fondo?». SpeakDent volvía a decidir con palabras si la respuesta era un «sí»." },
+    prueba: "tests/niza-respuesta-declarada.test.mjs", estado: "vigente",
+  },
+  {
     id: "duda-se-pregunta", tipo: "confirmacion", motores: "gestion",
     orden: ["despeja", "hagale", "le llegue el aviso"], ejemplo: "Despeja el martes, que voy a atender",
     regla: "Si SpeakDent no reconoce la orden, no la des por rechazada: haz la única pregunta que devuelve y con el «sí» repite la misma llamada con su confirmationId. Un «no», otra fecha u otra petición la dejan sin efecto.",
