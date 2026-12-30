@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Niza interpreta la respuesta y SpeakDent comprueba hechos · 30 de diciembre de 2026
+
+Al repetir una acción de agenda con su confirmationId, Niza informa en `professionalReply` qué contestó la persona (accepts, rejects, changes, unclear). Vale para bloquear, desbloquear un día, agendar y mover citas. `lib/niza-declared-answer.ts` no decide si fue un «sí»: comprueba que se oyó a alguien después de la pregunta, que los datos son los ofrecidos y que nada de lo oído los niega o cambia. Un «no» claro detiene siempre. No agregar ahí formas de aceptar.
+
+Series completas, cancelar, eliminar, anular, cobrar, firmar y enviar siguen exigiendo un «sí» claro. Si Niza no informa la respuesta, rigen los controles anteriores. El Centro registra `answer_declared`, sin palabras. Límite aceptado: si Niza entiende mal una frase que no niega ni cambia un dato, la acción se hace; por eso solo cubre lo que se puede deshacer. Pruebas: tests/niza-respuesta-declarada.test.mjs y scripts/test-niza-desbloqueo-browser.mjs (DECLARED_ONLY=1). Pendiente de voz real.
+
 ## Confirmar un desbloqueo por voz · 30 de diciembre de 2026
 
 Registro de las 9:55 a 9:56 (iPhone, manos libres): un segundo desbloqueo se rechazó tres veces (`review_reply_question` y dos `review_reply_not_affirmative`) y Niza quedó en silencio. Causas reproducidas: lista cerrada de respuestas, cualquier «?» anulaba la propuesta, la última frase reemplazaba al «sí», el respaldo de audio se descartaba si no empezaba igual que el parcial y solo se permitía una aclaración. El registro no guarda la frase real.

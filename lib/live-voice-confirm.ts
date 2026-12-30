@@ -126,6 +126,8 @@ const newId = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString
 
 export type VoiceQuestion = { alreadyAsked?: true; needsVoiceConfirmation: true; done: false; pressed?: false; confirmationId: string; question: string; message: string };
 
+/** Las mismas funciones de `declaresAnswer` (niza-declared-answer.ts), sin importarlo para no cerrar un ciclo. */
+const reversibleAnswer = /^(?:create_agenda_block|remove_agenda_block|create_appointment|move_app_appointment|move_agenda_event)$/;
 /** Registra la pregunta hablada para esta acción y devuelve lo que Niza debe decir. No ejecuta nada. */
 export function askVoiceConfirmation(name: string, args: Record<string, unknown>, question: string, now = Date.now()): VoiceQuestion {
   for (const [id, item] of pending) if (item.expires <= now) pending.delete(id);
@@ -138,7 +140,7 @@ export function askVoiceConfirmation(name: string, args: Record<string, unknown>
   }
   return {
     needsVoiceConfirmation: true, done: false, ...(name === "press_button" ? { pressed: false as const } : {}), confirmationId: id, question: text,
-    message: "Todavía no lo hice. Pregunta en voz alta: «" + text + "» Si dice que sí, repite la misma llamada con confirmationId=" + id + ". Si dice que no, no lo hagas.",
+    message: "Todavía no lo hice. Pregunta en voz alta: «" + text + "» Si dice que sí, repite la misma llamada con confirmationId=" + id + (reversibleAnswer.test(name) && args.removeScope !== "series" ? " y professionalReply=accepts, aunque lo diga con otras palabras" : "") + ". Si dice que no, no lo hagas.",
   };
 }
 

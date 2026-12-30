@@ -1,5 +1,6 @@
 import {aboutAction,declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.ts";
 import {confirmsUnlock,reopensUnlock} from "./niza-unlock-reply.ts";
+import {changesOffer,declaresAnswer,refusesOffer} from "./niza-declared-answer.ts";
 
 /** Guardado de evoluciones bloqueado tras un «sí» válido (26-dic-2026, Luis: «tengo este serio problema con las evoluciones»).
  * El recorrido real mostró dos trabas: la voz casi nunca entrega el cierre de la frase, y la orden ya aceptada se anulaba
@@ -132,11 +133,14 @@ export class ReviewReply {
   // Envío que ya pasó sus controles: el ruido o una conversación no lo cortan; una negativa u otro destinatario, sí.
   private granted=false;
   private lateText="";
+  // Niza informó que la respuesta acepta esta pregunta: se comprueba lo oído, no la forma de decir «sí».
+  private trusted=false;
+  private heard=new Map<number,string>();
   /** Una pregunta nueva empieza de cero; releer la misma no borra lo ya contestado. */
   offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
     this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
-    this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.unclear=this.granted=false;this.last=this.lateText="";
+    this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.unclear=this.granted=this.trusted=false;this.last=this.lateText="";this.heard.clear();
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
   private echo(said:string){
@@ -210,6 +214,7 @@ export class ReviewReply {
     const text=withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
+    if(declaresAnswer(this.name)){this.heard.set(turn,text);if(this.granted)return;}
     if(this.granted){
       if(this.withdraws(text)||this.redirects(said)||this.reschedules(said)){this.withdrawn=true;this.affirmed=false;}
       else if(this.withdrawn&&this.affirms(text)){this.withdrawn=this.granted=false;this.affirmed=true;}
@@ -239,11 +244,13 @@ export class ReviewReply {
       /^(?:manana|despues|luego|mas tarde|mas rato|otro dia)$/.test(dropTail(said));
   }
   /** El envío pasó sus controles con esta respuesta. */
-  grant(id:string){if(this.awaits(id)&&sends.has(this.name)&&!this.problem(id))this.granted=true;}
-  stands(id:string|undefined){return !!id&&this.awaits(id)&&this.granted&&!this.withdrawn;}
+  grant(id:string){if(this.awaits(id)&&(sends.has(this.name)||this.trusted)&&!this.problem(id))this.granted=true;}
+  /** La interpretación de Niza vale para esta pregunta y solo en esta llamada. */
+  trust(id:unknown,accepts:boolean){if(this.awaits(id))this.trusted=accepts&&declaresAnswer(this.name);}
+  stands(id:string|undefined){return this.trusted?!!id&&this.granted&&!this.problem(id):!!id&&this.awaits(id)&&this.granted&&!this.withdrawn;}
   /** Trozos que contradicen la frase recuperada y que el canal descarta: se juntan para no perder un «no». */
   late(text:string,final=false):boolean {
-    if(!this.granted)return false;
+    if(!this.granted||declaresAnswer(this.name))return false;
     // El final trae la frase completa: reemplaza los trozos. Una mayúscula pegada a otra palabra empieza otra frase.
     this.lateText=final?text:(this.lateText+(/\p{Ll}$/u.test(this.lateText)&&/^\p{Lu}/u.test(text)?" ":"")+text).slice(-600);
     this.hear(this.turn+1,this.lateText);
@@ -256,6 +263,7 @@ export class ReviewReply {
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(heard:string){
     const text=withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
+    if(declaresAnswer(this.name)&&words(text))this.heard.set(-1,text);
     if(this.withdraws(text)){this.unclear=this.insists(text);this.withdrawn||=!this.unclear;this.affirmed=false;return;}
     const yes=this.affirms(text);
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
@@ -276,6 +284,12 @@ export class ReviewReply {
   awaits(id:unknown){return !!this.id&&id===this.id;}
   problem(id:string|undefined):"review_reply_not_affirmative"|"review_order_binding"|"review_turn_same"|"review_declined"|"review_reply_question"|undefined {
     if(!id||id!==this.id)return "review_order_binding";
+    if(this.trusted){
+      const said=[...this.heard.values()];
+      if(!said.length)return "review_turn_same";
+      if(said.some(text=>refusesOffer(this.name,text)))return "review_declined";
+      return said.some(text=>changesOffer(text,this.asks))?"review_reply_not_affirmative":undefined;
+    }
     if(this.withdrawn)return "review_declined";
     if(!this.spoke)return "review_turn_same";
     if(/[¿?]/.test(this.last)&&!(this.name==="remove_agenda_block"&&this.affirmed)&&!/\b(?:si|guard\w*|registr\w*)\b/.test(words(this.last)))return "review_reply_question";

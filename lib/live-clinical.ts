@@ -22,6 +22,7 @@ import { nizaFileTools } from "@/lib/niza-file-tools";
 import { liveDocumentFunctions } from "@/lib/live-document";
 import { localPrintFunctions } from "@/lib/live-local-print";
 import { liveChartFunctions } from "@/lib/live-chart";
+import { DECLARED_ANSWER_PROPERTY, declaresAnswer } from "@/lib/niza-declared-answer";
 import { DIRECT_WRITES, VOICE_CONFIRM_PROPERTY } from "@/lib/live-voice-confirm";
 import { liveReminderFunctions } from "@/lib/live-reminders";
 import { liveAdminFunctions } from "@/lib/live-admin";
@@ -121,7 +122,7 @@ function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
     // El MCP conserva su contrato. Niza aporta el motivo original desde la agenda.
     const required=["day","removeScope"];
     return {...fn,description:"Lista solo la fecha pedida. Para un día basta day y removeScope=single, sin motivo ni confirmación. Para una fecha recurrente usa occurrence con day y occurrenceDay iguales a la fecha pedida. SpeakDent completa los datos técnicos. Solo para series copia el registro exacto y espera la confirmación de la serie completa. No modifica citas.",
-      parameters:{...fn.parameters,required,properties:{...parameters.properties,reason:{type:"string",description:"Dato interno del bloqueo original. No lo pidas para desbloquear."},...VOICE_CONFIRM_PROPERTY}}};
+      parameters:{...fn.parameters,required,properties:{...parameters.properties,reason:{type:"string",description:"Dato interno del bloqueo original. No lo pidas para desbloquear."},...VOICE_CONFIRM_PROPERTY,...DECLARED_ANSWER_PROPERTY}}};
   }
   // Con la orden completa se hacen de inmediato (orderIsEnough); solo preguntan si falta algo o hay un cruce.
   const direct = ["move_app_appointment", "move_agenda_event", "update_patient_contact", "set_tooth_status", "set_tooth_surface", "mark_teeth", "create_agenda_block"].includes(fn.name);
@@ -129,6 +130,6 @@ function withVoiceConfirmation(fn: LiveFunction): LiveFunction {
   return {
     ...fn,
     description: fn.name === "create_appointment" ? fn.description + " Para voz y chat pide paciente, día, hora, duración y motivo. Pasa box y profesional si se dijeron. Si falta box, el servidor usa el predeterminado del profesional o devuelve needsBoxSelection; si falta identificar al profesional devuelve needsProfessionalSelection. Lee nextQuestion y conserva los demás datos. Verifica la cita en SpeakDent y comunica Google pendiente si corresponde." : direct ? fn.description + " La orden expresa ya lo autoriza: llama sin preguntar antes y di cómo quedó. Solo si devuelve needsVoiceConfirmation o needsOverlapConfirmation, lee esa pregunta y espera el «sí»." : asks && fn.name!=="save_clinical_review" ? fn.description + " Sin ventanas: la primera llamada devuelve needsVoiceConfirmation con la pregunta para leer en voz alta; con su «sí» repítela con confirmationId." : fn.description,
-    parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY } },
+    parameters: { ...fn.parameters, properties: { ...(parameters.properties ?? {}), ...VOICE_CONFIRM_PROPERTY, ...(declaresAnswer(fn.name) ? DECLARED_ANSWER_PROPERTY : {}) } },
   };
 }
