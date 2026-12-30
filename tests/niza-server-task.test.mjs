@@ -249,3 +249,34 @@ test("un canal activo devuelve el comprobante solo al cerrar la llamada correcta
     watch.close();
   }
 });
+
+test("el reintento por revisión conserva la llamada y solo admite el cambio exacto sin escritura",async t=>{
+  const {composeWithRevision,rememberBudget}=await import("../lib/niza-budget-revision.ts");
+  const {taskFetch}=await import("../lib/niza-task-client.ts");
+  const url="/api/presupuesto/borradores",calls=[],live={session,call,sideband:false};
+  const draft={ok:true,patientId:7,draftId:"d",revision:"2",status:"draft",items:[{label:"Control",amount:0}]};
+  const input={op:"compose",patientId:7,draftId:"d",target:"en_curso",items:[{index:0,price:"85 mil"}],save:true};
+  const stale={...draft,ok:false,changed:false,conflict:true,reason:"stale_revision",revision:"3"};
+  const deps={...fixture(),run:async req=>{
+    const args=await req.json();calls.push(args);
+    return Response.json(calls.length===1?stale:{ok:true,verified:true,saved:true,patientId:7,draftId:"d",budgetId:12});
+  }};
+  t.mock.method(globalThis,"fetch",async(path,init)=>{
+    const h=new Headers(init.headers);h.set("origin",origin);
+    return runTask(new Request(origin+path,{...init,headers:h}),deps);
+  });
+  const send=body=>taskFetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)},live);
+  const result=await composeWithRevision(rememberBudget([],draft,1),input,1,()=>true,async body=>{
+    if(body.revision==="3"){
+      for(const patch of [{draftId:"e"},{patientId:8},{revision:"4"},{items:[{index:0,price:"95 mil"}]},{save:false}]){
+        assert.equal((await send({...body,...patch})).status,409);
+      }
+    }
+    return (await send(body)).json();
+  });
+  assert.equal(result.verified,true,JSON.stringify(result));
+  assert.deepEqual(calls.map(c=>c.revision),["2","3"]);
+  for(const body of calls)assert.equal((await send(body)).status,409);
+  assert.equal(calls.length,2);
+  assert.equal((await (await runTask(status(),deps)).json()).phase,"verified");
+});
