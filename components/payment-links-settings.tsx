@@ -93,7 +93,7 @@ export function PaymentLinksSettings({ links, className = "surface space-y-4" }:
     { id: "transbank", name: "Transbank · Webpay.cl", placeholder: "https://www.webpay.cl/tu-link", description: "Pega la URL que copiaste del Portal de Clientes de Transbank. El monto se configura allá como fijo o variable." },
   ];
 
-  return <section className={className} data-testid="payment-links-settings">
+  return <section className={className} data-live-record="enlaces_pago" data-testid="payment-links-settings">
       <div className="flex items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#efe9e3] text-[#594775]"><Link2 className="size-5"/></span>
         <div><h3 className="text-lg font-semibold">Links de pago del profesional</h3><p className="mt-1 text-sm leading-6 text-[#646072]">Guarda tus enlaces de Mercado Pago y Transbank. Al compartir un cobro eliges cuál usar; cada profesional conserva sus propios links.</p></div>

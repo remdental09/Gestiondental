@@ -263,7 +263,7 @@ export function EquipoPanel() {
   const past = team.members.filter(m => m.status === "revocada" || m.status === "rechazada");
 
   return (
-    <section className="surface space-y-5" aria-labelledby="equipo-titulo" data-testid="team-panel">
+    <section className="surface space-y-5" aria-labelledby="equipo-titulo" data-live-record="equipo" data-testid="team-panel">
       <div>
         <h3 id="equipo-titulo" className="flex items-center gap-2 text-base font-semibold text-[#39304a]"><Users className="size-5 text-[#594775]"/>Equipo de la clínica</h3>
         <p className="mt-1 text-sm text-[#646072]">

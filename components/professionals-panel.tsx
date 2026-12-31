@@ -51,7 +51,7 @@ export function ProfessionalsPanel() {
   const visible = (list ?? []).filter(p => p.active || showInactive);
   const inactive = (list ?? []).filter(p => !p.active).length;
 
-  return <section className="surface" aria-label="Profesionales de la clínica" data-testid="professionals-panel">
+  return <section className="surface" aria-label="Profesionales de la clínica" data-live-record="profesionales" data-live-editing={editing !== null || undefined} data-testid="professionals-panel">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h3 className="font-semibold">Profesionales</h3><p className="mt-1 text-sm text-[#646072]">Los dentistas que atienden. Cada horario de box y cada cita indica quién atiende; su color aparece en la agenda.</p></div>
       <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => { setError(""); setEditing({ id: null, name: "", specialty: "", rut: "", email: "", defaultBoxId: null, color: PROFESSIONAL_COLORS.find(c => !(list ?? []).some(p => p.color === c)) ?? PROFESSIONAL_COLORS[0] }); }}><Plus className="mr-1 size-4" />Agregar profesional</Button>

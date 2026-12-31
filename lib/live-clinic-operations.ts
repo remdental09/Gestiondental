@@ -83,7 +83,9 @@ export function clinicCapabilities(screen?: unknown) {
   return "screen" in map ? expand(map) : map;
 }
 /** Agregan o corrigen un registro que se relee y se puede volver a cambiar. Precios, caja, permisos, envíos y eliminaciones preguntan. */
-const ADDS: ReadonlySet<string> = new Set(["control_create", "control_update", "inbox_classify", "inbox_assign", "inventory_item", "inventory_movement", "box_create", "box_update"]);
+const ADDS: ReadonlySet<string> = new Set(["control_create", "control_update", "inbox_classify", "inbox_assign", "inventory_item", "inventory_movement", "box_create", "box_update",
+  // 31-dic-2026, Luis: ajustes que una persona guarda de una vez. Se releen y se pueden volver a cambiar.
+  "profile_update", "clinic_update", "professional_create", "professional_update", "schedule_save", "tariff_catalog"]);
 export function canExecuteDirectly(op: string, fields: Data) {
   const only = (...keys:string[]) => Object.keys(fields).every(k => keys.includes(k));
   return (op === "tariff_preference" && only("tariffKey","favorite") && !!text(fields.tariffKey) && typeof fields.favorite === "boolean")
@@ -96,7 +98,7 @@ const validArea = (v: unknown): v is Area => typeof v === "string" && Object.has
 const allowedFields = (op: Operation, fields: Data) => Object.fromEntries(definitions[op][2].filter(k => fields[k] !== undefined).map(k => [k, fields[k]]));
 export const clinicOperationsTool = {
   type: "function" as const, name: "manage_clinic_operations", strict: false,
-  description: "Consulta o gestiona controles, caja, aranceles, bandeja de documentos, inventario, perfil y equipo. Consulta con list y area si faltan datos. Para una lectura de otro motor usa read con readTool y readArgs. Solo lectura. Con la orden usa execute, sin preguntar: favoritos, nomenclatura, contacto, controles, bandeja, inventario y boxes. Para otros cambios usa prepare con operation y fields, luego apply con reviewId únicamente tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
+  description: "Consulta o gestiona controles, caja, aranceles, bandeja, inventario, perfil y equipo. Consulta con list y area. Para una lectura de otro motor usa read con readTool y readArgs. Con la orden usa execute, sin preguntar: favoritos, nomenclatura, contacto, controles, bandeja, inventario, boxes, perfil, clínica, profesionales, horarios y tariff_catalog. Lo demás: prepare con operation y fields, y apply con reviewId solo tras confirmar. Dashboard es de lectura. Los permisos de la cuenta se mantienen. Operaciones disponibles: " +
     operations.map(op => op + " (" + definitions[op][1] + "; " + definitions[op][2].join(", ") + ")").join(". "),
   parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
     action: { type: "string", enum: ["list", "execute", "prepare", "apply", "capabilities","read"] },
@@ -265,6 +267,12 @@ export class NizaClinicOperations {
   leavesScreenAlone(args: Data): boolean {
     return args.action === "prepare" ? args.operation === "digest_send"
       : args.action === "apply" && this.pending(args.reviewId)?.operation === "digest_send";
+  }
+  /** Qué registro toca, para no pisar el mismo formulario si está abierto. null: revisa toda la pantalla, porque borrar una ficha
+   * o cambiar la nomenclatura afecta lo que se está escribiendo en cualquier formulario. */
+  touches(args: Data): string[] | null {
+    const op = args.action === "apply" ? this.pending(args.reviewId)?.operation : args.operation;
+    return !validOp(op) ? [] : op === "patient_delete" || op === "numbering_update" ? null : [definitions[op][0]];
   }
   /** Destinatario de la agenda: correo dictado, persona del equipo, quien ya la recibe o la única asistente. */
   private async digestRecipient(fields: Data, digest: Data): Promise<{ email: string; label: string; checkDuty?: boolean }> {

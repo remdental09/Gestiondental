@@ -386,7 +386,7 @@ export function BiomedicalProducts({ patient, startTooth = "", startNonce = 0, o
   </fieldset>;
   const ready = !!draft && !!(draft.imageId || draft.brand || draft.reference || draft.lot || draft.serial || draft.gtin || draft.code || ((slot || draft.id !== null) && (draft.kind.trim() || draft.model.trim())));
 
-  return <section className={compact ? "space-y-3" : "space-y-4"} data-testid="biomedical-products">
+  return <section className={compact ? "space-y-3" : "space-y-4"} data-live-record="productos" data-live-editing={draft !== null || undefined} data-testid="biomedical-products">
     <div className={compact ? "" : "surface"}>
       {slot && <h4 className="mb-2 font-semibold">Lo que usé en esta etapa</h4>}
       {!compact && <div className="flex flex-wrap items-start justify-between gap-3">

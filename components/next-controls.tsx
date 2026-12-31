@@ -203,7 +203,7 @@ export function NextControlsPanel({ onOpenPatient, clinicName, start }: { onOpen
     setBusy(id); setActionError("");
     try { const saved = await patchControl({ id, ...patch }); setNoteFor(null); if (patch.status === "agendado" && saved.calendar) setNotice(saved.calendar); } catch (cause) { setActionError(cause instanceof Error ? cause.message : "No se pudo guardar."); } finally { setBusy(null); }
   };
-  return <div className="surface space-y-4" data-testid="next-controls-panel">
+  return <div className="surface space-y-4" data-live-record="controles" data-testid="next-controls-panel">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-lg font-semibold">Próximos controles</h2><p className="mt-1 text-sm text-[#646072]">Pacientes a citar a control. Llama o escribe por WhatsApp (se abre el chat; no se envía nada solo) y deja la nota del contacto.</p></div>
       <label className="flex items-center gap-2 text-sm text-[#646072]"><input type="checkbox" checked={showClosed} onChange={event => setShowClosed(event.target.checked)} className="size-4"/>Mostrar realizados y descartados</label>
