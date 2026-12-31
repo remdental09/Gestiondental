@@ -255,9 +255,11 @@ export class VisualRescue {
           (tool==="find_ui_element"?Number(result.total)===1:
             result.verified===true||result.visualVerified===true||result.done===true&&!result.pressed);
         if(this.capture&&pending.turn===turn&&tool!=="stop_ui_actions"&&!result.cancelled&&!result.blocked&&!result.needsVoiceConfirmation){
+          // En el par de capturas, effect registra el paso ejecutado (incluido el clic).
+          // La resolución del incidente sigue requiriendo la prueba independiente de arriba.
           try{await this.capture.follow(tool,args??{},!obstacle&&!result.error&&!result.partial&&!result.uncertain&&
             !result.inProgress&&!result.popupBlocked&&result.verified!==false&&result.visualVerified!==false&&
-            (result.visualVerified===true||result.verified===true||result.done===true&&!result.pressed));}catch{}
+            (result.visualVerified===true||result.verified===true||result.done===true));}catch{}
           if(this.incident!==pending||!current()){if(this.incident===pending)this.stop();return output;}
         }
         this.stop(ok?"retry_ok":"unresolved");

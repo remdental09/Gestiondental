@@ -44,6 +44,18 @@ test("Un clic y el foco no prueban que se haya desplegado el panel", async()=>{
   assert.equal((await watchToggle(node)()).visualVerified,false);
 });
 
+test("Edge: registrar un clic ejecutado en el respaldo no certifica el resultado visual",async()=>{
+  const rescue=new VisualRescue(()=>{});
+  const effects=[],outcomes=[];
+  for(const receipt of [{pressed:true,done:true},{pressed:true,done:true,visualVerified:false},{pressed:true,done:false}]){
+    rescue.incident={tool:"find_ui_element",turn:1,measure:{endStall:code=>outcomes.push(code)}};
+    rescue.capture={follow:async(_tool,_args,effect)=>effects.push(effect),finish:()=>{}};
+    await rescue.outcome("click",JSON.stringify(receipt),1,()=>true);
+  }
+  assert.deepEqual(effects,[true,false,false]);
+  assert.deepEqual(outcomes,["unresolved","unresolved","unresolved"]);
+});
+
 test("Las confirmaciones y las acciones ya intentadas no disparan video ni reintento",()=>{
   const missing={uiIssue:"ui_missing",done:false};
   for(const extra of [{pressed:true},{verified:false},{visualVerified:false},{cancelled:true},

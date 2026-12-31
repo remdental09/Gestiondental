@@ -26,7 +26,8 @@ export function Demonstrations(){
   async function check(){
    try{
     const r=await fetch("/api/clinical?acceso=1",{cache:"no-store",signal:AbortSignal.timeout(15000)});
-    const viewer=r.ok?(await r.json())?.viewer:null;
+    const access=r.ok?await r.json() as {viewer?:{developer?:unknown;budgetCreationScope?:unknown}}:null;
+    const viewer=access?.viewer;
     if(!active)return;
     if(viewer?.developer!==true||typeof viewer.budgetCreationScope!=="string"||!linkScope(viewer.budgetCreationScope))throw Error();
     scope.current=viewer.budgetCreationScope;

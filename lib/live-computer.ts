@@ -915,7 +915,8 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     const review = activeDialog();
     if (review && result.changed?.some(line => line.startsWith("se abrió: "))) return { ...result, message: `Elegí «${picked.match.label}» en «${label}» y la app abrió «${dialogName(review)}»: todavía NO está guardado. Lee lo que dice y pregunta si lo confirma; según su respuesta pulsa el botón que corresponde.` };
     const index = picked.match.index;
-    return {...result,...await controlProof(el, () => inputProblem(el as unknown as Control, option.value) ||
+    // El DOM y los tipos de Workers difieren en la sobrecarga remove de select.
+    return {...result,...await controlProof(el as unknown as HTMLElement, () => inputProblem(el as unknown as Control, option.value) ||
       (el.selectedIndex === index ? undefined : "La selección no se conservó."))};
   }
   if (el.getAttribute("role") === "radiogroup") {
