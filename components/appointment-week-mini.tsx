@@ -4,7 +4,13 @@ import { LockKeyhole } from "lucide-react";
 import { agendaBlockLabel, useAgendaBlocks } from "@/components/use-agenda-blocks";
 import { blocksOn, toMinutes } from "@/lib/agenda-box";
 import { addDays, blocksByDay, conflictsWith, formatSpan, formatTime, freeSummary, gridHours, gridTicks, proposedBlock, timeAtOffset, weekMonday, type WeekEvent } from "@/lib/appointment-week";
-import styles from "./appointment-week-mini.module.css";
+const styles = {
+  container: "appt-week-container", dayPicker: "appt-week-dayPicker", grid: "appt-week-grid",
+  gutter: "appt-week-gutter", header: "appt-week-header", tick: "appt-week-tick",
+  columns: "appt-week-columns", column: "appt-week-column", activeColumn: "appt-week-activeColumn",
+  dayGrid: "appt-week-dayGrid", selectedGrid: "appt-week-selectedGrid", event: "appt-week-event",
+  eventTime: "appt-week-eventTime", eventTitle: "appt-week-eventTitle", block: "appt-week-block", blockText: "appt-week-blockText",
+} as const;
 
 const DAY_NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
