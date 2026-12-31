@@ -1,4 +1,12 @@
 import { DoubleClapDetector } from "./niza-clap-detector.ts";
+import { applyMicProcessing } from "./mic-stream.ts";
+
+/** Sin eco, filtro de ruido ni ganancia: el filtro de ruido borra justamente los golpes secos. */
+export const CLAP_MIC: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+export const CLAP_WORKLET = "/niza-clap-worklet.js";
+const CLAP_WINDOW = 2048;
+/** Si tras los aplausos no se abrió la conversación, se vuelve a escuchar. */
+const CLAP_REARM_MS = 3000;
 
 export type ClapWakeSnapshot = {
   state: "off" | "paused" | "starting" | "listening";
@@ -18,8 +26,24 @@ export type ClapWakePlatform = {
 type Capture = {
   stream?: MediaStream;
   source?: MediaStreamAudioSourceNode;
+  tap?: AudioWorkletNode;
   frame?: number;
 };
+
+const loaded = new WeakSet<AudioContext>();
+/** Entrega el audio completo; `null` si el navegador no lo admite y hay que leer por cuadros. */
+async function clapTap(context: AudioContext): Promise<AudioWorkletNode | null> {
+  if (!context.audioWorklet || typeof AudioWorkletNode === "undefined") return null;
+  try {
+    if (!loaded.has(context)) {
+      const ready = context.audioWorklet.addModule(CLAP_WORKLET).then(() => true);
+      ready.catch(() => undefined);
+      if (!await Promise.race([ready, new Promise<false>(resolve => setTimeout(() => resolve(false), 3000))])) return null;
+      loaded.add(context);
+    }
+    return new AudioWorkletNode(context, "niza-clap-tap", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+  } catch { return null; }
+}
 
 /** Mantiene la elección de escuchar entre conversaciones, con el micrófono libre durante ellas. */
 export class NizaClapWake {
@@ -31,6 +55,7 @@ export class NizaClapWake {
   private offered?: MediaStream;
   private returning?: MediaStream;
   private expiry?: ReturnType<typeof setTimeout>;
+  private rearm?: ReturnType<typeof setTimeout>;
 
   takeForVoice() {
     const stream = this.offered ?? this.capture?.stream;
@@ -96,12 +121,14 @@ export class NizaClapWake {
 
   // Libera la entrada de audio. El contexto queda disponible para rearmar sin otro clic.
   pause() {
+    clearTimeout(this.rearm);
     const current = this.capture;
     this.capture = null;
     if (current) {
       if (current.frame !== undefined) this.platform.cancelFrame(current.frame);
       current.stream?.getTracks().forEach(track => { track.onended = null; track.stop(); });
-      try { current.source?.disconnect(); } catch { /* ya desconectado */ }
+      if (current.tap) current.tap.port.onmessage = null;
+      try { current.source?.disconnect(); current.tap?.disconnect(); } catch { /* ya desconectado */ }
     }
     if (this.enabled) this.publish("paused");
   }
@@ -141,7 +168,11 @@ export class NizaClapWake {
           clearTimeout(this.expiry);
           this.returning = undefined;
           track.enabled = true;
-          void track.applyConstraints?.({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }).catch(() => undefined);
+          if (!await applyMicProcessing(track, CLAP_MIC)) {
+            stream.getTracks().forEach(t => t.stop());
+            if (this.capture !== current) return;
+            stream = await this.platform.getStream();
+          }
         } else {
           this.clearReturn();
           stream = await this.platform.getStream();
@@ -158,35 +189,58 @@ export class NizaClapWake {
         if (!audioReady || context.state !== "running") throw new Error("audio-context");
         const source = context.createMediaStreamSource(stream);
         current.source = source;
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 2048;
-        source.connect(analyser); // No se conecta a los parlantes.
-        const samples = new Float32Array(analyser.fftSize);
+        const samples = new Float32Array(CLAP_WINDOW);
         const detector = new DoubleClapDetector(context.sampleRate);
         stream.getAudioTracks().forEach(track => {
           track.onended = () => {
             if (this.capture === current) this.stop("El micrófono se interrumpió. Vuelve a despertar a Niza.");
           };
         });
-        this.publish("listening");
         let previous: 0 | 1 = 0;
-        const sample: FrameRequestCallback = now => {
-          if (this.capture !== current) return;
-          analyser.getFloatTimeDomainData(samples);
+        // Devuelve si hay que seguir escuchando.
+        const examine = (now: number) => {
           const found = detector.process(samples, now);
           if (found === 2) {
             this.offered = current.stream;
             current.stream = undefined;
             try {
               this.pause();
+              this.rearm = setTimeout(() => this.start(), CLAP_REARM_MS);
               this.wake();
             } finally {
               this.offered?.getTracks().forEach(t => { t.onended = null; t.stop(); });
               this.offered = undefined;
             }
-            return;
+            return false;
           }
           if (found !== previous) { previous = found; this.publish("listening", found); }
+          return true;
+        };
+        // El hilo de audio entrega todo el sonido, sin huecos aunque la pantalla esté ocupada: leyendo solo
+        // en cada cuadro de pantalla, una pausa de más de 43 ms se comía el aplauso.
+        const tap = await clapTap(context);
+        if (this.capture !== current) return;
+        this.publish("listening");
+        if (tap) {
+          current.tap = tap;
+          let heard = 0;
+          tap.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+            if (this.capture !== current) return;
+            samples.copyWithin(0, data.length);
+            samples.set(data, samples.length - data.length);
+            heard += data.length;
+            examine(heard * 1000 / context.sampleRate);
+          };
+          source.connect(tap); // No se conecta a los parlantes.
+          return;
+        }
+        const analyser = context.createAnalyser();
+        analyser.fftSize = CLAP_WINDOW;
+        source.connect(analyser);
+        const sample: FrameRequestCallback = now => {
+          if (this.capture !== current) return;
+          analyser.getFloatTimeDomainData(samples);
+          if (!examine(now)) return;
           current.frame = this.platform.requestFrame(sample);
         };
         current.frame = this.platform.requestFrame(sample);

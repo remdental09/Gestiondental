@@ -60,7 +60,7 @@ test("la espera por aplausos usa micrófono local y conserva la activación por 
   assert.match(hook, /getUserMedia/);
   assert.match(listener, /createMediaStreamSource/);
   assert.doesNotMatch(hook + listener, /fetch\(|RTCPeerConnection|SpeechRecognition|MediaRecorder/);
-  assert.match(listener, /this\.pause\(\);\s*this\.wake\(\)/);
+  assert.match(listener, /this\.pause\(\);\s*this\.rearm = [^;]+;\s*this\.wake\(\)/);
   assert.match(hook, /visibilitychange/);
   assert.match(panel, /claps\.enable\(\)/);
   assert.match(panel, /void wake\.enable\(\)/);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NizaClapWake, type ClapWakeSnapshot } from "@/lib/niza-clap-wake";
+import { CLAP_MIC, NizaClapWake, type ClapWakeSnapshot } from "@/lib/niza-clap-wake";
 import { releaseMicHold } from "@/lib/mic-stream";
 
 const initial: ClapWakeSnapshot = { state: "off", count: 0, notice: "", armed: false };
@@ -22,9 +22,7 @@ export function useNizaClapWake(ready: boolean, wake: () => void, sessionState: 
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         return AudioContextClass ? new AudioContextClass() : null;
       },
-      getStream: () => navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      }),
+      getStream: () => navigator.mediaDevices.getUserMedia({ audio: CLAP_MIC }),
       releaseMic: releaseMicHold,
       requestFrame: callback => requestAnimationFrame(callback),
       cancelFrame: frame => cancelAnimationFrame(frame),

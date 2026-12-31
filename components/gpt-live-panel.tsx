@@ -1550,20 +1550,23 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     <div className="flex max-w-56 flex-col items-end gap-0.5 text-right text-[#473a6d]" data-testid="niza-wake-control">
       <div className={`flex items-center justify-end gap-1 ${compact ? "" : "flex-wrap"}`}>
         <button type="button" aria-pressed={anyWakeArmed} data-testid="niza-wake-toggle"
-          title={anyWakeArmed ? "Dormir a Niza y apagar la escucha de activación." : "Despertar a Niza con dos aplausos. El micrófono se usa localmente durante la espera."}
+          title={anyWakeArmed ? "Dormir a Niza y apagar la escucha de activación." : phoneWake ? "Despertar a Niza con dos aplausos. El micrófono se usa localmente durante la espera." : "Despertar a Niza diciendo «Niza, despierta» o con dos aplausos."}
           className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[#ded8e6] bg-white/95 px-2.5 text-xs font-medium shadow-sm hover:bg-[#f7f4fa] focus-visible:outline-2 focus-visible:outline-[#473a6d] disabled:opacity-50"
           disabled={!wakeReady && !anyWakeArmed}
           onClick={() => {
             if (anyWakeArmed) { wake.stop(); claps.stop(); rememberPhoneWake(false); }
             else {
-              unlockSpeech(); wake.stop(); rememberPhoneWake(false); phoneWakeTried.current = true;
+              unlockSpeech(); phoneWakeTried.current = true;
               claps.enable();
+              // En el computador se escuchan las dos cosas a la vez. El teléfono entrega el micrófono a una
+              // sola: o los aplausos o el reconocimiento de la frase.
+              if (phoneWake) { wake.stop(); rememberPhoneWake(false); } else void wake.enable();
             }
           }}>
           <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${!anyWakeArmed ? "bg-slate-400" : !wakeReady ? "bg-slate-400" : claps.count || wake.audioState === "sound" ? "bg-sky-500 motion-safe:animate-pulse" : claps.state === "listening" || wake.audioState === "listening" ? "bg-emerald-500" : "bg-amber-400"}`} />
-          {anyWakeArmed ? "Dormir a Niza" : "Despertar a Niza"}
+          {anyWakeArmed ? "Dormir a Niza" : phoneWake ? "Con aplausos" : "Despertar a Niza"}
         </button>
-        {!anyWakeArmed && <button type="button" data-testid="niza-wake-phrase-toggle" disabled={!wakeReady}
+        {!anyWakeArmed && phoneWake && <button type="button" data-testid="niza-wake-phrase-toggle" disabled={!wakeReady}
           className="min-h-8 rounded-full border border-[#ded8e6] bg-white px-2 text-xs font-medium underline disabled:opacity-50"
           onClick={() => { claps.stop(); unlockSpeech(); rememberPhoneWake(true); void wake.enable(); }}>
           Por voz
@@ -1586,7 +1589,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           </div>
         </details>}
       </div>
-      {!anyWakeArmed && wakeReady && !claps.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4">Despierta con dos aplausos o por voz.</p>}
+      {!anyWakeArmed && wakeReady && !claps.notice && <p className="rounded bg-white/95 px-1.5 text-[11px] leading-4">{phoneWake ? "Despierta a Niza con dos aplausos o por voz." : "Con dos aplausos o diciendo «Niza, despierta»."}</p>}
       {claps.armed && <p role="status" data-testid="niza-clap-status" className="rounded bg-white/95 px-1.5 text-xs leading-4">
         {!wakeReady || claps.state === "paused" ? "Aplausos en pausa durante la conversación." : claps.state === "starting" ? "Preparando micrófono…" : claps.count ? "Primer aplauso detectado. Da el segundo." : "Da dos aplausos para hablar con Niza."}
       </p>}
@@ -1825,7 +1828,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             return;
           }
           streamRef.current = stream;
-          if (borrowed) startupTrace?.access(stream === borrowed ? "Micrófono reutilizado · aplausos" : "Nueva captura tras interrupción");
+          if (borrowed) startupTrace?.access(stream === borrowed ? "Micrófono reutilizado · aplausos" : "Nueva captura con cancelación de eco");
           halfDuplexRef.current?.stop();
           halfDuplexRef.current = noEcho ? createHalfDuplex(() => applyMicGate()) : null;
           applyMicGate();

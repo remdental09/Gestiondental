@@ -54,7 +54,8 @@ export function searchWithoutNizaLaunch(search: string): string {
 
 /** Archivos públicos de la instalación (manifiesto e íconos): sin datos, se sirven sin sesión. */
 export function isInstallAsset(path: string): boolean {
-  return path === "/manifest.webmanifest" || /^\/icons\/[a-z0-9-]+\.png$/.test(path);
+  // El lector de audio de los aplausos (lib/niza-clap-wake.ts) es código sin datos y se sirve igual.
+  return path === "/manifest.webmanifest" || path === "/niza-clap-worklet.js" || /^\/icons\/[a-z0-9-]+\.png$/.test(path);
 }
 
 /**
