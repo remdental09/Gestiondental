@@ -3,7 +3,7 @@ import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton, unaskedDestructive } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
 import {
-  activeDialog, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt,
+  activeDialog, guardedClose, useWindowClose, inputProblem, allowedLink, CONTROL, contextLabel, controlLabel, fieldProblem, fieldValue, isEmailField, isPaymentVoidControl, openOutside, pointAt,
   missingButtonMessage, needsSpokenYes, labelledBy, likelyAsks, own, SELECTOR, setNativeValue, visible, type Control,
 } from "./live-ui.ts";
 import { LIVE_COMPUTER_KEYS } from "./live-computer-tools.ts";
@@ -664,7 +664,7 @@ function clickBlock(el:HTMLElement,message:string):ComputerResult{
 
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
   // «La pieza 2.5»: si está en otro cuadrante o dentición, primero se muestra.
-  const tooth = args.ref || args.context ? null : toothFromLabel(args.label), cell = tooth ? await toothButton(tooth) : null;
+  const tooth = args.ref || args.context || activeDialog() ? null : toothFromLabel(args.label), cell = tooth ? await toothButton(tooth) : null;
   const found = cell ? { element: cell } : await reach(args, isInteractive);
   if (!found.element) return found.error!;
   const el = found.element;
@@ -679,6 +679,9 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
     if (!await showAct(el, "click")) return { done: false, pressed: false, uiIssue:"human_stop", message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
     if (!el.isConnected || !visible(el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
+    const front=activeDialog();
+    if(front&&!front.contains(el)&&!openPanel()?.contains(el))return {done:false,pressed:false,uiIssue:"ui_covered",message:"Otra ventana cubre el control. Revisa la ventana activa."};
+    if(guardedClose(el,elementLabel(el)))return useWindowClose;
     const changed=blockedReason(el,elementLabel(el));
     if(changed)return clickBlock(el,changed);
   }
@@ -826,6 +829,8 @@ async function pressKey(args: Record<string, unknown>, approved: boolean, askAs 
     target.focus?.({ preventScroll: true });
   }
   if (own(target)) target = document.body;
+  if ((name === "Escape" || name === "Enter" || name === "Space") &&
+      guardedClose(target,elementLabel(target),name === "Escape")) return useWindowClose;
   const outside = name === "Enter" ? openOutside(target) : null;
   if (outside === "blocked") return { done: false, popupBlocked: true, message: popupBlockedMessage(elementLabel(target)) };
   if (outside) return { done: true, message: "Abrí el enlace en una pestaña nueva; SpeakDent sigue aquí." };

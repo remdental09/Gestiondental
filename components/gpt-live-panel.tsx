@@ -2634,7 +2634,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(originScope!==handoffScope.current)return "review_scope_changed";
                   if(reviewCall&&explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId)return "review_screen_target";
                   if(declinesHere()||declinedByNiza)return "review_declined";
-                  if(declared==="unclear")return "review_reply_not_affirmative";
+                  if(declared==="unclear"&&!(item.name==="close_window"&&reply.agreed(answerId)))return "review_reply_not_affirmative";
                   if(!inputTurns.replyInWindow())return "review_reply_window";
                   if(unlockReply){
                     if(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope())return "review_recovered_scope";
@@ -2649,7 +2649,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   // Otra voz cortó la respuesta: antes de actuar, saber si negaba.
                   if(!reason&&transcriptRecovery?.hearingCut())return true;
                   // Una voz recién oída puede ser un «no»: sus palabras tienen un momento para llegar.
-                  if(!reason&&(unlockReply||isDelivery(policy.tool))&&answering())return true;
+                  if(!reason&&(unlockReply||item.name==="close_window"||isDelivery(policy.tool))&&answering())return true;
                   return reason==="review_turn_same"||reason==="review_reply_not_affirmative"||!reason&&(transcriptFreshRef.current||performance.now()-localVoiceAt<1500||!speechSettled(600)||reply.wordless&&answering());
                 };
                 while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current||transcriptRecovery?.hearingCut()?4500:2500)){
@@ -2657,7 +2657,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
                 const reason=replay?"review_order_binding":problem()??
-                  ((unlockReply||isDelivery(policy.tool))&&answering()?"review_final_missing":undefined);
+                  ((unlockReply||item.name==="close_window"||isDelivery(policy.tool))&&answering()?"review_final_missing":undefined);
                 const waited=performance.now()-started;
                 if(!reason){
                   directReview=true;if(reviewCall||recordSave)acceptReview();else reply.grant(answerId!);
@@ -2668,11 +2668,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const unanswered=reason==="review_turn_same";
                   const unclear=unanswered||reason==="review_reply_not_affirmative"||reason==="review_final_missing"||
                     unlockReply&&reason==="review_reply_question";
-                  const askAgain=answerCall&&unclear&&(!unlockReply||voiceConfirmations.clarifyUnlock(answerId));
+                  const closingWindow=item.name==="close_window";
+                  const askAgain=!closingWindow&&answerCall&&unclear&&(!unlockReply||voiceConfirmations.clarifyUnlock(answerId));
                   if(askAgain)inputTurns.asked();
                   if(unlockReply&&!unclear&&voiceConfirmations.active()?.id===answerId)voiceConfirmations.revoke();
                   lateConfirmationStop={blocked:true,executed:false,saved:false,reason:unanswered?"transcript_pending":"confirmation_changed",
-                    message:unlockReply&&!askAgain
+                    message:closingWindow
+                      ?"La ventana sigue abierta. Conserva los cambios y espera una nueva indicación sin repetir la pregunta ni usar otro control."
+                      :unlockReply&&!askAgain
                       ?unclear?"No ejecuté el desbloqueo. Espera otra respuesta en silencio, sin repetir la pregunta ni la acción."
                         :"Esta llamada no ejecutó el desbloqueo. No la repitas. Ante una nueva solicitud, consulta los bloqueos y confirma el alcance."
                       :askAgain

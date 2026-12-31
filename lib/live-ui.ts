@@ -1,10 +1,11 @@
+import { roomToScroll } from "./live-dialog-state.ts";
 import { mixedRutLabel, patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenPhone, spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { DIALOG_CLOSE, hasUnsavedTyping, isCloseLabel } from "./live-cleanup.ts";
-import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
+import { pendingVoiceConfirmation, revokeVoiceQuestion, askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
 import { isSaveButton, saveOutcome } from "./live-save-outcome.ts";
 import { cleanLabel, confirmFormWrites, spokenOption, formKey, formProgress, isOptionalLabel, liveFormFunctions, newGuide, planForm, type FormBox, type FormGuide } from "./live-form.ts";
@@ -106,7 +107,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { alreadyAsked?: boolean; popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -419,7 +420,15 @@ async function clickRef(el: HTMLElement, approved: boolean): Promise<UiResult> {
   return runLiveComputer("click", { ref: refFor(el) }, approved);
 }
 
-let closeAskedFor: HTMLElement | null = null;
+let closeAskedFor: { layer: HTMLElement; offer: ReturnType<typeof askVoiceConfirmation> } | null = null;
+export function guardedClose(el: HTMLElement, label: string, escape = false) {
+  const dialog = activeDialog();
+  if (!dialog || openPanel() || !escape && (!dialog.contains(el) ||
+      !(el.matches(DIALOG_CLOSE) || /^(cerrar|cerrar ventana|x|×|✕)$/.test(normalizeLabel(label))))) return false;
+  return hasUnsavedTyping(dialog) || dialog.getAttribute("data-live-busy") === "true";
+}
+export const useWindowClose = { done:false, pressed:false, message:"Hay trabajo pendiente. Usa close_window para comprobar la ventana activa. No intentes otro botón ni Escape." };
+
 /** «Cierra»: cierra la ventana de más arriba con su propio botón (o Escape), preguntando antes si se perdería algo escrito. */
 /** Lo que está más arriba: un menú o panel abierto, si no la ventana. */
 const topLayer = () => openPanel() ?? activeDialog();
@@ -457,13 +466,23 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
   const title = panel ? panelTitle(layer) : dialogTitle(layer);
   const named = (panel ? "" : "la ventana ") + (title ? "«" + title + "»" : "abierta");
   // El «sí» vale solo para la ventana por la que se preguntó: si encima quedó otra, se vuelve a preguntar por esa (Codex, PR 937).
-  const confirmed = approved && closeAskedFor === layer;
+  if (layer.getAttribute("data-live-busy") === "true")
+    return { title, done:false, closed:false, message:"La ventana sigue procesando el dictado o guardando. Espera a que termine." };
+  const prior = closeAskedFor;
+  const confirmed = approved && prior?.layer === layer && args.confirmationId === prior.offer.confirmationId;
   closeAskedFor = null;
   if (!(panel && isMenu(layer)) && hasUnsavedTyping(layer) && !confirmed) {
-    closeAskedFor = layer;
-    return { title, ...askVoiceConfirmation("close_window", args, (panel ? "" : "La ventana ") + (title ? "«" + title + "»" : "abierta") + " tiene datos sin guardar. ¿La cierro sin guardar?") };
+    if (prior?.layer === layer && pendingVoiceConfirmation("close_window", {...args, confirmationId:prior.offer.confirmationId})) {
+      closeAskedFor = prior;
+      return { title, ...prior.offer, alreadyAsked:true, message:"La pregunta sigue vigente. Espera la respuesta sin repetirla ni cerrar." };
+    }
+    if (prior) revokeVoiceQuestion(prior.offer.confirmationId);
+    const offer = askVoiceConfirmation("close_window", args, (panel ? "" : "La ventana ") + (title ? "«" + title + "»" : "abierta") + " tiene datos sin guardar. ¿La cierro sin guardar?");
+    closeAskedFor = { layer, offer };
+    return { title, ...offer };
   }
-  const isOpen = () => isOpenDialog(layer) && layer.getAttribute("data-state") !== "closing";
+  if (prior) revokeVoiceQuestion(prior.offer.confirmationId);
+  const isOpen = () => isOpenDialog(layer);
   const closer = layer.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
     ?? Array.from(layer.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
   const trigger = panel ? panelTrigger(layer) : null;
@@ -501,7 +520,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
     if (!["up", "down", "top", "bottom", "left", "right"].includes(direction)) return { done: false, message: "Indica hacia dónde quieres mover la pantalla." };
     const focused = document.activeElement;
     const axis = direction === "left" || direction === "right" ? "x" : "y";
-    const target = dialog ? (anchor ? scrollTarget(anchor, dialog, axis) : dialogScrollTarget(dialog, axis))
+    const target = dialog ? (anchor ? scrollTarget(anchor, dialog, axis) : dialogScrollTarget(dialog, axis, direction))
       : scrollTarget(anchor ?? (focused && focused !== document.body && !own(focused) ? focused : null), null, axis);
     if (!target) return { done: false, message: "Esta vista no tiene más contenido desplazable en esa dirección." };
     const amount: ScrollAmount | undefined = args.amount === "little" ? "little" : undefined;
@@ -532,7 +551,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   const panel = openPanel();
   const candidates = buttons.map((button, index) => ({ label: button.label, context: button.context, index, rank: panel && !panel.contains(button.element) ? 1 : 0, dialog: dialog && dialog.contains(button.element) ? dialog : undefined })).filter(button => matchesFilter("", button.context || "", args.context));
   // «Pieza 2.5»: el odontograma muestra un cuadrante a la vez; se cambia al que corresponde antes de buscarla.
-  const tooth = args.context ? null : toothFromLabel(wanted), cell = tooth ? await toothButton(tooth) : null;
+  const tooth = args.context || dialog ? null : toothFromLabel(wanted), cell = tooth ? await toothButton(tooth) : null;
   if (cell) return clickRef(cell, approved);
   const { match, ambiguous } = findWantedButton(wanted, candidates);
   if (!match && !ambiguous) {
@@ -559,6 +578,10 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]')) {
     return { pressed: false, message: "La pantalla cambió. Revisa los controles antes de volver a pulsar." };
   }
+  const front = activeDialog();
+  if (front && !front.contains(target.element) && !openPanel()?.contains(target.element))
+    return { pressed:false, done:false, message:"Otra ventana cubre ese botón. Revisa la ventana activa." };
+  if (guardedClose(target.element,target.label)) return useWindowClose;
   const outside = openOutside(target.element);
   if (outside === "blocked") return { pressed: true, done: false, popupBlocked: true, message: popupBlockedMessage(target.label) };
   if (outside) return { pressed: true, done: true, message: "Abrí «" + target.label + "» en una pestaña nueva; SpeakDent sigue aquí." };
@@ -634,11 +657,11 @@ const scrolls = (el: Element, axis: ScrollAxis = "y") => {
   return /^(auto|scroll|overlay)$/.test(axis === "x" ? style.overflowX : style.overflowY);
 };
 /** Nunca desplaza el fondo cuando hay una ventana activa. */
-function dialogScrollTarget(dialog: HTMLElement, axis: ScrollAxis): Element | null {
+function dialogScrollTarget(dialog: HTMLElement, axis: ScrollAxis, direction: ScrollDirection): Element | null {
   const focused = document.activeElement;
   if (focused && dialog.contains(focused)) {
     for (let node: Element | null = focused; node && dialog.contains(node); node = node.parentElement)
-      if (scrolls(node, axis)) return node;
+      if (!node.matches("input,textarea,[contenteditable=true]") && scrolls(node, axis) && roomToScroll(node,direction)) return node;
   }
   if (scrolls(dialog, axis)) return dialog;
   return Array.from(dialog.querySelectorAll<HTMLElement>("*")).filter(el => !own(el) && scrolls(el, axis) && visible(el))
