@@ -210,7 +210,7 @@ function evidence(goal:Goal,c:Call){
   if(specific(goal))return true;
   if(goal==="want_record")return c.result==="selected";
   if(["want_tariff","want_drafts","want_budgets"].includes(goal))return ["read","executed","empty","verified"].includes(c.result);
-  if(goal==="want_show")return c.result==="executed"||c.result==="read";
+  if(goal==="want_show")return c.result==="executed"||c.result==="read"||c.result==="verified";
   if(goal==="want_print")return c.result==="printing"||c.result==="executed"||c.result==="verified";
   if(goal==="want_search")return c.result==="identified"||c.result==="read";
   if(goal.startsWith("want_save")||["want_block_day","want_unlock_day","want_payment","want_periodontal","want_issue","want_book","want_move","want_cancel","want_patient","want_chart"].includes(goal))return c.result==="verified";

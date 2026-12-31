@@ -249,6 +249,8 @@ const turns = await build({
     window.checkAudio=checkTurnAudio;
     import {checkCoordinator} from "./scripts/check-niza-c814054a.mjs";
     window.checkCoordinator=checkCoordinator;
+    import {checkBudgetFlow} from "./tests/niza-0f07084b-cases.mjs";
+    window.checkBudgetFlow=checkBudgetFlow;
     import {checkDraftWindows} from "./scripts/check-niza-dbc24fe8.mjs";
     window.checkDraftWindows=checkDraftWindows;
     import {checkTurnContinuity} from "./tests/niza-turno-continuo-casos.mjs";
@@ -278,6 +280,8 @@ try{
     await page.addScriptTag({content:turns.outputFiles[0].text});
     assert.equal(await page.evaluate(()=>window.checkDraftWindows()),true);
     console.log("OK dbc24fe8",profile,"editor visible, cubierto, cierre animado, PDF persistente y remontado");
+    assert.equal(await page.evaluate(p=>window.checkBudgetFlow(p),platform),true);
+    console.log("OK 0f07084b",profile,"vista, arancel, precio, correo, motor y audio");
     assert.equal(await page.evaluate(()=>window.checkCoordinator()),true);
     console.log("OK c814054a",profile,"valor, reintento, cierre y conservación");
     const saved=await page.evaluate(p=>window.checkAudio(p),platform);

@@ -1739,6 +1739,10 @@ export default function Home(){
       }
       const shown=shownDraft.current;
       if(visibleBudgetOrigin(args.editorKey)!==origin||!shown||shown.editorKey!==origin.editorKey||shown.patientId!==origin.patientId)return visibleBudgetChanged();
+      // El editor ya leyó esta revisión. El servidor vuelve a exigirla y relee el resultado al guardar.
+      if(args.forSave===true&&shown.patientId===origin.patientId&&/^[1-9]\d*$/.test(shown.revision)&&
+         draftSnapshot(budgetFormRef.current.title,budgetFormRef.current.items)===shown.snapshot)
+        return {ok:true,draftId:shown.draftId,patientId:shown.patientId,revision:shown.revision};
       return liveBudgetDraftAction("get_budget_draft",{draftId:shown.draftId,patientId:shown.patientId});
     }
     const editorOrigin=name==="save_budget_draft"&&args.editorKey!==undefined?visibleBudgetOrigin(args.editorKey):null;

@@ -282,6 +282,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **presupuesto-continuidad-editor**: Muestra el borrador activo con show_budget_draft y verifica la vista. Conserva las filas entre turnos. Tras guardar y verificar, prepara el correo solicitado y espera su confirmación.
+  - Motor: presupuestos. Ejemplo: «Muéstrame el borrador». Origen: 2026-12-31: Un atasco visual interrumpió el presupuesto y se perdió la continuidad entre guardado y correo. Prueba: `tests/niza-0f07084b.test.mjs`.
 - **dictado-clinico-primario**: Entrega el relato íntegro a structure_clinical_evolution. Solo con motorFailed=true ofrece el texto literal en esa revisión y espera una confirmación nueva.
   - Motor: clinico. Ejemplo: «Evoluciona la atención». Origen: 2026-12-30: En el recorrido de iPhone de las 08:22 se invocó el respaldo antes de solicitar la corrección del dictado. Prueba: `tests/niza-dictado-0822.test.mjs`.
 - **sideband-retorno-unico**: Si se corta la comunicación, informa solo el comprobante verificado. Nunca repitas el guardado para recuperar una respuesta.

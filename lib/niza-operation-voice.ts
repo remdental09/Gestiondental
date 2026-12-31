@@ -126,7 +126,7 @@ export const extraStages={
   task_detached:"Cambio de tarea: canal anterior retirado",lookup_clinical:"Búsqueda con verificación clínica",
   lookup_general:"Búsqueda general",identity_bound:"Identidad clínica vinculada",identity_explicit:"Identidad vinculada solo a su identificador: la orden seguía",identity_unbound:"Sin identidad clínica vinculada",
   ...audioStages,...sideStages,
-  budget_value_input:"Valor solicitado",budget_value_checked:"Valor verificado al releer",draft_visible:"Editor visible en primer plano",window_unconfirmed:"No se comprobó el cierre",window_check:"Comprobación de ventana",window_closed:"Cierre verificado",window_parked:"Editor minimizado",
+  budget_value_input:"Valor solicitado",budget_value_checked:"Valor verificado al releer",budget_view_route:"Mostrar borrador activo",budget_mail_next:"Revisión de correo después de guardar",draft_visible:"Editor visible en primer plano",window_unconfirmed:"No se comprobó el cierre",window_check:"Comprobación de ventana",window_closed:"Cierre verificado",window_parked:"Editor minimizado",
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",
   background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",visual_view:"Búsqueda en pantalla",visual_list:"Filtro de botones y campos",video_local:"Captura local autorizada",video_frames:"Envío de fotogramas",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};

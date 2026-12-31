@@ -2,7 +2,7 @@ import { IncidentCapture } from "../lib/niza-audio-capture.ts";
 import { readRecording } from "../lib/niza-audio-incident.ts";
 
 // 0d966498. Solo la secuencia de herramientas y latencias. PCM de control, sin conversación real.
-export async function checkTurnAudio(platform) {
+export async function checkTurnAudio(platform,earlyFinal=false) {
   const sent=[], lost=[];
   const flow=crypto.randomUUID();
   const cap=new IncidentCapture(Date.now()+30000,()=>"ok",()=>undefined,
@@ -14,6 +14,7 @@ export async function checkTurnAudio(platform) {
       if(i)cap.frame(frame(0),false,true);
       // El cambio de turno y su único parcial pueden llegar antes del siguiente cuadro.
       if(i===2)cap.words(i+1,"turno "+i,false,false,200,true);
+      if(i===2&&earlyFinal)cap.words(i+1,"turno "+i,true,false,200,false);
       cap.frame(frame(400+i),true,true);
       if(i!==2)cap.words(i+1,"turno "+i,false,false,200,true);
       cap.observe({flow,id:crypto.randomUUID(),at:Date.now(),build:Date.now()-1000,
