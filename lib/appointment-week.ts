@@ -100,3 +100,8 @@ export function timeAtOffset(offsetY: number, hourHeight: number, startHour: num
   const minute = startHour * 60 + Math.round((offsetY / hourHeight) * 6) * 10;
   return formatTime(Math.max(startHour * 60, Math.min(minute, endHour * 60 - 10)));
 }
+
+/** Marcas visibles de la escala horaria, sin repetir el límite final de la grilla. */
+export function gridTicks(startHour: number, endHour: number): number[] {
+  return Array.from({ length: Math.max(0, (endHour - startHour) * 6) }, (_, index) => startHour * 60 + index * 10);
+}
