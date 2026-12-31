@@ -37,6 +37,8 @@ export function checkPausedTask(){
    if(kind==="effect"||kind==="draft")check(task.guard(1,4,kind,tool)?.executed===false,"No repetir "+tool);
  }
  check(!task.guard(1,5,"effect","save_budget_draft"),"La orden posterior conserva sus validaciones propias");
+ check(task.resume(1,5,10)?.phase==="verified_success" && task.guard(1,5,"effect","save_budget_draft"),
+   "Una segunda continuación no autoriza guardar otra vez");
  // ea1fcaa9: fallo de relectura y búsquedas sin coincidencia.
  const uncertain=task.start(1,"document_save","effect",11);
  uncertain('{"verificationFailed":true,"saved":true}');task.interrupt(1,false,12);

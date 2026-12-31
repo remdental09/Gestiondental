@@ -1,6 +1,8 @@
 import { runLiveUi } from "../lib/live-ui.ts";
 import { runLiveComputer } from "../lib/live-computer.ts";
 import { VisualRescue } from "../lib/live-visual-rescue.ts";
+import { elementForRef } from "../lib/live-refs.ts";
+import { connectDemonstration, conDemostracion, guideKey, runKey } from "../lib/niza-demonstration.ts";
 
 // Reproduce el orden de inspección y los efectos de 0f07084b y dbc24fe8.
 // En esta página de prueba no se solicitan permisos de captura ni se conecta a servicios.
@@ -34,6 +36,24 @@ export async function checkAdaptiveVision(){
     const refined=JSON.parse(await rescue.outcome("press_button",JSON.stringify({done:false,uiIssue:"ui_missing"}),1,
       ()=>true,undefined,{label:"Detalle de prueba"},()=>++reads===2?{ref:"demo",label:"Detalle de prueba",kind:"button",context:"",inView:true}:undefined));
     check(reads===2 && refined.matches?.length===1 && !refined.done && writes.click===2,"La inspección debe resolver sin otro clic");
+    const disconnect=connectDemonstration({screen:()=>"Inicio",handle:()=>false});
+    try {
+      const at=Date.now(),steps=["Inicio","Nuevo presupuesto","Ventana de presupuesto abierta"].map((code,ms)=>({code,ms}));
+      sessionStorage.setItem(runKey,JSON.stringify([{actor:"Profesional",at,steps,partial:false}]));
+      sessionStorage.setItem(guideKey,String(at));
+      const inspect=()=>JSON.parse(conDemostracion("list_buttons",'{"buttons":[],"fields":[],"selects":[]}',true,{query:"Nuevo presupuesto"})).demonstration;
+      host.innerHTML="<button>Nuevo presupuesto</button>";
+      host.onclick=()=>{writes.click++};
+      const first=inspect();
+      check(first?.visible && elementForRef(first.ref)===host.firstChild,"No vinculó la guía al botón actual");
+      host.innerHTML="<button>Nuevo presupuesto</button><button>Nuevo presupuesto</button>";
+      check(!elementForRef(first.ref)&&!inspect(),"No usar una referencia retirada ni ambigua");
+      host.lastChild.remove();
+      const fresh=inspect();
+      check(fresh?.visible && fresh.ref!==first.ref && elementForRef(fresh.ref)===host.firstChild && writes.click===2,"Nunca reproducir el clic de la demostración");
+    } finally {
+      disconnect();sessionStorage.removeItem(guideKey);sessionStorage.removeItem(runKey);
+    }
     return true;
   } finally { rescue.stop(); host.remove(); }
 }

@@ -1,3 +1,4 @@
+import {refFor} from "./live-refs.ts";
 export const actors=["Profesional","Skydive","Niza"] as const;
 export type Actor=typeof actors[number];
 export const limit=200, lifetime=15*60*1000;
@@ -205,7 +206,10 @@ export function conDemostracion(tool:string,output:string,developer:boolean,args
   const hit=box&&document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
   const inFront=!!hit&&controls[0].contains(hit);
   if(result.blocked&&!inFront)return output;
-  return JSON.stringify({...result,demonstration:{...step,visible:inFront,
+  // La referencia pertenece a la instancia visible de esta pantalla. Nunca se
+  // guarda en la guía ni se recupera una referencia de la grabación.
+  const ref=inFront&&!result.blocked?refFor(controls[0]):undefined;
+  return JSON.stringify({...result,demonstration:{...step,visible:inFront,ref,
    instruction:"Referencia aprobada. Inspecciona el control y comprueba la transición para la orden vigente. No autoriza clics, escrituras, reintentos ni confirma resultados."}});
  }catch{return output;}
 }

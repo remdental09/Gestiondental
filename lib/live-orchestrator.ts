@@ -47,7 +47,7 @@ export class InterruptedTask {
     return (output:string)=>{
       try {
         const v=JSON.parse(output);
-        step.phase=v.uncertain||v.verificationFailed||v.visualVerified===false?"unknown":operationPhase(v);
+        step.phase=v.uncertain||v.verificationFailed||v.visualVerified===false||v.verified===false?"unknown":operationPhase(v);
       } catch { step.phase="unknown"; }
     };
   }
@@ -58,7 +58,8 @@ export class InterruptedTask {
     this.held=step;
   }
   resume(scope:number, turn:number, now=Date.now()) {
-    const step=this.held;
+    // Repetir «continúa» en el turno siguiente no vuelve a habilitar efectos.
+    const step=this.held??(this.resumed&&this.resumed.turn+1===turn?this.resumed.step:undefined);
     if (!step || step.scope!==scope || now<step.at || now-step.at>continuityMs) {
       this.held=undefined;
       return;
@@ -76,10 +77,10 @@ export class InterruptedTask {
       : "Retoma desde el estado actual. Relee lo pendiente antes de actuar. No repitas acciones ni reutilices confirmaciones."};
   }
   guard(scope:number, turn:number, kind:string, tool:string) {
-    if (tool==="stop_ui_actions" || kind==="observation") return;
+    if (tool==="stop_ui_actions") return;
     if (this.observing===turn) return {blocked:true,executed:false,
       message:"Orden local de demostración. No operes sobre la ficha."};
-    if (this.resumed?.turn!==turn || kind==="read") return;
+    if (this.resumed?.turn!==turn || kind==="read" || kind==="observation" && tool==="select_engine") return;
     const resume=this.hint(scope,turn);
     if (!resume || kind!=="navigation" || !["scroll_screen","scroll_to_element","show_budget_draft","open_section","zoom_screen","show_app"].includes(tool))
       return {blocked:true,executed:false,resume,message:resume

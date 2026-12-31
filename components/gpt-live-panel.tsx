@@ -5285,7 +5285,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 const guidedOutput=conDemostracion(item.name,output,browserDeveloperRef.current,callArgs);
                 if(guidedOutput!==output) {
                   output=guidedOutput;
-                  guided=JSON.parse(output).demonstration?.visible===true;
+                  const guide=JSON.parse(output).demonstration;
+                  const target=typeof guide?.ref==="string"?elementForRef(guide.ref):null;
+                  guided=guide?.visible===true && !!target;
+                  if(guided && target && !mobileSession && displayAllowed)void showAct(target,"point");
                 }
                 const resume=interruptedTask.hint(originScope,budgetTurnRef.current);
                 if(resume && policy.kind==="read"){
