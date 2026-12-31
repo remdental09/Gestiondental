@@ -96,8 +96,11 @@ export function pendingRow(history:BudgetHistory, input:Data, scope:number) {
   if(!row||row.price==null||Object.keys(row).some(k=>k!=="price"&&k!=="treatment"))return;
   const rows=last.rows.map(raw=>JSON.parse(raw));
   const matches=rows.flatMap((r,i)=>r?.label?.trim()&&(!row.treatment||String(row.treatment).trim().toLowerCase()===r.label.trim().toLowerCase())?[i]:[]);
-  const index=matches[0];
-  if(matches.length!==1||rows[index].amount||Number(rows[index].quantity??1)!==1)
+  // Respuesta aislada después de varias filas: solo puede completar la única
+  // pendiente. Una fila ya valorada nunca es destino de este atajo.
+  const pending=matches.filter(i=>!rows[i].amount);
+  const index=pending[0];
+  if(pending.length!==1||rows[index].unitPrice||rows[index].discountPercent||Number(rows[index].quantity??1)!==1||row.treatment&&matches.length!==1)
     return !row.treatment||matches.some(i=>!rows[i].amount)?"ambiguous":undefined;
   input.revision=last.revision;
   input.items=[{index,price:row.price}];

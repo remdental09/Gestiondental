@@ -323,6 +323,14 @@ export class EngineSwitch {
       this.guideText = guide;
       this.target=group??scope;
       const tools = scope === "todos" ? this.all : engineTools(this.all, scope,group);
+      // Con el catálogo ya confirmado, una guía nueva solo cambia las instrucciones.
+      // Validar la respuesta contra las mismas herramientas y conservar la ruta completa de recuperación.
+      if(scope==="presupuestos"&&scope===this.current&&this.applied.tools&&!this.unanswered&&
+         !this.rejected.has(this.applied.tools)&&!sameGuide){
+        const patch=this.patch(tools,scope);
+        if(patch.instructions&&this.fits({instructions:patch.instructions})&&
+          await this.sendPatch({instructions:patch.instructions},patch)&&!this.rejected.has(this.applied.tools)&&this.current===scope)return true;
+      }
       if (await this.request(tools, scope)) { this.current = scope; this.area=group; return true; }
       this.guideText = before;
       return false;

@@ -49,6 +49,11 @@ export function backgroundRead(name:string,raw:string,mobile:boolean,order:strin
       const source=/catalogo/.test(s)?"catalog":/propi[oa]s|mis prestaciones/.test(s)?"custom":"all";
       return {name:"search_budget_tariffs",arguments:JSON.stringify({query:"",source})};
     }
+    // Pregunta libre sobre una prestación. Conservar la consulta como lectura incluso
+    // si Live eligió make_budget. Nunca reenviar el dictado completo como búsqueda.
+    const named=/^(?:niza )?(?:busca(?:me)?|consulta(?:me)?|revisa|lee(?:me)?|dime|muestrame|cual es)(?: (?:en|segun) (?:el|mi|tu) arancel)? (?:el |la )?(?:valor|precio|arancel|tarifa) (?:de |del |por )(?:la |el |una? )?([a-z0-9 ]{2,60})$/.exec(s);
+    if(named&&!/\b(?:ocultas?|favoritas?|nombre|apellido|correo|telefono|identidad)\b/.test(named[1]))
+      return tariffFallback(s,{query:named[1]});
     const read=tariffFallback(s,{});
     if(JSON.parse(read.arguments).query)return read;
     return;

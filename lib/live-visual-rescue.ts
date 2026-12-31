@@ -161,7 +161,7 @@ export class VisualRescue {
     const capture=this.capture;this.capture=undefined;
     try{
       if(capture)capture.finish(incident?.measure.terminal);
-      else if(this.live)this.backup?.missed(incident?.measure.terminal);
+      else if(this.live||incident&&this.backup?.authorized())this.backup?.missed(incident?.measure.terminal);
     }catch{/* El video siempre debe cerrarse. */}
     this.local?.stop();this.local=undefined;
     const track=this.live;
@@ -234,7 +234,14 @@ export class VisualRescue {
         if(!obstacle)return output;
       }
       if(reason==="ui_missing" && lookup && tool!=="scroll_to_element" && !this.live){
-        const hit=lookup();
+        // Un diálogo que aparece tras un clic puede estar en animación.
+        // Releer una vez la referencia antes de iniciar el rescate, sin otro clic.
+        let hit=lookup();
+        if(!hit&&search&&filtered&&current()){
+          await new Promise(resolve=>setTimeout(resolve,180));
+          if(!current()||document.hidden||this.live)return output;
+          hit=lookup();
+        }
         if(hit&&current()){
           const refined:Outcome={...result,matches:[hit],total:1,
             message:"Encontré una referencia por etiqueta o nombre alternativo. Verifica su contexto y estado antes de usarla. Todavía no se realizó ninguna acción."};
@@ -249,7 +256,8 @@ export class VisualRescue {
       if(this.combined&&!this.backup?.authorized()){this.disarm();return output;}
       const source=this.source;
       const bridge=this.bridge;
-      if(!this.video||(!source&&!bridge))return output;
+      // El permiso local de respaldo es independiente de la negociación WebRTC.
+      if((!this.video&&!this.backup?.authorized())||(!source&&!bridge))return output;
       if(bridge&&this.state!=="desktopReady"&&!this.live){this.stop();return output;}
       const valid=()=>source?this.valid(source)&&(!this.combined||this.backup?.authorized()===true):!!bridge&&this.bridge===bridge&&document.hasFocus();
       if(document.hidden||document.querySelector('input[type="password"]:not([hidden])')||
@@ -280,6 +288,11 @@ export class VisualRescue {
         if(this.capture)this.incident.measure.step("video_local","ok");
         else local.stop();
       }catch{this.local?.stop();}
+      if(!this.video){
+        await this.capture?.first();
+        if(this.live===track)this.stop();
+        return output;
+      }
       const sender=this.video.sender;
       const failed=async()=>{
         if(this.live!==track)return output;
@@ -293,9 +306,10 @@ export class VisualRescue {
       if(this.live!==track)return output;
       if(!attached)return failed();
       if(!safe()){this.stop();return output;}
-      const initial=await framesSent(sender);
+      let initial=await framesSent(sender);
+      if(initial===undefined&&safe()&&typeof sender.getStats==="function")initial=await framesSent(sender);
       if(this.live!==track)return output;
-      if(!current()||document.hidden||!valid()){this.stop();return output;}
+      if(!safe()){this.stop();return output;}
       track.enabled=true;
       this.incident?.measure.step("video_on","ok");
       (frames?.track as CanvasCaptureMediaStreamTrack|undefined)?.requestFrame?.();
@@ -306,7 +320,7 @@ export class VisualRescue {
       let sent:number|undefined;
       if(initial!==undefined){
         sent=await framesSent(sender);
-        for(let i=0;i<3 && this.live===track && sent!==undefined && sent<=initial;i++){
+        for(let i=0;i<3 && safe() && (sent===undefined||sent<=initial);i++){
           await new Promise(resolve=>setTimeout(resolve,200));
           sent=await framesSent(sender);
         }
@@ -336,7 +350,7 @@ export class VisualRescue {
           if(sent===undefined||sent<=initial)return failed();
         }
       }
-      if(!current()||document.hidden||track.readyState!=="live"||!valid()){this.stop();return output;}
+      if(!safe()||track.readyState!=="live"){this.stop();return output;}
       this.incident?.measure.step("video_frames",sent===undefined?"uncertain":"ok");
       return JSON.stringify({...result,visualRescue:hint});
     }catch{this.stop();return output;}
