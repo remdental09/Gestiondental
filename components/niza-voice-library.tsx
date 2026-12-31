@@ -56,18 +56,20 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
   const simulate=()=>act(async()=>{onRun((await (await call("replay",key)).json() as {run:Run}).run);},"No se pudo simular.");
   return <details className="record" onToggle={e=>{if(e.target!==e.currentTarget)return;if(e.currentTarget.open)void open();else shut();}}>
     <summary><span>{name(item.meta?.tool)} · {results[item.meta?.result as keyof typeof results]??"Sin resultado"}</span>
-      <small>{time.format(item.at)} · {platforms[item.meta?.platform as keyof typeof platforms]??""}{reply?" · Respuesta a Niza":""}
+      <small>{time.format(item.at)} · {platforms[item.meta?.platform as keyof typeof platforms]??""}{reply?" · Respuesta a Niza":""}{item.meta?.output==="1"?" · Ambas voces":item.meta?.output==="0"?" · Solo tu voz":""}
         {item.meta?.review==="1"?" · Solo revisión":run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
     {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
     {record&&<>
       {record.info.capture&&<p>Turno {record.info.capture.turn} · {Math.max(0.1,Math.round(record.info.capture.voiced/1.6)/10)} ms de voz detectada</p>}
       {reviewOnly(record.info)&&<p><b>Solo revisión</b> · {record.info.capture!.voiced<minimumVoiced?"Fragmento incompleto de menos de 120 ms. ":""}
-        {record.info.capture!.cut==="overlap"?"Audio cortado por solapamiento. ":record.info.capture!.cut==="interrupted"?"Micrófono interrumpido. ":record.info.capture!.cut==="boundary"?"Live abrió otro turno sin una pausa clara. ":record.info.capture!.cut==="limit"?"Audio cortado por duración. ":""}
+        {record.info.capture!.cut==="mixed"?"Micrófono durante la voz de Niza. Puede contener eco. ":record.info.capture!.cut==="overlap"?"Audio cortado por solapamiento. ":record.info.capture!.cut==="interrupted"?"Micrófono interrumpido. ":record.info.capture!.cut==="boundary"?"Live abrió otro turno sin una pausa clara. ":record.info.capture!.cut==="limit"?"Audio cortado por duración. ":""}
         Se excluye de los ensayos y no autoriza acciones.</p>}
       <Clip clip={record.clips.order} label={remote?"Orden":"Tu orden"}/>
       <Clip clip={record.clips.question} label="Pregunta de Niza"/>
       {record.info.question&&<p><b>Pregunta de Niza según Live</b> · {record.info.question}</p>}
       <Clip clip={record.clips.reply} label={remote?"Respuesta":"Tu respuesta"}/>
+      <Clip clip={record.clips.output} label="Voz de Niza"/>
+      {record.info.outputCut&&<p role="status">La pista de Niza quedó incompleta.</p>}
       {!record.info.final&&<p>Transcripción parcial. El audio y el texto pueden cubrir tramos distintos del turno.</p>}
       {record.info.final&&record.info.capture?.partial&&<p><b>Parcial de Live</b> · {record.info.capture.partial}</p>}
       <p><b>{record.info.final?"Final de Live":"Parcial de Live"}</b> · {record.info.live||"Sin palabras recibidas"}</p>
@@ -125,7 +127,7 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
       </>:<>
         <p>Con tu permiso, Niza conserva en memoria el inicio de tu voz y guarda tus órdenes, sus preguntas y tus respuestas junto con las transcripciones y los resultados. Los fragmentos incompletos y los respaldos incompatibles quedan solo para revisión. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
         <label className="consent"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
-          <span>Autorizo guardar mi voz por {libraryRetention/86400000} días, cifrada, y enviarla de noche a OpenAI para simular mis órdenes con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
+          <span>Autorizo guardar mi voz y la de Niza por {libraryRetention/86400000} días, cifradas, y enviar de noche solo mis órdenes a OpenAI para ensayarlas con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
       </>}
       {message&&<p role="status">{message}</p>}

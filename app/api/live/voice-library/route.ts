@@ -6,7 +6,7 @@ import {claim,type LabEnv} from "@/app/niza-lab";
 import {currentRehearsal,dropAll,dropRun,libraryOwner,libraryVault,readConsent,readRuns,replay,saveRun,syncExamples,type Consent} from "@/app/niza-replay";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
 import {limitedBody} from "@/lib/limited-body";
-import {evidenceId,maxIncidentBytes,readRecording,reviewOnly} from "@/lib/niza-audio-incident";
+import {evidenceId,maxLibraryBytes,readRecording,reviewOnly} from "@/lib/niza-audio-incident";
 import {goalChoices,libraryEvent,libraryReport,type Run} from "@/lib/niza-voice-library";
 
 export const runtime="edge";
@@ -34,7 +34,7 @@ export async function POST(request:Request){
     if(action==="store"){
       const token=request.headers.get("x-niza-grant")||"",issued=await vault.authorized(token);
       if(!consent||!issued||issued<consent.since)return fail(403);
-      const bytes=await limitedBody(request,maxIncidentBytes);
+      const bytes=await limitedBody(request,maxLibraryBytes);
       if(!bytes)return fail(413);
       const record=readRecording(bytes,Date.now(),true),event=record?.info.event;
       if(!event||!libraryEvent(event)||event.at<consent.since-60000||event.at>Date.now()+60000)return fail(400);
@@ -48,7 +48,8 @@ export async function POST(request:Request){
       }
       if((await readConsent(vault))?.since!==consent.since)return fail(403);
       if(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
-        ...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0"}))return json({ok:true});
+        ...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0",
+        output:record.clips.output||record.clips.question?"1":"0"}))return json({ok:true});
       // Si se perdió la respuesta del primer envío, solo aceptar los mismos bytes.
       if(request.headers.get("x-niza-audio-retry")==="1"){
         const prior=await vault.open(event);

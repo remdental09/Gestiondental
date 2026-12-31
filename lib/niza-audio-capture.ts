@@ -78,7 +78,7 @@ class Segment{
     this.boundary=this.brief=undefined;
     return next;
   }
-  cut:""|"overlap"|"limit"|"interrupted"|"boundary"="";
+  cut:""|"mixed"|"overlap"|"limit"|"interrupted"|"boundary"="";
   frames:Int16Array[]=[];
   n=0;voiced=0;silence=0;
   ended=0;
@@ -120,7 +120,7 @@ class Segment{
 }
 type Question={id:string;offer:string;said:string;audio?:Segment;order?:Segment;origin:string;turn:number};
 type Loss="audio_library_upload"|"audio_library_interrupted"|"audio_library_no_clip"|"audio_library_mixed"|"audio_library_expired"|"audio_library_context_change"|"audio_library_capacity"|"audio_library_no_words"|"audio_library_assigned";
-type Utterance={partial:string;incompatible:string;turn:number;live:string;final:boolean;reference:string;audio:Segment;question?:Question;sent?:boolean;
+type Utterance={output?:Segment;outputAt?:number;partial:string;incompatible:string;turn:number;live:string;final:boolean;reference:string;audio:Segment;question?:Question;sent?:boolean;
   calls?:Operation[];timer?:ReturnType<typeof setTimeout>};
 type Delivery=(e:Operation,body:Blob,signal:AbortSignal,linked:Operation[])=>Promise<boolean>;
 
@@ -178,7 +178,7 @@ export class IncidentCapture{
     const seen=new Map<Segment,number>();
     let samples=0;
     for(const u of this.turns.values()){
-      for(const s of [u.audio,u.question?.order,u.question?.audio]){
+      for(const s of [u.audio,u.output,u.question?.order,u.question?.audio]){
         if(!s)continue;
         if(!seen.has(s))samples+=s.n;
         seen.set(s,(seen.get(s)??0)+1);
@@ -191,7 +191,7 @@ export class IncidentCapture{
       if(samples<=maxSamples&&this.turns.size<=maxTurns)break;
       this.flush(old);
       this.turns.delete(old.turn);
-      for(const s of [old.audio,old.question?.order,old.question?.audio]){
+      for(const s of [old.audio,old.output,old.question?.order,old.question?.audio]){
         if(!s)continue;
         const count=seen.get(s)!-1;
         if(!count)samples-=s.n;
@@ -203,11 +203,17 @@ export class IncidentCapture{
   }
   private turns=new Map<number,Utterance>();
   private mic?:Segment;
+  // Live puede anunciar el turno antes de que el navegador entregue su primer cuadro.
+  // La reserva no contiene muestras. Solo se consume tras una pausa y con voz nueva.
+  private ahead?:{turn:number;text:string;at:number;previous:Segment;span:number};
   // Solo audio aislado. Un inicio débil puede preceder al detector de voz.
   private buffer?:MicBuffer;
   private missing=new Map<number,Loss>();
   private prefix?:Segment;
   private interrupted=false;
+  // Reserva de revisión, solo durante una intervención señalada por Live.
+  // Nunca se une al PCM limpio ni se presta al turno siguiente.
+  private simultaneous?:{audio:Segment;started:number;last:number;turn?:number;stopped?:number};
   private gap:Loss="audio_library_no_clip";
   private pending?:Question;
   // Salida real del canal remoto. Una pregunta conversacional no es una
@@ -282,7 +288,7 @@ export class IncidentCapture{
     if(!deliver)for(const d of this.deliveries.values())d.revoked=true;
     for(const u of this.turns.values())clearTimeout(u.timer);
     this.discardOutput();this.deliveries.clear();this.latest=0;this.nextSweep=0;
-    this.missing.clear();this.early.clear();this.turns.clear();this.pending=undefined;this.prefix=undefined;this.buffer?.clear();this.activeQuestion=undefined;this.interrupted=false;this.gap="audio_library_no_clip";this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
+    this.simultaneous=undefined;this.ahead=undefined;this.missing.clear();this.early.clear();this.turns.clear();this.pending=undefined;this.prefix=undefined;this.buffer?.clear();this.activeQuestion=undefined;this.interrupted=false;this.gap="audio_library_no_clip";this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
     for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
   }
@@ -310,7 +316,13 @@ export class IncidentCapture{
   }
   disconnect(outputOnly=false){
     if(!this.library)return;
-    if(!outputOnly)this.discardOutput();
+    this.ahead=undefined;
+    this.simultaneous=undefined;
+    if(!outputOnly){
+      const output=this.turns.get(this.latest)?.output;
+      if(output&&!output.ended&&output.silence<pauseSamples)output.cut="interrupted";
+      this.discardOutput();
+    }
     this.buffer?.clear();this.prefix=undefined;this.interrupted=true;this.gap="audio_library_interrupted";
     if(this.mic&&!this.mic.ended){
       if(this.mic.silence<pauseSamples)this.mic.cut=outputOnly?"overlap":"interrupted";
@@ -318,9 +330,21 @@ export class IncidentCapture{
     }
     this.mic=undefined;
   }
-  frame(samples:Int16Array,voice:boolean,isolated:boolean){
+  frame(samples:Int16Array,voice:boolean,isolated:boolean,simultaneous=false){
     if(!this.valid())return;
+    const side=this.simultaneous;
+    if(side){
+      const now=Date.now();
+      if(now-side.started>35000||side.stopped&&now-side.stopped>500||isolated&&voice){
+        this.simultaneous=undefined;
+      }else if(!side.stopped&&!isolated&&simultaneous&&voice){
+        side.audio.add(samples,true);side.last=now;
+      }else if(side.last&&!side.stopped&&!isolated){
+        side.audio.add(new Int16Array(samples.length),false);
+      }
+    }
     if(!isolated){
+      this.ahead=undefined;
       if(this.mic&&!this.mic.ended){
         // Si ya hubo una pausa y el micrófono está en silencio, solo
         // empezó la salida de Niza. Nunca copiar un cuadro no aislado.
@@ -330,6 +354,9 @@ export class IncidentCapture{
       this.prefix=undefined;this.buffer?.clear();this.interrupted=true;this.gap="audio_library_mixed";
       return;
     }
+    const reservation=this.ahead;
+    if(reservation&&(Date.now()-reservation.at>300||reservation.previous!==this.mic||
+        this.latest!==reservation.turn||this.pending||this.activeQuestion||this.skipped.has(reservation.turn)))this.ahead=undefined;
     const free=!this.mic||!!this.mic.ended;
     if(voice&&(!this.mic||this.mic.ended)){
       const prev=this.mic;
@@ -344,6 +371,11 @@ export class IncidentCapture{
     }
     this.buffer?.write(samples,free&&!voice);
     this.mic?.add(samples,voice);
+    if(voice&&this.ahead&&this.mic&&this.mic!==this.ahead.previous&&this.mic.owner===undefined){
+      const a=this.ahead;
+      this.ahead=undefined;
+      this.words(a.turn,a.text,false,false,a.span,false);
+    }
     if(this.mic?.ended&&Date.now()-this.mic.ended>10000){this.mic=undefined;this.gap="audio_library_expired";}
   }
   remote(samples:Int16Array,voice:boolean){
@@ -352,6 +384,7 @@ export class IncidentCapture{
       if(this.library&&this.turns.has(this.latest))this.remoteLead?.write(samples,true);
       return;
     }
+    if(voice)this.ahead=undefined;
     if(voice&&this.outgoing?.audio?.ended&&!this.activeQuestion)this.discardOutput();
     const q=this.pending??this.candidate();
     if(!q||q.audio?.ended)return;
@@ -360,11 +393,31 @@ export class IncidentCapture{
       q.audio=new Segment();
       const lead=this.remoteLead?.start();
       if(lead?.length)q.audio.add(lead,false,true);
+      // Guardar la salida en el turno que la originó, incluso si no es una
+      // pregunta o si la siguiente orden ya comenzó al llegar el acuse.
+      const u=this.library&&this.turns.get(q.turn);
+      if(u&&!u.sent&&q.turn===this.latest){
+        if(!u.output)u.output=q.audio;
+        else {
+          // Conservar la pregunta aislada del resto de la salida. Comparten
+          // referencias a cuadros, no una copia del audio ni del micrófono.
+          if(u.output.ended&&!u.output.cut)u.output.ended=0;
+          if(lead?.length)u.output.add(lead,false,true);
+        }
+      }
     }
     q.audio.add(samples,voice,true);
+    if(this.library){
+      const owner=this.turns.get(q.turn);
+      if(owner?.output&&!owner.sent&&q.turn===this.latest){
+        if(owner.output!==q.audio)owner.output.add(samples,voice,true);
+        if(voice)owner.outputAt=Date.now();
+      }
+    }
   }
   ask(id:string,offer:string,turn:number|undefined){
     if(!this.valid()||!id||id!==this.question()||this.pending?.id===id)return;
+    this.ahead=undefined;
     const u=[...this.turns.values()].at(-1);
     if(turn===undefined||this.skipped.has(turn)||u&&u.turn>turn)return;
     const order=u?.turn===turn?u:undefined;
@@ -391,7 +444,13 @@ export class IncidentCapture{
   outputEvent(raw:Record<string,unknown>){
     const m=raw.type==="response.event"?raw.event as Record<string,unknown>|undefined:raw;
     const type=String(m?.type);
+    if(this.library&&type==="input_audio_buffer.speech_started"&&this.valid()){
+      this.simultaneous={audio:new Segment(),started:Date.now(),last:0};
+    }
+    if(type==="input_audio_buffer.speech_stopped"&&this.simultaneous)this.simultaneous.stopped=Date.now();
     if(type==="response.cancelled"||type==="response.canceled"||type==="output_audio_buffer.cleared"){
+      const u=this.turns.get(this.latest);
+      if(u?.output&&this.outgoing?.audio)u.output.cut="interrupted";
       this.discardOutput();return;
     }
     const match=/^(?:session\.output_transcript|response\.(?:audio_transcript|output_audio_transcript))\.(delta|done|completed)$/.exec(type);
@@ -401,6 +460,10 @@ export class IncidentCapture{
   }
   words(turn:number,text:string,final:boolean,recovered=false,spanMs=0,begin=false){
     if(!this.valid()||this.skipped.has(turn))return;
+    if(this.ahead&&turn>=this.ahead.turn){
+      if(turn===this.ahead.turn&&!recovered&&!final&&!begin)this.ahead.text=text.slice(0,4000);
+      else this.ahead=undefined;
+    }
     let u=this.turns.get(turn);
     if(!u){
       if(this.library&&(turn<this.latest||this.deliveries.has(turn)))return;
@@ -417,9 +480,22 @@ export class IncidentCapture{
           prev.ended=Date.now();
         }
       }
+      if(this.library&&begin&&!final&&!recovered&&text.trim()&&prev&&prior&&prior.turn+1===turn&&
+         prior.turn===this.latest&&!this.pending&&!this.activeQuestion&&!this.interrupted&&
+         prev.ended&&!prev.cut&&prev.silence>=pauseSamples&&Date.now()-prev.ended<1000){
+        this.ahead={turn,text:text.slice(0,4000),at:Date.now(),previous:prev,span:spanMs};
+      }
       const spoken=this.spoken();
       this.latest=Math.max(turn,this.latest);
-      const audio=this.mic;
+      let audio=this.mic;
+      const side=this.simultaneous;
+      if(side){
+        if(!begin||recovered||!text.trim()||side.turn!==undefined||!side.last||Date.now()-side.last>500||
+           audio&&audio.owner===undefined)this.simultaneous=undefined;
+        else{
+          side.turn=turn;audio=side.audio;audio.cut="mixed";
+        }
+      }
       if(!audio||audio.ended&&Date.now()-audio.ended>10000||audio.owner!==undefined){
         if(this.library){
           this.missing.set(turn,!audio?this.gap:
@@ -428,6 +504,7 @@ export class IncidentCapture{
         }
         return;
       }
+      this.ahead=undefined;
       this.missing.delete(turn);
       audio.owner=turn;
       const offered=this.pending??spoken;
@@ -436,7 +513,7 @@ export class IncidentCapture{
       this.discardOutput();
       // Un texto tardío solo puede recuperar un inicio sin asignar si el intervalo
       // de Live abarca ambos tramos. Nunca usar palabras de otro turno como prueba.
-      if(this.prefix&&!question&&!recovered&&Number.isFinite(spanMs)&&spanMs<=35000&&
+      if(audio.cut!=="mixed"&&this.prefix&&!question&&!recovered&&Number.isFinite(spanMs)&&spanMs<=35000&&
         spanMs>=(audio.n+this.prefix.n)/16-180)audio.prepend(this.prefix);
       this.prefix=undefined;
       this.pending=undefined;
@@ -495,6 +572,7 @@ export class IncidentCapture{
   private targets=new Map<number,number>();
   target(turn:number|undefined,id?:number){
     if(!this.valid()||turn===undefined||!id)return;
+    if(this.ahead?.turn===turn&&this.targets.has(turn-1)&&this.targets.get(turn-1)!==id)this.ahead=undefined;
     const prior=this.targets.get(turn);
     const parent=this.turns.get(turn)?.question?.turn??this.pending?.turn??this.spoken()?.turn;
     const inherited=parent===turn-1?this.targets.get(parent):undefined;
@@ -572,8 +650,14 @@ export class IncidentCapture{
       }
       (u.calls??=[]).push(e);this.receipts.set(e,receipt);
       if(e.tool==="intent_review"&&u.timer)return;
-      clearTimeout(u.timer);u.timer=setTimeout(()=>{if(this.valid()&&this.turns.get(turn)===u&&!this.waiting(turn))this.flush(u);
-      },u.final||u.reference||u.incompatible?8000:(u.question?reviewFinalWaitMs:recoveryDeadlineMs)+1500);
+      const settled=()=>{
+        if(!this.valid()||this.turns.get(turn)!==u||this.waiting(turn))return;
+        if(turn===this.latest&&u.outputAt&&Date.now()-u.outputAt<1200&&u.output&&!u.output.ended){
+          u.timer=setTimeout(settled,1200);return;
+        }
+        this.flush(u);
+      };
+      clearTimeout(u.timer);u.timer=setTimeout(settled,u.final||u.reference||u.incompatible?8000:(u.question?reviewFinalWaitMs:recoveryDeadlineMs)+1500);
       return;
     }
     this.deliver(u,e,receipt);
@@ -594,13 +678,16 @@ export class IncidentCapture{
     const follow=!q&&this.library&&turn===this.latest?this.spoken():undefined;
     const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:
       {order:clip,question:follow?.audio?.wave()};
+    // Las preguntas sin respuesta ya viajan en question. Nunca reproducir
+    // la pista remota como orden o como aceptación del profesional.
+    if(this.library&&u.output&&u.output!==follow?.audio)clips.output=u.output.wave(true);
     const state=this.snapshots.get(e.id);
     const related=(u.calls??[]).filter(x=>x!==e);
     const links=related.map(({id,flow,at,tool,result})=>({id,flow,at,tool,result}));
     const capture=this.library?{session:this.session,turn,voiced:u.audio.voiced,cut:u.audio.cut,
       partial:u.partial,incompatible:u.incompatible}:undefined;
     const body=packRecording({capture,...(links?.length?{links}:{}),...(state?.turn===turn&&Math.abs(state.at-e.at)<=10000?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
-      origin:q?.origin??"",question:q?.said??follow?.said??"",offer:q?.offer??""},clips);
+      origin:q?.origin??"",question:q?.said??follow?.said??"",offer:q?.offer??""},clips,!!u.output?.cut);
     u.sent=true;u.calls=[];
     // En la biblioteca, colgar no corta una entrega ya preparada: el servidor vuelve a comprobar el permiso.
     const signal=this.library?this.uploads.signal:this.cancel.signal;
