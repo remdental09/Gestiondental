@@ -29,6 +29,8 @@ export async function checkBudgetFlow(platform){
   const input={...key,items:[{price:"45000"}]};
   check(pendingRow(history,input,1)&&input.items[0].index===2,"Perdió la pendiente");
   check(!pendingRow(history,{...key,revision:"4",items:[{price:"45000"}]},1),"Revisión anterior");
+  const mixed=rememberBudget([],{...key,items:[{label:"A",amount:0,discountPercent:10},{label:"B",amount:0}],status:"draft",ok:true},1);
+  check(pendingRow(mixed,{...key,items:[{price:"45000"}]},1)==="ambiguous","Descuento ocultó una segunda pendiente");
   const saved={saved:true,verified:true,budgetId:9,patientId:7};
   const order="Guárdalo y envíalo por correo";
   check(nextBudgetMail(order,saved,7)?.budgetId===9,"Perdió la preparación del envío");

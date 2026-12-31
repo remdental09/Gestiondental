@@ -60,6 +60,7 @@ const pauseSamples=160*16;
 type Boundary={frame:number;n:number;voiced:number;silence:number;at:number};
 class Segment{
   owner?:number;
+  earlyFinal=false;
   // Posible corte después del último parcial. Solo se confirma si Live abre
   // otra intervención y existen muestras nuevas tras una pausa local.
   boundary?:Boundary;
@@ -378,7 +379,10 @@ export class IncidentCapture{
       // El final puede adelantarse al primer cuadro. Mantener el segmento
       // abierto hasta la pausa real, sin adjudicarle muestras de su vecino.
       const bound=this.turns.get(a.turn);
-      if(a.final&&bound&&bound.audio===this.mic)bound.final=true;
+      if(a.final&&bound&&bound.audio===this.mic){
+        bound.final=true;
+        bound.audio.earlyFinal=true;
+      }
     }
     if(this.mic?.ended&&Date.now()-this.mic.ended>10000){this.mic=undefined;this.gap="audio_library_expired";}
   }
@@ -479,7 +483,7 @@ export class IncidentCapture{
       const prev=this.mic;
       const prior=prev?.owner===undefined?undefined:this.turns.get(prev.owner);
       if(this.library&&begin&&!recovered&&prev&&prior&&prior.turn<turn&&prior.turn===this.latest&&
-         !prior.final&&!prior.sent&&!prior.reference&&!this.pending&&!this.activeQuestion&&!this.interrupted){
+         (!prior.final||prev.earlyFinal&&!prev.ended&&prior.turn+1===turn)&&!prior.sent&&!prior.reference&&!this.pending&&!this.activeQuestion&&!this.interrupted){
         const split=prev.split(spanMs);
         if(split)this.mic=split;
         // Si el parcial se adelantó a los cuadros, cerrar la voz anterior.

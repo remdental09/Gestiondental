@@ -4247,7 +4247,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceConflict?priceDoubt
                           :resolvedPrice===true&&proposedPrice&&!indexedOffer?priceDoubt
-                          :resolvedPrice==="ambiguous"&&proposedPrice?{...priceDoubt,question:"¿A qué fila corresponde ese valor?"}
+                          :resolvedPrice==="ambiguous"&&(proposedPrice||Array.isArray(input.items)&&!input.items[0]?.treatment)?{...priceDoubt,question:"¿A qué fila corresponde ese valor?"}
                           :indexedOffer?askPrice({patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso",items:offerRows,save:false,priceReview:true},
                             {patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso"})
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
