@@ -435,9 +435,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if(!browserDeveloper||!taskScope||isMobilePhoneBrowser()||isPhoneUserAgent(navigator.userAgent))return;
     backup.connect(taskScope,()=>({section:screenRef.current?.section,tab:screenRef.current?.tab}));
     rescue.backup=backup;
+    rescue.windows.connect(taskScope,backup);
     const sync=()=>void backup.refresh();
     window.addEventListener("focus",sync);
-    return ()=>{window.removeEventListener("focus",sync);rescue.backup=undefined;backup.close();};
+    return ()=>{window.removeEventListener("focus",sync);rescue.windows.close();rescue.backup=undefined;backup.close();};
   },[browserDeveloper,taskScope,backup,rescue]);
   const [libraryOn,setLibraryOn]=useState(false);
   const pendingLibraryStart=useRef<(()=>void)|null>(null);

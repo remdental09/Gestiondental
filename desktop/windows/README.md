@@ -12,6 +12,10 @@ WebView2 produce fotogramas en memoria. Se convierten en una pista WebRTC median
 
 ## Validación antes de la prueba clínica
 
+En **Rescate**, el profesional con acceso de desarrollador puede elegir **Autorizar respaldo automático en este equipo**. Es un permiso adicional al video, propio de la cuenta y del perfil local de WebView2. Al volver a entrar, el cliente solicita una autorización diaria al servidor y la renueva cuando caduca. Las capturas de atascos pueden incluir información clínica. Se mantienen cifradas por siete días. El permiso persistente no contiene imágenes.
+
+**Revocar respaldo automático** corta el rescate en curso y elimina la preferencia de respaldo. Para desactivar también el video desmarca la opción de la barra de Windows. **Detener video** solo detiene el episodio actual. En el navegador normal se mantiene la activación por jornada.
+
 1. Con datos ficticios y el permiso desmarcado, comprobar que no se comparte video.
 2. Habilitarlo y activar Niza por voz. Comprobar que no se envía video en una acción exitosa.
 3. Provocar dos referencias caducadas en turnos distintos. Verificar recepción de video en ambos, el indicador, el corte y la ausencia del selector. Consultar los dos registros en Desarrollador → Centro de Diagnóstico → Atascos de pantalla.
