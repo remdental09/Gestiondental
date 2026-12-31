@@ -83,7 +83,7 @@ export function reviewedPrices(items:unknown, proposed:Set<unknown>, result:Data
       }
     }
   }
-  return patches.length?patches:undefined;
+  return patches.length&&patches.length<=40?patches:undefined;
 }
 
 // Una respuesta que solo trae el precio nunca crea una prestación.
@@ -97,7 +97,8 @@ export function pendingRow(history:BudgetHistory, input:Data, scope:number) {
   const rows=last.rows.map(raw=>JSON.parse(raw));
   const matches=rows.flatMap((r,i)=>r?.label?.trim()&&(!row.treatment||String(row.treatment).trim().toLowerCase()===r.label.trim().toLowerCase())?[i]:[]);
   const index=matches[0];
-  if(matches.length!==1||rows[index].amount||Number(rows[index].quantity??1)!==1)return;
+  if(matches.length!==1||rows[index].amount||Number(rows[index].quantity??1)!==1)
+    return !row.treatment||matches.some(i=>!rows[i].amount)?"ambiguous":undefined;
   input.revision=last.revision;
   input.items=[{index,price:row.price}];
   return true;

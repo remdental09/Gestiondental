@@ -153,6 +153,7 @@ const fieldStage=(name:unknown):ExtraStage=>{
   }
 };
 export function voiceContext(tool:Tool,args:Data,step:Observe){
+  if(tool==="edit_budget_draft"&&args.row&&typeof args.row==="object"&&("unitPrice" in args.row||"priceInput" in args.row))step("budget_value_input","ok");
   if(tool==="make_budget"&&Array.isArray(args.items)&&args.items.some(r=>r?.price!=null))step("budget_value_input","ok");
   if(tool==="close_window")step("window_check","ok");
   if(!Object.hasOwn(voiceTools,tool))return;
@@ -169,7 +170,7 @@ export function voiceContext(tool:Tool,args:Data,step:Observe){
 }
 const bad=(p:Point)=>!["ok","waiting"].includes(p.code);
 export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
-  if(tool==="make_budget"&&(v.priceVerified===true||v.reason==="draft_readback"))step("budget_value_checked",v.priceVerified===true?"ok":"uncertain");
+  if((tool==="make_budget"||tool==="edit_budget_draft")&&(v.priceVerified===true||v.reason==="draft_readback"))step("budget_value_checked",v.priceVerified===true?"ok":"uncertain");
   if(tool==="close_window"&&v.closed===true)step(v.minimized===true?"window_parked":"window_closed","ok");
   if(isEditStop(v.reason)&&!points.some(p=>p.stage===v.reason))step(v.reason,v.blocked?"blocked":"failed");
   if(!Object.hasOwn(voiceTools,tool))return;

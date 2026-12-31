@@ -309,9 +309,17 @@ export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, 
   }
   const saved = await writeRevision(db, o, draft, { title, items, notes });
   if (!saved) return conflict(db, o, draft.id);
+  const valueChange=op==="update"&&input.row&&typeof input.row==="object"&&("unitPrice" in input.row||"priceInput" in input.row);
+  if(valueChange){
+    const expected=items[Number(input.index)], actual=saved.items[Number(input.index)];
+    if(Number(saved.revision)!==Number(draft.revision)+1||!actual||!expected||actual.label!==expected.label||
+      actual.unitPrice!==expected.unitPrice||actual.amount!==expected.amount)
+      return {ok:false,saved:false,uncertain:true,verificationFailed:true,reason:"draft_readback",
+        message:"No pude verificar el valor en la revisión esperada. Relee el borrador antes de continuar."};
+  }
   await rememberContext(db, o, { patientId: saved.patientId, draftId: saved.id, operation: "edit_budget_draft", result: "ok" });
   const activeIndex = op === "add" ? saved.items.length - 1 : op === "update" ? Number(input.index) : null;
-  return { ok: true, changed: true, prepared: true, saved: false, ...draftSummary(saved), activeIndex,
+  return { ok: true, changed: true, prepared: true, saved: false, ...draftSummary(saved), ...(valueChange?{priceVerified:true}:{}), activeIndex,
     activeRow: activeIndex === null ? null : saved.items[activeIndex] ?? null,
     message: "Borrador actualizado y conservado en SpeakDent (revisión " + saved.revision + "). No está guardado como presupuesto todavía." };
 }

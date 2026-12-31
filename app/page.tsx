@@ -1734,7 +1734,7 @@ export default function Home(){
     const parked=budgetOriginRef.current;
     if(name==="show_budget_draft"&&parked&&!modalRef.current&&!savingRef.current&&!quickBudgetOrigin.current&&printingBudgetId===null&&
       parked.scope===budgetScopeRef.current&&parked.patientId===selectedIdRef.current&&parked.parentId===null&&
-      target.patientId===parked.patientId&&(!target.draftId||target.draftId===shownDraft.current?.draftId)&&
+      (target.patientId===undefined||target.patientId===parked.patientId)&&(!target.draftId||target.draftId===shownDraft.current?.draftId)&&
       (!args.budgetId||args.budgetId===parked.budgetId)){
       setBudgetHidden(false);setModal(parked.mode);
       return {ok:true,shown:true,patientId:parked.patientId,draftId:shownDraft.current?.draftId,message:"Retomé el editor con sus cambios locales."};

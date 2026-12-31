@@ -191,6 +191,7 @@ export class ReviewReply {
     return (this.name==="close_window"||this.priceOnly())&&this.agreed(id);
   }
   private affirms(text:string){
+    if(this.priceOnly()&&!/[¿?]/.test(text)&&lateVoiceAffirmation(this.name,text))return true;
     if(this.priceOnly())return !/[¿?]/.test(text)&&/^(?:(?:si|dale|ya|correcto|confirmo)(?: |$))?(?:(?:aplica|asigna|pon|deja)(?:lo| (?:ese|el) (?:valor|precio|monto))(?: al borrador)?)?(?: por favor)?$/.test(words(text))&&!!words(text);
     const said=words(text);
     if(this.name==="close_window")return discardReply(text)||(!/[¿?]/.test(text)&&lateVoiceAffirmation(this.name,text));

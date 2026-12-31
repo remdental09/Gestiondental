@@ -2652,7 +2652,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   // Otra voz cortó la respuesta: antes de actuar, saber si negaba.
                   if(!reason&&transcriptRecovery?.hearingCut())return true;
                   // Una voz recién oída puede ser un «no»: sus palabras tienen un momento para llegar.
-                  if(!reason&&(unlockReply||item.name==="close_window"||isDelivery(policy.tool))&&answering())return true;
+                  if(!reason&&(unlockReply||item.name==="close_window"||priceOffer?.id===answerId&&!!priceOffer||isDelivery(policy.tool))&&answering())return true;
                   return reason==="review_turn_same"||reason==="review_reply_not_affirmative"||!reason&&(transcriptFreshRef.current||performance.now()-localVoiceAt<1500||!speechSettled(600)||reply.wordless&&answering());
                 };
                 while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current||transcriptRecovery?.hearingCut()?4500:2500)){
@@ -2660,7 +2660,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
                 const reason=replay?"review_order_binding":problem()??
-                  ((unlockReply||item.name==="close_window"||isDelivery(policy.tool))&&answering()?"review_final_missing":undefined);
+                  ((unlockReply||item.name==="close_window"||priceOffer?.id===answerId&&!!priceOffer||isDelivery(policy.tool))&&answering()?"review_final_missing":undefined);
                 const waited=performance.now()-started;
                 if(!reason){
                   directReview=true;if(reviewCall||recordSave)acceptReview();else reply.grant(answerId!);
@@ -4134,8 +4134,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const priceDoubt={ok:false,saved:false,changed:false,needsClarification:true,reason:"price_conflict",
                     question:"¿Qué valor quieres dejar en esa prestación?",message:"No se cambió el borrador. Aclara el valor antes de continuar."};
                   if(priceConflict||!acceptingPrice&&callArgs.confirmationId&&["edit_budget_draft","make_budget"].includes(item.name))output=JSON.stringify(priceDoubt);
-                  else if(proposedPrice&&item.name==="edit_budget_draft")output=JSON.stringify(args.draftId&&args.revision?
-                    askPrice({...args,priceReview:true},{draftId:args.draftId,revision:args.revision,operation:args.operation,...(args.patientId?{patientId:args.patientId}:{})}):priceDoubt);
+                  else if(proposedPrice&&item.name==="edit_budget_draft")output=JSON.stringify(args.draftId&&args.revision&&args.patientId&&
+                    args.operation==="update"&&typeof args.index==="number"&&Number.isSafeInteger(args.index)&&args.index>=0&&
+                    row&&Object.keys(row).length===1&&("unitPrice" in row||"priceInput" in row)?
+                    askPrice({patientId:args.patientId,draftId:args.draftId,revision:args.revision,operation:"update",index:args.index,row,priceReview:true},
+                      {draftId:args.draftId,revision:args.revision,operation:args.operation,patientId:args.patientId}):priceDoubt);
                   else if(lookupError)output=JSON.stringify({ok:false,message:lookupError});
                   else if(item.name!=="search_budget_tariffs"&&item.name!=="list_budget_protocols"){
                     if(item.name==="show_budget_draft"&&!viewAnswered&&!phraseDone()&&!canViewDraft())
@@ -4204,9 +4207,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         if(Array.isArray(input.items))for(const raw of input.items){
                           if(raw&&typeof raw==="object"&&"price" in raw&&considerPrice(raw.price)==="proposed")proposed.add(raw);
                         }
-                        if(hasPrice&&!priceConflict&&!proposedPrice&&current()&&turnIsCurrent()&&phraseDone()&&originScope===handoffScope.current&&
-                          patientAtCall===screenRef.current?.patientId&&budgetDraftPatientRef.current===input.patientId&&budgetDraftIdRef.current===input.draftId)
-                          pendingRow(budgetHistory.current,input,originScope);
+                        const resolvedPrice=hasPrice&&!priceConflict&&current()&&turnIsCurrent()&&(phraseDone()||proposedPrice)&&originScope===handoffScope.current&&
+                          patientAtCall===screenRef.current?.patientId&&budgetDraftPatientRef.current===input.patientId&&budgetDraftIdRef.current===input.draftId?
+                          pendingRow(budgetHistory.current,input,originScope):undefined;
+                        const offerRows=resolvedPrice===true?input.items:args.items;
                         if(proposedPrice){
                           // El importe sugerido y si es total quedan en args. No sustituir el arancel con una inferencia.
                           input.save=false;
@@ -4227,15 +4231,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         if(input.save===true&&!pendingPrice&&!priceReply&&turnIsCurrent()&&phraseDone()&&!transcriptFreshRef.current&&isBudgetUndefinedValueAuthorization(utteranceRef.current))input.allowUndefinedValues=true;
                         else delete input.allowUndefinedValues;
                         const composeTurn=budgetTurnRef.current;
-                        const indexedOffer=proposedPrice&&Array.isArray(args.items)&&args.items.length===1&&proposed.has(args.items[0])&&
-                          Number.isSafeInteger(args.items[0].index)&&args.items[0].index>=0&&Object.keys(args.items[0]).every(k=>k==="index"||k==="price")&&
+                        const indexedOffer=proposedPrice&&Array.isArray(offerRows)&&offerRows.length===1&&
+                          Number.isSafeInteger(offerRows[0].index)&&offerRows[0].index>=0&&Object.keys(offerRows[0]).every(k=>k==="index"||k==="price")&&
                           input.target==="en_curso"&&input.draftId&&input.revision&&input.patientId&&!input.title&&input.discountPercent==null;
                         result=!current()||args.save===true&&!turnIsCurrent()&&!orderHolds()?{ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden antes de preparar y guardar. No se cambió nada; conserva el borrador identificado y sigue la orden vigente."}
                           :uncorrelatedNewFinal&&pendingPrice?repeatPriceQuestion(pendingPrice)
                           :uncorrelatedDecision?{ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceConflict?priceDoubt
-                          :indexedOffer?askPrice({patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso",items:args.items,save:false,priceReview:true},
+                          :resolvedPrice==="ambiguous"&&proposedPrice?{...priceDoubt,question:"¿A qué fila corresponde ese valor?"}
+                          :indexedOffer?askPrice({patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso",items:offerRows,save:false,priceReview:true},
                             {patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso"})
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await composeWithRevision(turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftIdRef.current===input.draftId&&budgetDraftPatientRef.current===input.patientId?budgetHistory.current:[],input,originScope,
