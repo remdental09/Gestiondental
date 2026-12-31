@@ -245,6 +245,8 @@ await testVoiceStartup(build,chromium);
 // El mismo contrato del coordinador en los tres perfiles. Sin servidor ni micrófono real.
 const turns = await build({
   stdin:{contents:`
+    import {checkTurnAudio} from "./scripts/check-niza-turn-audio.mjs";
+    window.checkAudio=checkTurnAudio;
     import {checkTurnContinuity} from "./tests/niza-turno-continuo-casos.mjs";
     import {device,tools} from "./lib/niza-operations.ts";
     window.runTurns=async()=>{
@@ -267,7 +269,12 @@ try{
   for(const [platform,profile] of [["pc","Desktop Chrome"],["android","Pixel 7"],["ios","iPhone 13"]]){
     const page=await turnBrowser.newPage(profiles[profile]);
     await page.route("**/*",route=>route.abort());
+    await page.route("https://turnos.invalid/",route=>route.fulfill({contentType:"text/html",body:"<!doctype html><title>Turnos</title>"}));
+    await page.goto("https://turnos.invalid/");
     await page.addScriptTag({content:turns.outputFiles[0].text});
+    const saved=await page.evaluate(p=>window.checkAudio(p),platform);
+    assert.equal(saved,3);
+    console.log("OK 0d966498",profile,"tres turnos y pistas separadas");
     const result=await page.evaluate(()=>window.runTurns());
     assert.equal(result.platform,platform);
     assert.ok(result.operations>=162&&result.cases>=5);

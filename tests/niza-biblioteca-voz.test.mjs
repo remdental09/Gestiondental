@@ -585,3 +585,78 @@ test("iOS · una pausa breve solo separa dos parciales si Live corrobora la dura
     }
   }
 });
+
+test("0d966498 · la operación de cierre conserva voz propia y salida sin pregunta",async()=>{
+  const {checkTurnAudio}=await import("../scripts/check-niza-turn-audio.mjs");
+  for(const profile of ["pc","android","ios"])assert.equal(await checkTurnAudio(profile),3);
+});
+
+test("la reserva de inicio pierde validez al cambiar de contexto, superponerse o vencer",async t=>{
+  for(const mode of ["contexto","ficha","mezcla","vencida","nueva","interrumpida","detener"]){
+    const {cap,sent,state}=harness(t);
+    cap.frame(frame,true,true);cap.words(1,"entrada",false);cap.target(1,1);
+    cap.frame(new Int16Array(3200),false,true);
+    cap.words(2,"siguiente",false,false,200,true);cap.observe(event(),2);
+    if(mode==="contexto")state.scope="otro";
+    if(mode==="ficha")cap.target(2,2);
+    if(mode==="mezcla")cap.frame(frame,true,false);
+    if(mode==="interrumpida")cap.disconnect();
+    if(mode==="nueva")cap.words(3,"tercera",false,false,0,true);
+    if(mode==="detener")cap.stop();
+    const now=Date.now(),clock=t.mock.method(Date,"now",()=>now+(mode==="vencida"?350:0));
+    cap.frame(frame,true,true);cap.finish();clock.mock.restore();
+    assert.equal(sent.length,0,mode);
+  }
+});
+
+test("dos salidas habladas y una respuesta, sin usar la voz remota como orden",async t=>{
+  const {cap,sent,say}=harness(t);
+  say(1,"prueba");cap.observe(event(),1);
+  cap.output("Primera.",true,"a");cap.remote(new Int16Array(3200).fill(800),true);
+  cap.output("¿Segunda?",true,"b");cap.remote(new Int16Array(3200).fill(900),true);
+  say(2,"respuesta");cap.observe(event(),2);
+  cap.output("Terminé.",true,"c");cap.remote(new Int16Array(3200).fill(901),true);
+  cap.finish();
+  const [a,b]=await Promise.all(sent.map(async x=>readRecording(await bytes(x.body),Date.now(),true)));
+  const samples=async clip=>[...new Set(new Int16Array(await clip.arrayBuffer(),44).filter(Boolean))];
+  assert.deepEqual(await samples(a.clips.output),[800,900]);
+  assert.deepEqual(await samples(b.clips.question),[900]);
+  assert.deepEqual(await samples(b.clips.reply),[400]);
+  assert.deepEqual(await samples(b.clips.output),[901]);
+  const raw=await bytes(sent[1].body);
+  assert.equal(readRecording(raw.slice(0,-1),Date.now(),true),null);
+  assert.equal(readRecording(raw),null);
+});
+
+test("una salida sin transcripción se escucha solo en la biblioteca autorizada",async t=>{
+  for(const enabled of [true,false]){
+    const {cap,sent,say}=harness(t,enabled);
+    say(1,"orden");cap.observe(event({result:"failed",signal:"unknown"}),1);
+    cap.remote(frame,true);cap.finish();
+    const r=readRecording(await bytes(sent[0].body),Date.now(),enabled);
+    assert.equal(!!r.clips.output,enabled);
+    assert.equal(r.clips.reply,undefined);
+  }
+});
+
+test("voz simultánea solo con inicio de Live y canal local diferenciado, sin habilitar ensayos",async t=>{
+  const {reviewOnly}=await import("../lib/niza-audio-incident.ts");
+  for(const mode of ["simultánea","solo eco","sin inicio","recuperada","desconectada","otro turno","otra ficha"]){
+    const {cap,sent}=harness(t);
+    if(mode!=="sin inicio")cap.outputEvent({type:"input_audio_buffer.speech_started"});
+    cap.frame(frame,true,false,mode!=="solo eco");
+    cap.outputEvent({type:"input_audio_buffer.speech_stopped"});
+    if(mode==="desconectada")cap.disconnect();
+    if(mode==="otra ficha"){cap.target(1,5);cap.target(1,6);}
+    cap.words(1,"control",false,mode==="recuperada",200,true);
+    const next=mode==="otro turno"?2:1;
+    if(next===2)cap.words(2,"otra",false,false,200,true);
+    cap.observe(event(),next);cap.finish();
+    assert.equal(sent.length,mode==="simultánea"?1:0,mode);
+    if(sent.length){
+      const r=readRecording(await bytes(sent[0].body),Date.now(),true);
+      assert.equal(r.info.capture.cut,"mixed");
+      assert.ok(reviewOnly(r.info));
+    }
+  }
+});

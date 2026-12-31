@@ -6,6 +6,8 @@ import { isTool, results, issues, validOperation, type Operation } from "./niza-
 export const audioRetention=7*86400000;
 export const consentWindow=30*60000;
 export const maxIncidentBytes=3_500_000;
+// Solo la biblioteca autorizada admite una pista adicional de salida de Live.
+export const maxLibraryBytes=maxIncidentBytes+44+35*32000;
 export const clipKinds=["order","question","reply"] as const;
 export type ClipKind=typeof clipKinds[number];
 // Exclusivamente dentro de la evidencia cifrada de una sesión autorizada.
@@ -22,17 +24,19 @@ export function validPrivateState(v:PrivateState){
 export const minimumVoiced=1920;
 // Un delta de Live a veces trae solo el signo de apertura.
 export const spokenQuestion=(text:string)=>endsWithQuestion(text)||/¿[^¿?!.]{2,240}$/u.test(text.trim());
-type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"overlap"|"limit"|"interrupted"|"boundary"};
+type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"mixed"|"overlap"|"limit"|"interrupted"|"boundary"};
 export const reviewOnly=(info:Evidence)=>!!info.capture&&
   (info.capture.voiced<minimumVoiced||!!info.capture.cut||!!info.capture.incompatible);
 export type Evidence={
   capture?:CaptureDetail;
+  outputBytes?:number;
+  outputCut?:boolean;
   links?:Pick<Operation,"id"|"flow"|"at"|"tool"|"result">[];
   state?:PrivateState;
   event:Operation; model:string; live:string; final:boolean; reference:string;
   origin:string; question:string; offer:string; sizes:[number,number,number];
 };
-export type Recording={info:Evidence;clips:Partial<Record<ClipKind,Blob>>};
+export type Recording={info:Evidence;clips:Partial<Record<ClipKind|"output",Blob>>};
 export type Entry={id:string;at:number};
 export const evidenceId=(s:unknown):s is string=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
 
@@ -54,17 +58,18 @@ function pcm(bytes:Uint8Array,short=false){
     v.getUint16(22,true)===1&&v.getUint32(24,true)===16000&&v.getUint32(28,true)===32000&&
     v.getUint16(32,true)===2&&v.getUint16(34,true)===16&&v.getUint32(36)===0x64617461&&v.getUint32(40,true)===bytes.length-44;
 }
-export function packRecording(info:Omit<Evidence,"sizes">,clips:Recording["clips"]){
+export function packRecording(info:Omit<Evidence,"sizes"|"outputBytes"|"outputCut">,clips:Recording["clips"],outputCut=false){
   const parts=clipKinds.map(k=>clips[k]??new Blob());
-  const header=new TextEncoder().encode(JSON.stringify({...info,sizes:parts.map(p=>p.size)}));
+  const header=new TextEncoder().encode(JSON.stringify({...info,sizes:parts.map(p=>p.size),...(clips.output?{outputBytes:clips.output.size,outputCut}:{})}));
   const prefix=new Uint8Array(4);
   new DataView(prefix.buffer).setUint32(0,header.length);
+  if(clips.output)parts.push(clips.output);
   return new Blob([prefix,header,...parts],{type:"application/octet-stream"});
 }
 export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Recording|null{
   const keep=library?libraryRetention:audioRetention;
   try{
-    if(bytes.length<4||bytes.length>maxIncidentBytes)return null;
+    if(bytes.length<4||bytes.length>(library?maxLibraryBytes:maxIncidentBytes))return null;
     const n=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0);
     if(n>100000||4+n>=bytes.length)return null;
     const info:Evidence=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(4,n+4)));
@@ -72,10 +77,15 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
     if(info&&Object.hasOwn(info,"capture")){
       const c=info.capture;
       if(!library||!c||Object.keys(c).length!==6||!evidenceId(c.session)||!Number.isSafeInteger(c.turn)||c.turn<0||
-         !Number.isSafeInteger(c.voiced)||c.voiced<1||c.voiced>35*16000||!["","overlap","limit","interrupted","boundary"].includes(c.cut)||
+         !Number.isSafeInteger(c.voiced)||c.voiced<1||c.voiced>35*16000||!["","mixed","overlap","limit","interrupted","boundary"].includes(c.cut)||
          ![c.partial,c.incompatible].every(t=>typeof t==="string"&&t.length<=4000))return null;
       keys.push("capture");
     }
+    if(info&&Object.hasOwn(info,"outputBytes")){
+      if(!library||!info.capture||!Number.isSafeInteger(info.outputBytes)||!info.outputBytes||
+         info.outputBytes<46||typeof info.outputCut!=="boolean")return null;
+      keys.push("outputBytes","outputCut");
+    }else if(bytes.length>maxIncidentBytes)return null;
     if(info&&Object.hasOwn(info,"links")){
       if(!library||!Array.isArray(info.links)||!info.links.length||info.links.length>63)return null;
       const seen=new Set([info.event.id]);
@@ -109,6 +119,11 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
       if(capture&&capture.voiced*2>len-44||!pcm(part,!!capture&&capture.voiced<minimumVoiced))return null;
       clips[clipKinds[i]]=new Blob([new Uint8Array(part)],{type:"audio/wav"});
       offset+=len;
+    }
+    if(info.outputBytes){
+      if(offset+info.outputBytes!==bytes.length||!pcm(bytes.subarray(offset),true))return null;
+      clips.output=new Blob([new Uint8Array(bytes.subarray(offset))],{type:"audio/wav"});
+      offset+=info.outputBytes;
     }
     return offset===bytes.length?{info,clips}:null;
   }catch{return null;}

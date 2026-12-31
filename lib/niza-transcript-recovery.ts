@@ -473,8 +473,9 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   let closed=false;
   let output:ScriptProcessorNode|undefined;
   const echo=new OutputEcho();
+  const reviewEcho=review?new OutputEcho():undefined;
   const disconnected=(only=false)=>{try{review?.disconnect?.(only);}catch{/* Observador opcional. */}};
-  const disconnect=()=>{if(mic)disconnected();echo.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
+  const disconnect=()=>{if(mic)disconnected();echo.clear();reviewEcho?.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
   // Android en media dúplex silencia la entrada deliberadamente cuando
   // habla Niza. El grafo remoto sigue vivo, sin leer el micro deshabilitado.
@@ -538,7 +539,15 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           else echo.clear();
           // El bloque remoto sigue marcado como no aislado. Nunca entra en el WAV.
           recovery.frame(pcm,voice&&!outputOnly,isolated,knownOutput);
-          try{review?.frame(pcm,voice,isolated);}catch{/* Solo observación. */}
+          try{
+            // La señal simultánea nunca se reinyecta a recuperación ni autoriza acciones.
+            let simultaneous=false;
+            if(reviewEcho&&channels&&knownOutput&&!isolated){
+              const echoOnly=reviewEcho.sample(e.inputBuffer.getChannelData(0),e.inputBuffer.getChannelData(1),e.inputBuffer.sampleRate);
+              simultaneous=voice&&!outputOnly&&!echoOnly;
+            }else reviewEcho?.clear();
+            review?.frame(pcm,voice,isolated,simultaneous);
+          }catch{/* Solo observación. */}
         };
       }catch{disconnect();}
     }
