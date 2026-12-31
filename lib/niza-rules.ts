@@ -59,9 +59,17 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"chat-conexion-cortada",tipo:"clic-espera",motores:"base",
+    orden:["se corto el chat","no llego tu respuesta"],ejemplo:"Se cortó el chat, ¿qué hago?",
+    regla:"Chat cortado: basta otro mensaje; no se repite el pedido.",
+    codigo:{archivo:"lib/niza-text-channel.ts",contiene:"await savedAnswer(position.conversationId"},
+    origen:{pr:1328,fecha:"2026-12-30",motivo:"Captura de Luis: la respuesta quedó guardada, no llegó al teléfono y el chat no dejaba enviar."},
+    prueba:"tests/niza-chat-history.test.mjs",estado:"vigente",
+  },
+  {
     id:"chat-mensaje-hablado",tipo:"clic-espera",motores:"base",
     orden:["hablarte por el chat","hablarle al chat","mensaje de voz","microfono del chat","dictar el mensaje"],ejemplo:"¿Puedo mandarte un mensaje de voz en el chat?",
-    regla:"En el chat se habla con el micrófono junto a la caja: «Enviar» manda la nota de voz con su texto y «Revisar» deja el texto en la caja. Recibes el texto; vale igual que lo escrito.",
+    regla:"En el chat se habla con el micrófono: «Enviar» manda nota de voz y texto; «Revisar» deja el texto en la caja. Recibes el texto; vale como escrito.",
     codigo:{archivo:"components/niza-chat-voice.tsx",contiene:"now = send.current && written === startedWith.current"},
     origen:{pr:1324,fecha:"2026-12-30",motivo:"Luis: hablarle al chat igual como se le habla a un WhatsApp."},
     prueba:"tests/niza-chat-voz.test.mjs",estado:"vigente",

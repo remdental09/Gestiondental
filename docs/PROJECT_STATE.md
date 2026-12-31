@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Conexión cortada en el chat de Niza · 30 de diciembre de 2026
+
+Si se pierde la respuesta, el chat lee la que el servidor guardó (solo lectura, hasta unos 30 s) y nunca repite el pedido. Si no hay, avisa y el siguiente mensaje abre otra sesión en la misma conversación, sin conservar confirmaciones previas. Un corte en un paso intermedio con funciones no se recupera. Falta probarlo en un iPhone real.
+
 ## Notas de voz en el chat de Niza · 30 de diciembre de 2026
 
 Pedido de Luis: que el mensaje hablado «se suba como en wasap». Con «Enviar», el mensaje queda con su nota de voz reproducible y su texto; con «Revisar» queda solo el texto, porque se puede haber corregido. Niza recibe únicamente el texto. El audio se guarda en R2 (`niza-chat/…`) con su fila en `niza_chat_audio` (migración 0091), solo lo abre el dueño de la conversación (`/api/niza/chat/audio`, con rangos para Safari) y se borra al eliminarla; si el archivo no se puede borrar, la conversación se conserva para reintentar. No tiene vencimiento, no va en «Exportar» ni en el respaldo de fichas. Si falla la subida, el mensaje sigue y se avisa bajo la nota. Falta escucharlo en un iPhone real.

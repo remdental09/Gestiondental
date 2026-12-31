@@ -186,5 +186,6 @@
   "presupuesto-comprobante-unico",
   "respuesta-informada-por-niza",
   "ingreso-desde-adjunto",
-  "chat-mensaje-hablado"
+  "chat-mensaje-hablado",
+  "chat-conexion-cortada"
 ]

@@ -117,7 +117,9 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
-- **chat-mensaje-hablado**: En el chat se habla con el micrófono junto a la caja: «Enviar» manda la nota de voz con su texto y «Revisar» deja el texto en la caja. Recibes el texto; vale igual que lo escrito.
+- **chat-conexion-cortada**: Chat cortado: basta otro mensaje; no se repite el pedido.
+  - Motor: todos. Ejemplo: «Se cortó el chat, ¿qué hago?». Origen: PR 1328, 2026-12-30: Captura de Luis: la respuesta quedó guardada, no llegó al teléfono y el chat no dejaba enviar. Prueba: `tests/niza-chat-history.test.mjs`.
+- **chat-mensaje-hablado**: En el chat se habla con el micrófono: «Enviar» manda nota de voz y texto; «Revisar» deja el texto en la caja. Recibes el texto; vale como escrito.
   - Motor: todos. Ejemplo: «¿Puedo mandarte un mensaje de voz en el chat?». Origen: PR 1324, 2026-12-30: Luis: hablarle al chat igual como se le habla a un WhatsApp. Prueba: `tests/niza-chat-voz.test.mjs`.
 - **evolucion-relectura-lenta**: Espera la relectura sin repetir el guardado. Si cambia la ficha, la orden o la revisión, detente.
   - Motor: clinico. Ejemplo: «Guarda la evolución que preparaste». Origen: 2026-12-26: Confirmación tardía y rechazo sin clasificar durante la relectura. Prueba: `tests/niza-review-delays.test.mjs`.

@@ -789,7 +789,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current || archive.loading || !archive.selectedId()) return;
     if (text.length>4000) { setError("El mensaje supera 4.000 caracteres. Quedó en la caja: acórtalo antes de enviarlo."); return; }
     if (voiceStatusRef.current==="closing") { setError("La sesión está cerrando. Tu texto se conserva."); return; }
-    if (textTransportRef.current && channelRef.current?.readyState==="closed") { setError("Cierra y vuelve a abrir esta misma conversación antes de enviar. No pulses Nuevo si quieres continuar la tarea. Verifica las modificaciones anteriores."); return; }
+    // La sesión escrita se cerró por una falla: se abre otra en la misma conversación, como al cerrar y volver a abrir el chat.
+    if (textTransportRef.current && channelRef.current?.readyState==="closed") finishRef.current();
     if (!textTransportRef.current && ["starting","connected"].includes(voiceStatusRef.current)) { setError("Finaliza la conversación de voz antes de escribir."); return; }
     queuedChatRef.current=text;setChatConnecting(true);setError("");
     chatConnectTimerRef.current=window.setTimeout(()=>{if(queuedChatRef.current){queuedChatRef.current=null;setChatConnecting(false);setError("No se pudo conectar con Niza. Tu mensaje se conserva; vuelve a pulsar Enviar.");if(voiceStatusRef.current==="starting")finishRef.current();}},45000);
