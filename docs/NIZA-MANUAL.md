@@ -288,7 +288,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
-- **demostracion-aprobada**: Demostración local: aprende una transición solo si el profesional la aprueba. Compara por pasos. La guía orienta la búsqueda y nunca autoriza una acción.
+- **demostracion-aprobada**: Aprende la navegación solo con aprobación expresa. Las guías verificadas se conservan en la cuenta sin caducar. Compara los pasos. La guía nunca autoriza acciones.
   - Motor: directo. Ejemplo: «Niza, observa cómo hago este presupuesto y aprende». Origen: 2026-12-31: Recorridos de Niza con interrupciones y controles que no pudo volver a localizar. Solicitud de Luis. Prueba: `tests/niza-learned-navigation.test.mjs`.
 - **presupuesto-continuidad-editor**: Muestra el borrador activo con show_budget_draft y verifica la vista. Conserva las filas entre turnos. Tras guardar y verificar, prepara el correo solicitado y espera su confirmación.
   - Motor: presupuestos. Ejemplo: «Guárdalo y envíalo por correo». Origen: 2026-12-31: Un atasco visual interrumpió el presupuesto y se perdió la continuidad entre guardado y correo. Prueba: `tests/niza-0f07084b.test.mjs`.

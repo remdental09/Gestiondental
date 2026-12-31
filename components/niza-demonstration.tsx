@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
+import {useNizaGuides} from "./use-niza-guides";
+import {chooseGuide,type PendingGuide} from "@/lib/niza-guide-choice";
 import {actors,action,append,compare,dialogs,lifetime,limit,readRuns,view,divergence,strategy,approved,guideKey,runKey,connectDemonstration,currentScope,linkScope,resetDemonstrations,type Actor,type Run,type Step} from "@/lib/niza-demonstration";
 
 const key=runKey,pending=key+".start";
@@ -11,10 +13,9 @@ const show=(s?:Step)=>s?s.code+" · "+(s.ms/1000).toFixed(1)+" s":"—";
 export function Demonstrations({demoScope}:{demoScope:string}){
  const [runs,set]=useState<Run[]>([]),[actor,pick]=useState<Actor>("Profesional"),[error,warn]=useState("");
  const [left,a]=useState(0),[right,b]=useState(1),[all,toggle]=useState(false);
- const [guide,approve]=useState<number>();
+ const [notice,notify]=useState(""),[removing,remove]=useState("");
  const scope=useRef("");
  function load(list:Run[]){
-  approve(approved(list,sessionStorage.getItem(guideKey),Date.now())?.at);
   set(list);
   const ref=list.findIndex(r=>r.actor!=="Niza");
   const index=Math.max(0,ref);
@@ -23,7 +24,7 @@ export function Demonstrations({demoScope}:{demoScope:string}){
  }
  useEffect(()=>{
   // Reutilizar el permiso de Simulación. No se consulta la API clínica.
-  scope.current="";
+  scope.current="";notify("");remove("");warn("");
   try{
    if(!linkScope(demoScope))throw Error();
    scope.current=demoScope;
@@ -31,8 +32,9 @@ export function Demonstrations({demoScope}:{demoScope:string}){
   }catch{set([]);warn("No se pudo verificar tu espacio o el almacenamiento de esta pestaña.");}
   const restore=(e:PageTransitionEvent)=>{if(e.persisted)location.reload();};
   window.addEventListener("pageshow",restore);
-  return ()=>{window.removeEventListener("pageshow",restore);};
+  return ()=>{scope.current="";window.removeEventListener("pageshow",restore);};
  },[demoScope]);
+ const {guides,ready:loaded,busy,warning,refresh,change}=useNizaGuides(demoScope);
  function ready(){
   if(currentScope(scope.current))return true;
   warn("Espera la verificación del espacio o vuelve a abrir el comparador.");return false;
@@ -44,21 +46,27 @@ export function Demonstrations({demoScope}:{demoScope:string}){
    location.assign("/");
   }catch{warn("No se pudo preparar la demostración.");}
  }
- function activate(run?:Run){
+ async function activate(run:Run){
   if(!ready())return;
+  warn("");notify("");
   try{
-   if(run){
-    if(approved(readRuns(sessionStorage.getItem(key)),String(run.at),Date.now())?.at!==run.at){
-     warn("La referencia está vencida o incompleta. Registra otra demostración.");return;
-    }
-    sessionStorage.setItem(guideKey,String(run.at));
-   }else sessionStorage.removeItem(guideKey);
-   approve(run?.at);warn("");
+   const source=approved(readRuns(sessionStorage.getItem(key)),String(run.at),Date.now());
+   if(!source||JSON.stringify(strategy(source))!==JSON.stringify(strategy(run))){
+    warn("La referencia cambió o está incompleta. Revisa la demostración.");return;
+   }
+   if(await change({op:"approve",steps:strategy(source)})){
+    notify("Guía guardada en tu cuenta");
+    sessionStorage.removeItem(guideKey);
+   }
   }catch{warn("No se pudo cambiar la guía.");}
+ }
+ async function manage(id:string,op:"disable"|"enable"|"remove"){
+  if(!ready())return;
+  notify("");remove("");warn("");
+  if(await change({op,id}))notify(op==="remove"?"Guía eliminada de tu cuenta":op==="enable"?"Guía reactivada":"Guía desactivada");
  }
  function erase(index:number){
   if(!ready())return;
-  if(guide===runs[index]?.at)activate();
   try{
    const next=runs.filter((_,i)=>i!==index);
    sessionStorage.setItem(key,JSON.stringify(next));load(next);
@@ -67,7 +75,6 @@ export function Demonstrations({demoScope}:{demoScope:string}){
  const ref=runs[left],attempt=runs[right];
  const rows=ref&&attempt&&left!==right?compare(ref,attempt,all):[];
  const diff=ref&&attempt&&left!==right?divergence(ref,attempt,all):null;
- const reference=runs.find(r=>r.at===guide);
  const select=(title:string,index:number,choose:(i:number)=>void)=><label>{title}
   <select value={index} onChange={e=>choose(Number(e.target.value))}>{runs.map((r,i)=><option key={i} value={i}>{label(r)}</option>)}</select>
  </label>;
@@ -79,9 +86,22 @@ export function Demonstrations({demoScope}:{demoScope:string}){
   <label>Quién hará el recorrido<select value={actor} onChange={e=>pick(e.target.value as Actor)}>{actors.map(x=><option key={x}>{x}</option>)}</select></label>
   <button onClick={start}>Preparar demostración</button>
   <p>También puedes decir «Niza, inicia la demostración» y después «Detén y guarda la demostración» o «Descarta la demostración». Después de guardarla puedes decir «La última demostración funcionó, aprueba la guía».</p>
-  <h3>Guía de navegación</h3>
-  <p>Revisa una demostración completa y aprueba la ruta que funcionó. Durante ocho horas desde su registro, Niza podrá usarla en esta pestaña si se atasca en el mismo control. Solo orienta la inspección y la comprobación de la pantalla. Las órdenes y permisos siguen siendo necesarios.</p>
-  {reference?<p role="status">Guía activa · {label(reference)} <button onClick={()=>activate()}>Desactivar guía de demostración</button></p>:<small>Sin guía activa. Abre el detalle de un recorrido para revisar sus pasos.</small>}
+  <h3>Guías guardadas en tu cuenta</h3>
+  <p>Por voz o chat puedes pedir «Muéstrame mis guías», «Desactiva la guía de demostración», «Reactiva la guía de demostración» o «Elimina la guía de demostración». Si hay varias, responde con su número, por ejemplo «La guía dos».</p>
+  <p>Las guías aprobadas no caducan. Se conservan en este espacio aunque cierres la sesión o borres el recorrido de esta pestaña. Solo guardamos los pasos de navegación que revisaste. Niza comprueba la pantalla actual y respeta tus permisos.</p>
+  {warning?<p role="alert">{warning} <button onClick={()=>void refresh()}>Recargar guías</button></p>:
+   busy?<p role="status">Verificando el cambio en tu cuenta…</p>:!loaded?<p role="status">Consultando tus guías…</p>:<>
+    {notice&&<p role="status">{notice}</p>}
+    {!guides.length&&<small>Abre el detalle de un recorrido completo para revisar y aprobar sus pasos.</small>}
+    {guides.map(g=><details key={g.id} className="savedGuide">
+     <summary>{g.steps[0].from} → {g.steps[0].control} · {g.steps.length} {g.steps.length===1?"paso":"pasos"} · {g.enabled?"Activa":"Desactivada"}</summary>
+     <small>Aprobada el {new Date(g.approvedAt).toLocaleString("es-CL",{timeZone:"America/Santiago"})}</small>
+     {g.steps.map((s,n)=><p key={n}>{s.from}{s.dialog?" · "+s.dialog:""} → {s.control} → {s.expect}</p>)}
+     <button onClick={()=>void manage(g.id,g.enabled?"disable":"enable")}>{g.enabled?"Desactivar guía":"Reactivar guía"}</button>{" "}
+     {removing===g.id?<><button onClick={()=>void manage(g.id,"remove")}>Eliminar definitivamente</button>{" "}<button onClick={()=>remove("")}>Cancelar</button></>:
+      <button onClick={()=>remove(g.id)}>Eliminar guía</button>}
+    </details>)}
+   </>}
   {error&&<p role="alert">{error}</p>}
   <h3>Comparador de recorridos</h3>
   {runs.length<2&&<p>Falta registrar {runs.length?"un segundo recorrido":"dos recorridos"} en esta pestaña.</p>}
@@ -104,9 +124,10 @@ export function Demonstrations({demoScope}:{demoScope:string}){
    {r.actor!=="Niza"&&(strategy(r).length?<div>
     <strong>Transiciones observadas</strong>
     {strategy(r).map((s,n)=><p key={n}>{s.from}{s.dialog?" · "+s.dialog:""} → {s.control} → {s.expect}</p>)}
-    {guide!==r.at&&<button onClick={()=>activate(r)}>Confirmo que funcionó y apruebo esta guía</button>}
+    {guides.some(g=>JSON.stringify(g.steps)===JSON.stringify(strategy(r)))?<p>Esta guía ya está en tu cuenta.</p>:
+     <button disabled={!loaded||busy} onClick={()=>void activate(r)}>Confirmo que funcionó y apruebo esta guía</button>}
    </div>:<p>Sin transiciones de navegación seguras para aprender de esta captura.</p>)}
-   <button onClick={()=>erase(i)}>Eliminar este recorrido</button></details>)}
+   <button onClick={()=>erase(i)}>Eliminar este recorrido local</button></details>)}
   <style>{".nsim .demoRow{display:grid;grid-template-columns:3em 1fr 1fr;gap:5px;padding:8px 4px;border-bottom:1px solid #ddd;font-size:14px}"}</style>
  </section>;
 }
@@ -133,36 +154,62 @@ export function DemoControl(props:Props){
   document.addEventListener("click",exit,true);window.addEventListener("pageshow",restore);
   return ()=>{document.removeEventListener("click",exit,true);window.removeEventListener("pageshow",restore);};
  },[props.scope]);
+ const {guides,revision,ready:loaded,busy,change,warning,refresh}=useNizaGuides(props.scope);
+ const choice=useRef<PendingGuide|undefined>(undefined);
+ const request=useRef(0);
+ useEffect(()=>()=>{request.current++;choice.current=undefined;},[props.scope]);
+ function persist(input:Parameters<typeof change>[0]){
+  if(busy)return;
+  if(!loaded){
+   note("No se han cargado las guías. Espera y repite la orden de aprobación o desactivación.");
+   if(warning)void refresh();
+   return;
+  }
+  const stamp=++request.current;
+  note("Verificando el cambio en tu cuenta…");
+  void change(input).then(ok=>{
+   if(stamp!==request.current||!currentScope(props.scope)||run.current)return;
+   note(!ok?"No pude confirmar el cambio. Revisa tus guías en Simulación.":
+    input.op==="approve"?"Guía guardada en tu cuenta":input.op==="remove"?"Guía eliminada de tu cuenta":
+    input.op==="enable"?"Guía reactivada":"Guía desactivada");
+  });
+ }
  function begin(who:Actor){
-  if(run.current||!currentScope(props.scope))return false;
+  if(run.current||busy||!currentScope(props.scope))return false;
   latest.current=undefined;
   previous.current=null;lastView.current="";note("");set(who);
   start.current=performance.now();run.current={actor:who,steps:[],at:Date.now(),partial:false};record(true);
   return true;
  }
- function discard(){latest.current=undefined;run.current=null;record(false);set(undefined);note("");}
+ function discard(){request.current++;choice.current=undefined;latest.current=undefined;run.current=null;record(false);set(undefined);note("");}
  useEffect(()=>connectDemonstration({
   screen:()=>currentScope(props.scope)?view(props.section,props.tab):"",
+  guides:()=>currentScope(props.scope)?guides:[],
   handle(order){
    if(!currentScope(props.scope))return false;
+   if(typeof order==="string")choice.current=undefined;
    if(order==="approve"){
     try{
      const list=readRuns(sessionStorage.getItem(key));
      if(!latest.current||run.current||list[0]?.at!==latest.current||list[0].actor!=="Profesional"||
        !approved(list,String(latest.current),Date.now()))return false;
-     sessionStorage.setItem(guideKey,String(latest.current));
-     note("Guía de demostración activa");return true;
+     persist({op:"approve",steps:strategy(list[0])});return true;
     }catch{return false;}
    }
-   if(order==="disable"){
-    try{sessionStorage.removeItem(guideKey);if(!run.current)note("Guía desactivada");return true;}catch{return false;}
-   }
    if(order==="teacher"||order==="attempt")return begin(order==="teacher"?"Profesional":"Niza");
-   if(!run.current)return false;
-   if(order==="finish")finish();else discard();
+   if(order==="finish"||order==="discard"){
+    if(!run.current)return false;
+    if(order==="finish")finish();else discard();
+    return true;
+   }
+   if(run.current||busy)return false;
+   if(!loaded){note("Aún no se han cargado las guías. Repite la orden cuando estén disponibles.");if(warning)void refresh();return true;}
+   const next=chooseGuide(order,guides,revision,choice.current);
+   choice.current=next.pending;
+   if(next.change)persist(next.change);else note(next.message);
    return true;
   }
- }),[props.section,props.tab,props.scope]);
+ }),[props.section,props.tab,props.scope,guides,revision,loaded,busy,warning]);
  function finish(partial=false){
   const r=run.current;if(!r)return;
   run.current=null;record(false);
@@ -245,9 +292,13 @@ export function DemoControl(props:Props){
    window.removeEventListener("pagehide",leave);
   };
  },[actor,running]);
+ if(!actor&&message)return createPortal(<div data-demo-control="" role="status" style={{position:"fixed",inset:"auto 8px 8px",zIndex:2147483646,background:"#103847",color:"white",padding:12,borderRadius:12,whiteSpace:"pre-line",maxHeight:"50vh",overflowY:"auto"}}>
+  {message} <a style={{color:"white",textDecoration:"underline"}} href={center}>Ver guías</a>{" "}
+  <button onClick={discard}>Cerrar</button>
+ </div>,document.body);
  if(!actor||!host)return null;
  return createPortal(<div data-demo-control="" style={{position:"fixed",bottom:8,left:8,zIndex:2147483646,background:"#103847",color:"white",padding:10,borderRadius:12,maxWidth:"calc(100% - 16px)",fontSize:14,display:"flex",alignItems:"center",flexWrap:"wrap",gap:10}}>
-  <span role="status">{message||(running?"● Registrando · ":"Demostración · ")+actor}</span>
+  <span role="status" style={{whiteSpace:"pre-line",maxHeight:"45vh",overflowY:"auto"}}>{message||(running?"● Registrando · ":"Demostración · ")+actor}</span>
   {message?<a style={{color:"white",textDecoration:"underline"}} href={center}>Volver al comparador</a>:running?
    <button onClick={()=>finish()} style={{padding:10}}>Detener y guardar</button>:
    <button style={{padding:10}} onClick={()=>{
