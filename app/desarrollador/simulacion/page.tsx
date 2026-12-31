@@ -4,6 +4,7 @@ import {useEffect,useState} from "react";
 import type {realPanel} from "@/app/niza-real-incidents";
 import {NizaVoiceIncidents} from "@/components/niza-voice-incidents";
 import NizaVoiceLibrary from "@/components/niza-voice-library";
+import {Demonstrations} from "@/components/niza-demonstration";
 import ConversationLab from "@/components/niza-conversation-lab";
 import {operationStages,tools,results,signals,browsers,modes,platforms,type Operation} from "@/lib/niza-operations";
 import {traceCodeLabels} from "@/lib/live-diagnostic-trace";
@@ -92,6 +93,7 @@ export default function SimulationPage(){
    <button onClick={()=>refresh(n=>n+1)}>Actualizar incidentes</button>
    {selection&&<button onClick={()=>{history.replaceState(null,"",location.pathname);select("");page(0);}}>Ver últimas 24 horas</button>}
   </header>
+  {!selection&&<Demonstrations/>}
   {!selection&&<NizaVoiceLibrary/>}
   <section><h2>{selection?"Operación seleccionada":"Últimas 24 horas"}</h2>
    {error?<p role="alert">{error}</p>:!report?<p>Consultando operaciones…</p>:<>

@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Demostraciones · 31 de diciembre de 2026
+
+El desarrollador prepara el recorrido en Simulación e inicia la captura en la aplicación. La fuente es declarada. Se comparan pasos permitidos y tiempos en sessionStorage, con hasta diez recorridos de quince minutos o doscientos pasos por pestaña. Sin reproducción operativa, texto libre ni entrenamiento. No se modifican GPT-Live 1.2, D1 ni R2.
+
 ## Preguntas y cortes en voz · 31 de diciembre de 2026
 
 En el recorrido 61ef336f se verificaron una creación y dos ediciones. El registro no revela qué cambió la primera. Una edición del mismo bloqueo sin motivo perdía el destino recién verificado. Ahora conserva la franja releída hasta el vencimiento original y no genera otra pregunta. Se mantienen las validaciones del servidor.
