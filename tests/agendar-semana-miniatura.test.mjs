@@ -74,10 +74,10 @@ test("la escala segmenta horas y cuartos al ampliar", () => {
   assert.deepEqual(gridTicks(8, 9, 15), [480, 495, 510, 525]);
   assert.deepEqual(gridTicks(20, 20, 15), []);
   const mini = readFileSync(new URL("../components/appointment-week-mini.tsx", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../components/appointment-week-mini.module.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
   assert.match(mini, /gridTicks\(startHour, endHour, expanded \? 15 : 30\)/);
   assert.match(mini, /aria-label="Citas de ese día"/);
   assert.match(css, /@container \(min-width: 52rem\)/);
   assert.match(css, /text-overflow: ellipsis/);
-  assert.match(css, /\.activeColumn \{ display: block; \}/);
+  assert.match(css, /\.appt-week-activeColumn \{ display: block; \}/);
 });
