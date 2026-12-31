@@ -1,4 +1,7 @@
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
+import { controlProof, watchToggle } from "./niza-ui-proof.ts";
+import { DIALOG_CLOSE, isCloseLabel } from "./live-cleanup.ts";
+import { watchWindow } from "./niza-window-proof.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint } from "./spoken-email.ts";
 import { normalizeLabel, pickButton, unaskedDestructive } from "./live-labels.ts";
 import { askVoiceConfirmation, openAlertDialogs, settleAlertDialog } from "./live-voice-confirm.ts";
@@ -25,6 +28,8 @@ export { liveComputerFunctions, liveComputerNames, LIVE_COMPUTER_INSTRUCTION } f
  */
 
 export type ComputerResult = {
+  visualVerified?: boolean;
+  closed?: boolean;
   uiIssue?: UiIssue;
   done?: boolean; pressed?: boolean; message: string; view?: string[]; more?: string; changed?: string[];
   options?: string[]; candidates?: string[]; needsVoiceConfirmation?: boolean; confirmationId?: string; question?: string;
@@ -699,6 +704,9 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     return await afterAction(before, `Desplegué «${label}»: ${options.length} opciones a la vista.`, { pressed: true, options });
   }
   const detailFdi = args.double === true && !args.hover ? el.closest("[data-tooth-cell]")?.getAttribute("data-tooth-cell") : null;
+  const layer = !args.hover && !args.double ? (openPanel() ?? activeDialog()) : null;
+  const close = layer?.contains(el) && (el.matches(DIALOG_CLOSE) || isCloseLabel(label)) ? watchWindow(layer) : undefined;
+  const toggle = !args.hover && !args.double ? watchToggle(el) : undefined;
   await humanClick(el, { double: args.double === true, hover: args.hover === true });
   if (!args.hover) {
     const warning = await settleAlertDialog(dialogs, approved, likelyAsks(label) ? 1200 : 300);
@@ -721,6 +729,13 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     const invalid = el.form.querySelector<HTMLElement>(":invalid, [aria-invalid=true]");
     if (invalid) return {...result,done:false,uiIssue:"ui_form_invalid",message:"Formulario pendiente. Revisa " + elementLabel(invalid) + ". " + ((invalid as HTMLInputElement).validationMessage || "")};
   }
+  if (close) {
+    const gone = await close();
+    if (!gone) return {...result,done:false,closed:false,visualVerified:false,message:"No se verificó el cierre. Inspecciona la ventana sin volver a pulsar."};
+    result.closed = true;
+    result.visualVerified = true;
+    if (!check) return result;
+  }
   if (check) {
     if (!check.verified && args.double === true) {
       const shot = snapshot({ maxLines: VIEW_LINES });
@@ -730,6 +745,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
     return { ...result, done: check.verified, verified: check.verified, ...(check.uiIssue?{uiIssue:check.uiIssue}:{}), ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), message: result.message + check.note };
   }
   // El foco cambia con cualquier clic: por sí solo no prueba que haya pasado algo.
+  if (toggle && !tabs.opened) return {...result,...await toggle()};
   if (!args.hover && !tabs.opened && result.changed?.every(line => line === NO_CHANGE || line.startsWith("foco en ")) && !el.matches(CONTROL))
     return wasActive ? { ...result, message: `«${label}» ya estaba activo; la pantalla sigue igual.` }
       : { ...result, verified: false, message: result.message + " No se ve ningún cambio en pantalla: no afirmes que resultó ni repitas el mismo clic. Si era algo que se abre en grande prueba double=true; si falta un dato, revisa view." };
@@ -803,8 +819,9 @@ async function typeText(args: Record<string, unknown>, approved: boolean): Promi
     if (pressed.needsVoiceConfirmation || pressed.done === false) { before.watch.stop(); return pressed; }
   }
   const result = await afterAction(before, mode === "clear" ? `Vacié «${label}».` : `Escribí en «${label}»${args.enter === true ? " y pulsé Enter" : ""}.${emailHint}`);
-  const problem = expected !== undefined && args.enter !== true && inputProblem(el as Control, expected);
-  return problem ? {...result,done:false,message:problem} : result;
+  if (expected === undefined || args.enter === true) return result;
+  const value = expected;
+  return {...result,...await controlProof(el, () => inputProblem(el as Control, value))};
 }
 
 // ——— Teclas ———
@@ -897,8 +914,10 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     // La app pide revisar antes de guardar: no falló, falta la respuesta del profesional.
     const review = activeDialog();
     if (review && result.changed?.some(line => line.startsWith("se abrió: "))) return { ...result, message: `Elegí «${picked.match.label}» en «${label}» y la app abrió «${dialogName(review)}»: todavía NO está guardado. Lee lo que dice y pregunta si lo confirma; según su respuesta pulsa el botón que corresponde.` };
-    const problem = inputProblem(el as unknown as Control, option.value);
-    return problem || el.selectedIndex !== picked.match.index ? {...result,done:false,message:problem || "La selección no se conservó."} : result;
+    const index = picked.match.index;
+    // El DOM y los tipos de Workers difieren en la sobrecarga remove de select.
+    return {...result,...await controlProof(el as unknown as HTMLElement, () => inputProblem(el as unknown as Control, option.value) ||
+      (el.selectedIndex === index ? undefined : "La selección no se conservó."))};
   }
   if (el.getAttribute("role") === "radiogroup") {
     const radios = Array.from(el.querySelectorAll<HTMLElement>('[role="radio"], input[type="radio"]')).filter(visible);
@@ -911,8 +930,8 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
     const before = fingerprint();
     await humanClick(radio);
     const result = await afterAction(before, `Elegí «${picked.match.label}» en «${label}».`);
-    const checked = radio instanceof HTMLInputElement ? radio.checked : radio.getAttribute("aria-checked")==="true";
-    return radio.isConnected && checked ? result : {...result,done:false,message:"No pude comprobar la opción marcada."};
+    return {...result,...await controlProof(radio, () =>
+      (radio instanceof HTMLInputElement ? radio.checked : radio.getAttribute("aria-checked")==="true") ? undefined : "No pude comprobar la opción marcada.")};
   }
   const previousOptions = new Set(Array.from(document.querySelectorAll<HTMLElement>(OPTION)).filter(visible));
   // Lista de la app (Radix/Base UI): se abre con un clic, se busca la opción en el menú que aparece y se pulsa.

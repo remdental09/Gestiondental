@@ -1,8 +1,10 @@
 # Estado del proyecto
 
-## Demostraciones · 31 de diciembre de 2026
+## Coordinación, demostraciones y control de pantalla · 31 de diciembre de 2026
 
-El desarrollador prepara el recorrido en Simulación e inicia la captura en la aplicación. La fuente es declarada. Se comparan pasos permitidos y tiempos en sessionStorage, con hasta diez recorridos de quince minutos o doscientos pasos por pestaña. Sin reproducción operativa, texto libre ni entrenamiento. No se modifican GPT-Live 1.2, D1 ni R2.
+Se mantiene GPT-Live 1.2. En Simulación, el desarrollador compara hasta diez recorridos por pestaña. Cada uno se limita a quince minutos o doscientos pasos tipificados. Las guías aprobadas caducan a las ocho horas y solo orientan la búsqueda de controles. No se reproducen escrituras ni se entrena el modelo. El puntero acompaña el desplazamiento en PC con pantalla. La inspección local precede a la asistencia visual autorizada. Una prueba de visibilidad no valida persistencia.
+
+La pausa conserva en memoria la fase del paso interrumpido durante quince minutos, con invalidación por sesión y ficha. Un recibo tardío actualiza ese paso. Continuar no autoriza repetir efectos. En chat se espera el turno pendiente para una continuación segura. Los otros cambios quedan editables. Validación física de voz, cámara compartida y Safari pendiente en consulta.
 
 ## Preguntas y cortes en voz · 31 de diciembre de 2026
 

@@ -38,7 +38,10 @@ export async function GET(request:Request){
   if(!user||!managesSpace(user)||!isDeveloperEmail(user.email,(env as unknown as {DEVELOPER_EMAILS?:string}).DEVELOPER_EMAILS))
     return json({error:"Acceso no permitido."},403);
   const params=new URL(request.url).searchParams;
-  if(params.get("simulation")==="access")return json({authorized:true});
+  if(params.get("simulation")==="access"){
+    const demoScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([user.userId,personalIdOf(user)])));
+    return json({authorized:true,demoScope});
+  }
   try{
     if(!env.DB)return json({error:"Diagnóstico no disponible."},503);
     if(params.get("learning")==="1")return json(await readLearning(env.DB));

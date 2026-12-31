@@ -5,6 +5,7 @@ import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.
 import { spokenPhone, spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
 import { watchWindow } from "./niza-window-proof.ts";
+import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, hasUnsavedTyping, isCloseLabel } from "./live-cleanup.ts";
 import { pendingVoiceConfirmation, revokeVoiceQuestion, askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
@@ -19,8 +20,8 @@ import { isMenu, lastExpanded, noteExpanded, openPanel, panelTitle, panelTrigger
 import { opensAsList } from "./live-select-list.ts";
 import { screenTooth, toothButton, toothFromLabel, toothOnScreen, type ScreenTooth } from "./live-tooth-target.ts";
 import { settleScreen } from "./live-settle.ts";
-import { showAct } from "./live-showcase.ts";
-import { moveUiScroll, revealUiElement, type ScrollAmount, type ScrollDirection } from "./live-scroll-control.ts";
+import { actTurn, showAct, showcaseActive } from "./live-showcase.ts";
+import { moveUiScroll, revealUiElement, uiScrollBehavior, type ScrollAmount, type ScrollDirection } from "./live-scroll-control.ts";
 import { openNewTab, popupBlockedMessage, trackNewTabs } from "./live-popup.ts";
 import { changeZoom } from "./live-zoom.ts";
 import { adjustOpenImage, zoomScreenWithImage } from "./live-image-view.ts";
@@ -148,7 +149,8 @@ export function openOutside(el: HTMLElement): "opened" | "blocked" | null {
 }
 /** Señalar un elemento (un pago, una fila): lo trae a la vista y lo marca un momento con un contorno. No cambia nada. */
 export function pointAt(el: HTMLElement, scroll = true) {
-  if (scroll) el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  if (scroll) el.scrollIntoView?.({ block: "center", behavior: uiScrollBehavior() });
+  if (showcaseActive()) { void showAct(el, "point"); return; }
   if (!el.style) return;
   const before = { outline: el.style.outline, offset: el.style.outlineOffset };
   el.style.outline = "3px solid #594775"; el.style.outlineOffset = "2px";
@@ -383,7 +385,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   if (ambiguous) return { done: false, buttons: ambiguous, message: "Hay varios controles parecidos: " + ambiguous.join(", ") + ". Pregunta cuál." };
   if (!match) return { done: false, message: "No veo un control «" + wanted + "» en esta pantalla. " + (activeDialog() && controls.length ? "Las cajas de esta ventana son: " + controls.slice(0, 40).map(control => cleanLabel(control.label)).join(", ") + "." : "Usa list_buttons o abre antes la sección.") };
   const target = controls[match.index].element;
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  target.scrollIntoView({ block: "center", behavior: uiScrollBehavior() });
   void showAct(target, "write");
   // Lista o caja: la app sabe cuál es. Niza no tiene que acertar entre select_option y fill_field.
   if (target instanceof HTMLSelectElement) {
@@ -397,9 +399,10 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
     if (option.matches(":disabled")) return {done:false,message:"La opción está desactivada."};
     setNativeValue(target, option.value);
     await new Promise(resolve => setTimeout(resolve, 200));
-    const problem = inputProblem(target, option.value);
-    if (problem) return { done:false, message:problem };
-    return { done: true, message: "Elegí «" + picked.match.label + "» en «" + controls[match.index].label + "»." };
+    const index = picked.match.index;
+    const proof = await controlProof(target, () => inputProblem(target, option.value) ||
+      (target.selectedIndex === index ? undefined : "La selección no se conservó."));
+    return { done: true, message: "Elegí «" + picked.match.label + "» en «" + controls[match.index].label + "».", ...proof };
   }
   if (name === "select_option") return { done: false, message: "«" + controls[match.index].label + "» no es una lista desplegable; usa fill_field." };
   const typed = typeof args.text === "string" ? args.text.slice(0, 4000) : "";
@@ -407,9 +410,8 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
   if (text === null) return { done: false, message: fieldProblem(target as unknown as { type?: string }, controls[match.index].label, typed) };
   setNativeValue(target, text);
   await new Promise(resolve => setTimeout(resolve, 150));
-  const problem = inputProblem(target, text);
-  if (problem) return { done:false, message:problem };
-  return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." + (text && isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? " " + emailConfirmHint(text) : "") };
+  const proof = await controlProof(target, () => inputProblem(target, text));
+  return { done: true, message: "Escribí el texto en «" + controls[match.index].label + "»." + (text && isEmailField(target as unknown as { type?: string }, controls[match.index].label) ? " " + emailConfirmHint(text) : ""), ...proof };
 }
 
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
@@ -435,6 +437,7 @@ export const useWindowClose = { done:false, pressed:false, message:"Hay trabajo 
 const topLayer = () => openPanel() ?? activeDialog();
 
 export async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
+  const turn = actTurn();
   if(args.minimize===true&&args.all===true)return {done:false,closed:false,message:"Elige entre minimizar y cerrar todo."};
   const closed: string[] = [];
   let verifiedAll=true;
@@ -443,6 +446,7 @@ export async function closeTopWindow(args: Record<string, unknown>, approved: bo
   if (!layer && !section) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
   // all = «cierra todo»: de la de más arriba a la de más abajo, hasta la primera que no se pueda cerrar sin preguntar.
   while ((layer || section) && closed.length < 8) {
+    if (turn !== actTurn()) return { done:false, cancelled:true, closed:false, message:"Se detuvo el cierre. Revisa la ventana que sigue abierta." };
     const { title, ...result }: UiResult & { title: string } = layer ? await closeLayer(layer, args, approved) : await foldSection(section!);
     if (!result.closed) return closed.length && !result.needsVoiceConfirmation ? { ...result, message: "Cerré " + closed.join(", ") + ". " + result.message } : result;
     if (args.all !== true) return result;
@@ -460,6 +464,8 @@ export async function closeTopWindow(args: Record<string, unknown>, approved: bo
 /** Una sección desplegada dentro de la página (Documentación): se pliega con el mismo botón que la abrió. */
 async function foldSection(button: HTMLElement): Promise<UiResult & { title: string }> {
   const title = buttonLabel(button);
+  if (showcaseActive() && (!await showAct(button, "close") || !button.isConnected || topLayer() || button.getAttribute("aria-expanded") !== "true"))
+    return { title, done: false, closed: false, cancelled: true, message: "Se interrumpió el cierre de la sección." };
   button.click();
   await settleScreen({ minMs: 60, quietMs: 100 });
   const shut = !button.isConnected || button.getAttribute("aria-expanded") !== "true";
@@ -473,11 +479,15 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
   // El «sí» vale solo para la ventana por la que se preguntó: si encima quedó otra, se vuelve a preguntar por esa (Codex, PR 937).
   if (layer.getAttribute("data-live-busy") === "true")
     return { title, done:false, closed:false, message:"La ventana sigue procesando el dictado o guardando. Espera a que termine." };
+  const interrupted = { title, done:false, closed:false, cancelled:true, message:"Se interrumpió el cierre. Comprueba la ventana activa." };
+  const changed = (control: HTMLElement) => !control.isConnected || control.matches(":disabled") || topLayer() !== layer ||
+    layer.getAttribute("data-live-busy") === "true";
   const minimize = !panel && layer.querySelector<HTMLButtonElement>('button[data-live-minimize="budget"]');
   if(args.minimize===true&&!minimize)return {title,done:false,closed:false,message:"Esta ventana no admite minimizar. Sigue abierta."};
   if(minimize&&(args.minimize===true||hasUnsavedTyping(layer)||layer.getAttribute("data-live-dirty")!=="false")){
     if(closeAskedFor)revokeVoiceQuestion(closeAskedFor.offer.confirmationId);
     closeAskedFor=null;
+    if(showcaseActive() && !minimize.disabled && (!await showAct(minimize, "close") || changed(minimize) || !layer.contains(minimize))) return interrupted;
     const disappeared=watchWindow(layer);
     if(!minimize.disabled)minimize.click();
     const minimized=await disappeared();
@@ -497,10 +507,14 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
     return { title, ...offer };
   }
   if (prior) revokeVoiceQuestion(prior.offer.confirmationId);
-  const disappeared=watchWindow(layer);
   const closer = layer.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
     ?? Array.from(layer.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
   const trigger = panel ? panelTrigger(layer) : null;
+  const control = closer ?? (trigger && !isMenu(layer) ? trigger : null);
+  if (control && showcaseActive() && (!await showAct(control, "close") || changed(control) ||
+      (closer ? !layer.contains(closer) : panelTrigger(layer) !== trigger) ||
+      (!confirmed && !(panel && isMenu(layer)) && hasUnsavedTyping(layer)))) return interrupted;
+  const disappeared=watchWindow(layer);
   if (closer) closer.click();
   else if (trigger && !isMenu(layer)) trigger.click();
   else layer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
@@ -586,7 +600,7 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
   if (needsSpokenYes(target.element, target.label) && !approved) return askVoiceConfirmation("press_button", args, "Voy a pulsar «" + target.label + "»" + (target.context ? " en " + target.context : "") + ". ¿Lo hago?");
   // En el computador el puntero de Niza llega antes de pulsar (lib/live-showcase.ts); la comprobación de abajo va después de esa espera.
   if (!opensOutside(target.element)) {
-    target.element.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.element.scrollIntoView({ block: "center", behavior: uiScrollBehavior() });
     if (!await showAct(target.element, "click")) return { pressed: false, message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
   }
   if (!target.element.isConnected || !visible(target.element) || target.element.matches(":disabled") || target.element.closest('[aria-disabled="true"]')) {
@@ -607,6 +621,8 @@ export async function runLiveUi(name: string, args: Record<string, unknown>, app
 
 /** Pulsa el botón ya elegido y espera lo que la app muestra como resultado. */
 async function pressFound(target: { label: string; element: HTMLElement }, dialog: HTMLElement | undefined, args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
+  const toggle = watchToggle(target.element);
+  const closed = dialog?.contains(target.element) && (target.element.matches(DIALOG_CLOSE) || isCloseLabel(target.label)) ? watchWindow(dialog) : undefined;
   // Las pestañas (Radix) reaccionan al botón del ratón al presionar, no solo al clic.
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window }));
   const dialogsBefore = openAlertDialogs();
@@ -624,8 +640,10 @@ async function pressFound(target: { label: string; element: HTMLElement }, dialo
       if (sent) {
         // Enviado: la ventana ya solo muestra el resultado. Se cierra sola para no dejarla tapando la pantalla del micrófono.
         const closer = dialog?.querySelector<HTMLElement>(DIALOG_CLOSE);
+        const disappeared = closer && dialog instanceof HTMLElement ? watchWindow(dialog) : undefined;
         closer?.click();
-        return { pressed: true, done: true, closed: !!closer, message: sent + (closer ? " Cerré la ventana del correo; el envío queda marcado en la cita." : "") };
+        const closed = !!disappeared && await disappeared();
+        return { pressed: true, done: true, closed, visualVerified: closed, message: sent + (closed ? " Cerré la ventana del correo; el envío queda marcado en la cita." : " No pude comprobar el cierre de la ventana. No repitas el envío.") };
       }
       const recipient = dialog?.querySelector('[data-testid="appointment-mail-recipient"]')?.textContent?.trim();
       if (recipient && !/\b(enviar|reenviar) a\b/.test(normalizeLabel(target.label))) {
@@ -659,6 +677,11 @@ async function pressFound(target: { label: string; element: HTMLElement }, dialo
   else await settleScreen({ minMs: 60, quietMs: 100 });
   noteExpanded(target.element);
   const state = target.element.getAttribute("aria-pressed") ?? target.element.getAttribute("aria-expanded") ?? target.element.getAttribute("aria-selected") ?? undefined;
+  if (closed) {
+    const gone = await closed();
+    return {pressed:true, done:gone, closed:gone, visualVerified:gone, message:gone ? "La ventana se cerró." : "No se verificó el cierre. Inspecciona la ventana sin volver a pulsar."};
+  }
+  if (toggle) return { pressed: true, state, message: "Pulsé «" + target.label + "».", ...await toggle() };
   return { pressed: true, state, message: "Pulsé «" + target.label + "»." };
 }
 
@@ -807,7 +830,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   formGuide = { ...progress.guide, ...(plan.guide.pending ? { pending: plan.guide.pending } : {}) };
   if (plan.askTarget) formGuide.asked = undefined;
   const first = entries.find(entry => entry.box.label === (progress.asked ?? plan.writes[0]?.label));
-  first?.element.scrollIntoView({ block: "center", behavior: "smooth" });
+  first?.element.scrollIntoView({ block: "center", behavior: uiScrollBehavior() });
   const message = plan.askTarget ? `¿En qué caja lo pongo? ${plan.askTarget.options.join(", ")}.`
     : problems.length ? problems[0]
     : progress.done ? "Listo. " + (emailWritten ? emailConfirmHint(emailWritten) + " " : "") + progress.summary

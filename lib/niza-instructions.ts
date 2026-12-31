@@ -28,7 +28,7 @@ import { EVOLUTION_ENGINE_INSTRUCTION } from "./live-evolution-guide.ts";
 import { NIZA_VOCABULARY_INSTRUCTION } from "./dictation/clinical-glossary.ts";
 import { activeNizaRules, NIZA_RULES_HEADER, ruleLine } from "./niza-rules.ts";
 
-type EngineScope = Exclude<NizaEngine, "directo">;
+type EngineScope = NizaEngine;
 export type InstructionScope = "base" | EngineScope | EngineScope[];
 export type InstructionSection = { engines: InstructionScope; text: string };
 

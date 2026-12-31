@@ -24,7 +24,7 @@ type Outcome=Record<string,unknown>;
 const visualTools=new Set(["find_ui_element","scroll_to_element","click","press_button","type_text","fill_field","fill_form","select_option","choose_option","scroll_screen","focus_field"]);
 const observations=new Set(["look_at_screen","get_screen_state","list_buttons","read_screen","read_form","get_form_outline"]);
 export function visualObstacle(tool:string,r:Outcome){
-  if(r.cancelled||r.pressed===true||r.inProgress||r.partial||r.blocked||r.needsVoiceConfirmation||
+  if(r.cancelled||r.pressed===true||r.visualVerified!==undefined||r.inProgress||r.partial||r.blocked||r.needsVoiceConfirmation||
     r.needsConfirmation||r.needsClarification||r.question||r.confirmationId||r.error||r.uncertain||r.saved||
     r.sent||r.appNotice||r.verificationFailed||r.verified!==undefined||r.popupBlocked||r.nextQuestion||
     r.askTarget||r.alreadyRegistered||Number(r.httpStatus??r.status)>=400||
@@ -47,6 +47,24 @@ export function obstacleCode(message:string){
 }
 type Lookup=()=>{ref:string;label:string;context:string;kind:string;inView:boolean}|undefined;
 const maxMs=12000;
+// Mantener las mismas condiciones de privacidad desde la primera lectura hasta
+// la última imagen. Revocar el clon, no la autorización de la jornada.
+const privateSurface = () => document.hidden || !!document.querySelector(
+  'input[type="password"]:not([hidden]),input[autocomplete~="one-time-code"],[data-niza-private]');
+function monitorSurface(allowed:()=>boolean, stop:()=>void) {
+  const check=()=>{try{if(!allowed())stop();}catch{stop();}};
+  const changes=typeof MutationObserver==="function"&&document.documentElement ? new MutationObserver(check) : null;
+  changes?.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["type","autocomplete","hidden","data-niza-private"]});
+  document.addEventListener?.("visibilitychange",check);
+  window.addEventListener?.("pagehide",stop);
+  const poll=setInterval(check,120);
+  return ()=>{
+    clearInterval(poll);
+    changes?.disconnect();
+    document.removeEventListener?.("visibilitychange",check);
+    window.removeEventListener?.("pagehide",stop);
+  };
+}
 async function framesSent(sender:RTCRtpSender){
   if(typeof sender.getStats!=="function")return undefined;
   try{
@@ -72,6 +90,7 @@ export class VisualRescue {
   private live?:MediaStreamTrack;
   private video?:RTCRtpTransceiver;
   private timer?:ReturnType<typeof setTimeout>;
+  private unwatch?:()=>void;
   private key="";
   private epoch=0;
   private usedTurn?:number;
@@ -155,6 +174,7 @@ export class VisualRescue {
   private capture?:ReturnType<VisualBackup["start"]>;
   private incident?:{tool:string;turn:number;measure:Measure};
   stop(status:"unresolved"|"retry_ok"|"rescue_timeout"="unresolved"){
+    this.unwatch?.();this.unwatch=undefined;
     const incident=this.incident;
     this.incident=undefined;
     incident?.measure.endStall(status);
@@ -220,14 +240,26 @@ export class VisualRescue {
       const reason=obstacle && (tool==="find_ui_element"&&Number(result.total)>1?"ui_many":
         result.uiIssue==="ui_stale"?"ui_stale":obstacleCode(String(result.message)));
       const pending=this.incident;
+      if(this.live && observations.has(tool) && !obstacle && (
+        result.verified===true || result.visualVerified===true || result.needsConfirmation || result.needsClarification ||
+        result.question || result.partial || result.uncertain || result.cancelled
+      )){
+        this.stop();
+        return output;
+      }
       if(pending && (pending.turn!==turn||!observations.has(tool)||result.blocked||result.error||result.needsVoiceConfirmation)){
         // Un paso exitoso de la misma herramienta no demuestra que la tarea clínica haya terminado.
         const ok=pending.turn===turn&&pending.tool===tool&&!obstacle&&!result.blocked&&!result.error&&!result.partial&&
           !result.inProgress&&!result.uncertain&&!result.needsConfirmation&&!result.needsVoiceConfirmation&&!result.needsClarification&&
-          (tool==="find_ui_element"?Number(result.total)>0:result.done===true||result.pressed===true);
+          !result.cancelled&&!result.popupBlocked&&result.verified!==false&&result.visualVerified!==false&&
+          (tool==="find_ui_element"?Number(result.total)===1:
+            result.verified===true||result.visualVerified===true||result.done===true&&!result.pressed);
         if(this.capture&&pending.turn===turn&&tool!=="stop_ui_actions"&&!result.cancelled&&!result.blocked&&!result.needsVoiceConfirmation){
+          // En el par de capturas, effect registra el paso ejecutado (incluido el clic).
+          // La resolución del incidente sigue requiriendo la prueba independiente de arriba.
           try{await this.capture.follow(tool,args??{},!obstacle&&!result.error&&!result.partial&&!result.uncertain&&
-            !result.inProgress&&result.verified!==false&&(result.done===true||result.pressed===true));}catch{}
+            !result.inProgress&&!result.popupBlocked&&result.verified!==false&&result.visualVerified!==false&&
+            (result.visualVerified===true||result.verified===true||result.done===true));}catch{}
           if(this.incident!==pending||!current()){if(this.incident===pending)this.stop();return output;}
         }
         this.stop(ok?"retry_ok":"unresolved");
@@ -237,7 +269,8 @@ export class VisualRescue {
         // Un diálogo que aparece tras un clic puede estar en animación.
         // Releer una vez la referencia antes de iniciar el rescate, sin otro clic.
         let hit=lookup();
-        if(!hit&&search&&filtered&&current()){
+        const named = filtered || typeof args?.label==="string" && !!args.label.trim()&&!args.ref&&!args.expect;
+        if(!hit&&named&&current()){
           await new Promise(resolve=>setTimeout(resolve,180));
           if(!current()||document.hidden||this.live)return output;
           hit=lookup();
@@ -260,8 +293,7 @@ export class VisualRescue {
       if((!this.video&&!this.backup?.authorized())||(!source&&!bridge))return output;
       if(bridge&&this.state!=="desktopReady"&&!this.live){this.stop();return output;}
       const valid=()=>source?this.valid(source)&&(!this.combined||this.backup?.authorized()===true):!!bridge&&this.bridge===bridge&&document.hasFocus();
-      if(document.hidden||document.querySelector('input[type="password"]:not([hidden])')||
-        !valid()){this.stop();return output;}
+      if(privateSurface()||!current()||!valid()){this.stop();return output;}
       if(this.live){
         if(!observations.has(tool)||result.needsVoiceConfirmation||result.blocked||result.error||turn!==this.usedTurn)this.stop();
         return output;
@@ -273,12 +305,12 @@ export class VisualRescue {
       const frames=this.frames;
       const track=frames?.track??source!.clone();
       this.live=track;
+      const safe=()=>this.live===track&&current()&&!privateSurface()&&valid()&&track.readyState==="live";
+      this.unwatch=monitorSurface(safe,()=>{if(this.live===track)this.stop();});
       this.set("sharing");
       track.addEventListener("ended",()=>{if(this.live===track)this.stop();},{once:true});
       this.timer=setTimeout(()=>this.stop("rescue_timeout"),maxMs);
       if(frames&&(!await frames.ready||this.live!==track))return output;
-      const safe=()=>this.live===track&&current()&&!document.hidden&&valid()&&
-        !document.querySelector('input[type="password"]:not([hidden])');
       if(!safe()){this.stop();return output;}
       // Una pista local independiente nunca se adjunta al emisor.
       if(this.incident&&this.backup?.authorized())try{

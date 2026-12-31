@@ -48,6 +48,7 @@ import { ClinicalContext } from "@/lib/live-clinical-context";
 import { recoverAction } from "@/lib/niza-recovery";
 import { AGENDA_CHANGED } from "@/components/next-controls";
 import { LiveOrchestrator, operationPhase } from "@/lib/live-orchestrator";
+import { conDemostracion, demoOrder, ordenDemostracion } from "@/lib/niza-demonstration";
 import { LiveResponseGate, liveProviderErrorCode, liveProviderErrorField } from "@/lib/live-response-gate";
 import { liveRequestSummary, waitForLiveRequest, waitForLiveTrack, createLiveVoiceTransport, LiveStartupTiming, liveCommandId, liveResumeEvents, type StartupTiming, type LiveServerTiming } from "@/lib/live-startup";
 import { NizaTextChannel, type NizaChannel } from "@/lib/niza-text-channel";
@@ -100,7 +101,7 @@ import { HandChangeWatch } from "@/lib/live-hand-change";
 import { BUTTON_STOP_NOTICE, DoubleEscape, HUMAN_STOP_NOTICE, humanTakesOver } from "@/lib/live-human-stop";
 import { showStopButton } from "@/lib/live-stop-button";
 import { type StopSource, type ResponseOrigin, LiveStopLedger, STOPPED_CALL_MESSAGE, stopNoticeForScreen, stopOutcome } from "@/lib/live-stop-ledger";
-import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork, continueMotion, relativeStep } from "@/lib/live-order-resume";
+import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork, continueMotion, relativeStep, resumeTask, safeChatInterruption } from "@/lib/live-order-resume";
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
@@ -175,7 +176,7 @@ import { activePanelVisible, bringPointIntoView } from "@/lib/live-focus";
 import { QUIET_MS, settleScreen } from "@/lib/live-settle";
 import { bookingUtterance, presentScreenActivity, resultTarget, screenActivity, screenReferenceLines } from "@/lib/live-screen-activity";
 import { addStep, endStep, stepFor, stepState, type LiveStep } from "@/lib/live-steps";
-import { cancelPendingAct, setShowcase } from "@/lib/live-showcase";
+import { cancelPendingAct, setShowcase, showAct } from "@/lib/live-showcase";
 import { mobileThinking, mobileToolProgress, mobileToolResult, mobileResponseFinished, type MobileProgress } from "@/lib/live-mobile-progress";
 import { changeZoom, currentZoom, ZOOM_EVENT } from "@/lib/live-zoom";
 import { zoomScreenWithImage } from "@/lib/live-image-view";
@@ -358,6 +359,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [draft,setDraft] = useState<EvolutionDraft | null>(null);
   const draftRef = useRef<EvolutionDraft | null>(null);
   const orchestratorRef = useRef(new LiveOrchestrator());
+  const interruptedTask = orchestratorRef.current.continuity;
+  useEffect(()=>{interruptedTask.clear();},[interruptedTask,taskScope,screen?.patientId]);
   const monitorRef = useRef<ClinicalMonitor | null>(null);
   const [diagnosticMessage,setDiagnosticMessage]=useState("");
   const diagnosticSequence=useRef(0);
@@ -399,6 +402,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     // Mientras habla de nuevo y aún no se sabe si es ruido o una orden, la anterior queda sin vigencia para escribir.
     const next=step({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current});
     heldFinalRef.current=next.final;
+    if(next.turn!==budgetTurnRef.current && next.text.trim()) interruptedTask.interrupt(handoffScope.current,true);
     if(next.turn!==budgetTurnRef.current&&utteranceRef.current&&!onlyCourtesy(utteranceRef.current))lastOrderTurnRef.current=budgetTurnRef.current;
     rememberHeard(heardTurnsRef.current,next.turn,next.text);
     budgetTurnRef.current=next.turn;budgetTranscriptFinalRef.current=next.final&&!next.fresh;if(next.text!==utteranceRef.current&&withdrawsReviewSave(next.text))reviewWithdrawalsRef.current++;
@@ -468,11 +472,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const lastMotion = useRef<{at:number; resume:(turn:number,pause:number)=>void}|null>(null);
   const localStep = useRef<{turn:number; direction:string; result:Awaited<ReturnType<typeof runLiveUi>>}|null>(null);
   const pauseUiControl = (source: StopSource = "stop_tool") => {
-    rescue.stop();
-    appointmentEmailSession.current.pending=undefined;
     const prior=stopLedgerRef.current.stopSource;
     stopLedgerRef.current.stop(source);
     cancelPendingAct();
+    rescue.stop();
+    appointmentEmailSession.current.pending=undefined;
+    if(prior==="stop_queue")interruptedTask.interrupt(handoffScope.current);
+    if(nextChat.current && source!=="stop_tool"){
+      nextChat.current=null;queuedChatRef.current=null;setChatConnecting(false);
+      if(chatConnectTimerRef.current!==null)window.clearTimeout(chatConnectTimerRef.current);
+      chatConnectTimerRef.current=null;
+    }
     localStep.current=null;
     orderAfterStopRef.current.stop();
     const result = stopUiActions();
@@ -481,6 +491,15 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     return result;
   };
   const resumeUiControl = (words="") => {
+    if(resumeTask(words) && !callResumeConfirmationPendingRef.current){
+      const marker=interruptedTask.resume(handoffScope.current,budgetTurnRef.current);
+      const channel=channelRef.current;
+      if(marker && !textTransportRef.current && channel?.readyState==="open") {
+        // Solo estado técnico y fase. La conversación mantiene los datos en su motor.
+        try { for(const event of liveResumeEvents(JSON.stringify(marker),crypto.randomUUID())) channel.send(JSON.stringify(event)); }
+        catch { setNavigationMessage("Revisa el estado de la tarea antes de continuar."); }
+      }
+    }
     if(uiPausedRef.current){
       notePause("pause_released");
       const motion=lastMotion.current;
@@ -634,6 +653,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const [chatBusy, setChatBusy] = useState(false);
   const chatBusyRef = useRef(false);
   const queuedChatRef = useRef<string | null>(null);
+  const nextChat = useRef<{scope:number;space:string;patient?:number|null;edit:number;conversation:string|null;at:number}|null>(null);
   const chatConnectTimerRef = useRef<number | null>(null);
   const chatResponseTimerRef = useRef<number | null>(null);
   const liveStartedRef = useRef(false);
@@ -734,6 +754,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     const text=queuedChatRef.current, channel=channelRef.current;
     if (!text || !chatOpenRef.current || !textTransportRef.current || chatBusyRef.current || !channel || channel.readyState!=="open" || !liveStartedRef.current || voiceStatusRef.current!=="connected" || !requestChatResponseRef.current) return;
     if (workingNow()) return;
+    const next=nextChat.current;
+    if(next){
+      nextChat.current=null;
+      if(next.scope!==handoffScope.current || next.space!==taskScopeRef.current ||
+         next.patient!==screenRef.current?.patientId || next.edit!==navigationRevision() ||
+         next.conversation!==archive.selectedId() || Date.now()-next.at>30000 || document.hidden){
+        queuedChatRef.current=null; setChatConnecting(false);
+        setError("Cambió el contexto o venció la espera. Revisa el mensaje antes de enviarlo.");
+        return;
+      }
+    }
     // Claim before the first send: never replay a potentially executed clinical command.
     queuedChatRef.current=null; setChatConnecting(false);
     if (chatConnectTimerRef.current!==null) window.clearTimeout(chatConnectTimerRef.current);
@@ -781,10 +812,35 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   };
   const submitChat = (message = chatText) => {
     const text=message.trim();
-    if (text && chatBusyRef.current && isStopUiOrder(text)) {
+    if(text && chatOpenRef.current && !queuedChatRef.current && !archive.loading && archive.selectedId() &&
+       ordenDemostracion(text,browserDeveloperRef.current)){
+      if(chatBusyRef.current)pauseUiControl("stop_chat");
+      setChatText(""); setError(""); return;
+    }
+    if (text && (chatBusyRef.current||nextChat.current) && isStopUiOrder(text)) {
       const { stopped } = pauseUiControl("stop_chat");
       setChatText("");
       setUiStopNotice(stopped ? "Desplazamiento detenido. Las operaciones clínicas ya enviadas pueden seguir en curso." : "Control de pantalla pausado.");
+      return;
+    }
+    // Un pedido explícito interrumpe la pantalla inmediatamente. La conversación escrita
+    // acepta un solo turno a la vez. Nunca poner en espera un «sí» ni reenviar la orden anterior.
+    if(text && text.length<=4000 && chatOpenRef.current && chatBusyRef.current && resumesWork(text) &&
+       !queuedChatRef.current && !archive.loading && archive.selectedId() && voiceStatusRef.current==="connected"){
+      pauseUiControl("stop_chat");
+      if(!safeChatInterruption(text)){
+        setUiStopNotice("Tarea pausada. Revisa el resultado pendiente antes de enviar la nueva orden. El texto sigue en la caja.");
+        return;
+      }
+      nextChat.current={scope:handoffScope.current,space:taskScopeRef.current,conversation:archive.selectedId(),
+        patient:screenRef.current?.patientId,edit:navigationRevision(),at:Date.now()};
+      queuedChatRef.current=text;setChatConnecting(true);setError("");
+      setUiStopNotice("Tarea pausada. Enviaré la nueva instrucción al recibir la respuesta pendiente.");
+      chatConnectTimerRef.current=window.setTimeout(()=>{
+        if(!nextChat.current)return;
+        nextChat.current=null;queuedChatRef.current=null;setChatConnecting(false);
+        setError("No llegó respuesta. Conservé el mensaje sin enviarlo.");
+      },30000);
       return;
     }
     if (!text || !chatOpenRef.current || chatBusyRef.current || queuedChatRef.current || archive.loading || !archive.selectedId()) return;
@@ -803,7 +859,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     chatNoteRef.current=send && audio ? {conversation:archive.selectedId(),text,blob:audio.blob,note:{src:URL.createObjectURL(audio.blob),ms:audio.ms}} : null;
     if(chatNoteRef.current)chatNoteUrls.current.add(chatNoteRef.current.note.src);
     setChatText(text);setError("");lastActivityAtRef.current=Date.now();
-    if (send && chatBusyRef.current && !isStopUiOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
+    if (send && chatBusyRef.current && !isStopUiOrder(text) && !resumesWork(text) && !demoOrder(text)) setError("Niza sigue trabajando. Tu mensaje quedó en la caja: pulsa Enviar cuando termine.");
     else if (send || text.length>4000) submitChat(text);
   };
   /** El mensaje ya está en el historial. Si el audio no se puede guardar, el mensaje sigue su curso y se avisa bajo la nota. */
@@ -827,6 +883,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     chatResponseTimerRef.current=null;
     const raw=chatReplyRef.current.trim() || chatSpeechRef.current.trim();
     const reply=dictationAnnouncements.current.correction(budgetTurnRef.current,raw) ?? raw;
+    if(failed && nextChat.current){
+      nextChat.current=null;queuedChatRef.current=null;setChatConnecting(false);
+      if(chatConnectTimerRef.current!==null)window.clearTimeout(chatConnectTimerRef.current);
+      chatConnectTimerRef.current=null;
+      setError("La respuesta anterior se interrumpió. Revisa la nueva orden antes de enviarla.");
+    }
     if(failed)monitorRef.current?.intent.stop("connection");
     else monitorRef.current?.intent.reply(reply,true);
     if (reply) appendChat("assistant",announcements.current.reply(budgetTurnRef.current,reply),"text");
@@ -1130,6 +1192,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     nizaFarewellTimerRef.current = null;
     nizaSaidRef.current = "";
     appointmentCommunicationRef.current=null; detachedCommunicationTurn.current=null; appointmentEmailSession.current.pending=undefined; appointmentEmailSession.current.reviews.clear(); setAppointmentWhatsApp(null);
+    nextChat.current=null;
     clearChatTimers(); liveStartedRef.current=false; queuedChatRef.current=null; setChatConnecting(false);
     chatBusyRef.current=false; setChatBusy(false); chatReplyRef.current=""; chatSpeechRef.current=""; // Conserva el chat y el borrador.
     textTransportRef.current=false;
@@ -3088,6 +3151,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 : STOPPED_CALL_MESSAGE)+stopLedgerRef.current.recoveryHint();
               const incomplete=voiceInput&&sameTurnAtCall()?voiceQuestion(item.name,callArgs,utteranceRef.current,
                 [priorVoiceWords],phraseDone(1500)):undefined;
+              const continuityStop=interruptedTask.guard(handoffScope.current,budgetTurnRef.current,policy.kind,item.name);
+              const demoStop=browserDeveloperRef.current&&demoOrder(utteranceRef.current)&&item.name!=="stop_ui_actions"
+                ? {blocked:true,executed:false,message:"Control local de demostración. No ejecutes acciones en la ficha."}:undefined;
               const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
                 ? { blocked: true, stopped: true, executed: false, message: pauseMessage() }
                 : uiPaused
@@ -3141,7 +3207,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const draftStop=policy.tool==="document_save"&&!sameDraft()?{blocked:true,executed:false,saved:false,
                 reason:draftAtCall?"revision":"doc_missing",message:"Verifica el borrador activo, su ficha, tipo y revisión con fill_clinical_document. No pulses botones ni repitas el guardado."}:undefined;
               const documentHint=!activeDialog()?documentSaveHint(item.name,callArgs,channel,getLiveDocumentHandler(),screenRef.current?.patientId,elementForRef):undefined;
-              let taskStop=retryReasoning||engineCall?undefined:blocked??draftStop??coordinationStop??documentHint??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              let taskStop=retryReasoning||engineCall?undefined:blocked??demoStop??continuityStop??draftStop??coordinationStop??documentHint??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               if(!taskStop && item.name==="fill_clinical_document"){
                 const problem=attachmentIntake.current.orderProblem(attachmentContext(),callArgs,screenRef.current?.patientId);
                 if(problem) taskStop={blocked:true,message:problem};
@@ -3432,6 +3498,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const deferredBudgetPriceConfirmation=item.name==="save_budget_draft"&&callArgs.allowUndefinedValues===true&&typeof callArgs.confirmationId==="string";
               const discardOffer=item.name==="discard_budget_draft"?voiceConfirmations.active():undefined;
               const discardVersions=discardOffer?.name==="discard_budget_draft"&&discardOffer.id===callArgs.confirmationId?discardOffer.versions:undefined;
+              const finishStep=!duplicate&&!taskStop&&!retryReasoning&&!engineCall&&turnIsCurrent()&&originScope===handoffScope.current
+                ? interruptedTask.start(originScope,policy.tool,policy.kind) : undefined;
               if(duplicate)clinicalMeasure?.causal("duplicate");
               else if(!taskStop&&!retryReasoning&&!engineCall){
                 clinicalMeasure?.causal("dispatch");
@@ -4394,6 +4462,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           (args.patientId===undefined||args.patientId===active)&&args.draftId===undefined;
                         const target=linked?{...args,patientId:active,draftId:budgetDraftIdRef.current}:args;
                         result=await (budgetAction?.(item.name,target)??{ok:false,reason:"editor_not_visible",message:"Editor de presupuestos no disponible."});
+                        const editor=activeDialog();
+                        if(result?.shown===true && editor instanceof HTMLElement && editor.hasAttribute("data-niza-budget-editor") &&
+                           turnIsCurrent() && current() && uninterrupted() && originScope===handoffScope.current)
+                          void showAct(editor,"point");
                       }else result=await (budgetAction?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       result=checkedReceiptData(result,receiptPatient);
                       if(item.name==="list_budget_drafts"&&current()&&turnIsCurrent()&&originScope===handoffScope.current){
@@ -5200,12 +5272,34 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 appointmentEmailSession.current.reviews.clear();
                 setAppointmentWhatsApp(null);
               }
+              finishStep?.(output);
               resumeJournal.current.finished(journalId, output);
               try { stopLedgerRef.current.finished(item.call_id, operationPhase(JSON.parse(output))); } catch { stopLedgerRef.current.finished(item.call_id, undefined); }
               // Una llamada ya iniciada puede terminar después del cierre: no contaminar la sesión siguiente.
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
+              const mayGuide=!taskStop&&!retryReasoning&&!engineCall&&sameTurnAtCall()&&uninterrupted()&&
+                originScope===handoffScope.current&&screenRef.current?.patientId===patientAtCall&&
+                taskScopeRef.current===taskScope&&!transcriptFreshRef.current&&!outputAwaitsAnswer(output);
+              let guided=false;
+              if(mayGuide){
+                const guidedOutput=conDemostracion(item.name,output,browserDeveloperRef.current,callArgs);
+                if(guidedOutput!==output) {
+                  output=guidedOutput;
+                  const guide=JSON.parse(output).demonstration;
+                  const target=typeof guide?.ref==="string"?elementForRef(guide.ref):null;
+                  guided=guide?.visible===true && !!target;
+                  if(guided && target && !mobileSession && displayAllowed)void showAct(target,"point");
+                }
+                const resume=interruptedTask.hint(originScope,budgetTurnRef.current);
+                if(resume && policy.kind==="read"){
+                  try{
+                    const read=JSON.parse(output);
+                    if(read && typeof read==="object"&&!Array.isArray(read))output=JSON.stringify({...read,resumeContext:resume});
+                  }catch{ /* No alterar resultados sin estructura. */ }
+                }
+              }
               if(!mobileSession && !startsInChat){
-                if(taskStop || retryReasoning || engineCall || outputAwaitsAnswer(output))rescue.stop();
+                if(guided || taskStop || retryReasoning || engineCall || outputAwaitsAnswer(output))rescue.stop();
                 else output=await rescue.outcome(item.name,output,budgetTurnRef.current,()=>
                   sameTurnAtCall() && screenRef.current?.patientId===patientAtCall && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
                   orchestratorRef.current.isCurrent(operationEpoch) && voiceStatusRef.current==="connected" &&
@@ -5443,7 +5537,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           if (transcriptFreshRef.current) noiseTimerRef.current = window.setTimeout(() => { noiseTimerRef.current = null; inputTurns.noise(); applyTranscriptTurn(onNoise); }, WORDLESS_NOISE_MS);
         }
         else if (message.type === "session.input_transcript.delta" && typeof message.delta === "string") { const delta=message.delta; if(message.item_id)hearOrderAfterStop(delta,true);else hearOrderAfterStop(delta); if (/[\p{L}\p{N}]/u.test(delta)) clearNoiseTimer(); applyTranscriptTurn(state=>onDelta(state,delta)); const stamp=recoveryStamp();if(stamp)transcriptRecovery?.partial(stamp,inputEvent.begin===true); }
-        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; if (isNewFinalTranscript({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current},said)){finalTranscriptSeqRef.current++;finalTranscriptItemRef.current=typeof message.item_id==="string"&&message.item_id?message.item_id:null;finalTranscriptOriginRef.current=finalTranscriptItemRef.current?speechItems.get(finalTranscriptItemRef.current)??null:null;} if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); if(!recovered)orderAfterStopRef.current.complete(said,performance.now()); applyTranscriptTurn(state=>onDone(state,said)); if(budgetTranscriptFinalRef.current&&said.trim())recoveryRevoked=false; if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; if(!recovered||!uiPausedRef.current||isStopUiOrder(said))prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); routeCommunication(said,true); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
+        else if (message.type === "session.input_transcript.done" || message.type === "session.input_transcript.completed") { const said = typeof message.transcript === "string" ? message.transcript : typeof message.text === "string" ? message.text : ""; const nativeDemo=!startsInChat&&!recovered&&!!demoOrder(said)&&browserDeveloperRef.current; let acceptDemo=false; if (isNewFinalTranscript({turn:budgetTurnRef.current,final:transcriptFreshRef.current?heldFinalRef.current:budgetTranscriptFinalRef.current,text:utteranceRef.current,fresh:transcriptFreshRef.current},said)){acceptDemo=nativeDemo;finalTranscriptSeqRef.current++;finalTranscriptItemRef.current=typeof message.item_id==="string"&&message.item_id?message.item_id:null;finalTranscriptOriginRef.current=finalTranscriptItemRef.current?speechItems.get(finalTranscriptItemRef.current)??null:null;} if (/[\p{L}\p{N}]/u.test(said)) clearNoiseTimer(); if(!recovered)orderAfterStopRef.current.complete(said,performance.now()); applyTranscriptTurn(state=>onDone(state,said)); if(nativeDemo){
+            interruptedTask.observeOnly(budgetTurnRef.current);
+            if(acceptDemo && ordenDemostracion(said,true) && pendingCallsRef.current>0)pauseUiControl("stop_voice");
+            return;
+          }
+          if(budgetTranscriptFinalRef.current&&said.trim())recoveryRevoked=false; if (said.trim()) { const heardTurn = budgetTurnRef.current; recentUtterancesRef.current = [...recentUtterancesRef.current.filter(item => item.turn !== heardTurn), { turn: heardTurn, text: said.trim().slice(-300), at: Date.now() }].slice(-4); if (!startsInChat && resumeOfferedRef.current && classifyCallResumeAnswer(said) === "resume") sendResumeContext(); resumeOfferedRef.current = false; taskMeter.heard(); if (isBudgetDiscardRequest(said)) discardOrderTurnRef.current = budgetTurnRef.current; if(!recovered||!uiPausedRef.current||isStopUiOrder(said))prepareOrder(said); if (!chatOpenRef.current) { mobileDisplayRequestRef.current=explicitMobileDisplay(said); routeCommunication(said,true); setAppointmentWhatsApp(null); } if (!wasResumeQuestion || classifyCallResumeAnswer(said) === "resume") { resumeJournal.current.heard(said); if (agendaWriteIntent(said)) setTask({ kind: "agenda", at: Date.now() }); } if (mobileSession && pendingCallsRef.current === 0) setMobileProgress(mobileThinking()); } }
         // Un «no» también retira la oferta cuando el modelo no invoca la herramienta.
         if(message.type==="input_audio_buffer.speech_started")setManualReview(null);
         if(!startsInChat&&(message.type==="session.input_transcript.done"||message.type==="session.input_transcript.delta")){
@@ -6335,7 +6434,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         {archive.older!==null && <button type="button" disabled={archive.loading || chatBusy} onClick={()=>void archive.loadOlder()} className="block mx-auto rounded-full bg-white px-3 py-1 text-xs text-[#473a6d]">Ver mensajes anteriores</button>}
         {expandedChat && !archive.loading && chatHistory.length===0 && <p className="mx-auto max-w-xs rounded-lg bg-white/80 px-3 py-2 text-center text-xs text-[#6b6a7c]">Escribe o háblale a Niza. Esta conversación, con tus audios, se guardará en tu historial privado.</p>}
         {chatHistory.map((item,index)=><div key={item.id ?? index} className={"flex "+(item.role==="user"?"justify-end":"justify-start")}><p className={"max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-base leading-relaxed shadow-sm "+(item.role==="user"?"rounded-br-sm bg-[#e4dcef] text-[#2b2540]":"rounded-bl-sm bg-white text-[#2b2540]")}><strong className="mb-0.5 block text-xs text-[#594775]">{item.role==="user"?"Tú":"Niza"}{item.at&&<time dateTime={item.at} className="ml-1.5 font-normal text-[#6b6a7c]">{chatStamp(item.at)}</time>}</strong>{item.audio&&<NizaChatNote note={item.audio}/>}{item.text}</p></div>)}
-        {chatConnecting && <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>}
+        {chatConnecting && (nextChat.current
+          ? <button type="button" className="min-h-11 px-2 font-medium text-[#473a6d] underline" onClick={()=>{
+            pauseUiControl("stop_chat");setUiStopNotice("Orden en espera cancelada. Conservé el texto.");
+          }}>Cancelar la orden en espera</button>
+          : <p role="status" className="text-xs text-[#473a6d]">Conectando y preparando tu mensaje…</p>)}
         {chatBusy && <p role="status" className="text-xs text-[#473a6d]">Niza está trabajando…</p>}
         {uiStopNotice && <p role="status" className="text-xs text-[#473a6d]">{uiStopNotice}</p>}
       </div>
@@ -6345,7 +6448,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       <form className={expandedChat ? "flex shrink-0 items-end gap-2 border-t border-[#e2dfea] bg-white p-2" : "flex items-end gap-2"} onSubmit={event=>{event.preventDefault();submitChat();}}>
         <NizaChatVoice draft={chatText} conversation={archive.selected} disabled={archive.loading || !archive.selected || chatConnecting || voiceStatus==="closing"} onText={receiveChatVoice} onActivity={()=>{lastActivityAtRef.current=Date.now();}}>
         <textarea rows={chatRows} maxLength={4000} disabled={chatConnecting} value={chatText} onChange={event=>{setChatText(event.target.value);lastActivityAtRef.current=Date.now();}} aria-label="Mensaje para Niza" onPaste={event=>{const file=event.clipboardData.files[0];if(file){event.preventDefault();attachImage(file);}}} enterKeyHint="send" onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitChat();}}} placeholder="Escribe tu consulta…" className={expandedChat ? "min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-[#d9d5e4] px-3 py-2.5 text-base" : "min-w-0 flex-1 resize-y rounded-lg border border-[#d9d5e4] p-2 text-base"} />
-        <button type="submit" disabled={archive.loading || !archive.selected || (chatBusy && !isStopUiOrder(chatText)) || chatConnecting || voiceStatus==="closing" || !chatText.trim() || chatText.length>4000} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
+        <button type="submit" disabled={archive.loading || !archive.selected || (chatBusy && !isStopUiOrder(chatText) && !resumesWork(chatText) && !demoOrder(chatText)) || chatConnecting || voiceStatus==="closing" || !chatText.trim() || chatText.length>4000} data-testid="niza-chat-send" className="min-h-11 shrink-0 rounded-full bg-[#473a6d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Enviar</button>
         </NizaChatVoice>
       </form>
       {!expandedChat && !sessionOpen && <p className="text-xs text-[#6b6a7c]">Pulsa Enviar para iniciar el chat, sin llamada de voz.</p>}

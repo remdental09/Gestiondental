@@ -76,7 +76,7 @@ const sqlite=new DatabaseSync(':memory:');
  await page.route('**/*',async route=>{
     const u=new URL(route.request().url());let f=u.pathname,body='',contentType='text/javascript'
     if(lab&&f==='/api/live/operations'&&u.search==='?simulation=access'&&route.request().method()==='GET')
-      return route.fulfill({status:authorized?200:403,json:{authorized}});
+      return route.fulfill({status:authorized?200:403,json:authorized?{authorized,demoScope:"demo-local"}:{authorized}});
     if(lab&&f==='/api/live/simulation'){
       if(!authorized)return route.fulfill({status:403,json:{}});
       if(u.searchParams.has("real"))return route.fulfill({json:await realPanel(db,{head:async()=>null},u.searchParams.get("event")??undefined)});
@@ -197,6 +197,8 @@ const sqlite=new DatabaseSync(':memory:');
  await page.getByText("Ver últimas 24 horas").click();
 
  await page.waitForFunction(()=>document.querySelectorAll(".record").length===3);
+ await page.waitForFunction(()=>sessionStorage.getItem("niza.demo.v1.scope")==="demo-local");
+ assert.equal(await page.getByText("Preparar demostración",{exact:true}).count(),1);
  await page.locator("details.record").last().locator("summary").first().click();
  await page.getByText("Grabar mi voz · 8 s").click({timeout:5000});
  await page.getByText("Detener grabación").waitFor({timeout:5000});
