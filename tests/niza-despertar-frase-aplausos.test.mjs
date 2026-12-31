@@ -7,6 +7,7 @@ import { NizaClapWake, CLAP_WORKLET } from "../lib/niza-clap-wake.ts";
 import { acquireMicStream, applyMicProcessing, resetMicStreamForTests } from "../lib/mic-stream.ts";
 import { noteEmptyWakeSound, noteWakeText, matchesNizaWake } from "../components/use-niza-wake.ts";
 import { isInstallAsset } from "../lib/install-app.ts";
+import { clapTape } from "./niza-clap-tape.mjs";
 import { voiceLayerRules } from "../lib/niza-rules.ts";
 
 const rate = 48000;
@@ -125,7 +126,7 @@ test("la conversación abierta con aplausos recupera la cancelación de eco en C
 });
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
-function clapListener(wake = () => {}) {
+function clapListener(wake = () => {}, requestFrame = () => 1) {
   const captures = [];
   const context = {
     state: "running", sampleRate: rate, resume: async () => {}, close: async () => {},
@@ -135,7 +136,7 @@ function clapListener(wake = () => {}) {
   const listener = new NizaClapWake({
     createContext: () => context,
     getStream: async () => { const s = chromeStream(false); captures.push(s); return s; },
-    releaseMic() {}, requestFrame: () => 1, cancelFrame() {},
+    releaseMic() {}, requestFrame, cancelFrame() {},
   }, () => {}, wake);
   return { listener, captures, context };
 }
@@ -179,6 +180,33 @@ test("el lector de audio entrega bloques seguidos y los dos aplausos despiertan"
     assert.equal(captures[0].track.readyState, "ended");
   } finally { listener.stop(); delete globalThis.AudioWorkletNode; }
   assert.ok(isInstallAsset(CLAP_WORKLET), "el Worker debe servir el archivo");
+});
+
+test("dos aplausos valen caigan donde caigan: lectura por cuadros lenta o equipo a 96 kHz", async () => {
+  for (const { sampleRate, fps } of [{ sampleRate: 48000, fps: 60 }, { sampleRate: 48000, fps: 30 }, { sampleRate: 48000, fps: 10 }, { sampleRate: 96000, fps: 30 }, { sampleRate: 96000, fps: 0 }]) {
+    for (let offset = 0; offset < 34; offset += 1.7) {
+      const tape = clapTape(sampleRate);
+      let wakes = 0, frame, node;
+      const { listener, context } = clapListener(() => { wakes++; listener.setAvailable(false); }, callback => { frame = callback; return 1; });
+      context.sampleRate = sampleRate;
+      context.createAnalyser = () => ({ getFloatTimeDomainData: out => tape.read(out) });
+      if (!fps) {
+        context.audioWorklet = { addModule: async () => {} };
+        globalThis.AudioWorkletNode = function () { return node = { port: { onmessage: null }, disconnect() {} }; };
+      }
+      try {
+        listener.setAvailable(true); listener.enable(); await settle();
+        tape.clapAt(1000 + offset); tape.clapAt(1350 + offset);
+        const hop = fps ? 1000 / fps : 1024000 / sampleRate;
+        for (let now = 0; now < 2300 && !wakes; now += hop) {
+          tape.advance(now);
+          if (fps) frame(now);
+          else { const data = new Float32Array(1024); tape.read(data); node.port.onmessage({ data }); }
+        }
+        assert.equal(wakes, 1, `${sampleRate} Hz, ${fps || "hilo de audio"}, desfase ${offset}`);
+      } finally { listener.stop(); delete globalThis.AudioWorkletNode; }
+    }
+  }
 });
 
 test("si los aplausos no abrieron la conversación, la escucha vuelve sola", async t => {

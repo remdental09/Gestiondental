@@ -1,3 +1,4 @@
+import { clapTape } from "./niza-clap-tape.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NizaClapWake } from "../lib/niza-clap-wake.ts";
@@ -12,8 +13,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(getStream) {
   const snapshots = [], streams = [], frames = new Map();
-  let nextFrame = 0, samples = quiet, wakes = 0, closes = 0, contexts = 0, requests = 0;
-  const analyser = { fftSize: 2048, getFloatTimeDomainData: out => out.set(samples) };
+  let nextFrame = 0, wakes = 0, closes = 0, contexts = 0, requests = 0;
+  const tape = clapTape();
+  const analyser = { fftSize: 2048, getFloatTimeDomainData: out => tape.read(out) };
   const context = {
     state: "running", sampleRate: 48000,
     resume: async () => undefined,
@@ -36,7 +38,7 @@ function harness(getStream) {
     cancelFrame: id => frames.delete(id),
   }, snapshot => snapshots.push(snapshot), () => { wakes++; listener.setAvailable(false); });
   const frame = (value, time) => {
-    samples = value;
+    tape.advance(time, value !== quiet);
     const entry = frames.entries().next().value;
     assert.ok(entry, "debe haber un cuadro de audio pendiente");
     frames.delete(entry[0]); entry[1](time);

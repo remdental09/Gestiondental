@@ -1,3 +1,4 @@
+import { clapTape } from "./niza-clap-tape.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -73,7 +74,8 @@ import { acquireMicStream, releaseMicStream } from "../lib/mic-stream.ts";
 
 function listening(accept = true) {
   const captures = [], tracks = [];
-  let frame, sound, voice;
+  const tape = clapTape();
+  let frame, voice;
   function create() {
     const track = { enabled: true, readyState: "live", muted: false,
       stop() { this.readyState = "ended"; },
@@ -84,7 +86,7 @@ function listening(accept = true) {
   const listener = new NizaClapWake({
     createContext:()=>({state:"running",sampleRate:48000,resume:async()=>{},close:async()=>{},
       createMediaStreamSource:()=>({connect(){},disconnect(){}}),
-      createAnalyser:()=>({getFloatTimeDomainData(data){data.set(sound);}})}),
+      createAnalyser:()=>({getFloatTimeDomainData(data){tape.read(data);}})}),
     getStream:async()=>{const stream=create();captures.push(stream);return stream;},
     releaseMic(){},requestFrame(cb){frame=cb;return 1;},cancelFrame(){}
   },()=>{},()=>{if(accept)voice=listener.takeForVoice();});
@@ -92,7 +94,7 @@ function listening(accept = true) {
   listener.enable();
   return {listener,tracks,captures,activate(){
     for(const t of [0,100,200,300,340,390,450,465,490,520,550,750,800,970,1200]){
-      sound=[450,465,750].includes(t)?clap():quiet;
+      tape.advance(t,[450,465,750].includes(t));
       frame(t);
     }
     return voice;

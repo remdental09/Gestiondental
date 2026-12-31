@@ -4,7 +4,12 @@ import { applyMicProcessing } from "./mic-stream.ts";
 /** Sin eco, filtro de ruido ni ganancia: el filtro de ruido borra justamente los golpes secos. */
 export const CLAP_MIC: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 export const CLAP_WORKLET = "/niza-clap-worklet.js";
-const CLAP_WINDOW = 2048;
+/** Muestras por análisis: unos 43 ms, también si el equipo trabaja a 96 kHz. */
+const clapWindow = (sampleRate: number) => 2048 * Math.max(1, Math.round(sampleRate / 48000));
+/** Avance máximo entre análisis: deja oír en una misma ventana lo que hay antes y después de cada golpe. */
+const CLAP_HOP_MS = 22;
+/** Lectura por cuadros: guarda unos 170 ms, para no perder un golpe si la pantalla se atrasa. */
+const CLAP_HISTORY = 4;
 /** Si tras los aplausos no se abrió la conversación, se vuelve a escuchar. */
 const CLAP_REARM_MS = 3000;
 
@@ -189,7 +194,7 @@ export class NizaClapWake {
         if (!audioReady || context.state !== "running") throw new Error("audio-context");
         const source = context.createMediaStreamSource(stream);
         current.source = source;
-        const samples = new Float32Array(CLAP_WINDOW);
+        const samples = new Float32Array(clapWindow(context.sampleRate));
         const detector = new DoubleClapDetector(context.sampleRate);
         stream.getAudioTracks().forEach(track => {
           track.onended = () => {
@@ -235,12 +240,25 @@ export class NizaClapWake {
           return;
         }
         const analyser = context.createAnalyser();
-        analyser.fftSize = CLAP_WINDOW;
+        analyser.fftSize = samples.length * CLAP_HISTORY;
+        const history = new Float32Array(analyser.fftSize);
+        const perMs = context.sampleRate / 1000;
+        const spare = history.length - samples.length;
+        let last: number | null = null;
         source.connect(analyser);
         const sample: FrameRequestCallback = now => {
           if (this.capture !== current) return;
-          analyser.getFloatTimeDomainData(samples);
-          if (!examine(now)) return;
+          analyser.getFloatTimeDomainData(history);
+          // A 30 cuadros por segundo una sola ventana por cuadro partía los golpes: se recorre lo transcurrido.
+          const elapsed = Math.min(spare / perMs, Math.max(0, now - (last ?? now)));
+          last = now;
+          const steps = Math.max(1, Math.ceil(elapsed / CLAP_HOP_MS));
+          for (let step = steps - 1; step >= 0; step--) {
+            const back = elapsed * step / steps;
+            const end = history.length - Math.round(back * perMs);
+            samples.set(history.subarray(end - samples.length, end));
+            if (!examine(now - back)) return;
+          }
           current.frame = this.platform.requestFrame(sample);
         };
         current.frame = this.platform.requestFrame(sample);
