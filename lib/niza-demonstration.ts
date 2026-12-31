@@ -8,13 +8,13 @@ export function view(section:string,tab:string){
  return sections.includes(section)?section:"Otra sección";
 }
 export const dialogs=[
- ["[data-niza-budget-editor]","Presupuesto"],
+ ["[data-niza-budget-editor]","Ventana de presupuesto"],
  ['[data-testid="appt-dialog"]',"Cita"],
  ['[data-testid="appointment-mail-dialog"]',"Correo de cita"],
  ['[data-testid="clinical-review"]',"Revisión"],
 ] as const;
 const windows=["Ventana",...dialogs.map(d=>d[1])];
-const actions=["Clic","Cerrar","Guardar","Agregar","Cancelar","Volver","Buscar","Editar","Nuevo presupuesto","Mostrar borrador","Desplazamiento","Campo editado","Selección","Buscar prestación","Cambiar valor"];
+const actions=["Clic","Cerrar","Guardar","Agregar","Cancelar","Volver","Buscar","Editar","Nuevo presupuesto","Mostrar borrador","Desplazamiento","Campo editado","Selección","Señal de Niza"];
 export function action(label:string){
  return actions.find(a=>a.toLowerCase()===label.trim().toLowerCase())??"Clic";
 }
@@ -25,7 +25,7 @@ export type Run={actor:Actor,at:number,steps:Step[],partial:boolean};
 export function append(run:Run,code:string,ms:number){
  if(![...milestones,...actions].includes(code)||run.steps.length>=limit)return;
  const prev=run.steps.at(-1);
- if(prev?.code===code&&["Desplazamiento","Campo editado","Valor modificado","Buscar prestación","Cambiar valor"].includes(code)&&ms-prev.ms<1200)return;
+ if(prev?.code===code&&["Desplazamiento","Campo editado","Valor modificado"].includes(code)&&ms-prev.ms<1200)return;
  run.steps.push({code,ms});
 }
 export function readRuns(raw:string|null):Run[]{
