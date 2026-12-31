@@ -33,6 +33,24 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
     recorder.words(turn,"bloquea el domingo",true);
     recorder.observe({...e,id:crypto.randomUUID(),tool:"create_agenda_block",result:"verified"},turn);
   }
+  // Secuencia de 61ef336f, con muestras y texto de control. La pregunta
+  // opcional no lleva identificador de confirmación ni otorga permisos.
+  const operation=(tool,ms)=>({flow,id:crypto.randomUUID(),at:Date.now(),build:Date.now()-1000,
+    platform:window.profile,browser:window.profile==="ios"?"safari":"chrome",mode:"hands",
+    tool,result:"verified",ms,signal:"none",requested:0,confirmed:0,checked:null,points:[]});
+  recorder.frame(new Int16Array(3200).fill(504),true,true);
+  recorder.words(4,"bloquea la tarde",false,false,200,true);
+  recorder.observe(operation("create_agenda_block",2608),4);
+  recorder.frame(new Int16Array(3200),false,true);
+  recorder.remote(new Int16Array(3200).fill(604),true);
+  recorder.frame(new Int16Array(3200),false,false);
+  recorder.outputEvent({type:"response.event",event:{type:"session.output_transcript.delta",delta:"¿Quiere agregar "}});
+  recorder.remote(new Int16Array(12800),false);
+  recorder.remote(new Int16Array(3200).fill(605),true);
+  recorder.outputEvent({type:"session.output_transcript.delta",delta:"un motivo?"});
+  recorder.frame(new Int16Array(3200).fill(704),true,true);
+  recorder.words(5,"capacitación",true,false,200,true);
+  recorder.observe(operation("set_agenda_block_reason",2708),5);
   recorder.finish();
   // Límites de Live, PCM disjunto y avisos tardíos del recorrido de PC.
   window.beginTrace=()=>{
@@ -96,6 +114,7 @@ const {outputFiles:[app]}=await build({stdin:{contents:`
         await window.serveClip(row.id,btoa(String.fromCharCode(...bytes)));
         if(!entry)throw Error("Grabación no válida");
         row.meta.review=reviewOnly(entry.info)?"1":"0";
+        row.meta.reply=entry.clips.reply?"1":"0";
       }
       return Response.json({entries:rows,runs:[],on:true,since:Date.now(),goals:[]});
     }
@@ -170,7 +189,22 @@ for(const [profile,engine,options] of [["pc",chromium,{viewport:{width:1280,heig
       await row.locator("audio").waitFor({state:"detached"});
       await page.waitForFunction(()=>window.audioFiles.size===0);
     }
-    assert.deepEqual(await page.evaluate(()=>window.actions),["status","open","open","open"]);
+    const reply=rows.filter({hasText:"Respuesta a Niza"});
+    assert.equal(await reply.count(),1);
+    await reply.locator("summary").click();
+    await reply.locator("audio").nth(2).waitFor();
+    assert.match(await reply.innerText(),/¿Quiere agregar un motivo/);
+    assert.equal(await reply.locator("select").count(),0);
+    const waves=await reply.locator("audio").evaluateAll(async items=>Promise.all(items.map(async a=>{
+      const raw=await window.audioFiles.get(a.src).arrayBuffer();
+      await new OfflineAudioContext(1,16000,16000).decodeAudioData(raw.slice(0));
+      return [...new Set(new Int16Array(raw,44).filter(Boolean))];
+    })));
+    assert.deepEqual(waves,[[504],[604,605],[704]]);
+    await reply.locator("summary").click();
+    await page.waitForFunction(()=>window.audioFiles.size===0);
+    console.log(profile,"OK · orden, pregunta opcional de Niza y respuesta con tres WAV distintos");
+    assert.deepEqual(await page.evaluate(()=>window.actions),["status","open","open","open","open"]);
     await page.clock.install();
     await page.evaluate(()=>window.beginTrace());
     await page.clock.fastForward(111489);
