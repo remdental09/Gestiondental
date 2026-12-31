@@ -1882,4 +1882,4 @@ El guardado por voz releía toda la clínica antes y después de escribir. `GET 
 
 ## Vista de agenda al agendar · 30 de diciembre de 2026
 
-La miniatura adapta la semana al ancho disponible. En pantallas estrechas se elige el día mediante pestañas y se muestran sus citas con el nombre completo en la lista. Con espacio suficiente se muestran los días en columnas. La escala marca medias horas y, al ampliar, cuartos de hora. Los bloques cortos conservan su duración y sus datos están disponibles en la lista del día. El cierre del diálogo se ubica en el encabezado.
+La miniatura adapta la semana al ancho disponible. En pantallas estrechas se elige el día mediante pestañas y se muestran sus citas con el nombre completo en la lista. Con espacio suficiente se muestran los días en columnas. La escala marca intervalos de 10 minutos en ambas vistas y permite elegir la hora en esos intervalos. Los bloques cortos conservan su duración y sus datos están disponibles en la lista del día. El cierre del diálogo se ubica en el encabezado.
