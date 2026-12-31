@@ -79,7 +79,8 @@ export class WindowsBackup extends EventTarget {
     try{if(this.key)localStorage.removeItem(this.key);return !this.saved();}catch{return false;}
   }
   close(){
-    this.bridge?.removeEventListener("message",this.permission);
+    if(!this.bridge)return;
+    this.bridge.removeEventListener("message",this.permission);
     window.removeEventListener("storage",this.storage);
     window.removeEventListener("focus",this.sync);
     document.removeEventListener("visibilitychange",this.sync);
