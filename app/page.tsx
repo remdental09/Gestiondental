@@ -93,7 +93,7 @@ import { dictationWithNumbering, nizaToothLabel, numberingMatters } from "@/lib/
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
 import { localBudgetRows } from "@/lib/niza-budget-revision";
-import { matchesDraftWindow, verifyEditor } from "@/lib/niza-window-proof";
+import { detachEditor, draftDisplayBlock, matchesDraftWindow, verifyEditor } from "@/lib/niza-window-proof";
 import { DRAFT_TOOL_OPS, draftItems, draftRequest, type DraftResponse } from "@/lib/budget-draft-client";
 import { readDocumentProof, verifyBudgetDocument } from "@/lib/budget-document-proof";
 import { printBudgetLocally } from "@/lib/live-local-print";
@@ -1405,7 +1405,12 @@ export default function Home(){
     const data=await persist({action:"savePerio",patientId:selectedId,teeth:exam.teeth,epb:exam.epb,classification:exam.classification});
     setPeriodontalExams(previous=>({...previous,[selectedId]:[displayExam(data.exam),...(previous[selectedId]??[])]}));
   };
-  const resetModal=useCallback(()=>{const wasBudget=modalRef.current==="budget"||modalRef.current==="editBudget";if(wasBudget&&savingRef.current)return;if(wasBudget)clearDraftOrigin();pendingDictationRef.current="";setFormError("");setBudgetProblemIndex(null);setModal(null);modalRef.current=null;setName("");setBirthDate("");setRut("");setDocType("rut");setPhone("");setEmail("");setReason("");setAllergies("");setHistory("");addressRef.current=emptyAddress();setAddress(emptyAddress());profileRef.current=emptyProfile();setProfile(emptyProfile());patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};setSelectedPatientIntakeId(null);setPatientError("");setPatientAttemptedSave(false);setNoteTitle("");setNoteBody("");requestIdRef.current="";if(!budgetOriginRef.current){setBudgetTitle("");setBudgetItems([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);setEditingBudgetId(null);setAlternativeParentBudgetId(null);}setEditingAppointmentId(null);setApptDate("");setApptTime("");setApptReason("")},[setAllergies,setDocType,setAlternativeParentBudgetId,setApptDate,setApptReason,setApptTime,setBudgetItems,setBudgetTitle,setEmail,setHistory,setName,setNoteBody,setNoteTitle,setPhone,setRut]);
+  const resetModal=useCallback(()=>{const wasBudget=modalRef.current==="budget"||modalRef.current==="editBudget";if(wasBudget&&savingRef.current)return;if(wasBudget){
+    // Cancelar desvincula el editor local, sin borrar el borrador persistente.
+    const released=detachEditor(budgetOriginRef.current,shownDraft);
+    if(released)setReleasedDraft(released);
+    clearDraftOrigin();
+  }pendingDictationRef.current="";setFormError("");setBudgetProblemIndex(null);setModal(null);modalRef.current=null;setName("");setBirthDate("");setRut("");setDocType("rut");setPhone("");setEmail("");setReason("");setAllergies("");setHistory("");addressRef.current=emptyAddress();setAddress(emptyAddress());profileRef.current=emptyProfile();setProfile(emptyProfile());patientDraftRef.current={name:"",birthDate:"",rut:"",phone:"",email:"",reason:""};setSelectedPatientIntakeId(null);setPatientError("");setPatientAttemptedSave(false);setNoteTitle("");setNoteBody("");requestIdRef.current="";if(!budgetOriginRef.current){setBudgetTitle("");setBudgetItems([{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);setEditingBudgetId(null);setAlternativeParentBudgetId(null);}setEditingAppointmentId(null);setApptDate("");setApptTime("");setApptReason("")},[setAllergies,setDocType,setAlternativeParentBudgetId,setApptDate,setApptReason,setApptTime,setBudgetItems,setBudgetTitle,setEmail,setHistory,setName,setNoteBody,setNoteTitle,setPhone,setRut]);
   const editPatient=()=>{if(!patient)return;setName(patient.name);setBirthDate(patient.birthDate||"");{const type=documentTypeOf(patient.rut,patient.profile?.documentType);setRut(displayDocument(patient.rut||"",type));setDocType(type)}setPhone(patient.phone||"");setEmail(patient.email||"");setAllergies(patient.allergies==="Sin registrar"?"":patient.allergies);setHistory(patient.history==="Sin registrar"?"":patient.history);{const a={...emptyAddress(),...(patient.address??{})};addressRef.current=a;setAddress(a)}{const pr={...emptyProfile(),...(patient.profile??{})};profileRef.current=pr;setProfile(pr)}setModal("editPatient")};
   const [patientToDelete,setPatientToDelete]=useState<PacientePorEliminar|null>(null),[deletingPatient,setDeletingPatient]=useState(false);
   const askDeletePatient=(id:number)=>{const target=patients.find(item=>item.id===id);if(target)setPatientToDelete({id:target.id,name:target.name,rut:target.rut?patientDocumentText(target.rut,target.profile?.documentType,target.profile?.documentCountry):undefined})};
@@ -1589,7 +1594,7 @@ export default function Home(){
     try{
       const draft=await draftRequest("get",{draftId:released.draftId});
       if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number"){if(draft.reason==="draft_not_found"||draft.reason==="budget_gone"||draft.status==="saved"||draft.status==="discarded")setReleasedDraft(null);return;}
-      openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
+      await openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
     }finally{setReleasedBusy(false);}
   };
   const discardReleasedDraft=async()=>{
@@ -1679,7 +1684,13 @@ export default function Home(){
     return null;
   };
   /** Abre en el editor un borrador del servidor (pedido por Niza o con «Volver al borrador»). */
-  const openServerDraft=(draft:DraftResponse&{draftId:string;patientId:number}):Record<string,unknown>=>{
+  const openServerDraft=async(draft:DraftResponse&{draftId:string;patientId:number}):Promise<Record<string,unknown>>=>{
+      const blocked=draftDisplayBlock(draft.status);
+      if(blocked){
+        if(blocked.reason==="locked_saved"||blocked.reason==="locked_discarded")setReleasedDraft(old=>old?.draftId===draft.draftId?null:old);
+        setChartMessage(blocked.message);
+        return blocked;
+      }
       const budgetId=typeof draft.budgetId==="number"?draft.budgetId:null;
       const existing=budgetId?budgets.find(b=>b.id===budgetId&&b.patientId===draft.patientId):undefined;
       if(budgetId&&!existing)return {ok:false,shown:false,reason:"budget_not_loaded",message:"El presupuesto original no está cargado en esta pantalla. Actualiza la ficha y vuelve a pedirlo."};
@@ -1693,14 +1704,14 @@ export default function Home(){
       setBudgetTitle(String(draft.title??""));setBudgetItems(items.length?items:[{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);
       setModal(existing?"editBudget":"budget");
       setReleasedDraft(null);
-      return {ok:true,shown:true,pending:true,saved:false,draftId:draft.draftId,patientId:draft.patientId,message:"Abriendo el borrador para revisión. No se guardó."};
+      return confirmDraftWindow(budgetOriginRef.current,{ok:true,saved:false,draftId:draft.draftId,patientId:draft.patientId});
   };
   /** «Abrir» en la lista de borradores sin guardar de la pestaña Presupuestos. Devuelve el problema, o null si se abrió. */
   const openListedDraft=async(draftId:string):Promise<string|null>=>{
     if(printingBudgetId!==null||modalRef.current||quickBudgetOrigin.current||budgetOriginRef.current)return "Cierra primero el formulario o la vista abierta; el borrador sigue conservado.";
     const draft=await draftRequest("get",{draftId});
     if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number")return String(draft.message??"No se pudo abrir el borrador.");
-    const opened=openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
+    const opened=await openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
     return opened.ok===true?null:String(opened.message??"No se pudo abrir el borrador.");
   };
   // La clave del editor cambia al abrir otro borrador, incluso para el mismo paciente.
@@ -1711,7 +1722,7 @@ export default function Home(){
   };
   const visibleBudgetChanged=()=>({ok:false,saved:false,reason:"editor_changed",message:"Cambió el editor de presupuesto. No se guardó nada; vuelve a indicar qué borrador quieres guardar."});
   const confirmDraftWindow=async(origin:BudgetDraftOrigin|null,opened:Record<string,unknown>)=>{
-    if(!origin||opened.ok!==true)return opened;
+    if(!origin)return visibleBudgetChanged();
     const active=()=>visibleBudgetOrigin(origin.editorKey)===origin;
     if(!await verifyEditor(origin.editorKey,active))return {ok:false,shown:false,visualVerified:false,
       reason:active()?"editor_not_visible":"editor_changed",message:"No pude comprobar el editor en primer plano. El borrador se conserva. No lo vuelvas a crear."};
@@ -1761,8 +1772,7 @@ export default function Home(){
          target.draftId!==undefined&&target.draftId!==draft.draftId||target.patientId!==undefined&&target.patientId!==draft.patientId||
          args.budgetId!=null&&args.budgetId!==draft.budgetId)return visibleBudgetChanged();
       if(modalRef.current||quickBudgetOrigin.current||budgetOriginRef.current||savingRef.current||document.querySelector('[data-budget-print-dialog]'))return occupied();
-      const opened=openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
-      return confirmDraftWindow(budgetOriginRef.current,opened);
+      return openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
     }
     // Un presupuesto empezado a mano pasa al servidor la primera vez que Niza trabaja con él (y desde ahí no se pierde).
     if(op!=="list"&&op!=="status"){const adopted=await adoptManualDraft(target);if(adopted)return {...adopted,message:"No pude conservar en el servidor el presupuesto abierto en pantalla: "+String(adopted.message??"")};}

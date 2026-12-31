@@ -74,3 +74,18 @@ export function matchesDraftWindow(origin:Origin,shown:Bound|null,target:{draftI
     (!shown||shown.editorKey===origin.editorKey&&shown.patientId===patient)&&
     (target.draftId===undefined||!!target.draftId&&target.draftId===shown?.draftId);
 }
+
+export function draftDisplayBlock(status:unknown){
+  if(status==="draft"||status==="editing"||status==="ready"||status==="error")return null;
+  const reason=status==="saved"||status==="discarded"||status==="saving"||status==="uncertain"?
+    "locked_"+status:"draft_read_failed";
+  return {ok:false,shown:false,reason,message:status==="saved"?"El presupuesto ya está guardado. Usa la vista previa del folio si el profesional pide verlo.":
+    status==="discarded"?"Ese borrador fue descartado. No se abrió otro.":"Verifica el estado del borrador antes de abrirlo. No se modificó nada."};
+}
+
+export function detachEditor(origin:Origin|null,ref:{current:Bound|null}){
+  const shown=ref.current;
+  ref.current=null;
+  if(origin&&shown&&origin.editorKey===shown.editorKey&&origin.patientId===shown.patientId)
+    return {draftId:shown.draftId,patientId:shown.patientId,scope:origin.scope};
+}
