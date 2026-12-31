@@ -1,5 +1,5 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import type {RescueState,VisualRescue} from "@/lib/live-visual-rescue";
 import {desktopBridge} from "@/lib/live-desktop-video";
 
@@ -9,6 +9,14 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
   const [expanded,setExpanded]=useState(false);
   const [dismissed,setDismissed]=useState<string>();
   const native=!!desktopBridge();
+  const [automatic,setAutomatic]=useState(false);
+  const [failure,setFailure]=useState("");
+  useEffect(()=>{
+    const sync=()=>setAutomatic(!!rescue.windows?.enabled);
+    sync();
+    rescue.windows?.addEventListener("change",sync);
+    return ()=>rescue.windows?.removeEventListener("change",sync);
+  },[rescue]);
   const sending=state==="sharing",asking=state==="asking";
   const ready=sending||state==="armed"||state==="standby"||state==="desktopReady";
   const active=until>Date.now();
@@ -45,12 +53,17 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
     </button>}
     <div role="status" className="font-semibold">
       <p>{video}</p>
-      {developer&&<p>{active?"Respaldo activo hasta medianoche · Chile":"Respaldo desactivado"}</p>}
+      {developer&&<p>{automatic?(active?"Respaldo automático activo en este equipo":"Respaldo automático pendiente"):active?"Respaldo activo hasta medianoche · Chile":"Respaldo desactivado"}</p>}
+      {failure&&<p role="alert">{failure}</p>}
       {message&&message!=="Respaldo privado activo"&&<p className="break-words font-normal">{message}</p>}
     </div>
     {developer&&<>
-      {!active&&!asking&&!unavailable&&<p className="mt-1">Solo ante atascos. La vista puede incluir datos clínicos. Capturas privadas cifradas por 7 días. Hasta medianoche de Chile o al salir o recargar.</p>}
-      {active||asking?<button type="button" className="mt-1 min-h-8 font-semibold underline"
+      {native&&<p className="mt-1">Autoriza el video en la barra de Windows. Solo ante atascos. Las capturas pueden incluir datos clínicos. Se cifran y conservan 7 días. El respaldo automático se renueva en esta cuenta y perfil de Windows hasta revocarlo.</p>}
+      {native&&!automatic&&!active&&<button type="button" className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white"
+        onClick={e=>{if(e.isTrusted)setFailure(rescue.windows.remember()?"":"Comprueba el permiso de video en Windows y el almacenamiento de este equipo.");}}>Autorizar respaldo automático en este equipo</button>}
+      {!native&&!active&&!asking&&!unavailable&&<p className="mt-1">Solo ante atascos. La vista puede incluir datos clínicos. Capturas privadas cifradas por 7 días. Hasta medianoche de Chile o al salir o recargar.</p>}
+      {native&&automatic?<button type="button" className="mt-1 min-h-8 font-semibold underline"
+        onClick={()=>{rescue.stop();setFailure(rescue.windows.forget()?"":"No se pudo borrar el permiso. Desmarca el video en la barra de Windows.");}}>Revocar respaldo automático</button>:active||asking?<button type="button" className="mt-1 min-h-8 font-semibold underline"
         onClick={()=>rescue.deactivateDay()}>{asking?"Cancelar":native?"Desactivar respaldo":"Detener rescate y respaldo"}</button>:
       <button type="button" disabled={unavailable} className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white disabled:opacity-50"
         onClick={e=>{if(e.isTrusted){setExpanded(false);setDismissed(undefined);void rescue.activateDay();}}}>Activar rescate visual con respaldo</button>}
