@@ -11,7 +11,7 @@ function makeSignal(rate, seed = 1) {
     const start = Math.round(rate * at);
     for (let i = 0; i < rate * 0.045; i++) {
       const t = i / rate;
-      let value = (random() * 2 - 1) * Math.exp(-t / 0.004);
+      let value = (0.8 * Math.sin(2 * Math.PI * 2200 * t) + 0.2 * (random() * 2 - 1)) * Math.exp(-t / 0.004);
       if (t > 0.012) value += 0.12 * (random() * 2 - 1) * Math.exp(-(t - 0.012) / 0.007);
       samples[start + i] += gain * value;
     }
@@ -40,7 +40,7 @@ test("dos aplausos separados despiertan después de confirmar la pausa", () => {
     const a = makeSignal(rate, seed);
     a.clap(0.8 + seed * 0.002, 0.35); a.clap(1.17 + seed * 0.002);
     const time = wakeAt(a.samples, rate);
-    assert.ok(time !== null && time >= 1390 && time < 1600, rate + " Hz, semilla " + seed);
+    assert.ok(time !== null && time >= 1570 && time < 1800, rate + " Hz, semilla " + seed);
   }
 });
 
@@ -70,7 +70,7 @@ test("la voz no desarma la espera de futuros aplausos", () => {
   const rate = 48000, a = makeSignal(rate);
   a.vowel(0.52, 0.28); a.clap(1.35); a.clap(1.72);
   const time = wakeAt(a.samples, rate);
-  assert.ok(time !== null && time >= 1940);
+  assert.ok(time !== null && time >= 2100);
   const tone = Float32Array.from({ length: 2048 }, (_, i) => Math.sin(2 * Math.PI * 160 * i / rate));
   assert.ok(voicePeriodicity(tone, rate) > 0.9);
 });
