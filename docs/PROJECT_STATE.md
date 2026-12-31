@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Preguntas y cortes en voz · 31 de diciembre de 2026
+
+En el recorrido 61ef336f se verificaron una creación y dos ediciones. El registro no revela qué cambió la primera. Una edición del mismo bloqueo sin motivo perdía el destino recién verificado. Ahora conserva la franja releída hasta el vencimiento original y no genera otra pregunta. Se mantienen las validaciones del servidor.
+
+La biblioteca autorizada vincula la pista remota de una pregunta al turno, sin crear confirmaciones. Las interrupciones, los cambios de turno sin pausa clara y los solapamientos se distinguen. Tras una pérdida breve, solo un parcial que prolonga el mismo turno puede recuperar la continuación aislada para revisión. Las pruebas usan muestras de control. Falta cotejar en consulta con audio real posterior al despliegue.
+
 ## Conexión cortada en el chat de Niza · 30 de diciembre de 2026
 
 Si se pierde la respuesta, el chat lee la que el servidor guardó (solo lectura, hasta unos 30 s) y nunca repite el pedido. Si no hay, avisa y el siguiente mensaje abre otra sesión en la misma conversación, sin conservar confirmaciones previas. Un corte en un paso intermedio con funciones no se recupera. Falta probarlo en un iPhone real.

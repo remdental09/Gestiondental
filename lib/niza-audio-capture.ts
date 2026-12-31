@@ -1,4 +1,4 @@
-import {minimumVoiced,needsEvidence,packRecording,type Recording,type PrivateState} from "./niza-audio-incident.ts";
+import {spokenQuestion,minimumVoiced,needsEvidence,packRecording,type Recording,type PrivateState} from "./niza-audio-incident.ts";
 import type {Operation} from "./niza-operations.ts";
 import {libraryEndpoint,libraryEvent,mainEvent} from "./niza-voice-library.ts";
 import {recoveryWave,recoveryDeadlineMs,reviewFinalWaitMs} from "./niza-transcript-recovery.ts";
@@ -57,28 +57,33 @@ class MicBuffer{
 // El coordinador puede cerrar los diagnósticos hasta tres minutos después.
 const retentionMs=200000, maxTurns=64, maxSamples=180*16000, maxPending=256;
 const pauseSamples=160*16;
+type Boundary={frame:number;n:number;voiced:number;silence:number;at:number};
 class Segment{
   owner?:number;
   // Posible corte después del último parcial. Solo se confirma si Live abre
   // otra intervención y existen muestras nuevas tras una pausa local.
-  boundary?:{frame:number;n:number;voiced:number;silence:number;at:number};
-  split(){
-    const b=this.boundary;
+  boundary?:Boundary;
+  brief?:Boundary;
+  split(spanMs:number){
+    // Un cambio rápido de ítem puede llegar tras una pausa inferior a 160 ms.
+    // Solo dividir si el intervalo de Live confirma las muestras de la cola
+    // con margen de un cuadro a 44,1 kHz. Nunca dividir por tiempo a solas.
+    const b=this.boundary??(this.brief&&spanMs>=120&&Math.abs((this.n-this.brief.n)/16-spanMs)<=24?this.brief:undefined);
     if(!b||this.cut||this.voiced<=b.voiced)return;
     const next=new Segment();
     next.frames=this.frames.splice(b.frame);
     next.created=b.at;next.n=this.n-b.n;next.voiced=this.voiced-b.voiced;
     next.silence=this.silence;next.ended=this.ended;
     this.n=b.n;this.voiced=b.voiced;this.silence=b.silence;this.ended=b.at;
-    this.boundary=undefined;
+    this.boundary=this.brief=undefined;
     return next;
   }
-  cut:""|"overlap"|"limit"|"interrupted"="";
+  cut:""|"overlap"|"limit"|"interrupted"|"boundary"="";
   frames:Int16Array[]=[];
   n=0;voiced=0;silence=0;
   ended=0;
   created=Date.now();
-  add(frame:Int16Array,voice:boolean){
+  add(frame:Int16Array,voice:boolean,remote=false){
     if(this.ended)return;
     const remaining=35*16000-this.n;
     if(frame.length>remaining){
@@ -86,13 +91,16 @@ class Segment{
       if(!remaining)return;
       frame=frame.slice(0,remaining);
     }
-    if(voice&&this.owner!==undefined&&this.silence>=pauseSamples)
+    if(voice&&this.owner!==undefined&&this.silence>=80*16){
+      const at={frame:this.frames.length,n:this.n,voiced:this.voiced,silence:this.silence,at:Date.now()};
       // La segunda pausa puede ser interna a una orden cuyo primer parcial aún no llegó.
-      this.boundary??={frame:this.frames.length,n:this.n,voiced:this.voiced,silence:this.silence,at:Date.now()};
+      if(this.silence>=pauseSamples)this.boundary??=at;
+      else this.brief??=at;
+    }
     this.frames.push(frame);this.n+=frame.length;
     if(voice){this.voiced+=frame.length;this.silence=0;}
     else this.silence+=frame.length;
-    if(this.silence>=11200)this.ended=Date.now();
+    if(this.silence>=(remote?48000:11200))this.ended=Date.now();
   }
   // Solo se une el tramo nuevo cuando Live lo atribuye al mismo turno. Conservar
   // al final las últimas palabras de una rectificación, incluso al alcanzar el límite.
@@ -202,6 +210,27 @@ export class IncidentCapture{
   private interrupted=false;
   private gap:Loss="audio_library_no_clip";
   private pending?:Question;
+  // Salida real del canal remoto. Una pregunta conversacional no es una
+  // confirmación, no arma permisos y nunca entra al motor de órdenes.
+  private outgoing?:Question & {at:number;done?:boolean;key?:string};
+  private remoteLead?:MicBuffer;
+  private discardOutput(){
+    this.outgoing=undefined;
+    this.remoteLead?.clear();
+  }
+  private spoken(){
+    const q=this.outgoing;
+    return q&&q.turn===this.latest&&Date.now()-q.at<35000&&
+      q.audio&&!q.audio.cut&&q.audio.voiced>=minimumVoiced&&spokenQuestion(q.said)?q:undefined;
+  }
+  private candidate(){
+    if(this.pending||!this.library||this.question()||this.skipped.has(this.latest))return;
+    const order=this.turns.get(this.latest);
+    if(!order||this.mic&&this.mic.owner!==order.turn&&!this.mic.ended)return;
+    if(this.outgoing&&this.outgoing.turn!==order.turn)this.discardOutput();
+    return this.outgoing??={id:"spoken-"+order.turn,at:Date.now(),turn:order.turn,
+      offer:"",origin:order.live,order:order.audio,said:""};
+  }
   private alarms=new Map<string,{turn:number;timer:ReturnType<typeof setTimeout>}>();
   private waiting(turn:number){
     for(const alarm of this.alarms.values())if(alarm.turn===turn)return true;
@@ -223,7 +252,7 @@ export class IncidentCapture{
     this.linked=linked;
     this.lost=lost;
     this.library=library;
-    if(library)this.buffer=new MicBuffer();
+    if(library){this.buffer=new MicBuffer();this.remoteLead=new MicBuffer();}
     this.current=scope;this.question=question;this.send=send;this.notice=notice;
     this.expires=setTimeout(()=>this.stop(),Math.max(0,until-Date.now()));
   }
@@ -245,13 +274,14 @@ export class IncidentCapture{
       }
       this.trim(this.latest);
     }
+    if(this.outgoing&&now-this.outgoing.at>=35000)this.discardOutput();
     if(this.pending?.order&&now-this.pending.order.created>200000)this.pending=undefined;
     return true;
   }
   clear(deliver=false){
     if(!deliver)for(const d of this.deliveries.values())d.revoked=true;
     for(const u of this.turns.values())clearTimeout(u.timer);
-    this.deliveries.clear();this.latest=0;this.nextSweep=0;
+    this.discardOutput();this.deliveries.clear();this.latest=0;this.nextSweep=0;
     this.missing.clear();this.early.clear();this.turns.clear();this.pending=undefined;this.prefix=undefined;this.buffer?.clear();this.activeQuestion=undefined;this.interrupted=false;this.gap="audio_library_no_clip";this.mic=undefined;this.skipped.clear();this.targets.clear();this.snapshots.clear();
     for(const alarm of this.alarms.values())clearTimeout(alarm.timer);
     this.alarms.clear();
@@ -278,18 +308,25 @@ export class IncidentCapture{
     }
     this.stop(true);
   }
-  disconnect(){
+  disconnect(outputOnly=false){
     if(!this.library)return;
+    if(!outputOnly)this.discardOutput();
     this.buffer?.clear();this.prefix=undefined;this.interrupted=true;this.gap="audio_library_interrupted";
     if(this.mic&&!this.mic.ended){
-      this.mic.cut="interrupted";this.mic.ended=Date.now();
+      if(this.mic.silence<pauseSamples)this.mic.cut=outputOnly?"overlap":"interrupted";
+      this.mic.ended=Date.now();
     }
     this.mic=undefined;
   }
   frame(samples:Int16Array,voice:boolean,isolated:boolean){
     if(!this.valid())return;
     if(!isolated){
-      if(this.mic&&!this.mic.ended){this.mic.cut="overlap";this.mic.ended=Date.now();}
+      if(this.mic&&!this.mic.ended){
+        // Si ya hubo una pausa y el micrófono está en silencio, solo
+        // empezó la salida de Niza. Nunca copiar un cuadro no aislado.
+        if(!this.library||voice||this.mic.silence<pauseSamples)this.mic.cut="overlap";
+        this.mic.ended=Date.now();
+      }
       this.prefix=undefined;this.buffer?.clear();this.interrupted=true;this.gap="audio_library_mixed";
       return;
     }
@@ -298,19 +335,33 @@ export class IncidentCapture{
       const prev=this.mic;
       this.prefix=this.library&&!this.interrupted&&prev&&prev.silence>=11200&&Date.now()-prev.ended<800&&
         !this.pending&&!this.activeQuestion&&prev.owner===undefined?prev:undefined;
-      this.interrupted=false;this.mic=new Segment();this.activeQuestion=this.pending?.id;
+      const question=this.pending??this.spoken();
+      this.interrupted=false;this.mic=new Segment();this.activeQuestion=question?.id;
+      if(question?.audio)question.audio.ended||=Date.now();
       const lead=this.buffer?.start();
       if(lead?.length)this.mic.add(lead,false);
-      if(this.pending?.audio)this.pending.audio.ended||=Date.now();
+      if(!question)this.discardOutput();
     }
     this.buffer?.write(samples,free&&!voice);
     this.mic?.add(samples,voice);
     if(this.mic?.ended&&Date.now()-this.mic.ended>10000){this.mic=undefined;this.gap="audio_library_expired";}
   }
   remote(samples:Int16Array,voice:boolean){
-    if(!this.valid()||!this.pending)return;
-    if(voice&&!this.pending.audio)this.pending.audio=new Segment();
-    this.pending.audio?.add(samples,voice);
+    if(!this.valid())return;
+    if(!this.pending&&!this.outgoing&&!voice){
+      if(this.library&&this.turns.has(this.latest))this.remoteLead?.write(samples,true);
+      return;
+    }
+    if(voice&&this.outgoing?.audio?.ended&&!this.activeQuestion)this.discardOutput();
+    const q=this.pending??this.candidate();
+    if(!q||q.audio?.ended)return;
+    if(!q.audio){
+      if(!voice){this.remoteLead?.write(samples,true);return;}
+      q.audio=new Segment();
+      const lead=this.remoteLead?.start();
+      if(lead?.length)q.audio.add(lead,false,true);
+    }
+    q.audio.add(samples,voice,true);
   }
   ask(id:string,offer:string,turn:number|undefined){
     if(!this.valid()||!id||id!==this.question()||this.pending?.id===id)return;
@@ -319,11 +370,34 @@ export class IncidentCapture{
     const order=u?.turn===turn?u:undefined;
     if(order)order.audio.ended||=Date.now();
     this.prefix=undefined;this.buffer?.clear();
+    this.discardOutput();
     this.pending={id,offer:offer.slice(0,4000),said:"",order:order?.audio,origin:order?.live??"",turn};
   }
-  output(delta:unknown,done:boolean){
-    if(this.valid()&&this.pending&&typeof delta==="string"&&delta)
+  output(delta:unknown,done:boolean,key=""){
+    if(!this.valid()||typeof delta!=="string"||!delta)return;
+    if(this.pending){
       this.pending.said=(done?delta:this.pending.said+delta).slice(0,4000);
+      return;
+    }
+    let q=this.candidate();
+    if(!q)return;
+    if((q.key&&key&&q.key!==key)||q.done&&!done){
+      this.discardOutput();q=this.candidate();if(!q)return;
+    }
+    if(key)q.key=key;
+    q.said=(done?delta:q.said+delta).slice(-4000);
+    q.done=done;
+  }
+  outputEvent(raw:Record<string,unknown>){
+    const m=raw.type==="response.event"?raw.event as Record<string,unknown>|undefined:raw;
+    const type=String(m?.type);
+    if(type==="response.cancelled"||type==="response.canceled"||type==="output_audio_buffer.cleared"){
+      this.discardOutput();return;
+    }
+    const match=/^(?:session\.output_transcript|response\.(?:audio_transcript|output_audio_transcript))\.(delta|done|completed)$/.exec(type);
+    if(!m||!match)return;
+    const done=match[1]!=="delta",key=m.response_id??raw.response_id??m.item_id;
+    this.output(done?m.transcript??m.text:m.delta,done,typeof key==="string"?key:"");
   }
   words(turn:number,text:string,final:boolean,recovered=false,spanMs=0,begin=false){
     if(!this.valid()||this.skipped.has(turn))return;
@@ -334,15 +408,16 @@ export class IncidentCapture{
       const prior=prev?.owner===undefined?undefined:this.turns.get(prev.owner);
       if(this.library&&begin&&!recovered&&prev&&prior&&prior.turn<turn&&prior.turn===this.latest&&
          !prior.final&&!prior.sent&&!prior.reference&&!this.pending&&!this.activeQuestion&&!this.interrupted){
-        const split=prev.split();
+        const split=prev.split(spanMs);
         if(split)this.mic=split;
         // Si el parcial se adelantó a los cuadros, cerrar la voz anterior.
         // Solo otro texto del turno podrá reclamar las nuevas muestras.
         else if(!prev.ended){
-          if(prev.silence<pauseSamples)prev.cut="interrupted";
+          if(prev.silence<pauseSamples)prev.cut="boundary";
           prev.ended=Date.now();
         }
       }
+      const spoken=this.spoken();
       this.latest=Math.max(turn,this.latest);
       const audio=this.mic;
       if(!audio||audio.ended&&Date.now()-audio.ended>10000||audio.owner!==undefined){
@@ -355,7 +430,10 @@ export class IncidentCapture{
       }
       this.missing.delete(turn);
       audio.owner=turn;
-      const question=this.activeQuestion===this.pending?.id?this.pending:undefined;
+      const offered=this.pending??spoken;
+      const question=this.activeQuestion===offered?.id?offered:undefined;
+      if(question===spoken&&spoken)this.activeQuestion=undefined;
+      this.discardOutput();
       // Un texto tardío solo puede recuperar un inicio sin asignar si el intervalo
       // de Live abarca ambos tramos. Nunca usar palabras de otro turno como prueba.
       if(this.prefix&&!question&&!recovered&&Number.isFinite(spanMs)&&spanMs<=35000&&
@@ -375,12 +453,17 @@ export class IncidentCapture{
       }
     }else if(!recovered&&!u.final&&!u.reference&&!this.pending&&!this.activeQuestion&&
        this.mic&&this.mic!==u.audio&&text!==u.live&&[...this.turns.values()].at(-1)===u&&
-       this.mic.owner===undefined&&(!this.library||turn===this.latest&&!u.sent&&!u.audio.cut)){
+       this.mic.owner===undefined&&(!this.library||turn===this.latest&&!u.sent&&(!u.audio.cut||
+         // El mismo turno sigue creciendo tras una pérdida breve. Conservar
+         // únicamente las dos orillas limpias y mantener la marca de revisión.
+         !begin&&!final&&text.startsWith(u.live)&&u.live.trim()&&
+         (u.audio.cut==="overlap"||u.audio.cut==="interrupted")&&
+         this.mic.created-u.audio.ended<=2000&&Date.now()-u.audio.ended<=4000))){
       this.mic.owner=turn;
       this.mic.prepend(u.audio);
       u.audio=this.mic;
     }
-    u.audio.boundary=undefined;
+    u.audio.boundary=u.audio.brief=undefined;
     if(recovered)u.reference=text.slice(0,4000);
     else {u.live=text.slice(0,4000);u.final=final;if(!final)u.partial=u.live;}
     if(final)u.audio.ended||=Date.now();
@@ -413,7 +496,7 @@ export class IncidentCapture{
   target(turn:number|undefined,id?:number){
     if(!this.valid()||turn===undefined||!id)return;
     const prior=this.targets.get(turn);
-    const parent=this.turns.get(turn)?.question?.turn??this.pending?.turn;
+    const parent=this.turns.get(turn)?.question?.turn??this.pending?.turn??this.spoken()?.turn;
     const inherited=parent===turn-1?this.targets.get(parent):undefined;
     if(prior!==undefined&&prior!==id||inherited!==undefined&&inherited!==id){
       this.loss(this.early.get(turn)??this.turns.get(turn)?.calls??[],"audio_library_context_change");
@@ -506,14 +589,18 @@ export class IncidentCapture{
     const turn=u.turn;
     const q=u.question,clip=u.audio.wave(this.library);
     if(!clip){this.loss(u.calls??[e],"audio_library_no_clip");u.calls=[];return;}
-    const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:{order:clip};
+    // Si cuelga o no contesta, la pregunta efectivamente pronunciada se
+    // conserva junto a la orden. Un texto propuesto nunca sustituye su audio.
+    const follow=!q&&this.library&&turn===this.latest?this.spoken():undefined;
+    const clips:Recording["clips"]=q?{order:q.order?.wave(),question:q.audio?.wave(),reply:clip}:
+      {order:clip,question:follow?.audio?.wave()};
     const state=this.snapshots.get(e.id);
     const related=(u.calls??[]).filter(x=>x!==e);
     const links=related.map(({id,flow,at,tool,result})=>({id,flow,at,tool,result}));
     const capture=this.library?{session:this.session,turn,voiced:u.audio.voiced,cut:u.audio.cut,
       partial:u.partial,incompatible:u.incompatible}:undefined;
     const body=packRecording({capture,...(links?.length?{links}:{}),...(state?.turn===turn&&Math.abs(state.at-e.at)<=10000?{state}:{}),event:e,model:this.model,live:u.live,final:u.final,reference:u.reference,
-      origin:q?.origin??"",question:q?.said??"",offer:q?.offer??""},clips);
+      origin:q?.origin??"",question:q?.said??follow?.said??"",offer:q?.offer??""},clips);
     u.sent=true;u.calls=[];
     // En la biblioteca, colgar no corta una entrega ya preparada: el servidor vuelve a comprobar el permiso.
     const signal=this.library?this.uploads.signal:this.cancel.signal;

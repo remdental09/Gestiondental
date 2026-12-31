@@ -62,10 +62,11 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
     {record&&<>
       {record.info.capture&&<p>Turno {record.info.capture.turn} · {Math.max(0.1,Math.round(record.info.capture.voiced/1.6)/10)} ms de voz detectada</p>}
       {reviewOnly(record.info)&&<p><b>Solo revisión</b> · {record.info.capture!.voiced<minimumVoiced?"Fragmento incompleto de menos de 120 ms. ":""}
-        {record.info.capture!.cut==="overlap"?"Audio cortado por solapamiento. ":record.info.capture!.cut==="interrupted"?"Micrófono interrumpido. ":record.info.capture!.cut==="limit"?"Audio cortado por duración. ":""}
+        {record.info.capture!.cut==="overlap"?"Audio cortado por solapamiento. ":record.info.capture!.cut==="interrupted"?"Micrófono interrumpido. ":record.info.capture!.cut==="boundary"?"Live abrió otro turno sin una pausa clara. ":record.info.capture!.cut==="limit"?"Audio cortado por duración. ":""}
         Se excluye de los ensayos y no autoriza acciones.</p>}
       <Clip clip={record.clips.order} label={remote?"Orden":"Tu orden"}/>
       <Clip clip={record.clips.question} label="Pregunta de Niza"/>
+      {record.info.question&&<p><b>Pregunta de Niza según Live</b> · {record.info.question}</p>}
       <Clip clip={record.clips.reply} label={remote?"Respuesta":"Tu respuesta"}/>
       {!record.info.final&&<p>Transcripción parcial. El audio y el texto pueden cubrir tramos distintos del turno.</p>}
       {record.info.final&&record.info.capture?.partial&&<p><b>Parcial de Live</b> · {record.info.capture.partial}</p>}
@@ -119,10 +120,10 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
     {status?.shared&&<p>El desarrollador 1 también puede revisar estas grabaciones.</p>}
     {!status?<p role="status">{message||"Consultando…"}</p>:<>
       {remote?<p>Solo lectura · Sesiones del desarrollador 2</p>:status.on?<>
-        <p role="status"><b>● Grabación activada</b> desde el {time.format(status.since??0)}. Cada orden y respuesta que le des a Niza se guarda sola, en todos tus equipos.</p>
+        <p role="status"><b>● Grabación activada</b> desde el {time.format(status.since??0)}. Se guardan tus órdenes, las preguntas de Niza y tus respuestas en tus equipos.</p>
         <button disabled={busy} onClick={()=>void change("disable","Grabación desactivada. Lo ya guardado sigue aquí hasta que venza o lo borres.")}>Dejar de grabar</button>
       </>:<>
-        <p>Con tu permiso, Niza conserva en memoria el inicio de tu voz y guarda cada orden y respuesta junto con sus transcripciones y resultados. Los fragmentos incompletos y los respaldos incompatibles quedan solo para revisión. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
+        <p>Con tu permiso, Niza conserva en memoria el inicio de tu voz y guarda tus órdenes, sus preguntas y tus respuestas junto con las transcripciones y los resultados. Los fragmentos incompletos y los respaldos incompatibles quedan solo para revisión. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
         <label className="consent"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
           <span>Autorizo guardar mi voz por {libraryRetention/86400000} días, cifrada, y enviarla de noche a OpenAI para simular mis órdenes con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>

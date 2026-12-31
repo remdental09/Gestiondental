@@ -2023,10 +2023,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const speechSignal=new DispatchSignal();
       channel.addEventListener("close",()=>{readiness.current.notify();speechSignal.notify();});
       const recoveryScope=()=>JSON.stringify([handoffScope.current,screenRef.current?.patientId??null,navigationRevision()]);
-      const recoveryValid=()=>!startsInChat&&channelRef.current===channel&&channel.readyState==="open"&&
+      const captureSessionValid=()=>!startsInChat&&channelRef.current===channel&&channel.readyState==="open"&&
         orchestratorRef.current.isCurrent(operationEpoch)&&voiceStatusRef.current==="connected"&&!chatOpenRef.current&&
         !textTransportRef.current&&!document.hidden&&!uiPausedRef.current&&!callResumeConfirmationPendingRef.current&&
-        !quietQuestions.current?.speaking&&!priceAudio.current&&recoveryContext?.state==="running"&&
+        !quietQuestions.current?.speaking&&!priceAudio.current&&recoveryContext?.state==="running";
+      const recoveryValid=()=>captureSessionValid()&&
         !!streamRef.current?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
       let localSpeechSequence=0;
       const recoveryStamp=():RecoveryStamp|null=>!budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&utteranceRef.current.trim()
@@ -2187,8 +2188,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           if(inputEvent){
             const accepted=monitor.voice.event(message,intentMode(),inputEvent.begin??false);
             if(accepted&&!recovered)diagnosticInput={key:inputTurns.responseInput,turn:accepted.turn};
-            try{if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered,
-              typeof message.end_ms==="number"&&typeof message.start_ms==="number"?message.end_ms-message.start_ms:0,inputEvent.begin===true);}catch{/* Solo diagnóstico. */}
+            try{
+              const {start_ms,end_ms}=inputEvent.message;
+              if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered,
+                typeof end_ms==="number"&&typeof start_ms==="number"&&start_ms>=0?end_ms-start_ms:0,inputEvent.begin===true);
+            }catch{/* Solo diagnóstico. */}
           }
           else if(message.item_id || (message.event as {item_id?:unknown}|undefined)?.item_id)monitor.voice.event(message,intentMode());
         }
@@ -2196,9 +2200,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         message=inputEvent.message;
         if(inputEvent.begin&&!recovered)orderAfterStopRef.current.beginPhrase(inputTurns.responseInput);
         if(review)try{
-          if(message.type==="session.output_transcript.delta")review.output(message.delta,false);
-          if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed")
-            review.output(message.transcript??message.text,true);
+          review.outputEvent(message);
         }catch{/* Solo diagnóstico. */}
         if(!recovered&&message.type==="session.input_transcript.done"&&heardWords(message)){
           const turn=budgetTurnRef.current;
@@ -5592,8 +5594,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if(recoveryContext&&transcriptRecovery){
         const stopCapture=attachTranscriptRecovery(recoveryContext,()=>({
           mic:streamRef.current,remote:remoteStreamRef.current,valid:recoveryValid(),quiet,
+          outputOnly:!!review&&captureSessionValid()&&!!halfDuplexRef.current?.muted()&&!evolutionMicRef.current,
         }),transcriptRecovery,librarySession||review?{
-          disconnect:()=>review?.disconnect(),frame:(...args)=>review?.frame(...args),remote:(...args)=>review?.remote(...args)
+          disconnect:only=>review?.disconnect(only),frame:(...args)=>review?.frame(...args),remote:(...args)=>review?.remote(...args)
         }:undefined);
         // Safari puede suspender Web Audio al perder el foco aunque WebRTC continúe.
         const ctx=recoveryContext;

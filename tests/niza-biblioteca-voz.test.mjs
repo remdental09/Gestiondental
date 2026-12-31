@@ -449,3 +449,139 @@ test("la primera pausa pendiente separa el turno aunque el parcial llegue tras o
   }
   assert.deepEqual(samples,[[501],[502,503]]);
 });
+
+test("61ef336f · la pregunta opcional conserva salida y respuesta sin crear permiso",async t=>{
+  const {cap,sent}=harness(t);
+  const op=event({tool:"create_agenda_block",result:"verified",ms:2608});
+  cap.frame(frame,true,true);cap.words(5,"bloquea la tarde",false);cap.observe(op,5);
+  cap.frame(new Int16Array(3200),false,true);
+  cap.remote(new Int16Array(3200).fill(601),true);
+  cap.frame(new Int16Array(3200),false,false);
+  cap.output("Listo. ¿Quiere agregar",false);
+  cap.remote(new Int16Array(12800),false);
+  cap.remote(new Int16Array(3200).fill(602),true);
+  cap.output(" un motivo?",false);
+  cap.frame(new Int16Array(3200).fill(700),true,true);
+  cap.words(6,"capacitación",false,false,200,true);
+  cap.observe(event({tool:"set_agenda_block_reason",result:"verified",flow:op.flow}),6);
+  cap.finish();
+  const [a,b]=await Promise.all(sent.map(async x=>readRecording(await bytes(x.body),Date.now(),true)));
+  assert.equal(a.info.capture.cut,"");
+  assert.equal(b.info.question,"Listo. ¿Quiere agregar un motivo?");
+  assert.equal(b.info.offer,"");
+  assert.equal(b.info.live,"capacitación");
+  for(const [kind,values] of [["order",[400]],["question",[601,602]],["reply",[700]]]){
+    const pcm=new Int16Array(await b.clips[kind].arrayBuffer(),44);
+    assert.deepEqual([...new Set(pcm.filter(Boolean))],values);
+  }
+});
+test("la interrupción real conserva la continuación limpia del mismo turno solo para revisión",async t=>{
+  for(const issue of ["overlap","interrupted"]){
+    const {cap,sent}=harness(t);
+    cap.frame(frame,true,true);cap.words(4,"de las",false);
+    if(issue==="overlap")cap.frame(new Int16Array(3200).fill(999),true,false);
+    else cap.disconnect();
+    cap.frame(new Int16Array(3200).fill(600),true,true);
+    cap.words(4,"de las diez hasta las once",false);
+    cap.observe(event(),4);cap.finish();
+    const rec=readRecording(await bytes(sent[0].body),Date.now(),true);
+    assert.equal(rec.info.capture.cut,issue);
+    const pcm=new Int16Array(await rec.clips.order.arrayBuffer(),44);
+    assert.deepEqual([...new Set(pcm.filter(Boolean))],[400,600]);
+  }
+});
+test("un nuevo turno de Live no se diagnostica como desconexión del dispositivo",async t=>{
+  const {cap,sent}=harness(t);
+  cap.frame(frame,true,true);cap.words(4,"desde",false);cap.observe(event(),4);
+  cap.words(5,"las diez",false,false,0,true);
+  cap.frame(new Int16Array(3200).fill(500),true,true);
+  cap.words(5,"las diez a las once",true);cap.observe(event(),5);cap.finish();
+  const a=readRecording(await bytes(sent[0].body),Date.now(),true);
+  assert.equal(a.info.capture.cut,"boundary");
+  assert.equal(sent.length,2);
+});
+
+test("pregunta real sin respuesta al colgar, salida anidada y controles de privacidad",async t=>{
+  for(const mode of ["pregunta","texto","cancelada","afirmación","desconexión","vencida","otra ficha","revocada"]){
+    const {cap,sent,say,state}=harness(t);
+    say(1,"bloquea");cap.target(1,6);cap.observe(event(),1);
+    cap.outputEvent({type:"response.event",event:{type:"response.output_audio_transcript.done",
+      response_id:"r",transcript:mode==="afirmación"?"Lo guardé.":"¿Quiere agregar un motivo?"}});
+    if(mode!=="texto")cap.remote(frame,true);
+    if(mode==="cancelada")cap.outputEvent({type:"response.cancelled"});
+    if(mode==="desconexión")cap.disconnect();
+    if(mode==="vencida"){
+      const now=Date.now();const clock=t.mock.method(Date,"now",()=>now+36000);
+      cap.remote(frame,false);clock.mock.restore();
+    }
+    if(mode==="otra ficha")state.scope="otra";
+    if(mode==="revocada")cap.stop();
+    cap.finish();
+    if(mode==="otra ficha"||mode==="revocada"){assert.equal(sent.length,0);continue;}
+    const raw=await bytes(sent[0].body),r=readRecording(raw,Date.now(),true);
+    assert.equal(!!r.clips.question,mode==="pregunta",mode);
+    assert.equal(r.clips.reply,undefined);
+    assert.equal(readRecording(raw),null);
+    assert.equal(r.info.offer,"");
+  }
+});
+
+test("una pregunta hablada no se asigna a otra ficha, turno saltado o respuesta de otra sesión",async t=>{
+  for(const mode of ["ficha","salto","sesión","otra salida"]){
+    const {cap,sent,say,state}=harness(t);
+    say(1,"abre");cap.target(1,7);cap.observe(event(),1);
+    cap.outputEvent({type:"session.output_transcript.delta",response_id:"x",delta:"¿A qué hora?"});
+    cap.remote(frame,true);
+    if(mode==="sesión")state.scope="otra";
+    if(mode==="otra salida")cap.outputEvent({type:"session.output_transcript.done",response_id:"y",transcript:"Listo."});
+    const n=mode==="salto"?3:2;
+    say(n,"a las diez");
+    if(mode==="ficha")cap.target(n,8);
+    cap.observe(event(),n);cap.finish();
+    for(const {body} of sent){
+      const r=readRecording(await bytes(body),Date.now(),true);
+      if(r.info.capture.turn===n)assert.equal(r.clips.reply,undefined,mode);
+    }
+  }
+});
+test("Android · el silencio de entrada de la media dúplex conserva la pista remota sin alimentar el transcriptor",async t=>{
+  const {attachTranscriptRecovery}=await import("../lib/niza-transcript-recovery.ts");
+  const old=globalThis.document;
+  globalThis.document={addEventListener(){},removeEventListener(){},hidden:false};
+
+  const track={enabled:true,readyState:"live"},mic={getAudioTracks:()=>[track]},remote={getAudioTracks:()=>[{enabled:true,readyState:"live"}]};
+  const node={connect(){},disconnect(){}},processors={};
+  const ctx={state:"running",createMediaStreamSource:()=>node,createChannelMerger:()=>node,
+    createScriptProcessor:n=>processors[n]={...node},createGain:()=>({...node,gain:{}}),async close(){}};
+  const {cap,say,sent}=harness(t);
+  say(5,"bloquea");cap.observe(event(),5);
+  const stop=attachTranscriptRecovery(ctx,()=>({mic,remote,quiet:false,valid:track.enabled,outputOnly:!track.enabled}),
+    {tick(){},interrupt(){},frame(){assert.fail("micrófono silenciado")}},cap);
+  t.after(()=>{stop();if(old)globalThis.document=old;else delete globalThis.document});
+  track.enabled=false;
+  const buffer={inputBuffer:{sampleRate:16000,numberOfChannels:2,getChannelData:()=>new Float32Array(2048).fill(.2)}};
+  processors[1024].onaudioprocess(buffer);
+  processors[2048].onaudioprocess(buffer);
+  cap.outputEvent({type:"session.output_transcript.done",transcript:"¿Algún motivo?"});
+  track.enabled=true;
+  say(6,"reunión");cap.observe(event(),6);cap.finish();
+  const r=readRecording(await bytes(sent.at(-1).body),Date.now(),true);
+  assert.equal(r.clips.question.size,4140);assert.equal(r.info.live,"reunión");
+});
+
+test("iOS · una pausa breve solo separa dos parciales si Live corrobora la duración y cambia el turno",async t=>{
+  for(const span of [200,0,510]){
+    const {cap,sent}=harness(t);
+    cap.frame(frame,true,true);cap.words(4,"desde",false,false,200,true);cap.observe(event(),4);
+    cap.frame(new Int16Array(1920),false,true);
+    cap.frame(new Int16Array(3200).fill(500),true,true);
+    cap.words(5,"las diez",false,false,span,true);cap.observe(event(),5);cap.finish();
+    assert.equal(sent.length,span===200?2:1);
+    if(span!==200)continue;
+    for(const [i,entry] of sent.entries()){
+      const r=readRecording(await bytes(entry.body),Date.now(),true);
+      assert.equal(r.info.capture.turn,4+i);assert.equal(r.info.capture.cut,"");
+      assert.deepEqual([...new Set(new Int16Array(await r.clips.order.arrayBuffer(),44).filter(Boolean))],[400+100*i]);
+    }
+  }
+});

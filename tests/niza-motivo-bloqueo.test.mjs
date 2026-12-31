@@ -85,3 +85,22 @@ test("solo titular, administrador y dentista pueden guardarlo por voz",()=>{
   assert.equal(canUseLiveAgendaWrite("dentista",BLOCK_REASON),true);
   for(const role of ["recepcion","asistente"])assert.equal(canUseLiveAgendaWrite(role,BLOCK_REASON),false);
 });
+
+test("61ef336f · una edición verificada del mismo bloqueo no obliga a editar de nuevo para el motivo",async()=>{
+  const {optionalAgendaReason}=await import("../lib/niza-dia-agenda.ts");
+  const name="create_agenda_block",block={id:9,day:"2099-07-07",start:"10:00",end:"11:00",reason:"Bloqueado"};
+  const change={saved:true,verified:true,block};
+  for(const patch of [{},{id:12},{day:"2099-07-08"},{reason:"Curso"},{end:"12:00"},{reason:undefined}]){
+    const last=new LastBlockChange();
+    last.observe(name,optionalAgendaReason(name,change),1000);
+    const receipt=optionalAgendaReason(name,{...change,edited:true,block:{...block,...patch}});
+    assert.equal(receipt.optionalReasonQuestion,undefined);
+    last.observe(name,receipt,1200);
+    const target=last.target(1300);
+    if(!Object.keys(patch).length||patch.end){
+      assert.equal(target.blockId,9);
+      assert.equal(target.end,patch.end??block.end);
+    }else assert.equal(target,undefined);
+    assert.equal(last.target(601001),undefined);
+  }
+});

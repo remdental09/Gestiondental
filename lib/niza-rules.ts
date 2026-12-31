@@ -128,7 +128,7 @@ export const NIZA_RULES: NizaRule[] = [
     orden: ["revisa mi grabacion"], ejemplo: "Revisa mi grabación de voz",
     regla: "Audio autorizado, texto y acciones del mismo turno. Cortes y discrepancias solo para revisión. No completes lo inaudible.",
     codigo: { archivo: "lib/niza-audio-capture.ts", contiene: "const links=related.map" },
-    origen: { fecha: "2026-12-30", motivo: "Operaciones de iPhone sin audio. Consultar el permiso también cuando el rol llega después de abrir Manos libres. Vincular las acciones del turno. Tras el bloqueo de las 15:53, conservar fragmentos breves y discrepancias sin conceder autoridad. A las 19:13, separar turnos con pausa y conservar acuses para evaluaciones tardías." },
+    origen: { fecha: "2026-12-30", motivo: "Operaciones de iPhone sin audio. Consultar el permiso también cuando el rol llega después de abrir Manos libres. Vincular las acciones del turno. Conservar fragmentos y acuses tardíos. El 31 de diciembre, separar la pregunta realmente oída de una confirmación y conservar solo la continuación aislada del mismo turno tras un corte." },
     prueba: "tests/niza-biblioteca-voz.test.mjs", estado: "vigente",
   },
   {
@@ -1564,7 +1564,7 @@ export const NIZA_RULES: NizaRule[] = [
     regla: "Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Cuando lo diga, guárdalo con set_agenda_block_reason, sin listar, revisar, editar ni confirmar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.",
     capaVoz: "Tras bloquear o desbloquear, comunica el resultado verificado y la pregunta opcional de SpeakDent una sola vez. Guarda el motivo que dé con set_agenda_block_reason; no repite la operación.",
     codigo: { archivo: "lib/niza-block-reason.ts", contiene: "LastBlockChange" },
-    origen: { fecha: "2026-12-30", motivo: "El motivo es opcional. Niza lo preguntaba y la regla le impedía guardarlo: agregarlo exigía listar, revisar y editar." },
+    origen: { fecha: "2026-12-30", motivo: "El motivo es opcional. El 31 de diciembre, una edición del mismo bloqueo sin motivo borraba el destino y forzaba una nueva edición. Conservar la franja releída sin prolongar el plazo." },
     prueba: "tests/niza-motivo-bloqueo.test.mjs", estado: "vigente",
   },
   {

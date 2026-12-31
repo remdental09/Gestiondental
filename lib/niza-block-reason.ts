@@ -26,8 +26,17 @@ export class LastBlockChange{
   observe(name:string,raw:unknown,now=Date.now()){
     const r=raw as Data|null;
     if(!r||typeof r!=="object"||r.saved!==true||r.verified!==true||r.error)return;
+    const prior=this.last;
     this.last=undefined;
     const block=name==="create_agenda_block"?r.block as Data|undefined:undefined,id=block?block.id:r.blockId;
+    // Una edición técnica no vuelve a preguntar ni da permiso para otro bloqueo.
+    // Mantener la caducidad original y solo la franja que el servidor acaba de releer.
+    if(r.edited===true){
+      if(prior?.operation==="created"&&now-prior.at<=600000&&prior.blockId===id&&block&&
+         block.day===prior.day&&block.reason===NO_REASON&&typeof block.start==="string"&&typeof block.end==="string"&&
+         !r.verificationFailed)this.last={...prior,start:block.start,end:block.end};
+      return;
+    }
     if(r.optionalReasonQuestion===undefined||typeof id!=="number"||!Number.isSafeInteger(id)||id<1)return;
     this.last={at:now,blockId:id,operation:name==="create_agenda_block"?"created":"removed",
       // El horario que se comprobó: si otra persona lo cambia antes del motivo, el servidor no lo agrega.

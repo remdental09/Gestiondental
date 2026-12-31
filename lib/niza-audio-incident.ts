@@ -1,3 +1,4 @@
+import {endsWithQuestion} from "./live-idle.ts";
 import {isLiveVoiceModel} from "./live-models.ts";
 import {libraryEvent,libraryRetention} from "./niza-voice-library.ts";
 import { isTool, results, issues, validOperation, type Operation } from "./niza-operations.ts";
@@ -19,7 +20,9 @@ export function validPrivateState(v:PrivateState){
    [v.section,v.tab,v.patient,v.revision,v.reviewId,v.draftId,v.kind,v.operation].every(t=>t===undefined||typeof t==="string"&&t.length<=320);
 }
 export const minimumVoiced=1920;
-type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"overlap"|"limit"|"interrupted"};
+// Un delta de Live a veces trae solo el signo de apertura.
+export const spokenQuestion=(text:string)=>endsWithQuestion(text)||/¿[^¿?!.]{2,240}$/u.test(text.trim());
+type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"overlap"|"limit"|"interrupted"|"boundary"};
 export const reviewOnly=(info:Evidence)=>!!info.capture&&
   (info.capture.voiced<minimumVoiced||!!info.capture.cut||!!info.capture.incompatible);
 export type Evidence={
@@ -69,7 +72,7 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
     if(info&&Object.hasOwn(info,"capture")){
       const c=info.capture;
       if(!library||!c||Object.keys(c).length!==6||!evidenceId(c.session)||!Number.isSafeInteger(c.turn)||c.turn<0||
-         !Number.isSafeInteger(c.voiced)||c.voiced<1||c.voiced>35*16000||!["","overlap","limit","interrupted"].includes(c.cut)||
+         !Number.isSafeInteger(c.voiced)||c.voiced<1||c.voiced>35*16000||!["","overlap","limit","interrupted","boundary"].includes(c.cut)||
          ![c.partial,c.incompatible].every(t=>typeof t==="string"&&t.length<=4000))return null;
       keys.push("capture");
     }
@@ -94,7 +97,8 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
        ![info.live,info.reference,info.origin,info.question,info.offer].every(t=>typeof t==="string"&&t.length<=4000)||
        info.model!==""&&!isLiveVoiceModel(info.model)||typeof info.final!=="boolean"||
        !Array.isArray(info.sizes)||info.sizes.length!==3||!info.sizes[0]&&!info.sizes[2]||
-       (info.sizes[1]||info.question||info.offer||info.origin)&&!info.sizes[2])return null;
+       (info.sizes[1]||info.question||info.offer||info.origin)&&!info.sizes[2]&&
+         !(library&&info.capture&&info.sizes[0]&&info.sizes[1]&&!info.offer&&!info.origin&&spokenQuestion(info.question)))return null;
     const clips:Recording["clips"]={};
     let offset=n+4;
     for(const [i,len] of info.sizes.entries()){

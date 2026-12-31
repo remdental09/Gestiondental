@@ -465,7 +465,7 @@ export class OutputEcho {
 }
 
 /** Captura mono efímera desde la misma pista ya autorizada para Live. Salida siempre muda. */
-export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">&{disconnect?:()=>void}){
+export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStream|null;remote:MediaStream|null;valid:boolean;quiet:boolean;outputOnly?:boolean},recovery:TranscriptRecovery,review?:Pick<import("./niza-audio-capture.ts").IncidentCapture,"frame"|"remote">&{disconnect?:(outputOnly?:boolean)=>void}){
   let source:MediaStreamAudioSourceNode|undefined,remoteSource:MediaStreamAudioSourceNode|undefined;
   let processor:ScriptProcessorNode|undefined,mute:GainNode|undefined,mic:MediaStream|null=null,remote:MediaStream|null=null,analyser:AnalyserNode|undefined;
   let remoteSamples:Float32Array<ArrayBuffer>|undefined;
@@ -473,12 +473,17 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
   let closed=false;
   let output:ScriptProcessorNode|undefined;
   const echo=new OutputEcho();
-  const disconnected=()=>{try{review?.disconnect?.();}catch{/* Observador opcional. */}};
+  const disconnected=(only=false)=>{try{review?.disconnect?.(only);}catch{/* Observador opcional. */}};
   const disconnect=()=>{if(mic)disconnected();echo.clear();channels?.disconnect();channels=undefined;if(output){output.onaudioprocess=null;output.disconnect();output=undefined;}source?.disconnect();if(processor)processor.onaudioprocess=null;processor?.disconnect();mute?.disconnect();remoteSource?.disconnect();source=processor=remoteSource=analyser=mute=undefined;mic=remote=null;remoteSamples=undefined;recovery.interrupt();};
   const activeTrack=(stream:MediaStream|null)=>stream?.getAudioTracks().some(t=>t.enabled&&!t.muted&&t.readyState==="live");
+  // Android en media dúplex silencia la entrada deliberadamente cuando
+  // habla Niza. El grafo remoto sigue vivo, sin leer el micro deshabilitado.
+  const listeningToOutput=(s:ReturnType<typeof read>)=>!!(s.outputOnly&&review&&!s.quiet&&
+    !document.hidden&&ctx.state==="running"&&s.mic===mic&&s.remote===remote&&activeTrack(remote));
   const sync=()=>{
     if(closed)return;
     const s=read();
+    if(listeningToOutput(s)){disconnected(true);recovery.interrupt();return;}
     if(!s.valid||ctx.state!=="running"||!activeTrack(s.mic)){disconnect();return;}
     if(s.mic!==mic||s.remote!==remote){
       disconnect();mic=s.mic;remote=s.remote;
@@ -505,7 +510,7 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
           output.onaudioprocess=e=>{
             try{
               const current=read();
-              if(!current.valid||current.remote!==remote||!activeTrack(remote))return;
+              if(!current.valid&&!listeningToOutput(current)||current.remote!==remote||!activeTrack(remote))return;
               const {pcm,voice}=monoFrame(e.inputBuffer);
               review.remote(pcm,voice);
             }catch{/* Un fallo de diagnóstico no interrumpe Live. */}
@@ -513,6 +518,7 @@ export function attachTranscriptRecovery(ctx:AudioContext,read:()=>{mic:MediaStr
         }catch{/* La salida de Niza no está disponible. */}
         processor.onaudioprocess=e=>{
           const current=read();
+          if(listeningToOutput(current)){disconnected(true);return;}
           if(!current.valid||!activeTrack(current.mic)||current.mic!==mic||current.remote!==remote){disconnected();recovery.interrupt();return;}
           // No se recupera audio mezclado con la voz de Niza ni cuando se desconoce su salida.
           let isolated=current.quiet;

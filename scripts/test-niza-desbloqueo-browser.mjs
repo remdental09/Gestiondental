@@ -60,6 +60,7 @@ const declared=Object.keys(actions).flatMap(action=>[
 ].map(spec=>({...spec,declared:true,action})));
 // 30-dic, 11:21: el motivo dado después de bloquear o desbloquear se guarda en ese mismo cambio, en un paso.
 const reasons=["create_agenda_block",tool].flatMap(action=>[
+ ...(action==="create_agenda_block"?[{answer:"Por capacitación",reason:"capacitación",writes:1,edited:true}]:[]),
  {answer:"Sí, por vacaciones",reason:"vacaciones",writes:1},
  {answer:"No atiendo pacientes ese día",reason:"no atiendo pacientes ese día",partial:true,writes:1},
  {answer:"Reunión de equipo",reason:"reunión de equipo",partial:true,later:"Gracias",newTurn:true,writes:1},
@@ -203,7 +204,7 @@ try {
     }
     if(path==="/api/live/action"&&body.name==="create_agenda_block"){
      createdRows.push(body);
-     return route.fulfill({json:{saved:true,verified:true,block:{...args,id:args.blockId}}});
+     return route.fulfill({json:{saved:true,verified:true,...(body.args.editBlockId?{edited:true}:{}),block:{...args,id:args.blockId}}});
     }
     if(path==="/api/live/action"&&["create_appointment","move_app_appointment"].includes(body.name)){
      others.push(body);
@@ -324,6 +325,11 @@ try {
     if(!spec.orphan){
       const changed=await call(spec.action,removing?{day:args.day,removeScope:"single"}:{...args,scope:"box",boxId:1,previewToken:"fixture"},removing?"Desbloquea el 7 de julio de 2099":"Bloquea el 7 de julio de 2099");
       assert.equal(changed.verified,true,JSON.stringify(changed));
+      if(spec.edited){
+        const edited=await call(spec.action,{...args,scope:"box",boxId:1,editBlockId:args.blockId,editRevision:args.revision,previewToken:"revisión"},"");
+        assert.equal(edited.verified,true,JSON.stringify(edited));
+        assert.equal(edited.optionalReasonQuestion,undefined);
+      }
       await page.evaluate(delta=>mock.emit({type:"session.output_transcript.delta",delta}),changed.optionalReasonQuestion);
     }
     const before=reads.length;
@@ -339,7 +345,7 @@ try {
     }
     if(spec.orphan)assert.equal(result.needsBlock,true,JSON.stringify(result));
     assert.equal(reads.length,before);
-    assert.equal(writes.length+createdRows.length,spec.orphan?0:1);
+    assert.equal(writes.length+createdRows.length,spec.orphan?0:spec.edited?2:1);
     assert.deepEqual(errors,[]);
     console.log("OK",profile,JSON.stringify(spec));return;
   }
