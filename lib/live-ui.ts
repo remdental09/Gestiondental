@@ -469,7 +469,7 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
   if (layer.getAttribute("data-live-busy") === "true")
     return { title, done:false, closed:false, message:"La ventana sigue procesando el dictado o guardando. Espera a que termine." };
   const prior = closeAskedFor;
-  const confirmed = approved && prior?.layer === layer && args.confirmationId === prior.offer.confirmationId;
+  const confirmed = approved && prior?.layer === layer && (args.confirmationId === undefined || args.confirmationId === prior.offer.confirmationId);
   closeAskedFor = null;
   if (!(panel && isMenu(layer)) && hasUnsavedTyping(layer) && !confirmed) {
     if (prior?.layer === layer && pendingVoiceConfirmation("close_window", {...args, confirmationId:prior.offer.confirmationId})) {
