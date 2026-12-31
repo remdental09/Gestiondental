@@ -82,6 +82,42 @@ export function divergence(a:Run,b:Run,all=false){
 export type Transition={from:string,dialog:string,control:string,expect:string};
 const pages=[...sections,...tabs.map(t=>"Ficha · "+t),"Ficha clínica"];
 const knownDialogs=dialogs.map(d=>String(d[1]));
+export type Guide={id:string,enabled:boolean,approvedAt:number,steps:Transition[]};
+
+// La misma lista cerrada rige para la observación, la escritura y la lectura.
+// Nunca aceptar identificadores del DOM, contenido del formulario ni selectores libres.
+function validTransition({from,dialog,control,expect}:Transition){
+ if(!pages.includes(from)||!navigation.includes(control))return false;
+ if(dialog!=="")return knownDialogs.includes(dialog)&&control==="Cerrar"&&expect===dialog+" cerrada";
+ if(control==="Mostrar borrador"||control==="Nuevo presupuesto")return expect==="Ventana de presupuesto abierta";
+ return pages.includes(expect)&&from!==expect&&(control==="Volver"||normal(control)===normal(expect.replace(/^Ficha · /,"")));
+}
+export function cleanSteps(value:unknown):Transition[]|undefined{
+ if(!Array.isArray(value)||!value.length||value.length>limit/2)return;
+ const steps:Transition[]=[],seen=new Set<string>();
+ for(const row of value){
+  if(!row||typeof row!=="object"||Object.keys(row).length!==4)return;
+  const {from,dialog,control,expect}=row;
+  const step={from,dialog,control,expect};
+  if(!Object.values(step).every(v=>typeof v==="string")||!validTransition(step))return;
+  const key=JSON.stringify(step);
+  if(seen.has(key))return;
+  seen.add(key);steps.push(step);
+ }
+ return steps;
+}
+export function cleanGuides(value:unknown):Guide[]|undefined{
+ if(!Array.isArray(value))return;
+ const ids=new Set<string>(),guides:Guide[]=[];
+ for(const row of value){
+  if(!row||typeof row!=="object"||Object.keys(row).length!==4)return;
+  const {id,enabled,approvedAt}=row,steps=cleanSteps(row.steps);
+  if(!steps||typeof id!=="string"||!/^[a-f0-9]{64}$/.test(id)||ids.has(id)||typeof enabled!=="boolean"||
+     !Number.isSafeInteger(approvedAt)||approvedAt<=0||approvedAt>8640000000000000)return;
+  ids.add(id);guides.push({id,enabled,approvedAt,steps});
+ }
+ return guides;
+}
 export function strategy(run:Run):Transition[]{
  if(run.partial||run.actor==="Niza")return [];
  const steps:Transition[]=[];
@@ -98,12 +134,9 @@ export function strategy(run:Run):Transition[]{
   const open=knownDialogs.find(d=>code===d+" abierta");
   const close=!!dialog&&code===dialog+" cerrada";
   if(pending&&from&&s.ms>=pending.ms&&s.ms-pending.ms<=5000){
-   const c=pending.code;
-   const budget=(c==="Mostrar borrador"||c==="Nuevo presupuesto")&&open==="Ventana de presupuesto";
-   const move=next&&from!==code&&(normal(c)===normal(code.replace(/^Ficha · /,""))||c==="Volver");
-   if((!dialog&&(move||budget))||(close&&c==="Cerrar")){
-    const step={from,dialog,control:c,expect:code};
-    if(!steps.some(x=>x.from===from&&x.dialog===dialog&&x.control===c&&x.expect===code))steps.push(step);
+   const step={from,dialog,control:pending.code,expect:code};
+   if(validTransition(step)){
+    if(!steps.some(x=>x.from===from&&x.dialog===dialog&&x.control===step.control&&x.expect===code))steps.push(step);
    }
   }
   pending=undefined;
@@ -118,7 +151,7 @@ export function strategy(run:Run):Transition[]{
 export const guideKey="niza.demo.approved.v1",runKey="niza.demo.v1";
 export function approved(runs:Run[],raw:string|null,now:number){
  const at=Number(raw);
- if(!Number.isSafeInteger(at)||at<=0||at>now||now-at>8*60*60*1000)return;
+ if(!Number.isSafeInteger(at)||at<=0||at>now)return;
  const candidates=runs.filter(r=>r.at===at);
  if(candidates.length===1&&strategy(candidates[0]).length)return candidates[0];
 }
@@ -148,7 +181,7 @@ export function demoOrder(text:string):Order|undefined{
  if(/^la ultima demostracion funciono,? aprueba la guia$/.test(exact))return "approve";
  if(/^(?:desactivar|desactiva) (?:la )?guia de demostracion$/.test(exact))return "disable";
 }
-type LiveDemo={handle:(order:Order)=>boolean,screen:()=>string};
+type LiveDemo={handle:(order:Order)=>boolean,screen:()=>string,guides:()=>Guide[]};
 let bridge:LiveDemo|undefined;
 export function connectDemonstration(active:LiveDemo){
  bridge=active;
@@ -167,7 +200,8 @@ export function hint(steps:Transition[],from:string,dialog:string,tool:string,qu
   ["look_at_screen","list_buttons","find_ui_element","press_button","scroll_to_element"].includes(tool)?query:"";
  if(!target)return;
  const choices=steps.filter(s=>s.from===from&&s.dialog===dialog&&normal(s.control)===normal(target));
- if(choices.length===1)return choices[0];
+ // Varias guías pueden compartir el mismo paso, pero nunca se adivina entre resultados distintos.
+ if(choices.length&&choices.every(s=>s.expect===choices[0].expect))return choices[0];
 }
 export function conDemostracion(tool:string,output:string,developer:boolean,args?:Record<string,unknown>){
  if(!developer||!bridge||typeof document==="undefined"||document.hidden)return output;
@@ -175,10 +209,8 @@ export function conDemostracion(tool:string,output:string,developer:boolean,args
   if(args?.context||args?.expect||args?.confirmationId||args?.ref||args?.all||args?.minimize)return output;
   const query=args?.query??args?.label;
   if(!query&&!["show_budget_draft","close_window"].includes(tool))return output;
-  const approval=sessionStorage.getItem(guideKey);
-  if(!approval)return output;
-  const guide=approved(readRuns(sessionStorage.getItem(runKey)),approval,Date.now());
-  if(!guide)return output;
+  const steps=bridge.guides().flatMap(guide=>guide.enabled?guide.steps:[]);
+  if(!steps.length)return output;
   const result=JSON.parse(output);
   if(!result||typeof result!=="object"||Array.isArray(result))return output;
   const empty=!!query&&(
@@ -196,7 +228,7 @@ export function conDemostracion(tool:string,output:string,developer:boolean,args
   const open=Array.from(document.querySelectorAll('[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"])')).filter(visible);
   const dialog=open.length?dialogs.find(([s])=>open[0].matches(s))?.[1]:"";
   if(open.length>1||dialog===undefined)return output;
-  const step=hint(strategy(guide),bridge.screen(),dialog,tool,typeof query==="string"?query:"");
+  const step=hint(steps,bridge.screen(),dialog,tool,typeof query==="string"?query:"");
   if(!step)return output;
   const controls=Array.from((open[0]??document).querySelectorAll('button,a,[role="tab"],[role="button"]')).filter(el=>
    visible(el)&&!el.closest('[data-demo-control],[data-testid^="gpt-live"]')&&

@@ -32,14 +32,15 @@ test("dbc24fe8 · la falta del hito de cierre es una desviación, no un permiso 
  assert.equal(hint(steps,start,"Ventana","close_window",""),undefined);
  assert.equal(hint(steps,start,"","close_window",""),undefined);
 });
-test("Una guía requiere fuente humana completa, paso causal admisible y aprobación reciente e inequívoca",()=>{
+test("Una guía requiere fuente humana completa, paso causal admisible y aprobación inequívoca sin vencimiento",()=>{
  assert.equal(approved([reference],String(now),now),reference);
  for(const other of [{...reference,partial:true},{...reference,actor:"Niza"},
   run("Profesional",start,"Guardar",opened),run("Profesional",start,"Mostrar borrador","Editar",opened),
   run("Profesional",start,"Clic",opened),run("Profesional",start,"Ventana abierta","Cerrar","Ventana cerrada")]){
   assert.deepEqual(strategy(other),[]);assert.equal(approved([other],String(now),now),undefined);
  }
- for(const at of [now-1,now+8*60*60*1000+1])assert.equal(approved([reference],String(now),at),undefined);
+ assert.equal(approved([reference],String(now),now-1),undefined);
+ for(const at of [now+8*60*60*1000+1,now+366*86400000])assert.equal(approved([reference],String(now),at),reference);
  assert.equal(approved([reference,reference],String(now),now),undefined);
  assert.deepEqual(readRuns(JSON.stringify([run("Profesional","Control · no permitido")])),[]);
  assert.equal(action("Nombre libre de un botón"),"Clic");
@@ -63,8 +64,9 @@ test("Demostración solo bajo orden directa del desarrollador, con cancelación 
 test("La guía orienta la inspección de voz y chat solo cuando coincide el control y hay atasco",()=>{
  const originalDoc=Object.getOwnPropertyDescriptor(globalThis,"document");
  const originalStorage=Object.getOwnPropertyDescriptor(globalThis,"sessionStorage");
- const active=new Map([[guideKey,String(now)],[runKey,JSON.stringify([reference])]]);
- const disconnect=connectDemonstration({screen:()=>start,handle:()=>true});
+ const active=new Map();
+ const saved={id:"a".repeat(64),approvedAt:now-366*86400000,enabled:true,steps:strategy(reference)};
+ const disconnect=connectDemonstration({screen:()=>start,handle:()=>true,guides:()=>[saved]});
  try{
   Object.defineProperty(globalThis,"document",{value:{hidden:false,querySelectorAll:()=>[]},configurable:true});
   Object.defineProperty(globalThis,"sessionStorage",{value:{getItem:k=>active.get(k),removeItem:k=>active.delete(k),setItem:(k,v)=>active.set(k,v)},configurable:true});
@@ -85,7 +87,9 @@ test("La guía orienta la inspección de voz y chat solo cuando coincide el cont
    assert.equal(conDemostracion(tool,raw,true,{...args,context:"otra"}),raw);
    assert.equal(conDemostracion(tool,raw,true,{}),raw);
   }
-  active.delete(guideKey);assert.equal(conDemostracion("find_ui_element",blocked,true,args),blocked);
+  saved.enabled=false;
+  active.set(guideKey,String(now));active.set(runKey,JSON.stringify([reference]));
+  assert.equal(conDemostracion("find_ui_element",blocked,true,args),blocked);
   assert.equal(linkScope("scopeA"),true);
   active.set(guideKey,"1");active.set(runKey,"[]");active.set(runKey+".start","1");
   assert.equal(currentScope("scopeA"),true);linkScope("scopeA");assert.ok(active.has(guideKey));
@@ -97,4 +101,10 @@ test("La guía orienta la inspección de voz y chat solo cuando coincide el cont
   if(originalDoc)Object.defineProperty(globalThis,"document",originalDoc);else delete globalThis.document;
   if(originalStorage)Object.defineProperty(globalThis,"sessionStorage",originalStorage);else delete globalThis.sessionStorage;
  }
+});
+
+test("Varias guías pueden compartir un paso, pero Niza no debe adivinar entre destinos incompatibles",()=>{
+ const step={from:"Agenda",dialog:"",control:"Volver",expect:"Inicio"};
+ assert.equal(hint([step,{...step}],"Agenda","","press_button","Volver"),step);
+ assert.equal(hint([step,{...step,expect:"Pacientes"}],"Agenda","","press_button","Volver"),undefined);
 });
