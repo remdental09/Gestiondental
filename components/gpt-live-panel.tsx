@@ -18,7 +18,7 @@ import { ClinicalVisit } from "@/lib/live-clinical-visit";
 import { APPOINTMENT_EMAIL, mobileMailDecision, newAppointmentEmailSession, sendAppointmentEmail } from "@/lib/live-appointment-email";
 import { viewOffer, stopsNow } from "@/lib/niza-doubt";
 import { APPOINTMENT_WHATSAPP, settledAppointmentMail, communicationFinished, routeAppointmentContext, appointmentCommunicationBlocked, isPreparedWhatsAppUrl, type AppointmentCommunication } from "@/lib/niza-appointment-message";
-import { blockingDialog, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
+import { blockingDialog, editingRecord, navigationRevision, navigationBlocked, patientGuard, routeLiveContext, watchLiveEdits } from "@/lib/live-context-route";
 
 import { matchesNizaWake, useNizaWake } from "@/components/use-niza-wake";
 import { useNizaClapWake } from "@/components/use-niza-clap-wake";
@@ -3756,8 +3756,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   output=JSON.stringify(typeof result.question==="string"&&!voiceApproved?askVoiceConfirmation(item.name,callArgs,result.question):result);
                 } else if(clinicOperationsNames.has(item.name)){
                   const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                  if(!["list","capabilities"].includes(String(callArgs.action))&&!clinicOperations.current.leavesScreenAlone(callArgs)&&navigationBlocked(document)){
-                    output=JSON.stringify({error:"Termina el formulario abierto antes de modificar otro registro."});
+                  const touched=["list","capabilities"].includes(String(callArgs.action))||clinicOperations.current.leavesScreenAlone(callArgs)?[]:clinicOperations.current.touches(callArgs);
+                  if(touched?editingRecord(document,touched):navigationBlocked(document)){
+                    output=JSON.stringify({error:touched?"Ese mismo registro está abierto con cambios sin guardar. Guárdalos o ciérralo y repito el cambio.":"Hay un formulario abierto. Termínalo antes de este cambio, que afecta toda la pantalla."});
                   }else{
                     const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved,observe);
                     if(callArgs.action==="capabilities" && Array.isArray(result.tools) && enginesRef.current) {
@@ -3777,8 +3778,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   }
                 } else if(item.name==="manage_specialty_record"||item.name==="manage_patient_finance"){
                   const active=()=>homeOperation?currentHome():samePatient()&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
-                  if(callArgs.action!=="list"&&navigationBlocked(document)){
-                    output=JSON.stringify({error:"Hay un formulario abierto o cambios sin guardar. Termínalo antes de modificar este registro."});
+                  if(callArgs.action!=="list"&&item.name==="manage_specialty_record"&&editingRecord(document,[String(callArgs.specialty)])){
+                    output=JSON.stringify({error:"Esa misma especialidad está abierta con cambios sin guardar. Guárdalos o descártalos y repito el cambio."});
                   }else{
                     let result=await specialtyActions.current.run(item.name,withoutVoiceConfirmation(callArgs),active,voiceApproved);
                     // Preparar y guardar en la misma orden: antes Niza leía la revisión, preguntaba y al aplicar volvía a preguntar.

@@ -743,6 +743,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-resolutiva.test.mjs", estado: "vigente",
   },
   {
+    id: "confirmar-solo-lo-que-ejecuta", tipo: "confirmacion", motores: "gestion",
+    orden: ["perfil", "horario", "datos de la clinica", "profesional", "prestacion"], ejemplo: "Cambia mi especialidad en el perfil",
+    regla: "Perfil, datos de la clínica, profesionales, horarios y nombre o visibilidad de una prestación se guardan con la orden (execute), aunque haya otro formulario abierto. Si avisa que ese mismo registro tiene cambios sin guardar, dilo y espera.",
+    codigo: { archivo: "lib/live-context-route.ts", contiene: "export function editingRecord" },
+    origen: { fecha: "2026-12-31", motivo: "Diagnóstico de la regla de paridad; Luis: «Corrígelos el 1 2 y 3». Niza preguntaba por la palabra del botón, pedía revisión en ajustes de un clic y se frenaba con cualquier formulario abierto." },
+    prueba: "tests/niza-paridad-pasos.test.mjs", estado: "vigente",
+  },
+  {
     id: "confirmar-acciones-destructivas", tipo: "confirmacion", motores: "base",
     orden: ["elimin", "anul", "borra", "descart", "cobr", "abono", "firm", "cierra sesion", "cancela"], ejemplo: "Elimina ese control",
     regla: "Eliminar, anular, descartar, cobrar, registrar abonos, firmar o cerrar sesión siempre piden su «sí» hablado antes de hacerlo (un borrador de presupuesto vacío no tiene nada que perder y se descarta con la orden). Esta confirmación no se salta nunca.",

@@ -24,6 +24,9 @@ test('voz: comprimir, expandir, filtrar, guardar y enviar no piden confirmación
 });
 
 test('voz: eliminar, anular, descartar, cobrar, firmar y cerrar sesión sí piden confirmación', () => {
+  // 31-dic-2026: la palabra suelta no basta para preguntar.
+  for (const label of ['Guardar borrador', 'Guardar cambios del borrador', 'Editar borrador', 'Volver al borrador original', 'Prestaciones borradas (2)', 'Borrar la búsqueda', 'Limpiar filtros', 'Restaurar', 'Saldo $50 por cobrar']) assert.equal(isMutatingButton(label), false, label);
+  for (const label of ['Borrar', 'Borrar evolución de la pieza', 'Eliminar borrador', 'Descartar borrador', 'Limpiar ficha (pruebas)', 'Cobrar', 'Firmar', 'Emitir con QR']) assert.equal(isMutatingButton(label), true, label);
   for (const label of ['Sí, eliminar', 'Anular evolución', 'Cerrar sesión', 'Cancelar cita', 'Descartar', 'Cobrar', 'Firmar']) assert.equal(isMutatingButton(label), true, label);
 });
 

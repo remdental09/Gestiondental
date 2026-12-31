@@ -81,7 +81,7 @@ export function BudgetTree({ budgets, paymentsByBudget, onSetStatus, onCharge, e
                       {status !== "iniciada" && status !== "terminada" && <button type="button" disabled={busy === key} className="h-9 rounded-md border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-900" onClick={() => void act(tree, index, "iniciada")}>Iniciar</button>}
                       {status !== "terminada" && <button type="button" disabled={busy === key} className="h-9 rounded-md border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900" onClick={() => void act(tree, index, "terminada")}>Terminar</button>}
                       {status !== "pendiente" && <button type="button" disabled={busy === key} className="h-9 rounded-md border px-3 text-xs" onClick={() => void act(tree, index, "pendiente")}>Volver a pendiente</button>}
-                      <button type="button" className="h-9 rounded-md border border-[#ddd5ce] px-3 text-xs font-semibold text-[#594775]" onClick={() => onCharge(tree.id, index)}>Cobrar</button>
+                      <button type="button" data-live-opens className="h-9 rounded-md border border-[#ddd5ce] px-3 text-xs font-semibold text-[#594775]" onClick={() => onCharge(tree.id, index)}>Cobrar</button>
                     </div>}
                   </li>;
                 })}

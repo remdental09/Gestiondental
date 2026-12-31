@@ -70,7 +70,7 @@ export function ClinicDialog({ onClose, onSaved }: { onClose: () => void; onSave
     finally { setSaving(false); }
   }
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="clinica-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#38304a]/70 p-4 sm:items-center" data-testid="clinic-dialog">
+  return <div role="dialog" data-live-record="clinica" data-live-editing aria-modal="true" aria-labelledby="clinica-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#38304a]/70 p-4 sm:items-center" data-testid="clinic-dialog">
     <form onSubmit={submit} noValidate className="my-6 w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
       <div className="flex items-start justify-between gap-3">
         <div><p className="text-xs font-bold uppercase tracking-wide text-[#594775]">Gestión Dental</p><h2 id="clinica-titulo" className="mt-1 text-2xl font-semibold text-[#37353e]">Perfil de la clínica</h2></div>

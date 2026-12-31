@@ -83,7 +83,7 @@ export function ProfileDialog({ email, onClose, onSaved }: { email: string; onCl
 
   // La ventana tiene altura fija (la pantalla menos un margen) y se desplaza por dentro: la cabecera con «Cerrar» queda siempre a la vista,
   // se llega al principio y al final con la rueda o el dedo, y la página de atrás no se mueve mientras está abierta.
-  return <div role="dialog" aria-modal="true" aria-labelledby="perfil-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-center justify-center overscroll-none bg-[#38304a]/70 p-2 sm:p-4" data-testid="profile-dialog">
+  return <div role="dialog" data-live-record="perfil" data-live-editing aria-modal="true" aria-labelledby="perfil-titulo" data-back="confirma" className="fixed inset-0 z-50 flex items-center justify-center overscroll-none bg-[#38304a]/70 p-2 sm:p-4" data-testid="profile-dialog">
     <form onSubmit={submit} noValidate className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl bg-white shadow-xl md:max-w-3xl lg:max-w-5xl">
       <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[#efe9e3] px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
         <div><p className="text-xs font-bold uppercase tracking-wide text-[#594775]">Gestión Dental</p><h2 id="perfil-titulo" className="mt-1 text-2xl font-semibold text-[#37353e]">Mi perfil</h2></div>

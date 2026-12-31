@@ -75,7 +75,7 @@ export function BoxPanel() {
   };
   const newDraft = (boxId: number): ScheduleDraft => ({ boxId, professionalId: defaultPro, weekdays: [1, 2, 3, 4, 5], start: "09:00", end: "19:00", validFrom: "", validTo: "", blockMinutes: 30 });
 
-  return <section className="surface" aria-label="Box de la clínica" data-testid="box-panel">
+  return <section className="surface" aria-label="Box de la clínica" data-live-record="boxes horarios" data-live-editing={editing !== null || draft !== null || undefined} data-testid="box-panel">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h3 className="font-semibold">Box</h3><p className="mt-1 text-sm text-[#646072]">Gestiona los box de tu clínica y sus horarios. Los horarios crean los cupos libres de la agenda «Día por box».</p></div>
       <Button type="button" size="sm" className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => { setError(""); setEditing({ id: null, name: "", kind: "odontologia", color: null }); }}><Plus className="mr-1 size-4" />Agregar box</Button>

@@ -100,8 +100,17 @@ export function blockingDialog(root:Document):boolean {
   if(root.querySelector('[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"]),dialog[open],[aria-busy="true"][data-clinical-form]'))return true;
   return false;
 }
+/** Un guardado por función no cambia de pantalla: un formulario abierto de otra cosa no lo detiene (31-dic-2026, Luis).
+ * Solo se detiene si a la vista se edita ese mismo registro, porque uno de los dos cambios borraría al otro.
+ * data-live-record nombra lo que edita una sección; data-live-editing, que tiene cambios que no se ven en sus casillas. */
+export function editingRecord(root:Document,records:readonly string[]):boolean {
+  return records.some(record=>Array.from(root.querySelectorAll('[data-live-record~="'+record+'"]')).some(place=>
+    place.getClientRects().length>0&&(place.hasAttribute("data-live-editing")||unsavedFields(place))));
+}
 export function navigationBlocked(root:Document):boolean {
-  if(blockingDialog(root))return true;
+  return blockingDialog(root)||unsavedFields(root);
+}
+function unsavedFields(root:Pick<Element,"querySelectorAll">|Document):boolean {
   return Array.from(root.querySelectorAll(editable)).some(node=>{
     // Los filtros (data-live-filter) no guardan nada: cambiar de pantalla no pierde trabajo.
     if(inNizaChat(node)||!node.getClientRects().length||node.closest("[data-live-filter]"))return false;

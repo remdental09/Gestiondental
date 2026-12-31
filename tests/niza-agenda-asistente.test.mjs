@@ -106,14 +106,17 @@ test("un cambio dudoso de inventario no detiene el correo, y el correo no borra 
   assert.match((await apply(move)).error, /sin verificar/);
 });
 
-test("un formulario abierto no detiene el envío, pero sí los demás cambios", async () => {
+test("un formulario abierto no detiene el envío; los demás cambios solo si es ese mismo registro", async () => {
   const niza = new NizaClinicOperations(fake({ posts: [] }));
   assert.equal(niza.leavesScreenAlone(prepare({})), true);
   assert.equal(niza.leavesScreenAlone({ action: "prepare", operation: "box_create" }), false);
   const plan = await niza.run(prepare({}), () => true);
   assert.equal(niza.leavesScreenAlone({ action: "apply", reviewId: plan.reviewId }), true);
   assert.equal(niza.leavesScreenAlone({ action: "apply", reviewId: "otra" }), false);
-  assert.match(readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8"), /!clinicOperations\.current\.leavesScreenAlone\(callArgs\)&&navigationBlocked\(document\)/);
+  assert.match(readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8"), /touched\?editingRecord\(document,touched\):navigationBlocked\(document\)/);
+  assert.deepEqual(niza.touches({ action: "prepare", operation: "clinic_update" }), ["clinica"]);
+  assert.deepEqual(niza.touches({ action: "apply", reviewId: plan.reviewId }), ["resumen_agenda"]);
+  for (const operation of ["patient_delete", "numbering_update"]) assert.equal(niza.touches({ action: "prepare", operation }), null);
 });
 
 const canRun = typeof nodeModule.registerHooks === "function" && await import("node:sqlite").then(() => true, () => false);

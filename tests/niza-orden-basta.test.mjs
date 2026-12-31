@@ -42,9 +42,14 @@ test("en la clínica, precios, caja, permisos, envíos y eliminaciones siguen co
   assert.ok(canExecuteDirectly("inventory_movement",{itemId:1,type:"salida",quantity:2}));
   assert.ok(canExecuteDirectly("control_create",{patientId:1,dueOn:"2030-01-10",time:"10:00",reason:"Control"}));
   assert.equal(canExecuteDirectly("control_create",{patientId:1,inventado:true}),false);
-  for(const op of ["cash_open","cash_movement","cash_void","tariff_price","tariff_catalog","team_invite","team_role","digest_send","digest_update","mail_settings",
-    "patient_delete","control_delete","inbox_discard","schedule_delete","payment_link","profile_update","clinic_update"])
+  for(const op of ["cash_open","cash_movement","cash_void","tariff_price","team_invite","team_role","digest_send","digest_update","mail_settings",
+    "patient_delete","control_delete","inbox_discard","schedule_delete","payment_link"])
     assert.equal(canExecuteDirectly(op,{}),false,op);
+  for(const [op,fields] of [["profile_update",{specialty:"Endodoncia"}],["clinic_update",{city:"Ciudad Ficticia"}],["professional_create",{name:"Profesional Ficticio"}],
+    ["professional_update",{id:1,color:"#594775"}],["schedule_save",{boxId:1,weekdays:[1],start:"09:00",end:"13:00",blockMinutes:30}],["tariff_catalog",{code:"1",hidden:true}]]){
+    assert.ok(canExecuteDirectly(op,fields),op);
+    assert.equal(canExecuteDirectly(op,{...fields,inventado:true}),false,op);
+  }
   let writes=0;
   const niza=new NizaClinicOperations(async(_,options)=>{if(options?.method&&options.method!=="GET")writes++;return Response.json({});});
   assert.ok((await niza.run({action:"execute",operation:"control_create",fields:{patientId:1}},()=>true)).error);

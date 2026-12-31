@@ -31,10 +31,16 @@ export { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo };
 export const liveUiNames = new Set(["close_window", "press_button", "list_buttons", "select_option", "fill_field", "scroll_screen", "zoom_screen", "voice_volume", "adjust_image", "fill_form", COMPLETE_TASK, ...liveComputerNames]);
 
 
-const MUTATING = /\b(elimin\w*|borr\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|restaurar|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
+// 31-dic-2026, Luis («Corrígelos»): la palabra sola no basta. «Guardar borrador», «Prestaciones borradas», «Saldo por cobrar», limpiar un
+// filtro o una búsqueda y restaurar desde la papelera no eliminan, cobran ni firman: Niza los pulsa como una persona, sin preguntar.
+const MUTATING = /\b(elimin(?!ad[ao]s?\b)\w*|borr(?!ador(es)?\b|ad[ao]s?\b)\w*|anular|anulacion|pagar|cobrar|firmar|emitir|descartar|limpiar|desconectar|cerrar sesion|revocar|cancelar (la )?(cita|pago|presupuesto|evolucion))\b/;
 /** Botones destructivos o financieros: Niza pregunta en voz alta antes de pulsarlos. Guardar y enviar no lo piden. */
-export const isMutatingButton = (label: string) => MUTATING.test(normalizeLabel(label)) || isPaymentVoidControl(label);
-/** data-live-opens marca un botón que solo abre un formulario («Anular pago»): el «sí» se pide una vez, en el que ejecuta.
+const CLEARS_VIEW = /^(borrar|limpiar) (la |el |los |las )?(busqueda|filtros?)$/;
+export const isMutatingButton = (label: string) => {
+  const clean = normalizeLabel(label).replace(/\bpor cobrar\b/g, "").trim();
+  return !CLEARS_VIEW.test(clean) && MUTATING.test(clean) || isPaymentVoidControl(label);
+};
+/** data-live-opens marca un botón que solo abre un formulario o su propia pregunta («Anular pago», «Cobrar», «Eliminar evolución»): el «sí» se pide una vez, en el que ejecuta.
  * Igual que isMutatingButton, más los formularios marcados data-live-confirm (p. ej. registrar un pago o abono: su botón
  * «Confirmar y registrar» guarda el pago al instante, así que pide el mismo «sí» hablado que register_budget_payment). */
 export const needsSpokenYes = (el: Element | null | undefined, label: string) => !el?.closest?.("[data-live-opens]") && (isMutatingButton(label) || !!el?.closest?.("[data-live-confirm]"));
