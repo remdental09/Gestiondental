@@ -14,6 +14,8 @@ Pedido de Luis: hablarle al chat «igual como a un WhatsApp». El micrófono jun
 
 ## Evidencia de voz de Niza · 30 de diciembre de 2026
 
+El recorrido de PC de las 19:13 produjo nueve avisos de capacidad al cerrar evaluaciones de dos turnos. El índice temporal de acuses conserva el identificador del archivo durante 200 s sin duplicar el audio. Los eventos adelantados tienen un límite independiente de 256. El caché de voz se depura por edad, cantidad y muestras, dando prioridad a los turnos en curso. Dentro de un segmento, solo una nueva intervención aceptada con una pausa local y muestras nuevas permite separar dos tramos. Se mantiene la exclusión de sonido mezclado. Pendiente comprobar la siguiente sesión real tras publicar.
+
 La biblioteca autorizada mantiene en memoria 240 ms de inicio aislado y segmentos de hasta 35 s. Separa el parcial del final, conserva respaldos incompatibles y relaciona cada resultado por turno dentro del archivo cifrado. Un corte o menos de 120 ms de voz deja el archivo solo para revisión, al igual que una incompatibilidad. El diagnóstico recibe códigos técnicos por incidencia. El ensayo del recorrido de las 15:53 usa los tiempos observados y muestras de laboratorio. Falta verificar la siguiente sesión real autorizada.
 
 ## Pausa de Niza · 30 de diciembre de 2026

@@ -63,6 +63,7 @@ export const audioStages = {
   audio_library_no_clip:"Operación sin audio aislado del mismo turno",
   audio_library_receipt:"Falta el acuse de la operación para guardar la grabación",
   audio_library_upload:"No se confirmó la entrega de la grabación",
+  audio_library_linked:"Evaluación tardía vinculada a la grabación confirmada del mismo turno",
   audio_library_saved:"Grabación vinculada a las operaciones del turno",
   audio_capture_cut:"Captura descartada al cambiar de turno o interrumpirse el audio",
   audio_capture_overlap:"Captura descartada por solapamiento con la salida",

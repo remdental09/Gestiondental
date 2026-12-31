@@ -282,3 +282,170 @@ test("una muestra de revisión no se programa ni llega al modelo aunque se fuerc
   const result=await replay({},"test",vault,{},entry,()=>assert.fail(),()=>assert.fail());
   assert.equal(result.outcome,"error");
 });
+
+test("PC fe95704d · 6 y 3 evaluaciones tardías enlazan dos grabaciones, sin repetir audio",async t=>{
+  // Desfases del diagnóstico de las 19:13:30 y 19:14:01. PCM y palabras de laboratorio.
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+  const sent=[],loss=[],links=[];
+  const cap=new IncidentCapture(Date.now()+200000,()=>"on",()=>undefined,async e=>{sent.push(e.id);return true;},
+    ()=>{},true,(reason,e)=>loss.push([reason,e.id]),(e,id)=>links.push([e.id,id]));
+  t.after(()=>cap.stop());
+  const first=event({tool:"scroll_screen",result:"executed",ms:1472});
+  cap.frame(frame,true,true);cap.words(1,"baja",false);cap.observe(first,1);
+  cap.frame(new Int16Array(11200),false,true);
+  t.mock.timers.tick(30723);
+  const second=event({tool:"scroll_screen",result:"executed",ms:607});
+  cap.frame(frame,true,true);cap.words(2,"baja",false);cap.observe(second,2);
+  for(let turn=3;turn<=95;turn++){
+    cap.frame(frame,true,true);cap.words(turn,"otra",true);
+  }
+  t.mock.timers.tick(80766);
+  const expected=[];
+  for(const [turn,n,id] of [[1,6,first.id],[2,3,second.id]]){
+    for(let i=0;i<n;i++){
+      const e=event({tool:"intent_review",result:i?"omitted":"intent_met"});
+      cap.observe(e,turn);expected.push([e.id,id]);
+    }
+  }
+  for(let i=3;i<=95;i++)cap.observe(event({tool:"intent_review",result:"intent_unclear"}),i);
+  cap.finish();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(loss,[]);assert.deepEqual(sent,[first.id,second.id]);assert.deepEqual(links,expected);
+});
+
+test("PC · dos desplazamientos y un cierre con pausas de menos de 700 ms tienen muestras disjuntas",async t=>{
+  const {cap,sent}=harness(t);
+  for(const [i,ms] of [454,469,155].entries()){
+    if(i)cap.frame(new Int16Array(3200),false,true);
+    cap.frame(new Int16Array(3200).fill(501+i),true,true);
+    cap.words(i+1,i===2?"cierra":"baja",false,false,200,true);
+    cap.observe(event({tool:i===2?"close_window":"scroll_screen",result:"executed",ms}),i+1);
+  }
+  cap.finish();assert.equal(sent.length,3);
+  for(const [i,item] of sent.entries()){
+    const {info,clips}=readRecording(await bytes(item.body),Date.now(),true);
+    assert.equal(info.capture.turn,i+1);assert.equal(info.capture.voiced,3200);
+    const pcm=new Int16Array(await clips.order.arrayBuffer(),44);
+    assert.equal(pcm.filter(Boolean).length,3200);
+    assert.ok(pcm.every(n=>!n||n===501+i));
+  }
+});
+
+test("un turno con operación adelantada resiste una ráfaga de parciales y entrega solo su PCM",async t=>{
+  const {cap,sent}=harness(t);
+  const call=event({tool:"close_window",result:"executed"});
+  cap.observe(call,1);
+  for(let i=2;i<=40;i++)cap.observe(i%2?event({tool:"intent_review",result:"intent_unclear"}):event({tool:"scroll_screen",result:"executed"}),i);
+  cap.frame(frame,true,true);cap.words(1,"cierra",true);cap.finish();
+  assert.deepEqual(sent.map(x=>x.e.id),[call.id]);
+});
+
+test("las evaluaciones se vinculan solo con acuse confirmado y sin revocación",async t=>{
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+  for(const mode of ["saved","failed","stop","target"]){
+    let resolve;
+    const ack=new Promise(done=>{resolve=done;});
+    const links=[],loss=[];
+    const cap=new IncidentCapture(Date.now()+30000,()=>"on",()=>undefined,()=>ack,()=>{},true,
+      reason=>loss.push(reason),(e,id)=>links.push(id));
+    const original=event();
+    cap.target(1,1);cap.frame(frame,true,true);cap.words(1,"abre",true);cap.observe(original,1);
+    t.mock.timers.tick(8100);
+    cap.observe(event({tool:"intent_review",result:"omitted"}),1);
+    assert.deepEqual(links,[]);
+    if(mode==="stop")cap.stop();
+    if(mode==="target")cap.target(1,2);
+    resolve(mode!=="failed");await new Promise(r=>setImmediate(r));
+    assert.deepEqual(links,mode==="saved"?[original.id]:[]);
+    assert.deepEqual(loss,mode==="failed"?["audio_library_upload"]:[]);
+    cap.stop();
+  }
+});
+test("sin evidencia de frontera no se presta audio, tampoco a una recuperación ni tras solaparse",async t=>{
+  for(const mode of ["sinVozNueva","mismoTurno","mezcla","recuperado"]){
+    const {cap,sent}=harness(t);
+    cap.frame(frame,true,true);cap.words(1,"primera",false,false,200,true);
+    cap.frame(new Int16Array(3200),false,true);
+    if(mode!=="sinVozNueva")cap.frame(new Int16Array(3200).fill(700),true,mode!=="mezcla");
+    cap.words(2,"segunda",false,mode==="recuperado",200,mode!=="mismoTurno");
+    cap.observe(event(),2);cap.finish();assert.equal(sent.length,0,mode);
+  }
+});
+test("si las palabras preceden a las muestras, el siguiente parcial del mismo turno recoge solo la voz nueva",async t=>{
+  const {cap,sent}=harness(t);
+  cap.frame(frame,true,true);cap.words(1,"primera",false);
+  cap.frame(new Int16Array(3200),false,true);
+  cap.words(2,"baja",false,false,0,true);cap.observe(event(),2);
+  cap.frame(new Int16Array(3200).fill(700),true,true);
+  cap.words(2,"baja otra vez",true);cap.finish();
+  const record=readRecording(await bytes(sent[0].body),Date.now(),true);
+  assert.equal(record.info.capture.turn,2);
+  assert.ok(new Int16Array(await record.clips.order.arrayBuffer(),44).every(x=>x===700));
+});
+test("el vínculo del Centro lleva dos referencias opacas y no admite texto libre",async()=>{
+  const {ClinicalMonitor}=await import("../lib/niza-operation-client.ts");
+  const {validOperation}=await import("../lib/niza-operations.ts"),{bindings}=await import("../app/niza-operations-db.ts");
+  const log=[],m=new ClinicalMonitor(x=>log.push(x)),e=event({tool:"intent_review",result:"omitted"}),id=crypto.randomUUID();
+  m.audioObservation("hands","audio_library_linked","ok",undefined,{},e,id);
+  const report=log[0],point=JSON.parse(bindings(report).at(-1))[0];
+  assert.ok(validOperation(report));assert.equal(point.recordingFor,e.id);assert.equal(point.recordingId,id);
+  for(const recordingId of [e.id,"texto libre",undefined])assert.ok(!validOperation({...report,points:[{...point,recordingId}]}));
+});
+
+test("iPhone 3f407aa9 y 7d625a38 · cinco acciones en tres clips y el parcial posterior por separado",async t=>{
+  // Orden, tiempos de operación y vínculos del diagnóstico. El texto y la onda son controles.
+  const {cap,sent}=harness(t),flow=crypto.randomUUID();
+  const calls=[["select_engine","executed",3651],["list_agenda_blocks","empty",2669],
+    ["preview_agenda_block","ready",4812],["create_agenda_block","verified",6156],
+    ["set_agenda_block_reason","verified",5218],["intent_review","omitted",8711]]
+    .map(([tool,result,ms],i)=>event({tool,result,ms,flow:i===5?crypto.randomUUID():flow}));
+  const groups=[[0,1],[2,3],[4],[5]];
+  for(const [i,indices] of groups.entries()){
+    cap.frame(new Int16Array(3200).fill(601+i),true,true);
+    cap.words(i+1,"control "+i,false,false,200,true);
+    if(i<2)cap.incompatible(i+1,"otro texto");
+    if(i===2)cap.words(i+1,"motivo de control",true,true);
+    for(const n of indices)cap.observe(calls[n],i+1);
+    cap.frame(new Int16Array(11200),false,true);
+  }
+  cap.finish();
+  assert.equal(sent.length,4);
+  for(const [i,{body}] of sent.entries()){
+    const {info,clips}=readRecording(await bytes(body),Date.now(),true);
+    assert.deepEqual([info.event,...info.links??[]].map(e=>e.id).sort(),groups[i].map(n=>calls[n].id).sort());
+    assert.equal(info.capture.turn,i+1);
+    assert.equal(Boolean(info.capture.incompatible),i<2);
+    assert.ok(new Int16Array(await clips.order.arrayBuffer(),44).every(n=>!n||n===601+i));
+  }
+});
+
+test("al vencer los acuses no se reutiliza una grabación para otra intervención",async t=>{
+  t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+  const links=[],sent=[];
+  const cap=new IncidentCapture(Date.now()+300000,()=>"on",()=>undefined,async e=>{sent.push(e.id);return true;},
+    ()=>{},true,()=>{},(_,id)=>links.push(id));
+  const e=event();
+  cap.frame(frame,true,true);cap.words(1,"primera",true);cap.observe(e,1);
+  t.mock.timers.tick(11000);t.mock.timers.tick(201000);
+  cap.frame(frame,true,true);cap.words(2,"segunda",true);
+  cap.observe(event({tool:"intent_review",result:"omitted"}),1);
+  cap.finish();await new Promise(r=>setImmediate(r));
+  assert.deepEqual(sent,[e.id]);assert.deepEqual(links,[]);
+});
+
+test("la primera pausa pendiente separa el turno aunque el parcial llegue tras otra pausa interna",async t=>{
+  const {cap,sent}=harness(t);
+  cap.frame(new Int16Array(3200).fill(501),true,true);
+  cap.words(1,"baja",false,false,200,true);cap.observe(event(),1);
+  for(const sample of [502,503]){
+    cap.frame(new Int16Array(3200),false,true);
+    cap.frame(new Int16Array(3200).fill(sample),true,true);
+  }
+  cap.words(2,"cierra la ventana",false,false,600,true);cap.observe(event(),2);
+  cap.finish();
+  const samples=[];
+  for(const {body} of sent){
+    const {clips}=readRecording(await bytes(body),Date.now(),true);
+    samples.push([...new Set(new Int16Array(await clips.order.arrayBuffer(),44).filter(Boolean))]);
+  }
+  assert.deepEqual(samples,[[501],[502,503]]);
+});

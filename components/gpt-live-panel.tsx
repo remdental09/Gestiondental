@@ -1945,7 +1945,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 for(const call of [event,...linked])monitor.audioObservation(call.mode,code,stage==="saved"?"ok":"uncertain",undefined,{},call);
               }),
             state=>{if(recording.current===observer)setCaptureStatus(state);},true,
-            (reason,event)=>monitor.audioObservation(event.mode,reason,"uncertain",undefined,{},event));
+            (reason,event)=>monitor.audioObservation(event.mode,reason,"uncertain",undefined,{},event),
+            (event,recordingId)=>monitor.audioObservation(event.mode,"audio_library_linked","ok",undefined,{},event,recordingId));
           observer.model=captureModel;
           review=observer;recording.current=observer;
           monitor.observer=(event,turn)=>observer.observe(event,turn);
@@ -2187,7 +2188,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             const accepted=monitor.voice.event(message,intentMode(),inputEvent.begin??false);
             if(accepted&&!recovered)diagnosticInput={key:inputTurns.responseInput,turn:accepted.turn};
             try{if(accepted)review?.words(accepted.turn,accepted.text,accepted.final,!!recovered,
-              typeof message.end_ms==="number"&&typeof message.start_ms==="number"?message.end_ms-message.start_ms:0);}catch{/* Solo diagnóstico. */}
+              typeof message.end_ms==="number"&&typeof message.start_ms==="number"?message.end_ms-message.start_ms:0,inputEvent.begin===true);}catch{/* Solo diagnóstico. */}
           }
           else if(message.item_id || (message.event as {item_id?:unknown}|undefined)?.item_id)monitor.voice.event(message,intentMode());
         }
