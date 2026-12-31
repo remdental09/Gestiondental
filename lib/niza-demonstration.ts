@@ -14,9 +14,11 @@ export const dialogs=[
  ['[data-testid="clinical-review"]',"Revisión"],
 ] as const;
 const windows=["Ventana",...dialogs.map(d=>d[1])];
-const actions=["Clic","Cerrar","Guardar","Agregar","Cancelar","Volver","Buscar","Editar","Nuevo presupuesto","Mostrar borrador","Desplazamiento","Campo editado","Selección","Señal de Niza"];
+const navigation=[...sections,...tabs.map(t=>t.charAt(0).toUpperCase()+t.slice(1)),"Mostrar borrador","Nuevo presupuesto","Cerrar","Volver"];
+const actions=[...navigation.map(l=>"Control · "+l),"Clic","Cerrar","Guardar","Agregar","Cancelar","Volver","Buscar","Editar","Nuevo presupuesto","Mostrar borrador","Desplazamiento","Campo editado","Selección","Señal de Niza"];
 export function action(label:string){
- return actions.find(a=>a.toLowerCase()===label.trim().toLowerCase())??"Clic";
+ const name=normal(label);
+ return actions.find(a=>normal(a)===name)??actions.find(a=>a.startsWith("Control · ")&&normal(a.slice(10))===name)??"Clic";
 }
 const milestones=[...sections,...tabs.map(t=>"Ficha · "+t),"Ficha clínica","Otra sección",
  ...windows.flatMap(w=>[w+" abierta",w+" cerrada"]),"Borrador en pausa","Borrador fuera de pausa","Fila añadida","Fila retirada","Valor modificado"];
@@ -61,4 +63,149 @@ export function compare(a:Run,b:Run,all=false){
   else rows.push({right:y[j++]});
  }
  return rows;
+}
+
+function normal(label:string){
+ return label.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ");
+}
+export function divergence(a:Run,b:Run,all=false){
+ const rows=compare(a,b,all),i=rows.findIndex(r=>!r.left||!r.right);
+ if(i<0)return null;
+ const rest=rows.slice(i);
+ return {row:i+1,previous:rows[i-1]?.left,expected:rest.find(r=>r.left)?.left,
+  observed:rest.find(r=>r.right)?.right,rejoins:rest.find(r=>r.left&&r.right)?.left};
+}
+
+// Solo asociaciones observadas entre una vista, un control de navegación y
+// un cambio de interfaz. Ningún paso confiere permiso ni produce eventos.
+export type Transition={from:string,dialog:string,control:string,expect:string};
+const pages=[...sections,...tabs.map(t=>"Ficha · "+t),"Ficha clínica"];
+const knownDialogs=dialogs.map(d=>String(d[1]));
+export function strategy(run:Run):Transition[]{
+ if(run.partial||run.actor==="Niza")return [];
+ const steps:Transition[]=[];
+ let from="",dialog="",pending:Step|undefined;
+ for(const s of run.steps){
+  const code=s.code;
+  if(code==="Desplazamiento"||code==="Señal de Niza")continue;
+  const control=code.replace(/^Control · /,"");
+  if(actions.includes(code)){
+   pending=navigation.includes(control)?{...s,code:control}:undefined;
+   continue;
+  }
+  const next=pages.includes(code);
+  const open=knownDialogs.find(d=>code===d+" abierta");
+  const close=!!dialog&&code===dialog+" cerrada";
+  if(pending&&from&&s.ms>=pending.ms&&s.ms-pending.ms<=5000){
+   const c=pending.code;
+   const budget=(c==="Mostrar borrador"||c==="Nuevo presupuesto")&&open==="Ventana de presupuesto";
+   const move=next&&from!==code&&(normal(c)===normal(code.replace(/^Ficha · /,""))||c==="Volver");
+   if((!dialog&&(move||budget))||(close&&c==="Cerrar")){
+    const step={from,dialog,control:c,expect:code};
+    if(!steps.some(x=>x.from===from&&x.dialog===dialog&&x.control===c&&x.expect===code))steps.push(step);
+   }
+  }
+  pending=undefined;
+  if(next){from=code;continue;}
+  if(code==="Otra sección"){from="";continue;}
+  if(open){if(dialog)break;dialog=open;}
+  else if(close)dialog="";
+  else if(code==="Ventana abierta"||code==="Ventana cerrada")break;
+ }
+ return steps;
+}
+export const guideKey="niza.demo.approved.v1",runKey="niza.demo.v1";
+export function approved(runs:Run[],raw:string|null,now:number){
+ const at=Number(raw);
+ if(!Number.isSafeInteger(at)||at<=0||at>now||now-at>8*60*60*1000)return;
+ const candidates=runs.filter(r=>r.at===at);
+ if(candidates.length===1&&strategy(candidates[0]).length)return candidates[0];
+}
+const scopeKey=runKey+".scope";
+export function resetDemonstrations(){
+ for(const key of [scopeKey,guideKey,runKey,runKey+".start"])sessionStorage.removeItem(key);
+}
+export function linkScope(scope:string){
+ if(!scope)return false;
+ if(sessionStorage.getItem(scopeKey)!==scope){
+  resetDemonstrations();
+  sessionStorage.setItem(scopeKey,scope);
+ }
+ return true;
+}
+export function currentScope(scope:string){
+ try{return !!scope&&scope===sessionStorage.getItem(scopeKey);}catch{return false;}
+}
+type Order="teacher"|"attempt"|"finish"|"discard"|"disable"|"approve";
+export function demoOrder(text:string):Order|undefined{
+ if(text.length>150||/[¿?]/.test(text))return;
+ const exact=normal(text).replace(/^niza[, ]+/, "").replace(/[.!]+$/, "");
+ if(/^(?:inicia|iniciar|empieza) (?:la )?demostracion$/.test(exact)||/^observa como hago (?:este presupuesto|esta operacion|esta tarea) y aprende$/.test(exact))return "teacher";
+ if(/^(?:inicia|iniciar) (?:la )?demostracion de niza$/.test(exact))return "attempt";
+ if(/^(?:detener y guardar|deten y guarda) (?:la )?demostracion$/.test(exact))return "finish";
+ if(/^(?:descartar|descarta|cancelar|cancela) (?:la )?demostracion$/.test(exact))return "discard";
+ if(/^la ultima demostracion funciono,? aprueba la guia$/.test(exact))return "approve";
+ if(/^(?:desactivar|desactiva) (?:la )?guia de demostracion$/.test(exact))return "disable";
+}
+type LiveDemo={handle:(order:Order)=>boolean,screen:()=>string};
+let bridge:LiveDemo|undefined;
+export function connectDemonstration(active:LiveDemo){
+ bridge=active;
+ return ()=>{if(bridge===active)bridge=undefined;};
+}
+export function ordenDemostracion(text:string,developer:boolean){
+ if(!developer||!bridge||typeof document==="undefined"||document.hidden)return false;
+ const order=demoOrder(text);
+ return order?bridge.handle(order):false;
+}
+
+// No se asume el objetivo por el nombre de la página. Se necesita la consulta
+// inequívoca del propio motor o una operación específica para ese control.
+export function hint(steps:Transition[],from:string,dialog:string,tool:string,query:string){
+ const target=tool==="show_budget_draft"?"Mostrar borrador":tool==="close_window"?"Cerrar":
+  ["look_at_screen","list_buttons","find_ui_element","press_button","scroll_to_element"].includes(tool)?query:"";
+ if(!target)return;
+ const choices=steps.filter(s=>s.from===from&&s.dialog===dialog&&normal(s.control)===normal(target));
+ if(choices.length===1)return choices[0];
+}
+export function conDemostracion(tool:string,output:string,developer:boolean,args?:Record<string,unknown>){
+ if(!developer||!bridge||typeof document==="undefined"||document.hidden)return output;
+ try{
+  if(args?.context||args?.expect||args?.confirmationId||args?.ref||args?.all||args?.minimize)return output;
+  const query=args?.query??args?.label;
+  if(!query&&!["show_budget_draft","close_window"].includes(tool))return output;
+  const approval=sessionStorage.getItem(guideKey);
+  if(!approval)return output;
+  const guide=approved(readRuns(sessionStorage.getItem(runKey)),approval,Date.now());
+  if(!guide)return output;
+  const result=JSON.parse(output);
+  if(!result||typeof result!=="object"||Array.isArray(result))return output;
+  const empty=!!query&&(
+   (tool==="list_buttons"&&[result.buttons,result.fields,result.selects].every(v=>Array.isArray(v)&&v.length===0))||
+   (["look_at_screen","find_ui_element"].includes(tool)&&result.total===0&&Array.isArray(result.matches)&&!result.matches.length)
+  );
+  const missing=["ui_missing","ui_stale","ui_covered"].includes(result.uiIssue);
+  if((!empty&&!missing)||(result.uiIssue&&!missing)||(result.done&&!empty&&!(tool==="look_at_screen"&&missing))||result.pressed||result.shown||result.closed||result.cancelled||result.inProgress||
+    (result.blocked&&(!missing||!["find_ui_element","list_buttons","look_at_screen"].includes(tool)))||result.partial||result.needsVoiceConfirmation||result.needsConfirmation||
+    result.needsClarification||result.question||result.confirmationId||result.error||result.uncertain||
+    result.saved||result.sent||result.written?.length||result.verified!==undefined||result.visualVerified!==undefined||
+    result.verificationFailed||result.appNotice||result.nextQuestion||result.askTarget||result.alreadyRegistered||
+    Number(result.httpStatus??result.status)>=400||result.denied||result.permissionDenied||result.reason||result.confirmationRequired)return output;
+  const visible=(el:Element)=>!!el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden="true"]')&&getComputedStyle(el).visibility==="visible";
+  const open=Array.from(document.querySelectorAll('[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"])')).filter(visible);
+  const dialog=open.length?dialogs.find(([s])=>open[0].matches(s))?.[1]:"";
+  if(open.length>1||dialog===undefined)return output;
+  const step=hint(strategy(guide),bridge.screen(),dialog,tool,typeof query==="string"?query:"");
+  if(!step)return output;
+  const controls=Array.from((open[0]??document).querySelectorAll('button,a,[role="tab"],[role="button"]')).filter(el=>
+   visible(el)&&!el.closest('[data-demo-control],[data-testid^="gpt-live"]')&&
+   !el.matches(':disabled,[aria-disabled="true"]')&&normal(el.getAttribute("aria-label")||el.textContent||"")===normal(step.control));
+  if(controls.length>1)return output;
+  const box=controls[0]?.getBoundingClientRect();
+  const hit=box&&document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+  const inFront=!!hit&&controls[0].contains(hit);
+  if(result.blocked&&!inFront)return output;
+  return JSON.stringify({...result,demonstration:{...step,visible:inFront,
+   instruction:"Referencia aprobada. Inspecciona el control y comprueba la transición para la orden vigente. No autoriza clics, escrituras, reintentos ni confirma resultados."}});
+ }catch{return output;}
 }

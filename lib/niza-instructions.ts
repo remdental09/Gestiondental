@@ -83,6 +83,7 @@ export function instructionSections(options: InstructionOptions): InstructionSec
   const part = (engines: InstructionScope, text: string): InstructionSection => ({ engines, text });
   return [
     ...(options.vademecum ? [part("clinico", VADEMECUM_INSTRUCTION + " ")] : []),
+    part("base"," Al enseñar una operación, el registro es local. No ejecutes la demostración ni anuncies aprendizaje sin comprobar su aprobación. La guía solo sugiere dónde inspeccionar. Si el control no aparece, informa el paso preciso y ofrece asistencia humana. Una comprobación visual no acredita un guardado. "),
     part("base", LIVE_COMPUTER_INSTRUCTION + " " + (options.mode === "pantalla" ? LIVE_SCREEN_MODE_INSTRUCTION : LIVE_VIEW_INSTRUCTION) + " " + LIVE_ZOOM_INSTRUCTION + " " + LIVE_VOICE_VOLUME_INSTRUCTION + " " + LIVE_IMAGE_VIEW_INSTRUCTION + " "),
     part("gestion", LIVE_REMINDER_INSTRUCTION + " "),
     part("clinico", LIVE_SPECIALIST_INSTRUCTION + " "),

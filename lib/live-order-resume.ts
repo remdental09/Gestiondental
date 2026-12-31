@@ -138,6 +138,16 @@ export class OrderAfterStop {
 export function continueMotion(text:string){
   return /^(?:(?:niza|nisa|oye|ya|ahora|por favor) )*(?:continua|sigue|reanuda|retoma)(?: (?:por favor|porfa|ahora|niza))?$/.test(normalizeHangUp(text));
 }
+/** Una continuación no da permiso para repetir un efecto. Tampoco confundir
+ * «continúa» con una orden nueva compuesta o con una negativa. */
+export function resumeTask(text:string){
+  if(continueMotion(text))return true;
+  const s=normalizeHangUp(text).replace(/^(?:(?:niza|por favor|ahora|ya) )+/,"");
+  return /^(?:continua|sigue|reanuda|retoma) (?:donde (?:quedamos|quedaste|estabas)|desde donde (?:quedamos|quedaste)|lo (?:pendiente|anterior)|(?:con )?(?:el |la )?(?:presupuesto|borrador|tarea|operacion|evolucion|receta|agenda|ficha|proceso)(?: anterior| pendiente)?)(?: por favor)?$/.test(s);
+}
+export function safeChatInterruption(text:string){
+  return resumeTask(text) || /^(?:niza )?(?:sube|baja|sigue bajando|sigue subiendo|muestra la agenda|lee mis aranceles|consulta mis precios)(?: por favor)?$/.test(normalizeHangUp(text));
+}
 export function relativeStep(args:Record<string,unknown>){
   const direction=args.direction;
   if(args.ref || !(direction==="down"||direction==="up"||direction==="left"||direction==="right"))return;

@@ -1,4 +1,5 @@
 import { normalizeHangUp } from "./live-hangup.ts";
+import { hideScroll, showAct, showScroll, showcaseActive } from "./live-showcase.ts";
 
 /** Desplazamiento de la interfaz autenticada. No accede a otras pestañas ni al escritorio. */
 export type ScrollDirection = "up" | "down" | "top" | "bottom" | "left" | "right";
@@ -11,7 +12,8 @@ export function isStopUiOrder(text: string): boolean {
   return /^(?:(?:niza|nisa|nissa|nizza|oye|por favor|porfa) )*(?:detente|para|pausa|alto|yo lo hago|yo sigo|para el scroll|pausa el scroll|deten el scroll|deten el desplazamiento|no (?:hagas nada|sigas|continues|toques nada|hagas nada mas)|espera(?:me)?(?: un (?:momento|segundo|minuto|poco))?|deja todo como esta)(?: (?:por favor|porfa|ahora|niza))?$/.test(normalizeHangUp(text));
 }
 
-const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const uiScrollBehavior = (): ScrollBehavior => typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 const pageScroller = () => document.scrollingElement ?? document.documentElement;
 const scrollable = (el: Element) => {
   const style = getComputedStyle(el);
@@ -26,6 +28,7 @@ function freeze(el: Element) {
 
 /** Interrumpe el movimiento y evita que una operación anterior continúe desplazando. */
 export function stopUiActions(): { stopped: boolean } {
+  hideScroll();
   const run = current;
   ++sequence;
   if (!run) return { stopped: false };
@@ -124,7 +127,8 @@ async function move(run: ScrollRun, el: Element, position: number, axis: "x" | "
   const wanted = Math.max(0, Math.min(max, position));
   if (Math.abs(wanted - before) < 1) return false;
   run.moving.add(el);
-  el.scrollTo({ ...(axis === "x" ? { left: wanted } : { top: wanted }), behavior: reducedMotion() ? "instant" : "smooth" });
+  showScroll(el, axis, wanted - before);
+  el.scrollTo({ ...(axis === "x" ? { left: wanted } : { top: wanted }), behavior: uiScrollBehavior() });
   const deadline = Date.now() + 900;
   let last = before, stable = 0;
   while (current === run && Date.now() < deadline) {
@@ -170,6 +174,7 @@ export async function revealUiElement(el: Element, boundary: Element | null = nu
     const interrupted = current !== run;
     const stale=!el.isConnected||!!boundary&&!boundary.contains(el);
     const inView = !interrupted && !stale && uiElementInView(el, boundary);
+    if (inView && showcaseActive() && el instanceof HTMLElement) void showAct(el, "point");
     return {
       done: inView, inView, moved, ...(interrupted ? { cancelled: true } : stale ? {uiIssue:"ui_stale" as const} : {}),
       message: interrupted ? "El desplazamiento se detuvo." : inView ? "El elemento quedó a la vista." : "No pude dejar el elemento a la vista. Revisa la vista activa.",

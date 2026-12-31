@@ -3,7 +3,9 @@
 // enmarcada un momento. Solo dibuja en una capa aparte: no toca los elementos de la app, no recibe clics y no cambia datos.
 // Apagado por defecto; el panel lo enciende solo en el computador, en modo con pantalla y con la conversación abierta.
 
-export type ShowcaseKind = "click" | "write";
+import { isMobilePhoneBrowser } from "./live-call-interruption.ts";
+
+export type ShowcaseKind = "click" | "write" | "point" | "close";
 /** Lo que tarda el puntero en llegar antes del clic: se alcanza a seguir con la vista sin volver lenta a Niza. */
 export const SHOWCASE_TRAVEL_MS = 180;
 const RING_MS = 1800;
@@ -15,6 +17,8 @@ let layer: HTMLDivElement | null = null;
 let pointer: HTMLDivElement | null = null;
 let rings: Array<{ el: HTMLElement; box: HTMLDivElement; until: number }> = [];
 let target: HTMLElement | null = null;
+type Direction = "up" | "down" | "left" | "right";
+let scrolling: { el: Element; direction: Direction } | null = null;
 let restAt = 0;
 let frame = 0;
 let cancelled = 0;
@@ -22,18 +26,21 @@ let cancelled = 0;
 const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
 /** «Detener», el control tomado a mano o el cierre anulan el clic que esperaba al puntero, aunque luego se reanude. */
-export function cancelPendingAct(): void { ++cancelled; }
+export function cancelPendingAct(): void {
+  ++cancelled;
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0; target = null; scrolling = null; rings = [];
+  layer?.remove(); layer = null; pointer = null;
+}
 /** Cambia cuando se detiene a Niza: una tarea de varios pasos lo mira entre un paso y el siguiente. */
 export const actTurn = (): number => cancelled;
 
 export function setShowcase(on: boolean): void {
-  enabled = on;
-  if (!on) cancelPendingAct();
-  if (on || typeof document === "undefined") return;
-  if (frame) cancelAnimationFrame(frame);
-  frame = 0; rings = []; target = null;
-  layer?.remove(); layer = null; pointer = null;
+  enabled = on && !isMobilePhoneBrowser();
+  if (!enabled) cancelPendingAct();
 }
+
+export const showcaseActive = () => enabled && typeof document !== "undefined" && !document.hidden;
 
 function ensureLayer(): HTMLDivElement {
   if (layer?.isConnected && pointer) return layer;
@@ -52,8 +59,45 @@ function ensureLayer(): HTMLDivElement {
 
 /** Una ventana que se abrió encima (a menudo por ese mismo clic) tapa el elemento: el recuadro no debe flotar sobre ella. */
 function isCovered(el: HTMLElement, r: DOMRect): boolean {
+  if (!r.width || !r.height || r.right <= 0 || r.bottom <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) return true;
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return Boolean(top) && !el.contains(top) && !top!.contains(el);
+}
+
+/** Coordenadas dentro de la parte visible del panel, aunque el documento sea muy largo. */
+export function scrollCue(r: Pick<DOMRect, "left" | "top" | "right" | "bottom">, width: number, height: number, direction: Direction) {
+  const left = Math.max(0, r.left), top = Math.max(0, r.top);
+  const w = Math.min(width, r.right) - left, h = Math.min(height, r.bottom) - top;
+  if (w < 24 || h < 24) return null;
+  const x = left + w * (direction === "left" ? .2 : .8);
+  const y = top + h * (direction === "up" ? .2 : direction === "down" ? .8 : .5);
+  return { x, y };
+}
+
+/** Solo dibuja. No desplaza, no cambia el foco y nunca simula eventos de entrada. */
+export function showScroll(el: Element, axis: "x" | "y", delta: number) {
+  if (!showcaseActive() || !el.isConnected || !delta) return;
+  ensureLayer();
+  target = null;
+  const direction = axis === "x" ? delta < 0 ? "left" : "right" : delta < 0 ? "up" : "down";
+  scrolling = { el, direction };
+  restAt = performance.now() + 1300;
+  const arrow = document.createElement("span");
+  arrow.style.cssText = "position:absolute;left:28px;top:0;width:13px;height:13px;border:solid #594775;border-width:0 4px 4px 0;filter:drop-shadow(0 0 2px white)";
+  arrow.style.transform = "rotate(" + ({ up: 225, right: -45, down: 45, left: 135 })[direction] + "deg)";
+  pointer!.replaceChildren(arrow);
+  pointer!.dataset.scroll = direction;
+  pointer!.hidden = false;
+  if (frame) cancelAnimationFrame(frame);
+  paint();
+}
+
+export function hideScroll() {
+  if (!scrolling || !pointer) return;
+  scrolling = null;
+  delete pointer.dataset.scroll;
+  pointer.replaceChildren();
+  pointer.hidden = true;
 }
 
 /** Sigue a los elementos mientras la página se desplaza; se apaga solo. */
@@ -71,18 +115,33 @@ function paint() {
     ring.box.style.height = r.height + 8 + "px";
     return true;
   });
-  if (target?.isConnected) {
+  if (scrolling) {
+    const { el, direction } = scrolling;
+    const cue = el.isConnected && scrollCue(el.getBoundingClientRect(), window.innerWidth, window.innerHeight, direction);
+    if (!cue) hideScroll();
+    else {
+      const top = document.elementFromPoint(cue.x, cue.y);
+      pointer.style.opacity = top && el.contains(top) ? "1" : "0";
+      pointer.style.transform = `translate(${cue.x}px, ${cue.y}px)`;
+    }
+  } else if (target?.isConnected) {
     const r = target.getBoundingClientRect();
-    pointer.style.opacity = isCovered(target, r) ? "0" : "1";
-    pointer.style.transform = `translate(${r.left + Math.min(r.width / 2, 120)}px, ${r.top + r.height / 2}px)`;
+    const x = r.left + Math.min(r.width / 2, 120), y = r.top + r.height / 2;
+    const top = document.elementFromPoint(x, y);
+    pointer.style.opacity = top && target.contains(top) && !isCovered(target, r) ? "1" : "0";
+    pointer.style.transform = `translate(${x}px, ${y}px)`;
+  } else {
+    target = null;
+    pointer.hidden = true;
   }
-  if (time > restAt) { pointer.hidden = true; target = null; }
-  if (rings.length || target) frame = requestAnimationFrame(paint);
+  if (time > restAt || document.hidden) { hideScroll(); pointer.hidden = true; target = null; }
+  if (rings.length || target || scrolling) frame = requestAnimationFrame(paint);
 }
 
 /** Muestra dónde actúa Niza; false = se detuvo mientras el puntero viajaba y no se debe pulsar. En un clic espera a que el puntero llegue; al escribir no espera (varias cajas a la vez). */
 export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<boolean> {
-  if (!enabled || typeof document === "undefined" || !el.isConnected) return true;
+  if (!showcaseActive() || !el.isConnected) return true;
+  hideScroll();
   const turn = cancelled;
   if (kind === "click") {
     // Lo que va a pulsar tiene que verse: si quedó fuera de la pantalla, primero se trae a la vista.
@@ -110,6 +169,6 @@ export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<bool
   restAt = time + REST_MS;
   if (frame) cancelAnimationFrame(frame);
   paint();
-  if (kind === "click" && !reduced()) await new Promise(resolve => setTimeout(resolve, SHOWCASE_TRAVEL_MS));
+  if ((kind === "click" || kind === "close") && !reduced()) await new Promise(resolve => setTimeout(resolve, SHOWCASE_TRAVEL_MS));
   return turn === cancelled;
 }

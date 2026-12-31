@@ -253,6 +253,10 @@ const turns = await build({
     window.checkBudgetFlow=checkBudgetFlow;
     import {checkDraftWindows} from "./scripts/check-niza-dbc24fe8.mjs";
     window.checkDraftWindows=checkDraftWindows;
+    import {checkAdaptiveVision} from "./scripts/check-niza-adaptive-vision.mjs";
+    import {checkPausedTask} from "./scripts/check-niza-paused-task.mjs";
+    window.checkPausedTask=checkPausedTask;
+    window.checkAdaptiveVision=checkAdaptiveVision;
     import {checkTurnContinuity} from "./tests/niza-turno-continuo-casos.mjs";
     import {device,tools} from "./lib/niza-operations.ts";
     window.runTurns=async()=>{
@@ -278,6 +282,9 @@ try{
     await page.route("https://turnos.invalid/",route=>route.fulfill({contentType:"text/html",body:"<!doctype html><title>Turnos</title>"}));
     await page.goto("https://turnos.invalid/");
     await page.addScriptTag({content:turns.outputFiles[0].text});
+    assert.equal(await page.evaluate(()=>window.checkAdaptiveVision()),true);
+    assert.ok(await page.evaluate(()=>window.checkPausedTask())>=162);
+    console.log("OK inspección y prueba visual",profile);
     assert.equal(await page.evaluate(()=>window.checkDraftWindows()),true);
     console.log("OK dbc24fe8",profile,"editor visible, cubierto, cierre animado, PDF persistente y remontado");
     assert.equal(await page.evaluate(p=>window.checkBudgetFlow(p),platform),true);
@@ -297,3 +304,4 @@ try{
 
 // Prueba local del rescate de botones y campos con la misma instalación de Chromium.
 await import("./test-niza-visual-pc.mjs");
+await import("./test-niza-cursor-browser.mjs");
