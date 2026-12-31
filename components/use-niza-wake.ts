@@ -32,102 +32,67 @@ type Engine = {
 
 const normalizeWake = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
 
-// Cómo escribe el reconocimiento local «Niza» en español de Chile: s/z, doble letra, m o l por n
-// («Misa», «Lisa», «Mica»), inglés («Nice») y el nombre partido en dos («ni sa»).
+// Solo «Niza, despierta» (Luis, 31-dic-2026: «exclusivamente con Niza despierta o los aplausos»). Estas son las
+// formas en que el reconocimiento escribe ese mismo nombre en español de Chile (s/z, doble letra, m o l por n);
+// no se aceptan palabras parecidas, otras órdenes ni el verbo solo.
 const WAKE_NAMES = new Set([
-  "niza", "nisa", "nissa", "nizza", "nisha", "neesa", "nesa", "neza", "nitza", "nica", "nika",
-  "misa", "miza", "missa", "mizza", "mitza", "mica", "mika",
-  "lisa", "liza", "lissa", "lizza", "nice", "niece",
+  "niza", "nisa", "nissa", "nizza", "nisha", "neesa", "nesa", "neza", "nitza",
+  "misa", "miza", "missa", "mizza", "mitza", "lisa", "liza", "lissa", "lizza",
   // La muletilla o la palabra de antes pegada al nombre («eh, Niza», «a Niza») o una consonante al final.
   "eniza", "enisa", "aniza", "anisa", "nizan", "nisan",
 ]);
-const SPLIT_NAMES = new Set(["ni sa", "ni za", "mi sa", "mi za", "ni ssa", "ni ca", "li sa"]);
-// Palabras comunes a una letra de «Niza/Nisa/Misa» que NO son el nombre (p. ej. «la niña despierta»).
-const NOT_NAMES = new Set(["nina", "mina", "mira", "mama", "nana", "casa", "cosa", "pisa", "risa", "visa", "masa", "misma", "nada", "nita", "nida", "nasa"]);
-// Variantes del verbo; «despiertan», «despertó» o «despertador» no cuentan.
-const WAKE_VERBS = new Set(["despierta", "despiertate", "despierte", "despiertese", "despiertas", "dispierta", "despierto", "espierta", "despiertame", "activate", "activa", "activese"]);
-const SPLIT_VERBS = new Set(["des pierta", "de spierta", "despierta te", "despierte se", "activa te", "des piertate"]);
+const SPLIT_NAMES = new Set(["ni sa", "ni za", "mi sa", "mi za", "ni ssa", "li sa"]);
+// Variantes del verbo; «despiertan», «despierto», «despertó» o «despertador» no cuentan.
+const WAKE_VERBS = new Set(["despierta", "despiertate", "despierte", "despiertese", "despiertas", "dispierta", "espierta", "despiertame"]);
+const SPLIT_VERBS = new Set(["des pierta", "de spierta", "despierta te", "despierte se", "des piertate"]);
 // Muletilla que puede quedar entre el nombre y el verbo («Niza, eh, despierta»).
 const FILLERS = new Set(["eh", "e", "a", "em", "mm", "ya", "oye", "po", "y"]);
-// Lo que queda del nombre cuando el micrófono abre tarde y se come el comienzo («…sa, despierta»).
-const NAME_TAILS = new Set(["sa", "za", "isa", "iza", "a"]);
-
-function editDistanceAtMostOne(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  let j = 0;
-  let edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else { i++; j++; }
-  }
-  return edits + (a.length - i) + (b.length - j) <= 1;
-}
 
 // Nombre en la posición i; devuelve cuántas palabras ocupa (0 si no es el nombre).
 function nameAt(words: string[], i: number): number {
   if (i + 1 < words.length && SPLIT_NAMES.has(words[i] + " " + words[i + 1])) return 2;
-  const word = words[i];
-  if (!word || NOT_NAMES.has(word)) return 0;
-  if (WAKE_NAMES.has(word)) return 1;
-  // Coincidencia aproximada solo con palabras de 4 letras terminadas en «a» (otras confusiones de una letra).
-  if (word.length === 4 && word.endsWith("a") && ["niza", "nisa", "misa"].some(name => editDistanceAtMostOne(word, name))) return 1;
-  return 0;
+  return WAKE_NAMES.has(words[i]) ? 1 : 0;
 }
-// Verbo en la posición i; en un resultado provisorio basta el comienzo («despi…») si es la última palabra.
-function verbAt(words: string[], i: number, interim: boolean): number {
+// Verbo completo en la posición i; un comienzo («despi…») todavía puede ser otra palabra.
+function verbAt(words: string[], i: number): number {
   if (i + 1 < words.length && SPLIT_VERBS.has(words[i] + " " + words[i + 1])) return 2;
-  const word = words[i];
-  if (!word) return 0;
-  if (WAKE_VERBS.has(word)) return 1;
-  if (word !== "despiertan" && word.length >= 8 && editDistanceAtMostOne(word, "despierta")) return 1;
-  if (interim && i === words.length - 1 && word.length >= 5 && "despierta".startsWith(word)) return 1;
-  return 0;
+  return WAKE_VERBS.has(words[i]) ? 1 : 0;
 }
-function wakeIn(words: string[], interim: boolean): boolean {
+function wakeIn(words: string[]): boolean {
   for (let i = 0; i < words.length; i++) {
     const name = nameAt(words, i);
     if (name) {
       let next = i + name;
       if (FILLERS.has(words[next]) && next + 1 < words.length) next++;
-      if (verbAt(words, next, interim)) return true;
+      if (verbAt(words, next)) return true;
     }
-    const verb = verbAt(words, i, false);
+    const verb = verbAt(words, i);
     if (verb && nameAt(words, i + verb)) return true;
   }
   return false;
 }
 const toWords = (text: string) => normalizeWake(text).split(" ").filter(Boolean);
 
-export type WakeContext = {
-  // Hubo un nombre suelto hace poco (el reconocimiento separó «Niza» y «despierta» en dos trozos).
-  previousName?: boolean;
-  // Primer texto de una escucha que empezó con la persona ya hablando: el comienzo del nombre se perdió.
-  clippedStart?: boolean;
-};
-
-export function matchesNizaWake(transcript: string, interim = false): boolean {
-  return wakeIn(toWords(transcript), interim);
+export function matchesNizaWake(transcript: string): boolean {
+  return wakeIn(toWords(transcript));
 }
 
-// Comienza con el verbo (tras un resto del nombre, si lo hay): «despierta», «sa despierta».
-function startsWithVerb(words: string[]): boolean {
-  const offset = NAME_TAILS.has(words[0]) ? 1 : 0;
-  return verbAt(words, offset, false) > 0;
-}
-
-export function wakeAlternatives(result: ArrayLike<{ transcript: string }> & { isFinal?: boolean }, context: boolean | WakeContext): { match: boolean; name: boolean } {
-  const { previousName = false, clippedStart = false } = typeof context === "boolean" ? { previousName: context } : context;
-  const interim = result.isFinal === false;
-  const alternatives = Array.from(result, value => toWords(value.transcript));
+/**
+ * Solo cuenta la primera alternativa: las demás son conjeturas del reconocedor y, con la pista del nombre,
+ * podían contener «Niza, despierta» aunque se hubiera dicho otra cosa.
+ * `previousName`: hubo un nombre suelto hace poco (el reconocimiento separó «Niza» y «despierta» en dos trozos).
+ */
+export function wakeAlternatives(result: ArrayLike<{ transcript: string }>, previousName: boolean): { match: boolean; name: boolean } {
+  const words = toWords(result[0]?.transcript ?? "");
+  const verb = verbAt(words, 0);
   return {
-    match: alternatives.some(words => wakeIn(words, interim) || ((previousName || clippedStart) && startsWithVerb(words))),
-    name: alternatives.some(words => words.length > 0 && (nameAt(words, words.length - 1) > 0 || (words.length > 1 && nameAt(words, words.length - 2) === 2))),
+    match: wakeIn(words) || (previousName && verb > 0 && words.length === verb),
+    name: words.length > 0 && (nameAt(words, words.length - 1) > 0 || (words.length > 1 && nameAt(words, words.length - 2) === 2)),
   };
 }
+
+/** Un texto provisorio cambia mientras se habla: la frase debe mantenerse este tiempo para valer. */
+export const WAKE_STABLE_MS = 300;
 
 // Espera antes de volver a escuchar tras un fallo: rápida al principio y más larga si se repite.
 export function wakeRetryDelay(failures: number): number {
@@ -140,11 +105,13 @@ export function wakeErrorNeedsUser(error: string): boolean {
 }
 export const WAKE_MAX_FAILURES = 6;
 
+/** Pausa máxima entre «Niza» y «despierta» cuando llegan en dos trozos. */
+export const WAKE_NAME_MS = 2000;
 // Retain a name observed in an interim result for a short period: some engines
 // revise a partial "Niza" to "despierta" rather than returning the two together.
 export function nextWakeNameAt(previous: number, recognizedName: boolean, final: boolean, now: number): number {
   if (recognizedName) return now;
-  if (final || now - previous > 3000) return 0;
+  if (final || now - previous > WAKE_NAME_MS) return 0;
   return previous;
 }
 
@@ -173,16 +140,6 @@ export function noteEmptyWakeSound(mode: WakeListeningMode): "restart" | "single
 export const WAKE_SHORT_SOUND_MS = 500;
 /** Si tras detectar la frase no se abrió la conversación, se vuelve a escuchar. */
 const WAKE_REARM_MS = 3000;
-// Si el primer sonido llega casi junto con la apertura del micrófono, la persona ya estaba hablando.
-export const CLIPPED_START_MS = 700;
-// El rescate solo vale para un texto que llega poco después de abrir el micrófono: un ruido
-// inicial no habilita un «despierta…» dicho mucho después.
-export const CLIPPED_TEXT_WINDOW_MS = 3000;
-export function clippedStart(audioStartedAt: number, soundStartedAt: number, now: number): boolean {
-  return audioStartedAt > 0 && soundStartedAt > 0 && soundStartedAt - audioStartedAt <= CLIPPED_START_MS
-    && now - audioStartedAt <= CLIPPED_TEXT_WINDOW_MS;
-}
-
 // Edge (y otros) no traen el reconocimiento dentro del PC: se usa el del navegador, que envía el audio
 // de escucha a su servicio mientras el interruptor esté activo. Solo si no hay modo local.
 export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: () => void = () => undefined, allowCloud = false) {
@@ -198,6 +155,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
   const diagnosticSample = useRef<string[]>([]);
   const watchdog = useRef(0);
   const speechWatchdog = useRef(0);
+  const phraseWatch = useRef(0);
   const language = useRef("");
   const epoch = useRef(0);
   const active = useRef<Recognition | null>(null);
@@ -214,6 +172,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
     window.clearTimeout(retry.current);
     window.clearTimeout(watchdog.current);
     window.clearTimeout(speechWatchdog.current);
+    window.clearTimeout(phraseWatch.current);
     setAudioState("off");
     const r = active.current;
     active.current = null;
@@ -336,14 +295,9 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       const Phrase = (window as unknown as { SpeechRecognitionPhrase?: new (phrase: string, boost: number) => unknown }).SpeechRecognitionPhrase;
       if (useHints && Phrase && "phrases" in r) {
         try {
-          r.phrases = [
-            new Phrase("Niza", 5),
-            new Phrase("Nisa", 5),
-            new Phrase("Niza despierta", 7),
-            new Phrase("Nisa despierta", 7),
-            new Phrase("Niza actívate", 6),
-            new Phrase("despierta Niza", 6),
-          ];
+          // Una pista suave y solo del nombre. Pedir la frase entera con peso alto hacía que el
+          // reconocimiento la «oyera» en cualquier conversación.
+          r.phrases = [new Phrase("Niza", 2)];
         } catch { useHints = false; learned.noHints = true; }
       }
       const current = () => active.current === r;
@@ -352,14 +306,21 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       let speechTimerActive = false;
       let speechTimerAt = 0;
       let lastResultIndex = -1;
-      let audioStartedAt = 0;
-      let soundStartedAt = 0;
-      let firstText = true;
+      let phraseIndex = -1;
+      const detected = () => {
+        if (!current()) return;
+        clearDiagnostic();
+        pause();
+        setNotice("Frase detectada · activando Niza…");
+        // Si la conversación no llega a abrirse, la escucha no puede quedar apagada en silencio.
+        // Al abrirse, pause() anula este rearme.
+        retry.current = window.setTimeout(listen, WAKE_REARM_MS);
+        callback.current();
+      };
       setAudioState("starting");
       setNotice("Iniciando micrófono local…");
       const listening = () => {
         if (!current()) return;
-        if (!audioStartedAt) audioStartedAt = Date.now();
         if (speechTimerActive && Date.now() - speechTimerAt < WAKE_SHORT_SOUND_MS) {
           window.clearTimeout(speechWatchdog.current);
           speechTimerActive = false;
@@ -370,7 +331,6 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       };
       const sound = () => {
         if (!current()) return;
-        if (!soundStartedAt) soundStartedAt = Date.now();
         window.clearTimeout(watchdog.current);
         setAudioState("sound");
         setNotice("Detectando sonido · Di «Niza, despierta»");
@@ -425,20 +385,13 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
             if (result.isFinal && diagnosticSample.current.length) finishDiagnostic();
           }
           const hasText = Array.from(result, alternative => alternative.transcript.trim()).some(Boolean);
-          const recognized = wakeAlternatives(result, {
-            previousName: previousNameAt > 0 && Date.now() - previousNameAt <= 3000,
-            clippedStart: firstText && clippedStart(audioStartedAt, soundStartedAt, Date.now()),
-          });
+          const recognized = wakeAlternatives(result, previousNameAt > 0 && Date.now() - previousNameAt <= WAKE_NAME_MS);
           if (hasText) noteWakeText(learned);
-          if (hasText && result.isFinal) firstText = false;
           if (recognized.match) {
-            clearDiagnostic();
-            pause();
-            setNotice("Frase detectada · activando Niza…");
-            // Si la conversación no llega a abrirse, la escucha no puede quedar apagada en silencio.
-            // Al abrirse, pause() anula este rearme.
-            retry.current = window.setTimeout(listen, WAKE_REARM_MS);
-            callback.current();
+            if (result.isFinal) { detected(); return; }
+            // Provisorio: espera un instante por si el reconocimiento lo corrige.
+            if (phraseIndex < 0) phraseWatch.current = window.setTimeout(detected, WAKE_STABLE_MS);
+            phraseIndex = i;
             return;
           }
           if (i > lastResultIndex) {
@@ -446,6 +399,8 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
             if (result.isFinal) lastResultIndex = i;
           }
         }
+        // El trozo que parecía la frase cambió: no era.
+        if (phraseIndex >= event.resultIndex) { window.clearTimeout(phraseWatch.current); phraseIndex = -1; }
         lastDiagnostic = "Voz reconocida · falta la frase «Niza, despierta».";
         setNotice(lastDiagnostic);
       };
@@ -468,6 +423,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       };
       r.onend = () => {
         if (!current()) return;
+        if (phraseIndex >= 0) { detected(); return; }
         if (speechTimerActive && !gotResult) {
           const next = noteEmptyWakeSound(learned);
           singleUtterance = learned.singleUtterance;

@@ -7,6 +7,7 @@ import { NizaClapWake, CLAP_WORKLET } from "../lib/niza-clap-wake.ts";
 import { acquireMicStream, applyMicProcessing, resetMicStreamForTests } from "../lib/mic-stream.ts";
 import { noteEmptyWakeSound, noteWakeText, matchesNizaWake } from "../components/use-niza-wake.ts";
 import { isInstallAsset } from "../lib/install-app.ts";
+import { voiceLayerRules } from "../lib/niza-rules.ts";
 
 const rate = 48000;
 function random(seed) {
@@ -38,7 +39,7 @@ function wakeAt(samples) {
 }
 
 test("dos aplausos de palma (1,7 kHz) despiertan, rápidos o pausados", () => {
-  for (const gap of [0.2, 0.3, 0.5, 0.9]) {
+  for (const gap of [0.16, 0.2, 0.3, 0.5, 0.8, 1.15]) {
     const a = room({}); a.clap(1); a.clap(1 + gap, { gain: 0.35 });
     assert.ok(wakeAt(a.samples), "separación " + gap);
   }
@@ -64,6 +65,26 @@ test("un solo aplauso, dos golpes graves o el ruido solo no despiertan", () => {
   const thuds = room({ echo: 0.4 }); thuds.clap(1, { hz: 120, tau: 0.03, gain: 0.7 }); thuds.clap(1.4, { hz: 120, tau: 0.03, gain: 0.7 });
   assert.equal(wakeAt(thuds.samples), null);
   assert.equal(wakeAt(room({ noise: 0.05, noiseFrom: 1 }).samples), null);
+});
+
+test("teclear, hacer clic, conversar entre golpes o aplaudir de corrido no despierta", () => {
+  // Teclas: golpes secos más agudos que una palma (sobre 4,9 kHz medidos).
+  const keys = room({ seconds: 6 });
+  for (let t = 1; t < 5; t += 0.37) keys.clap(t, { hz: 7000, gain: 0.4 });
+  assert.equal(wakeAt(keys.samples), null);
+  const pair = room({}); pair.clap(1, { hz: 7000 }); pair.clap(1.3, { hz: 7000 });
+  assert.equal(wakeAt(pair.samples), null, "dos teclas");
+  for (const gap of [0.2, 0.35, 0.6]) {
+    const applause = room({ seconds: 6 });
+    for (let t = 1; t < 5; t += gap) applause.clap(t);
+    assert.equal(wakeAt(applause.samples), null, "aplauso continuo cada " + gap);
+  }
+  const uneven = room({}); uneven.clap(1, { gain: 0.8 }); uneven.clap(1.4, { gain: 0.15 });
+  assert.equal(wakeAt(uneven.samples), null, "dos golpes de fuerza muy distinta");
+  const between = room({}); between.clap(1); between.clap(1.3, { hz: 7000, gain: 0.2 }); between.clap(1.6);
+  assert.equal(wakeAt(between.samples), null, "otro golpe en medio");
+  const early = room({}); early.clap(0.8, { hz: 7000, gain: 0.3 }); early.clap(1.1); early.clap(1.5);
+  assert.equal(wakeAt(early.samples), null, "sin silencio antes");
 });
 
 // Como Chrome: acepta applyConstraints, pero la pista abierta sigue igual.
@@ -195,4 +216,8 @@ test("una tos o un ruido no cambia la escucha de la frase si ya funcionó", () =
 test("la muletilla pegada al nombre también despierta", () => {
   for (const phrase of ["Eniza despierta", "Nizan despierta", "Niza, espierta", "Niza despiértame"]) assert.equal(matchesNizaWake(phrase), true, phrase);
   for (const phrase of ["ni se despierta", "Denisa despierta", "Luisa despierta con dolor"]) assert.equal(matchesNizaWake(phrase), false, phrase);
+});
+
+test("la capa que habla sabe que un ruido no es una petición", () => {
+  assert.match(voiceLayerRules(), /Responde solo a palabras dirigidas a ti\. Ante golpes, tos, aplausos/);
 });

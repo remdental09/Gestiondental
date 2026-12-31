@@ -188,5 +188,6 @@
   "respuesta-informada-por-niza",
   "ingreso-desde-adjunto",
   "chat-mensaje-hablado",
-  "chat-conexion-cortada"
+  "chat-conexion-cortada",
+  "ruido-no-es-conversacion"
 ]
