@@ -31,7 +31,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   const proposed = proposedBlock(day, time, minutes);
   const gridDays = Object.fromEntries(Object.keys(days).map(key => [key, busy(key)]));
   const { startHour, endHour } = gridHours(gridDays, proposed);
-  const hourHeight = expanded ? 84 : 52;
+  const hourHeight = expanded ? 108 : 84;
   const height = (endHour - startHour) * hourHeight;
   const top = (minute: number) => ((minute - startHour * 60) / 60) * hourHeight;
   const dayKeys = Object.keys(days);
@@ -39,7 +39,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   const visibleKeys = dayKeys.filter((key, index) => expanded || index < 6 || days[key]!.length > 0 || blocksOn(blocked.blocks,key).length > 0 || key === day);
   const conflicts = proposed ? conflictsWith(busy(proposed.day), proposed) : [];
   const summary = freeSummary(busy(activeDay));
-  const ticks = gridTicks(startHour, endHour, expanded ? 15 : 30);
+  const ticks = gridTicks(startHour, endHour);
   const rangeLabel = `${Number(weekStart.slice(8))}–${Number(addDays(weekStart, 6).slice(8))} ${new Date(`${weekStart}T12:00:00Z`).toLocaleDateString("es-CL", { month: "short", timeZone: "UTC" })}`;
   const pick = (key: string, value: string) => {
     if (key !== day) setNav({ anchor: key, offset: 0 });
@@ -47,7 +47,7 @@ export function AppointmentWeekMini({ events, day, time, minutes, onPick, expand
   };
   const gridLines = {
     backgroundImage: "linear-gradient(to bottom, #c8bdcf 1px, transparent 1px), linear-gradient(to bottom, #ddd4dc 1px, transparent 1px), linear-gradient(to bottom, #eee6e1 1px, transparent 1px)",
-    backgroundSize: `100% ${hourHeight}px, 100% ${hourHeight / 2}px, 100% ${hourHeight / 4}px`,
+    backgroundSize: `100% ${hourHeight}px, 100% ${hourHeight / 2}px, 100% ${hourHeight / 6}px`,
   };
 
   return (
