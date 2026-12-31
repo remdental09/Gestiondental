@@ -27,7 +27,7 @@ test("conflictos y tiempo libre", () => {
   assert.deepEqual(free.largest, { start: 720, end: 1140 });
 });
 
-test("grilla se amplía y el toque se redondea a 15 min", () => {
+test("grilla se amplía y el toque se redondea a 10 min", () => {
   assert.deepEqual(gridHours({}, { day: "2026-11-17", start: 420, end: 450 }), { startHour: 7, endHour: 20 });
   assert.equal(timeAtOffset(14, 18, 8, 20), "08:50");
   assert.equal(timeAtOffset(-5, 18, 8, 20), "08:00");
@@ -69,13 +69,14 @@ test("Agendar cita permite duraciones largas (hasta 4 h) y el servidor las acept
   assert.match(drive, /isAppointmentMinutes\(input\.minutes\) \? Number\(input\.minutes\) : 30/);
 });
 
-test("la escala segmenta horas y cuartos al ampliar", () => {
-  assert.deepEqual(gridTicks(8, 9, 30), [480, 510]);
-  assert.deepEqual(gridTicks(8, 9, 15), [480, 495, 510, 525]);
-  assert.deepEqual(gridTicks(20, 20, 15), []);
+test("la escala segmenta y permite elegir cada diez minutos", () => {
+  assert.deepEqual(gridTicks(8, 9), [480, 490, 500, 510, 520, 530]);
+  assert.deepEqual(gridTicks(20, 20), []);
+  assert.equal(timeAtOffset(14, 84, 8, 20), "08:10");
   const mini = readFileSync(new URL("../components/appointment-week-mini.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
-  assert.match(mini, /gridTicks\(startHour, endHour, expanded \? 15 : 30\)/);
+  assert.match(mini, /gridTicks\(startHour, endHour\)/);
+  assert.match(mini, /hourHeight \/ 6/);
   assert.match(mini, /aria-label="Citas de ese día"/);
   assert.match(css, /@container \(min-width: 52rem\)/);
   assert.match(css, /text-overflow: ellipsis/);
