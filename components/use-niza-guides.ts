@@ -88,5 +88,5 @@ export function useNizaGuides(scope:string){
    }
   }
  }
- return {guides:ready&&!busy?library.guides:[],ready,busy,warning,refresh,change};
+ return {guides:ready&&!busy?library.guides:[],revision:ready?library.revision:"",ready,busy,warning,refresh,change};
 }

@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {chooseGuide} from "../lib/niza-guide-choice.ts";
 import {action,currentScope,linkScope,resetDemonstrations,approved,conDemostracion,connectDemonstration,demoOrder,divergence,guideKey,hint,ordenDemostracion,readRuns,runKey,strategy} from "../lib/niza-demonstration.ts";
 
 const now=Date.now();
@@ -107,4 +108,29 @@ test("Varias guías pueden compartir un paso, pero Niza no debe adivinar entre d
  const step={from:"Agenda",dialog:"",control:"Volver",expect:"Inicio"};
  assert.equal(hint([step,{...step}],"Agenda","","press_button","Volver"),step);
  assert.equal(hint([step,{...step,expect:"Pacientes"}],"Agenda","","press_button","Volver"),undefined);
+});
+
+test("Voz y chat eligen entre varias guías solo en la revisión mostrada, sin interpretar cifras clínicas",()=>{
+ const guides=["a","b"].map(k=>({id:k.repeat(64),enabled:true,approvedAt:now,steps:strategy(reference)}));
+ const decide=(text,pending,revision="actual",at=now)=>chooseGuide(demoOrder(text),guides,revision,pending,at);
+ const ask=decide("Niza, desactiva la guía de demostración");
+ assert.match(ask.message,/Qué guía/);
+ assert.equal(ask.change,undefined);
+ for(const text of ["2","la segunda","sí","no desactives la guía","guía 2 y guarda","¿La guía dos?"])
+  assert.equal(demoOrder(text),undefined);
+ for(const text of ["la guía dos","la segunda guía","la guía número 2"]){
+  assert.deepEqual(decide(text,ask.pending).change,{op:"disable",id:guides[1].id});
+  assert.equal(decide(text,ask.pending,"otra").change,undefined);
+  assert.equal(decide(text,ask.pending,"actual",now+61000).change,undefined);
+  assert.equal(decide(text).change,undefined);
+ }
+ guides[1].enabled=false;
+ assert.deepEqual(decide("Reactiva la guía").change,{op:"enable",id:guides[1].id});
+ const remove=decide("Elimina la guía de demostración");
+ const confirm=decide("La guía dos",remove.pending);
+ assert.equal(confirm.change,undefined);
+ assert.equal(decide("Confirmo eliminar la guía dos",remove.pending).change,undefined);
+ assert.equal(decide("Confirmo eliminar la guía uno",confirm.pending).change,undefined);
+ assert.deepEqual(decide("Confirmo eliminar la guía dos",confirm.pending).change,{op:"remove",id:guides[1].id});
+ assert.equal(decide("Cancela el cambio de guía",confirm.pending).pending,undefined);
 });

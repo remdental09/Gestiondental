@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useNizaGuides} from "./use-niza-guides";
+import {chooseGuide,type PendingGuide} from "@/lib/niza-guide-choice";
 import {actors,action,append,compare,dialogs,lifetime,limit,readRuns,view,divergence,strategy,approved,guideKey,runKey,connectDemonstration,currentScope,linkScope,resetDemonstrations,type Actor,type Run,type Step} from "@/lib/niza-demonstration";
 
 const key=runKey,pending=key+".start";
@@ -86,6 +87,7 @@ export function Demonstrations({demoScope}:{demoScope:string}){
   <button onClick={start}>Preparar demostración</button>
   <p>También puedes decir «Niza, inicia la demostración» y después «Detén y guarda la demostración» o «Descarta la demostración». Después de guardarla puedes decir «La última demostración funcionó, aprueba la guía».</p>
   <h3>Guías guardadas en tu cuenta</h3>
+  <p>Por voz o chat puedes pedir «Muéstrame mis guías», «Desactiva la guía de demostración», «Reactiva la guía de demostración» o «Elimina la guía de demostración». Si hay varias, responde con su número, por ejemplo «La guía dos».</p>
   <p>Las guías aprobadas no caducan. Se conservan en este espacio aunque cierres la sesión o borres el recorrido de esta pestaña. Solo guardamos los pasos de navegación que revisaste. Niza comprueba la pantalla actual y respeta tus permisos.</p>
   {warning?<p role="alert">{warning} <button onClick={()=>void refresh()}>Recargar guías</button></p>:
    busy?<p role="status">Verificando el cambio en tu cuenta…</p>:!loaded?<p role="status">Consultando tus guías…</p>:<>
@@ -152,9 +154,10 @@ export function DemoControl(props:Props){
   document.addEventListener("click",exit,true);window.addEventListener("pageshow",restore);
   return ()=>{document.removeEventListener("click",exit,true);window.removeEventListener("pageshow",restore);};
  },[props.scope]);
- const {guides,ready:loaded,busy,change,warning,refresh}=useNizaGuides(props.scope);
+ const {guides,revision,ready:loaded,busy,change,warning,refresh}=useNizaGuides(props.scope);
+ const choice=useRef<PendingGuide|undefined>(undefined);
  const request=useRef(0);
- useEffect(()=>()=>{request.current++;},[props.scope]);
+ useEffect(()=>()=>{request.current++;choice.current=undefined;},[props.scope]);
  function persist(input:Parameters<typeof change>[0]){
   if(busy)return;
   if(!loaded){
@@ -167,7 +170,8 @@ export function DemoControl(props:Props){
   void change(input).then(ok=>{
    if(stamp!==request.current||!currentScope(props.scope)||run.current)return;
    note(!ok?"No pude confirmar el cambio. Revisa tus guías en Simulación.":
-    input.op==="approve"?"Guía guardada en tu cuenta":"Guía desactivada");
+    input.op==="approve"?"Guía guardada en tu cuenta":input.op==="remove"?"Guía eliminada de tu cuenta":
+    input.op==="enable"?"Guía reactivada":"Guía desactivada");
   });
  }
  function begin(who:Actor){
@@ -177,12 +181,13 @@ export function DemoControl(props:Props){
   start.current=performance.now();run.current={actor:who,steps:[],at:Date.now(),partial:false};record(true);
   return true;
  }
- function discard(){request.current++;latest.current=undefined;run.current=null;record(false);set(undefined);note("");}
+ function discard(){request.current++;choice.current=undefined;latest.current=undefined;run.current=null;record(false);set(undefined);note("");}
  useEffect(()=>connectDemonstration({
   screen:()=>currentScope(props.scope)?view(props.section,props.tab):"",
   guides:()=>currentScope(props.scope)?guides:[],
   handle(order){
    if(!currentScope(props.scope))return false;
+   if(typeof order==="string")choice.current=undefined;
    if(order==="approve"){
     try{
      const list=readRuns(sessionStorage.getItem(key));
@@ -191,22 +196,20 @@ export function DemoControl(props:Props){
      persist({op:"approve",steps:strategy(list[0])});return true;
     }catch{return false;}
    }
-   if(order==="disable"){
-    if(run.current||busy)return false;
-    const active=guides.filter(g=>g.enabled);
-    if(!loaded||active.length!==1){
-     note(!loaded?"No pude consultar tus guías. Revisa Simulación.":active.length?
-      "Hay varias guías activas. Elige cuál desactivar en Simulación.":"No hay guías activas.");
-     return true;
-    }
-    persist({op:"disable",id:active[0].id});return true;
-   }
    if(order==="teacher"||order==="attempt")return begin(order==="teacher"?"Profesional":"Niza");
-   if(!run.current)return false;
-   if(order==="finish")finish();else discard();
+   if(order==="finish"||order==="discard"){
+    if(!run.current)return false;
+    if(order==="finish")finish();else discard();
+    return true;
+   }
+   if(run.current||busy)return false;
+   if(!loaded){note("Aún no se han cargado las guías. Repite la orden cuando estén disponibles.");if(warning)void refresh();return true;}
+   const next=chooseGuide(order,guides,revision,choice.current);
+   choice.current=next.pending;
+   if(next.change)persist(next.change);else note(next.message);
    return true;
   }
- }),[props.section,props.tab,props.scope,guides,loaded,busy,warning]);
+ }),[props.section,props.tab,props.scope,guides,revision,loaded,busy,warning]);
  function finish(partial=false){
   const r=run.current;if(!r)return;
   run.current=null;record(false);
@@ -289,13 +292,13 @@ export function DemoControl(props:Props){
    window.removeEventListener("pagehide",leave);
   };
  },[actor,running]);
- if(!actor&&message)return createPortal(<div data-demo-control="" role="status" style={{position:"fixed",inset:"auto 8px 8px",zIndex:2147483646,background:"#103847",color:"white",padding:12,borderRadius:12}}>
+ if(!actor&&message)return createPortal(<div data-demo-control="" role="status" style={{position:"fixed",inset:"auto 8px 8px",zIndex:2147483646,background:"#103847",color:"white",padding:12,borderRadius:12,whiteSpace:"pre-line",maxHeight:"50vh",overflowY:"auto"}}>
   {message} <a style={{color:"white",textDecoration:"underline"}} href={center}>Ver guías</a>{" "}
   <button onClick={discard}>Cerrar</button>
  </div>,document.body);
  if(!actor||!host)return null;
  return createPortal(<div data-demo-control="" style={{position:"fixed",bottom:8,left:8,zIndex:2147483646,background:"#103847",color:"white",padding:10,borderRadius:12,maxWidth:"calc(100% - 16px)",fontSize:14,display:"flex",alignItems:"center",flexWrap:"wrap",gap:10}}>
-  <span role="status">{message||(running?"● Registrando · ":"Demostración · ")+actor}</span>
+  <span role="status" style={{whiteSpace:"pre-line",maxHeight:"45vh",overflowY:"auto"}}>{message||(running?"● Registrando · ":"Demostración · ")+actor}</span>
   {message?<a style={{color:"white",textDecoration:"underline"}} href={center}>Volver al comparador</a>:running?
    <button onClick={()=>finish()} style={{padding:10}}>Detener y guardar</button>:
    <button style={{padding:10}} onClick={()=>{

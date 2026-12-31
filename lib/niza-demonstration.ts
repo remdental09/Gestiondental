@@ -1,4 +1,5 @@
 import {refFor} from "./live-refs.ts";
+import {guideOrder,type GuideOrder} from "./niza-guide-choice.ts";
 export const actors=["Profesional","Skydive","Niza"] as const;
 export type Actor=typeof actors[number];
 export const limit=200, lifetime=15*60*1000;
@@ -170,7 +171,7 @@ export function linkScope(scope:string){
 export function currentScope(scope:string){
  try{return !!scope&&scope===sessionStorage.getItem(scopeKey);}catch{return false;}
 }
-type Order="teacher"|"attempt"|"finish"|"discard"|"disable"|"approve";
+type Order="teacher"|"attempt"|"finish"|"discard"|"approve"|GuideOrder;
 export function demoOrder(text:string):Order|undefined{
  if(text.length>150||/[¿?]/.test(text))return;
  const exact=normal(text).replace(/^niza[, ]+/, "").replace(/[.!]+$/, "");
@@ -179,7 +180,7 @@ export function demoOrder(text:string):Order|undefined{
  if(/^(?:detener y guardar|deten y guarda) (?:la )?demostracion$/.test(exact))return "finish";
  if(/^(?:descartar|descarta|cancelar|cancela) (?:la )?demostracion$/.test(exact))return "discard";
  if(/^la ultima demostracion funciono,? aprueba la guia$/.test(exact))return "approve";
- if(/^(?:desactivar|desactiva) (?:la )?guia de demostracion$/.test(exact))return "disable";
+ return guideOrder(exact);
 }
 type LiveDemo={handle:(order:Order)=>boolean,screen:()=>string,guides:()=>Guide[]};
 let bridge:LiveDemo|undefined;
