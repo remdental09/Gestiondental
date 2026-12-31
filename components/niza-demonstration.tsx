@@ -49,11 +49,11 @@ export function Demonstrations(){
   {runs.length<2&&<p>Falta registrar {runs.length?"un segundo recorrido":"dos recorridos"} en esta pestaña.</p>}
   {runs.length>1&&<>
    {select("Referencia",left,a)}{select("Intento",right,b)}
-   <label className="consent"><input type="checkbox" checked={all} onChange={e=>toggle(e.target.checked)}/>Incluir clics, edición y desplazamientos</label>
+   <label className="consent"><input type="checkbox" checked={all} onChange={e=>toggle(e.target.checked)}/>Incluir puntero, clics, edición y desplazamientos</label>
    {left===right?<p>Elige dos recorridos distintos.</p>:<>
     {(ref.partial||attempt.partial)&&<p>Hay una captura parcial. Pueden faltar pasos.</p>}
     <p role="status">{!rows.length?"Sin cambios comparables.":first<0?"Coinciden los pasos observados.":"Primera diferencia en la fila "+(first+1)+" · "+rows.filter(r=>!r.right).length+" solo en referencia · "+rows.filter(r=>!r.left).length+" solo en intento"}</p>
-    <small>Los tiempos parten del inicio de cada captura. Una coincidencia no verifica valores ni guardados.</small>
+    <small>«Señal de Niza» indica un nuevo marco del puntero, incluso si se cancela el clic. Los tiempos parten del inicio de cada captura. Una coincidencia no verifica valores ni guardados.</small>
     <div style={{maxHeight:400,overflowY:"auto"}}>
      <div className="demoRow"><b>Fila</b><b>Referencia</b><b>Intento</b></div>
      {rows.map(({left:l,right:r},i)=><div className="demoRow" key={i} style={{background:l&&r?"white":"#fff0cd"}}><span>{i+1}</span><span>{show(l)}</span><span>{show(r)}</span></div>)}
@@ -132,17 +132,29 @@ export function DemoControl(props:Props){
    if(el?.closest("[data-demo-control]"))return;
    if(e.type==="scroll")return add("Desplazamiento");
    if(!el||el.matches('input[type="password"]'))return;
-   if(e.type==="change")return add(el.matches("select")?"Selección":"Campo editado");
+   if(e.type==="input"||e.type==="change"){
+    if(el.matches("select,input[type=checkbox],input[type=radio]")){
+     if(e.type==="change")add("Selección");
+    }else if(e.type==="input")add("Campo editado");
+    return;
+   }
    const button=el.closest('button,a,[role="button"],[role="tab"]');
    if(button)add(action(button.getAttribute("aria-label")||button.textContent||""));
   }
-  const events=["click","change","scroll"];
+  // A new ring marks a target. The click can still be cancelled before arrival.
+  const marks=new MutationObserver(records=>{
+   for(const record of records)for(const node of record.addedNodes){
+    if(node instanceof Element&&node.matches('[data-testid="gpt-live-showcase"] > .niza-ring'))add("Señal de Niza");
+   }
+  });
+  marks.observe(document.body,{childList:true,subtree:true});
+  const events=["click","input","change","scroll"];
   events.forEach(type=>document.addEventListener(type,event,true));
   const timeout=setTimeout(()=>finish(true),lifetime);
   const leave=()=>finish(true);
   window.addEventListener("pagehide",leave);
   return ()=>{
-   clearInterval(timer);clearTimeout(timeout);
+   marks.disconnect();clearInterval(timer);clearTimeout(timeout);
    events.forEach(type=>document.removeEventListener(type,event,true));
    window.removeEventListener("pagehide",leave);
   };
