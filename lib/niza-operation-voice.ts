@@ -126,7 +126,7 @@ export const extraStages={
   task_detached:"Cambio de tarea: canal anterior retirado",lookup_clinical:"Búsqueda con verificación clínica",
   lookup_general:"Búsqueda general",identity_bound:"Identidad clínica vinculada",identity_explicit:"Identidad vinculada solo a su identificador: la orden seguía",identity_unbound:"Sin identidad clínica vinculada",
   ...audioStages,...sideStages,
-  budget_value_input:"Valor solicitado",budget_value_checked:"Valor verificado al releer",window_check:"Comprobación de ventana",window_closed:"Cierre verificado",window_parked:"Editor minimizado",
+  budget_value_input:"Valor solicitado",budget_value_checked:"Valor verificado al releer",draft_visible:"Editor visible en primer plano",window_unconfirmed:"No se comprobó el cierre",window_check:"Comprobación de ventana",window_closed:"Cierre verificado",window_parked:"Editor minimizado",
   budget_price:"Falta definir el valor",budget_item:"Prestación pendiente de aclaración",
   budget_choice:"Falta elegir una opción",budget_clarify:"Falta aclarar la solicitud",
   background_read:"Lectura directa",read_redirect:"Consulta redirigida",read_return:"Respuesta de lectura",...stopSources,...intentStages,...uiStages,effect:"Resultado comprobado",visual_view:"Búsqueda en pantalla",visual_list:"Filtro de botones y campos",video_local:"Captura local autorizada",video_frames:"Envío de fotogramas",video_on:"Video activado",video_off:"Sin activación de video",...kinds,...checkpoints};
@@ -155,7 +155,7 @@ const fieldStage=(name:unknown):ExtraStage=>{
 export function voiceContext(tool:Tool,args:Data,step:Observe){
   if(tool==="edit_budget_draft"&&args.row&&typeof args.row==="object"&&("unitPrice" in args.row||"priceInput" in args.row))step("budget_value_input","ok");
   if(tool==="make_budget"&&Array.isArray(args.items)&&args.items.some(r=>r?.price!=null))step("budget_value_input","ok");
-  if(tool==="close_window")step("window_check","ok");
+  if(tool==="close_window"||tool==="close_budget_preview"||tool==="show_budget_draft")step("window_check","ok");
   if(!Object.hasOwn(voiceTools,tool))return;
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){
     if(args.resume===true)step("intake_resume","waiting");
@@ -171,7 +171,11 @@ export function voiceContext(tool:Tool,args:Data,step:Observe){
 const bad=(p:Point)=>!["ok","waiting"].includes(p.code);
 export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if((tool==="make_budget"||tool==="edit_budget_draft")&&(v.priceVerified===true||v.reason==="draft_readback"))step("budget_value_checked",v.priceVerified===true?"ok":"uncertain");
-  if(tool==="close_window"&&v.closed===true)step(v.minimized===true?"window_parked":"window_closed","ok");
+  if(tool==="show_budget_draft"&&v.visualVerified!==undefined)step("draft_visible",v.visualVerified===true?"ok":"failed");
+  if(tool==="close_window"||tool==="close_budget_preview"){
+    if(v.closed===true&&v.visualVerified===true)step(v.minimized===true?"window_parked":"window_closed","ok");
+    else if(v.visualVerified===false)step("window_unconfirmed","uncertain");
+  }
   if(isEditStop(v.reason)&&!points.some(p=>p.stage===v.reason))step(v.reason,v.blocked?"blocked":"failed");
   if(!Object.hasOwn(voiceTools,tool))return;
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){

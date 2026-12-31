@@ -4380,6 +4380,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           order:turnIsCurrent()&&phraseDone()?utteranceRef.current:"",
                           patient:args.patientId,visible:screenRef.current?.patientId,attempted},
                           async()=>await (budgetAction?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."}));
+                      }else if(item.name==="show_budget_draft"){
+                        const active=budgetDraftPatientRef.current;
+                        const linked=turnIsCurrent()&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                          active!==null&&budgetDraftIdRef.current&&(patientAtCall==null||patientAtCall===active)&&
+                          (args.patientId===undefined||args.patientId===active)&&args.draftId===undefined;
+                        const target=linked?{...args,patientId:active,draftId:budgetDraftIdRef.current}:args;
+                        result=await (budgetAction?.(item.name,target)??{ok:false,reason:"editor_not_visible",message:"Editor de presupuestos no disponible."});
                       }else result=await (budgetAction?.(item.name,args,tariff,voiceApproved,protocolRows)??{ok:false,message:"Editor de presupuestos no disponible."});
                       result=checkedReceiptData(result,receiptPatient);
                       if(item.name==="list_budget_drafts"&&current()&&turnIsCurrent()&&originScope===handoffScope.current){

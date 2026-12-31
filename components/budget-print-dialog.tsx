@@ -12,6 +12,7 @@ import type { BudgetPlan } from "@/components/budget-plan";
 import { readDocumentProof, type BudgetDocumentProof } from "@/lib/budget-document-proof";
 import { matchesMailReceipt } from "@/lib/niza-receipts";
 import { matchesBudgetMailReview, registerBudgetDelivery, type BudgetVoiceMailReview } from "@/lib/live-budget-delivery";
+import { previewWindow, watchWindow } from "@/lib/niza-window-proof";
 import { printBudgetLocally } from "@/lib/live-local-print";
 import { readEmailAloud } from "@/lib/spoken-email";
 
@@ -280,9 +281,16 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     if(name==="close_budget_preview"){
       if(preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,pending:true,closed:false,message:"Hay una operación en curso; espera a que termine antes de cerrar."};
        if(dirty)return {ok:false,closed:false,message:"Hay cambios de diseño sin guardar; revísalos antes de cerrar."};
+      const box=previewWindow(budgetId);
+      if(!box)return {ok:false,closed:false,visualVerified:false,reason:"preview_missing",message:"No pude identificar en pantalla la vista previa de ese folio."};
+      const disappeared=watchWindow(box);
       const uncertain=uncertainDelivery.current;
       closingPreview.current=true;voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);onClose();
-      return {ok:true,closed:true,budgetId,uncertain,message:uncertain?"Vista previa cerrada sin reenviar. El envío sigue pendiente de verificar; puedes continuar trabajando.":"Vista previa cerrada. La autorización anterior quedó invalidada."};
+      if(!await disappeared()){
+        closingPreview.current=false;
+        return {ok:false,closed:false,visualVerified:false,uncertain,reason:"preview_still_open",message:"No pude verificar el cierre del PDF. No reenvíes el presupuesto."};
+      }
+      return {ok:true,closed:true,budgetId,uncertain,visualVerified:true,message:uncertain?"Vista previa cerrada sin reenviar. El envío sigue pendiente de verificar; puedes continuar trabajando.":"Vista previa cerrada. La autorización anterior quedó invalidada."};
     }
     if(name==="preview_budget_pdf"){
       if(args.mode!=="detailed"&&args.mode!=="total"&&args.mode!=="no-prices")return {ok:false,message:"Elige un formato válido."};

@@ -249,6 +249,8 @@ const turns = await build({
     window.checkAudio=checkTurnAudio;
     import {checkCoordinator} from "./scripts/check-niza-c814054a.mjs";
     window.checkCoordinator=checkCoordinator;
+    import {checkDraftWindows} from "./scripts/check-niza-dbc24fe8.mjs";
+    window.checkDraftWindows=checkDraftWindows;
     import {checkTurnContinuity} from "./tests/niza-turno-continuo-casos.mjs";
     import {device,tools} from "./lib/niza-operations.ts";
     window.runTurns=async()=>{
@@ -274,6 +276,8 @@ try{
     await page.route("https://turnos.invalid/",route=>route.fulfill({contentType:"text/html",body:"<!doctype html><title>Turnos</title>"}));
     await page.goto("https://turnos.invalid/");
     await page.addScriptTag({content:turns.outputFiles[0].text});
+    assert.equal(await page.evaluate(()=>window.checkDraftWindows()),true);
+    console.log("OK dbc24fe8",profile,"editor visible, cubierto, cierre animado, PDF persistente y remontado");
     assert.equal(await page.evaluate(()=>window.checkCoordinator()),true);
     console.log("OK c814054a",profile,"valor, reintento, cierre y conservación");
     const saved=await page.evaluate(p=>window.checkAudio(p),platform);
