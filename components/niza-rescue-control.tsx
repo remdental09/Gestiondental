@@ -66,7 +66,7 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
         onClick={()=>{rescue.stop();setFailure(rescue.windows.forget()?"":"No se pudo borrar el permiso. Desmarca el video en la barra de Windows.");}}>Revocar respaldo automático</button>:active||asking?<button type="button" className="mt-1 min-h-8 font-semibold underline"
         onClick={()=>rescue.deactivateDay()}>{asking?"Cancelar":native?"Desactivar respaldo":"Detener rescate y respaldo"}</button>:
       <button type="button" disabled={unavailable} className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white disabled:opacity-50"
-        onClick={e=>{if(e.isTrusted){setExpanded(false);setDismissed(undefined);void rescue.activateDay();}}}>Activar rescate visual con respaldo</button>}
+        onClick={e=>{if(e.isTrusted){setExpanded(false);setDismissed(undefined);void rescue.activateDay();}}}>{native?"Activar respaldo solo por hoy":"Activar rescate visual con respaldo"}</button>}
     </>}
     {sending&&floating&&<button type="button" className="ml-3 min-h-8 font-semibold underline" onClick={finish}>Colgar</button>}
   </div>;
