@@ -306,9 +306,10 @@ export class VisualRescue {
       if(this.live!==track)return output;
       if(!attached)return failed();
       if(!safe()){this.stop();return output;}
-      const initial=await framesSent(sender);
+      let initial=await framesSent(sender);
+      if(initial===undefined&&safe()&&typeof sender.getStats==="function")initial=await framesSent(sender);
       if(this.live!==track)return output;
-      if(!current()||document.hidden||!valid()){this.stop();return output;}
+      if(!safe()){this.stop();return output;}
       track.enabled=true;
       this.incident?.measure.step("video_on","ok");
       (frames?.track as CanvasCaptureMediaStreamTrack|undefined)?.requestFrame?.();
@@ -319,7 +320,7 @@ export class VisualRescue {
       let sent:number|undefined;
       if(initial!==undefined){
         sent=await framesSent(sender);
-        for(let i=0;i<3 && this.live===track && sent!==undefined && sent<=initial;i++){
+        for(let i=0;i<3 && safe() && (sent===undefined||sent<=initial);i++){
           await new Promise(resolve=>setTimeout(resolve,200));
           sent=await framesSent(sender);
         }
@@ -349,7 +350,7 @@ export class VisualRescue {
           if(sent===undefined||sent<=initial)return failed();
         }
       }
-      if(!current()||document.hidden||track.readyState!=="live"||!valid()){this.stop();return output;}
+      if(!safe()||track.readyState!=="live"){this.stop();return output;}
       this.incident?.measure.step("video_frames",sent===undefined?"uncertain":"ok");
       return JSON.stringify({...result,visualRescue:hint});
     }catch{this.stop();return output;}

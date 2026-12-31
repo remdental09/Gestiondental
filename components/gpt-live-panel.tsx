@@ -5321,7 +5321,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if (mobileStep && orchestratorRef.current.isCurrent(operationEpoch) && channelRef.current === channel) setMobileProgress(mobileToolResult(mobileStep, output));
               const discreet=voiceInput&&(budgetDraftTools.has(item.name)||["search_budget_tariffs","list_budget_protocols","list_patient_budgets","list_budget_treatments","send_budget_email","preview_budget_pdf","print_budget","get_visible_budget_draft"].includes(item.name));
               if(discreet)output=discreetBudgetOutput(output);
-              if (outputAwaitsAnswer(output)||output.includes('"mailReview":')) awaitingAnswerRef.current = true;
+              if (outputAwaitsAnswer(output)) awaitingAnswerRef.current = true;
+              else if (output.includes('"mailReview":')) awaitingAnswerRef.current = true;
               if (quiet && channelRef.current === channel && sameTurnAtCall() && voiceStatusRef.current === "connected")
                 quietQuestions.current?.ask(requiredQuestion(output));
               if(!retryReasoning)output=await reportFailure(output,clinicalMeasure?.terminal);
