@@ -8,7 +8,7 @@ const center="/desarrollador/simulacion#demostracion";
 const label=(r:Run)=>r.actor+" · "+new Date(r.at).toLocaleString("es-CL",{timeZone:"America/Santiago"})+" · "+r.steps.length+" pasos"+(r.partial?" · parcial":"");
 const show=(s?:Step)=>s?s.code+" · "+(s.ms/1000).toFixed(1)+" s":"—";
 
-export function Demonstrations(){
+export function Demonstrations({demoScope}:{demoScope:string}){
  const [runs,set]=useState<Run[]>([]),[actor,pick]=useState<Actor>("Profesional"),[error,warn]=useState("");
  const [left,a]=useState(0),[right,b]=useState(1),[all,toggle]=useState(false);
  const [guide,approve]=useState<number>();
@@ -22,23 +22,17 @@ export function Demonstrations(){
   a(index);b(niza>=0?niza:index===0?1:0);
  }
  useEffect(()=>{
-  let active=true;
-  async function check(){
-   try{
-    const r=await fetch("/api/clinical?acceso=1",{cache:"no-store",signal:AbortSignal.timeout(15000)});
-    const access=r.ok?await r.json() as {viewer?:{developer?:unknown;budgetCreationScope?:unknown}}:null;
-    const viewer=access?.viewer;
-    if(!active)return;
-    if(viewer?.developer!==true||typeof viewer.budgetCreationScope!=="string"||!linkScope(viewer.budgetCreationScope))throw Error();
-    scope.current=viewer.budgetCreationScope;
-    load(readRuns(sessionStorage.getItem(key)));
-   }catch{if(active)warn("No se pudo verificar tu espacio o el almacenamiento de esta pestaña.");}
-  }
-  void check();
+  // Reutilizar el permiso de Simulación. No se consulta la API clínica.
+  scope.current="";
+  try{
+   if(!linkScope(demoScope))throw Error();
+   scope.current=demoScope;
+   load(readRuns(sessionStorage.getItem(key)));
+  }catch{set([]);warn("No se pudo verificar tu espacio o el almacenamiento de esta pestaña.");}
   const restore=(e:PageTransitionEvent)=>{if(e.persisted)location.reload();};
   window.addEventListener("pageshow",restore);
-  return ()=>{active=false;window.removeEventListener("pageshow",restore);};
- },[]);
+  return ()=>{window.removeEventListener("pageshow",restore);};
+ },[demoScope]);
  function ready(){
   if(currentScope(scope.current))return true;
   warn("Espera la verificación del espacio o vuelve a abrir el comparador.");return false;

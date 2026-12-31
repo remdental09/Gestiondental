@@ -60,6 +60,7 @@ function Incident({entry,selected}:{entry:Panel["cases"][number];selected:boolea
  </details>;
 }
 export default function SimulationPage(){
+ const [demoScope,setDemoScope]=useState("");
  const [access,setAccess]=useState("loading"),[report,setReport]=useState<Panel>(),[selection,select]=useState(""),[offset,page]=useState(0);
  const [error,setError]=useState(""),[revision,refresh]=useState(0);
  useEffect(()=>{
@@ -67,7 +68,9 @@ export default function SimulationPage(){
   void fetch("/api/live/operations?simulation=access",{cache:"no-store",signal:c.signal}).then(async r=>{
    const grant=await r.json();
    if(!r.ok||!grant||typeof grant!=="object"||!("authorized" in grant)||grant.authorized!==true)throw Error();
-   if(!c.signal.aborted){select(new URLSearchParams(location.search).get("evento")??"");setAccess("allowed");}
+   if(!c.signal.aborted){
+    if("demoScope" in grant&&typeof grant.demoScope==="string")setDemoScope(grant.demoScope);
+    select(new URLSearchParams(location.search).get("evento")??"");setAccess("allowed");}
   }).catch(()=>{if(!c.signal.aborted)setAccess("denied");});
   return ()=>c.abort();
  },[]);
@@ -93,7 +96,7 @@ export default function SimulationPage(){
    <button onClick={()=>refresh(n=>n+1)}>Actualizar incidentes</button>
    {selection&&<button onClick={()=>{history.replaceState(null,"",location.pathname);select("");page(0);}}>Ver últimas 24 horas</button>}
   </header>
-  {!selection&&<Demonstrations/>}
+  {!selection&&<Demonstrations demoScope={demoScope}/>}
   {!selection&&<NizaVoiceLibrary/>}
   <section><h2>{selection?"Operación seleccionada":"Últimas 24 horas"}</h2>
    {error?<p role="alert">{error}</p>:!report?<p>Consultando operaciones…</p>:<>
