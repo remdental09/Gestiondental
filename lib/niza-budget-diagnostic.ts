@@ -1,5 +1,12 @@
 // Solo motivos generados por la validación, sin texto del paciente ni de la prestación.
 const fixed={
+  editor_not_visible:"El editor no quedó visible en primer plano.",
+  other_window_open:"Otro formulario o una operación en curso impide mostrar el borrador.",
+  preview_open:"Una vista previa de PDF impide mostrar el borrador.",
+  preview_missing:"No se identificó la ventana del PDF solicitado.",
+  preview_still_open:"El PDF continúa en pantalla después de solicitar el cierre.",
+  budget_not_loaded:"El presupuesto original aún no está en la ficha visible.",
+  identity:"No se pudo vincular el editor al contexto de la ficha.",
   empty_items:"Agrega al menos una prestación.",
   missing_title:"Falta el nombre del presupuesto.",
   invalid_revision:"Revisión inválida.",

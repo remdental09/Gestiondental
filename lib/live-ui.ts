@@ -4,6 +4,7 @@ import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
 import { EMAIL_SPELL_HINT, emailConfirmHint, spokenEmail } from "./spoken-email.ts";
 import { spokenPhone, spokenRut } from "./live-patient-intake.ts";
 import { normalizeLabel, pickButton, splitWantedLabel, type ButtonInfo } from "./live-labels.ts";
+import { watchWindow } from "./niza-window-proof.ts";
 import { DIALOG_CLOSE, hasUnsavedTyping, isCloseLabel } from "./live-cleanup.ts";
 import { pendingVoiceConfirmation, revokeVoiceQuestion, askVoiceConfirmation, openAlertDialogs, settleAlertDialog, VOICE_CONFIRM_PROPERTY } from "./live-voice-confirm.ts";
 import { normalizeLiveProfileValue, profileKeyForLabel } from "./live-patient-profile.ts";
@@ -107,7 +108,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { minimized?:boolean; alreadyAsked?: boolean; popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { visualVerified?:boolean; minimized?:boolean; alreadyAsked?: boolean; popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -412,7 +413,7 @@ async function runControlAction(name: string, args: Record<string, unknown>): Pr
 }
 
 /** approved=true solo cuando Niza ya oyó el «sí» del profesional para esta misma acción (confirmationId vigente). */
-const isOpenDialog = (dialog: HTMLElement) => dialog.isConnected && visible(dialog) && dialog.getAttribute("data-state") !== "closed";
+
 
 /** live-computer.ts se apoya en este archivo: se carga al usarlo para no cruzar los dos al iniciar. */
 async function clickRef(el: HTMLElement, approved: boolean): Promise<UiResult> {
@@ -436,6 +437,7 @@ const topLayer = () => openPanel() ?? activeDialog();
 export async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
   if(args.minimize===true&&args.all===true)return {done:false,closed:false,message:"Elige entre minimizar y cerrar todo."};
   const closed: string[] = [];
+  let verifiedAll=true;
   let layer = topLayer(), section = layer ? null : lastExpanded();
   if (args.minimize===true&&!layer)return {done:false,closed:false,message:"No hay un editor visible para minimizar."};
   if (!layer && !section) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
@@ -444,6 +446,7 @@ export async function closeTopWindow(args: Record<string, unknown>, approved: bo
     const { title, ...result }: UiResult & { title: string } = layer ? await closeLayer(layer, args, approved) : await foldSection(section!);
     if (!result.closed) return closed.length && !result.needsVoiceConfirmation ? { ...result, message: "Cerré " + closed.join(", ") + ". " + result.message } : result;
     if (args.all !== true) return result;
+    verifiedAll=verifiedAll&&result.visualVerified===true;
     closed.push(title ? "«" + title + "»" : "una ventana");
     // La ventana de abajo sigue oculta mientras termina la animación de la que se cerró.
     if (!topLayer()) await new Promise(resolve => setTimeout(resolve, 300));
@@ -451,7 +454,7 @@ export async function closeTopWindow(args: Record<string, unknown>, approved: bo
     section = layer ? null : lastExpanded();
   }
   const left = layer || section;
-  return { closed: true, done: !left, message: "Cerré " + closed.join(", ") + (left ? "." : ". La pantalla quedó despejada.") };
+  return { closed: true, done: !left, visualVerified:!left&&verifiedAll, message: "Cerré " + closed.join(", ") + (left ? "." : ". La pantalla quedó despejada.") };
 }
 
 /** Una sección desplegada dentro de la página (Documentación): se pliega con el mismo botón que la abrió. */
@@ -475,10 +478,10 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
   if(minimize&&(args.minimize===true||hasUnsavedTyping(layer)||layer.getAttribute("data-live-dirty")!=="false")){
     if(closeAskedFor)revokeVoiceQuestion(closeAskedFor.offer.confirmationId);
     closeAskedFor=null;
+    const disappeared=watchWindow(layer);
     if(!minimize.disabled)minimize.click();
-    for(let i=0;i<10&&isOpenDialog(layer);i++)await new Promise(resolve=>setTimeout(resolve,150));
-    const minimized=!isOpenDialog(layer);
-    return {title,minimized,closed:minimized,done:minimized,message:minimized?"Minimicé el editor. Retómalo con show_budget_draft.":"El editor sigue abierto."};
+    const minimized=await disappeared();
+    return {title,minimized,visualVerified:minimized,closed:minimized,done:minimized,message:minimized?"Minimicé el editor. Retómalo con show_budget_draft.":"El editor sigue abierto."};
   }
   const prior = closeAskedFor;
   const confirmed = approved && prior?.layer === layer && (args.confirmationId === undefined || args.confirmationId === prior.offer.confirmationId);
@@ -494,17 +497,16 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
     return { title, ...offer };
   }
   if (prior) revokeVoiceQuestion(prior.offer.confirmationId);
-  const isOpen = () => isOpenDialog(layer);
+  const disappeared=watchWindow(layer);
   const closer = layer.querySelector<HTMLElement>(DIALOG_CLOSE + ":not(:disabled)")
     ?? Array.from(layer.querySelectorAll<HTMLElement>("button, [role=\"button\"]")).find(el => visible(el) && !el.matches(":disabled") && isCloseLabel(buttonLabel(el)));
   const trigger = panel ? panelTrigger(layer) : null;
   if (closer) closer.click();
   else if (trigger && !isMenu(layer)) trigger.click();
   else layer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-  for (let attempt = 0; attempt < 10 && isOpen(); attempt++) await new Promise(resolve => setTimeout(resolve, 150));
-  if (isOpen()) return { title, closed: false, done: false, message: "Intenté cerrar " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
+  if (!await disappeared()) return { title, visualVerified:false, closed: false, done: false, message: "Intenté cerrar " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
   const next = topLayer();
-  return { title, closed: true, done: true, message: "Cerré " + named + "." + (next ? " Debajo queda abierta «" + (next === openPanel() ? panelTitle(next) : dialogTitle(next)) + "»; ciérrala también si el profesional lo pidió." : "") };
+  return { title, visualVerified:true, closed: true, done: true, message: "Cerré " + named + "." + (next ? " Debajo queda abierta «" + (next === openPanel() ? panelTitle(next) : dialogTitle(next)) + "»; ciérrala también si el profesional lo pidió." : "") };
 }
 
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {

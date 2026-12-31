@@ -120,6 +120,8 @@ export function validOperation(raw:unknown,now=Date.now(),age=maxDelay):raw is O
 type Row=Record<string,unknown>;
 export function classify(tool:Tool,v:Row,points:Point[]):Result {
   if(v.blocked===true&&v.cancelled!==true&&v.saved!==true&&v.partial!==true&&v.uncertain!==true)return "blocked";
+  if(v.visualVerified===true&&v.ok!==false&&!v.uncertain&&v.done!==false&&
+    (tool==="show_budget_draft"&&v.shown===true||(tool==="close_budget_preview"||tool==="close_window")&&v.closed===true))return "verified";
   const extended=Object.hasOwn(universalTools,tool);
   if(extended){
     if(v.cancelled===true)return "cancelled";
