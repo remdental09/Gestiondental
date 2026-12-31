@@ -51,6 +51,13 @@ test("una pregunta, una autorización, un cierre",async()=>{
   assert.equal((await closeTopWindow(args,true)).closed,true);
   assert.equal(takeVoiceConfirmation("close_window",args),false);
 });
+test("un identificador ajeno no cierra la misma ventana",async()=>{
+  const {layer}=modal(true);
+  await closeTopWindow({},false);
+  const wrong=await closeTopWindow({confirmationId:"otro"},true);
+  assert.ok(wrong.needsVoiceConfirmation);
+  assert.ok(layer.isConnected);
+});
 test("el permiso de una ventana no sirve en otra",async()=>{
   modal(true);
   const first=await closeTopWindow({},false);

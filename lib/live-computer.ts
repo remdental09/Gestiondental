@@ -664,7 +664,7 @@ function clickBlock(el:HTMLElement,message:string):ComputerResult{
 
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
   // «La pieza 2.5»: si está en otro cuadrante o dentición, primero se muestra.
-  const tooth = args.ref || args.context || activeDialog() ? null : toothFromLabel(args.label), cell = tooth ? await toothButton(tooth) : null;
+  const tooth = args.ref || args.context ? null : toothFromLabel(args.label), cell = tooth && !activeDialog() ? await toothButton(tooth) : null;
   const found = cell ? { element: cell } : await reach(args, isInteractive);
   if (!found.element) return found.error!;
   const el = found.element;
