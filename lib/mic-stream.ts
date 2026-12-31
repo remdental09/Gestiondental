@@ -31,11 +31,11 @@ let masterEcho = true;
  * Chrome y Edge aceptan `applyConstraints` sin error, pero no cambian el eco ni el filtro de ruido de una pista ya
  * abierta (comprobado en Chromium, 31-dic-2026); Safari sí. Devuelve `false` solo si la pista declara lo contrario.
  */
-export async function applyMicProcessing(track: MediaStreamTrack, wanted: MediaTrackConstraints): Promise<boolean> {
+export async function applyMicProcessing(track: MediaStreamTrack, wanted: MediaTrackConstraints, required: readonly ("echoCancellation" | "noiseSuppression")[] = ["echoCancellation", "noiseSuppression"]): Promise<boolean> {
   const applied = Promise.resolve(track.applyConstraints?.(wanted)).catch(() => undefined);
   await Promise.race([applied, new Promise(resolve => setTimeout(resolve, 400))]);
   const settings = track.getSettings?.() as Record<string, unknown> | undefined;
-  return (["echoCancellation", "noiseSuppression"] as const).every(key =>
+  return required.every(key =>
     settings?.[key] === undefined || wanted[key] === undefined || Boolean(settings[key]) === wanted[key]);
 }
 
@@ -79,8 +79,9 @@ export async function acquireMicStream(existing?: MediaStream | null): Promise<M
     const track = existing.getAudioTracks()[0];
     if (existing.active && track?.readyState === "live" && track.enabled && !track.muted) {
       // El micrófono de los aplausos llega sin cancelación de eco: si no se puede activar, Niza se
-      // oiría a sí misma por los parlantes. En ese caso se abre uno nuevo.
-      if (await applyMicProcessing(track, audioConstraints(echoCancellation)) && track.readyState === "live") return existing;
+      // oiría a sí misma por los parlantes. En ese caso se abre uno nuevo. El filtro de ruido solo no
+      // justifica esa demora: con el eco resuelto se conserva la pista.
+      if (await applyMicProcessing(track, audioConstraints(echoCancellation), ["echoCancellation"]) && track.readyState === "live") return existing;
     }
     stopTracks(existing);
   }

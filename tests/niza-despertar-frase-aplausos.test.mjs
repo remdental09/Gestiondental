@@ -91,6 +91,9 @@ test("la conversación abierta con aplausos recupera la cancelación de eco en C
     assert.equal(requests[0].echoCancellation, true);
     const good = chromeStream(true);
     assert.equal(await acquireMicStream(good), good);
+    const noisy = chromeStream(true);
+    noisy.track.getSettings = () => ({ echoCancellation: true, noiseSuppression: false });
+    assert.equal(await acquireMicStream(noisy), noisy, "sin filtro de ruido, pero con eco resuelto, no se reabre");
     assert.equal(requests.length, 1);
   } finally {
     resetMicStreamForTests();
