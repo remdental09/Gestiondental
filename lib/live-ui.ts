@@ -62,7 +62,7 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "close_window",
     strict: false,
-    description: "Cierra lo que está abierto encima (ventana emergente, panel, menú o lista desplegada; el de más arriba) con su propio botón «Cerrar» o la X. all=true cierra todo lo abierto («cierra todo», «déjame la pantalla limpia»). Úsala cuando el profesional diga «cierra», «cierra la ventana», «ciérrala» o «listo, cierra», y también tú, sin que te lo pida, cuando terminaste de guardar algo y la ventana quedó abierta solo mostrando el resultado. Si la ventana tiene algo escrito que aún no se guardó, primero pregunta «¿la cierro sin guardar?» y repite con confirmationId tras el sí. Cerrar no borra nada ya guardado. Si el presupuesto tiene cambios se minimiza y se retoma con show_budget_draft. Para minimizar explícitamente usa minimize=true.",
+    description: "«Cierra» o «ciérrala»: cierra la ventana emergente, panel, menú o lista de arriba con Cerrar o X. all=true solo para «cierra todo». Tras guardar puedes cerrar un resultado. Si pregunta «¿la cierro sin guardar?», repite con confirmationId solo tras el sí. El presupuesto con cambios se minimiza; para minimizar usa minimize=true y para retomarlo show_budget_draft.",
     parameters: { type: "object", properties: { minimize:{type:"boolean"}, all: { type: "boolean", description: "true = cerrar todo lo que esté abierto, no solo lo de más arriba" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
   },
   {

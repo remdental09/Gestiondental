@@ -1709,6 +1709,16 @@ export default function Home(){
       origin.patientId===selectedIdRef.current&&origin.mode===modalRef.current&&!budgetHiddenRef.current?origin:null;
   };
   const visibleBudgetChanged=()=>({ok:false,saved:false,reason:"editor_changed",message:"Cambió el editor de presupuesto. No se guardó nada; vuelve a indicar qué borrador quieres guardar."});
+  const resumeParkedBudget=(target:{draftId?:string;patientId?:number},args:Record<string,unknown>)=>{
+    const parked=budgetOriginRef.current;
+    if(parked&&!modalRef.current&&!savingRef.current&&!quickBudgetOrigin.current&&printingBudgetId===null&&
+      parked.scope===budgetScopeRef.current&&parked.patientId===selectedIdRef.current&&parked.parentId===null&&
+      (target.patientId===undefined||target.patientId===parked.patientId)&&(!target.draftId||target.draftId===shownDraft.current?.draftId)&&
+      (!args.budgetId||args.budgetId===parked.budgetId)){
+      setBudgetHidden(false);setModal(parked.mode);
+      return {ok:true,shown:true,patientId:parked.patientId,draftId:shownDraft.current?.draftId,message:"Retomé el editor con sus cambios locales."};
+    }
+  };
   const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,request:typeof fetch=commandFetch):Promise<Record<string,unknown>>=>{
     if(name==="get_visible_budget_draft"){
       if(!tabAllowed(spaceRole,"presupuestos"))return {ok:false,reason:"permission",message:"Tu rol no permite acceder a Presupuestos en esta clínica."};
@@ -1731,13 +1741,9 @@ export default function Home(){
     if(args.patientId!==undefined&&!patients.some(p=>p.id===args.patientId))return {ok:false,reason:"patient_unavailable",message:"Identifica al paciente autorizado antes de preparar el presupuesto."};
     const target:{draftId?:string;patientId?:number}={...(typeof args.draftId==="string"?{draftId:args.draftId}:{}),...(typeof args.patientId==="number"?{patientId:args.patientId}:{})};
     // Un presupuesto empezado a mano pasa al servidor la primera vez que Niza trabaja con él (y desde ahí no se pierde).
-    const parked=budgetOriginRef.current;
-    if(name==="show_budget_draft"&&parked&&!modalRef.current&&!savingRef.current&&!quickBudgetOrigin.current&&printingBudgetId===null&&
-      parked.scope===budgetScopeRef.current&&parked.patientId===selectedIdRef.current&&parked.parentId===null&&
-      (target.patientId===undefined||target.patientId===parked.patientId)&&(!target.draftId||target.draftId===shownDraft.current?.draftId)&&
-      (!args.budgetId||args.budgetId===parked.budgetId)){
-      setBudgetHidden(false);setModal(parked.mode);
-      return {ok:true,shown:true,patientId:parked.patientId,draftId:shownDraft.current?.draftId,message:"Retomé el editor con sus cambios locales."};
+    if(name==="show_budget_draft"&&budgetOriginRef.current){
+      const resumed=resumeParkedBudget(target,args);
+      if(resumed)return resumed;
     }
     if(op!=="list"&&op!=="status"){const adopted=await adoptManualDraft(target);if(adopted)return {...adopted,message:"No pude conservar en el servidor el presupuesto abierto en pantalla: "+String(adopted.message??"")};}
     // El borrador visible es la referencia inequívoca cuando no se nombra otro.

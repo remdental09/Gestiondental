@@ -4215,7 +4215,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           // El importe sugerido y si es total quedan en args. No sustituir el arancel con una inferencia.
                           input.save=false;
                           if(Array.isArray(input.items))input.items=input.items.map(raw=>{
-                            if(!proposed.has(raw))return raw;
+                            if(resolvedPrice!==true&&!proposed.has(raw))return raw;
                             const {price:_price,...base}=raw;
                             return base;
                           });
@@ -4239,6 +4239,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           :uncorrelatedDecision?{ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceConflict?priceDoubt
+                          :resolvedPrice===true&&proposedPrice&&!indexedOffer?priceDoubt
                           :resolvedPrice==="ambiguous"&&proposedPrice?{...priceDoubt,question:"¿A qué fila corresponde ese valor?"}
                           :indexedOffer?askPrice({patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso",items:offerRows,save:false,priceReview:true},
                             {patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso"})
