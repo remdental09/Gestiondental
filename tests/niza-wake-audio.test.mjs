@@ -23,7 +23,7 @@ test('usa resultados parciales, confirma captura con eventos de audio y mantiene
   assert.match(src, /r\.onsoundstart = r\.onspeechstart = sound/);
   const handler = src.slice(src.indexOf('r.onresult = event'), src.indexOf('r.onerror = ({ error })'));
   // The wake callback must run for interim matches, before the final-only bookkeeping.
-  assert.match(handler, /if \(recognized\.match\) \{\s*clearDiagnostic\(\);\s*pause\(\);\s*setNotice\([^;]+\);\s*callback\.current\(\);\s*return;\s*\}/);
+  assert.match(handler, /if \(recognized\.match\) \{\s*clearDiagnostic\(\);\s*pause\(\);\s*setNotice\([^;]+\);[\s\S]*?retry\.current = window\.setTimeout\(listen, WAKE_REARM_MS\);\s*callback\.current\(\);\s*return;\s*\}/);
   assert.ok(handler.indexOf('if (recognized.match)') < handler.indexOf('if (i > lastResultIndex)'));
   assert.match(handler, /nextWakeNameAt\(previousNameAt, recognized\.name, result\.isFinal, Date\.now\(\)\)/);
   assert.match(src, /El motor no confirmó la captura de audio/);
@@ -186,7 +186,7 @@ test('no repite tras cada conversación la prueba que se comía la primera frase
   const src = readFileSync(new URL('../components/use-niza-wake.ts', import.meta.url), 'utf8');
   assert.match(src, /let singleUtterance = learned\.singleUtterance;/);
   assert.match(src, /let useHints = !learned\.noHints;/);
-  assert.match(src, /singleUtterance = learned\.singleUtterance = true;/);
+  assert.match(src, /noteEmptyWakeSound\(learned\);\s*(?:if \(next !== "keep"\) \{\s*)?singleUtterance = learned\.singleUtterance;/);
   assert.match(src, /clippedStart: firstText && clippedStart\(audioStartedAt, soundStartedAt, Date\.now\(\)\)/);
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /matchesNizaWake\(value\) \? "✓ despertaría a Niza" : "✗ no la despierta"/);

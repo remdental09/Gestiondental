@@ -37,13 +37,15 @@ const normalizeWake = (text: string) => text.normalize("NFD").replace(/[\u0300-\
 const WAKE_NAMES = new Set([
   "niza", "nisa", "nissa", "nizza", "nisha", "neesa", "nesa", "neza", "nitza", "nica", "nika",
   "misa", "miza", "missa", "mizza", "mitza", "mica", "mika",
-  "lisa", "liza", "lissa", "lizza", "nice", "niece", "neza",
+  "lisa", "liza", "lissa", "lizza", "nice", "niece",
+  // La muletilla o la palabra de antes pegada al nombre («eh, Niza», «a Niza») o una consonante al final.
+  "eniza", "enisa", "aniza", "anisa", "nizan", "nisan",
 ]);
 const SPLIT_NAMES = new Set(["ni sa", "ni za", "mi sa", "mi za", "ni ssa", "ni ca", "li sa"]);
 // Palabras comunes a una letra de «Niza/Nisa/Misa» que NO son el nombre (p. ej. «la niña despierta»).
 const NOT_NAMES = new Set(["nina", "mina", "mira", "mama", "nana", "casa", "cosa", "pisa", "risa", "visa", "masa", "misma", "nada", "nita", "nida", "nasa"]);
 // Variantes del verbo; «despiertan», «despertó» o «despertador» no cuentan.
-const WAKE_VERBS = new Set(["despierta", "despiertate", "despierte", "despiertese", "despiertas", "dispierta", "despierto", "activate", "activa", "activese"]);
+const WAKE_VERBS = new Set(["despierta", "despiertate", "despierte", "despiertese", "despiertas", "dispierta", "despierto", "espierta", "despiertame", "activate", "activa", "activese"]);
 const SPLIT_VERBS = new Set(["des pierta", "de spierta", "despierta te", "despierte se", "activa te", "des piertate"]);
 // Muletilla que puede quedar entre el nombre y el verbo («Niza, eh, despierta»).
 const FILLERS = new Set(["eh", "e", "a", "em", "mm", "ya", "oye", "po", "y"]);
@@ -149,7 +151,28 @@ export function nextWakeNameAt(previous: number, recognizedName: boolean, final:
 // Lo aprendido de este navegador se recuerda mientras la página siga abierta (solo en memoria):
 // si la escucha continua no entrega texto, o no admite sugerencias de frases, no se vuelve a
 // probar tras cada conversación con Niza, porque esa prueba se comía el primer «Niza, despierta».
-const learned = { singleUtterance: false, noHints: false };
+const learned = { singleUtterance: false, noHints: false, transcribed: false, empties: 0 };
+export type WakeListeningMode = Pick<typeof learned, "singleUtterance" | "transcribed" | "empties">;
+/** Llegó texto: el motor funciona así, y un ruido posterior no cambia el modo de escucha. */
+export function noteWakeText(mode: WakeListeningMode) {
+  mode.empties = 0;
+  if (!mode.singleUtterance) mode.transcribed = true;
+}
+/**
+ * Hubo sonido y no llegó texto. Una tos, un aplauso o el motor de aspiración no prueban que la escucha
+ * continua falle: primero se reinicia igual, y solo si se repite sin haber entregado nunca texto se pasa
+ * a escuchar frase por frase (ese modo deja huecos en que «Niza, despierta» se pierde).
+ */
+export function noteEmptyWakeSound(mode: WakeListeningMode): "restart" | "single" | "keep" {
+  mode.empties++;
+  if (mode.empties === 1 && !mode.singleUtterance) return "restart";
+  if (!mode.singleUtterance && !mode.transcribed) { mode.singleUtterance = true; return "single"; }
+  return "keep";
+}
+/** Un sonido más corto que esto (golpe, tos, aplauso) no alcanza a ser la frase. */
+export const WAKE_SHORT_SOUND_MS = 500;
+/** Si tras detectar la frase no se abrió la conversación, se vuelve a escuchar. */
+const WAKE_REARM_MS = 3000;
 // Si el primer sonido llega casi junto con la apertura del micrófono, la persona ya estaba hablando.
 export const CLIPPED_START_MS = 700;
 // El rescate solo vale para un texto que llega poco después de abrir el micrófono: un ruido
@@ -327,6 +350,7 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       const beganAt = Date.now();
       let gotResult = false;
       let speechTimerActive = false;
+      let speechTimerAt = 0;
       let lastResultIndex = -1;
       let audioStartedAt = 0;
       let soundStartedAt = 0;
@@ -336,6 +360,10 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       const listening = () => {
         if (!current()) return;
         if (!audioStartedAt) audioStartedAt = Date.now();
+        if (speechTimerActive && Date.now() - speechTimerAt < WAKE_SHORT_SOUND_MS) {
+          window.clearTimeout(speechWatchdog.current);
+          speechTimerActive = false;
+        }
         window.clearTimeout(watchdog.current);
         setAudioState("listening");
         setNotice(lastDiagnostic || "Micrófono activo · Di «Niza, despierta»");
@@ -348,14 +376,17 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
         setNotice("Detectando sonido · Di «Niza, despierta»");
         if (!speechTimerActive) {
           speechTimerActive = true;
+          speechTimerAt = Date.now();
           speechWatchdog.current = window.setTimeout(() => {
             speechTimerActive = false;
             if (!current()) return;
-            if (!singleUtterance) {
-              singleUtterance = learned.singleUtterance = true;
-              lastDiagnostic = "Sin transcripción · probando escucha por frase. Repite «Niza, despierta».";
+            const next = noteEmptyWakeSound(learned);
+            if (next !== "keep") {
+              singleUtterance = learned.singleUtterance;
+              lastDiagnostic = next === "single" ? "Sin transcripción · probando escucha por frase. Repite «Niza, despierta»." : "";
               pause();
-              setNotice(lastDiagnostic);
+              setAudioState("starting");
+              setNotice(lastDiagnostic || "Recuperando escucha local…");
               retry.current = window.setTimeout(listen, wakeRetryDelay(0));
             } else {
               lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
@@ -398,11 +429,15 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
             previousName: previousNameAt > 0 && Date.now() - previousNameAt <= 3000,
             clippedStart: firstText && clippedStart(audioStartedAt, soundStartedAt, Date.now()),
           });
+          if (hasText) noteWakeText(learned);
           if (hasText && result.isFinal) firstText = false;
           if (recognized.match) {
             clearDiagnostic();
             pause();
             setNotice("Frase detectada · activando Niza…");
+            // Si la conversación no llega a abrirse, la escucha no puede quedar apagada en silencio.
+            // Al abrirse, pause() anula este rearme.
+            retry.current = window.setTimeout(listen, WAKE_REARM_MS);
             callback.current();
             return;
           }
@@ -434,10 +469,11 @@ export function useNizaWake(ready: boolean, wake: () => void, releaseMicHold: ()
       r.onend = () => {
         if (!current()) return;
         if (speechTimerActive && !gotResult) {
-          if (!singleUtterance) {
-            singleUtterance = learned.singleUtterance = true;
+          const next = noteEmptyWakeSound(learned);
+          singleUtterance = learned.singleUtterance;
+          if (next === "single") {
             lastDiagnostic = "Sin transcripción · probando escucha por frase. Repite «Niza, despierta».";
-          } else {
+          } else if (next === "keep") {
             lastDiagnostic = "Hay sonido, pero no texto reconocido. Revisa el micrófono y repite la frase.";
           }
         }
