@@ -472,17 +472,17 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const lastMotion = useRef<{at:number; resume:(turn:number,pause:number)=>void}|null>(null);
   const localStep = useRef<{turn:number; direction:string; result:Awaited<ReturnType<typeof runLiveUi>>}|null>(null);
   const pauseUiControl = (source: StopSource = "stop_tool") => {
+    const prior=stopLedgerRef.current.stopSource;
+    stopLedgerRef.current.stop(source);
+    cancelPendingAct();
+    rescue.stop();
+    appointmentEmailSession.current.pending=undefined;
+    if(prior==="stop_queue")interruptedTask.interrupt(handoffScope.current);
     if(nextChat.current && source!=="stop_tool"){
       nextChat.current=null;queuedChatRef.current=null;setChatConnecting(false);
       if(chatConnectTimerRef.current!==null)window.clearTimeout(chatConnectTimerRef.current);
       chatConnectTimerRef.current=null;
     }
-    if(!uiPausedRef.current)interruptedTask.interrupt(handoffScope.current);
-    rescue.stop();
-    appointmentEmailSession.current.pending=undefined;
-    const prior=stopLedgerRef.current.stopSource;
-    stopLedgerRef.current.stop(source);
-    cancelPendingAct();
     localStep.current=null;
     orderAfterStopRef.current.stop();
     const result = stopUiActions();
@@ -3154,7 +3154,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const continuityStop=interruptedTask.guard(handoffScope.current,budgetTurnRef.current,policy.kind,item.name);
               const demoStop=browserDeveloperRef.current&&demoOrder(utteranceRef.current)&&item.name!=="stop_ui_actions"
                 ? {blocked:true,executed:false,message:"Control local de demostración. No ejecutes acciones en la ficha."}:undefined;
-              const blocked = unavailable ?? recordScope.problem ?? demoStop ?? continuityStop ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
+              const blocked = unavailable ?? recordScope.problem ?? (clinicalStop?.stopped ? clinicalStop : lateConfirmationStop ?? (reviewStands() ? undefined : clinicalStop)) ?? (stoppedByHuman
                 ? { blocked: true, stopped: true, executed: false, message: pauseMessage() }
                 : uiPaused
                 ? { blocked: true, message: pauseMessage() }
@@ -3207,7 +3207,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const draftStop=policy.tool==="document_save"&&!sameDraft()?{blocked:true,executed:false,saved:false,
                 reason:draftAtCall?"revision":"doc_missing",message:"Verifica el borrador activo, su ficha, tipo y revisión con fill_clinical_document. No pulses botones ni repitas el guardado."}:undefined;
               const documentHint=!activeDialog()?documentSaveHint(item.name,callArgs,channel,getLiveDocumentHandler(),screenRef.current?.patientId,elementForRef):undefined;
-              let taskStop=retryReasoning||engineCall?undefined:blocked??draftStop??coordinationStop??documentHint??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
+              let taskStop=retryReasoning||engineCall?undefined:blocked??demoStop??continuityStop??draftStop??coordinationStop??documentHint??rutCheck.question??phoneCheck.question??listStop??(mailIncomplete?{blocked:true,message:"La orden de correo no terminó o cambió. No se envió nada. Pregunta solo qué acción falta. No repitas automáticamente la llamada."}:communicationBlocked?{blocked:true,message:"La solicitud de comunicación no autoriza abrir ventanas ni modificar citas. Conserva la cita y pregunta solo el dato faltante. Usa prepare_appointment_whatsapp para WhatsApp o send_appointment_email para correo. No cambies de canal."}:clinicalVisit.before(item.name,callArgs,screenRef.current?.patientId)??patientTasks.before(item.name,callArgs,screenRef.current?.patientId));
               if(!taskStop && item.name==="fill_clinical_document"){
                 const problem=attachmentIntake.current.orderProblem(attachmentContext(),callArgs,screenRef.current?.patientId);
                 if(problem) taskStop={blocked:true,message:problem};

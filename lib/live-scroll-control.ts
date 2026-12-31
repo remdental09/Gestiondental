@@ -12,8 +12,9 @@ export function isStopUiOrder(text: string): boolean {
   return /^(?:(?:niza|nisa|nissa|nizza|oye|por favor|porfa) )*(?:detente|para|pausa|alto|yo lo hago|yo sigo|para el scroll|pausa el scroll|deten el scroll|deten el desplazamiento|no (?:hagas nada|sigas|continues|toques nada|hagas nada mas)|espera(?:me)?(?: un (?:momento|segundo|minuto|poco))?|deja todo como esta)(?: (?:por favor|porfa|ahora|niza))?$/.test(normalizeHangUp(text));
 }
 
-export const uiScrollBehavior = (): ScrollBehavior => typeof window !== "undefined" &&
-  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+const reducedMotion = () => typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+export const uiScrollBehavior = (): ScrollBehavior => reducedMotion() ? "instant" : "smooth";
 const pageScroller = () => document.scrollingElement ?? document.documentElement;
 const scrollable = (el: Element) => {
   const style = getComputedStyle(el);
