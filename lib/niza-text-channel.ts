@@ -29,6 +29,24 @@ async function beginWrittenTurn(conversationId: string, turnId: string, text: st
   });
   if (!response.ok) throw new Error("No se pudo guardar el mensaje.");
 }
+const RECOVERY_WAITS=[0,1500,3000,5000,8000,10000];
+/** Conexión cortada mientras Niza respondía: lee la respuesta que el servidor alcanzó a guardar. Solo lectura, no repite el pedido. */
+async function savedAnswer(conversationId: string, turnId: string, waiting: () => boolean): Promise<string | null> {
+  for (const wait of RECOVERY_WAITS) {
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    if (!waiting()) return null;
+    try {
+      const response = await fetch("/api/niza/chat/history?id=" + encodeURIComponent(conversationId), { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (response.status >= 400 && response.status < 500) return null;
+      if (!response.ok) continue;
+      const page = await response.json() as { rows?: { turn_id: string; status: string; assistant_text: string | null }[] };
+      const turn = page.rows?.find(row => row.turn_id === turnId);
+      if (turn?.status === "complete" && turn.assistant_text) return turn.assistant_text;
+      if (turn?.status !== "pending") return null;
+    } catch { /* sigue sin conexión: se vuelve a mirar */ }
+  }
+  return null;
+}
 /** Adaptador del protocolo interno de herramientas: comparte el ejecutor clínico, nunca el transporte de voz.
  * Una respuesta por turno; no reintenta mensajes ni llamadas clínicas.
  */
@@ -110,6 +128,7 @@ export class NizaTextChannel implements NizaChannel {
     this.active = controller;
     this.event({ type: "response.created", response: { id } });
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let recovered = false;
     try {
       if (++this.turns > 24 || JSON.stringify(this.history).length > 450_000) throw new Error("La conversación alcanzó su límite. Cierra el chat y abre uno nuevo tras revisar las acciones.");
       timer = setTimeout(() => controller.abort(), 95_000);
@@ -119,10 +138,18 @@ export class NizaTextChannel implements NizaChannel {
         this.onTurnSaved?.({ conversationId: this.conversationId, turnId: this.turnId, text: this.turnText });
       }
       const position = this.conversationId ? { conversationId: this.conversationId, turnId: this.turnId, step: this.step, continuity: this.continuity } : undefined;
-      const reply = await this.request(this.history.slice(), this.mode, controller.signal, position);
+      let reply: Reply;
+      try { reply = await this.request(this.history.slice(), this.mode, controller.signal, position); }
+      catch (cause) {
+        const text = position && await savedAnswer(position.conversationId, position.turnId, () => this.state === "open" && this.active === controller);
+        if (!text) throw cause;
+        reply = { output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text }] }] };
+        if (timer !== undefined) clearTimeout(timer);
+        recovered = true;
+      }
       this.step++;
       if (this.state !== "open" || this.active !== controller) return;
-      if (controller.signal.aborted || !Array.isArray(reply.output)) throw new Error("La respuesta no terminó.");
+      if (controller.signal.aborted && !recovered || !Array.isArray(reply.output)) throw new Error("La respuesta no terminó.");
       const calls = reply.output.filter(item => item.type === "function_call");
       const ids = new Set<string>();
       for (const call of calls) {
@@ -144,9 +171,9 @@ export class NizaTextChannel implements NizaChannel {
       this.event({ type: "response.completed", response: { id } });
     } catch {
       if (this.state !== "open" || this.active !== controller) return;
-      // No repetir una operación potencialmente ejecutada. Exigir una sesión nueva para no continuar una cadena incompleta.
+      // No repetir una operación potencialmente ejecutada. El próximo mensaje abre una sesión nueva: no se continúa una cadena incompleta.
       this.active = null;
-      this.event({ type: "response.output_text.done", text: "No se pudo completar la respuesta escrita. Si pediste una modificación, verifica su estado antes de repetirla. Cierra y vuelve a abrir esta misma conversación para continuar; no pulses Nuevo si quieres conservar la tarea." });
+      this.event({ type: "response.output_text.done", text: "No se pudo completar la respuesta escrita. Si pediste una modificación, verifica su estado antes de repetirla. Para seguir, escribe o graba tu próximo mensaje en esta misma conversación." });
       this.event({ type: "response.failed", response: { id } });
       this.close();
     } finally {

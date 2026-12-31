@@ -72,6 +72,20 @@ const cases={
   await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();
   await p.getByTestId("niza-chat-note").getByText("el audio no quedó guardado").waitFor();assert.deepEqual(s.sent,[spoken]);
  },
+ "se corta la conexión: aparece la respuesta guardada, una sola vez":async(p,s)=>{
+  s.cut="complete";await record(p);await id(p,"send").click();
+  await p.getByTestId("niza-chat-history").getByText("Respuesta guardada").waitFor();
+  assert.equal(await p.getByText("No se pudo completar").count(),0);assert.deepEqual(s.sent,[spoken]);
+  s.cut=null;await box(p).fill("Sigue");await p.getByTestId("niza-chat-send").click();
+  await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();assert.deepEqual(s.sent,[spoken,"Sigue"]);
+ },
+ "tras una falla real, el siguiente mensaje hablado sale sin reabrir el chat":async(p,s)=>{
+  s.cut="interrupted";await box(p).fill("Primero");await p.getByTestId("niza-chat-send").click();
+  await p.getByTestId("niza-chat-history").getByText("No se pudo completar").waitFor();
+  s.cut=null;await record(p);await id(p,"send").click();
+  await p.getByTestId("niza-chat-history").getByText("Respuesta recibida").waitFor();
+  assert.deepEqual(s.sent,["Primero",spoken]);assert.equal(await p.getByTestId("niza-chat-note").count(),1);assert.equal(s.notes.length,1);
+ },
  "ocupada: el mensaje hablado espera en la caja":async(p,s)=>{
   let free;s.hold=new Promise(done=>{free=done;});
   await box(p).fill("Primero");await p.getByTestId("niza-chat-send").click();await p.getByText("Niza está trabajando…").waitFor();
@@ -103,8 +117,9 @@ const one=async(profile,userAgent,name,run)=>{
    const req=route.request(),url=new URL(req.url()),path=url.pathname;
    if(path==="/")return route.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="app"></div>'});
    if(path==="/api/niza/chat/history"){
-    if(req.method()==="POST")return route.fulfill({json:{ok:true,conversation:chat(++chats)}});
+    if(req.method()==="POST"){s.turn=req.postDataJSON().turnId??s.turn;return route.fulfill({json:{ok:true,conversation:chat(++chats)}});}
     const wanted=url.searchParams.get("id");
+    if(s.cut&&wanted&&s.turn)return route.fulfill({json:{conversation:chat(0),next:null,rows:[{seq:1,turn_id:s.turn,user_text:s.sent[0],assistant_text:s.cut==="complete"?"Respuesta guardada":null,status:s.cut,created_at:"2026-12-30T19:05:00.000Z",completed_at:"2026-12-30T19:05:03.000Z"}]}});
     return route.fulfill({json:wanted?{conversation:chat(wanted.slice(4)),next:null,rows:s.notes.map((n,i)=>({seq:i+1,turn_id:n.turn,user_text:s.sent[i],assistant_text:"Respuesta recibida",status:"complete",
      created_at:"2026-12-30T19:05:00.000Z",completed_at:"2026-12-30T19:05:03.000Z",audio:{src:"/api/niza/chat/audio?id="+wanted+"&turn="+n.turn,ms:n.ms}}))}:{rows:[chat(0)],next:null}});
    }
@@ -126,6 +141,7 @@ const one=async(profile,userAgent,name,run)=>{
     const last=req.postDataJSON().input.at(-1);
     s.sent.push((Array.isArray(last.content)?last.content:[{text:last.content}]).map(c=>c.text).join(""));
     await s.hold;
+    if(s.cut)return route.abort("connectionreset");
     return route.fulfill({json:{output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Respuesta recibida"}]}]}});
    }
    return route.fulfill({json:{}});

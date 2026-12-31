@@ -116,6 +116,30 @@ test("el transporte guarda cada turno y mantiene la confirmación solo en memori
   } finally {channel.close();globalThis.fetch=oldFetch;}
 });
 
+test("si se corta la conexión, muestra la respuesta que el servidor guardó sin repetir el pedido",async()=>{
+  const run=async row=>{
+    const oldFetch=globalThis.fetch, id=crypto.randomUUID(), texts=[], types=[];
+    let turnId="", requests=0;
+    globalThis.fetch=async(_url,options)=>{
+      if(options.method==="POST"){turnId=JSON.parse(options.body).turnId;return Response.json({ok:true});}
+      return Response.json({rows:[{turn_id:turnId,...row}]});
+    };
+    const channel=new NizaTextChannel("manos",async()=>{requests++;throw new TypeError("Load failed");},id);
+    channel.addEventListener("message",({data})=>{const e=JSON.parse(data).event;if(e?.text)texts.push(e.text);if(e)types.push(e.type);});
+    try {
+      channel.start();
+      channel.send(JSON.stringify({type:"response.item.create",item:{type:"message",role:"user",content:[{type:"input_text",text:"Haz un presupuesto"}]}}));
+      channel.send(JSON.stringify({type:"response.create"}));
+      await new Promise(resolve=>setTimeout(resolve,30));
+      assert.equal(requests,1);
+      return {texts,last:types.at(-1),state:channel.readyState};
+    } finally {channel.close();globalThis.fetch=oldFetch;}
+  };
+  assert.deepEqual(await run({status:"complete",assistant_text:"¿Qué prestación?"}),{texts:["¿Qué prestación?"],last:"response.completed",state:"open"});
+  const failed=await run({status:"interrupted",assistant_text:null});
+  assert.equal(failed.last,"response.failed");assert.equal(failed.state,"closed");assert.match(failed.texts[0],/verifica su estado/);
+});
+
 test("el historial conserva respuestas extensas completas",async()=>{
   const {db,close}=database();
   try {
