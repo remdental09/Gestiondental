@@ -247,6 +247,8 @@ const turns = await build({
   stdin:{contents:`
     import {checkTurnAudio} from "./scripts/check-niza-turn-audio.mjs";
     window.checkAudio=checkTurnAudio;
+    import {checkCoordinator} from "./scripts/check-niza-c814054a.mjs";
+    window.checkCoordinator=checkCoordinator;
     import {checkTurnContinuity} from "./tests/niza-turno-continuo-casos.mjs";
     import {device,tools} from "./lib/niza-operations.ts";
     window.runTurns=async()=>{
@@ -272,6 +274,8 @@ try{
     await page.route("https://turnos.invalid/",route=>route.fulfill({contentType:"text/html",body:"<!doctype html><title>Turnos</title>"}));
     await page.goto("https://turnos.invalid/");
     await page.addScriptTag({content:turns.outputFiles[0].text});
+    assert.equal(await page.evaluate(()=>window.checkCoordinator()),true);
+    console.log("OK c814054a",profile,"valor, reintento, cierre y conservación");
     const saved=await page.evaluate(p=>window.checkAudio(p),platform);
     assert.equal(saved,3);
     console.log("OK 0d966498",profile,"tres turnos y pistas separadas");

@@ -53,6 +53,7 @@ export function hasUnsavedTyping(dialog: TypedDialog): boolean {
   if (dirty === "true") return true;
   if (dirty === "false") return dialog.querySelectorAll('[data-live-dirty="true"]').length > 0;
   if (dialog.getAttribute(LIVE_SAVED_ATTR) === "true") return false;
+  if (dialog.getAttribute("data-live-edited") === "true") return true;
   return Array.from(dialog.querySelectorAll(TYPED)).some(field => {
     const text = field.getAttribute?.("contenteditable") === "true" ? field.textContent : field.value;
     return typeof text === "string" && text.trim() !== "";

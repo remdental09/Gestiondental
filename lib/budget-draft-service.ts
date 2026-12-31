@@ -232,17 +232,34 @@ async function composeOperation(ctx: DraftServiceContext, body: Record<string, u
   const pending = () => step.added > 0 || step.updated > 0 || title !== undefined && title !== draft.title;
   // Sin index, un cruce con otra edición se resuelve solo: se relee y se aplica sobre lo vigente.
   for (let attempt = 0; pending(); attempt++) {
-    const written = await editDraft(ctx.db, ctx.owner, draft, { revision: draft.revision, operation: step.added || step.updated ? "rows" : "title", items: step.items, title }, {});
+    const written:Result = await editDraft(ctx.db, ctx.owner, draft, { revision: draft.revision, operation: step.added || step.updated ? "rows" : "title", items: step.items, title }, {}).catch(async error=>{
+      // Si se cortó el acuse de una edición, comprobar la revisión sin repetir la escritura.
+      if(body.save===true||!byIndex||step.added||!step.updated||step.problems.length)throw error;
+      const receipt=await getDraft(ctx.db,ctx.owner,draft.id);
+      if(!receipt||Number(receipt.revision)!==Number(draft.revision)+1||receipt.title!==(title??draft.title)||
+         JSON.stringify(receipt.items)!==JSON.stringify(step.items))throw error;
+      return {ok:true,revision:receipt.revision};
+    });
     if (written.ok !== true && (written.conflict !== true || byIndex || body.priceReview===true || attempt >= 2)) return { ...written, patientId, patientName: name, saved: false };
     const now = await getDraft(ctx.db, ctx.owner, draft.id);
     if (!now) return { ok: false, message: "No se pudo releer el borrador." };
+    if (written.ok === true && (now.revision !== written.revision || Number(now.revision)!==Number(draft.revision)+1 || now.patientId !== patientId ||
+        now.items.length !== step.items.length || step.items.some((row,i) => {
+          const actual = now.items[i];
+          return actual.label !== row.label || actual.amount !== row.amount ||
+            (actual.unitPrice ?? actual.amount) !== (row.unitPrice ?? row.amount) ||
+            (actual.quantity ?? 1) !== (row.quantity ?? 1);
+        }))) return {ok:false, saved:false, uncertain:true, verificationFailed:true, reason:"draft_readback",
+          message:"La revisión leída no coincide con la edición. Revisa el borrador antes de continuar. No repitas la orden."};
     draft = now;
     if (written.ok === true) break;
     step = apply(draft.items);
   }
 
   const view = composeView(draft, name, step, previousMissing);
-  const done = { ok: true, prepared: true, saved: false, shown: false, added: step.added, updated: step.updated, ...view };
+  const done = { ok: true, prepared: true, saved: false, shown: false, targetsByInput:step.targetsByInput,
+    priceVerified: !step.problems.length && incoming.some((r,i)=>r?.price!=null && step.targetsByInput[i]?.length && step.targetsByInput[i].every(index=>draft.items[index]?.amount>0)),
+    added: step.added, updated: step.updated, ...view };
   if (!step.problems.length && body.save === true) {
     const saved = await runDraftOperation("save", { draftId: draft.id, patientId, revision: draft.revision, allowUndefinedValues: body.allowUndefinedValues }, ctx);
     if (saved.saved === true) return { ...view, ...saved, question: undefined };
