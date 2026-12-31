@@ -134,7 +134,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
-import { bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
+import { pendingRow, reviewedPrices, bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
 import { BudgetAnnouncements, DictationAnnouncements, checkedAnnouncement } from "@/lib/niza-receipts";
 import { discreetBudgetOutput, priceDecision } from "@/lib/niza-budget-discretion";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
@@ -2637,7 +2637,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(originScope!==handoffScope.current)return "review_scope_changed";
                   if(reviewCall&&explicitScope!==patientAtCall||patientAtCall!==screenRef.current?.patientId)return "review_screen_target";
                   if(declinesHere()||declinedByNiza)return "review_declined";
-                  if(declared==="unclear"&&!(item.name==="close_window"&&reply.agreed(answerId)))return "review_reply_not_affirmative";
+                  if(declared==="unclear"&&!reply.scopedAgreement(answerId))return "review_reply_not_affirmative";
                   if(!inputTurns.replyInWindow())return "review_reply_window";
                   if(unlockReply){
                     if(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope())return "review_recovered_scope";
@@ -4204,6 +4204,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         if(Array.isArray(input.items))for(const raw of input.items){
                           if(raw&&typeof raw==="object"&&"price" in raw&&considerPrice(raw.price)==="proposed")proposed.add(raw);
                         }
+                        if(hasPrice&&!priceConflict&&!proposedPrice&&current()&&turnIsCurrent()&&phraseDone()&&originScope===handoffScope.current&&
+                          patientAtCall===screenRef.current?.patientId&&budgetDraftPatientRef.current===input.patientId&&budgetDraftIdRef.current===input.draftId)
+                          pendingRow(budgetHistory.current,input,originScope);
                         if(proposedPrice){
                           // El importe sugerido y si es total quedan en args. No sustituir el arancel con una inferencia.
                           input.save=false;
@@ -4224,11 +4227,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         if(input.save===true&&!pendingPrice&&!priceReply&&turnIsCurrent()&&phraseDone()&&!transcriptFreshRef.current&&isBudgetUndefinedValueAuthorization(utteranceRef.current))input.allowUndefinedValues=true;
                         else delete input.allowUndefinedValues;
                         const composeTurn=budgetTurnRef.current;
+                        const indexedOffer=proposedPrice&&Array.isArray(args.items)&&args.items.length===1&&proposed.has(args.items[0])&&
+                          Number.isSafeInteger(args.items[0].index)&&args.items[0].index>=0&&Object.keys(args.items[0]).every(k=>k==="index"||k==="price")&&
+                          input.target==="en_curso"&&input.draftId&&input.revision&&input.patientId&&!input.title&&input.discountPercent==null;
                         result=!current()||args.save===true&&!turnIsCurrent()&&!orderHolds()?{ok:false,saved:false,reason:"save_context_changed",message:"Cambió la orden antes de preparar y guardar. No se cambió nada; conserva el borrador identificado y sigue la orden vigente."}
                           :uncorrelatedNewFinal&&pendingPrice?repeatPriceQuestion(pendingPrice)
                           :uncorrelatedDecision?{ok:false,saved:false,reason:"price_response_pending",message:"Todavía no recibí una respuesta nueva. Espero la decisión sobre los valores pendientes."}
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceConflict?priceDoubt
+                          :indexedOffer?askPrice({patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso",items:args.items,save:false,priceReview:true},
+                            {patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso"})
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
                           :await composeWithRevision(turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftIdRef.current===input.draftId&&budgetDraftPatientRef.current===input.patientId?budgetHistory.current:[],input,originScope,
                             ()=>current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetTurnRef.current===composeTurn&&
@@ -4389,7 +4397,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       if(proposedPrice&&current()&&turnIsCurrent()&&result.ok===true&&result.saved!==true&&
                           result.draftId&&result.revision&&result.patientId===args.patientId&&result.status!=="saved"){
                         const reference={patientId:result.patientId,target:"en_curso",draftId:result.draftId,revision:result.revision};
-                        result={...result,...askPrice({...args,...reference,priceReview:true},reference)};
+                        const patches=reviewedPrices(args.items,proposed,result);
+                        result=patches?{...result,...askPrice({...reference,items:patches,save:false,priceReview:true},reference)}:
+                          {...result,needsClarification:true,question:"¿A qué fila corresponde el valor?",message:"Revisa las filas del borrador y usa el índice y la revisión exactos. No vuelvas a agregar la prestación."};
                       }
                       if(item.name==="save_budget_draft"&&result.saved===true&&result.verified===true&&turnIsCurrent()&&originScope===handoffScope.current){
                         spokenList=null;

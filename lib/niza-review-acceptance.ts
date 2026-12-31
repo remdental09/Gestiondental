@@ -184,7 +184,14 @@ export class ReviewReply {
     const known=new Set(this.question.split(" "));
     return said.split(" ").every(word=>courtesy.has(word)||known.has(word)||this.asked(word));
   }
+  private priceOnly(){
+    return (this.name==="make_budget"||this.name==="edit_budget_draft")&&this.question==="aplico el valor que interprete al borrador";
+  }
+  scopedAgreement(id:string|undefined){
+    return (this.name==="close_window"||this.priceOnly())&&this.agreed(id);
+  }
   private affirms(text:string){
+    if(this.priceOnly())return !/[¿?]/.test(text)&&/^(?:(?:si|dale|ya|correcto|confirmo)(?: |$))?(?:(?:aplica|asigna|pon|deja)(?:lo| (?:ese|el) (?:valor|precio|monto))(?: al borrador)?)?(?: por favor)?$/.test(words(text))&&!!words(text);
     const said=words(text);
     if(this.name==="close_window")return discardReply(text)||(!/[¿?]/.test(text)&&lateVoiceAffirmation(this.name,text));
     if(this.name==="remove_agenda_block")return confirmsUnlock(text,this.asks);
@@ -230,7 +237,7 @@ export class ReviewReply {
       this.affirmed=!this.withdrawn&&this.affirms(text);
       if(this.affirmed){this.unclear=false;this.yesTurn=turn;}
     }
-    else if(this.name==="close_window"){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
+    else if(this.name==="close_window"||this.priceOnly()){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;

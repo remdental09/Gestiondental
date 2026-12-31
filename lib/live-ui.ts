@@ -62,8 +62,8 @@ export const liveUiFunctions = [
     type: "function" as const,
     name: "close_window",
     strict: false,
-    description: "Cierra lo que está abierto encima (ventana emergente, panel, menú o lista desplegada; el de más arriba) con su propio botón «Cerrar» o la X. all=true cierra todo lo abierto («cierra todo», «déjame la pantalla limpia»). Úsala cuando el profesional diga «cierra», «cierra la ventana», «ciérrala» o «listo, cierra», y también tú, sin que te lo pida, cuando terminaste de guardar algo y la ventana quedó abierta solo mostrando el resultado. Si la ventana tiene algo escrito que aún no se guardó, primero pregunta «¿la cierro sin guardar?» y repite con confirmationId tras el sí. Cerrar no borra nada ya guardado.",
-    parameters: { type: "object", properties: { all: { type: "boolean", description: "true = cerrar todo lo que esté abierto, no solo lo de más arriba" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
+    description: "Cierra lo que está abierto encima (ventana emergente, panel, menú o lista desplegada; el de más arriba) con su propio botón «Cerrar» o la X. all=true cierra todo lo abierto («cierra todo», «déjame la pantalla limpia»). Úsala cuando el profesional diga «cierra», «cierra la ventana», «ciérrala» o «listo, cierra», y también tú, sin que te lo pida, cuando terminaste de guardar algo y la ventana quedó abierta solo mostrando el resultado. Si la ventana tiene algo escrito que aún no se guardó, primero pregunta «¿la cierro sin guardar?» y repite con confirmationId tras el sí. Cerrar no borra nada ya guardado. Si el presupuesto tiene cambios se minimiza y se retoma con show_budget_draft. Para minimizar explícitamente usa minimize=true.",
+    parameters: { type: "object", properties: { minimize:{type:"boolean"}, all: { type: "boolean", description: "true = cerrar todo lo que esté abierto, no solo lo de más arriba" }, ...VOICE_CONFIRM_PROPERTY }, additionalProperties: false },
   },
   {
     type: "function" as const,
@@ -107,7 +107,7 @@ export const liveUiFunctions = [
   ...liveComputerFunctions,
 ];
 
-type UiResult = { alreadyAsked?: boolean; popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
+type UiResult = { minimized?:boolean; alreadyAsked?: boolean; popupBlocked?: boolean; needsVoiceConfirmation?: boolean; percent?: number; inProgress?: boolean; atEdge?: string; written?: string[]; problems?: string[]; askTarget?: { text: string; options: string[] }; nextQuestion?: string; summary?: string; boxes?: Array<{ label: string; filled: boolean; required?: boolean }>;  pressed?: boolean; done?: boolean; closed?: boolean; cancelled?: boolean; buttons?: string[]; selects?: { label: string; value: string; options: string[] }[]; fields?: string[]; message: string; state?: string };
 
 export const SELECTOR = 'button, a[href], [role="tab"], [role="button"], [role="switch"], [role="radio"], [role="checkbox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], input[type="button"], input[type="submit"], input[type="checkbox"], input[type="radio"], label[for], [onclick], [tabindex]:not([tabindex="-1"]), summary';
 export const visible = (el: HTMLElement) => !el.closest('[hidden], [inert], [aria-hidden="true"]') && !!el.getClientRects().length && !["hidden", "collapse"].includes(getComputedStyle(el).visibility);
@@ -434,8 +434,10 @@ export const useWindowClose = { done:false, pressed:false, message:"Hay trabajo 
 const topLayer = () => openPanel() ?? activeDialog();
 
 export async function closeTopWindow(args: Record<string, unknown>, approved: boolean): Promise<UiResult> {
+  if(args.minimize===true&&args.all===true)return {done:false,closed:false,message:"Elige entre minimizar y cerrar todo."};
   const closed: string[] = [];
   let layer = topLayer(), section = layer ? null : lastExpanded();
+  if (args.minimize===true&&!layer)return {done:false,closed:false,message:"No hay un editor visible para minimizar."};
   if (!layer && !section) return { closed: false, done: true, message: "No hay ninguna ventana abierta encima; la pantalla ya está despejada." };
   // all = «cierra todo»: de la de más arriba a la de más abajo, hasta la primera que no se pueda cerrar sin preguntar.
   while ((layer || section) && closed.length < 8) {
@@ -468,6 +470,16 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
   // El «sí» vale solo para la ventana por la que se preguntó: si encima quedó otra, se vuelve a preguntar por esa (Codex, PR 937).
   if (layer.getAttribute("data-live-busy") === "true")
     return { title, done:false, closed:false, message:"La ventana sigue procesando el dictado o guardando. Espera a que termine." };
+  const minimize = !panel && layer.querySelector<HTMLButtonElement>('button[data-live-minimize="budget"]');
+  if(args.minimize===true&&!minimize)return {title,done:false,closed:false,message:"Esta ventana no admite minimizar. Sigue abierta."};
+  if(minimize&&(args.minimize===true||hasUnsavedTyping(layer)||layer.getAttribute("data-live-dirty")!=="false")){
+    if(closeAskedFor)revokeVoiceQuestion(closeAskedFor.offer.confirmationId);
+    closeAskedFor=null;
+    if(!minimize.disabled)minimize.click();
+    for(let i=0;i<10&&isOpenDialog(layer);i++)await new Promise(resolve=>setTimeout(resolve,150));
+    const minimized=!isOpenDialog(layer);
+    return {title,minimized,closed:minimized,done:minimized,message:minimized?"Minimicé el editor. Retómalo con show_budget_draft.":"El editor sigue abierto."};
+  }
   const prior = closeAskedFor;
   const confirmed = approved && prior?.layer === layer && (args.confirmationId === undefined || args.confirmationId === prior.offer.confirmationId);
   closeAskedFor = null;

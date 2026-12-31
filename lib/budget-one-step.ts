@@ -14,7 +14,7 @@ import { assertedCrownTerm, crownVariants, crownMaterials, isCrownTreatment } fr
 export type CatalogTariff = VoiceTariff & { group: string; original: string };
 type Option = { label: string; price: number | null; tariffKey: string };
 export type OneStepProblem = { treatment: string; reason: string };
-export type OneStepResult = { items: BudgetItem[]; added: number; updated: number; repeated: number; problems: OneStepProblem[]; options: Record<string, Option[]> };
+export type OneStepResult = { targetsByInput: number[][]; items: BudgetItem[]; added: number; updated: number; repeated: number; problems: OneStepProblem[]; options: Record<string, Option[]> };
 
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const FILLER = new Set(["de", "del", "la", "el", "los", "las", "en", "con", "por", "para", "un", "una", "y", "o", "a", "al", "incluye", "incluido"]);
@@ -110,11 +110,14 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
   const rows = incoming.map((raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {});
   const numberings = orderNumbering(rows.map((r) => text(r.where) || "boca completa"), ctx.numbering);
   const touched = new Set<number>();
+  const targetsByInput = rows.map((): number[] => []);
+  let resolved: number[] | undefined;
 
   /** Corrige valor o descuento de una fila ya anotada; si no cambia nada es la misma orden repetida. */
   const patchRow = (index: number, price: number | null, discount: unknown, name: string) => {
     const old = items[index];
     touched.add(index);
+    resolved?.push(index);
     const row = {
       ...(price !== null && old.unitPrice !== price && !(old.unitPrice === undefined && old.amount === price) ? { unitPrice: price } : {}),
       ...(discount !== undefined && discount !== (old.discountPercent ?? 0) ? { discountPercent: discount } : {}),
@@ -127,6 +130,7 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
   // «Hazle un 10 % de descuento», sin nombrar prestaciones: va a todo lo anotado.
   if (!rows.length && ctx.discountPercent !== undefined) items.forEach((item, i) => { if (item.label.trim()) patchRow(i, null, ctx.discountPercent, item.label); });
   for (const [n, row] of rows.entries()) {
+    resolved = targetsByInput[n];
     const discount = row.discountPercent ?? ctx.discountPercent, numbering = numberings[n];
     const spoken = text(row.treatment).slice(0, 180);
     const base = spoken.replace(/[,;]?\s+seg[uú]n\s+(?:(?:el|mi|tu)\s+)?arancel[.!]?$/iu, "").trim();
@@ -198,10 +202,11 @@ export function applyOneStep(current: readonly BudgetItem[], incoming: readonly 
         continue;
       }
       items = [...items.filter((item) => item.label.trim() || item.amount), next];
+      resolved.push(items.length - 1);
       added++;
     }
   }
-  return { items, added, updated, repeated, problems, options };
+  return { items, added, updated, repeated, problems, options, targetsByInput };
 }
 
 const pesos = (n: number) => "$" + Math.round(n).toLocaleString("es-CL");

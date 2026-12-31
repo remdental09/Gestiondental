@@ -65,3 +65,40 @@ export async function composeWithRevision(history: BudgetHistory, input: Data, s
   if (!bindBudgetRevision([next,...history],retry,scope)) return result;
   return send(retry);
 }
+
+// Solo los importes pendientes de esta revisión. El servidor resolvió las piezas y el arancel.
+export function reviewedPrices(items:unknown, proposed:Set<unknown>, result:Data) {
+  const targets=result.targetsByInput;
+  if(!Array.isArray(items)||!Array.isArray(targets)||targets.length!==items.length||result.notAdded||!proposed.size)return;
+  const patches:{index:number;price:unknown}[]=[];
+  const used=new Set<number>();
+  for(const [i,row] of items.entries()){
+    if(!Array.isArray(targets[i])||!targets[i].length)return;
+    for(const index of targets[i]){
+      if(!Number.isSafeInteger(index)||index<0||used.has(index))return;
+      used.add(index);
+      if(proposed.has(row)){
+        if(row.priceIsTotal===true&&targets[i].length!==1)return;
+        patches.push({index,price:row.price});
+      }
+    }
+  }
+  return patches.length?patches:undefined;
+}
+
+// Una respuesta que solo trae el precio nunca crea una prestación.
+export function pendingRow(history:BudgetHistory, input:Data, scope:number) {
+  const last=history[0];
+  if(!last || last.scope!==scope || input.target!=="en_curso" || input.patientId!==last.patientId ||
+    input.draftId!==last.draftId || input.budgetId!=null || input.revision!=null&&String(input.revision)!==last.revision ||
+    !Array.isArray(input.items)||input.items.length!==1)return;
+  const row=input.items[0];
+  if(!row||row.price==null||Object.keys(row).some(k=>k!=="price"&&k!=="treatment"))return;
+  const rows=last.rows.map(raw=>JSON.parse(raw));
+  const matches=rows.flatMap((r,i)=>r?.label?.trim()&&(!row.treatment||String(row.treatment).trim().toLowerCase()===r.label.trim().toLowerCase())?[i]:[]);
+  const index=matches[0];
+  if(matches.length!==1||rows[index].amount||Number(rows[index].quantity??1)!==1)return;
+  input.revision=last.revision;
+  input.items=[{index,price:row.price}];
+  return true;
+}

@@ -80,6 +80,13 @@ function DialogContent({
           className
         )}
         {...props}
+        onChangeCapture={event=>{
+          const field=event.target
+          if(field instanceof HTMLElement && !field.matches('input[type="search"],input[type="hidden"]') &&
+            field.closest('[data-slot="dialog-content"]')===event.currentTarget)
+            event.currentTarget.dataset.liveEdited="true"
+          props.onChangeCapture?.(event)
+        }}
       >
         {showCloseButton && (
           <DialogPrimitive.Close
