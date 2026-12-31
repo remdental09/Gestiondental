@@ -21,7 +21,7 @@ test("la ventana de agendar permite bloquear sin perder el borrador y la miniatu
   assert.match(mini, /data-testid="appt-week-day-block"/);
   assert.match(mini, /onBlockDay\(key\)/);
   assert.match(mini, /data-testid="appt-week-block"/);
-  assert.match(mini, /freeSummary\(busy\(day\)\)/);
+  assert.match(mini, /freeSummary\(busy\(activeDay\)\)/);
   assert.match(mini, /conflictsWith\(busy\(proposed.day\), proposed\)/);
 });
 test("las vistas usan lectura limitada al espacio y el mismo servidor de bloques", () => {
