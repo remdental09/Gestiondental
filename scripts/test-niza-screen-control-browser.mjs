@@ -59,6 +59,29 @@ try {
     assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("[data-niza-list]").length, document.querySelectorAll("[role=dialog]").length]), [0, 1]);
     await page.close();
 
+    // Anamnesis precargada. El campo con foco no debe capturar la orden de desplazar la ventana.
+    page = await fixture(width, `<button onclick="window.hit=true">Fondo</button><div class="spacer"></div>
+      <section role="dialog" class="modal" data-live-dirty="false" aria-label="Formulario">
+        <button data-slot="dialog-close" onclick="this.parentElement.remove()">Cerrar</button>
+        <textarea rows="1">uno&#10;dos&#10;tres</textarea><div class="spacer"></div>
+      </section>`);
+    const windowResult = await page.evaluate(async () => {
+      const box=document.querySelector("textarea"), modal=document.querySelector("section");
+      box.focus();
+      await window.runLiveUi("scroll_screen",{direction:"down"});
+      const moved=modal.scrollTop>0 && box.scrollTop===0 && window.scrollY===0;
+      await window.runLiveUi("press_button",{label:"Fondo"});
+      modal.dataset.liveDirty="true";
+      const first=await window.runLiveUi("close_window",{});
+      const second=await window.runLiveUi("close_window",{});
+      const pending=modal.isConnected && second.alreadyAsked && first.confirmationId===second.confirmationId;
+      modal.dataset.liveDirty="false";
+      const done=await window.runLiveUi("close_window",{});
+      return [moved,!window.hit,pending,done.closed,!modal.isConnected];
+    });
+    assert.deepEqual(windowResult,[true,true,true,true,true]);
+    await page.close();
+
     // Panel de la propia página: primero se busca en él, y con algo escrito pregunta antes de cerrarlo.
     page = await fixture(width, `<button type="button">Agregar</button><div role="dialog" aria-label="Alertas" style="position:absolute;top:60px;left:0;background:white">
       <button type="button" aria-label="Cerrar alertas" onclick="this.parentElement.remove()">X</button><label>Nueva alerta<input></label><button type="button" onclick="window.added=1">Agregar</button></div>`);

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
+import { dialogChanged } from "@/lib/live-dialog-state";
 import { Textarea } from "@/components/ui/textarea";
 import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription, MAX_DICTATION_MS } from "@/lib/dictation/audio-transcription";
@@ -158,7 +159,10 @@ const clock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)); re
 
 function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, onClose, onSaved }: { patientId: number; patientName: string; initial: Anamnesis | null; proposal?: {anamnesis:Anamnesis;doubtful:(keyof Anamnesis)[];turns:InterviewTurn[];warning?:string} | null; legacy: Legacy; onClose: () => void; onSaved: (a: Anamnesis) => void }) {
   const [form, setForm] = useState<Anamnesis>(() => proposal ? mergeAnamnesis(initial ?? emptyAnamnesis(),proposal.anamnesis) : initial ?? emptyAnamnesis());
+  const [savedForm, setSavedForm] = useState(() => initial ?? emptyAnamnesis());
   const [transcript, setTranscript] = useState("");
+  const [orderedText, setOrderedText] = useState("");
+  const [savedText, setSavedText] = useState("");
   const livePreview = useLivePreview();
   const [status, setStatus] = useState<"idle" | "starting" | "recording" | "transcribing" | "error">("idle");
   useKeepAwake(status === "starting" || status === "recording");
@@ -214,11 +218,12 @@ function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, on
         setForm(f => mergeAnamnesis(f, patch));
         setDoubtful(new Set(data.doubtful ?? []));
         setTurns(data.turns ?? []);
+        setOrderedText(source);
         if (data.warning) setError(data.warning);
         setNotice(`Entrevista ordenada en el formulario${data.doubtful?.length ? `; ${data.doubtful.length} dato(s) en ámbar por revisar` : ""}. Lo que no se conversó quedó vacío. Revisa y pulsa Guardar.`);
       } else {
         const patch = await req("/api/anamnesis", { method: "POST", body: JSON.stringify({ transcript: source }) });
-        if (patch) { setForm(f => mergeAnamnesis(f, patch)); setNotice("Dictado ordenado en el formulario. Revísalo y pulsa Guardar."); }
+        if (patch) { setOrderedText(source); setForm(f => mergeAnamnesis(f, patch)); setNotice("Dictado ordenado en el formulario. Revísalo y pulsa Guardar."); }
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo ordenar el dictado."); }
     finally { setOrganizing(false); }
@@ -237,7 +242,7 @@ function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, on
   };
   const save = async () => {
     setError(""); setNotice(""); setSaving(true);
-    try { const a = await req("/api/anamnesis", { method: "PUT", body: JSON.stringify({ patientId, anamnesis: form }) }); if (a) { onSaved(a); setDoubtful(new Set()); setNotice("Anamnesis guardada."); } }
+    try { const a = await req("/api/anamnesis", { method: "PUT", body: JSON.stringify({ patientId, anamnesis: form }) }); if (a) { setSavedForm(form); setSavedText(orderedText); onSaved(a); setDoubtful(new Set()); setNotice("Anamnesis guardada."); } }
     catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar."); }
     finally { setSaving(false); }
   };
@@ -247,7 +252,9 @@ function AnamnesisDialog({ patientId, patientName, initial, proposal, legacy, on
   const busy = status === "starting" || status === "transcribing";
 
   return <Dialog open onOpenChange={v => { if (!v) { engine.current.abort(); onClose(); } }}>
-    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-7xl" data-testid="anamnesis-dialog" data-back={status === "starting" || status === "recording" || status === "transcribing" ? "retener" : undefined}>
+    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-7xl" data-testid="anamnesis-dialog"
+      data-live-dirty={dialogChanged(savedForm, form, transcript.trim() === savedText ? "" : transcript, busy || status === "recording" || saving || organizing || fromNotes)}
+      data-live-busy={busy || status === "recording" || saving || organizing || fromNotes} data-back={status === "starting" || status === "recording" || status === "transcribing" ? "retener" : undefined}>
       <DialogHeader className="text-left"><DialogTitle className="flex items-center gap-2 text-left text-[#b81f2f]"><HeartPulse className="size-5" />Anamnesis médico-odontológica</DialogTitle>
         <DialogDescription>Paciente: <strong>{patientName}</strong>{form.updatedAt ? ` · última actualización ${new Date(form.updatedAt).toLocaleDateString("es-CL")}` : " · aún sin registrar"}</DialogDescription></DialogHeader>
 

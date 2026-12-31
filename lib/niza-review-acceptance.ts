@@ -1,3 +1,4 @@
+import {discardReply} from "./live-dialog-state.ts";
 import {aboutAction,declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.ts";
 import {confirmsUnlock,reopensUnlock} from "./niza-unlock-reply.ts";
 import {changesOffer,declaresAnswer,refusesOffer} from "./niza-declared-answer.ts";
@@ -185,6 +186,7 @@ export class ReviewReply {
   }
   private affirms(text:string){
     const said=words(text);
+    if(this.name==="close_window")return discardReply(text)||(!/[¿?]/.test(text)&&lateVoiceAffirmation(this.name,text));
     if(this.name==="remove_agenda_block")return confirmsUnlock(text,this.asks);
     if(savesToRecord(this.name))return lateVoiceAffirmation(this.name,text);
     // Una instrucción de guardado solo contesta al control de borrador que acaba de nombrarse.
@@ -228,6 +230,7 @@ export class ReviewReply {
       this.affirmed=!this.withdrawn&&this.affirms(text);
       if(this.affirmed){this.unclear=false;this.yesTurn=turn;}
     }
+    else if(this.name==="close_window"){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
