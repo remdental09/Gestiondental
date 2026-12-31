@@ -102,6 +102,6 @@ export function timeAtOffset(offsetY: number, hourHeight: number, startHour: num
 }
 
 /** Marcas visibles de la escala horaria, sin repetir el límite final de la grilla. */
-export function gridTicks(startHour: number, endHour: number, interval: 15 | 30): number[] {
-  return Array.from({ length: Math.max(0, (endHour - startHour) * 60 / interval) }, (_, index) => startHour * 60 + index * interval);
+export function gridTicks(startHour: number, endHour: number): number[] {
+  return Array.from({ length: Math.max(0, (endHour - startHour) * 6) }, (_, index) => startHour * 60 + index * 10);
 }
