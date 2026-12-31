@@ -257,7 +257,7 @@ export function ArancelesPanel({ patient }: { patient?: ArancelPatient }) {
     </li>;
   };
 
-  return <div className="surface space-y-5" data-testid="aranceles">
+  return <div className="surface space-y-5" data-live-record="aranceles" data-testid="aranceles">
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Aranceles de las prestaciones</h2>
         <span className="flex flex-wrap gap-2">

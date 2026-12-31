@@ -251,7 +251,7 @@ export function ReceivedImagingSection({ mode = "imagen", initialImageId = null,
   };
 
   const sortedPatients = useMemo(() => [...patients].sort((a, b) => a.name.localeCompare(b.name, "es")), [patients]);
-  return <section className="surface space-y-4" data-testid={text.testId} aria-label={text.title}>
+  return <section className="surface space-y-4" data-live-record="bandeja" data-testid={text.testId} aria-label={text.title}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-semibold">{text.title}</h2><p className="mt-1 max-w-3xl text-sm text-[#646072]">{text.what}: súbelos desde tu equipo o reenvíalos a <strong>informes@speakdent.cl</strong> desde el correo con que ingresas (u otro que autorices abajo). {text.reads}</p></div>
       <div className="flex flex-wrap items-center gap-2">

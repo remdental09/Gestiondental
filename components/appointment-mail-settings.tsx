@@ -35,7 +35,7 @@ export function AppointmentMailSettings() {
     finally { setBusy(""); }
   };
 
-  return <section className="mt-6 overflow-hidden rounded-xl border border-[#efe9e3] border-l-8 border-l-[#594775] bg-white p-4" aria-label="Correo para confirmar citas" data-testid="appointment-mail">
+  return <section className="mt-6 overflow-hidden rounded-xl border border-[#efe9e3] border-l-8 border-l-[#594775] bg-white p-4" data-live-record="correo_agenda" aria-label="Correo para confirmar citas" data-testid="appointment-mail">
     <p className="-mx-4 -mt-4 mb-4 bg-[#594775] px-4 py-2 text-sm font-bold uppercase tracking-wide text-white" data-testid="audience-patients">Para tus pacientes · confirmación de citas</p>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h4 className="font-semibold">Correo para confirmar citas</h4>

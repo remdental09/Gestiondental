@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { editingRecord } from "../lib/live-context-route.ts";
+import { readdirSync } from "node:fs";
+import { NizaClinicOperations, clinicOperationsTool } from "../lib/live-clinic-operations.ts";
 import { needsSpokenYes } from "../lib/live-ui.ts";
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
@@ -27,7 +29,18 @@ test("abrir no pide el sí; ejecutar sí, aunque el texto no diga «eliminar»",
 test("cada especialidad se vuelve a leer por separado y marca lo que está sin guardar", () => {
   const page = read("app/page.tsx");
   for (const [file, record] of [["orthodontics", "ortodoncia"], ["endodontics", "endodoncia"], ["cadcam-panel", "cadcam"], ["biomedical-products", "productos"],
-    ["profile-dialog", "perfil"], ["clinic-dialog", "clinica"], ["professionals-panel", "profesionales"], ["box-panel", "boxes horarios"]])
+    ["profile-dialog", "perfil enlaces_pago"], ["clinic-dialog", "clinica"], ["professionals-panel", "profesionales"], ["box-panel", "boxes horarios"]])
     assert.ok(read("components/" + file + ".tsx").includes('data-live-record="' + record + '" data-live-editing'), file);
   for (const record of ["ortodoncia", "cadcam", "productos"]) assert.ok(page.includes("specialtyRevision." + record), record);
+});
+
+test("toda área que Niza modifica tiene su editor marcado: un cambio no pisa lo escrito sin guardar", () => {
+  const marked = new Set(readdirSync(new URL("../components/", import.meta.url)).filter(f => f.endsWith(".tsx"))
+    .flatMap(f => [...read("components/" + f).matchAll(/data-live-record="([^"]+)"/g)].flatMap(m => m[1].split(" "))));
+  const niza = new NizaClinicOperations(async () => Response.json({}));
+  const operations = clinicOperationsTool.parameters.properties.operation.enum;
+  assert.ok(operations.length > 30);
+  // «contactos» solo marca una casilla que se guarda al instante: no tiene editor.
+  for (const operation of operations) for (const area of niza.touches({ action: "prepare", operation }) ?? [])
+    assert.ok(area === "contactos" || marked.has(area), operation + ": falta data-live-record=" + area);
 });

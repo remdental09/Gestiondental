@@ -150,7 +150,7 @@ export function InventoryPanel() {
   }
 
   return (
-    <div className="space-y-6" data-testid="inventory-panel">
+    <div className="space-y-6" data-live-record="inventario" data-testid="inventory-panel">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[#7e6e94]">Gestión de clínica</p>
