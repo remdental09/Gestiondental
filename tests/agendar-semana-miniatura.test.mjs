@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { blocksByDay, conflictsWith, freeSummary, proposedBlock, weekMonday, timeAtOffset, gridHours } from "../lib/appointment-week.ts";
+import { blocksByDay, conflictsWith, freeSummary, proposedBlock, weekMonday, timeAtOffset, gridHours, gridTicks } from "../lib/appointment-week.ts";
 
 const ev = (id, start, end, extra = {}) => ({ id, title: `Cita ${id}`, startAt: start, endAt: end, ...extra });
 
@@ -69,9 +69,15 @@ test("Agendar cita permite duraciones largas (hasta 4 h) y el servidor las acept
   assert.match(drive, /isAppointmentMinutes\(input\.minutes\) \? Number\(input\.minutes\) : 30/);
 });
 
-test("la semana de Agendar cita se lee sin ampliar: horas y días en letra grande, sin textos de 9-10 px", () => {
+test("la escala segmenta horas y cuartos al ampliar", () => {
+  assert.deepEqual(gridTicks(8, 9, 30), [480, 510]);
+  assert.deepEqual(gridTicks(8, 9, 15), [480, 495, 510, 525]);
+  assert.deepEqual(gridTicks(20, 20, 15), []);
   const mini = readFileSync(new URL("../components/appointment-week-mini.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(mini, /text-\[(?:9|10|13)px\]/);
-  assert.match(mini, /const hourHeight = expanded \? 84 : 52;/);
-  assert.match(mini, /\$\{hour\}:00/);
+  const css = readFileSync(new URL("../components/appointment-week-mini.module.css", import.meta.url), "utf8");
+  assert.match(mini, /gridTicks\(startHour, endHour, expanded \? 15 : 30\)/);
+  assert.match(mini, /aria-label="Citas de ese día"/);
+  assert.match(css, /@container \(min-width: 52rem\)/);
+  assert.match(css, /text-overflow: ellipsis/);
+  assert.match(css, /\.activeColumn \{ display: block; \}/);
 });

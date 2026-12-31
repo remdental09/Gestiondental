@@ -1,0 +1,31 @@
+.container {
+  container-type: inline-size;
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+  border: 1px solid #e9e0d8;
+  border-radius: .5rem;
+  background: white;
+  padding: .5rem;
+}
+.dayPicker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .2rem; }
+.grid { display: flex; min-width: 0; }
+.gutter { width: 3.5rem; flex: none; color: #625d70; font-size: .7rem; font-variant-numeric: tabular-nums; }
+.header { height: 2.5rem; display: flex; align-items: center; justify-content: center; gap: .2rem; font-size: .8rem; font-weight: 600; color: #594775; }
+.tick { position: absolute; right: .4rem; line-height: 1; white-space: nowrap; }
+.tick:not(:first-child) { transform: translateY(-50%); }
+.columns { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.column { display: none; min-width: 0; }
+.activeColumn { display: block; }
+.dayGrid { position: relative; display: block; width: 100%; text-align: left; border-radius: .3rem; background-color: #fdfbf9; box-shadow: inset 0 0 0 1px #e9e0d8; cursor: crosshair; }
+.selectedGrid { background-color: #fbf8f6; box-shadow: inset 0 0 0 1px #bcb7d0; }
+.event, .block { position: absolute; left: 2px; right: 2px; display: flex; flex-direction: column; overflow: hidden; border-radius: .25rem; padding: 1px .3rem; line-height: 1.2; pointer-events: none; }
+.event { background: #cfd8e8; color: #1f2a44; font-size: .78rem; font-weight: 600; }
+.eventTime { font-size: .68rem; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.eventTitle, .blockText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block { background: #f8dede; color: #791b22; font-size: .75rem; font-weight: 600; border: 1px solid #e9a4a4; }
+@container (min-width: 52rem) {
+  .dayPicker { display: none; }
+  .columns { grid-template-columns: repeat(var(--days), minmax(0, 1fr)); gap: 2px; }
+  .column { display: block; }
+}
