@@ -36,6 +36,11 @@ export async function checkAdaptiveVision(){
     const refined=JSON.parse(await rescue.outcome("press_button",JSON.stringify({done:false,uiIssue:"ui_missing"}),1,
       ()=>true,undefined,{label:"Detalle de prueba"},()=>++reads===2?{ref:"demo",label:"Detalle de prueba",kind:"button",context:"",inView:true}:undefined));
     check(reads===2 && refined.matches?.length===1 && !refined.done && writes.click===2,"La inspección debe resolver sin otro clic");
+    host.innerHTML='<button data-niza-selection="true" aria-pressed="true">Hoy</button><button data-niza-selection="true" aria-pressed="true">Informe de prueba</button>';
+    const today=await runLiveUi("press_button",{label:"Hoy"});
+    const report=await runLiveComputer("click",{label:"Informe de prueba"});
+    check(today.pressed && today.visualVerified && today.done!==false,"Volver a elegir Hoy conserva la selección");
+    check(report.pressed && report.visualVerified && report.done!==false,"Volver a elegir el mismo informe conserva la selección");
     const disconnect=connectDemonstration({screen:()=>"Inicio",handle:()=>false});
     try {
       const at=Date.now(),steps=["Inicio","Nuevo presupuesto","Ventana de presupuesto abierta"].map((code,ms)=>({code,ms}));

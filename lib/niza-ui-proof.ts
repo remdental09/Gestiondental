@@ -41,6 +41,10 @@ export function watchToggle(node: HTMLElement) {
   const attr = ["aria-expanded", "aria-checked", "aria-pressed", "aria-selected"].find(name =>
     ["true", "false"].includes(node.getAttribute(name) ?? ""));
   if (!attr) return;
-  const target = attr === "aria-selected" || node.getAttribute("role") === "radio" || node.getAttribute(attr) === "false" ? "true" : "false";
+  // Una opción de fecha o informe sigue seleccionada al pulsarla otra vez.
+  // Un interruptor ordinario, en cambio, tiene que cambiar de estado.
+  const select = attr === "aria-selected" || node.getAttribute("role") === "radio" ||
+    (attr === "aria-pressed" && node.getAttribute("data-niza-selection") === "true");
+  const target = select || node.getAttribute(attr) === "false" ? "true" : "false";
   return () => controlProof(node, () => node.getAttribute(attr) === target ? undefined : "No pude verificar el cambio solicitado.");
 }

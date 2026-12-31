@@ -44,6 +44,25 @@ test("Un clic y el foco no prueban que se haya desplegado el panel", async()=>{
   assert.equal((await watchToggle(node)()).visualVerified,false);
 });
 
+test("Fecha e informe permiten volver a seleccionar la misma opción, un interruptor debe alternar",async()=>{
+  const node=field();
+  const attributes={"aria-pressed":"true","data-niza-selection":"true"};
+  node.getAttribute=name=>attributes[name]??null;
+  assert.equal((await watchToggle(node)()).visualVerified,true);
+  const select=watchToggle(node);
+  attributes["aria-pressed"]="false";
+  assert.equal((await select()).done,false);
+  const inactive=watchToggle(node);
+  assert.equal((await inactive()).done,false);
+  attributes["aria-pressed"]="true";
+  assert.equal((await inactive()).visualVerified,true);
+  delete attributes["data-niza-selection"];
+  const toggle=watchToggle(node);
+  assert.equal((await toggle()).done,false);
+  attributes["aria-pressed"]="false";
+  assert.equal((await toggle()).visualVerified,true);
+});
+
 test("Edge: registrar un clic ejecutado en el respaldo no certifica el resultado visual",async()=>{
   const rescue=new VisualRescue(()=>{});
   const effects=[],outcomes=[];
