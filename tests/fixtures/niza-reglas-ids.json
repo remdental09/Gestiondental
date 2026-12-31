@@ -189,5 +189,6 @@
   "ingreso-desde-adjunto",
   "chat-mensaje-hablado",
   "chat-conexion-cortada",
+  "ruido-no-es-conversacion",
   "presupuesto-continuidad-editor"
 ]

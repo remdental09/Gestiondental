@@ -1,3 +1,4 @@
+import { clapTape } from "./niza-clap-tape.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NizaClapWake } from "../lib/niza-clap-wake.ts";
@@ -5,15 +6,16 @@ import { NizaClapWake } from "../lib/niza-clap-wake.ts";
 const quiet = new Float32Array(2048);
 const clap = () => {
   const samples = new Float32Array(2048);
-  for (let i = 0; i < 48; i++) samples[800 + i] = (i % 2 ? -1 : 1) * 0.35 * Math.exp(-i / 12);
+  for (let i = 0; i < 960; i++) samples[800 + i] = Math.sin(2 * Math.PI * 2200 * i / 48000) * 0.45 * Math.exp(-i / 190);
   return samples;
 };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(getStream) {
   const snapshots = [], streams = [], frames = new Map();
-  let nextFrame = 0, samples = quiet, wakes = 0, closes = 0, contexts = 0, requests = 0;
-  const analyser = { fftSize: 2048, getFloatTimeDomainData: out => out.set(samples) };
+  let nextFrame = 0, wakes = 0, closes = 0, contexts = 0, requests = 0;
+  const tape = clapTape();
+  const analyser = { fftSize: 2048, getFloatTimeDomainData: out => tape.read(out) };
   const context = {
     state: "running", sampleRate: 48000,
     resume: async () => undefined,
@@ -36,7 +38,7 @@ function harness(getStream) {
     cancelFrame: id => frames.delete(id),
   }, snapshot => snapshots.push(snapshot), () => { wakes++; listener.setAvailable(false); });
   const frame = (value, time) => {
-    samples = value;
+    tape.advance(time, value !== quiet);
     const entry = frames.entries().next().value;
     assert.ok(entry, "debe haber un cuadro de audio pendiente");
     frames.delete(entry[0]); entry[1](time);
@@ -46,7 +48,7 @@ function harness(getStream) {
     frame(clap(), offset + 450);
     for (const t of [490, 520, 550]) frame(quiet, offset + t);
     frame(clap(), offset + 750);
-    frame(quiet, offset + 1000);
+    for (const t of [800, 900, 1000, 1200]) frame(quiet, offset + t);
   };
   return { listener, snapshots, streams, frames, doubleClap, get wakes() { return wakes; },
     get closes() { return closes; }, get contexts() { return contexts; }, get requests() { return requests; } };
@@ -69,7 +71,7 @@ test("dos aplausos vuelven a funcionar después de terminar cada conversación",
   await flush();
   assert.equal(h.snapshots.at(-1).state, "listening");
   assert.equal(h.contexts, 1);
-  h.doubleClap(1000);
+  h.doubleClap(2000);
   assert.equal(h.wakes, 2);
   assert.equal(h.streams[1].track.stopped, true);
   h.listener.stop();

@@ -1,3 +1,4 @@
+import { clapTape } from "./niza-clap-tape.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { DoubleClapDetector, clapFrameFeatures } from "../lib/niza-clap-detector
 const quiet = new Float32Array(2048);
 const clap = () => {
   const samples = new Float32Array(2048);
-  for (let i = 0; i < 48; i++) samples[800 + i] = (i % 2 ? -1 : 1) * 0.35 * Math.exp(-i / 12);
+  for (let i = 0; i < 960; i++) samples[800 + i] = Math.sin(2 * Math.PI * 2200 * i / 48000) * 0.45 * Math.exp(-i / 190);
   return samples;
 };
 function calibrated() {
@@ -22,8 +23,9 @@ test("dos transitorios separados despiertan una sola vez", () => {
   for (const t of [490, 520, 550]) d.process(quiet, t);
   assert.equal(d.process(clap(), 750), 1);
   assert.equal(d.process(quiet, 800), 1);
-  assert.equal(d.process(quiet, 970), 2);
-  assert.equal(d.process(quiet, 1000), 2);
+  assert.equal(d.process(quiet, 1000), 1);
+  assert.equal(d.process(quiet, 1200), 2);
+  assert.equal(d.process(quiet, 1250), 2);
 });
 
 test("un aplauso repetido en ventanas solapadas no cuenta dos veces", () => {
@@ -37,12 +39,13 @@ test("descarta impulsos demasiado próximos o separados y vuelve a contar", () =
   const d = calibrated();
   assert.equal(d.process(clap(), 450), 1);
   d.process(quiet, 470); d.process(quiet, 515);
-  assert.equal(d.process(clap(), 540), 1);
+  assert.equal(d.process(clap(), 540), 0);
   d.process(quiet, 580); d.process(quiet, 630);
   assert.equal(d.process(clap(), 1800), 1);
   d.process(quiet, 1840); d.process(quiet, 1890);
   assert.equal(d.process(clap(), 2100), 1);
-  assert.equal(d.process(quiet, 2320), 2);
+  d.process(quiet, 2140);
+  assert.equal(d.process(quiet, 2520), 2);
 });
 
 test("un tono sostenido y ruido bajo no activan la escucha", () => {
@@ -71,7 +74,8 @@ import { acquireMicStream, releaseMicStream } from "../lib/mic-stream.ts";
 
 function listening(accept = true) {
   const captures = [], tracks = [];
-  let frame, sound, voice;
+  const tape = clapTape();
+  let frame, voice;
   function create() {
     const track = { enabled: true, readyState: "live", muted: false,
       stop() { this.readyState = "ended"; },
@@ -82,15 +86,15 @@ function listening(accept = true) {
   const listener = new NizaClapWake({
     createContext:()=>({state:"running",sampleRate:48000,resume:async()=>{},close:async()=>{},
       createMediaStreamSource:()=>({connect(){},disconnect(){}}),
-      createAnalyser:()=>({getFloatTimeDomainData(data){data.set(sound);}})}),
+      createAnalyser:()=>({getFloatTimeDomainData(data){tape.read(data);}})}),
     getStream:async()=>{const stream=create();captures.push(stream);return stream;},
     releaseMic(){},requestFrame(cb){frame=cb;return 1;},cancelFrame(){}
   },()=>{},()=>{if(accept)voice=listener.takeForVoice();});
   listener.setAvailable(true);
   listener.enable();
   return {listener,tracks,captures,activate(){
-    for(const t of [0,100,200,300,340,390,450,465,490,520,550,750,800,970]){
-      sound=[450,465,750].includes(t)?clap():quiet;
+    for(const t of [0,100,200,300,340,390,450,465,490,520,550,750,800,970,1200]){
+      tape.advance(t,[450,465,750].includes(t));
       frame(t);
     }
     return voice;

@@ -1364,6 +1364,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba: "tests/niza-tarea-ampliada.test.mjs", estado: "vigente",
   },
   {
+    id: "ruido-no-es-conversacion", tipo: "comportamiento", motores: "base",
+    orden: ["ruido", "no te hablaba a ti"], ejemplo: "No te hablaba a ti",
+    regla: "Responde solo a palabras dirigidas a ti. Ante golpes, tos, aplausos, instrumental o voces de fondo sin una petición, no digas nada.",
+    capaVoz: "Responde solo a palabras dirigidas a ti. Ante golpes, tos, aplausos, ruidos o voces de fondo sin una petición, guarda silencio: no contestes ni digas que no entendiste.",
+    origen: { fecha: "2026-12-31", motivo: "Luis: «está respondiendo a cualquier sonido»." },
+    prueba: "tests/niza-despertar-frase-aplausos.test.mjs", estado: "vigente",
+  },
+  {
     id: "pausa-orden-expresa", tipo: "comportamiento", motores: "base",
     orden: ["no sigas"], ejemplo: "No sigas, espera un segundo",
     regla: "Después de detenerte, cumple cualquier orden nueva e inequívoca por voz o chat, sin exigir «continúa». No repitas lo cancelado. Tu nombre, ruido o conversación ajena no levantan la pausa.",
