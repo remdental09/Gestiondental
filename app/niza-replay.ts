@@ -94,17 +94,24 @@ export async function replay(env:LabEnv,owner:string,vault:Vault,who:Consent,run
   return {...failed,outcome:score(run.expected,verdict.picked),heard:verdict.picked};
 }
 /** Lo que terminó bien entra solo al simulador, sin que el desarrollador lo marque. */
-export async function syncExamples(bucket:R2Bucket,owner:string,vault:Vault){
+export async function readExamples(bucket:R2Bucket,owner:string,vault:Pick<Vault,"list">){
   const [{entries},runs]=await Promise.all([vault.list(),readRuns(bucket,owner)]);
-  const known=new Set(runs.map(r=>r.id));
+  const known=new Set(runs.map(r=>r.id)),pending:Run[]=[];
   for(const e of entries){
     if(e.meta?.review==="1"||known.has(e.id))continue;
     const expected=automaticGoal(e.meta?.tool??"",e.meta?.result??"",e.meta?.reply==="1");
     if(!expected)continue;
     const run:Run={id:e.id,at:e.at,expected,manual:false,build:0,ranAt:0};
-    await saveRun(bucket,owner,run);runs.push(run);
+    runs.push(run);pending.push(run);
   }
-  return {entries,runs};
+  return {entries,runs,pending};
+}
+export async function syncExamples(bucket:R2Bucket,owner:string,vault:Vault){
+  const data=await readExamples(bucket,owner,vault);
+  for(const run of data.pending){
+    await bucket.put(runKey(owner,run),"1",{onlyIf:{etagDoesNotMatch:"*"},customMetadata:runMeta(run)});
+  }
+  return data;
 }
 export async function comparisonReport(vault:Vault,since:number){
   const raw=await vault.note(comparisonKey);
