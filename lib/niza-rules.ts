@@ -68,7 +68,7 @@ export const NIZA_RULES: NizaRule[] = [
   },
   {
     id:"presupuesto-correo-respuesta",tipo:"confirmacion",motores:"presupuestos",
-    orden:["si mandaselo","si envialo"],ejemplo:"Sí, mándaselo",
+    orden:["si mandaselo","si envialo"],ejemplo:"Sí, mándaselo al correo del paciente",
     regla:"Acepta una respuesta clara a la pregunta de envío vigente. Espera si la voz se solapa. Un acuse solo acredita el envío al que pertenece.",
     codigo:{archivo:"lib/niza-review-acceptance.ts",contiene:"confirmsSameBudget"},
     origen:{fecha:"2027-01-01",motivo:"86cf12b9. La respuesta llegó incompleta y el anuncio posterior se evaluó por separado del comprobante."},
