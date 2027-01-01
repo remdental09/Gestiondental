@@ -57,7 +57,7 @@ export function newJourney(){
     const context=JSON.stringify({previous,order:c.reply?i.origin:"",question:c.reply?i.question||i.offer:""});
     const heard=await choose(clip,context);
     // Conservar solo contexto consecutivo durante esta ejecución, sin persistir palabras.
-    turns.set(key,{turn:cap.turn,at:e.at,text:(previous+" "+(i.final?i.live:"")).slice(-2000)});
+    turns.set(key,{turn:cap.turn,at:e.at,text:(previous+" "+(i.final&&i.live.trim()?i.live:i.reference)).slice(-2000)});
     return {outcome:score(run.expected,heard),heard};
   };
 }

@@ -140,7 +140,7 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
         const compared=rows.filter(x=>x.outcome&&x.outcome!=="incomplete"&&x.outcome!=="error");
         return <p key={platform}><b>Periodontograma · {{pc:"PC",android:"Android",ios:"iPhone"}[platform]}</b>{" · "}
           {compared.filter(x=>x.outcome==="ok").length} de {compared.length} turnos coinciden en {platform==="pc"?"mediciones y avance":"acción de Niza"}.
-          {" "}{rows.length-compared.length} sin evaluar. {compared.filter(x=>x.previous==="ok"&&x.outcome!=="ok").length} posibles regresiones.
+          {" "}{rows.length-compared.length} sin evaluar. {compared.filter(x=>x.previous==="ok"&&x.outcome!=="ok"||x.previousFields==="match"&&x.fields==="different").length} posibles regresiones.
           {platform!=="pc"&&<> Mediciones comparadas con la ficha: {rows.filter(x=>x.fields==="match").length} coinciden, {rows.filter(x=>x.fields==="different").length} difieren, {rows.filter(x=>x.fields==="missing").length} sin referencia o propuesta completa.</>}
           {" "}Sin guardar fichas.</p>;
       })}

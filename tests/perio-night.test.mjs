@@ -35,9 +35,11 @@ async function execute(items,active=async()=>true,words="dos"){
 }
 test("PC, Android e iPhone reproducen PCM sin ejecutar acciones y comparan por versión",async()=>{
  const xs=[fixture("pc"),fixture("android"),fixture("ios"),fixture("ios",2)];
+ xs[2].info.final=false;xs[2].info.live="fragmento";
+ xs[2].info.reference="recuperado";
  const {saved,calls,n}=await execute(xs);
  assert.equal(n,4);assert.deepEqual(saved.map(r=>r.outcome),["ok","ok","ok","ok"]);
- assert.equal(calls[1][1].previous,"");assert.match(calls[2][1].previous,/respuesta1/);
+ assert.equal(calls[1][1].previous,"");assert.match(calls[2][1].previous,/recuperado/);assert.doesNotMatch(calls[2][1].previous,/fragmento/);
  for(const r of saved){
    const m=runMeta(r);assert.equal(readRun(r.at+"-"+r.id,m).perio,r.perio);
    assert.doesNotMatch(JSON.stringify(m),/respuesta|Continuar|depth|before/);
@@ -70,4 +72,28 @@ test("Contrasta el contenido sin depender del orden de claves ni completar datos
  assert.equal(compareFields(exam,{confirmed:true,...exam}),"match");
  assert.equal(compareFields(exam,{teeth:{16:{sites:{MV:{...site,depth:3}}}}}),"different");
  assert.equal(compareFields(exam,{teeth:{}}),"missing");
+});
+
+test("Solo una lectura de la ficha identificada, sin enviar sus valores al proveedor",async()=>{
+ const x=fixture("ios",2);
+ x.info.state={at:x.run.at,turn:2,session,target:"match",section:"",tab:"",patientId:9};
+ const snapshot={teeth:{16:{sites:{MV:{depth:2,margin:0,bleeding:false,suppuration:false}}}}};
+ const raw=new Uint8Array(await packRecording(x.info,x.clips).arrayBuffer());
+ for(const count of [0,1,2]){
+   let reads=0,result;
+   const DB={prepare(sql){
+     assert.match(sql,/^SELECT teeth FROM periodontal_exams WHERE owner_id=\? AND patient_id=\?/);
+     return {bind(space,target){assert.equal(space,"workspace");assert.equal(target,9);
+       return {all:async()=>{reads++;return {results:Array(count).fill({teeth:JSON.stringify(snapshot)})}}};
+     }};
+   }};
+   await runPerioNight({DB,OPENAI_API_KEY:"test"},"owner",{since,space:"workspace"},[x.run],2,async()=>raw,async()=>true,async r=>{result=r},
+    async()=>({instructions:"test"}),async(_key,_owner,_pcm,kind)=>{
+      assert.equal(reads,0);assert.doesNotMatch(kind.instructions,/bleeding/);
+      kind.observeCall("save_periodontal_exam",JSON.stringify(snapshot));
+      return {state:"ok",picked:"save_periodontal_exam",closed:true};
+    },assert.fail,async()=>true,async()=>{});
+   assert.equal(reads,1);assert.equal(result.fields,count===1?"match":"missing");
+   assert.doesNotMatch(JSON.stringify(result),/bleeding|patientId/);
+ }
 });

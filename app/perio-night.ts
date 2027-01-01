@@ -19,7 +19,8 @@ export async function runPerioNight(env:LabEnv,owner:string,who:Consent,batch:Ru
   for(const run of batch){
     if(run.at<who.since||!await active())break;
     const previous=run.outcome&&run.outcome!=="error"&&run.outcome!=="incomplete"?run.outcome:run.previous;
-    const result:Run={...run,fields:undefined,previous,heard:undefined,outcome:"error",ranAt:Date.now(),build};
+    const previousFields=run.fields==="match"||run.fields==="different"?run.fields:run.previousFields;
+    const result:Run={...run,previousFields,fields:undefined,previous,heard:undefined,outcome:"error",ranAt:Date.now(),build};
     try{
       const bytes=await open(run),record=bytes&&readRecording(bytes,Date.now(),true);
       if(!record)continue;
