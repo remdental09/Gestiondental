@@ -123,12 +123,15 @@ export function namedPriceEdit(history:BudgetHistory,input:Data,scope:number,ord
   if(!last||last.scope!==scope||last.patientId!==input.patientId||last.draftId!==input.draftId||
     input.revision!=null&&String(input.revision)!==last.revision)return "edit_target_unclear";
   const label=words(row.treatment);
-  if(/\b(?:pieza|diente|cara|zona|cuadrante|sector|material|etapa|fase|cantidad|porcentaje|fila|indice|numero)\b/.test(text)||
+  if(/\b(?:piezas?|dientes?|caras?|zona|cuadrante|sector|material|etapa|fase|cantidad|porcentaje|fila|indice|numero)\b/.test(text)||
+     /\b(?:la|el|las|los|en|del) \d{1,2}\b(?! (?:mil|lucas|pesos|clp)\b)/.test(text)||
      !(" "+text+" ").includes(" "+label+" "))return "edit_target_unclear";
-  const matches=last.rows.flatMap((raw,index)=>{
-    const item=JSON.parse(raw);
-    return typeof item?.label==="string"&&words(item.label)===label?[index]:[];
-  });
+  // No aplicar «control» a «control de implante» si la herramienta recortó el nombre.
+  const named=last.rows.map(raw=>JSON.parse(raw)?.label)
+    .map(value=>typeof value==="string"?words(value):"");
+  const present=named.filter(name=>name&&(" "+text+" ").includes(" "+name+" "));
+  if(present.some(name=>!(" "+label+" ").includes(" "+name+" ")))return "edit_target_unclear";
+  const matches=named.flatMap((name,index)=>name===label?[index]:[]);
   if(matches.length!==1)return "edit_target_unclear";
   const patch={...input,items:[{index:matches[0],price:row.price}]};
   if(!bindBudgetRevision(history,patch,scope))return "edit_target_unclear";

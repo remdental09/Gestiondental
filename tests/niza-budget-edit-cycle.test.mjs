@@ -39,7 +39,9 @@ test("precio por nombre sobre fila valorada mantiene pieza e identidad, sin dupl
   assert.deepEqual(result.items[0].teeth,[12]);
   assert.equal(result.items[0].amount,90000);
   for(const [snap,c,extra,ask] of [[h,6,{}],[h,5,{revision:"1"}],[h,5,{patientId:7}],
-    [hist([item,item]),5,{}],[h,5,{},"Cambia el control de la pieza 24 a 90 mil"]]){
+    [hist([item,item]),5,{}],
+    [hist([item,{...item,label:"Control de implante"}]),5,{},"Cambia el precio del control de implante a 90 mil"],
+    [h,5,{},"Cambia el control de la 24 a 90 mil"],[h,5,{},"Cambia el control de la pieza 24 a 90 mil"]]){
     const candidate={...input(),...extra};
     assert.equal(namedPriceEdit(snap,candidate,c,ask??order),"edit_target_unclear");
     assert.deepEqual(candidate.items,input().items);

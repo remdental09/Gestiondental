@@ -70,7 +70,7 @@ export function requestsTariffPrice(text:string){
 export function priceDecision(price:unknown,text:string,final:boolean,prices:unknown[]=[price]){
   let words=normalizeSpokenThousands(text);
   const value=typeof price==="string"?spokenPesos(price):price;
-  if(/^(?:niza[,\s]+)?si\s+/i.test(text.trim())||/\b(?:o|u)\s+\$?\s*\d|\bsi (?:cambia\w*|corrig\w*|pongo|ponemos|dejo|dejamos)\b/.test(words)||
+  if(/\bsi\s+/i.test(text.trim())||/\b(?:o|u)\s+\$?\s*\d|\bsi (?:cambia\w*|corrig\w*|pongo|ponemos|dejo|dejamos)\b/.test(words)||
     /[¿?]/.test(text)&&!/\b(?:puedes|podrias)\s+(?:cambiar|poner|dejar|ajustar)\b/.test(words))return "conflict";
   // Una petición de corrección completa es distinta de una autocorrección
   // durante el dictado. «Corrige» no otorga permiso ni escoge entre dos montos.

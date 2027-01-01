@@ -55,6 +55,6 @@ test("restaurar el arancel requiere una orden sin negativa ni otro precio",()=>{
 });
 
 test("una alternativa, consulta o condicional no fija un precio",()=>{
-  for(const phrase of ["Cambia el precio a 85000 o 90000","¿Cambia el precio a 85000?","Si cambiamos el precio a 85000","Si viene, cambia el precio a 85000"])
+  for(const phrase of ["Cambia el precio a 85000 o 90000","¿Cambia el precio a 85000?","Si cambiamos el precio a 85000","Si viene, cambia el precio a 85000","Cambia el control a 85000 si acepta"])
     assert.equal(priceDecision(85000,phrase,true),"conflict",phrase);
 });

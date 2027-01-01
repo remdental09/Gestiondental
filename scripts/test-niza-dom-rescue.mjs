@@ -27,7 +27,13 @@ try {
   for (const [profile, options] of [["PC",{viewport:{width:1440,height:900}}],["Android",devices["Pixel 7"]],["iPhone",devices["iPhone 13"]]]) {
     assert.ok(options);
     const page = await browser.newPage({...options,defaultBrowserType:"chromium"});
-    await page.route("**/*", route=>route.abort());
+    // Origen seguro para generar identificadores de fila como en producción.
+    // Playwright sirve la página en memoria e impide todas las salidas de red.
+    const origin="https://presupuesto.invalid/";
+    await page.route("**/*", route=>route.request().url()===origin
+      ?route.fulfill({status:200,contentType:"text/html",body:"<!doctype html>"})
+      :route.abort());
+    await page.goto(origin);
     await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
       <button>Agenda</button><section role="dialog" aria-modal="true" style="position:fixed;inset:5%;background:white">
       <h2>Prueba simulada</h2><button id="close" aria-label="Cerrar ventana periodontal">×</button>
