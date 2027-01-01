@@ -53,6 +53,7 @@ export const financeManageTool={
 export class NizaSpecialtyActions {
   private review:Review|null=null;
   private busy=false;
+  private preparing=false;
   private uncertain=new Set<string>();
   private fetcher:Requester;
   private newId:()=>string;
@@ -60,10 +61,16 @@ export class NizaSpecialtyActions {
   async run(name:string,args:Data,current:()=>boolean,approved=false):Promise<Data>{
     const patientId=id(args.patientId);
     if(!patientId||!current())return {error:"Abre y verifica la ficha exacta."};
-    if(this.busy)return {error:"Hay una operación en curso."};
+    if(this.busy||this.preparing)return {error:"Hay una operación en curso."};
     const get=(p:string)=>request(this.fetcher,p);
     const read=async()=>{
-      if(name==="manage_patient_finance")return get("/api/niza/payment-adjustments?patientId="+patientId);
+      if(name==="manage_patient_finance"){
+        const result=await get("/api/niza/payment-adjustments?patientId="+patientId);
+        const selected=obj(result.patient).id;
+        if(selected!==undefined&&selected!==patientId||result.patientId!==undefined&&result.patientId!==patientId)
+          fail("La respuesta financiera no corresponde a la ficha solicitada.");
+        return result;
+      }
       const area=str(args.specialty);
       const paths:Record<string,string>={endodoncia:"endodontics",ortodoncia:"orthodontics",cadcam:"cadcam",productos:"productos"};
       if(!paths[area])fail("Especialidad inválida.");
@@ -72,6 +79,7 @@ export class NizaSpecialtyActions {
       return result;
     };
     const action=str(args.action);
+    if(action==="prepare")this.preparing=true;
     try{
       if(action==="list"){
         const data=await read();
@@ -95,6 +103,14 @@ export class NizaSpecialtyActions {
           args.reason!==undefined&&!sameWords(args.reason,r.request.reason)||Object.keys(obj(args.changes)).length>0)){
           this.review=null;
           return {error:"Cambió la anulación. Prepara otra revisión."};
+        }
+        // apply acepta los datos repetidos de la misma versión, jamás una edición implícita.
+        if(["operation","specialty","recordId","childId","paymentId","budgetId","tooth","numbering"].some(k=>args[k]!==undefined&&!equal(args[k],r.request[k]))||
+          args.reason!==undefined&&!sameWords(args.reason,r.request.reason)||
+          args.changes!==undefined&&(!args.changes||typeof args.changes!=="object"||Array.isArray(args.changes)||
+          Object.entries(obj(args.changes)).some(([k,v])=>!Object.hasOwn(obj(r.request.changes),k)||!equal(obj(r.request.changes)[k],v)))){
+          this.review=null;
+          return {error:"Cambió la propuesta. Prepara otra revisión antes de aplicar."};
         }
         if(!approved)return {question:r.summary,reviewId:args.reviewId};
         if(!current())fail("La ficha cambió.");
@@ -153,6 +169,7 @@ export class NizaSpecialtyActions {
             result=await request(this.fetcher,"/api/payment-link","POST",p.body);
             if(result.ok!==true||result.to!==obj(p.body).expectedRecipient)fail("No se pudo verificar el envío.");
           }else fail("Operación desconocida.");
+          if(!current())fail("La ficha cambió durante la comprobación.");
           this.uncertain.delete(key);this.review=null;
           return {saved:p.kind!=="link_send",sent:p.kind==="link_send",verified:true,message:r.request.operation==="void_payment"?"Pago anulado y verificado en la cartola. No se realizó una devolución bancaria.":r.summary};
         }catch(e){
@@ -161,6 +178,20 @@ export class NizaSpecialtyActions {
         }finally{this.busy=false}
       }
       if(action!=="prepare")fail("Elige list, prepare o apply.");
+      if(args.reviewId!==undefined){
+        const prior=this.review;
+        if(!prior||prior.patientId!==patientId||prior.name!==name||prior.expires<=Date.now()||
+          prior.request.reviewId!==args.reviewId)return {error:"Esa propuesta ya no está vigente."};
+        this.review=null;
+        const base=prior.request;
+        if(["operation","specialty","recordId","childId","paymentId","budgetId","tooth","numbering"].some(k=>args[k]!==undefined&&!equal(args[k],base[k]))||
+          args.changes!==undefined&&(!args.changes||typeof args.changes!=="object"||Array.isArray(args.changes))||
+          args.reason===undefined&&Object.keys(obj(args.changes)).length===0)
+          return {error:"La corrección requiere el mismo destino y campos explícitos."};
+        args={...base,...args,changes:{...obj(base.changes),...obj(args.changes)}};
+      }
+      // Invalida el permiso anterior también si falla la preparación de la nueva versión.
+      this.review=null;
       let before=await read();
       if(!current())fail("La ficha cambió.");
       const changes=obj(args.changes),operation=str(args.operation),area=str(args.specialty);
@@ -250,5 +281,6 @@ export class NizaSpecialtyActions {
       const reviewId=this.newId();this.review={patientId,name,request:{...args,reviewId},before,payload,summary,lines,expires:Date.now()+120000};
       return {reviewId,summary,lines,needsConfirmation:true};
     }catch(e){return {error:e instanceof Error?e.message:"No se pudo preparar la operación."}}
+    finally{if(action==="prepare")this.preparing=false;}
   }
 }

@@ -64,7 +64,29 @@ function canonical(value:unknown):unknown {
 }
 type EffectEntry={state:"pending"|"done"|"reported"|"uncertain";turn:number;response?:string;permission?:string};
 type Reservation={finish:(output:string)=>void};
+// Sobrevive sólo al relevo de transporte dentro del panel montado. No se guarda
+// ningún texto ni identificador en disco. Un nuevo turno no libera una escritura
+// que sigue en vuelo o cuya respuesta se perdió.
+export class InterruptedEffects {
+ private entries=new Map<string,{until:number}>();
+ private now:()=>number;
+ constructor(now:()=>number=Date.now){this.now=now;}
+ start(key:string){
+   const now=this.now();
+   for(const [k,v] of this.entries)if(v.until<=now)this.entries.delete(k);
+   if(this.entries.has(key))return;
+   const ticket={until:now+120000};
+   this.entries.set(key,ticket);
+   return (uncertain:boolean)=>{
+     if(this.entries.get(key)!==ticket)return;
+     if(!uncertain)this.entries.delete(key);
+     else ticket.until=this.now()+120000;
+   };
+ }
+}
 export class TurnEffects {
+ private interrupted:InterruptedEffects;
+ constructor(interrupted=new InterruptedEffects()){this.interrupted=interrupted;}
  private turn=-1;
  // Ambas entradas reservan en el mismo punto, después de resolver el destino.
  // Si cambió durante una espera, no consumir el permiso ni ocupar otra ficha.
@@ -80,7 +102,7 @@ export class TurnEffects {
  }
  private seen=new Map<string,EffectEntry>();
  reserve(turn:number,name:string,args:Args,patient:unknown,response?:string):Reservation|{blocked:true;reason:string;message:string;executed:false}|undefined{
-  const {tool,reservation}=executionPolicy(name,args);
+  const {tool,reservation,kind}=executionPolicy(name,args);
   // El motor de presupuestos conserva su recibo exacto, incluida la revisión y el editor visible.
   if(reservation!=="session")return;
   if(turn<this.turn)return {blocked:true,reason:"stale_turn",executed:false,message:"La orden cambió. No se repitió la acción."};
@@ -99,6 +121,9 @@ export class TurnEffects {
   if(prior)return {blocked:true,reason:"same_turn_retry",executed:false,message:prior==="done"?
    "La misma acción ya se verificó. Consulta su resultado sin repetirla.":
    "Hay una acción igual sin resultado comprobado. Verifica por lectura antes de continuar."};
+  const release=kind==="effect"?this.interrupted.start(key):undefined;
+  if(kind==="effect"&&!release)return {blocked:true,reason:"same_turn_retry",executed:false,
+    message:"La operación sigue en curso o sin comprobante tras una interrupción. Consulta su estado antes de repetir."};
   const entry:EffectEntry={state:"pending",turn,response,permission};
   this.seen.delete(key);this.seen.set(key,entry);
   if(this.seen.size>200){
@@ -106,8 +131,13 @@ export class TurnEffects {
   }
   return {finish:(output:string)=>{
    if(this.seen.get(key)!==entry||entry.state!=="pending")return;
-   let v:Args;
-   try{v=JSON.parse(output);}catch{entry.state="uncertain";return;}
+   let v:Args|undefined;
+   try{
+    try{v=JSON.parse(output);}catch{entry.state="uncertain";return;}
+   if(v?.executed===false&&v.blocked===true&&!v.uncertain&&!v.partial&&!v.verificationUnavailable&&
+       !v.saved&&!v.sent&&!v.updated&&!v.emailed&&!v.emitted&&!v.deleted&&!v.created&&!v.applied){
+     this.seen.delete(key);return;
+   }
    if(!v||typeof v!=="object"||v.uncertain||v.partial||v.verificationUnavailable||v.verificationFailed||v.verified===false){
     entry.state="uncertain";return;
    }
@@ -124,6 +154,11 @@ export class TurnEffects {
    if(v.needsVoiceConfirmation||v.needsConfirmation||v.question||v.nextQuestion||v.needsChoice||v.blocked||v.cancelled||
       v.needsPriceDecision||v.executed===false||v.retryWithHigherReasoning){this.seen.delete(key);return;}
    entry.state=v.ready===true||v.done===true||v.prepared===true||v.ok===true?"reported":"uncertain";
+   }finally{
+     // Las negativas y los rechazos previos al envío son corregibles al instante.
+     release?.(entry.state==="uncertain"&&(!v||typeof v!=="object"||!!(v.uncertain||v.verificationUnavailable||v.verificationFailed||v.partial||
+       v.verified===false||v.saved===true||v.sent===true||v.emitted===true||v.emailed===true||v.updated===true||v.deleted===true)));
+   }
   }};
  }
 }

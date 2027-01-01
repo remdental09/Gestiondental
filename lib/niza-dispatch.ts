@@ -1,3 +1,5 @@
+import {operationProof} from "./niza-action-proof.ts";
+import {persistent} from "./niza-verification.ts";
 import {accountRead,coordinationScope} from "./niza-coordination.ts";
 import {executionPolicy,checkReceipt} from "./niza-execution.ts";
 import {independentCatalog} from "./niza-background.ts";
@@ -46,8 +48,11 @@ export function dispatchPlan(name:string,input:Args|undefined){
 }
 
 // El registro de duplicados y la respuesta al modelo reciben el mismo comprobante.
-export function closeDispatch(output:string,expected:unknown,reservation?:{finish:(result:string)=>void}){
-  const checked=checkReceipt(output,expected);
+export function closeDispatch(output:string,expected:unknown,reservation?:{finish:(result:string)=>void},order?:{name:string;args:Args}){
+  const scoped=checkReceipt(output,expected);
+  const policy=order&&executionPolicy(order.name,order.args);
+  const checked=order&&policy&&policy.kind!=="read"&&policy.kind!=="observation"
+    ?operationProof(order.name,order.args,scoped,policy.kind==="effect"&&persistent.has(policy.tool)):scoped;
   reservation?.finish(checked);
   return checked;
 }

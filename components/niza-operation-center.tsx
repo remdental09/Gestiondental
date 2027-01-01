@@ -14,6 +14,7 @@ import { NizaVisualIncidents } from "./niza-visual-incidents";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
 
 import { incident } from "@/lib/niza-incident";
+import { incidentLesson, lessonPlans } from "@/lib/niza-repair-plans";
 import { causalFinding, causalLabels, causalReasons, causalInvestigations, dependencyLabels } from "@/lib/niza-causal-trace";
 import { budgetDiagnosticText } from "@/lib/niza-budget-diagnostic";
 
@@ -55,6 +56,9 @@ function OperationRow({row,now}:{row:Operation;now:number}){
       {info.calls.length>0&&<div>En el turno · {info.calls.map(([name,n])=>tools[name][1]+(n>1?" × "+n:"")).join(" · ")}</div>}
       {info.repetitions.map(([name,n])=><div key={name}><b>Posible ciclo</b> · {tools[name][1]} se repitió {n} veces sin comprobar la orden.</div>)}
       {info.gaps.map(gap=><div key={gap} className="nd-gap">{gap}</div>)}
+      {info.problem&&<div className="nd-meta">Prueba sugerida · {lessonPlans[incidentLesson({
+        signal:row.signal,mode:row.mode,result:stalled?"stalled":row.result,stages:row.points.map(p=>p.stage+"."+p.code),
+      })].check}</div>}
     </section>}
     {causal.timeline&&<section className="nd-cause" aria-label="Reconstrucción causal">
       <strong>{issues.includes(row.result)?"Reconstrucción causal · "+(causal.certainty==="observed"?"Condición observada":causal.certainty==="hypothesis"?"Hipótesis":"Evidencia insuficiente"):"Cronología técnica"}</strong>
@@ -318,7 +322,11 @@ function Learning(){
       </details>}
       <p>El porcentaje y el tiempo medio consideran solo verificaciones y señales negativas. En órdenes se compara el cumplimiento con evidencia, separado del guardado. Una tendencia requiere 10 recorridos por versión y pruebas antes de publicar.</p>
       {data.failures.length>0&&<strong>Prioridades por recorridos distintos</strong>}
-      {data.failures.map((p,i)=><p key={i}>{tools[p.tool][1]} · {results[p.result]} · {signals[p.signal]}{p.causal&&" · "+causalReasons[p.causal.reason]}{p.reason&&" · "+p.reason} · {p.flows} recorridos · {p.count} eventos · {modes[p.mode]} · {platforms[p.platform]}</p>)}
+      {data.failures.map((p,i)=><p key={i}>{tools[p.tool][1]} · {results[p.result]} · {signals[p.signal]}{p.causal&&" · "+causalReasons[p.causal.reason]}{p.reason&&" · "+p.reason} · {p.flows} recorridos · {p.count} eventos · {modes[p.mode]} · {platforms[p.platform]}
+        {p.lesson&&<><br/>Prueba sugerida · {lessonPlans[p.lesson.id].check}
+          {p.lesson.previousFlows!==null&&<><br/>Misma secuencia en la versión anterior · {p.lesson.previousFlows} recorridos en la muestra.</>}
+        </>}
+      </p>)}
       {data.verified.length>0&&<details>
         <summary>Procedimientos con verificación</summary>
         {data.verified.map((p,i)=><p key={i}>{tools[p.tool][1]} · {modes[p.mode]} · {platforms[p.platform]} · {p.flows} recorridos · {p.count} eventos<br/>

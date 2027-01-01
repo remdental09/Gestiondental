@@ -59,6 +59,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"ciclo-universal-niza",tipo:"motor",motores:"base",
+    orden:["corrige solo ese dato","retoma el cambio"],ejemplo:"Corrige solo ese dato y conserva el resto",
+    regla:"Crea o edita con el motor del área. Conserva lo demás. Para corregir una propuesta usa prepare con su reviewId, misma operación y solo los cambios. Nunca apliques la versión anterior. Tras una interrupción verifica antes de repetir.",
+    codigo:{archivo:"lib/niza-dispatch.ts",contiene:"operationProof"},
+    origen:{fecha:"2027-01-01",motivo:"34e4e0ad. Mantener la revisión precisa en voz y chat y cotejar el resultado también tras una interrupción."},
+    prueba:"tests/niza-ciclo-universal.test.mjs",estado:"vigente",
+  },
+  {
     id:"presupuesto-precio-profesional",tipo:"motor",motores:"presupuestos",
     orden:["corrige el precio","cambia el valor","valor del arancel"],ejemplo:"Corrige el precio de la prestación",
     regla:"El arancel propone el precio. Manda el valor del profesional en esa fila. Edita por índice y revisión sin duplicar. Para restaurar el arancel usa edit_budget_draft update con tariffKey exacta sin importe.",

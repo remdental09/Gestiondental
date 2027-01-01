@@ -117,10 +117,13 @@ export function mobileClinicalStop(name: string, args: Record<string,unknown>, t
 
 /** Lo que identifica la acción: la función y sus datos, sin el propio confirmationId ni la respuesta dictada a lo que pidió escribir la app (orden de claves estable). */
 export function voiceActionKey(name: string, args: Record<string, unknown>): string {
+  // Solo el sobre lleva los datos de conversación. Una respuesta dentro de fields,
+  // una lista o un formulario sí forma parte de lo que se propuso.
+  const {confirmationId,confirmed,answer,...payload}=args??{};
   const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
-    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value as object).filter(key => key !== "confirmationId" && key !== "confirmed" && key !== "answer").sort().map(key => [key, stable((value as Record<string, unknown>)[key])]))
+    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value as object).sort().map(key => [key, stable((value as Record<string, unknown>)[key])]))
     : value;
-  return name + ":" + JSON.stringify(stable(args ?? {}));
+  return name + ":" + JSON.stringify(stable(payload));
 }
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 36);
@@ -189,11 +192,12 @@ function confirmsAgendaUnlock(text:string){
 
 /** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */
 export function lateVoiceAffirmation(name:string,text:string):boolean {
-  if(declinesClinicalWrite(text))return false;
+  if(/[¿?]/.test(text)||declinesClinicalWrite(text))return false;
   if(name==="remove_agenda_block")return confirmsAgendaUnlock(text);
   if(mobileClinicalWrites.has(name))return confirmsClinicalWrite(name,text);
-  const words=replyWords(text).replace(/ (?:por favor|porfa|gracias)$/,"");
-  return /^(?:si|si confirmo|si hazlo|si dale|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay)$/.test(words);
+  // Cortesías alrededor de un asentimiento. No quitar condiciones, importes ni destinos.
+  const words=replyWords(text).replace(/\b(?:por favor|porfa|muchas gracias|gracias|niza|claro)\b/g," ").replace(/\s+/g," ").trim();
+  return /^(?:(?:si|confirmo|dale|de acuerdo|afirmativo|hazlo|procede|adelante|ok|okey|okay)(?: |$))+$/.test(words);
 }
 
 /** true solo si el confirmationId existe, no venció y es de esta misma acción con los mismos datos. Se usa una vez. */
@@ -324,7 +328,8 @@ function capture(kind: CapturedDialog["kind"], text: unknown): { item: CapturedD
     active = { approved: false, captured: late };
   }
   if (!active) { restore(); return null; }
-  const item: CapturedDialog = { kind, text: clean(text), answered: active.approved && kind !== "alert" && !active.captured.some(previous => previous.answered) };
+  const expected=active.answer===undefined?"confirm":"prompt";
+  const item: CapturedDialog = { kind, text: clean(text), answered: active.approved && kind===expected && !active.captured.some(previous => previous.answered) };
   active.captured.push(item);
   return { item, answer: active.answer };
 }
@@ -379,10 +384,12 @@ export function takeLateVoiceDialogs(): CapturedDialog[] {
 }
 
 /** Lo que Niza debe saber de los cuadros que intentó abrir la app: la pregunta pendiente y los avisos. */
-export function voiceDialogOutcome(dialogs: CapturedDialog[]): { question?: string; notice?: string } {
-  const question = dialogs.find(item => item.kind !== "alert" && !item.answered)?.text;
+export function voiceDialogOutcome(dialogs: CapturedDialog[]): { question?: string; notice?: string; prompt?:boolean } {
+  const dialog = dialogs.find(item => item.kind !== "alert" && !item.answered);
+  const question = dialog?.text;
   const notice = dialogs.filter(item => item.kind === "alert").map(item => item.text).filter(Boolean).join(" ");
-  return { ...(question ? { question: /[?¿]/.test(question) ? question : question + " ¿Lo hago?" } : {}), ...(notice ? { notice } : {}) };
+  return { ...(question ? { question: /[?¿]/.test(question) ? question : question + " ¿Lo hago?" } : {}), ...(notice ? { notice } : {}),
+    ...(dialog?.kind==="prompt"?{prompt:true}:{}) };
 }
 
 // AlertDialog (Radix): la app abre su propia ventana de advertencia, por ejemplo «Vas a eliminar una cita».

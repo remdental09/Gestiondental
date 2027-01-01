@@ -23,7 +23,7 @@ export function reviewMatches(plan:Data,id:unknown,transcript?:string,date?:stri
     (date===undefined||plan.clinicalDate===date);
 }
 
-const persistent=new Set<Tool>([
+export const persistent=new Set<Tool>([
   "save_periodontal_exam","create_appointment","move_app_appointment","cancel_app_appointment",
   "move_agenda_event","cancel_agenda_event","set_appointment_status","create_agenda_block","remove_agenda_block","set_agenda_block_reason",
   "register_budget_payment","update_patient_contact","rename_patient","create_reminder","delete_reminder",

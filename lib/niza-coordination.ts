@@ -1,5 +1,6 @@
 import { registeredQuestion, expiredReviewQuestion, voicePermissionProblem, revokeVoiceQuestion, type VoiceQuestion, lateVoiceAffirmation, pendingVoiceConfirmation, aboutAction, declinesClinicalWrite, voiceActionKey, type askVoiceConfirmation } from "./live-voice-confirm.ts";
-import {confirmsUnlock} from "./niza-unlock-reply.ts";
+import {ReviewReply} from "./niza-review-acceptance.ts";
+import {changesOffer,refusesOffer,trustsAnswer} from "./niza-declared-answer.ts";
 import type {ReviewGateAudit,ReviewGateReason} from "./niza-review-gates.ts";
 // La identidad de una operación no es necesariamente la ficha que está a la vista.
 // Lista cerrada: solo rutas de lectura sin destinatario implícito o con identidad exacta.
@@ -89,6 +90,43 @@ function discardVersions(args:Args,rows:unknown){
 }
 type VoiceTicket={origin?:{key:string;patient:unknown};presented?:number;versions?:string;id:string;key:string;turn:number;scope:number;offer:VoiceQuestion;name:string;args:Args;misses:number;lastMiss?:number;lastClip?:number};
 type VoiceReply={turn:number;scope:number;fresh:boolean;final:boolean;text:string;stale:boolean};
+export type WrittenOffer={id:string;name:string;args:Args;turn:number;scope:number;patient?:number;origin?:string;question:string};
+
+/** Solo un prompt real solicita contenido en answer. No es un consentimiento
+ * y no puede contestar otro diálogo aunque se repita el identificador. */
+export function exactPromptAnswer(promptId:string|undefined,name:string,args:Args,
+  offer:Pick<WrittenOffer,"id"|"name"|"turn"|"scope">|undefined,reply:VoiceReply){
+  if(!promptId||!offer||offer.name!==name||offer.id!==promptId||args.confirmationId!==promptId||
+    offer.turn+1!==reply.turn||offer.scope!==reply.scope||reply.stale||reply.fresh||!reply.final||
+    typeof args.answer!=="string"||!args.answer.trim()||args.answer.trim().length>500||
+    declinesClinicalWrite(reply.text)||!pendingVoiceConfirmation(name,args))return false;
+  const plain=(value:string)=>value.normalize("NFC").replace(/\s+/g," ").trim();
+  return plain(args.answer)===plain(reply.text);
+}
+
+/** Un ID en una llamada de texto tampoco es un sí. Solo vale la contestación
+ * del mensaje inmediatamente posterior dirigida a la pregunta aún vigente. */
+export function writtenProposal(o:WrittenOffer|undefined,id:unknown,reply:{turn:number;scope:number;patient?:number;text:string},accepts=false){
+  if(!o||o.id!==id||o.scope!==reply.scope||o.patient!==reply.patient||reply.turn!==o.turn+1||
+     !reply.text.trim()||!pendingVoiceConfirmation(o.name,{...o.args,confirmationId:o.id}))return;
+  if(accepts&&trustsAnswer(o.name,o.args)&&!refusesOffer(o.name,reply.text)&&!changesOffer(reply.text,o.question)||
+     ReviewReply.confirmsProposal(o.name,reply.text,o.question))return o;
+}
+
+/** Identifica la propuesta sin conceder ni consumir el permiso. El llamador
+ * comprueba por separado el turno, la ficha y lo que contestó el profesional. */
+export function repeatProposal(name:string,args:Args,offer:{id:string;name:string;args:Args;origin?:string}):Args&{confirmationId:string}|undefined {
+  if(offer.name!==name||args.answer!==undefined||
+     args.confirmationId!==undefined&&args.confirmationId!==offer.id)return;
+  const exact={...offer.args,confirmationId:offer.id};
+  if(!pendingVoiceConfirmation(name,exact))return;
+  const key=voiceActionKey(name,args);
+  if(key===voiceActionKey(name,exact))return {...args,confirmationId:offer.id};
+  // El gestor preguntó por la revisión de este prepare. Solo una repetición
+  // íntegra de aquel prepare puede identificarse con ese apply.
+  if(name==="manage_clinic_operations"&&args.action==="prepare"&&offer.args.action==="apply"&&
+     typeof offer.args.reviewId==="string"&&offer.args.reviewId&&offer.origin===key)return exact;
+}
 // Etiquetar la primera condición fallida sin conservar valores clínicos.
 function actionProblem(ticket:VoiceTicket,name:string,args:Args):ReviewGateReason|undefined{
   if(ticket.key===voiceActionKey(name,args))return;
@@ -197,10 +235,14 @@ export class VoiceConfirmationTurns {
    * quien llama exige un «sí» claro y el ejecutor vuelve a cotejar. Otro dato u otra ficha es otra orden. */
   repeatedOrder(name:string,args:Args,patient:unknown):Args&{confirmationId:string}|undefined{
     const o=this.active();
-    if(!o?.origin||o.name!==name||args.confirmationId!==undefined||args.answer!==undefined||
-      o.origin.patient!==patient||o.origin.key!==voiceActionKey(name,args))return;
-    // Una operación de la clínica se prepara con unos datos y se aplica con el número de su revisión.
-    return {...(o.args.action==="apply"&&args.action==="prepare"?o.args:args),confirmationId:o.id};
+    if(!o?.origin||o.name!==name||o.origin.patient!==patient||args.answer!==undefined)return;
+    if(args.confirmationId!==undefined&&!(name==="manage_clinic_operations"&&args.action==="prepare"))return;
+    const exact=repeatProposal(name,args,{...o,origin:o.origin.key});
+    if(exact)return exact;
+    // Algunos ejecutores completan datos al leer la pantalla y vuelven a
+    // cotejarlos al aplicar. Conservar aquí la orden original, sin rellenarlos.
+    if(name!=="manage_clinic_operations"&&o.origin.key===voiceActionKey(name,args))
+      return {...args,confirmationId:o.id};
   }
   /** El modelo no decide el destino. Solo el coordinador puede reponer un ID omitido,
    * nunca sustituir uno incorrecto, y solamente para la misma versión completa. */
@@ -257,11 +299,11 @@ export class VoiceConfirmationTurns {
     const o=this.active();
     // El inicio de voz tras la orden recuperada no es un turno adicional. Solo
     // conservar la pregunta que acaba de entregarse, sin heredar autorización.
-    if(o?.name==="remove_agenda_block"&&o.origin&&o.origin.patient===patientId&&
-       o.turn===recoveredTurn&&this.turn()===o.turn)return o.id;
-    if(o?.name!=="save_clinical_review"||o.turn!==recoveredTurn||this.turn()!==recoveredTurn||
-       o.args.patientId!==patientId||o.misses!==0||this.bindReview(o.args)!==o.id)return;
-    return o.id;
+    if(!o||o.turn!==recoveredTurn||this.turn()!==recoveredTurn)return;
+    if(o.name==="save_clinical_review")return o.misses===0&&o.args.patientId===patientId&&this.bindReview(o.args)===o.id?o.id:undefined;
+    // El panel registra el origen una vez que entrega la pregunta. También
+    // fuera de la ficha el inicio del audio y sus palabras son un único turno.
+    if(o.origin&&o.origin.patient===patientId&&(o.args.patientId===undefined||o.args.patientId===patientId))return o.id;
   }
   /** La hora no tiene patientId. Conservar el destino íntegro de la pregunta
    * entregada, incluida su revisión, y exigir el turno inmediatamente posterior. */
@@ -311,8 +353,9 @@ export class VoiceConfirmationTurns {
     const offer=this.latest;
     const reject=(reason:ReviewGateReason)=>{audit?.(reason);return false;};
     if(!offer)return reject("review_offer_missing");
-    if(reply.turn===offer.turn+1)return this.resolve(offer,reply,name,args,audit)==="confirmed";
-    if(name!=="save_clinical_review")return reject("review_tool_mismatch");
+    if(offer.name!==name)return reject("review_tool_mismatch");
+    if(offer.scope!==this.scope())return reject("review_scope_changed");
+    if(reply.turn===offer.turn+1||name!=="save_clinical_review")return this.resolve(offer,reply,name,args,audit)==="confirmed";
     if(args.confirmationId!==offer.id)return reject(args.confirmationId===undefined?"review_confirmation_missing":"review_confirmation_wrong");
     const order=this.orderFor(name,args,reply,audit);
     if(!order)return false;
@@ -338,7 +381,8 @@ export class VoiceConfirmationTurns {
     if(reply.turn===ticket.turn)return wait("review_turn_same");
     if(declinesClinicalWrite(aboutAction(name,reply.text)))return reject("review_declined");
     if(reply.fresh||!reply.final)return wait(reply.fresh?"review_fresh_input":"review_final_missing");
-    return (name==="remove_agenda_block"?confirmsUnlock(reply.text,ticket.offer.question):lateVoiceAffirmation(name,reply.text))?"confirmed":reject("review_reply_not_affirmative");
+    if(/[¿?]/.test(reply.text))return reject("review_reply_question");
+    return ReviewReply.confirmsProposal(name,reply.text,ticket.offer.question)?"confirmed":reject("review_reply_not_affirmative");
   }
 }
 

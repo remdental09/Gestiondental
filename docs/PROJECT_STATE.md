@@ -1,5 +1,21 @@
 # Estado del proyecto
 
+## Niza en todos los motores web · 1 de enero de 2027
+
+GPT-Live 1.2 sigue a cargo de la conversación. El DOM, el video opcional y la prioridad local del dictado clínico mantienen sus límites. La auditoría sintética en tests/niza-regla-comun-catalogo.test.mjs recorre el catálogo servido con vademécum y el selector. Cuenta 140 funciones más el selector. Al separar variantes enum y los modos de documentos y presupuestos hay 270 casos de clasificación (61 consultas, 33 de navegación, 24 de borrador y 152 con posibles efectos). No se ejecuta una escritura clínica por cada caso. El registro de diagnóstico cuenta aparte 163 entradas técnicas, incluidas 14 de observación.
+
+| Capacidad | Aplicación | Evidencia automática |
+| --- | --- | --- |
+| Crear | El ejecutor nativo valida datos y permisos. Las altas de prestaciones comprueban el lote y los registros creados. | niza-clinic-revisions |
+| Editar | Una corrección parcial de una revisión vigente conserva los demás campos y reemplaza el permiso anterior. En presupuestos se conserva la edición por fila. | niza-ciclo-universal, niza-budget-edit-cycle |
+| Interpretar | La pregunta pendiente y la última respuesta se cotejan en contexto, también al recuperar la transcripción. | niza-confirmacion-universal |
+| Confirmar | Una aceptación se vincula a su versión, turno, ámbito y ficha. Un texto solicitado por un diálogo y un permiso de escritura son distintos. | niza-confirmacion-universal |
+| Interrumpir y recuperar | La reconexión en el panel conserva en memoria una reserva de dos minutos para efectos en curso o inciertos. Al desmontar se pierde. Cada guardado de presupuesto conserva su protección específica. | niza-ciclo-universal |
+| Verificar | Se comparan los identificadores de destino presentes y se distingue el acuse de la verificación. Un comprobante de envío acredita la aceptación por el proveedor. | niza-ciclo-universal, niza-mail-receipt-turn |
+| Aprender | El diagnóstico clasifica incidentes y prepara pruebas sintéticas. Nunca vuelve a ejecutar en producción las operaciones afectadas. | niza-incident-lessons |
+
+Los escenarios 34e4e0ad y 86cf12b9 se reproducen con datos sintéticos. La telemetría de operaciones no incluye el identificador de la ficha. El control de navegador usa Chromium en tres perfiles web sin llamadas clínicas ni correos reales.
+
 ## Percepción de pantalla por DOM · 1 de enero de 2027
 
 El estado habitual de Niza en SpeakDent web incluye una vista parcial de hasta ocho controles visibles del panel, diálogo o página activa. Las referencias se leen de nuevo con cada consulta. Las operaciones directas siguen usando sus comprobaciones de servidor. La lectura de pantalla no acredita que se haya guardado un cambio. Si la búsqueda falla, se vuelve a inspeccionar el DOM. El vídeo de pestaña es opcional, requiere autorización y se reserva para obstáculos sin resolver. Ceder la voz interrumpe el vídeo. Diagnóstico diferencia lectura de controles, rescate y fotogramas. GPT-Live 1.2 se mantiene.

@@ -147,10 +147,27 @@ export class ReviewReply {
   // Niza informó que la respuesta acepta esta pregunta: se comprueba lo oído, no la forma de decir «sí».
   private trusted=false;
   private heard=new Map<number,string>();
+  private setQuestion(name:string,question:string){
+    this.name=answersAs(name,question);this.button=buttonVerb(question);this.asks=question;this.question=words(question);
+  }
+  /** La misma frase completa en chat y en el respaldo de audio. Se juzga solo
+   * esa frase, sin heredar parciales, turnos ni la interpretación del modelo. */
+  static confirmsProposal(name:string,text:string,question:string){
+    if(!text.trim()||text.length>=600||/[¿?]/.test(text)||declinesClinicalWrite(text))return false;
+    if(name==="remove_agenda_block")return confirmsUnlock(text,question);
+    if(lateVoiceAffirmation(name,text))return true;
+    // No separar una orden compuesta ("sí, pero no envíes") ni interpretar
+    // un importe o un destino dictado de nuevo como una ratificación.
+    const said=words(text);
+    if(!question||savesToRecord(name)||/\b(?:no|ni|nunca|jamas|pero|sin|despues|luego|mejor|todavia)\b|\d/.test(said))return false;
+    const reply=new ReviewReply();
+    reply.setQuestion(name,question);
+    return !reply.echo(said)&&reply.onlyAsked(said)&&reply.replaced(text);
+  }
   /** Una pregunta nueva empieza de cero; releer la misma no borra lo ya contestado. */
   offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
-    this.yesTurn=0;this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
+    this.yesTurn=0;this.id=id;this.setQuestion(name,question);this.turn=turn;
     this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.unclear=this.granted=this.trusted=false;this.last=this.lateText="";this.heard.clear();
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
@@ -185,6 +202,10 @@ export class ReviewReply {
   }
   /** «Anúlala» contesta «¿Confirmas anular…?», y «envía», «¿Envío…?»: repite el verbo de la pregunta. */
   private asked(word:string){
+    // «¿Creo ...?» → «créala». En un verbo corto comparar la raíz completa
+    // y su terminación, sin aceptar otras palabras que empiecen igual.
+    const short=/^(?:confirmas )?([a-z]{3})(?:o|ar)\b/.exec(this.question);
+    if(short&&/al[ao]s?$/.test(word)&&word.replace(/l[ao]s?$/,"")===short[1]+"a")return true;
     const verbs=[/^(?:confirmas )?([a-z]{4,}[or])\b/.exec(this.question)?.[1],this.button];
     return verbs.some(verb=>!!verb&&/^[a-z]{4,}[ae](?:l[ao]s?)?$|^[a-z]{4,}l[ao]s?$/.test(word)&&word.slice(0,4)===verb.slice(0,4))||
       this.name.startsWith("save_")&&/^(?:guard|registr)[a-z]*$/.test(word);
