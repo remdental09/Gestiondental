@@ -410,6 +410,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba:"tests/niza-learning.test.mjs",estado:"vigente",
   },
   {
+    id:"captura-periodontal-confirmada",tipo:"motor",motores:"directo",
+    orden:["dictado periodontal guiado"],ejemplo:"Inicia el dictado periodontal guiado",
+    regla:"Muestra la escucha cuando empieza la captura. Comprueba las pistas de Niza al ceder y recuperar la voz. Ante una respuesta incompleta recupera una sola vez el audio disponible de la misma pregunta. En pausa por tres fallos acepta solo una orden clara de reanudación por voz. La reproducción autorizada no modifica fichas.",
+    codigo:{archivo:"components/perio-guide.tsx",contiene:"instance.onaudiostart"},
+    origen:{fecha:"2027-01-01",motivo:"Pruebas de inicio y reinicio del reconocimiento en el navegador."},
+    prueba:"tests/perio-capture.test.mjs",estado:"vigente",
+  },
+  {
     id:"voz-periodontal-exclusiva",tipo:"motor",motores:"directo",
     orden:["dictado periodontal","dictado guiado"],ejemplo:"Inicia el dictado periodontal",
     regla:"Cede la voz a cada motor hablado de SpeakDent hasta que termine. Cerrar la vista ampliada no termina el examen. La opacidad de la encía no es una medición. Protege las ediciones pendientes.",

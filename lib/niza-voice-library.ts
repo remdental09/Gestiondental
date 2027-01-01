@@ -10,11 +10,12 @@ export const libraryRoot="niza-voice/v1/";
 export const librarySpace={root:libraryRoot,keep:libraryRetention};
 export const libraryEndpoint="/api/live/voice-library?action=";
 
-export const libraryEvent=(e:Operation)=>e.mode!=="text"&&e.result!=="running"&&e.tool!=="audio_route_check";
+export const isPerioSample=(e:Operation)=>e.tool==="audio_route_check"&&e.mode==="screen"&&e.result==="read"&&e.points.length===1&&e.points[0].stage==="audio_perio_sample";
+export const libraryEvent=(e:Operation)=>e.mode!=="text"&&e.result!=="running"&&(e.tool!=="audio_route_check"||isPerioSample(e));
 
 const good=new Set<Operation["result"]>(["verified","executed","read","identified","selected","ready","mail_sent","signature_sent"]);
 /** Funciones de apoyo: no dicen qué se pidió, solo preparan el camino. */
-const support=new Set(["intent_review","select_engine","get_screen_state","look_at_screen","list_buttons"]);
+const support=new Set(["audio_route_check","intent_review","select_engine","get_screen_state","look_at_screen","list_buttons"]);
 
 /** Un turno puede disparar varias acciones. Un fallo manda; si no lo hubo, la primera acción pedida.
  * Una frase sin acción ni fallo suele ser conversación de fondo: no se guarda. */

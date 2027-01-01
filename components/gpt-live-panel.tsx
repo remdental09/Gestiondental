@@ -105,6 +105,7 @@ import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork, continueMotion, relativeS
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
+import { observePerioGate } from "@/lib/perio-handoff";
 import { observeClinicalVoice, clinicalVoiceActive, trackClinicalVoice } from "@/lib/clinical-voice-owner";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
 import { registeredQuestion, lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, declinesAction, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, VOICE_CONFIRM_TTL_MS, voiceActionKey, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
@@ -947,6 +948,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   useEffect(() => {
     const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); };
     window.addEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
+    const stopGate=observePerioGate(()=>({connected:voiceStatusRef.current==="connected",input:streamRef.current,output:remoteStreamRef.current}));
     let waiting=false;
     const off=observeClinicalVoice(()=>{
       if(waiting&&!clinicalVoiceActive()&&voiceStatusRef.current==="connected")lastActivityAtRef.current=Date.now();
@@ -958,7 +960,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       }
       remoteStreamRef.current?.getAudioTracks().forEach(track=>{track.enabled=!clinicalVoiceActive()&&!chatOpenRef.current;});
     });
-    return () => {off();window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);};
+    return () => {stopGate();off();window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);};
     // applyMicGate solo lee refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

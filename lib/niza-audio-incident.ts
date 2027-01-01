@@ -1,6 +1,6 @@
 import {endsWithQuestion} from "./live-idle.ts";
 import {isLiveVoiceModel} from "./live-models.ts";
-import {libraryEvent,libraryRetention} from "./niza-voice-library.ts";
+import {isPerioSample,libraryEvent,libraryRetention} from "./niza-voice-library.ts";
 import { isTool, results, issues, validOperation, type Operation } from "./niza-operations.ts";
 
 export const audioRetention=7*86400000;
@@ -25,7 +25,7 @@ export const minimumVoiced=1920;
 // Un delta de Live a veces trae solo el signo de apertura.
 export const spokenQuestion=(text:string)=>endsWithQuestion(text)||/¿[^¿?!.]{2,240}$/u.test(text.trim());
 type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"mixed"|"overlap"|"limit"|"interrupted"|"boundary"};
-export const reviewOnly=(info:Evidence)=>!!info.capture&&
+export const reviewOnly=(info:Evidence)=>isPerioSample(info.event)||!!info.capture&&
   (info.capture.voiced<minimumVoiced||!!info.capture.cut||!!info.capture.incompatible);
 export type Evidence={
   capture?:CaptureDetail;

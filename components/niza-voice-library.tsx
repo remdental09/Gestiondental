@@ -30,6 +30,7 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
   const [goal,setGoal]=useState<string>(run?.expected??""),unlock=useRef<(()=>void)|undefined>(undefined);
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;unlock.current?.();unlock.current=undefined;};},[]);
+  const periodontal=item.meta?.tool==="audio_route_check";
   const reply=item.meta?.reply==="1",key={id:item.id,at:item.at};
   function shut(){unlock.current?.();unlock.current=undefined;setRecord(undefined);}
   async function act(work:()=>Promise<void>,problem:string){
@@ -55,24 +56,25 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
   },"No se pudo guardar la respuesta correcta.");
   const simulate=()=>act(async()=>{onRun((await (await call("replay",key)).json() as {run:Run}).run);},"No se pudo simular.");
   return <details className="record" onToggle={e=>{if(e.target!==e.currentTarget)return;if(e.currentTarget.open)void open();else shut();}}>
-    <summary><span>{name(item.meta?.tool)} · {results[item.meta?.result as keyof typeof results]??"Sin resultado"}</span>
+    <summary><span>{periodontal?"Dictado periodontal":name(item.meta?.tool)} · {results[item.meta?.result as keyof typeof results]??"Sin resultado"}</span>
       <small>{time.format(item.at)} · {platforms[item.meta?.platform as keyof typeof platforms]??""}{reply?" · Respuesta a Niza":""}{item.meta?.output==="1"?" · Ambas voces":item.meta?.output==="0"?" · Solo tu voz":""}
         {item.meta?.review==="1"?" · Solo revisión":run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
     {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
     {record&&<>
       {record.info.capture&&<p>Turno {record.info.capture.turn} · {Math.max(0.1,Math.round(record.info.capture.voiced/1.6)/10)} ms de voz detectada</p>}
-      {reviewOnly(record.info)&&<p><b>Solo revisión</b> · {record.info.capture!.voiced<minimumVoiced?"Fragmento incompleto de menos de 120 ms. ":""}
+      {periodontal&&<p>Reproducción del dictado periodontal. Sin acciones sobre la ficha.</p>}
+      {!periodontal&&reviewOnly(record.info)&&<p><b>Solo revisión</b> · {record.info.capture!.voiced<minimumVoiced?"Fragmento incompleto de menos de 120 ms. ":""}
         {record.info.capture!.cut==="mixed"?"Micrófono durante la voz de Niza. Puede contener eco. ":record.info.capture!.cut==="overlap"?"Audio cortado por solapamiento. ":record.info.capture!.cut==="interrupted"?"Micrófono interrumpido. ":record.info.capture!.cut==="boundary"?"Live abrió otro turno sin una pausa clara. ":record.info.capture!.cut==="limit"?"Audio cortado por duración. ":""}
         Se excluye de los ensayos y no autoriza acciones.</p>}
-      <Clip clip={record.clips.order} label={remote?"Orden":"Tu orden"}/>
+      <Clip clip={record.clips.order} label={periodontal?"Respuesta periodontal":remote?"Orden":"Tu orden"}/>
       <Clip clip={record.clips.question} label="Pregunta de Niza"/>
       {record.info.question&&<p><b>Pregunta de Niza según Live</b> · {record.info.question}</p>}
       <Clip clip={record.clips.reply} label={remote?"Respuesta":"Tu respuesta"}/>
       <Clip clip={record.clips.output} label="Voz de Niza"/>
       {record.info.outputCut&&<p role="status">La pista de Niza quedó incompleta.</p>}
-      {!record.info.final&&<p>Transcripción parcial. El audio y el texto pueden cubrir tramos distintos del turno.</p>}
+      {!periodontal&&!record.info.final&&<p>Transcripción parcial. El audio y el texto pueden cubrir tramos distintos del turno.</p>}
       {record.info.final&&record.info.capture?.partial&&<p><b>Parcial de Live</b> · {record.info.capture.partial}</p>}
-      <p><b>{record.info.final?"Final de Live":"Parcial de Live"}</b> · {record.info.live||"Sin palabras recibidas"}</p>
+      <p><b>{periodontal?"Reconocimiento de la guía":record.info.final?"Final de Live":"Parcial de Live"}</b> · {record.info.live||"Sin palabras recibidas"}</p>
       {record.info.capture?.incompatible&&<p><b>Respaldo incompatible descartado</b> · {record.info.capture.incompatible}</p>}
       {record.info.reference&&<p><b>Transcripción recuperada</b> · {record.info.reference}</p>}
       <p><b>Operaciones de esta grabación</b></p>

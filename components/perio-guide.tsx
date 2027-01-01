@@ -1,4 +1,7 @@
 "use client";
+import { voiceValues } from "@/lib/dictation/perio-voice";
+import { PerioSession } from "@/lib/perio-session";
+import { PerioTurn, isPerioResume } from "@/lib/perio-turn";
 import {takePeriodontalVoice,hidePeriodontalView} from "@/lib/clinical-voice-owner";
 import { isAndroid } from "@/lib/android-back";
 import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
@@ -19,7 +22,7 @@ const MUTE_KEY = "perio-voz-silencio";
 const isIOS = () => typeof navigator !== "undefined" && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 import type { PerioDictationResult } from "@/lib/dictation/perio-dictation";
 
-type Recognizer = { lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; abort(): void; onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null; onend: (() => void) | null; onerror: ((event: { error: string }) => void) | null };
+type Recognizer = { onnomatch:(()=>void)|null; onspeechstart:(()=>void)|null; onspeechend:(()=>void)|null; onaudiostart: (() => void) | null; onaudioend: (() => void) | null; lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; abort(): void; onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null; onend: (() => void) | null; onerror: ((event: { error: string }) => void) | null };
 const recognizerClass = () => { const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer }; return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null; };
 export type PerioGuideHandle = { /** Empieza de inmediato el dictado de una sola pieza (desde la ventana de la pieza). */ startOnly(tooth: number): void; /** Clic en una pieza de la arcada: devuelve true si la guía está activa y se hizo cargo. */ authorize(tooth: number): boolean; /** Hay un dictado guiado en curso. */ active(): boolean };
 const stepLabel = (state: GuideState, tooth: number) => state.step === "await" ? "Esperando tu autorización" : state.step === "flags" ? "Sangrado y supuración" : `${siteName(tooth, state.pos)} · ${state.pos % 2 ? "margen gingival" : "sondaje"}`;
@@ -51,6 +54,10 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const recognizer = useRef<Recognizer | null>(null);
   const speaking = useRef(false);
   const active = useRef(false);
+  const session=useRef<PerioSession|null>(null);
+  const sample=useRef<ReturnType<PerioSession["sample"]>>(undefined);
+  const turn=useRef<PerioTurn|null>(null);
+  const pending=useRef<AbortController|null>(null);
   const release=useRef<(()=>void)|undefined>(undefined);
   const speechEpoch=useRef(0);
   /** Con ruido o varias voces la escucha queda detenida hasta que el clínico la reanude o escriba el valor. */
@@ -68,6 +75,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const clip = useRef<{ stream: MediaStream | null; recorder: MediaRecorder | null; chunks: Blob[]; startedAt?: number; timer?: ReturnType<typeof setTimeout>; enabled: boolean }>({ stream: null, recorder: null, chunks: [], enabled: false });
   const dropClip = useCallback(() => {
     const c = clip.current;
+    sample.current=undefined;
     if (c.timer) clearTimeout(c.timer);
     if (c.recorder && c.recorder.state !== "inactive") { c.recorder.ondataavailable = null; c.recorder.onstop = null; try { c.recorder.stop(); } catch { /* ya detenido */ } }
     c.recorder = null; c.chunks = [];
@@ -76,11 +84,13 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const startClip = useCallback(() => {
     const c = clip.current;
     dropClip();
-    if (!c.enabled || !c.stream) return;
+    if (!c.enabled || !c.stream || muted.current || !active.current || speaking.current) return;
     try {
       const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find(type => MediaRecorder.isTypeSupported(type));
       const recorder = new MediaRecorder(c.stream, mimeType ? { mimeType } : undefined);
-      recorder.ondataavailable = event => { if (event.data.size) c.chunks.push(event.data); };
+      const chunks=c.chunks;
+      sample.current=session.current?.sample();
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       recorder.start(250);
       c.startedAt = Date.now();
       c.recorder = recorder;
@@ -93,16 +103,21 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     const c = clip.current, recorder = c.recorder;
     if (c.timer) clearTimeout(c.timer);
     if (!recorder || recorder.state === "inactive") { resolve(null); return; }
-    recorder.onstop = () => { const blob = c.chunks.length ? new Blob(c.chunks, { type: recorder.mimeType || "audio/webm" }) : null; c.chunks = []; c.recorder = null; resolve(blob && blob.size > 200 ? blob : null); };
+    const chunks=c.chunks;
+    c.recorder=null;c.chunks=[];sample.current=undefined;
+    const timer=setTimeout(()=>resolve(null),1200);
+    recorder.onstop = () => {clearTimeout(timer);const blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});resolve(blob.size>200?blob:null);};
     try { recorder.stop(); } catch { resolve(null); }
   }), []);
 
   const listen = useCallback(() => {
-    if (!active.current || speaking.current || muted.current) return;
-    try { releaseMicHold(); recognizer.current?.start(); setListening(true); } catch { /* ya estaba escuchando */ }
-    if (!clip.current.recorder) startClip();
+    if (!active.current || speaking.current) return;
+    turn.current?.begin();
+    try { releaseMicHold(); recognizer.current?.start(); } catch { /* ya estaba escuchando */ }
+    if (!muted.current&&!clip.current.recorder) startClip();
   }, [startClip]);
   const speak = useCallback((text: string, then: () => void, shown = text) => {
+    turn.current?.cancel();
     const epoch=++speechEpoch.current;
     setSaid(shown);
     const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
@@ -117,7 +132,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     const voice = pickLatinVoice(synth.getVoices());
     let finished = false, stopped = false;
     // Pausa breve tras la voz antes de volver a escuchar, para no captar el final de la frase.
-    const finish = () => { if (finished) return; finished = true; stopped = true; setTimeout(() => { if(epoch===speechEpoch.current){ speaking.current = false; then(); } }, 300); };
+    const finish = () => { if (finished) return; finished = true; stopped = true; setTimeout(() => { if(epoch===speechEpoch.current){ speaking.current = false; then(); } }, isIOS()||isAndroid()?220:120); };
     // Cada frase se dice por separado, con una pausa: la confirmación del valor no se mezcla con la pregunta siguiente.
     const sayLine = (index: number) => {
       if (stopped||epoch!==speechEpoch.current) return;
@@ -137,50 +152,76 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   }, [dropClip]);
 
   const settle = useCallback((out: GuideOutcome) => {
+    if(pending.current){pending.current.abort();pending.current=null;speaking.current=false;setTranscribing(false);}
     const prev = stateRef.current;
+    if(prev?.noisy&&!out.state.noisy)session.current?.note("resume");
     // Cada respuesta abre un fragmento de audio nuevo: el respaldo nunca mezcla respuestas anteriores.
     dropClip();
     stateRef.current = out.state; setState(out.state);
     muted.current = out.state.noisy;
-    if (out.state.noisy) { try { recognizer.current?.abort(); } catch { /* sin sesión de escucha */ } setListening(false); }
+
     if (out.markedAbsent) onAbsent(out.markedAbsent);
     if (out.apply) onApply({ teeth: [out.apply], ignored: [] });
     if (!out.state.done) onFocus(out.state.order[out.state.index], guideFace(out.state));
-    if (out.state.done) { active.current = false; try { recognizer.current?.abort(); } catch { /* nada que detener */ } setListening(false); }
+    if (out.state.done) {
+      turn.current?.cancel();
+      releaseMicStream(clip.current.stream);clip.current.stream=null;clip.current.enabled=false;
+      active.current = false; try { recognizer.current?.abort(); } catch { /* nada que detener */ } setListening(false); }
     if (out.records?.length || out.alert) { setRecords(out.alert ? [] : out.records ?? []); setAlert(out.alert ?? ""); setRecordId(id => id + 1); }
     else if (out.state.index !== prev?.index || out.state.pos !== prev?.pos || out.state.step !== prev?.step) setAlert("");
     const after=()=>{if(out.state.done){release.current?.();release.current=undefined;}else listen();};
     if (out.say) speak(out.spoken ?? out.say, after, out.say); else after();
   }, [dropClip, listen, onAbsent, onApply, onFocus, speak]);
-  const hear = useCallback(async (utterance: string, typed = false) => {
+  const hear = useCallback(async (utterance: string, typed = false, missing=false) => {
     const current = stateRef.current;
     if (!current || current.done) return;
+    if(!typed&&!active.current)return;
+    if(current.noisy&&!typed&&!isPerioResume(utterance)){listen();return;}
+    if(pending.current&&typed){pending.current.abort();pending.current=null;speaking.current=false;setTranscribing(false);}
     if(hidePeriodontalView(utterance)&&onHideTooth){onHideTooth(current.order[current.index]);dropClip();listen();return;}
-    setHeard(utterance);
+    if(!missing)setHeard(utterance);
+    const audit=sample.current;
+    const audioTask=!typed&&clip.current.recorder?takeClip():undefined;
+    if(audit&&audioTask)void audioTask.then(blob=>{if(blob)void audit(blob,utterance);});
     const out = guideHear(current, utterance, firstName, typed, numbering);
-    // El navegador no dio una medida válida: se intenta una vez con la transcripción de OpenAI de ese mismo fragmento.
-    if (out.miss && !typed && clip.current.enabled && clip.current.recorder) {
-      speaking.current = true;
-      try { recognizer.current?.abort(); } catch { /* sin sesión */ }
-      setListening(false); setTranscribing(true);
-      try {
-        const durationMs = Date.now() - (clip.current.startedAt ?? Date.now());
-        const audio = await takeClip();
-        if (audio) {
-          const form = new FormData();
-          form.append("audio", audio, `perio.${audio.type.includes("mp4") ? "m4a" : "webm"}`);
+    if(out.wrongCount)session.current?.note("count");
+    if(missing)session.current?.note("no_final");
+    if(!typed&&!current.paused&&!out.wrongCount&&(missing||out.miss)&&audioTask){
+      const request=new AbortController();
+      pending.current=request;
+      speaking.current=true;
+      try {recognizer.current?.abort();}catch{}
+      setListening(false);setTranscribing(true);
+      const timeout=setTimeout(()=>request.abort(),6000);
+      let recovered="";
+      try{
+        const duration=Date.now()-(clip.current.startedAt??Date.now());
+        const audio=await audioTask;
+        if(audio&&!request.signal.aborted&&stateRef.current===current){
+          const form=new FormData();
+          form.append("audio",audio,audio.type.includes("mp4")?"perio.m4a":"perio.webm");
           form.append("purpose", "perio");
-          if (durationMs >= 300) form.append("durationMs", String(durationMs));
-          const response = await fetch("/api/audio-transcription", { method: "POST", body: form, signal: AbortSignal.timeout(12_000) });
-          const data = await response.json().catch(() => ({})) as { text?: string };
-          if (response.ok && data.text?.trim() && stateRef.current === current) {
-            const second = guideHear(current, data.text, firstName, false, numbering);
-            if (!second.miss) { setHeard(`${utterance} → ${data.text}`); speaking.current = false; setTranscribing(false); settle(second); return; }
-          }
+          if(duration>=300)form.append("durationMs",String(duration));
+          const res=await fetch("/api/audio-transcription",{method:"POST",body:form,signal:request.signal});
+          if(res.ok){const data=await res.json() as {text?:unknown};if(typeof data?.text==="string")recovered=data.text.trim();}
         }
-      } catch { /* sin respaldo: se usa la respuesta del navegador */ }
-      speaking.current = false; setTranscribing(false);
-      if (stateRef.current !== current) return;
+      }catch{/* Mantener la misma pregunta. */}finally{clearTimeout(timeout);}
+      if(pending.current!==request||stateRef.current!==current||!active.current)return;
+      pending.current=null;speaking.current=false;setTranscribing(false);
+      if(recovered&&!request.signal.aborted&&current.step==="site"){
+        const second=guideHear(current,recovered,firstName,false,numbering);
+        // Un respaldo nunca autoriza navegación, cierre ni cambios de pieza.
+        const numbers=voiceValues(recovered);
+        if(numbers&&!numbers.homophone&&second.apply&&!second.miss&&!second.markedAbsent&&!second.state.done&&second.state.index===current.index&&
+          !/\b(no|espera|corrige|detente|cancela|borra|perdón|perdon)\b/i.test(recovered)){
+          session.current?.note("recovered");
+          setHeard(recovered);settle(second);return;
+        }
+      }
+    }
+    if(missing){
+      session.current?.note("retry");
+      settle({state:{...current},say:"No recibí la respuesta completa. Repite la respuesta."});return;
     }
     settle(out);
   }, [firstName, numbering, settle, takeClip, onHideTooth, dropClip, listen]);
@@ -197,7 +238,9 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
 
   const stopAll = useCallback(() => {
     speechEpoch.current++;
-    release.current?.();release.current=undefined;
+    turn.current?.cancel();turn.current=null;
+    pending.current?.abort();pending.current=null;setTranscribing(false);
+    stateRef.current=null;
     active.current = false;
     try { recognizer.current?.abort(); } catch { /* nada que detener */ }
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -205,19 +248,21 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     dropClip();
     releaseMicStream(clip.current.stream);
     clip.current.stream = null; clip.current.enabled = false;
+    release.current?.();release.current=undefined;
   }, [dropClip]);
   useEffect(() => stopAll, [stopAll]);
   /** Respaldo de transcripción: solo en escritorio con el servicio configurado; el audio queda en memoria y se descarta. */
   const prepareClip = useCallback(async () => {
+    const owner=session.current;
     if (isIOS() || isAndroid() || typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
     try {
       const config = await fetch("/api/audio-transcription", { cache: "no-store", signal: AbortSignal.timeout(AUDIO_CONFIG_TIMEOUT_MS) }).then(r => r.json()) as { available?: boolean };
-      if (!config.available || !active.current) return;
+      if (!config.available || !active.current || session.current!==owner) return;
       const stream = await acquireMicStream();
-      if (!active.current) { releaseMicStream(stream); return; }
+      if (!active.current || session.current!==owner) { releaseMicStream(stream); return; }
       clip.current.stream = stream; clip.current.enabled = true;
       if (!speaking.current) startClip();
-    } catch { clip.current.enabled = false; }
+    } catch { if(session.current===owner)clip.current.enabled = false; }
   }, [startClip]);
   const toggleVoice = useCallback(() => {
     const next = !voiceOffRef.current;
@@ -230,15 +275,45 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     stopAll();
     release.current=takePeriodontalVoice();
     if(!release.current){setError("Termina primero el otro dictado periodontal.");return;}
+    const giveBack=release.current;
+    try{session.current=new PerioSession();}catch{/* Diagnóstico opcional. */}
+    release.current=()=>{giveBack();session.current?.close();session.current=null;};
     const target = pick ?? selectedTooth;
     setError(""); setHeard(""); setSaved([]); muted.current = false; setRecords([]); setAlert("");
     const Recognition = recognizerClass();
     if (Recognition) {
       const instance = new Recognition();
-      instance.lang = "es-CL"; instance.continuous = true; instance.interimResults = false;
-      instance.onresult = event => { if(recognizer.current!==instance||!active.current)return; for (let i = event.resultIndex; i < event.results.length; i++) if (event.results[i].isFinal && !speaking.current) hearRef.current(event.results[i][0].transcript); };
-      instance.onend = () => { setListening(false); if (active.current && !speaking.current && !muted.current) setTimeout(() => { if (recognizer.current===instance && active.current && !speaking.current && !muted.current) { try { instance.start(); setListening(true); } catch { /* ya escucha */ } } }, 150); };
-      instance.onerror = event => { if(recognizer.current!==instance||!active.current)return; if (event.error === "not-allowed" || event.error === "service-not-allowed") { setError("El navegador no autorizó el micrófono. Puedes escribir las respuestas abajo."); active.current = false; release.current?.();release.current=undefined; } };
+      instance.lang = "es-CL"; instance.continuous = true; instance.interimResults = true;
+      const current = () => recognizer.current === instance && active.current;
+      const allowed = () => current() && !speaking.current;
+      const answer=new PerioTurn(()=>{if(allowed()&&!muted.current)void hearRef.current("",false,true);});
+      turn.current=answer;
+      instance.onnomatch=()=>{if(allowed()&&!muted.current){session.current?.note("noise");setHeard("Sonido sin palabras reconocibles.");answer.speech();answer.endSpeech(240);}};
+      instance.onspeechstart=()=>{if(allowed()&&!muted.current)answer.speech();};
+      instance.onspeechend=()=>{if(allowed()&&!muted.current)answer.endSpeech();};
+      instance.onaudiostart = () => { if (allowed()) {session.current?.note("capture");setListening(true);} };
+      instance.onaudioend = () => { if (current()) setListening(false); };
+      instance.onresult = event => {
+        if(!allowed())return;
+        const finals:string[]=[];
+        for(let i=event.resultIndex;i<event.results.length;i++){
+          const item=event.results[i],words=item[0].transcript.trim();
+          if(!words)continue;
+          if(item.isFinal)finals.push(words);
+          else if(!muted.current){answer.speech();answer.endSpeech(1800);}
+        }
+        const words=finals.join(" ");
+        if(!words||muted.current&&!isPerioResume(words)||!answer.final())return;
+        void hearRef.current(words);
+      };
+      instance.onend = () => {
+        if (!current()) return;
+        setListening(false);
+        if(allowed()&&!answer.endSpeech(240)){const generation=answer.generation;setTimeout(()=>{if(allowed()&&generation===answer.generation)listen();},150);}
+      };
+      instance.onerror = event => { if (!current()) return; setListening(false); if(event.error==="no-speech"){session.current?.note("silence");setHeard("Sin voz detectada. Espero la misma respuesta.");}
+        if(event.error==="no-match"||event.error==="nomatch")session.current?.note("noise");
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") { setError("El navegador no autorizó el micrófono. Puedes escribir las respuestas abajo."); active.current = false; release.current?.();release.current=undefined; } };
       recognizer.current = instance;
     } else setError("Este navegador no reconoce voz en vivo (funciona en Chrome). Puedes escribir las respuestas abajo o usar el dictado libre.");
     const begin = guideStart(statuses, firstName, mode === "all" ? undefined : target, mode === "only");
@@ -257,9 +332,9 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     const current = stateRef.current;
     controlsRef.current = {
       authorize: () => { if (current && !current.done) authorize(current.order[current.index]); },
-      command: word => { void hear(word); },
+      command: word => { void hear(word,true); },
       toggleMute: toggleVoice,
-      stop: () => { void hear("terminar"); },
+      stop: () => { void hear("terminar",true); },
     };
   });
   useEffect(() => {
@@ -286,7 +361,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   </div>;
 
   const tooth = state.order[state.index];
-  const command = (word: string) => () => hear(word);
+  const command = (word: string) => () => hear(word,true);
   return <div data-perio-guide className="mb-3 rounded-lg border-2 border-[#594775] bg-white p-3" aria-live="polite">
     {state.done ? <div className="space-y-2">
       <p className="text-sm font-semibold text-[#38304a]">Dictado guiado terminado</p>
@@ -300,7 +375,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     </div> : <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-2xl font-bold leading-none text-[#38304a]">Pieza {formatFdi(tooth)} <span className="text-xs font-medium text-[#646072]">{state.index + 1} de {state.order.length}</span></p>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${state.paused ? "bg-amber-100 text-amber-900" : listening ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{state.paused ? "En pausa" : listening ? "Escuchando" : "Hablando…"}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${state.paused ? "bg-amber-100 text-amber-900" : listening ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-700"}`}>{state.paused ? "En pausa" : listening ? "Escuchando" : "Esperando audio"}</span>
       </div>
       {state.step === "await" && <div className="rounded-md border border-amber-300 bg-amber-50 p-2">
         <Button type="button" autoFocus onClick={() => authorize(tooth)} className="w-full bg-[#ef895f] text-base font-semibold text-[#38304a] hover:bg-[#e67a4d]">Autorizar pieza {formatFdi(tooth)}</Button>
@@ -308,8 +383,8 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
       </div>}
       <p className="text-sm font-semibold text-[#594775]">{stepLabel(state, tooth)}{state.step === "site" && <span className="font-normal text-[#646072]"> · sitio {guideSite(state.pos) + 1} de 6</span>}</p>
       {state.noisy && <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
-        <p className="font-semibold">Hay mucho ruido o varias voces: no puedo escuchar bien.</p>
-        <p className="mt-0.5">Dejé de escuchar para no anotar datos equivocados. Reintenta cuando el ambiente esté tranquilo, o escribe el valor abajo para completar la pieza {formatFdi(tooth)}.</p>
+        <p className="font-semibold">Mediciones en pausa tras tres intentos.</p>
+        <p className="mt-0.5">Di «reanuda» o escribe el valor de la pieza {formatFdi(tooth)}.</p>
         <Button type="button" size="sm" className="mt-1.5 bg-[#594775] text-white hover:bg-[#4b3b62]" onClick={command("reintentar")}><Mic className="size-3.5" /> Reintentar escucha</Button>
       </div>}
       {said && <div className="space-y-1 rounded-md bg-[#fbf8f5] p-2 text-xs text-[#4b3f5e]">{said.split("\n").filter(Boolean).map((line, i, all) => <p key={i} className={i === all.length - 1 && all.length > 1 ? "font-semibold text-[#38304a]" : ""}>{i === 0 && <strong>Aplicación: </strong>}{line}</p>)}</div>}

@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Guía periodontal y cesión de voz · 1 de enero de 2027
+
+La guía espera captura real y registra en el mismo recorrido la reserva, el estado de las pistas de Niza y la devolución. Una pista ausente no prueba silencio. Tras tres fallos se pausa la medición y solo una orden clara reanuda la entrada de valores por voz. Un fragmento provisional nunca se anota. En PC se intenta una vez el respaldo del turno actual si hay audio disponible. Android e iOS mantienen una única captura y solicitan repetir si falta el final. Los clips de PC con consentimiento previo son solo para reproducción privada en Simulación, fuera de los ensayos automáticos.
+
+Antes de fusionar, ejecutar el control completo y probar voz real en Android e iPhone con datos sintéticos. Iniciar la guía con Niza activa, responder inmediatamente y tras silencio, dictar tres veces más valores de los admitidos, comprobar que la pausa ignora números y una negativa, decir «reanuda», comprobar un solo avance y terminar. Verificar ambas pistas en espera y el retorno sin órdenes atrasadas. No guardar exámenes.
+
 ## Consentimiento de Niza y revisión vigente · 1 de enero de 2027
 
 El recorrido 2e84f8cd mostró dos problemas. El filtro descartaba «Autorizo» y una respuesta válida podía acabar en otra pregunta. Voz, chat y recuperación usan el mismo criterio para la frase completa. Mostrar en pantalla, dudar, rectificar o negar no autoriza. La aprobación vale para una sola revisión en el contexto que la originó. Una corrección de datos requiere la nueva propuesta. Si el gestor repite la preparación equivalente se conserva la revisión, incluido el caso de transcripción tardía. Siguen vigentes los controles de permisos, caducidad, ficha, comprobante y relectura.

@@ -145,6 +145,18 @@ function reports(){
   }
   return queue;
 }
+export function periodontalObservation(flow:string,stage:Extract<AudioStage,`audio_perio_${string}`>,elapsed=0){
+  try{
+    const ms=Math.min(300000,Math.max(0,Math.round(elapsed)));
+    const event:Operation={id:crypto.randomUUID(),flow,at:Date.now(),
+      build:typeof __BUILD_TIME__==="string"?Date.parse(__BUILD_TIME__):0,
+      ...device(navigator.userAgent,navigator.maxTouchPoints),mode:"screen",tool:"audio_route_check",
+      result:"read",signal:"none",ms,points:[{stage,code:"ok",ms}],requested:0,confirmed:0,checked:null};
+    reports().push(event);
+    return event;
+  }catch{return undefined;}
+}
+
 export function connectReports(){
   const flush=()=>{try{void reports().flush();}catch{/* No interferir con la ficha. */}};
   flush();
