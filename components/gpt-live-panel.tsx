@@ -2645,7 +2645,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const voiceReview=voiceInput&&reviewCall;
               const speechPending=()=>pendingClinicalSpeech(item.name,budgetTranscriptFinalRef.current,
                 transcriptFreshRef.current,phraseDone(850),inputTurns.finalContradicted());
-              if(voiceInput&&speechPending()&&turnIsCurrent()&&!responseOutdated()){
+              if(voiceInput&&!!utteranceRef.current.trim()&&speechPending()&&turnIsCurrent()&&!responseOutdated()){
                 await speechSignal.wait(()=>turnIsCurrent()&&uninterrupted()&&!responseOutdated()&&
                   !inputTurns.finalContradicted()&&speechPending(),1500);
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
@@ -3135,7 +3135,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(voiceInput&&item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current&&
                 !isBudgetDisplayRequest(utteranceRef.current,hasDraftContext())&&sameTurnAtCall()){
                 await speechSignal.wait(()=>sameTurnAtCall()&&uninterrupted()&&!uiPausedRef.current&&
-                  !budgetTranscriptFinalRef.current&&!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext()),850);
+                  !budgetTranscriptFinalRef.current&&(!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext())||
+                    !phraseDone()&&!canViewDraft()),1500);
                 if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
               }
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
@@ -3263,7 +3264,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(uiPausedRef.current&&!uiPaused&&["get_screen_state","look_at_screen","list_buttons"].includes(item.name))
                 observe("pause_inspect","ok");
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
-              if(voiceInput&&!lateConfirmationStop&&speechPending()&&!replay){
+              if(voiceInput&&!lateConfirmationStop&&speechPending()&&!replay&&
+                (inputTurns.finalContradicted()||!!utteranceRef.current.trim()&&!reviewStands()&&!directReview)){
                 lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
                   message:"La indicación cambió o sigue en curso. No se guardó ningún cambio con esta llamada."};
               }
