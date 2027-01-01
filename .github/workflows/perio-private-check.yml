@@ -1,4 +1,4 @@
-name: Ensayo aislado periodontal
+name: Laboratorio integral de SpeakDent
 on:
   push:
     branches: [qa/perio-replay-private]

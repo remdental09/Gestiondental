@@ -65,7 +65,8 @@ export async function POST(request:Request){
       const {entries,runs}=access.remote
         ? {...await vault.list(),runs:await readRuns(bucket,owner)}
         : await syncExamples(bucket,owner,vault);
-      return json({canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
+      const matrix=!access.remote&&consent?await vault.note("matrix"):null;
+      return json({matrix:matrix?JSON.parse(matrix):undefined,canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
     }
     if(action==="enable"){
       if(body?.consent!==true)return fail(400);
@@ -73,7 +74,7 @@ export async function POST(request:Request){
       if(!consent)await vault.note("consent",JSON.stringify(record));
       return json({ok:true});
     }
-    if(action==="disable"){await vault.dropNote("consent");return json({ok:true});}
+    if(action==="disable"){await vault.dropNote("consent");await vault.dropNote("matrix");return json({ok:true});}
     if(action==="clear"){await dropAll(bucket,owner,vault);return json({ok:true});}
     if(!evidenceId(body?.id)||!Number.isSafeInteger(body.at))return fail(400);
     const entry={id:body.id,at:Number(body.at)};
@@ -91,7 +92,7 @@ export async function POST(request:Request){
     }
     if(action==="replay"){
       const run=(await readRuns(bucket,owner)).find(r=>r.id===entry.id&&r.at===entry.at);
-      if(!run||record.clips.reply)return fail(409);
+      if(!run||run.device||record.clips.reply)return fail(409);
       if(!await claim(bucket,"replay/"+owner,String(Math.floor(Date.now()/20000))))return fail(429);
       const done=await replay(config,owner,vault,{email:user.email,personal,space:user.userId,since:0},run,await currentRehearsal(config,personal));
       await saveRun(bucket,owner,done);

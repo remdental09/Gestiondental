@@ -1,5 +1,6 @@
-import {planPerio} from "../lib/perio-replay.ts";
-import {runPerioNight} from "./perio-night.ts";
+import {referenceShape} from "./niza-lab-reference.ts";
+import {planJourney,catalogName} from "../lib/niza-integral.ts";
+import {runIntegralNight} from "./perio-night.ts";
 import {incidentVault,purgeVoiceIncidents} from "../lib/niza-audio-vault.ts";
 import {readRecording,reviewOnly,type Entry} from "../lib/niza-audio-incident.ts";
 import {budgetPdfDigest} from "../lib/budget-document-proof.ts";
@@ -52,6 +53,7 @@ export async function dropAll(bucket:R2Bucket,owner:string,vault:Vault){
     for(const e of entries)await vault.remove(e);
   }
   for(const run of await readRuns(bucket,owner))await dropRun(bucket,owner,run);
+  await vault.dropNote("matrix");
 }
 export async function purgeLibrary(bucket:R2Bucket,now=Date.now()){
   await purgeVoiceIncidents(bucket,now,librarySpace);
@@ -74,7 +76,7 @@ export async function currentRehearsal(env:LabEnv,personal:string):Promise<Rehea
   const catalog=await clinicalFunctions(personal,{vademecum}),intelligence=liveIntelligence(flags);
   const date=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
   return async (expected,perioPlatform)=>{
-    const engine=engineFor(expected);
+    const engine=engineFor(catalogName(expected));
     return {tools:engineTools(catalog,engine),instructions:nizaInstructions(engine,{vademecum,perioPlatform,engines:false,mode:"manos"},date),intelligence};
   };
 }
@@ -119,21 +121,36 @@ export async function replayNight(env:LabEnv,at:number,rehearsal=currentRehearsa
         const vault=await libraryVault(env,owner),who=await readConsent(vault);
         if(!who||!isDeveloperEmail(who.email,env.DEVELOPER_EMAILS))continue;
         const {entries,runs}=await syncExamples(env.BUCKET,owner,vault);
-        // Autorización específica del titular para ensayar respuestas y muestras de la guía.
+        // Autorización específica del titular para ensayar recorridos de voz y respuestas contextualizadas.
         const personal=isDeveloperEmail(who.email)&&owner===await libraryOwner(who.personal);
-        const batch=personal?planPerio(entries,runs,who.since,buildNow(),nightlyRuns/2):[];
+        const manual=pickForNight(runs.filter(r=>r.manual&&r.at>=who.since),buildNow(),nightlyRuns);
+        const batch=personal?planJourney(entries,runs,who.since,buildNow(),nightlyRuns-manual.length):[];
         const reserved=new Set(batch.map(r=>r.id));
-        const picked=pickForNight(runs.filter(r=>!reserved.has(r.id)),buildNow(),nightlyRuns-batch.length);
-        if(!picked.length&&!batch.length)continue;
+        const picked=personal?manual:pickForNight(runs.filter(r=>r.at>=who.since&&!reserved.has(r.id)),buildNow(),nightlyRuns-batch.length);
+        if(!personal&&!picked.length&&!batch.length)continue;
+        let reference:number|undefined;
         const rehearse=await rehearsal(env,who.personal);
-        if(batch.length)total+=await runPerioNight(env,owner,who,batch,buildNow(),r=>vault.open(r),
+        if(batch.length)total+=await runIntegralNight(env,owner,who,batch,buildNow(),r=>vault.open(r),
           async()=>{const current=await readConsent(vault);return current?.since===who.since&&current.personal===who.personal&&current.space===who.space;},
-          r=>saveRun(env.BUCKET,owner,r),rehearse,lab);
+          r=>saveRun(env.BUCKET,owner,r),rehearse,lab,undefined,undefined,undefined,id=>{reference=id;});
+        if(personal)try{
+          const {matrix,profiles}=await import("../lib/niza-integral-matrix.ts");
+          const current=await readConsent(vault);
+          if(current?.since===who.since&&current.space===who.space){
+            const shape=reference?await referenceShape(env.DB,who.space,reference):null;
+            const reports=[];
+            for(const profile of profiles)reports.push(await matrix(profile,shape??{}));
+            if((await readConsent(vault))?.since===who.since)
+              await vault.note("matrix",JSON.stringify({at,build:buildNow(),reports}));
+          }
+        }catch{/* Un fallo de diagnóstico no bloquea las órdenes restantes. */}
         // De a tres: el audio se envía en tiempo real y la pasada tiene un límite de 15 minutos.
         for(let i=0;i<picked.length;i+=3)await Promise.all(picked.slice(i,i+3).map(async run=>{
           // Si retiró el permiso o borró el audio a mitad de camino, no se envía.
-          if(!await readConsent(vault))return;
-          await saveRun(env.BUCKET,owner,await replay(env,owner,vault,who,run,rehearse,lab));total++;
+          if((await readConsent(vault))?.since!==who.since)return;
+          const done=await replay(env,owner,vault,who,run,rehearse,lab);
+          if((await readConsent(vault))?.since!==who.since||!await vault.open(run))return;
+          await saveRun(env.BUCKET,owner,done);total++;
         }));
       }catch{/* Una cuenta no detiene a las demás. */}
     }

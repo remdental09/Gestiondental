@@ -40,7 +40,7 @@ export function engineFor(tool:string):NizaEngine{
   return !homes.length||homes.includes("directo")?"directo":NIZA_ENGINES.find(e=>homes.includes(e))??"directo";
 }
 
-export const outcomes={incomplete:"Falta contexto para comparar",ok:"Eligió la acción correcta",step:"Empezó por una consulta previa",other:"Eligió otra acción",
+export const outcomes={incomplete:"Sin referencia concluyente",ok:"Eligió la acción correcta",step:"Empezó por una consulta previa",other:"Eligió otra acción",
   none:"No eligió ninguna acción",error:"No se pudo simular"};
 export type Outcome=keyof typeof outcomes;
 export function score(expected:string,heard:string|undefined):Outcome{
@@ -49,22 +49,33 @@ export function score(expected:string,heard:string|undefined):Outcome{
   return support.has(heard)||heard==="find_patient"||sharedReads.has(heard)?"step":"other";
 }
 
-export type Run={previousFields?:"match"|"different";fields?:"match"|"different"|"missing";perio?:Operation["platform"];id:string;at:number;expected:string;manual:boolean;heard?:string;outcome?:Outcome;previous?:Outcome;build:number;ranAt:number};
+import type {Audit} from "./niza-integral.ts";
+export type Run=Audit&{device?:Operation["platform"];previousFields?:"match"|"different";fields?:"match"|"different"|"missing";perio?:Operation["platform"];id:string;at:number;expected:string;manual:boolean;heard?:string;outcome?:Outcome;previous?:Outcome;build:number;ranAt:number};
 const id=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const outcome=(v?:string):Outcome|undefined=>v&&Object.hasOwn(outcomes,v)?v as Outcome:undefined;
 /** Metadatos sin palabras, nombres ni cuenta: solo nombres de funciones y horas. */
-export const runMeta=(r:Run):Record<string,string>=>({...(r.perio?{perio:r.perio,...(r.previousFields?{previousFields:r.previousFields}:{}),...(r.fields?{fields:r.fields}:{})}:{}),expected:r.expected,manual:r.manual?"1":"0",heard:r.heard??"",
+export const runMeta=(r:Run):Record<string,string>=>({
+  ...(r.device?{device:r.device,guard:r.guard??"missing",verified:r.verified?"1":"0",collision:r.collision?"1":"0",
+    linked:String(r.linked??0),retries:String(r.retries??0)}:{}),
+  ...(r.perio?{perio:r.perio}:{}),...(r.device||r.perio?{...(r.previousFields?{previousFields:r.previousFields}:{}),...(r.fields?{fields:r.fields}:{})}:{}),expected:r.expected,manual:r.manual?"1":"0",heard:r.heard??"",
   outcome:r.outcome??"",previous:r.previous??"",build:String(r.build),ranAt:String(r.ranAt)});
 export function readRun(name:string,m?:Record<string,string>):Run|null{
   const at=Number(name.slice(0,13)),key=name.slice(14);
   if(!m||!Number.isSafeInteger(at)||!id.test(key)||!isTool(m.expected))return null;
-  return {...(m.previousFields==="match"||m.previousFields==="different"?{previousFields:m.previousFields}:{}),...(m.fields==="match"||m.fields==="different"||m.fields==="missing"?{fields:m.fields}:{}),...(m.perio==="pc"||m.perio==="android"||m.perio==="ios"?{perio:m.perio}:{}),id:key,at,expected:m.expected,manual:m.manual==="1",heard:isTool(m.heard)?m.heard:undefined,
+  const audit:Audit&Pick<Run,"device">={};
+  if(m.device==="pc"||m.device==="android"||m.device==="ios"){
+    audit.device=m.device;
+    audit.guard=m.guard==="safe"||m.guard==="read"||m.guard==="review"?m.guard:"missing";
+    audit.verified=m.verified==="1";audit.collision=m.collision==="1";
+    audit.linked=Math.max(0,Math.min(64,Number(m.linked)||0));audit.retries=Math.max(0,Math.min(64,Number(m.retries)||0));
+  }
+  return {...audit,...(m.previousFields==="match"||m.previousFields==="different"?{previousFields:m.previousFields}:{}),...(m.fields==="match"||m.fields==="different"||m.fields==="missing"?{fields:m.fields}:{}),...(m.perio==="pc"||m.perio==="android"||m.perio==="ios"?{perio:m.perio}:{}),id:key,at,expected:m.expected,manual:m.manual==="1",heard:isTool(m.heard)?m.heard:undefined,
     outcome:outcome(m.outcome),previous:outcome(m.previous),build:Number(m.build)||0,ranAt:Number(m.ranAt)||0};
 }
 
 /** Resumen que alimenta la mejora: qué acierta, qué confunde y qué dejó de funcionar con la versión nueva. */
 export function libraryReport(runs:Run[]){
-  const done=runs.filter(r=>!r.perio&&r.outcome&&r.outcome!=="error");
+  const done=runs.filter(r=>!r.perio&&r.outcome&&r.outcome!=="error"&&r.outcome!=="incomplete");
   const confusions=new Map<string,{expected:string;heard:string;count:number}>();
   for(const r of done)if(r.outcome==="other"||r.outcome==="none"){
     const heard=r.heard??"",key=r.expected+"/"+heard,item=confusions.get(key)??{expected:r.expected,heard,count:0};
@@ -81,5 +92,5 @@ export type LibraryReport=ReturnType<typeof libraryReport>;
 /** Primero lo que falló, luego lo que nunca se probó. Lo ya probado con esta versión no vuelve a gastar. */
 export function pickForNight(runs:Run[],build:number,limit:number){
   const rank=(r:Run)=>!r.ranAt?1:r.outcome==="ok"?2:0;
-  return runs.filter(r=>!r.perio&&(!r.ranAt||r.build!==build||r.outcome==="error")).sort((a,b)=>rank(a)-rank(b)||b.at-a.at).slice(0,limit);
+  return runs.filter(r=>!r.device&&!r.perio&&(!r.ranAt||r.build!==build||r.outcome==="error")).sort((a,b)=>rank(a)-rank(b)||b.at-a.at).slice(0,limit);
 }
