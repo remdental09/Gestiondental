@@ -3,6 +3,7 @@
 // enmarcada un momento. Solo dibuja en una capa aparte: no toca los elementos de la app, no recibe clics y no cambia datos.
 // Apagado por defecto; el panel lo enciende solo en el computador, en modo con pantalla y con la conversación abierta.
 
+import { interruptUiWaits } from "./live-ui-wait.ts";
 import { isMobilePhoneBrowser } from "./live-call-interruption.ts";
 
 export type ShowcaseKind = "click" | "write" | "point" | "close";
@@ -52,7 +53,6 @@ function manualControl(event: Event) {
 }
 
 /** «Detener», el control tomado a mano o el cierre anulan el clic que esperaba al puntero, aunque luego se reanude. */
-import { interruptUiWaits } from "./live-ui-wait.ts";
 export function cancelPendingAct(): void {
   interruptUiWaits();
   ++cancelled;
@@ -247,7 +247,8 @@ export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<bool
   if (frame) cancelAnimationFrame(frame);
   const travel = paint(true);
   if (kind === "click" || kind === "close") {
-    if (travel) await waitForTravel(travel);
+    // Incluso sin viaje, una pausa en el mismo turno debe invalidar el clic.
+    await waitForTravel(travel);
     return turn === cancelled && showcaseActive() && el.isConnected;
   }
   return turn === cancelled;
