@@ -47,3 +47,24 @@ test("Otra ficha, otro flujo, permiso revocado o fecha distinta impiden reproduc
  const bytes=new Uint8Array(await packRecording(info,rec.clips).arrayBuffer());
  assert.equal((await compareJourneys([e],[e],0,{...h,open:async()=>bytes},12)).sent,0);
 });
+
+import {liveLab} from "../lib/niza-live-lab.ts";
+test("El comparador conserva el cierre tardío, transmite el segmento completo y no devuelve acciones",async()=>{
+ const events={},sent=[],decisions=[];
+ const emit=m=>events.message({data:JSON.stringify(m)});
+ const socket={accept(){},close(){},addEventListener(n,f){events[n]=f;},send(raw){
+  const m=JSON.parse(raw);sent.push(m.type);
+  if(m.type==="session.start")queueMicrotask(()=>emit({type:"session.started",session:{model:"gpt-live-1.2"}}));
+  if(m.type==="session.input_audio.append"&&sent.length===2)queueMicrotask(()=>{
+   emit({type:"session.input_transcript.delta",delta:"inicio"});
+   emit({type:"response.output_item.done",item:{type:"function_call",name:"mark_teeth",arguments:"{}"}});
+   emit({type:"session.input_transcript.done",transcript:"corrección"});
+  });
+  if(m.type==="session.close")queueMicrotask(()=>emit({type:"session.closed",session:{model:"gpt-live-1.2"}}));
+ }};
+ const kind={instructions:"",intelligence:{model:"test"},tools:[{name:"mark_teeth"}],observeDecision:(...x)=>decisions.push(x)};
+ const result=await liveLab("test","test",new Uint8Array(9600),kind,null,{platform:"pc",browser:"edge"},async()=>({status:101,webSocket:socket}));
+ assert.equal(result.closed,true);assert.equal(sent.filter(x=>x==="session.input_audio.append").length,17);
+ assert.deepEqual([...new Set(sent)],["session.start","session.input_audio.append","session.close"]);
+ assert.deepEqual(decisions,[["mark_teeth","{}","corrección","inicio",false,false]]);
+});

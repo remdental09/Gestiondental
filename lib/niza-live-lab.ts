@@ -39,9 +39,9 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
    socket=ws;
  }catch{return {state:"connection"};}
  const rehearsal=typeof kind!=="string"&&"tools" in kind?kind:undefined;
- let words="",withdrawn=false,picked:string|undefined,decisionArgs="",initial="",final=false,quiet=false,lastWord=0,ended=false;
+ let ambiguous=false,words="",withdrawn=false,picked:string|undefined,decisionArgs="",initial="",final=false,quiet=false,lastWord=0,ended=false;
  const result=await new Promise<Verdict>(resolve=>{
-   let matched=false,started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0,ambiguous=false;
+   let matched=false,started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0;
    let stream:ReturnType<typeof setInterval>|undefined,grace:ReturnType<typeof setTimeout>|undefined;
    let state:Verdict["state"]="timeout";
    const end=(closed=false,seconds?:number)=>{
