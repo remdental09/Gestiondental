@@ -26,13 +26,18 @@ export function confirmedDictationFailure(value:Data) {
     value.saved===false && typeof value.reviewId==="string" && !!value.reviewId.trim() && !contradictory(value);
 }
 
+export function verifiedMark(v:Data){
+  return v.saved===true&&v.verified===true&&!contradictory(v)&&
+    (v.total==null&&v.applied==null||positive(v.total)&&v.total===v.applied);
+}
+
 export function checkedAnnouncement(name:string,output:string,request:Data){
   if(name==="save_clinical_review"||name==="mark_teeth"){
     try{
       const v=JSON.parse(output);
       if(v?.saved!==true)return output;
       const same=v.patientId==null||request.patientId==null||v.patientId===request.patientId;
-      const complete=name!=="mark_teeth"||v.total==null||positive(v.total)&&v.total===v.applied;
+      const complete=name!=="mark_teeth"||verifiedMark(v);
       const confirmed=same&&complete&&v.verified===true&&!contradictory(v);
       // Conservar el comprobante original. El alcance de la respuesta verbal
       // termina en esta acción aunque haya una segunda pregunta en el turno.
