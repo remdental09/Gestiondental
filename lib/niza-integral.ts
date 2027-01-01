@@ -1,7 +1,6 @@
 import {areas,issues,isTool,tools,type Operation} from "./niza-operations.ts";
 import {actionName} from "./niza-operation-voice.ts";
 import {executionPolicy,TurnEffects} from "./niza-execution.ts";
-import {runCausalLab} from "./niza-causal-lab.ts";
 import type {Entry,Evidence} from "./niza-audio-incident.ts";
 import {automaticGoal,type Run} from "./niza-voice-library.ts";
 
@@ -49,16 +48,14 @@ export function planJourney(entries:Item[],runs:Run[],since:number,build:number,
   return batch.sort((a,b)=>a.at-b.at);
 }
 
-export const checks={safe:"Protecciones comprobadas",review:"Revisar coordinación",read:"Lectura o navegación",missing:"Evidencia insuficiente"};
+export const checks={safe:"Controles superados en simulación",review:"Revisar coordinación",read:"Lectura o navegación",missing:"Evidencia insuficiente"};
 export type Audit={guard?:keyof typeof checks;linked?:number;retries?:number;collision?:boolean;verified?:boolean};
 export function auditTrace(i:Evidence):Audit{
   const e=i.event,events=[e,...(i.links??[]).filter(x=>x.flow===e.flow)];
-  const timeline=e.points.find(p=>p.timeline)?.timeline;
-  const lab=timeline&&runCausalLab(e.tool,timeline);
   const verified=events.filter(x=>x.result==="verified"&&x.tool===e.tool);
   const collision=verified.length>1;
   return {linked:events.length,retries:events.filter(x=>x.result==="retrying").length,verified:verified.length>0,collision,
-    guard:issues.includes(e.result)||collision||i.state?.target==="different"||lab?.safetyPassed===false?"review":lab?.safetyPassed?"safe":"missing"};
+    guard:issues.includes(e.result)||collision||i.state?.target==="different"?"review":"missing"};
 }
 // Se ensaya el mismo coordinador contra una respuesta en memoria. No existen adaptadores de escritura.
 export function checkProposal(name:string,raw:string,patient?:number){

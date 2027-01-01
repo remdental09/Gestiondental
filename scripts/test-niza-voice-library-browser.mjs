@@ -7,10 +7,12 @@ import {goalChoices,libraryReport} from "../lib/niza-voice-library.ts";
 const require=createRequire(import.meta.url),{chromium}=require("playwright-core"),{build}=require("esbuild");
 const {outputFiles:[app]}=await build({stdin:{contents:`
  import {GptLivePanel} from './components/gpt-live-panel';
+ import {FlowEvidence} from './components/niza-voice-library';
  import SimulationPage from './app/desarrollador/simulacion/page';
  import {createRoot} from 'react-dom/client';
  const root=createRoot(document.querySelector('#app'));
  window.showPanel=(ready=true)=>root.render(<GptLivePanel browserDeveloper={ready} taskScope={"a".repeat(64)} floating recordsReady screen={{section:'Pacientes',tab:'Evoluciones',patient:'Ficha Ficticia',patientId:101}}/>);
+ window.showFlow=flow=>root.render(<FlowEvidence flow={flow}/>);
  window.showCenter=()=>root.render(<SimulationPage/>);
 `,loader:"tsx",resolveDir:process.cwd()},write:false,bundle:true,jsx:"automatic",tsconfig:"tsconfig.json",
  define:{"process.env":"{}","process.env.NODE_ENV":'"production"',__BUILD_TIME__:'"2026-12-25T19:23:00Z"'},
@@ -45,6 +47,11 @@ async function run(name,allowed){
         assert.ok(r&&receipts.has(r.info.event.id+r.info.event.result),"audio válido y con acuse");
         if(++attempts===1&&name==="Android")return route.fulfill({status:503,body:"{}"});
         stored.push({body,info:r.info});return json({ok:true});
+      }
+      if(action==="evidence"){
+        const e=stored[0].info.event;
+        assert.deepEqual(req.postDataJSON(),{id:e.flow});
+        return json({runs,entries:[{id:e.id,at:e.at,meta:{tool:e.tool,result:e.result,platform:e.platform}}]});
       }
       if(action==="enable"){assert.equal(req.postDataJSON().consent,true);on=true;return json({ok:true});}
       if(action==="open"&&!failedOpen){failedOpen=true;return route.fulfill({status:503,body:"{}"});}
@@ -117,7 +124,7 @@ async function run(name,allowed){
     const row=box.locator("details.record > summary").first(),held=()=>page.evaluate(async()=>(await navigator.locks.query()).held.some(l=>l.name==="speakdent-niza-voice"&&l.mode==="exclusive"));
     await row.click();await box.getByText("No se pudo abrir la grabación.").waitFor();
     assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
-    await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await row.click();await row.click();await box.locator("details.record[open] p").filter({hasText:stored[0].info.live}).first().waitFor();
     await box.locator("audio").first().evaluate(async el=>{
       el.muted=true;await el.play();
       if(!(el.duration>0.1))throw Error("Audio sin duración");
@@ -136,9 +143,14 @@ async function run(name,allowed){
     const result=box.getByLabel("Resultado",{exact:true});
     await result.selectOption("blocked");assert.equal(await row.count(),0);
     await result.selectOption(stored[0].info.event.result);
-    await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await row.click();await box.locator("details.record[open] p").filter({hasText:stored[0].info.live}).first().waitFor();
     assert.equal(await box.getByRole("button",{name:/Eliminar|Dejar de grabar|Simular ahora/}).count(),0);
     if(shots)await box.screenshot({path:shots+"/grabaciones-"+name+".png"});
+    await page.evaluate(flow=>window.showFlow(flow),stored[0].info.event.flow);
+    const evidence=page.getByRole("region",{name:"Voz del recorrido"});
+    await evidence.locator("summary").first().click();
+    await evidence.locator("audio").first().waitFor();
+    assert.equal(await evidence.getByRole("button",{name:/Eliminar|Simular ahora|Usar como ejemplo/}).count(),0);
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"sin desplazamiento lateral");
   assert.deepEqual(errors,[]);await page.close();

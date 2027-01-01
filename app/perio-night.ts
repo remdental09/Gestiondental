@@ -15,8 +15,7 @@ export async function runIntegralNight(env:LabEnv,owner:string,who:Consent,batch
   open:(r:Run)=>Promise<Uint8Array|null>,active:()=>Promise<boolean>,save:(r:Run)=>Promise<void>,
   rehearse:Rehearse,lab:typeof liveLab,listen=transcribeDentalAudio,
   allowed=()=>aiAllowed(env.DB,who.personal,limitsFor({...env},who.email),"audio"),
-  usage=async(seconds:number)=>{await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:seconds});},
-  onReference?:(id:number)=>void){
+  usage=async(seconds:number)=>{await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:seconds});}){
   const evaluate=newJourney();
   let sent=0;
   for(const run of batch){
@@ -31,9 +30,8 @@ export async function runIntegralNight(env:LabEnv,owner:string,who:Consent,batch
       Object.assign(result,auditTrace(info));
       const patient=info.state?.target==="match"?info.state.patientId:undefined;
       const scoped=!!patient&&await referenceAllowed(env,who.space,patient);
-      if(scoped&&patient)onReference?.(patient);
       // Las respuestas de otra ficha nunca amplían el permiso de órdenes independientes.
-      if(!scoped&&(patient||record.clips.reply&&!run.perio)){
+      if(!scoped&&(patient||record.clips.reply)){
         if(await active()&&await open(run))await save({...result,outcome:"incomplete"});
         continue;
       }

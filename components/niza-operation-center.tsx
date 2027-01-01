@@ -11,6 +11,7 @@ import {EngineHealth} from "./niza-engine-health";
 import { NizaImpact } from "./niza-impact";
 import { SidebandPilot } from "./niza-sideband-pilot";
 import { NizaVisualIncidents } from "./niza-visual-incidents";
+import { FlowEvidence } from "./niza-voice-library";
 import { NizaVoiceIncidents } from "./niza-voice-incidents";
 
 import { incident } from "@/lib/niza-incident";
@@ -221,6 +222,7 @@ export function NizaOperationCenter(){
         <div className="nd-line"><h4>{flow?"Recorrido "+flow.slice(0,8):"Últimas operaciones"}</h4>
           {flow&&<button type="button" onClick={()=>setFlow("")}>Volver a resultados</button>}</div>
         {flow&&<p className="nd-meta">Todas las etapas de este recorrido, incluso fuera del filtro actual. El identificador cambia al iniciar otra búsqueda.</p>}
+        {flow&&history&&<FlowEvidence key={flow+":"+refresh} flow={flow}/>}
         {flow&&!history&&!error&&<p role="status">Cargando recorrido…</p>}
         {rows&&<div className="nd-list">{rows.map(row=><div key={row.id}>
           <OperationRow row={row} now={report.now}/>

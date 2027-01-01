@@ -8,7 +8,7 @@ import {libraryEndpoint,libraryRetention,outcomes,type LibraryReport,type Run} f
 import {platforms,results,tools,type Tool} from "@/lib/niza-operations";
 
 type Item=Entry&{meta?:Record<string,string>};
-type Status={matrix?:{at:number;build:number;reports:{platform:keyof typeof platforms;cases:number;problems:string[];populated:string[]}[]};canReview?:boolean;shared?:boolean;on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
+type Status={canReview?:boolean;shared?:boolean;on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
 const time=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const name=(key?:string)=>key&&Object.hasOwn(tools,key)?tools[key as Tool][1]:"Ninguna acción";
 async function call(action:string,body:object={},signal?:AbortSignal){
@@ -26,7 +26,7 @@ function Clip({clip,label}:{clip?:Blob;label:string}){
   },[clip]);
   return url?<div><b>{label}</b><audio controls controlsList="nodownload" preload="none" aria-label={label} src={url}/></div>:null;
 }
-function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
+function Row({inline=false,remote,item,run,goals,onRun,onDelete}:{inline?:boolean;remote:boolean;item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
   const [record,setRecord]=useState<Recording>(),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [goal,setGoal]=useState<string>(run?.expected??""),unlock=useRef<(()=>void)|undefined>(undefined);
   const alive=useRef(true);
@@ -86,7 +86,7 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
       {run.collision&&" Hay más de una verificación en el turno. Revisar posibles duplicados."}
       {run.fields&&" Campos contrastados con la ficha · "+({match:"coinciden",different:"difieren",missing:"sin evidencia suficiente"}[run.fields])} </p>}
     {run?.outcome&&<p><b>Última simulación</b> · {outcomes[run.outcome]}{run.heard&&run.outcome!=="ok"?" · "+name(run.heard):""} · {time.format(run.ranAt)}</p>}
-    {!remote&&<>
+    {!remote&&!inline&&<>
     {!record||reviewOnly(record.info)||run?.device?null:reply?<p>Las respuestas dependen de la conversación, por eso no se simulan sueltas.</p>:<>
       <label>Acción correcta
         <select value={goal} disabled={busy} onChange={e=>setGoal(e.target.value)}>
@@ -99,6 +99,30 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
     <button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar esta grabación?"))void act(async()=>{await call("delete",key);onDelete();},"No se pudo eliminar.");}}>Eliminar</button>
     </>}
   </details>;
+}
+export function FlowEvidence({flow}:{flow:string}){
+  const [data,setData]=useState<{entries:Item[];runs:Run[]}>();
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController(),signal=controller.signal;
+    void call("evidence",{id:flow},signal).then(res=>res.json()).then(value=>{
+      if(signal.aborted)return;
+      const data=value as {entries:Item[];runs:Run[]};
+      if(!Array.isArray(data?.entries)||!Array.isArray(data?.runs))throw Error();
+      setData(data);
+    }).catch(err=>{
+      if(!signal.aborted)setError(err.message==="403"?"Audio privado no disponible para esta sesión.":"No se pudo consultar el audio del recorrido.");
+    });
+    return ()=>controller.abort();
+  },[flow]);
+  if(!data)return <p role="status">{error||"Buscando grabaciones vinculadas…"}</p>;
+  if(!data.entries.length)return <p>Sin grabaciones vinculadas disponibles para este recorrido.</p>;
+  return <section aria-label="Voz del recorrido" style={{overflowWrap:"anywhere"}}>
+    <h4>Voz del recorrido</h4>
+    {data.entries.map(item=><Row key={item.id} inline remote={false} item={item}
+      run={data.runs.find(r=>r.id===item.id&&r.at===item.at)} goals={[]} onRun={()=>{}} onDelete={()=>{}}/>)}
+    <style>{".nd .record audio{max-width:100%}.nd .record summary{cursor:pointer}.nd .record small{display:block}"}</style>
+  </section>;
 }
 export default function NizaVoiceLibrary(){
   const [remote,setRemote]=useState(false);
@@ -137,13 +161,7 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
       </>}
       {message&&<p role="status">{message}</p>}
-      <h3>Laboratorio integral de SpeakDent</h3>
-      {status.matrix&&<details><summary>Controles simulados · {time.format(status.matrix.at)}</summary>
-        {status.matrix.reports.map(x=><p key={x.platform}><b>{platforms[x.platform]}</b> · {x.cases-x.problems.length} de {x.cases} controles superados.
-          {x.problems.length>0&&" Revisar "+x.problems.join(", ")}
-          {x.populated.length>0&&" Secciones con registros en la ficha de prueba: "+x.populated.length+"."}</p>)}
-        <p>Datos sintéticos. Estos controles no prueban el micrófono físico.</p>
-      </details>}
+      <h3>Resultados de tus recorridos</h3>
       <h4>Grabaciones por módulo y dispositivo</h4>
       {integralReport(status.runs).map(x=><details key={x.label}>
         <summary>{x.label} · {x.ok} de {x.done} coincidencias · {x.regressions} posibles regresiones</summary>
