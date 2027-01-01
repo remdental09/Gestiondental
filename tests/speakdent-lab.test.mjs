@@ -35,3 +35,9 @@ test("LAB periodontal: diagnóstico y consumo privados, sin conceder administrac
   assert.ok(!labRequestAllowed("PUT","/api/live/usage"));
   assert.ok(!labRequestAllowed("POST","/api/live/voice-library"));
 });
+
+test("LAB integral privado sin acceso a audios de producción",()=>{
+ assert.ok(labRequestAllowed("GET","/ensayo-integral"));
+ assert.ok(!labRequestAllowed("POST","/ensayo-integral"));
+ for(const method of ["GET","POST"])assert.ok(!labRequestAllowed(method,"/api/live/voice-library"));
+});

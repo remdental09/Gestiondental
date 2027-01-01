@@ -29,7 +29,7 @@ export class PerioSession {
   sample(){
     const grant=this.permit;
     if(!grant||this.closed||grant.until<=Date.now())return;
-    return async (audio:Blob,words:string)=>{
+    return async (audio:Blob,words:string,guide?:import('./perio-trace.ts').GuideTrace)=>{
       let saved=false;
       try{
         if(this.closed||grant.until<=Date.now()||!audio.size||audio.size>2000000)return;
@@ -38,7 +38,7 @@ export class PerioSession {
         const decoded=await new OfflineAudioContext(1,1,16000).decodeAudioData(await audio.arrayBuffer());
         if(decoded.sampleRate!==16000||decoded.duration>15||!decoded.length)return;
         const samples=Int16Array.from(decoded.getChannelData(0),x=>Math.round(Math.max(-1,Math.min(1,x))*32767));
-        const body=packRecording({event,live:words.slice(0,4000),final:!!words,model:"",reference:"",origin:"",question:"",offer:""},
+        const body=packRecording({event,guide,live:words.slice(0,4000),final:!!words,model:"",reference:"",origin:"",question:"",offer:""},
           {order:recoveryWave([samples],samples.length)});
         const ok=await uploadIncident(grant,operationReceipt(event),body,AbortSignal.timeout(50000),libraryEndpoint);
         saved=ok;return ok;

@@ -49,7 +49,7 @@ export default function RootLayout({
   return (
     <html lang="es-CL">
       <body className="antialiased">
-        {labBuild && <div role="status" data-testid="lab-banner" className="sticky top-0 z-[100] bg-orange-700 px-3 py-2 text-center text-xs font-bold text-white sm:text-sm">SPEAKDENT LAB · PERIODONTOGRAMA · SOLO DATOS FICTICIOS</div>}
+        {labBuild && <div role="status" data-testid="lab-banner" className="sticky top-0 z-[100] bg-orange-700 px-3 py-2 text-center text-xs font-bold text-white sm:text-sm">SPEAKDENT LAB · INTEGRAL · SOLO DATOS FICTICIOS</div>}
         {children}
         <AndroidBack />
         {/* Si la página quedó de una versión anterior (tras una actualización) y no arrancó, se recarga sola una vez; antes se vuelve a pedir el archivo que falló sin caché, para reemplazar un 404 guardado por Safari. */}

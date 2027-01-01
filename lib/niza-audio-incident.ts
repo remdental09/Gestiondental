@@ -27,7 +27,9 @@ export const spokenQuestion=(text:string)=>endsWithQuestion(text)||/¿[^¿?!.]{2
 type CaptureDetail={session:string;turn:number;voiced:number;partial:string;incompatible:string;cut:""|"mixed"|"overlap"|"limit"|"interrupted"|"boundary"};
 export const reviewOnly=(info:Evidence)=>isPerioSample(info.event)||!!info.capture&&
   (info.capture.voiced<minimumVoiced||!!info.capture.cut||!!info.capture.incompatible);
+import {validGuideTrace,type GuideTrace} from "./perio-trace.ts";
 export type Evidence={
+  guide?:GuideTrace;
   capture?:CaptureDetail;
   outputBytes?:number;
   outputCut?:boolean;
@@ -74,6 +76,10 @@ export function readRecording(bytes:Uint8Array,now=Date.now(),library=false):Rec
     if(n>100000||4+n>=bytes.length)return null;
     const info:Evidence=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(4,n+4)));
     const keys=["event","model","live","final","reference","origin","question","offer","sizes"];
+    if(info&&Object.hasOwn(info,"guide")){
+      if(!library||!isPerioSample(info.event)||info.event.platform!=="pc"||!validGuideTrace(info.guide))return null;
+      keys.push("guide");
+    }
     if(info&&Object.hasOwn(info,"capture")){
       const c=info.capture;
       if(!library||!c||Object.keys(c).length!==6||!evidenceId(c.session)||!Number.isSafeInteger(c.turn)||c.turn<0||

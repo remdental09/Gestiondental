@@ -183,8 +183,11 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     if(!missing)setHeard(utterance);
     const audit=sample.current;
     const audioTask=!typed&&clip.current.recorder?takeClip():undefined;
-    if(audit&&audioTask)void audioTask.then(blob=>{if(blob)void audit(blob,utterance);});
+    
     const out = guideHear(current, utterance, firstName, typed, numbering);
+    if(audit&&audioTask)void audioTask.then(blob=>{
+      if(blob)void audit(blob,utterance,{before:current,numbering,expected:JSON.stringify([out.apply,out.records,out.markedAbsent,out.state])});
+    });
     if(out.wrongCount)session.current?.note("count");
     if(missing)session.current?.note("no_final");
     if(!typed&&!current.paused&&!out.wrongCount&&(missing||out.miss)&&audioTask){
