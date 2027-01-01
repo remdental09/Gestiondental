@@ -100,7 +100,12 @@ export async function runTrial(env:LabEnv){
             metrics.attempts=String(++attempts);
             await save("listening");
             if(!await valid())return;
-            const result=await liveLab(env.OPENAI_API_KEY!,owner,pcm,{...config,instructions:config.instructions+context,
+            const state=record.info.state!;
+            const slot="step"+attempts;
+            const safe=(s:string)=>/^(?:budgets|budget|clinical|patient|record|odontogram|periodontal|evolutions|documents|presupuestos|ficha|odontograma|periodontograma|evoluciones|documentos)$/.test(s)?s:"";
+            const probe={section:safe(state.section),tab:safe(state.tab),hasDraft:!!state.draftId&&copy[14].some(r=>r.id===state.draftId),
+              onStage:(stage:string)=>{metrics[slot]=[metrics[slot],stage].filter(Boolean).join(".").slice(0,50);}};
+            const result=await liveLab(env.OPENAI_API_KEY!,owner,pcm,{...config,probe,instructions:config.instructions+context,
               observeDecision:(name,args,words,initial,final,quiet)=>{decision={name,args,words,initial,final,quiet};}},null,e);
             await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:result.seconds??pcm.length/48000});
             metrics["api"+attempts]=result.state;

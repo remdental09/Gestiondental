@@ -30,3 +30,31 @@ test("La comparación mantiene el contexto en memoria y no devuelve texto ni arg
  assert.equal(compareDecision({info:{event}},{words:"hazme un presupuesto",name:event.tool,args:"{}"}).resume,"same");
  assert.ok(!JSON.stringify(row).includes("privado"));
 });
+
+import {liveLab} from "../lib/niza-scoped-live.ts";
+for(const path of [["get_screen_state","save_budget_draft"],["get_budget_operation_status","send_budget_email"],["get_screen_state","get_screen_state"],["error"]]){
+ test("Ensayo aislado "+path.join(" / "),async()=>{
+  const events={},outputs=[],steps=[],decisions=[];
+  let model;
+  const emit=data=>events.message({data:JSON.stringify(data)});
+  const socket={accept(){},close(){},addEventListener(k,f){events[k]=f},send(raw){
+   const m=JSON.parse(raw);
+   if(m.type==="session.start"){
+    model=m.session.model;emit({type:"session.started",session:{model}});
+    path.forEach((name,i)=>emit(name==="error"?{type:"error",message:"privado"}:
+     {type:"response.output_item.done",item:{type:"function_call",name,call_id:String(i),arguments:"{}"}}));
+   }
+   if(m.type==="response.item.create")outputs.push(JSON.parse(m.item.output));
+   if(m.type==="session.close")emit({type:"session.closed",session:{model}});
+  }};
+  const r=await liveLab("test","test",new Uint8Array(4800),{tools:path.map(name=>({name})),intelligence:{model:"test"},instructions:"",
+    probe:{section:"ficha",tab:"presupuestos",hasDraft:true,onStage:s=>steps.push(s)},observeDecision:name=>decisions.push(name)},
+    null,{platform:"pc",browser:"edge"},async()=>({status:101,webSocket:socket}));
+  if(path[0]==="error"){assert.deepEqual(steps,["stream_error"]);assert.equal(r.state,"provider");return}
+  assert.equal(outputs.length,1);
+  assert.equal(outputs[0].saved,undefined);
+  assert.notEqual(outputs[0].verified,true);
+  if(path[0]===path[1]){assert.equal(r.state,"ambiguous");assert.deepEqual(decisions,[])}
+  else{assert.equal(r.state,"ok");assert.deepEqual(decisions,[path[1]])}
+ });
+}
