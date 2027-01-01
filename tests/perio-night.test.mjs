@@ -15,7 +15,7 @@ function fixture(platform,turn=1){
  const before=guideStart({},"",16,true).state;
  const out=guideHear(before,"dos");
  const guide={before,numbering:"chile",expected:JSON.stringify([out.apply,out.records,out.markedAbsent,out.state])};
- const info={event,model:"",live:pc?"dos":"respuesta"+turn,final:true,reference:"",origin:"",offer:"",question:pc?"":"¿Continuar?",...(pc?{guide}:{capture:{session,turn,voiced:4800,partial:"",incompatible:"",cut:""}})};
+ const info={event,model:"",live:pc?"dos":"respuesta"+turn,final:true,reference:"",origin:"",offer:"",question:pc?"":"¿Continuar?",...(pc?{guide}:{state:{at:event.at,session,turn,target:"match",patientId:17,section:"",tab:""},capture:{session,turn,voiced:4800,partial:"",incompatible:"",cut:""}})};
  const entry={at:event.at,id:event.id,meta:{platform,tool:event.tool,result:event.result,...(pc?{guide:"1",review:"1"}:{reply:"1"})}};
  const run=planPerio([entry],[],since,1,6)[0];
  return {entry,run,info,clips:pc?{order:wave}:{reply:wave,question:wave}};
@@ -26,7 +26,8 @@ async function execute(items,active=async()=>true,words="dos"){
    const bytes=new Uint8Array(await packRecording(x.info,x.clips).arrayBuffer());
    assert.ok(readRecording(bytes,Date.now(),true));raw.set(x.run.id,bytes);
  }
- const n=await runPerioNight({OPENAI_API_KEY:"test"},"owner",{since},items.map(x=>x.run),2,async r=>raw.get(r.id),active,async r=>saved.push(r),
+ const n=await runPerioNight({OPENAI_API_KEY:"test",BUCKET:{head:async()=>true},
+   DB:{prepare:()=>({bind:()=>({first:async()=>({created_at:"test"}),all:async()=>({results:[]})})})}},"owner",{since,space:"test"},items.map(x=>x.run),2,async r=>raw.get(r.id),active,async r=>saved.push(r),
  async(_,platform)=>({instructions:platform}),async(_key,_owner,pcm,kind,_expected,profile)=>{
    assert.equal(pcm.length,14400);assert.ok(kind.instructions.startsWith(profile.platform));
    calls.push([profile.platform,JSON.parse(kind.context)]);return {state:"ok",picked:"save_periodontal_exam",closed:true};
@@ -97,4 +98,9 @@ test("Solo una lectura de la ficha identificada, sin enviar sus valores al prove
    assert.equal(reads,1);assert.equal(result.fields,count===1?"match":"missing");
    assert.doesNotMatch(JSON.stringify(result),/bleeding|patientId/);
  }
+});
+
+test("Sin vínculo de ficha no se procesa la respuesta periodontal móvil",async()=>{
+ const x=fixture("ios");delete x.info.state;
+ const {n,saved}=await execute([x]);assert.equal(n,0);assert.equal(saved[0].outcome,"incomplete");
 });

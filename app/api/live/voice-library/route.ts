@@ -1,7 +1,8 @@
 import {audioAccess} from "@/app/niza-audio-access";
 import {env} from "cloudflare:workers";
 import {getChatGPTUser,managesSpace,personalIdOf} from "@/app/chatgpt-auth";
-import {operationExists} from "@/app/niza-operations-db";
+import {flowEvidence} from "@/lib/niza-flow-evidence";
+import {flowHistory,operationExists} from "@/app/niza-operations-db";
 import {claim,type LabEnv} from "@/app/niza-lab";
 import {currentRehearsal,dropAll,dropRun,libraryOwner,libraryVault,readConsent,readRuns,replay,saveRun,syncExamples,type Consent} from "@/app/niza-replay";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
@@ -61,12 +62,21 @@ export async function POST(request:Request){
     if(!raw)return fail(400);
     let body:{id?:unknown;at?:unknown;consent?:unknown;expected?:unknown};
     try{body=JSON.parse(new TextDecoder().decode(raw));}catch{return fail(400);}
+    if(action==="evidence"){
+      if(access.remote||!consent||consent.personal!==personal||consent.space!==user.userId||consent.email!==user.email)return fail(403);
+      if(!evidenceId(body?.id))return fail(400);
+      const {events}=await flowHistory(config.DB,body.id);
+      const {entries}=await vault.list();
+      const selected=flowEvidence(events,entries,consent.since);
+      const runs=selected.length?(await readRuns(bucket,owner)).filter(r=>selected.some(e=>e.id===r.id&&e.at===r.at)):[];
+      if((await readConsent(vault))?.since!==consent.since)return fail(403);
+      return json({entries:selected,runs});
+    }
     if(action==="status"){
       const {entries,runs}=access.remote
         ? {...await vault.list(),runs:await readRuns(bucket,owner)}
         : await syncExamples(bucket,owner,vault);
-      const matrix=!access.remote&&consent?await vault.note("matrix"):null;
-      return json({matrix:matrix?JSON.parse(matrix):undefined,canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
+      return json({canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
     }
     if(action==="enable"){
       if(body?.consent!==true)return fail(400);

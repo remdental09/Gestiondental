@@ -117,7 +117,7 @@ async function run(name,allowed){
     const row=box.locator("details.record > summary").first(),held=()=>page.evaluate(async()=>(await navigator.locks.query()).held.some(l=>l.name==="speakdent-niza-voice"&&l.mode==="exclusive"));
     await row.click();await box.getByText("No se pudo abrir la grabación.").waitFor();
     assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
-    await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await row.click();await row.click();await box.locator("details.record[open] p").filter({hasText:stored[0].info.live}).first().waitFor();
     await box.locator("audio").first().evaluate(async el=>{
       el.muted=true;await el.play();
       if(!(el.duration>0.1))throw Error("Audio sin duración");
@@ -136,7 +136,7 @@ async function run(name,allowed){
     const result=box.getByLabel("Resultado",{exact:true});
     await result.selectOption("blocked");assert.equal(await row.count(),0);
     await result.selectOption(stored[0].info.event.result);
-    await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await row.click();await box.locator("details.record[open] p").filter({hasText:stored[0].info.live}).first().waitFor();
     assert.equal(await box.getByRole("button",{name:/Eliminar|Dejar de grabar|Simular ahora/}).count(),0);
     if(shots)await box.screenshot({path:shots+"/grabaciones-"+name+".png"});
   }
