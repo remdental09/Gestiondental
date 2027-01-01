@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { parseZone, priceUnitFromName, suggestedZoneKind, zoneFixesTeeth, zoneOptions, zoneTeeth, zoneValue, type Dentition, type ZoneGroup } from "@/lib/treatment-zones";
 import { formatFdiTooth, fdiToChile, parseTeethInput, teethHintsFromLabel, type ToothNumbering } from "@/lib/tooth-numbering";
 import { itemTeeth, itemWhereText, type BudgetItem } from "@/lib/budget-plans";
@@ -31,7 +32,9 @@ export function WherePicker({ item, onChange }: { item: BudgetItem; onChange: (p
   const [localDentition, setDentition] = useState<Dentition>(current?.dentition ?? "perm");
   // Cuadrante, Sextante o Grupo tocado pero aún sin elegir cuál: solo abre las opciones, no cambia nada guardado.
   const [pending, setPending] = useState<Kind | null>(null);
-  const [numbering, setNumbering] = useState<ToothNumbering>("fdi");
+  const { numbering: preferredNumbering } = useDentalNumbering();
+  const [chosenNumbering, setNumbering] = useState<ToothNumbering | null>(null);
+  const numbering = chosenNumbering ?? preferredNumbering ?? "fdi";
   const [draft, setDraft] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   // Lo guardado manda: la zona de la prestación define qué está marcado (no un estado local que pudo quedar atrás).

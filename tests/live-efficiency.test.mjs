@@ -42,15 +42,31 @@ test('server-side close only after owner and session match; cron and client fall
  assert.match(guard,/state='active' AND lease_until>\? AND hard_until>\?/);
  assert.match(read('../app/scheduled.ts'),/sweepLiveGuards/);
  assert.match(read('../wrangler.cloudflare.jsonc'),/"\* \* \* \* \*"/);
- assert.match(read('../components/gpt-live-panel.tsx'),/action:"close",sessionId:closingId/);
+ assert.match(read('../components/gpt-live-panel.tsx'),/requestLiveClose\(closingId,efficiencyRef.current\)/);
 });
 
 function fixture(){
  const sql=new DatabaseSync(':memory:');
  sql.exec(read('../drizzle/0058_gpt_live_usage.sql'));sql.exec(read('../drizzle/0065_niza_live_guard.sql'));sql.exec(read('../drizzle/0068_live_multi_session_guard.sql'));sql.exec(AI_USAGE_DDL);
- const db={prepare(query){const stmt=sql.prepare(query);return {bind(...args){return {async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}}}}}};
+ const db={prepare(query){const stmt=sql.prepare(query);const bind=(...args)=>({async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}});return {...bind(),bind}}};
  return {sql,db};
 }
+test('la reserva usa un lote si D1 lo admite y conserva sesiones activas',async()=>{
+ const {sql,db}=fixture();
+ try{
+  let batches=0;
+  db.batch=async statements=>{batches++;const results=[];for(const statement of statements)results.push(await statement.run());return results;};
+  const now=Date.now();
+  assert.equal(await reserveLive(db,'owner','old',now),true);
+  assert.equal(await attachLive(db,'owner','old','active',120,now),true);
+  assert.equal(await reserveLive(db,'owner','expired',now),true);
+  assert.equal(await reserveLive(db,'owner','new',now+91000),true);
+  assert.equal(batches,4); // tres reservas y un registro conjunto de sesión y métricas
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM live_session_efficiency WHERE session_id='active'").get().n,1);
+  assert.equal(sql.prepare("SELECT session_id FROM live_session_guard WHERE token='old'").get().session_id,'active');
+  assert.equal(sql.prepare("SELECT token FROM live_session_guard WHERE token='expired'").get(),undefined);
+ }finally{sql.close()}
+});
 test('real guard: two concurrent starts, owner isolation, expiry, provider failure and retry',async()=>{
  const {sql,db}=fixture();
  try{
@@ -157,4 +173,21 @@ test('personal identity is used consistently for guards, billing and quota; clin
  const usage=read('../app/api/live/usage/route.ts');
  assert.match(usage,/readLiveCredit\(personalIdOf\(user\)/);
  assert.doesNotMatch(usage,/\.bind\([^\n]*user\.userId/);
+});
+test('sin expires_at del proveedor la reserva «cerrando» se libera tras la vida máxima y no inventa minutos',async()=>{
+ const {sql,db}=fixture();
+ try{
+  const now=Date.now(),hour=60*60_000;
+  await reserveLive(db,'a','tok',now);await attachLive(db,'a','tok','s9',30000,now,undefined);
+  sql.prepare("INSERT INTO live_session_usage(session_id,owner_id,model,day,created_at,updated_at,billable_seconds) VALUES ('s9','a','gpt-live-1.1','2026-12-12','t','t',40)").run();
+  const notFound=async()=>new Response(null,{status:404});
+  assert.equal(await closeGuard(db,'a','s9','fake','server_timeout',now+50000,notFound),false);
+  assert.equal(sql.prepare("SELECT state FROM live_session_guard WHERE session_id='s9'").get().state,'closing');
+  assert.equal(await closeGuard(db,'a','s9','fake','server_timeout',now+hour-60000,notFound),false);
+  assert.equal(await closeGuard(db,'a','s9','fake','server_timeout',now+hour+20000,notFound),true);
+  assert.equal(Number(sql.prepare("SELECT COUNT(*) n FROM live_session_guard").get().n),0);
+  const u=sql.prepare("SELECT status,close_reason,billable_seconds FROM live_session_usage WHERE session_id='s9'").get();
+  assert.equal(u.status,'unconfirmed');assert.equal(u.close_reason,'provider_lifetime_unconfirmed');assert.equal(Number(u.billable_seconds),40);
+  assert.equal(Number(sql.prepare("SELECT fallback_seconds FROM live_session_efficiency WHERE session_id='s9'").get().fallback_seconds),0);
+ }finally{sql.close()}
 });

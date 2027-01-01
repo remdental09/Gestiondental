@@ -1,17 +1,17 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { CheckCircle2, PenLine, Mail, FileDown, Search, ArrowLeft, ChevronRight, ClipboardCheck, ClipboardList, FlaskConical, Pill, FileCheck2, FilePlus2, FileText, LoaderCircle, Pencil, Printer, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
+import { Calculator, CheckCircle2, PenLine, Mail, FileDown, Search, ArrowLeft, ChevronRight, ClipboardCheck, ClipboardList, FlaskConical, Pill, FileCheck2, FilePlus2, FileText, LoaderCircle, Pencil, Printer, ScrollText, ShieldCheck, Trash2 } from "lucide-react";
 import Image from "next/image";
 import qrcode from "qrcode-generator";
 import { ageFromBirthDate, parseMedications, MEDICATION_MAX, VIAS, VIAS_FRECUENTES, DOSE_UNITS, DOSE_UNIT_KEYS, TIME_UNITS, TIME_UNIT_KEYS, autoQuantityText, medicationDosis, medicationLine, type Medication, splitPrescriptionLines, isPrescriptionKind, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_KINDS, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent, type ClinicalDocumentKind } from "@/lib/clinical-documents";
 import { shortCode, verificationUrl } from "@/lib/document-verification";
+import { RECENT_DOCUMENT_FILTERS, groupRecentByDay, recentEntryKey, recentSummaryText, recentTime, type RecentDocumentFilter, type RecentSource } from "@/lib/recent-documents";
 import { documentFolio, describeDocumentFolio, selectDocumentByFolio } from "@/lib/document-folio";
 import { prepareLiveDocumentDelivery } from "@/lib/live-document-delivery";
 import { MedicationNameInput } from "@/components/medication-search";
 import { PharmacologyReviewCard } from "@/components/pharmacology-review-card";
-import { PrescriptionIssuanceReview } from "@/components/prescription-issuance-review";
 import { PharmacologyTransferCard } from "@/components/pharmacology-transfer-card";
 import { blankPrescription } from "@/lib/pharmacology-transfer";
 import { controlNotice, type MedicationSuggestion } from "@/lib/medication-catalog";
@@ -27,16 +27,22 @@ import { asProfessionalTitle, withTitle } from "@/lib/clinician-profile";
 import { qrCaption } from "@/lib/prestador-qr";
 import { PrestadorCard, usePrestador } from "@/components/prestador-card";
 import { useTrimmedMark } from "@/components/signature-editor";
-import { mountPrintCopy, printNode, PRINT_CLASS } from "@/lib/print-node";
+import { mountPrintCopy, printNode, PRINT_CLASS, downloadClinicalPdf } from "@/lib/print-node";
 import { scrollBelowHeader } from "@/lib/scroll-below-header";
 import { DictateDocumentButton, RewriteDocumentButton } from "@/components/document-dictation";
 import { isDictatableDocumentKind, mergeDictation } from "@/lib/document-dictation";
-import { applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary } from "@/lib/live-document";
+import { consentTemplateProblem, newDocumentConflict, applyLiveDocument, isLiveDocumentKind, missingMedicationParts, liveDocumentNext, liveDocumentReady, liveDocumentSummary, briefPrescription, liveDocumentSavePrompt } from "@/lib/live-document";
+import { writeDraftOnce, type DraftWrite } from "@/lib/live-document-write";
+import { DIRECT_DOCUMENT_EVENT } from "@/lib/live-document-direct";
 import { clearLiveDocumentHandler, setLiveDocumentHandler, visibleMedicalAlerts, type LiveDocumentHandler } from "@/lib/live-document-bridge";
 
 type Patient = { id: number; name: string; birthDate: string; rut: string; phone: string; email: string; address?: PatientAddress };
 type SavedDocument = { id: number; patientId: number; kind: ClinicalDocumentKind; title: string; content: string; status: string; createdBy: string; createdByName: string; authorTitle?: string | null; createdAt: string; documentMark: string; stampMark?: string; stampLayout?: PrintableStampLayout | null; verifyToken?: string | null; contentHash?: string; issuedAt?: string; revokedAt?: string; revokedReason?: string; replacesId?: number | null; registration?: PublicRegistration | null; signature?: SignatureView | null };
-type RecentDocument = { id: number; patientId: number; patientName: string; title: string; kind: ClinicalDocumentKind; issuedAt: string; createdByName: string };
+type RecentDocument = { source?: RecentSource; id: number; patientId: number; patientName: string; title: string; kind: ClinicalDocumentKind | "presupuesto"; issuedAt: string; createdByName: string; budgetTitle?: string };
+type RecentResponse = { documents?: RecentDocument[]; hasMore?: boolean; counts?: Record<RecentDocumentFilter, number> | null; days?: number; error?: string };
+const RECENT_KIND_ICON: Record<ClinicalDocumentKind | "presupuesto", typeof FileText> = { receta: Pill, receta_magistral: FlaskConical, orden: ClipboardList, certificado: FileCheck2, consentimiento: ClipboardCheck, presupuesto: Calculator };
+/** Presupuestos con fecha de atención pasada se guardan a las 12:00 UTC: esa hora no es real y no se muestra. */
+const recentShownTime = (doc: RecentDocument) => doc.source === "presupuesto" && doc.issuedAt.endsWith("T12:00:00.000Z") ? "" : recentTime(doc.issuedAt);
 type ClinicInfo = { clinicName: string; address: string; city: string; phone: string; email: string; logo: string };
 type Field = { key: string; label: string; hint: string; rows?: number };
 const fields: Record<ClinicalDocumentKind, Field[]> = {
@@ -106,14 +112,19 @@ const qrSvg = (url: string) => { const qr = qrcode(0, "M"); qr.addData(url); qr.
 /** Documento nuevo abierto desde otra pantalla (riel de la evolución): paciente, tipo y datos iniciales. Se monta con `key` = nonce. */
 export type DocumentStart = { patientId: number; kind: ClinicalDocumentKind; content?: Partial<ClinicalDocumentContent>; nonce: number };
 
-export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embeddedPatientId, start }: {
+type DocumentationProps = {
   patients: Patient[];
   budgetCounts: Record<number, number>;
   onOpenBudgets: (patientId: number) => void;
   /** Cuando se indica, el panel vive dentro de la ficha de ese paciente y no muestra selector. */
   embeddedPatientId?: number;
   start?: DocumentStart | null;
-}) {
+};
+export function DocumentationPanel(props:DocumentationProps) {
+  // Una ficha incrustada nueva no puede reutilizar campos, revisiones ni respuestas del editor anterior.
+  return <PatientDocuments key={props.embeddedPatientId??"selector"} {...props}/>;
+}
+function PatientDocuments({ patients, budgetCounts, onOpenBudgets, embeddedPatientId, start }:DocumentationProps) {
   const embedded = embeddedPatientId !== undefined;
   const [requestedPatientId, setPatientId] = useState(start?.patientId ?? embeddedPatientId ?? 0);
   const patientId = embedded ? (patients.some(item => item.id === embeddedPatientId) ? embeddedPatientId : 0) : patients.some(item => item.id === requestedPatientId) ? requestedPatientId : 0;
@@ -132,6 +143,11 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const [recentDocuments, setRecentDocuments] = useState<RecentDocument[] | null>(null);
   const [recentError, setRecentError] = useState("");
   const [recentReload, setRecentReload] = useState(0);
+  const [recentFilter, setRecentFilter] = useState<RecentDocumentFilter>("todos");
+  const [recentHasMore, setRecentHasMore] = useState(false);
+  const [recentLoadingMore, setRecentLoadingMore] = useState(false);
+  const [recentMoreError, setRecentMoreError] = useState("");
+  const [recentCounts, setRecentCounts] = useState<{ counts: Record<RecentDocumentFilter, number>; days: number } | null>(null);
   const recentTargetRef = useRef<{ patientId: number; id: number } | null>(null);
   const [clinic, setClinic] = useState<ClinicInfo | null>(null);
   const [documentMark, setDocumentMark] = useState("");
@@ -187,13 +203,33 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   useEffect(() => {
     if (embedded || patientId) return;
     const controller = new AbortController();
-    void fetch("/api/documentos?recientes=1", { cache: "no-store", signal: controller.signal }).then(async response => {
-      const data = await response.json() as { documents?: RecentDocument[]; error?: string };
+    void fetch(`/api/documentos?recientes=1&tipo=${recentFilter}`, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const data = await response.json() as RecentResponse;
       if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar los documentos recientes.");
-      if (!controller.signal.aborted) { setRecentDocuments(data.documents); setRecentError(""); }
+      if (controller.signal.aborted) return;
+      setRecentDocuments(data.documents); setRecentHasMore(Boolean(data.hasMore)); setRecentError("");
+      if (data.counts) setRecentCounts({ counts: data.counts, days: data.days ?? 30 });
     }).catch(reason => { if (!controller.signal.aborted) setRecentError(reason instanceof Error ? reason.message : "No se pudieron cargar los documentos recientes."); });
     return () => controller.abort();
-  }, [embedded, patientId, recentReload]);
+  }, [embedded, patientId, recentReload, recentFilter]);
+
+  // Cada cambio de filtro o «Actualizar» sube la generación: una página que llega tarde se descarta.
+  const recentGenerationRef = useRef(0);
+  const loadMoreRecent = () => {
+    if (!recentDocuments || recentLoadingMore) return;
+    const generation = recentGenerationRef.current;
+    setRecentLoadingMore(true); setRecentMoreError("");
+    void fetch(`/api/documentos?recientes=1&tipo=${recentFilter}&desde=${recentDocuments.length}`, { cache: "no-store" }).then(async response => {
+      const data = await response.json() as RecentResponse;
+      if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron cargar más documentos.");
+      if (generation !== recentGenerationRef.current) return;
+      setRecentDocuments(previous => previous ? [...previous, ...data.documents!.filter(doc => !previous.some(item => recentEntryKey(item) === recentEntryKey(doc)))] : data.documents!);
+      setRecentHasMore(Boolean(data.hasMore));
+    }).catch(reason => { if (generation === recentGenerationRef.current) setRecentMoreError(reason instanceof Error ? reason.message : "No se pudieron cargar más documentos."); })
+      .finally(() => { if (generation === recentGenerationRef.current) setRecentLoadingMore(false); });
+  };
+  const resetRecent = () => { recentGenerationRef.current += 1; setRecentDocuments(null); setRecentHasMore(false); setRecentLoadingMore(false); setRecentMoreError(""); setRecentError(""); };
+  const chooseRecentFilter = (filter: RecentDocumentFilter) => { if (filter === recentFilter) return; resetRecent(); setRecentFilter(filter); };
 
   useEffect(() => {
     if (!patientId) return;
@@ -227,6 +263,8 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
 
   const openRecentDocument = (doc: RecentDocument) => {
     if (!patients.some(item => item.id === doc.patientId)) { setRecentError("La ficha no está disponible en la lista actual. Actualiza la página e inténtalo de nuevo."); return; }
+    // Un presupuesto se abre en la pestaña Presupuestos de su ficha.
+    if (doc.source === "presupuesto") { onOpenBudgets(doc.patientId); return; }
     recentTargetRef.current = { patientId: doc.patientId, id: doc.id };
     setPatientId(doc.patientId); setQuery(""); setActiveDocumentId(null); setContent(blankContent()); setComposing(false); setReplacingId(null); setEditingDraftId(null); setError(""); setNotice("");
   };
@@ -241,6 +279,12 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (response.ok && data.documents) setDocumentsState({ patientId, documents: data.documents, error: "" });
     }).catch(() => undefined);
   }, [patientId]);
+  // Niza preparó, emitió o envió un documento de este paciente sin pantalla: la lista abierta se actualiza sola.
+  useEffect(() => {
+    const listen = (event: Event) => { if ((event as CustomEvent<{ patientId?: number }>).detail?.patientId === patientId) refreshDocuments(); };
+    window.addEventListener(DIRECT_DOCUMENT_EVENT, listen);
+    return () => window.removeEventListener(DIRECT_DOCUMENT_EVENT, listen);
+  }, [patientId, refreshDocuments]);
   const act = async (path: string, doc: SavedDocument, done: string) => {
     if (busy) return false;
     setBusy(true); setError(""); setNotice("");
@@ -277,14 +321,14 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     finally { setBusy(false); }
   };
   /** Correo: el servidor arma el PDF y lo envía desde el correo conectado del profesional, previa confirmación. */
-  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false, expectedTo?: string): Promise<{ sent: boolean; to?: string; message: string }> => {
+  const emailDocumentPdf = async (doc: SavedDocument, confirmed = false, expectedTo?: string, fetch:typeof globalThis.fetch=globalThis.fetch): Promise<{ sent: boolean; to?: string; message: string }> => {
     if (busy) return { sent: false, message: "La pantalla está ocupada; intenta de nuevo en un momento." };
     setBusy(true); setError(""); setNotice("");
     try {
       const preview = await fetch(`/api/documentos/enviar?id=${doc.id}`, { cache: "no-store" });
       const previewData = await preview.json().catch(() => null) as { preview?: { patientName: string; to: string; from: string }; error?: string } | null;
       if (!preview.ok || !previewData?.preview) throw new Error(previewData?.error || "No se pudo preparar el correo.");
-      if (expectedTo !== undefined && previewData.preview.to !== expectedTo) throw new Error("El correo del paciente cambió. Confirma el destinatario nuevamente.");
+      if (expectedTo !== undefined && previewData.preview.to !== expectedTo) throw new Error("El correo del paciente cambió durante el envío. No se envió; revisa el destinatario.");
       // Por voz (Niza) el «sí» ya fue hablado: no aparece ninguna ventana que obligue a tocar la pantalla.
       if (!confirmed && !window.confirm(`¿Enviar ${doc.title}, folio ${documentFolio(doc.id)}, a ${previewData.preview.patientName} (${previewData.preview.to}) desde ${previewData.preview.from}?`)) return { sent: false, message: "Envío cancelado." };
       const response = await fetch("/api/documentos/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, expectedTo: previewData.preview.to }) });
@@ -296,7 +340,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo enviar el correo."; setError(message); return { sent: false, message }; }
     finally { setBusy(false); }
   };
-  const issue = (doc: SavedDocument) => { if (isPrescriptionKind(doc.kind)) { setError("Completa la revisión farmacológica de esta receta antes de emitir."); return; } if (window.confirm("¿Desea emitir este documento? Quedará bloqueado y con un QR de verificación. Para cambiarlo deberá crear una versión nueva.")) void act("/api/documentos/emitir", doc, "Documento emitido con QR de verificación. Ya puedes imprimirlo."); };
+  const issue = (doc: SavedDocument) => { if (window.confirm("¿Desea emitir este documento? Quedará bloqueado y con un QR de verificación. Para cambiarlo deberá crear una versión nueva.")) void act("/api/documentos/emitir", doc, "Documento emitido con QR de verificación. Ya puedes imprimirlo."); };
   const canIssueReceta = registration?.status === "aprobado";
   // Receta: borrador solo si el profesional está habilitado; emitida solo si trae el QR de habilitación (obligatorio).
   const printBlocked = (doc: SavedDocument) => requiresHabilitacionQr(doc.kind) && (doc.status === "borrador" ? !canIssueReceta : !doc.registration?.qrUrl);
@@ -306,7 +350,6 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     if (printBlocked(doc)) { setError(`${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.`); return; }
     if (doc.status === "emitido") { printNode(document.getElementById("documentation-print")); return; }
     if (doc.status !== "borrador" || busy) return;
-    if (isPrescriptionKind(doc.kind)) { setError("Completa la revisión farmacológica y emite antes de imprimir."); return; }
     if (!window.confirm("Para imprimir o guardar en PDF el documento se emite primero: quedará bloqueado y con un QR de verificación. ¿Desea continuar?")) return;
     if (await act("/api/documentos/emitir", doc, "Documento emitido con QR de verificación.")) window.setTimeout(() => printNode(document.getElementById("documentation-print")), 400);
   };
@@ -328,17 +371,21 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const contentHas = (k: ClinicalDocumentKind, c: ClinicalDocumentContent) => fields[k].some(field => c[field.key]?.trim()) || (k === "receta" && parseMedications(c.medicamentos).length > 0);
   const hasContent = contentHas(kind, content);
   const savingRef = useRef(false);
+  const writeRef=useRef<DraftWrite>({});
+  useEffect(()=>{writeRef.current={};},[patientId,composing,editingDraftId,replacingId,kind]);
   /** Guarda el borrador y abre su vista de impresión. Niza pasa el contenido y el tipo que acaba de escribir (el estado aún no se dibuja). */
-  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }): Promise<{ document?: SavedDocument; error?: string }> => {
+  const saveDraft = async (voice?: { kind: ClinicalDocumentKind; content: ClinicalDocumentContent }, fetch:typeof globalThis.fetch=globalThis.fetch): Promise<{ document?: SavedDocument; error?: string; reason?:string }> => {
     const docKind = voice?.kind ?? kind, docContent = voice?.content ?? content;
     if (!patient || !contentHas(docKind, docContent) || savingRef.current) return { error: !patient ? "No hay paciente elegido." : savingRef.current ? "Ya se está guardando." : "El documento está vacío." };
     savingRef.current = true;
     setSaving(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/documentos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId: patient.id, kind: docKind, content: docContent, replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {}) }) });
-      const data = await response.json() as { document?: SavedDocument; error?: string };
-      if (!response.ok || !data.document) throw new Error(data.error || "No se pudo guardar el borrador.");
-      const saved = data.document;
+      const lock=writeRef.current;
+      const data=await writeDraftOnce<SavedDocument>(lock,fetch,{patientId:patient.id,kind:docKind,content:docContent,
+        replacesId: replacingId, ...(editingDraftId ? { draftId: editingDraftId } : {})});
+      if(lock!==writeRef.current)return {reason:"doc_unknown",error:"Cambió el formulario. Verifica la ficha original antes de continuar."};
+      if(!data.document){setError(data.error??"No se pudo guardar.");return data;}
+      const saved=data.document;
       const wasEditing = editingDraftId !== null;
       setDocumentsState(previous => {
         const others = previous.patientId === patient.id ? previous.documents : [];
@@ -359,14 +406,18 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
   const composingRef = useRef(composing);
   const voiceRef = useRef({ skipped: [] as string[], revision: 0, key: "" });
   const runVoiceRef = useRef<LiveDocumentHandler["run"]>(async () => ({}));
-  const runVoice: LiveDocumentHandler["run"] = async args => {
+  const runVoice: LiveDocumentHandler["run"] = async (args,fetch=globalThis.fetch) => {
     if (!patient) return { done: false, message: "Abre primero la ficha del paciente (find_patient y open_patient_record)." };
-    if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica kind: receta o certificado." };
+    if(args.patientId!==undefined&&args.patientId!==patient.id)return {done:false,blocked:true,reason:"patient_mismatch",message:"Verifica la ficha del documento."};
+    if (!isLiveDocumentKind(args.kind)) return { done: false, message: "Indica el tipo de documento: receta, receta magistral, orden, certificado o consentimiento." };
     const docKind = args.kind;
+    const templateProblem = consentTemplateProblem(args);
+    if (templateProblem) return { done: false, message: templateProblem };
+    if(newDocumentConflict(args))return {done:false,message:"Abrir un documento nuevo no autoriza consultar folios, guardar, emitir ni enviar."};
     const voice = voiceRef.current;
-    if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
+    if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return {saved:false,emitted:false,emailed:false,message:"Guarda primero el borrador; emisión, impresión y envío requieren una operación separada."};
     // Consultar documentos guardados de esta ficha; no confiar en una selección antigua de pantalla.
-    if (args.list === true || args.emit === true || args.print === true || args.email === true) {
+    if (args.list === true || args.emit === true || args.print === true || args.downloadPdf === true || args.email === true) {
       const params = new URLSearchParams({ patientId: String(patient.id), kind: docKind });
       if (args.list !== true && args.documentId !== undefined) params.set("id", String(args.documentId));
       let known: SavedDocument[];
@@ -381,21 +432,22 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       if (args.list === true) return { done: true, patient: patient.name, email: patient.email, candidates, message: candidates.length ? "Lee los folios, fechas y resúmenes; pregunta cuál quiere. No se ha emitido ni enviado nada." : "No hay documentos vigentes de este tipo en esta ficha." };
       const saved = selection.selected;
       if (!saved) return { done: false, emitted: false, emailed: false, candidates, message: selection.specified ? "Ese folio no está disponible para este paciente y tipo, o está anulado o reemplazado. Consulta list=true; no se envió nada." : candidates.length > 1 ? "Hay varios documentos. Lee los folios, fechas y resúmenes; pregunta cuál quiere y confirma el envío de ese folio antes de repetir con documentId. No se envió nada." : "No hay un documento disponible de este tipo. No se envió nada." };
-      const preparation=await prepareLiveDocumentDelivery(args,saved,patient);
+      const preparation=await prepareLiveDocumentDelivery(args,saved,patient,fetch);
       if(!preparation.ok)return preparation.result;
-      const {confirmedTo,rxReview}=preparation;
+      const {confirmedTo}=preparation;
       // Un folio antiguo puede no estar en la lista inicial: incorporar la lectura fresca antes de abrir o imprimir.
       setDocumentsState(previous => ({ patientId: patient.id, error: "", documents: [saved, ...(previous.patientId === patient.id ? previous.documents.filter(item => item.id !== saved.id) : [])].sort((a, b) => b.id - a.id) }));
       let doc = saved;
       if (doc.status === "borrador") {
-        if (isPrescriptionKind(doc.kind) && !rxReview) return {done:false,emitted:false,message:"Confirma la emisión del folio por voz."};
         if (requiresHabilitacionQr(doc.kind) && !canIssueReceta) return { done: false, emitted: false, message: `${habilitacionNoun(doc.kind).esta} no se puede emitir sin el QR de habilitación de la Superintendencia de Salud. Pide al profesional subir su certificado en «Habilitación para emitir recetas»; el borrador sigue guardado.` };
-        if (args.emit !== true && !rxReview) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
+        // Enviar implica emitir: el «sí» a «¿Emito y envío…?» ya cubre las dos cosas; no se vuelve a preguntar.
+        if (args.emit !== true && args.email !== true && args.print !== true && args.downloadPdf !== true) return { done: false, emitted: false, message: "Para imprimir o enviar, el borrador se emite primero (queda bloqueado y con QR). Pregunta «¿lo emito con QR y lo imprimo?»; con su sí repite con emit=true y print=true." };
         try {
-          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id, ...(rxReview ? { rxReview } : {}) }) });
+          const response = await fetch("/api/documentos/emitir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: doc.id }) });
           const data = await response.json() as { document?: SavedDocument; replacedId?: number | null; error?: string };
           if (!response.ok || !data.document || data.document.id !== doc.id || data.document.status !== "emitido" || !data.document.verifyToken) throw new Error(data.error || "No se pudo confirmar la emisión del documento.");
           doc = data.document;
+          if (args.email === true && briefPrescription(doc.kind) && (doc.patientId !== saved.patientId || doc.kind !== saved.kind || doc.content !== saved.content)) return { done:false, emitted:true, emailed:false, documentId:doc.id, message:"La receta cambió durante la emisión. No se envió; revisa el documento." };
           patchDocument(doc, data.replacedId); setActiveDocumentId(doc.id); setNotice("Documento emitido con QR de verificación.");
         } catch (failure) { const message = failure instanceof Error ? failure.message : "No se pudo emitir el documento."; setError(message); return { done: false, emitted: false, message }; }
       }
@@ -403,25 +455,43 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         if (!patient.email) return { done: false, emitted: doc.status === "emitido", emailed: false, documentId: doc.id, message: "El paciente no tiene correo registrado. Pregunta si se lo agregas (update_patient_contact) o si prefieres imprimirlo." };
         if (printBlocked(doc)) return { done: false, emitted: true, emailed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede enviar sin el QR de habilitación de la Superintendencia de Salud.` };
         if (consentDeliveryMode(doc) === "signature") {
-          const result = await requestConsentSignature(doc.id, confirmedTo);
+          const result = await requestConsentSignature(doc.id, confirmedTo, fetch);
           if (result.sent && result.signature) {
             patchSignature(doc.id, result.signature); setActiveDocumentId(doc.id); setNotice(result.message);
           } else { setError(result.message); refreshDocuments(); }
           return { done: result.sent, emitted: true, emailed: result.sent, signatureRequested: result.sent, signed: false, documentId: doc.id, folio: documentFolio(doc.id), message: result.message };
         }
-        const sent = await emailDocumentPdf(doc, true, confirmedTo);
-        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.message };
+        const sent = await emailDocumentPdf(doc, true, confirmedTo, fetch);
+        return { done: sent.sent, emitted: true, emailed: sent.sent, documentId: doc.id, folio: documentFolio(doc.id), message: sent.sent && briefPrescription(doc.kind) ? "Receta enviada." : sent.sent ? "Documento enviado por correo." : sent.message };
+      }
+      if (args.downloadPdf === true) {
+        if (printBlocked(doc)) return {done:false,emitted:true,downloadRequested:false,message:"Falta el QR de habilitación del documento."};
+        try { await downloadClinicalPdf(doc.id,doc.kind,fetch); return {done:true,emitted:true,downloadRequested:true,documentId:doc.id,message:"PDF generado. Se solicitó la descarga en este dispositivo; revisa Descargas."}; }
+        catch(failure){return {done:false,emitted:true,downloadRequested:false,documentId:doc.id,message:failure instanceof Error?failure.message:"No se pudo descargar el PDF."};}
       }
       if (args.print !== true) return { done: true, emitted: true, documentId: doc.id, message: "Documento emitido con QR de verificación. Si lo pide, imprímelo con print=true o envíalo por correo con email=true." };
       if (printBlocked(doc)) return { done: false, emitted: true, printed: false, documentId: doc.id, message: `${habilitacionNoun(doc.kind).esta} no se puede imprimir sin el QR de habilitación de la Superintendencia de Salud.` };
       setActiveDocumentId(doc.id);
-      await new Promise(resolve => window.setTimeout(resolve, 450));
-      printNode(document.getElementById("documentation-print"));
-      return { done: true, emitted: true, printed: true, documentId: doc.id, message: "Abrí el diálogo de impresión del dispositivo. Elegir la impresora o «Guardar como PDF» ahí lo decide el navegador." };
+      // Wait for the exact emitted document, never print an old folio or the whole application.
+      let node: HTMLElement | null = null;
+      for(let attempt=0;attempt<40;attempt++){
+        const current=document.getElementById("documentation-print");
+        if(current?.dataset.documentId===String(doc.id)&&current.dataset.patientId===String(patient.id)){node=current;break;}
+        await new Promise(resolve=>window.setTimeout(resolve,100));
+      }
+      if(!node)return {done:false,emitted:true,printed:false,documentId:doc.id,message:"No se pudo comprobar la vista del documento. No se solicitó impresión; puedes descargar el PDF."};
+      try{
+        printNode(node);
+        return {done:true,emitted:true,printRequested:true,documentId:doc.id,message:"Impresión solicitada. Selecciona la impresora local o Guardar como PDF en el diálogo del dispositivo; no puedo verificar la salida de papel."};
+      }catch(failure){return {done:false,emitted:true,printed:false,documentId:doc.id,message:failure instanceof Error?failure.message:"No se pudo abrir la impresión. Descarga el PDF."};}
     }
     let base = contentRef.current;
-    const opening = !composingRef.current || kindRef.current !== docKind;
-    if (opening && args.save === true) return {saved:false,message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
+    if(args.newDraft===true && (savingRef.current || composingRef.current && (editingDraftId!==null || replacingId!==null || contentHas(kindRef.current,contentRef.current))))return {done:false,blocked:true,message:"Hay un documento en edición. Guarda o cierra el borrador antes de abrir otro."};
+    if(savingRef.current)return {done:false,blocked:true,reason:"doc_busy",message:"Ya se está guardando el documento."};
+    if(composingRef.current&&kindRef.current!==docKind&&(editingDraftId!==null||replacingId!==null||contentHas(kindRef.current,contentRef.current)))
+      return {done:false,blocked:true,reason:"doc_conflict",message:"Hay otro borrador en curso. Guárdalo o ciérralo antes de cambiar de tipo."};
+    const opening = args.newDraft===true || !composingRef.current || kindRef.current !== docKind;
+    if (opening && args.save === true) return {saved:false,blocked:true,reason:"doc_missing",message:"No hay un borrador abierto de ese tipo. Lee el contenido antes de confirmar."};
     if (opening) {
       base = blankContent(); voice.skipped = []; voice.key = "";
     }
@@ -429,7 +499,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const key = JSON.stringify([patient.id, docKind, change.content, change.skipped]);
     // Una petición de guardado obsoleta no debe editar ni abrir un borrador.
     if (args.save === true && (Number(args.expectedRevision) !== voice.revision || key !== voice.key)) {
-      return {saved:false,revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:"El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
+      return {saved:false,reason:"revision",revision:voice.revision,summary:liveDocumentSummary(docKind,base,patient.name),message:briefPrescription(docKind) ? "La receta cambió. Verifica que esté completa antes de continuar." : "El documento cambió desde la última lectura. Consulta el borrador y vuelve a confirmar."};
     }
     voice.skipped = change.skipped;
     contentRef.current = change.content; kindRef.current = docKind; composingRef.current = true;
@@ -447,27 +517,37 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     const info = { kind: docKind, patient: patient.name, opened: opening, written: change.written, patientAlerts: visibleMedicalAlerts(), revision: voice.revision, ready, summary, canSaveDraft: contentHas(docKind, change.content) };
     if (change.problems.length) return { ...info, saved: false, problems: change.problems, nextQuestion: change.problems[0], message: "Pregunta: " + change.problems[0] };
     if (args.save === true) {
-      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, lee el resumen, confirma y usa allowIncompleteDraft=true." };
-      if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
-      if (!ready && !info.canSaveDraft) return { ...info, saved: false, message: "El documento está vacío; dicta al menos un dato." };
-      const result = await saveDraft({ kind: docKind, content: change.content });
-      if (!result.document) return { ...info, saved: false, message: result.error ?? "No se pudo guardar." };
+      if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, reason:"doc_incomplete", nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
+      if (Number(args.expectedRevision) !== voice.revision) return { ...info, saved: false, summary, message: briefPrescription(docKind) ? "La receta cambió. Verifica los campos y confirma de nuevo." : "El documento cambió desde la última lectura. Lee este summary completo y pregunta de nuevo antes de guardar." };
+      if (!ready && !info.canSaveDraft) return { ...info, saved: false, reason:"doc_empty", message: "El documento está vacío; dicta al menos un dato." };
+      const result = await saveDraft({ kind: docKind, content: change.content }, fetch);
+      if (!result.document) return { ...info, saved: false, reason:result.reason, uncertain:result.reason==="doc_unknown", message: result.error ?? "No se pudo guardar." };
       voice.key = ""; voice.skipped = []; voice.revision += 1;
       contentRef.current = blankContent(); composingRef.current = false;
       if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: result.document.id, folio: documentFolio(result.document.id), message: "Borrador pendiente guardado. Puedes completarlo y editarlo después. No se emitió ni se envió." };
-      return { ...info, saved: true, contentSent: change.content, message: `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador folio ${documentFolio(result.document.id)} guardado y abierto en la vista de impresión. Si solicita emitir o enviar, llama directamente con documentId ${result.document.id}, emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
+      return { ...info, saved: true, contentSent: change.content, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado y abierto en la vista de impresión. Si solicita emitir o enviar, usa el documentId devuelto con emit=true y email=true o print=true según su pedido. La herramienta pedirá la confirmación necesaria.`, documentId: result.document.id, folio: documentFolio(result.document.id) };
     }
     return next
       ? { ...info, nextQuestion: next.question, field: next.field, ...(next.medication ? { medication: next.medication } : {}), message: "Escrito en pantalla. Pregunta solo: " + next.question }
-      : { ...info, summary, message: "Completo. Lee summary entero en voz alta y pregunta «¿lo guardo?». Si dice que sí, llama save=true con expectedRevision " + voice.revision + "." };
+      : { ...info, summary, message: liveDocumentSavePrompt(docKind, ready) + " Si autoriza guardar, llama save=true con expectedRevision " + voice.revision + "." + (briefPrescription(docKind) ? " Si ya pidió enviar, guarda sin otra pregunta y solicita email=true con el documentId devuelto. No recites el resumen." : "") };
   };
-  useEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
+  useEffect(() => {
+    if(!composing){voiceRef.current.key="";voiceRef.current.skipped=[];}
+  },[composing]);
+  // Identidad opaca del contenido, incluso antes de la primera lectura de voz.
+  const editorVersion=useRef({});
+  useLayoutEffect(()=>{editorVersion.current={};},[content,patientId,kind,composing,editingDraftId,replacingId]);
+  useLayoutEffect(() => { contentRef.current = content; kindRef.current = kind; composingRef.current = composing; runVoiceRef.current = runVoice; });
   useEffect(() => {
     if (!patient) return;
-    const handler: LiveDocumentHandler = { patientId: patient.id, run: args => runVoiceRef.current(args) };
+    const handler: LiveDocumentHandler = { patientId: patient.id, draft:()=>{
+      if(!composingRef.current)return;
+      const voice=voiceRef.current;
+      return {version:editorVersion.current,kind:kindRef.current,revision:voice.revision,current:voice.key===JSON.stringify([patient.id,kindRef.current,contentRef.current,voice.skipped])};
+    }, run: (args,request) => runVoiceRef.current(args,request) };
     setLiveDocumentHandler(handler);
     return () => clearLiveDocumentHandler(handler);
-  }, [patient]);
+  }, [patient?.id]);
 
   const activeContent = useMemo(() => {
     if (!activeDocument) return null;
@@ -501,23 +581,34 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
     {!embedded && !patient && <section className="surface" aria-label="Últimos documentos emitidos" data-testid="documentation-recent">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2"><ScrollText className="size-5 shrink-0 text-[#594775]"/><h2 className="text-lg font-semibold text-[#37353e]">Últimos documentos emitidos</h2></div>
-        <button type="button" onClick={() => { setRecentDocuments(null); setRecentError(""); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
+        <button type="button" onClick={() => { resetRecent(); setRecentReload(value => value + 1); }} className="min-h-10 px-2 text-sm font-semibold text-[#594775] underline">Actualizar</button>
       </div>
-      <p className="mt-1 text-sm text-[#646072]">Abre directamente los últimos 10 documentos, sin buscar al paciente.</p>
-      {recentError ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentError}</p> : recentDocuments === null ? <p role="status" className="mt-3 text-sm text-[#646072]">Cargando documentos recientes…</p> : recentDocuments.length === 0 ? <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos emitidos.</p> : <ul className="mt-3 divide-y divide-[#efe9e3]">
-        {recentDocuments.map(doc => <li key={doc.id}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
-          <FileText className="size-5 shrink-0 text-[#594775]"/>
-          <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · Folio {documentFolio(doc.id)}</span><span className="block text-xs text-[#646072]">{formatDate(doc.issuedAt)}{doc.createdByName ? ` · ${doc.createdByName}` : ""}</span></span>
-          <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>
-        </button></li>)}
-      </ul>}
+      <p className="mt-1 text-sm text-[#646072]">Recetas, certificados, presupuestos y demás documentos de todos tus pacientes, del más nuevo al más antiguo. Toca uno para abrirlo.</p>
+      {recentCounts && <p className="mt-2 text-xs font-semibold text-[#594775]" data-testid="documentation-recent-summary">{recentSummaryText(recentCounts.counts, recentCounts.days)}</p>}
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo">
+        {RECENT_DOCUMENT_FILTERS.map(item => <button key={item.value} type="button" aria-pressed={recentFilter === item.value} data-testid={`documentation-recent-filter-${item.value}`} onClick={() => chooseRecentFilter(item.value)} className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${recentFilter === item.value ? "border-[#594775] bg-[#594775] text-white" : "border-[#dfd8d2] bg-white text-[#594775] hover:bg-[#f9f4ef]"}`}>{item.label}</button>)}
+      </div>
+      {recentError ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentError}</p> : recentDocuments === null ? <p role="status" className="mt-3 text-sm text-[#646072]">Cargando documentos recientes…</p> : recentDocuments.length === 0 ? <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">{recentFilter === "todos" ? "Todavía no hay documentos emitidos." : "No hay documentos emitidos de este tipo."}</p> : <div className="mt-2">
+        {groupRecentByDay(recentDocuments).map(group => <Fragment key={group.label}>
+          <h3 className="mt-3 border-b border-[#efe9e3] pb-1 text-xs font-bold uppercase tracking-wide text-[#736289]">{group.label}</h3>
+          <ul className="divide-y divide-[#efe9e3]">
+            {group.items.map(doc => { const KindIcon = RECENT_KIND_ICON[doc.kind] ?? FileText; const time = recentShownTime(doc); const isBudget = doc.source === "presupuesto"; return <li key={recentEntryKey(doc)}><button type="button" data-testid="documentation-recent-open" onClick={() => openRecentDocument(doc)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-[#fbf8f5]">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f3eef8] text-[#594775]"><KindIcon className="size-5" aria-hidden="true"/></span>
+              <span className="min-w-0 flex-1 break-words"><strong className="block text-sm text-[#37353e]">{doc.patientName}</strong><span className="block text-sm text-[#594775]">{doc.title} · {isBudget ? `Folio N° ${doc.id}` : `Folio ${documentFolio(doc.id)}`}</span><span className="block text-xs text-[#646072]">{[time, isBudget ? doc.budgetTitle : doc.createdByName].filter(Boolean).join(" · ") || formatDate(doc.issuedAt)}</span></span>
+              <ChevronRight className="size-4 shrink-0 text-[#594775]" aria-hidden="true"/>
+            </button></li>; })}
+          </ul>
+        </Fragment>)}
+        {recentMoreError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{recentMoreError}</p>}
+        {recentHasMore && <button type="button" onClick={loadMoreRecent} disabled={recentLoadingMore} data-testid="documentation-recent-more" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-60 sm:w-auto">{recentLoadingMore && <LoaderCircle className="size-4 animate-spin"/>}Ver más</button>}
+      </div>}
     </section>}
 
     {patient && activeDocument && activeContent && <section className="surface" aria-label="Vista previa del documento" ref={previewRef}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#736289]">Vista previa · {(STATUS_LABEL[activeDocument.status] ?? activeDocument.status).toLowerCase()}</p><h2 className="mt-1 text-lg font-semibold">{activeDocument.title} · Folio {documentFolio(activeDocument.id)}</h2></div><div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => { setKind(activeDocument.kind); setComposing(true); setContent({ ...blankContent(), ...activeContent }); setReplacingId(activeDocument.status === "emitido" ? activeDocument.id : null); setEditingDraftId(activeDocument.status === "borrador" ? activeDocument.id : null); setNotice(activeDocument.status === "emitido" ? "Se cargó el texto para crear una versión nueva. Al emitirla, la versión anterior quedará como reemplazada." : "Editando este borrador: al guardar se actualiza el mismo borrador, no se crea otro."); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bbb6c9] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef]"><Pencil className="size-4"/>{isIssued(activeDocument) ? "Crear versión nueva" : "Editar borrador"}</button>
         {(activeDocument.status === "borrador" || activeDocument.status === "emitido") && <>
-          {activeDocument.status === "borrador" && !isPrescriptionKind(activeDocument.kind) && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
+          {activeDocument.status === "borrador" && <button type="button" disabled={busy || (requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta)} title={requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta ? `Sube y espera la aprobación de tu certificado de inscripción para emitir ${habilitacionNoun(activeDocument.kind).emitir}` : undefined} onClick={() => issue(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#594775] px-4 text-sm font-semibold text-[#594775] hover:bg-[#f9f4ef] disabled:opacity-50">{busy ? <LoaderCircle className="size-4 animate-spin"/> : <ShieldCheck className="size-4"/>}Emitir con QR</button>}
           <button type="button" data-testid="documentation-save-pdf" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><FileDown className="size-4"/>Generar certificado en PDF</button>
           <button type="button" data-testid="documentation-print-button" disabled={busy || printBlocked(activeDocument)} onClick={() => void printDocument(activeDocument)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:opacity-50"><Printer className="size-4"/>Imprimir</button>
           {activeDocument.status === "emitido" && !printBlocked(activeDocument) && (() => {
@@ -535,8 +626,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         </>}
       </div></div>
       {(error || notice) && <p role={error ? "alert" : "status"} className={`mb-4 rounded-lg p-3 text-sm print:hidden ${error ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-900"}`}>{error || notice}</p>}
-      {activeDocument.status === "borrador" && <p className="mb-4 rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775] print:hidden">Este documento es un borrador. {isPrescriptionKind(activeDocument.kind) ? "Completa la revisión farmacológica y emite con QR antes de imprimir o enviar." : "Al imprimir o guardar en PDF se emite primero con su código de verificación QR (o pulsa «Emitir con QR»)."}{requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta && ` Para emitir ${habilitacionNoun(activeDocument.kind).emitir} primero debes subir tu certificado de inscripción (tarjeta «Habilitación para emitir recetas») y esperar su aprobación.`}</p>}
-      {activeDocument.status === "borrador" && isPrescriptionKind(activeDocument.kind) && <PrescriptionIssuanceReview key={JSON.stringify([activeDocument.id,patient.id,activeDocument.content])} id={activeDocument.id} patientId={patient.id} patientName={patient.name} content={activeDocument.content} onIssued={()=>{setError("");setNotice("Receta emitida con revisión farmacológica registrada y QR.");refreshDocuments();}}/>}
+      {activeDocument.status === "borrador" && <p className="mb-4 rounded-lg bg-[#f9f4ef] p-3 text-sm text-[#594775] print:hidden">Este documento es un borrador. Al imprimir o guardar en PDF se emite primero con su código de verificación QR (o pulsa «Emitir con QR»).{requiresHabilitacionQr(activeDocument.kind) && !canIssueReceta && ` Para emitir ${habilitacionNoun(activeDocument.kind).emitir} primero debes subir tu certificado de inscripción (tarjeta «Habilitación para emitir recetas») y esperar su aprobación.`}</p>}
       {activeDocument.kind === "consentimiento" && patient && (activeDocument.status === "borrador" || activeDocument.status === "emitido" || activeDocument.signature) && <div className="mb-4 print:hidden">
         <ConsentSigningCard key={activeDocument.id} documentId={activeDocument.id} issued={activeDocument.status === "emitido" || Boolean(activeDocument.signature?.status === "firmado")} signature={activeDocument.signature} patient={{ name: patient.name, phone: patient.phone, email: patient.email }}
           onChange={next => patchSignature(activeDocument.id, next)} onRefresh={refreshDocuments}/>
@@ -571,7 +661,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
           <div className="size-[1.6cm] shrink-0 bg-white [&_svg]:size-full" role="img" aria-label="Código QR de verificación del documento" dangerouslySetInnerHTML={{ __html: qrSvg(verificationUrl(window.location.origin, doc.verifyToken)) }}/>
           <div className="min-w-0 text-[9.5px] leading-snug text-[#595568]"><p className="font-semibold uppercase tracking-wider text-[#594775]">Verificación de documento</p><p>Escanee para confirmar que fue emitido desde Gestión Dental y está vigente. Código <span className="font-mono font-semibold">{shortCode(doc.contentHash)}</span> · {formatDate(doc.issuedAt || doc.createdAt)}.{!prescription && " No es firma electrónica avanzada."}</p></div>
         </div>;
-        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#efe9e3] bg-white px-4 py-5 text-[#2b2735] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-print-sheet="">
+        return <article id="documentation-print" className="mx-auto max-w-[800px] overflow-hidden rounded-xl border border-[#efe9e3] bg-white px-4 py-5 text-[#2b2735] shadow-sm sm:px-8 sm:py-7 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]" data-kind={doc.kind} data-document-id={doc.id} data-patient-id={doc.patientId} data-print-sheet="">
           <header className="flex flex-col gap-3 border-b-2 border-[#594775] pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5 print:flex-row print:items-start print:justify-between print:gap-5" data-testid="document-header">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
@@ -680,7 +770,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
         {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         {notice && !error && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
         {kind === "receta" && (() => { const incomplete = editableMedications(content.medicamentos ?? "").filter(row => missingMedicationParts(row).length).length; return incomplete > 0 ? <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm font-semibold text-rose-800 ring-1 ring-rose-300" role="alert" data-testid="medication-incomplete">{incomplete === 1 ? "Hay 1 medicamento con datos por completar (marcado en rojo)." : `Hay ${incomplete} medicamentos con datos por completar (marcados en rojo).`} Complétalos antes de guardar la receta.</p> : null; })()}
-        <button type="button" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" data-niza-document-save="" onClick={() => void saveDraft()} disabled={!hasContent || saving} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#594775] px-4 text-sm font-semibold text-white hover:bg-[#4b3b62] disabled:cursor-not-allowed disabled:opacity-50">
           {saving ? <LoaderCircle className="size-4 animate-spin"/> : <FileCheck2 className="size-4"/>}{saving ? "Guardando…" : editingDraftId ? "Guardar cambios del borrador" : "Guardar borrador"}
         </button>
         </>}
@@ -689,7 +779,7 @@ export function DocumentationPanel({ patients, budgetCounts, onOpenBudgets, embe
       <div className="min-w-0 space-y-6">
         <section className={cardClass}>
           <div className="flex items-center gap-2"><ScrollText className="size-5 text-[#594775]"/><h2 className="font-semibold">Documentos guardados</h2></div>
-          {documentLoading ? <p className="mt-3 text-sm text-[#646072]" role="status">Cargando documentos…</p> : documentLoadError ? <p role="alert" className="mt-3 text-sm text-rose-800">{documentLoadError}</p> : documents.length ? <ul className="mt-3 space-y-2">{documents.map(document => <li key={document.id}><button type="button" onClick={() => { setActiveDocumentId(document.id); setNotice(""); }} aria-pressed={activeDocument?.id === document.id} className={`w-full rounded-lg border p-3 text-left ${activeDocument?.id === document.id ? "border-[#9e94b2] bg-[#f9f4f0]" : "border-[#efe9e3] bg-white hover:bg-[#fbf8f6]"}`}><span className="flex items-center justify-between gap-2"><strong className="text-sm">{document.title} · Folio {documentFolio(document.id)}</strong><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${document.status === "emitido" ? "bg-emerald-100 text-emerald-900" : document.status === "anulado" ? "bg-rose-100 text-rose-900" : document.status === "reemplazado" ? "bg-orange-100 text-orange-900" : "bg-[#f6efe8] text-[#594775]"}`}>{STATUS_LABEL[document.status] ?? document.status}</span></span><span className="mt-1 block text-xs text-[#646072]">{formatDate(document.issuedAt || document.createdAt)}{document.createdByName ? ` · ${authorName(document)}` : ""}</span>{isPrescriptionKind(document.kind) && describeDocumentFolio(document).summary && <span className="mt-1 block break-words text-xs text-[#646072]">{describeDocumentFolio(document).summary}</span>}{(() => { const mark = signatureListMark(document.kind, document.status, document.signature); return mark ? <span data-testid={`document-signature-${mark.tone}`} className={`mt-2 flex items-center gap-1.5 text-xs font-semibold ${mark.tone === "firmado" ? "text-emerald-800" : "text-amber-800"}`}>{mark.tone === "firmado" ? <CheckCircle2 className="size-4"/> : <PenLine className="size-4"/>}{mark.text}{mark.tone === "firmado" && document.signature?.signedAt ? ` · ${formatDate(document.signature.signedAt)}` : ""}</span> : null; })()}</button></li>)}</ul> : <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos en esta ficha.</p>}
+          {documentLoading ? <p className="mt-3 text-sm text-[#646072]" role="status">Cargando documentos…</p> : documentLoadError ? <p role="alert" className="mt-3 text-sm text-rose-800">{documentLoadError}</p> : documents.length ? <ul className="mt-3 space-y-2">{documents.map(document => <li key={document.id}><button type="button" onClick={() => { setActiveDocumentId(document.id); setNotice(""); }} aria-pressed={activeDocument?.id === document.id} className={`w-full rounded-lg border p-3 text-left ${activeDocument?.id === document.id ? "border-[#9e94b2] bg-[#f9f4f0]" : "border-[#efe9e3] bg-white hover:bg-[#fbf8f6]"}`}><span className="flex items-center justify-between gap-2"><strong className="text-sm">{document.title} · Folio {documentFolio(document.id)}</strong><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${document.status === "emitido" ? "bg-emerald-100 text-emerald-900" : document.status === "anulado" ? "bg-rose-100 text-rose-900" : document.status === "reemplazado" ? "bg-orange-100 text-orange-900" : "bg-[#f6efe8] text-[#594775]"}`}>{STATUS_LABEL[document.status] ?? document.status}</span></span><span className="mt-1 block text-xs text-[#646072]">{formatDate(document.issuedAt || document.createdAt)}{document.createdByName ? ` · ${authorName(document)}` : ""}</span>{describeDocumentFolio(document).summary && <span className="mt-1 block break-words text-xs text-[#646072]">{describeDocumentFolio(document).summary}</span>}{(() => { const mark = signatureListMark(document.kind, document.status, document.signature); return mark ? <span data-testid={`document-signature-${mark.tone}`} className={`mt-2 flex items-center gap-1.5 text-xs font-semibold ${mark.tone === "firmado" ? "text-emerald-800" : "text-amber-800"}`}>{mark.tone === "firmado" ? <CheckCircle2 className="size-4"/> : <PenLine className="size-4"/>}{mark.text}{mark.tone === "firmado" && document.signature?.signedAt ? ` · ${formatDate(document.signature.signedAt)}` : ""}</span> : null; })()}</button></li>)}</ul> : <p className="mt-3 rounded-lg bg-[#fbf8f5] p-3 text-sm text-[#646072]">Todavía no hay documentos en esta ficha.</p>}
         </section>
 
         <PrestadorCard state={prestador}/>

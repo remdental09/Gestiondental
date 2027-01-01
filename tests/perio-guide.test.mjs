@@ -47,7 +47,7 @@ test('guía periodontal: sondaje y margen juntos, y sangrado dicho de pasada', (
   assert.equal(guideHear(start, '3 2 4').apply, undefined);
 });
 
-test('guía periodontal: si no entiende repite y tras tres intentos avisa de ruido y deja de escuchar', () => {
+test('guía periodontal: si no entiende repite y tras tres intentos pausa las mediciones sin atribuirlo al ruido', () => {
   const start = begin({}, 'Luis');
   const first = guideHear(start, 'blablá ruido', 'Luis');
   assert.equal(first.apply, undefined);
@@ -58,7 +58,10 @@ test('guía periodontal: si no entiende repite y tras tres intentos avisa de rui
   const third = guideHear(second.state, 'eh', 'Luis');
   assert.equal(third.state.noisy, true);
   assert.equal(third.state.paused, true);
-  assert.match(third.say, /mucho ruido o varias voces/);
+  assert.match(third.say, /Pausé las mediciones/);
+  assert.doesNotMatch(third.say,/ruido/);
+  for(const text of ["no continúes","tres","reanuda dos","terminar","¿sigue?"])assert.equal(guideHear(third.state,text).state.paused,true);
+  assert.equal(guideHear(third.state,"reanuda").state.paused,false);
   // Con la escucha detenida, la voz no anota nada.
   assert.equal(guideHear(third.state, 'tres', 'Luis').apply, undefined);
   // Lo escrito a mano reanuda y se registra.

@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       llamadas: Number(usage?.calls ?? 0),
       tokens: Number(usage?.input_tokens ?? 0) + Number(usage?.output_tokens ?? 0),
       audioMinutos: Math.round(Number(usage?.audio_seconds ?? 0) / 60),
-      limites: { llamadas: limits.calls, tokens: limits.tokens, audioMinutos: Math.round(limits.audioSeconds / 60) },
+      limites: { llamadas: limits.calls, audioMinutos: Math.round(limits.audioSeconds / 60) },
     },
   });
 }

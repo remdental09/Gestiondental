@@ -13,7 +13,7 @@ const fresh = ():EditableDraft => ({name:"",rows:[freshRow()]});
 const editable = (source:ProtocolDraft):EditableDraft => ({name:source.name,rows:source.rows.map(row=>({...row,quantity:String(row.quantity).replace(".",",")}))});
 const money = (amount:number) => "$" + amount.toLocaleString("es-CL");
 
-export function BudgetProtocols({items,lookup,onApply,renderPrestacion,canApply=true}:{items:BudgetItem[];lookup:ProtocolPriceLookup;onApply:(items:BudgetItem[])=>void;renderPrestacion:(row:EditableRow,onChange:(patch:Partial<EditableRow>)=>void)=>ReactNode;canApply?:boolean}) {
+export function BudgetProtocols({personalOnly=false,items,lookup,onApply,renderPrestacion,canApply=true}:{personalOnly?:boolean;items:BudgetItem[];lookup:ProtocolPriceLookup;onApply:(items:BudgetItem[])=>void;renderPrestacion:(row:EditableRow,onChange:(patch:Partial<EditableRow>)=>void)=>ReactNode;canApply?:boolean}) {
   const [open,setOpen]=useState(false);
   const [saved,setSaved]=useState<SavedProtocol[]>([]);
   const [draft,setDraft]=useState<EditableDraft>(fresh);
@@ -76,7 +76,7 @@ export function BudgetProtocols({items,lookup,onApply,renderPrestacion,canApply=
       <p className="text-xs text-[#6e6b7b]">Ejemplos de organización, no indicaciones clínicas. Personaliza el protocolo sin datos de pacientes; al aplicarlo, las prestaciones quedan pendientes de tu revisión.</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" onClick={reset} disabled={busy}>Crear desde cero</Button>
-        {EXAMPLE_PROTOCOLS.map(example=><Button key={example.name} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>select(example,null)}>{example.name}</Button>)}
+        {!personalOnly && EXAMPLE_PROTOCOLS.map(example=><Button key={example.name} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>select(example,null)}>{example.name}</Button>)}
       </div>
       {loading?<p role="status" className="text-sm">Cargando mis protocolos…</p>:saved.length>0&&<div><p className="mb-1 text-xs font-semibold">Mis protocolos</p><div className="flex flex-wrap gap-1">{saved.map(item=><Button key={item.id} type="button" size="sm" variant="outline" disabled={busy} onClick={()=>select(item,item.id)}>{item.name}</Button>)}</div></div>}
       <label className="block space-y-1 text-sm">Nombre genérico de la plantilla<Input maxLength={100} value={draft.name} onChange={e=>setDraft(previous=>({...previous,name:e.target.value}))} placeholder="Ej.: rehabilitación por arcada"/></label>

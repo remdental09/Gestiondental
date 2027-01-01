@@ -3,7 +3,8 @@
 // volumen de llamada y no siempre cambian la voz de Niza. Una página web no puede elegir qué volumen mueven esos
 // botones, así que Niza trae su propio volumen: «más fuerte», «más bajo», «volumen normal», o los botones − +.
 // Al 100 % la voz suena como siempre (<audio> directo). Con otro valor pasa por Web Audio con una ganancia
-// (hasta 300 %, más fuerte que el máximo del teléfono) y el <audio> queda en silencio para no sonar doble.
+// (hasta 300 % de la señal original, sujeto a límites del dispositivo) y el <audio> queda en silencio para no sonar doble.
+// Solo se procesa la pista remota de Niza: nunca el volumen del sistema ni la entrada del micrófono.
 // Se reinicia al recargar o abrir la app.
 import { stepZoom } from "./live-zoom.ts";
 
@@ -41,15 +42,21 @@ export type VoiceAudioContext = {
   state: string;
   destination: unknown;
   resume: () => Promise<void>;
+  addEventListener?: (type: "statechange", listener: () => void) => void;
+  removeEventListener?: (type: "statechange", listener: () => void) => void;
   close: () => Promise<void>;
   createGain: () => GainLike;
   createMediaStreamSource: (stream: MediaStream) => SourceLike;
 };
 type AudioLike = { muted: boolean; srcObject: unknown };
 
-type Graph = { ctx: VoiceAudioContext; source: SourceLike; gain: GainLike; stream: MediaStream };
+type Graph = { ctx: VoiceAudioContext; source: SourceLike; gain: GainLike; stream: MediaStream; stateChanged?:()=>void };
 let percent: number = VOICE_VOLUME_NORMAL;
+let confirmedPercent: number = VOICE_VOLUME_NORMAL;
 let graph: Graph | null = null;
+let graphEpoch = 0;
+let creating: Promise<boolean> | null = null;
+let volumeRevision = 0;
 let audio: AudioLike | null = null;
 let stream: MediaStream | null = null;
 let makeContext: () => VoiceAudioContext | null = () => {
@@ -59,12 +66,16 @@ let makeContext: () => VoiceAudioContext | null = () => {
 
 export const voiceVolume = () => percent;
 // El <audio> directo se silencia siempre que la cadena de Web Audio esté sonando (también al 100 % mientras se arrastra la barra).
-const boosted = () => graph !== null;
+export const voiceOutputAmplified = () => graph?.ctx.state === "running";
+const boosted = voiceOutputAmplified;
 
 function teardown() {
+  graphEpoch++;
+  creating = null;
   const old = graph;
   graph = null;
   if (!old) return;
+  if(old.stateChanged)old.ctx.removeEventListener?.("statechange",old.stateChanged);
   try { old.source.disconnect(); old.gain.disconnect(); } catch { /* ya desconectado */ }
   void old.ctx.close().catch(() => undefined);
 }
@@ -72,24 +83,49 @@ function teardown() {
 /** Arma (o reutiliza) la cadena voz → ganancia → parlante. Devuelve false si el navegador no la deja sonar. */
 async function ensureGraph(): Promise<boolean> {
   if (!stream) return false;
-  if (graph && graph.stream === stream && graph.ctx.state !== "closed") return true;
+  if (graph && graph.stream === stream && graph.ctx.state === "running") return true;
+  if (creating) return creating;
   teardown();
+  const target = stream, epoch = graphEpoch;
+  const build = async () => {
   let ctx: VoiceAudioContext | null = null;
   try {
     ctx = makeContext();
     if (!ctx) return false;
-    const source = ctx.createMediaStreamSource(stream);
+    const source = ctx.createMediaStreamSource(target);
     const gain = ctx.createGain();
+    gain.gain.value = percent / 100;
     source.connect(gain);
     gain.connect(ctx.destination);
     if (ctx.state !== "running") await ctx.resume().catch(() => undefined);
-    if (ctx.state !== "running") { void ctx.close().catch(() => undefined); return false; }
-    graph = { ctx, source, gain, stream };
+    if (ctx.state !== "running" || epoch !== graphEpoch || target !== stream) { void ctx.close().catch(() => undefined); return false; }
+    const stateChanged=()=>{
+      if(graph?.ctx!==ctx)return;
+      // Si el navegador suspende Web Audio, conservar inmediatamente la salida directa.
+      if(ctx.state!=="running"){
+        ++volumeRevision;
+        percent=confirmedPercent=VOICE_VOLUME_NORMAL;
+        teardown();syncElement();announce();
+      }else syncElement();
+    };
+    graph = { ctx, source, gain, stream: target, stateChanged };
+    ctx.addEventListener?.("statechange",stateChanged);
     return true;
   } catch {
     if (ctx) void ctx.close().catch(() => undefined);
     return false;
   }
+  };
+  const job = build();
+  creating = job;
+  try { return await job; } finally { if (creating === job) creating = null; }
+}
+
+export function syncVoiceOutput() {
+  if(graph&&graph.ctx.state!=="running"){
+    ++volumeRevision;percent=confirmedPercent=VOICE_VOLUME_NORMAL;teardown();announce();
+  }
+  syncElement();
 }
 
 function syncElement() {
@@ -115,9 +151,19 @@ function announce() {
 export function bindVoiceOutput(element: AudioLike | null, voice: MediaStream | null) {
   audio = element;
   if (voice !== stream) {
+    teardown();
     stream = voice;
-    if (!voice) teardown();
-    else if (percent !== VOICE_VOLUME_NORMAL) { void apply(); return; }
+    if (voice && percent !== VOICE_VOLUME_NORMAL) {
+      syncElement();
+      const revision = volumeRevision;
+      void apply().then(ok => {
+        if (ok || voice !== stream || revision !== volumeRevision) return;
+        // A new route may reject amplification. Return to audible, unmodified Niza output.
+        percent = confirmedPercent = VOICE_VOLUME_NORMAL;
+        teardown(); syncElement(); announce();
+      });
+      return;
+    }
   }
   syncElement();
 }
@@ -129,15 +175,20 @@ export async function changeVoiceVolume(action: unknown, wanted?: unknown, optio
   // «Volumen normal» es 100 %, no el mínimo de la escala.
   const next = mapped === "reset" ? { percent: VOICE_VOLUME_NORMAL } : stepZoom(VOICE_VOLUME_STEPS, percent, mapped, wanted);
   if ("error" in next) return { done: false, percent, message: next.error.replace("in, out", "up, down") };
-  const before = percent;
+  const before = confirmedPercent;
+  const revision = ++volumeRevision;
   percent = next.percent;
   const ok = await apply(options.dragging === true);
+  if (revision !== volumeRevision) return { done: true, percent, message: "Volumen de Niza al " + percent + " %." };
   if (!ok) {
     percent = before;
-    await apply();
+    const restored = await apply();
+    if (revision !== volumeRevision) return { done: true, percent, message: "Volumen de Niza al " + percent + " %." };
+    if (!restored) { percent = confirmedPercent = VOICE_VOLUME_NORMAL; teardown(); syncElement(); }
     announce();
-    return { done: false, percent, message: "Este teléfono no deja cambiar el volumen de Niza desde la app. Usa los botones de volumen del teléfono." };
+    return { done: false, percent, message: "No se pudo ajustar la voz de Niza en esta salida de audio. Se conservó una salida audible sin cambiar el volumen del teléfono ni el micrófono." };
   }
+  confirmedPercent = percent;
   announce();
   const edge = next.atEdge ? (next.atEdge === "max" ? " Es el máximo." : " Es el mínimo.") : "";
   return { done: true, percent, ...(next.atEdge ? { atEdge: next.atEdge } : {}), message: "Volumen de Niza al " + percent + " %." + edge };
@@ -146,8 +197,10 @@ export async function changeVoiceVolume(action: unknown, wanted?: unknown, optio
 /** Solo para pruebas. */
 export function resetVoiceVolumeForTests(factory?: () => VoiceAudioContext | null) {
   teardown();
-  percent = VOICE_VOLUME_NORMAL;
+  volumeRevision++;
+  percent = confirmedPercent = VOICE_VOLUME_NORMAL;
   audio = null;
   stream = null;
   if (factory) makeContext = factory;
 }
+

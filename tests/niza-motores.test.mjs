@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { EngineSwitch, engineHomes, engineTools, enginesEnabled, inEngine, isEngine, selectEngineFunction, SELECT_ENGINE } from "../lib/niza-engines.ts";
 import { nextReasoning, requiredReasoning } from "../lib/live-adaptive-reasoning.ts";
 
-const names = ["select_engine", "find_patient", "open_patient_record", "press_button", "mark_teeth", "structure_clinical_evolution", "consult_vademecum", "list_agenda", "create_appointment", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "list_patient_payments", "create_reminder", "fill_new_patient_form", "fill_form", "funcion_nueva"];
+const names = ["select_engine", "find_patient", "open_patient_record", "press_button", "mark_teeth", "structure_clinical_evolution", "consult_vademecum", "list_agenda", "create_appointment", "save_budget_draft", "edit_budget_draft", "update_patient_contact", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "list_patient_payments", "create_reminder", "fill_new_patient_form", "fill_form", "funcion_nueva"];
 const all = names.map(name => ({ name }));
 const loaded = engine => engineTools(all, engine).map(t => t.name);
 
@@ -20,10 +20,14 @@ test("el motor clínico trae lo clínico y no la agenda ni los presupuestos", ()
   for (const name of ["list_agenda", "create_appointment", "send_budget_email", "prepare_budget_payment", "register_budget_payment", "create_reminder"]) assert.ok(!clinico.includes(name), name);
 });
 
-test("el motor de gestión trae agenda, presupuestos, pagos, recordatorios e ingreso, y no lo clínico", () => {
+test("gestión trae agenda, recordatorios e ingreso; presupuestos trae borradores, envío y pagos; ninguno trae lo clínico", () => {
   const gestion = loaded("gestion");
-  for (const name of ["list_agenda", "create_appointment", "send_budget_email", "list_patient_payments", "create_reminder", "fill_new_patient_form", "fill_form"]) assert.ok(gestion.includes(name), name);
-  for (const name of ["mark_teeth", "structure_clinical_evolution", "consult_vademecum"]) assert.ok(!gestion.includes(name), name);
+  const presupuestos = loaded("presupuestos");
+  for (const name of ["list_agenda", "create_appointment", "list_patient_payments", "create_reminder", "fill_new_patient_form", "fill_form"]) assert.ok(gestion.includes(name), name);
+  for (const name of ["save_budget_draft", "edit_budget_draft", "send_budget_email", "register_budget_payment", "list_patient_payments", "update_patient_contact", "fill_form"]) assert.ok(presupuestos.includes(name), name);
+  for (const name of ["save_budget_draft", "send_budget_email"]) assert.ok(!gestion.includes(name), name);
+  for (const name of ["list_agenda", "create_appointment"]) assert.ok(!presupuestos.includes(name), name);
+  for (const name of ["mark_teeth", "structure_clinical_evolution", "consult_vademecum"]) assert.ok(!gestion.includes(name) && !presupuestos.includes(name), name);
 });
 
 test("una función sin clasificar va en todos los motores: nunca se pierde una capacidad", () => {
@@ -51,9 +55,9 @@ test("toda función conocida de Niza tiene motor (si se agrega una nueva, clasif
   assert.deepEqual(missing, []);
 });
 
-test("el orquestador es una función con los tres motores", () => {
+test("el orquestador es una función con los cuatro motores", () => {
   assert.equal(selectEngineFunction.name, SELECT_ENGINE);
-  assert.deepEqual(selectEngineFunction.parameters.properties.engine.enum, ["directo", "clinico", "gestion"]);
+  assert.deepEqual(selectEngineFunction.parameters.properties.engine.enum, ["directo", "clinico", "gestion", "presupuestos"]);
   assert.ok(isEngine("clinico"));
   assert.ok(!isEngine("finanzas"));
   assert.equal(enginesEnabled(undefined), true);
@@ -130,7 +134,8 @@ test("la ruta parte con el motor directo y el panel atiende select_engine sin to
   const route = readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8");
   assert.match(route, /engineTools\(allTools, "directo"\)/);
   assert.match(readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8"), /NIZA_ENGINE_INSTRUCTION/);
-  assert.match(route, /engines: engines \? \{ tools: allTools, instructions:/);
+  assert.match(route, /const engineData = engines \? \{ tools: allTools, instructions:/);
+  assert.match(route, /engines: engineData/);
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   assert.match(panel, /enginesRef\.current\?\.handle\(message\)/);
   assert.match(panel, /if \(!retryReasoning && !engineCall\) try \{/);

@@ -250,7 +250,7 @@ export function OrthodonticsPanel({ patientId, patientName, images, onUploadImag
     </div>;
   }
 
-  return <div className="surface space-y-5">
+  return <div className="surface space-y-5" data-live-record="ortodoncia" data-live-editing={dirty || undefined}>
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">Ortodoncia</h3><p className="mt-1 text-sm text-[#646072]">Diagnóstico, plan técnico, fotos y controles del tratamiento.</p></div>
       <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle[summary.status]}`}>{summary.status}</span></div>
     <div role="tablist" aria-label="Secciones de ortodoncia" className="flex flex-wrap gap-1 rounded-xl border border-[#e9e0d8] bg-[#fbf8f5] p-1">{SECTIONS.map(name => <button key={name} type="button" role="tab" aria-selected={section === name} onClick={() => setSection(name)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${section === name ? "bg-white text-[#594775] shadow-sm" : "text-[#646072]"}`}>{name}</button>)}</div>

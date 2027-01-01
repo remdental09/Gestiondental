@@ -37,6 +37,7 @@ export function PatientAnamnesisSummary({ patientId, legacyHistory, legacyAllerg
     return () => { active = false; controller.abort(); window.removeEventListener("patient-anamnesis-saved", onSaved); };
   }, [patientId]);
 
+  // anamnesisSummary ya omite lo que el paciente niega: solo se ve lo positivo y relevante.
   const entries = useMemo(() => current?.anamnesis && hasAnamnesis(current.anamnesis) ? anamnesisSummary(current.anamnesis) : [], [current]);
   const anamnesis = current?.anamnesis;
   const recorded = !!anamnesis && hasAnamnesis(anamnesis);

@@ -1,8 +1,9 @@
 /** Comprobante efímero de revisión clínica, sin texto ni datos personales persistidos.
  * La UI y Niza comparten la misma relectura; un clic o un HTTP 200 no prueban guardado.
  */
-export type ReviewStage = "processing" | "proposal" | "awaiting_review" | "saving" | "verified" | "partial" | "uncertain" | "failed";
+export type ReviewStage = "correction_pending" | "processing" | "proposal" | "awaiting_review" | "saving" | "verified" | "partial" | "uncertain" | "failed";
 export type ReviewReceipt = {
+  checkedSteps?: ("odontograma"|"pago"|"cita"|"presupuesto")[];
   reviewId: string; stage: ReviewStage; saved: boolean; verified: boolean; partial?: boolean;
   evolutionId?: number; pendingCount?: number; noteOnly?: boolean; message: string;
 };
@@ -20,13 +21,18 @@ export function completeReviewReceipt(reviewId: string, evolutionId: number | un
 /** A deliberate note-only save is verified for its authorized scope; no structured write was attempted. */
 export function completeNoteOnlyReceipt(reviewId: string, evolutionId: number | undefined): ReviewReceipt {
   if (!evolutionId) return completeReviewReceipt(reviewId,undefined,false,0);
-  return {reviewId,stage:"verified",saved:true,verified:true,noteOnly:true,evolutionId,pendingCount:0,message:"Evolución y constancia guardadas y releídas. Por decisión profesional no se aplicaron cambios estructurados."};
+  return {reviewId,stage:"verified",saved:true,verified:true,noteOnly:true,evolutionId,pendingCount:0,message:"Evolución guardada y releída (solo la nota; sin cambios en el odontograma ni campos estructurados)."};
 }
 export function reviewStatusOutput(receipt: ReviewReceipt): Record<string,unknown> {
   const {stage,...rest}=receipt;
   // Los pasos normales no deben aparecer como fallos de ejecución.
   if (stage==="processing" || stage==="saving" || stage==="awaiting_review") return {found:true,...rest,stage,inProgress:true};
+  if (stage==="correction_pending") return {found:true,...rest,stage,prepared:false,transcriptPreserved:true};
   if (stage==="proposal") return {found:true,...rest,stage,prepared:true};
   if (stage==="uncertain" || stage==="failed") return {found:true,...rest,stage,verificationFailed:true};
   return {found:true,...rest,stage};
 }
+
+/** Tras guardar por voz, ¿se cierra sola la ventana del dictado? Solo si quedó guardada (verificada o con cambios pendientes):
+ * si la escritura quedó dudosa o falló, la ventana sigue abierta para revisarla. */
+export const voiceSavedClosesWindow = (stage: ReviewReceipt["stage"]): boolean => stage === "verified" || stage === "partial";

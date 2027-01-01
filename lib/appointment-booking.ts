@@ -11,6 +11,9 @@ export type AppointmentCandidate = {
   professionalId?: number | null;
   /** Solo para lo que la app agenda sola: no repetir el motivo del paciente ese día, a ninguna hora. */
   oncePerDay?: boolean;
+  /** Sobrecupo ordenado por el profesional (Niza, tras avisar el cruce): el box o el profesional pueden quedar con dos citas a la vez.
+   * Un mismo paciente nunca queda con dos citas cruzadas. */
+  allowOverlap?: boolean;
 };
 export type ExistingAppointment = {
   id: number;
@@ -65,6 +68,7 @@ export function appointmentConflictMessage(candidate: AppointmentCandidate, rows
     const overlaps = start < otherEnd && otherStart < end;
     if (!overlaps) continue;
     if (samePatient) return "Este paciente ya tiene otra cita en ese horario.";
+    if (candidate.allowOverlap) continue;
     if (candidate.boxId != null && row.box_id === candidate.boxId) return "El box ya tiene otra cita en ese horario.";
     if (candidate.professionalId != null && row.professional_id === candidate.professionalId) return "El profesional ya tiene otra cita en ese horario.";
   }

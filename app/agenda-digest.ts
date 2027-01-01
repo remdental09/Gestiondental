@@ -6,6 +6,8 @@ import { loadHints } from "@/app/calendar-hints-db";
 import { loadProfile } from "@/app/clinician-profile-db";
 import { getSender, mailDb, type MailDb, type MailSender } from "@/app/appointment-mail-db";
 import { sendMailWithSender } from "@/app/drive-oauth";
+import { loadAttendance } from "@/app/attendance-db";
+import { appointmentsAsEvents } from "@/lib/appointment-events";
 
 export type DigestSettings = { owner_id: string; enabled: number; to_email: string; send_hour: number; abbreviate: number; last_sent_at: string | null; last_sent_day: string | null; last_result: string | null; snapshot: string | null; window_end: string | null };
 
@@ -31,6 +33,25 @@ export async function saveDigest(ownerId: string, input: { enabled?: boolean; to
   if (input.abbreviate !== undefined) await db.prepare("UPDATE agenda_digest SET abbreviate = ? WHERE owner_id = ?").bind(input.abbreviate ? 1 : 0, ownerId).run();
 }
 
+type OwnAppointment = { id: number; patientId: number | null; day: string; time: string; reason: string; minutes: number | null; createdAt: string };
+/**
+ * Citas de SpeakDent que todavía no están en Google Calendar: las agendadas por voz esperan en cola hasta 15 minutos y, sin
+ * Google conectado, no llegan nunca. Sin ellas, el correo pedido justo después de agendar salía sin ese paciente.
+ */
+async function unsyncedAppointments(db: MailDb, owner: string, days: string[], events: TodayEvent[], names: Map<number, string>) {
+  const [rows, linked, attendance] = await Promise.all([
+    db.prepare("SELECT id, patient_id AS patientId, day, time, reason, minutes, created_at AS createdAt FROM appointments WHERE owner_id = ? AND day >= ? AND day <= ?").bind(owner, days[0], days[days.length - 1]).all<OwnAppointment>(),
+    // Sin Google conectado no existe la tabla de enlace.
+    db.prepare("SELECT appointment_id AS id FROM appointment_google_events WHERE owner_id = ?").bind(owner).all<{ id: number }>().catch(() => ({ results: [] as Array<{ id: number }> })),
+    loadAttendance(owner),
+  ]);
+  const skip = new Set(linked.results.map((row) => row.id));
+  const open = rows.results.filter((row) => row.patientId !== null && !skip.has(row.id) && !["cancelada", "reagendada"].includes(attendance[`app:${row.id}`] ?? ""));
+  const created = new Map(open.map((row) => [-row.id, row.createdAt]));
+  const own = appointmentsAsEvents(open.map((row) => ({ ...row, patientId: row.patientId as number, minutes: row.minutes ?? undefined })), (id) => names.get(id) ?? "Paciente", events);
+  return { own, created };
+}
+
 async function compose(owner: string, settings: DigestSettings, now: Date) {
   const db = need();
   const today = chileDay(now.toISOString());
@@ -49,7 +70,16 @@ async function compose(owner: string, settings: DigestSettings, now: Date) {
   let previous: DigestEntry[] | null = null;
   try { previous = settings.snapshot ? JSON.parse(settings.snapshot) as DigestEntry[] : null; } catch { previous = null; }
   const changes = diffSnapshots(previous, entries, known, { from: days[0], previousEnd: settings.window_end });
-  return { today, days, entries, changes, first: !previous, clinicName: profile?.clinicName };
+  // Lo que falta sincronizar va en el correo, pero no en la foto guardada ni en `changes`: al sincronizarse cambia de id y la
+  // revisión de cada 15 minutos lo anunciaría como cancelado o enviaría la agenda sin parar.
+  const { own, created } = await unsyncedAppointments(db, owner, days, rows, new Map(patients.results.map((patient) => [patient.id, patient.name])));
+  const pending = buildSnapshot({ events: own, patients: patients.results, days, abbreviate: settings.abbreviate === 1 });
+  const since = settings.last_sent_at;
+  const shown = {
+    entries: [...entries, ...pending].sort((a, b) => a.startAt.localeCompare(b.startAt)),
+    changes: previous && since ? { ...changes, added: [...changes.added, ...pending.filter((entry) => (created.get(entry.id) ?? "") > since)] } : changes,
+  };
+  return { today, days, entries, changes, shown, first: !previous, clinicName: profile?.clinicName };
 }
 
 async function deliver(sender: MailSender, to: string, mail: { subject: string; text: string; html: string }, clinicName?: string) {
@@ -70,8 +100,8 @@ export async function sendDigest(ownerId: string, options: { to?: string; now?: 
   const to = (options.to ?? settings.to_email).trim();
   if (!isValidEmail(to)) throw new Error("Escribe el correo de quien recibirá la agenda.");
   const built = await compose(ownerId, settings, now);
-  await deliver(sender, to, digestEmail({ clinicName: built.clinicName, days: built.days, entries: built.entries, changes: built.changes, first: built.first }), built.clinicName);
-  const detail = `Enviada a ${to}: ${built.entries.length} citas${built.first ? "" : `, ${changeCount(built.changes)} ${changeCount(built.changes) === 1 ? "cambio" : "cambios"} desde el último envío automático`}.`;
+  await deliver(sender, to, digestEmail({ clinicName: built.clinicName, days: built.days, entries: built.shown.entries, changes: built.shown.changes, first: built.first }), built.clinicName);
+  const detail = `Enviada a ${to}: ${built.shown.entries.length} citas${built.first ? "" : `, ${changeCount(built.shown.changes)} ${changeCount(built.shown.changes) === 1 ? "cambio" : "cambios"} desde el último envío automático`}.`;
   if (manual && to !== settings.to_email.trim()) return detail;
   await need().prepare("UPDATE agenda_digest SET snapshot = ?, window_end = ?, last_sent_at = ?, last_sent_day = ?, last_result = ? WHERE owner_id = ?")
     .bind(JSON.stringify(built.entries), built.days[built.days.length - 1], now.toISOString(), built.today, detail, ownerId).run();
@@ -82,7 +112,7 @@ export async function sendDigest(ownerId: string, options: { to?: string; now?: 
 export async function digestWhatsAppText(ownerId: string, now = new Date()): Promise<string> {
   const settings = (await getDigest(ownerId)) ?? { owner_id: ownerId, enabled: 0, to_email: "", send_hour: 18, abbreviate: 0, last_sent_at: null, last_sent_day: null, last_result: null, snapshot: null, window_end: null };
   const built = await compose(ownerId, settings, now);
-  return digestWhatsApp({ clinicName: built.clinicName, days: built.days, entries: built.entries, changes: built.changes, first: built.first });
+  return digestWhatsApp({ clinicName: built.clinicName, days: built.days, entries: built.shown.entries, changes: built.shown.changes, first: built.first });
 }
 
 /** Prueba: llega al correo de envío del clínico y NO cambia la foto de comparación. */
@@ -91,8 +121,8 @@ export async function sendDigestTest(ownerId: string, now = new Date()): Promise
   if (!sender) throw new Error("Primero conecta el correo de envío.");
   const settings = (await getDigest(ownerId)) ?? { owner_id: ownerId, enabled: 0, to_email: "", send_hour: 18, abbreviate: 0, last_sent_at: null, last_sent_day: null, last_result: null, snapshot: null, window_end: null };
   const built = await compose(ownerId, settings, now);
-  await deliver(sender, sender.google_email, digestEmail({ clinicName: built.clinicName, days: built.days, entries: built.entries, changes: built.changes, first: built.first, test: true }), built.clinicName);
-  return `Prueba enviada a ${sender.google_email} con ${built.entries.length} citas de la semana.`;
+  await deliver(sender, sender.google_email, digestEmail({ clinicName: built.clinicName, days: built.days, entries: built.shown.entries, changes: built.shown.changes, first: built.first, test: true }), built.clinicName);
+  return `Prueba enviada a ${sender.google_email} con ${built.shown.entries.length} citas de la semana.`;
 }
 
 /** Cada 15 minutos: si la agenda cambió desde el último envío (cita nueva, cambiada o cancelada), se envía de inmediato a quien la recibe (7:00 a 21:00, hora de Chile). */

@@ -90,3 +90,93 @@ test('la sesión se crea sin idle_timeout_s (OpenAI pausaba la voz en plena tare
  assert.match(panel,/response\.done/);
  assert.match(panel,/response\.cancelled/);
  });
+
+// Luis (15-dic-2026): «se desconecta a los 15 segundos mientras está cancelando una hora o reagendando un paciente».
+test('pregunta pendiente al anular o mover una cita: espera 45 s la respuesta, no 15', async () => {
+  const { LIVE_ANSWER_IDLE_SECONDS, ANSWER_IDLE_NOTICE } = await import('../lib/live-idle.ts');
+  assert.equal(LIVE_ANSWER_IDLE_SECONDS, 45);
+  // Niza preguntó «¿Confirmas que anulo la hora de las 10?» a los 10 s y Luis lo está pensando.
+  const asked = now => silenceVerdict(clock({ now: now * S, lastActivityAt: 10 * S, lastWorkAt: 9 * S, awaitingAnswer: true }));
+  assert.deepEqual(asked(25), { close: false });
+  assert.deepEqual(asked(54), { close: false });
+  assert.deepEqual(asked(55), { close: true, reason: 'unanswered' });
+  assert.match(ANSWER_IDLE_NOTICE, /45 segundos/);
+  // No afirma que no se hizo nada: la pregunta pudo venir después de terminar (Codex).
+  assert.doesNotMatch(ANSWER_IDLE_NOTICE, /No hizo/);
+  assert.match(ANSWER_IDLE_NOTICE, /Revisa la pantalla/);
+  // Sin pregunta pendiente siguen los 15 s.
+  assert.deepEqual(silenceVerdict(clock({ now: 25 * S, lastActivityAt: 10 * S, awaitingAnswer: false })), { close: true, reason: 'idle' });
+  // Trabajando nunca corta, haya o no pregunta.
+  assert.deepEqual(silenceVerdict(clock({ now: 100 * S, lastActivityAt: 10 * S, working: true, awaitingAnswer: true })), { close: false });
+});
+
+test('qué cuenta como pregunta de Niza al profesional', async () => {
+  const { endsWithQuestion, outputAwaitsAnswer } = await import('../lib/live-idle.ts');
+  assert.equal(endsWithQuestion('Encontré la hora de Pérez a las 10. ¿Confirmas que la anulo?'), true);
+  assert.equal(endsWithQuestion('¿Para qué día y hora la muevo? '), true);
+  assert.equal(endsWithQuestion('«¿La dejo para el martes?»'), true);
+  assert.equal(endsWithQuestion('¿Algo más? Listo, quedó anulada.'), false);
+  assert.equal(endsWithQuestion('Listo, la hora quedó movida al martes a las 11.'), false);
+  assert.equal(endsWithQuestion(undefined), false);
+  for (const closer of ['Listo, la cita quedó anulada. ¿Algo más?', 'Quedó movida. ¿Te ayudo con algo más?', '¿Necesitas otra cosa?', '¿Algo más en que te ayude?']) assert.equal(endsWithQuestion(closer), false, closer);
+  assert.equal(outputAwaitsAnswer(JSON.stringify({ needsVoiceConfirmation: true, confirmationId: 'x', question: '¿Anulo la cita?' })), true);
+  assert.equal(outputAwaitsAnswer(JSON.stringify({ needsOverlapConfirmation: true })), true);
+  assert.equal(outputAwaitsAnswer(JSON.stringify({ inProgress: true, nextQuestion: '¿Qué hora?' })), true);
+  assert.equal(outputAwaitsAnswer(JSON.stringify({ done: true, cancelled: true })), false);
+  assert.equal(outputAwaitsAnswer('texto suelto'), false);
+});
+
+test('el panel: la voz de Niza que aún suena y la pregunta pendiente frenan el reloj; la voz del profesional lo devuelve a 15 s', () => {
+  const panel = read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /if \(active\) \{ const now = Date\.now\(\); lastActivityAtRef\.current = now;/);
+  assert.match(panel, /awaitingAnswer: awaitingAnswerRef\.current/);
+  assert.match(panel, /if \(outputAwaitsAnswer\(output\)\) awaitingAnswerRef\.current = true/);
+  assert.match(panel, /session\.output_transcript\.done" && endsWithQuestion\(/);
+  // Solo palabras del profesional (no un ruido) responden la pregunta (17-dic-2026).
+  assert.match(panel, /if \(heardWords\(message\)\) \{ awaitingAnswerRef\.current = false;/);
+  assert.match(panel, /ANSWER_IDLE_NOTICE/);
+  // El cierre por despedida (PR 931/934) no pasa por el reloj de silencio: sigue igual.
+  assert.match(panel, /endsWithHangUp\(text\)\) hangUpByVoiceRef\.current\(farewellWaitsForReply\(text\)\)/);
+});
+
+test('receta a medias (Luis, 17-dic-2026: «cuando la estaba enviando se apagó por los 15 seg»): espera 45 s, no 15', async () => {
+  const { TASK_OPEN_NOTICE, LIVE_ANSWER_IDLE_SECONDS } = await import('../lib/live-idle.ts');
+  // Niza dijo «la envío» (sin signo de pregunta) y la receta sigue sin enviar: a los 16 s no corta.
+  assert.deepEqual(silenceVerdict(clock({ now: 26 * S, lastActivityAt: 10 * S, taskOpen: true })), { close: false });
+  assert.deepEqual(silenceVerdict(clock({ now: (10 + LIVE_ANSWER_IDLE_SECONDS) * S, lastActivityAt: 10 * S, taskOpen: true })), { close: true, reason: 'task' });
+  assert.match(TASK_OPEN_NOTICE, /45 segundos/);
+  assert.match(TASK_OPEN_NOTICE, /retoma/);
+  // Terminada (enviada) vuelve a los 15 s de siempre.
+  assert.deepEqual(silenceVerdict(clock({ now: 25 * S, lastActivityAt: 10 * S, taskOpen: false })), { close: true, reason: 'idle' });
+});
+
+test('si el profesional habló y Niza aún no contesta, no se corta a los 15 s', async () => {
+  const { nizaOwesReply } = await import('../lib/live-idle.ts');
+  assert.equal(nizaOwesReply(20 * S, 10 * S), true); // «sí, envíala» después de lo último que dijo Niza
+  assert.equal(nizaOwesReply(10 * S, 20 * S), false); // Niza ya contestó
+  assert.equal(nizaOwesReply(null, 20 * S), false);
+  assert.deepEqual(silenceVerdict(clock({ now: 30 * S, lastActivityAt: 10 * S, owesReply: true })), { close: false });
+  assert.deepEqual(silenceVerdict(clock({ now: 55 * S, lastActivityAt: 10 * S, owesReply: true })), { close: true, reason: 'no_report' });
+});
+
+test('un ruido sin palabras no borra la pregunta pendiente de Niza', async () => {
+  const { heardWords } = await import('../lib/live-idle.ts');
+  assert.equal(heardWords({ type: 'input_audio_buffer.speech_started' }), false);
+  assert.equal(heardWords({ type: 'session.input_transcript.delta', delta: '' }), false);
+  assert.equal(heardWords({ type: 'session.input_transcript.done', transcript: ' … ' }), false);
+  assert.equal(heardWords({ type: 'session.input_transcript.done', transcript: 'sí' }), true);
+  assert.equal(heardWords({ type: 'session.input_transcript.delta', delta: 'en' }), true);
+  const panel = read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /if \(heardWords\(message\)\) \{ awaitingAnswerRef\.current = false;/);
+  assert.match(panel, /taskOpen = taskIsActive\(task, now\) && task\.at >= connectedAtRef\.current/);
+});
+
+test('un turno posterior a herramienta conserva la voz 45 segundos', () => {
+  assert.deepEqual(silenceVerdict(clock({now: 16000, lastActivityAt: 0, lastWorkAt: 0, afterTool: true})), {close:false});
+  assert.deepEqual(silenceVerdict(clock({now: 45000, lastActivityAt: 0, lastWorkAt: 0, afterTool: true})), {close:true, reason:'after_tool'});
+  assert.deepEqual(silenceVerdict(clock({now: 15000, lastActivityAt: 0, lastWorkAt: 0})), {close:true, reason:'idle'});
+});
+test('error de inicio conserva ventana de recuperación sin atribuir voz previa', () => {
+  assert.deepEqual(silenceVerdict(clock({now: 16000, startupRejected: true})), {close:false});
+  assert.deepEqual(silenceVerdict(clock({now: 45000, startupRejected: true})), {close:true, reason:'startup_error'});
+});

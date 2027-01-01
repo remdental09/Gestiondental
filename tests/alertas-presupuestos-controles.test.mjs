@@ -136,3 +136,19 @@ test('integración: barra de alertas, tarjetas, controles y aislamiento por espa
   const budgetStatus=clinical.slice(clinical.indexOf('if (action === "setBudgetStatus")'),clinical.indexOf('if (action === "deleteBudget")'));
   assert.match(budgetStatus,/budgetAccess\(ownerId, budgetId\)/);
 });
+
+test('alertas médicas: una lista «Niega: a, b, c» no genera alertas', () => {
+  const a = { ...emptyAnamnesis(), observations: 'Declaración de salud del paciente en el preingreso. Niega: hipertensión, diabetes, epilepsia / convulsiones, válvula protésica / endocarditis. Bruxismo: De noche. Pendiente.' };
+  assert.deepEqual(deriveMedicalAlerts({ anamnesis: a }), []);
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega hipertensión, pero tiene diabetes' }).map(x => x.key), ['diabetes']);
+});
+
+test('alertas médicas: «Niega alergias, …» no apaga cláusulas afirmativas', () => {
+  assert.ok(deriveMedicalAlerts({ history: 'Niega alergias, en tratamiento con warfarina' }).some(x => x.key === 'anticoag'));
+  assert.ok(deriveMedicalAlerts({ history: 'Niega alergias, diabético en tratamiento' }).some(x => x.key === 'diabetes'));
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega: hipertensión, pero tiene diabetes' }).map(x => x.key), ['diabetes']);
+});
+
+test('alertas médicas: «sí» corta la lista negada', () => {
+  assert.deepEqual(deriveMedicalAlerts({ history: 'Niega: hipertensión, sí diabetes' }).map(x => x.key), ['diabetes']);
+});

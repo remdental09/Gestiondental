@@ -14,6 +14,7 @@ import * as clinicTeamDb from '../app/clinic-team-db.ts';
 import * as clinicTeam from '../lib/clinic-team.ts';
 import * as rolePolicy from '../lib/role-policy.ts';
 import * as buildAssets from '../lib/build-assets.ts';
+import * as nizaTask from '../lib/niza-task.ts';
 import * as loginCode from '../lib/login-code.ts';
 import * as emailLogin from '../lib/email-login.ts';
 import * as passkey from '../lib/passkey.ts';
@@ -21,9 +22,15 @@ import * as passkeyPages from '../lib/passkey-pages.ts';
 import * as passkeyStore from '../lib/passkey-store.ts';
 import * as consentCsp from '../lib/oauth-consent-csp.ts';
 import * as installApp from '../lib/install-app.ts';
+import * as intakeInvite from '../lib/intake-invite.ts';
 import * as invitePageModule from '../lib/invite-page.ts';
 import * as clinicianProfile from '../lib/clinician-profile.ts';
 
+import * as diagnosticDb from '../app/niza-learning-db.ts';
+// La biblioteca real necesita únicamente la clase base de Workers para cargarse en Node.
+const libSource = readFileSync(new URL(import.meta.resolve('@cloudflare/workers-oauth-provider')), 'utf8')
+  .replace('import { WorkerEntrypoint } from "cloudflare:workers";','class WorkerEntrypoint {}');
+const oauthLib = await import('data:text/javascript;base64,'+Buffer.from(libSource).toString('base64'));
 const source = readFileSync(new URL('../worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
 const ownerId = 'synthetic-owner-id-00001';
@@ -35,7 +42,9 @@ function worker(options = {}) {
   let forwarded = 0;
   let handlers;
   const imports = {
+    './app/niza-learning-db': diagnosticDb,
     '@cloudflare/workers-oauth-provider': {
+      ...oauthLib,
       AuthorizationError: class AuthorizationError extends Error {},
       OAuthProvider: class OAuthProviderMock {
         constructor(options) { handlers = options; }
@@ -57,11 +66,13 @@ function worker(options = {}) {
     './lib/install-app': installApp,
     './app/clinic-team-db': clinicTeamDb,
     './lib/clinic-team': clinicTeam,
+    './lib/intake-invite': intakeInvite,
     './lib/invite-page': invitePageModule,
     './lib/clinician-profile': clinicianProfile,
     './app/clinic-profile-db': { loadClinic: async () => ({ clinicName: 'Clínica Norte' }) },
     './app/clinician-profile-db': { loadProfile: async (id) => (id === CLINICA ? { firstName: 'Luis', lastName: 'Rodríguez', rut: '', specialty: '', extraTitles: '', clinicName: '', country: 'Chile', title: 'dr' } : null) },
     './lib/role-policy': rolePolicy,
+    './lib/niza-task': nizaTask,
     './lib/build-assets': buildAssets,
     './lib/login-code': loginCode,
     './lib/email-login': emailLogin,
@@ -87,6 +98,14 @@ test('MCP solo recibe el propietario ligado a la concesión OAuth', async () => 
   const response = await instance.mcp(request('/mcp'), env, { props: { ownerId } });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { owner: ownerId, clinic: null });
+  assert.equal(instance.count(), 1);
+});
+
+test('el enlace corto de preingreso es público y llega a la app sin identidad falsificada', async () => {
+  const instance = worker();
+  const response = await instance.fetch(request('/ingreso/clinica-demo-k7m3pq9x'), env, {});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { owner: null, clinic: null });
   assert.equal(instance.count(), 1);
 });
 
@@ -782,4 +801,102 @@ test('Face ID: sin sesión, los pasos de la llave responden 401 (no abren nada) 
   assert.equal(post.status, 401);
   const page = await instance.fetch(new Request('https://example.test/auth/llave'), { ...googleEnv, DB: sqliteDb() }, {});
   assert.equal(page.headers.get('location'), '/');
+});
+
+test("una concesión de diagnóstico nunca se deriva a herramientas clínicas, ni al renovar",async()=>{
+  const server=worker(),scope="niza:diagnostics:read";
+  const req=()=>new Request("https://example.test/mcp",{method:"POST",body:JSON.stringify({id:1,jsonrpc:"2.0",method:"tools/list"})});
+  const send=(scopes,only=true)=>server.mcp(req(),{...env,DEVELOPER_EMAILS:email},{props:only?{diagnosticOwner:ownerId}:{ownerId},auth:{scope:scopes}});
+  const list=await (await send([scope,"offline_access"])).json();
+  assert.deepEqual(list.result.tools.map(t=>t.name),["read_niza_diagnostics"]);
+  for(const res of [await send([]),await send([scope,"dental:access"]),await send([scope],false),await send(["offline_access"],false),await send([scope,"niza:diagnostics:detail"]),await send(["dental:access","niza:diagnostics:detail"],false)])assert.notEqual(res.status,200);
+  assert.equal(server.count(),0);
+});
+
+test("el recurso de Niza anuncia solo diagnóstico y permite volver al consentimiento tras el inicio de sesión",async()=>{
+  const server=worker();
+  const origin="https://speakdent.cl",issuer=origin+"/niza-oauth";
+  const get=path=>server.fetch(new Request(origin+path),env,{});
+  const meta=await (await get("/.well-known/oauth-protected-resource/niza-mcp")).json();
+  assert.equal(meta.resource,origin+"/niza-mcp");
+  assert.deepEqual(meta.scopes_supported,["niza:diagnostics:read","niza:diagnostics:detail"]);
+  assert.deepEqual(meta.authorization_servers,[issuer]);
+  const auth=await (await get("/.well-known/oauth-authorization-server/niza-oauth")).json();
+  assert.equal(auth.issuer,issuer);
+  assert.equal(auth.authorization_endpoint,issuer+"/authorize");
+  assert.equal(auth.registration_endpoint,issuer+"/register");
+  assert.deepEqual(auth.scopes_supported,["niza:diagnostics:read","niza:diagnostics:detail","offline_access"]);
+  const unauthorized=await get("/niza-mcp");
+  assert.equal(unauthorized.status,401);
+  assert.match(unauthorized.headers.get("www-authenticate"),/niza:diagnostics:read/);
+  assert.doesNotMatch(unauthorized.headers.get("www-authenticate"),/dental:access/);
+  assert.match(await (await get("/niza-oauth/authorize?client_id=synthetic")).text(),/niza-oauth%2Fauthorize/);
+  assert.equal(server.count(),0);
+});
+
+for(const detailed of [false,true])test("OAuth de Niza registra el cliente, obtiene consentimiento y renueva la lectura técnica"+(detailed?" detallada":""),async()=>{
+  const server=worker(),store=new Map();
+  const settings={...googleEnv,DEVELOPER_EMAILS:email,OAUTH_KV:{
+    get:async(k,o)=>o?.type==="json"||o==="json"?JSON.parse(store.get(k)??"null"):store.get(k)??null,
+    put:async(k,v)=>{store.set(k,v)},delete:async k=>{store.delete(k)},
+    list:async({prefix})=>({keys:[...store.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true})
+  }};
+  const send=(url,init)=>server.fetch(new Request(url,init),settings,{waitUntil(){}});
+  const origin="https://speakdent.cl",resource=origin+"/niza-mcp",scope="niza:diagnostics:read"+(detailed?" niza:diagnostics:detail":"");
+  const redirect_uri="https://example.org/callback";
+  const auth=await (await send(origin+"/.well-known/oauth-authorization-server/niza-oauth")).json();
+  const registered=await send(auth.registration_endpoint,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({client_name:"Niza Test",redirect_uris:[redirect_uri],token_endpoint_auth_method:"none",grant_types:["authorization_code","refresh_token"],scope})});
+  assert.equal(registered.status,201);
+  const {client_id}=await registered.json();
+  const code_verifier="x".repeat(48);
+  const code_challenge=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code_verifier))).toString("base64url");
+  const params=new URLSearchParams({client_id,redirect_uri,resource,response_type:"code",scope,code_challenge,code_challenge_method:"S256",state:"synthetic"});
+  const url=auth.authorization_endpoint+"?"+params;
+  const session=await sessionCookie(email);
+  for(const wrong of [{scope:"dental:access"},{scope:scope+" dental:access"},{resource:origin+"/mcp"}]){
+    const rejected=await send(auth.authorization_endpoint+"?"+new URLSearchParams({...Object.fromEntries(params),...wrong}),{headers:{Cookie:session}});
+    assert.notEqual(rejected.status,200);
+    assert.doesNotMatch(await rejected.text(),/name="handle"/);
+  }
+  const consent=await send(url,{headers:{Cookie:session}});
+  assert.equal(consent.status,200);
+  const html=await consent.text();
+  assert.doesNotMatch(html,/dental:access/);
+  const handle=html.match(/name="handle" value="([^"]+)"/)[1];
+  const Cookie=[session,...consent.headers.getSetCookie().map(c=>c.split(";")[0])].join("; ");
+  const approved=await send(url,{method:"POST",headers:{Cookie,Origin:origin},body:new URLSearchParams([["decision","approve"],["handle",handle],...scope.split(" ").map(s=>["scope",s])])});
+  assert.equal(approved.status,302);
+  const code=new URL(approved.headers.get("location")).searchParams.get("code");
+  assert.ok(code);
+  const token=async fields=>{
+    const response=await send(auth.token_endpoint,{method:"POST",body:new URLSearchParams({client_id,resource,...fields})});
+    assert.equal(response.status,200);
+    const grant=await response.json();
+    assert.equal(grant.scope,scope);
+    assert.ok(grant.access_token && grant.refresh_token);
+    return grant;
+  };
+  const first=await token({grant_type:"authorization_code",code,redirect_uri,code_verifier});
+  const next=await token({grant_type:"refresh_token",refresh_token:first.refresh_token});
+  const {readDiagnostics}=await import("../scripts/niza-read-diagnostics.mjs");
+  settings.DB={prepare:()=>({bind:()=>({all:async()=>({results:[]})})})};
+  if(detailed){
+    const rpc=await send(resource,{method:"POST",headers:{Authorization:"Bearer "+next.access_token,"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})});
+    assert.equal(rpc.status,200);
+    assert.deepEqual((await rpc.json()).result.tools.map(t=>t.name),["read_niza_diagnostics","read_niza_diagnostic_detail"]);
+    const {readDiagnostics}=await import("../scripts/niza-read-diagnostics.mjs");
+    assert.deepEqual((await readDiagnostics(next.access_token,send)).failures,[]);
+  }else{
+    const report=await readDiagnostics(next.access_token,send);
+    assert.deepEqual(report.failures,[]);
+  }
+  // Prueba la llamada nueva a través del recurso autenticado, no solo del catálogo.
+  const detail=await send(resource,{method:"POST",headers:{Authorization:"Bearer "+next.access_token,"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"read_niza_diagnostic_detail",arguments:{}}})});
+  const payload=await detail.json();
+  if(detailed)assert.deepEqual(payload.result.structuredContent.journeys,[]);
+  else assert.equal(payload.error.code,-32601);
+  settings.DEVELOPER_EMAILS="";
+  await assert.rejects(readDiagnostics(next.access_token,send),/403/);
+  assert.equal(server.count(),0);
 });

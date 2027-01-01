@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileUp, CheckCircle2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { chileToFdi, universalToFdi } from "@/lib/dictation/proposal";
 import { buildImport, chunkBundles, commonZoneNumber, detectKind, needsNumbering, parseCsv, toRecords, type CsvKind, type Numbering, type Row } from "@/lib/platform-import";
 import { readZip } from "@/lib/zip-reader";
+import { SpeakDentPrintSettings } from "@/components/speakdent-print-settings";
 import { PatientImportPanel } from "@/components/patient-import-panel";
 
 const KIND_LABEL: Record<CsvKind, string> = { pacientes: "Pacientes", planes: "Planes de tratamiento", tratamientos: "Tratamientos de los planes", evoluciones: "Evoluciones", pagos: "Pagos", aranceles: "Aranceles" };
@@ -103,6 +104,8 @@ export function ConfiguracionPanel() {
         <p className="text-sm text-[#6e6b7b]">Ajustes de tu cuenta y de la plataforma.</p>
       </div>
 
+      <TariffSettings />
+      <SpeakDentPrintSettings />
       <PatientImportPanel />
 
       <section className="space-y-4 rounded-xl border border-[#ece4dd] bg-white p-5" aria-labelledby="importar-titulo">
@@ -196,4 +199,42 @@ export function ConfiguracionPanel() {
       </section>
     </div>
   );
+}
+
+function TariffSettings() {
+  const [personalOnly, setPersonalOnly] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/aranceles", {signal:controller.signal, cache:"no-store"})
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const data = await response.json() as {personalOnly:boolean};
+        if (typeof data.personalOnly !== "boolean") throw new Error();
+        if (!controller.signal.aborted) setPersonalOnly(data.personalOnly);
+      }).catch(() => { if (!controller.signal.aborted) setMessage("No se pudo leer tu preferencia. Vuelve a abrir Configuración."); });
+    return () => controller.abort();
+  }, []);
+  async function change(enabled: boolean) {
+    setSaving(true);
+    setMessage("Guardando…");
+    try {
+      const response = await fetch("/api/aranceles", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({personalOnly:enabled})});
+      if (!response.ok || (await response.json() as {personalOnly:boolean}).personalOnly !== enabled) throw new Error();
+      setPersonalOnly(enabled);
+      setMessage(enabled ? "Guardado. Niza solo buscará en Mis prestaciones." : "Guardado. El arancel sugerido vuelve a estar disponible.");
+    } catch { setMessage("No se pudo confirmar el cambio. Vuelve a abrir Configuración para verificarlo."); }
+    finally { setSaving(false); }
+  }
+  return <section className="space-y-3 rounded-xl border border-[#ece4dd] bg-white p-5">
+    <h3 className="font-semibold">Aranceles</h3>
+    <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+      <input type="checkbox" className="size-5 shrink-0 accent-[#594775]" checked={personalOnly === true}
+        disabled={personalOnly === null || saving} onChange={event => void change(event.target.checked)} />
+      Ocultar arancel sugerido y usar solo Mis prestaciones
+    </label>
+    <p className="text-sm text-[#646072]">Niza y el buscador de presupuestos usarán solo las prestaciones que creaste o importaste. Se conservarán los precios que asignaste al catálogo sugerido por si vuelves a mostrarlo.</p>
+    <p role="status" className="text-sm text-[#594775]">{message}</p>
+  </section>;
 }

@@ -15,9 +15,10 @@ test("solo consentimiento sin firma usa enlace; firmado y otros documentos usan 
   assert.equal(consentDeliveryMode({...doc, signature:{status:"firmado"}}), "pdf");
   for (const kind of ["receta", "receta_magistral", "orden", "certificado"]) assert.equal(consentDeliveryMode({...doc,kind}),"pdf");
 });
-test("confirmación verbal ligada a envío para firma, folio y destinatario", async () => {
+test("confirmación verbal de firma ligada al documento y destinatario sin repetir folio", async () => {
   const first = await prepareLiveDocumentDelivery(args, doc, patient, preview);
-  assert.equal(first.ok, false); assert.match(first.result.question, /00052.*firma remota.*patient@example.invalid/);
+  assert.equal(first.ok, false); assert.match(first.result.question, /Consentimiento ficticio.*firma remota.*patient@example.invalid/);
+  assert.doesNotMatch(first.result.question, /00052/); assert.equal(first.result.documentId, 52);
   const approved = await prepareLiveDocumentDelivery({...args,confirmationId:first.result.confirmationId}, doc, patient, preview);
   assert.equal(approved.ok,true); assert.equal(approved.confirmedTo,to);
 });
@@ -36,7 +37,7 @@ test("sin destinatario, respuesta fallida o estado sin confirmar no anuncia éxi
 });
 test("panel de voz delega firma antes del envío PDF y conserva copia al remitente",()=>{
   const panel=read("components/documentation-panel.tsx");
-  assert.match(panel,/if \(consentDeliveryMode\(doc\) === "signature"\)[\s\S]*?requestConsentSignature\(doc.id, confirmedTo\)[\s\S]*?const sent = await emailDocumentPdf/);
+  assert.match(panel,/if \(consentDeliveryMode\(doc\) === "signature"\)[\s\S]*?requestConsentSignature\(doc.id, confirmedTo, fetch\)[\s\S]*?const sent = await emailDocumentPdf/);
   const route=read("app/api/documentos/firma/route.ts");
   assert.ok(route.indexOf("target.to !== body.expectedTo") < route.indexOf("tokenHash: await sha256Hex(token)"));
   assert.match(read("app/document-pdf.ts"),/function sendSignedCopy[\s\S]*bcc: sender.google_email/);

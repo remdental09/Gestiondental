@@ -15,7 +15,7 @@ test('odontograma por piezas: «pieza 1, 2, 4, 5, 7 y 8 sanas» marca las seis d
   // Un solo resumen y una sola pregunta para todo el grupo.
   assert.equal(plan.lines.length, 1);
   const question = describeToothMarks(plan, 'Ana Prueba');
-  assert.match(question, /piezas 1\.8 \(1\), 1\.7 \(2\), 1\.5 \(4\), 1\.4 \(5\), 1\.2 \(7\) y 1\.1 \(8\): sin hallazgos/);
+  assert.match(question, /piezas 1 \(FDI 1\.8\), 2 \(FDI 1\.7\), 4 \(FDI 1\.5\), 5 \(FDI 1\.4\), 7 \(FDI 1\.2\) y 8 \(FDI 1\.1\): sin hallazgos/);
   assert.match(question, /¿Lo guardo\?$/);
 });
 
@@ -49,10 +49,10 @@ test('odontograma por piezas: lo que falta se pregunta, sin adivinar ni guardar 
   assert.match(plan.questions[0], /profundidad/);
   // Pieza nombrada sin decir qué.
   plan = planToothMarks({ ...base, changes: [{ tooth: '14' }] });
-  assert.match(plan.questions[0], /¿Qué le marco a la pieza 2\.6 \(14\)\?/);
+  assert.match(plan.questions[0], /¿Qué le marco a la pieza 14 \(FDI 2\.6\)\?/);
   // Número chileno inexistente.
-  plan = planToothMarks({ ...base, changes: [{ tooth: '46' }] });
-  assert.match(plan.questions[0], /No entendí la pieza «46»/);
+  plan = planToothMarks({ ...base, changes: [{ tooth: '50' }] });
+  assert.match(plan.questions[0], /No entendí la pieza «50»/);
   // Exfoliado solo en temporales.
   plan = planToothMarks({ ...base, changes: [{ tooth: '1.1', status: 'Exfoliado' }] });
   assert.equal(plan.actions.length, 0);
@@ -80,10 +80,10 @@ test('odontograma por piezas: tras guardar dice qué pieza falló y por qué', (
   const ok = summarizeToothMarks(plan.actions, [{ saved: true }, { saved: true }]);
   assert.equal(ok.saved, true);
   assert.equal(ok.applied, 2);
-  assert.match(ok.message, /Marcadas/);
+  assert.match(ok.message, /qué piezas quedaron/);
   const partial = summarizeToothMarks(plan.actions, [{ saved: true }, { saved: false, error: 'No encontré esa ficha.' }]);
   assert.equal(partial.saved, false);
-  assert.deepEqual(partial.failed, [{ tooth: '1.3', message: 'No encontré esa ficha.' }]);
+  assert.deepEqual(partial.failed, [{ tooth: '6 (FDI 1.3)', message: 'No encontré esa ficha.' }]);
 });
 
 test('odontograma por piezas: Niza tiene la función y el manual la enseña', () => {
@@ -106,7 +106,7 @@ test('odontograma por piezas: revisión de Codex (resumen largo, «sí» atado a
   const panel = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /question\.length > TOOTH_MARKS_MAX_QUESTION/);
   // El «sí» se registra y se comprueba contra la ficha resuelta, no contra lo que dijo Niza.
-  assert.match(panel, /liveChartNames\.has\(item\.name\) \|\| liveDocumentNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
+  assert.match(panel, /liveChartNames\.has\(item\.name\) \|\| liveDocumentNames\.has\(item\.name\) \|\| recordManagementNames\.has\(item\.name\) \? false : takeVoiceConfirmation/);
   assert.match(panel, /takeVoiceConfirmation\(item\.name, chartArgs\)/);
   assert.match(panel, /askVoiceConfirmation\(item\.name, chartArgs, question\)/);
   // Homónimos: la función acepta RUT o fecha de nacimiento y los pasa al servidor.

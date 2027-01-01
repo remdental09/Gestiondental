@@ -29,7 +29,9 @@ test('append_clinical_evolution distingue borrador nuevo de uno que ya estaba', 
   const kept = liveDraftOutput(true);
   assert.equal(kept.created, false);
   assert.match(kept.message, /get_current_evolution_draft/);
-  assert.match(read('../components/gpt-live-panel.tsx'), /liveDraftOutput\(draftExisted\)/);
+  const panel=read('../components/gpt-live-panel.tsx');
+  assert.match(panel, /routeEvolutionCall\(incomingItem\)/);
+  assert.match(panel, /if \(draftRef.current\) \{\s*output = JSON.stringify\(\{prepared:false,message:"Ya hay un borrador visible/);
 });
 
 test('list_patient_images sin patientId usa la ficha abierta (antes «Ficha inválida»)', () => {

@@ -34,7 +34,7 @@ try{
  page.on("console",msg=>{if(msg.type()==="error")console.error("BROWSER",msg.text());});
  page.on("response",response=>{if(response.status()>=500&&!new URL(response.url()).pathname.startsWith("/api/"))console.error("ASSET",response.status(),response.url());});
  let continuityMode=false,localFailure=null,syntheticNotes=[],syntheticDocs=[],consentMode=false,consentFail=false,holdDictation=null,releaseDictation=null;
- const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,releasePreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
+ const requests=[];let previewStatus=200,emitStatus=200,holdPreview=null,transferStatus=200,voiceRecipient="fiction@example.invalid",voiceFingerprint=fingerprint,voiceMajor=false;
  // Sin red externa ni APIs reales, únicamente servidor de assets local y respuestas ficticias.
  await page.route("**/*",async route=>{
   const url=new URL(route.request().url());
@@ -57,7 +57,7 @@ try{
    }
    if(url.pathname==="/api/dictation/structure"){if(holdDictation)await holdDictation;return localFailure?respond(200,localFailure):respond(503,{error:"Motor sintético no disponible"});}
    if(url.pathname==="/api/clinical"){
-    if(route.request().method()==="GET")return respond(200,{patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
+    if(route.request().method()==="GET")return respond(200,{viewer:{budgetCreationScope:"a".repeat(64)},patients:[{id:1,name:"Paciente ficticio de prueba",history:"",allergies:""}],notes:syntheticNotes,budgets:[],appointments:[],calendarEvents:[],periodontalExams:{},toothStatuses:{1:{teeth:{},surfaces:{},missingReason:{},crowns:{},history:[]}},clinicalImages:[]});
     if(body.action!=="addNote"||body.patientId!==1)return respond(403,{error:"Acción ajena a la prueba"});
     const note={id:syntheticNotes.length+1,patientId:1,title:body.title,body:body.body,clinicalDate:body.clinicalDate,date:body.clinicalDate,status:"vigente"};
     syntheticNotes.push(note);return respond(200,{note});
@@ -87,38 +87,11 @@ try{
   }
   return route.abort();
  });
- await page.goto(origin);const card=page.getByTestId("prescription-issuance-review");
- await card.waitFor();assert.equal(errors.length,0,errors.join("; "));
+ await page.goto(origin);await page.getByTestId("pharmacology-transfer").waitFor();assert.equal(errors.length,0,errors.join("; "));
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));pass("Ancho móvil sin desbordamiento inicial");
- const review=card.getByRole("button",{name:"Revisar receta y antecedentes actuales"});
- const emit=card.getByRole("button",{name:"Confirmar revisión y emitir con QR"});
- const reason=card.getByRole("textbox",{name:/Fundamento clínico/});
- const check=card.getByRole("checkbox");
  const count=path=>requests.filter(x=>x.path.endsWith(path)).length;
- const listed=await page.evaluate(()=>window.stagingLiveUi("list_buttons",{}));
- assert.ok(!JSON.stringify(listed).includes("Revisar receta y antecedentes actuales"));assert.ok(!JSON.stringify(listed).includes("Principio activo exacto"));
- const denied=await page.evaluate(()=>window.stagingLiveUi("press_button",{label:"Revisar receta y antecedentes actuales"},true));
- assert.equal(denied.pressed,false);
- await review.evaluate(el=>el.click());assert.equal(count("/revision-emision"),0);pass("Niza y clic sintético no abren revisión humana");
- await review.click();await reason.waitFor();assert.equal(await emit.isDisabled(),true);
- await check.check();assert.equal(await emit.isDisabled(),true);
- await reason.fill("Fundamento ficticio");assert.equal(await check.isChecked(),false);
- await check.evaluate(el=>el.click());assert.equal(await check.isChecked(),false);assert.equal(await emit.isDisabled(),true);
- await check.focus();await check.press("Space");assert.equal(await check.isChecked(),true);assert.equal(await emit.isEnabled(),true);pass("Fundamento y confirmación humana por teclado obligatorios");
- const fill=await page.evaluate(()=>window.stagingLiveUi("fill_field",{label:"Fundamento clínico",text:"No autorizado"},true));
- assert.equal(await reason.inputValue(),"Fundamento ficticio");
- const deniedEmit=await page.evaluate(()=>window.stagingLiveUi("press_button",{label:"Confirmar revisión y emitir con QR"},true));assert.equal(deniedEmit.pressed,false);
- await emit.evaluate(el=>el.click());assert.equal(count("/emitir"),0);pass("Niza no escribe fundamento ni confirma emisión");
- emitStatus=409;await emit.click();await card.getByRole("alert").waitFor();assert.equal(await page.getByTestId("issue-state").textContent(),"Borrador");assert.equal(await emit.count(),0);pass("Huella obsoleta obliga a nueva revisión");
- emitStatus=200;await review.click();await reason.waitFor();assert.equal(await check.isChecked(),false);await reason.fill("Nuevo fundamento ficticio");await check.check();await emit.click();await page.waitForFunction(()=>document.querySelector('[data-testid="issue-state"]')?.textContent==="Emitido (simulado)");assert.equal(await card.count(),0);assert.equal(count("/emitir"),2);assert.equal(requests.filter(x=>x.path.endsWith("/emitir")).at(-1).body.rxReview.fingerprint,fingerprint);pass("Emisión confirmada actualiza vista solo tras respuesta");
- // Revisión en vuelo: cambiar paciente desmonta el formulario anterior.
- await page.getByTestId("switch-patient").click();await card.waitFor();
- holdPreview=new Promise(ok=>{releasePreview=ok;});const before=count("/revision-emision");
- await review.click();await page.waitForFunction(()=>document.querySelector('[data-testid="prescription-issuance-review"] button')?.textContent==="Procesando…");
- for(let i=0;i<40&&count("/revision-emision")===before;i++)await delay(25);
- assert.ok(count("/revision-emision")>before);
- await page.getByTestId("switch-patient").click();releasePreview();holdPreview=null;await delay(200);
- assert.equal(await card.getByText(/Paciente ficticio 3/).count(),1);assert.equal(await emit.count(),0);pass("Cambio de paciente descarta respuesta antigua");
+ // La receta ya no pasa por una revisión farmacológica obligatoria antes de emitir.
+ assert.equal(await page.getByTestId("prescription-issuance-review").count(),0);pass("Sin tarjeta de revisión farmacológica obligatoria");
  const transfer=page.getByTestId("pharmacology-transfer");
  const drug=transfer.getByRole("textbox",{name:"Principio activo exacto"});
  const indication=transfer.getByRole("textbox",{name:"Indicación exacta"});
@@ -130,7 +103,7 @@ try{
  await see.click();await apply.waitFor();assert.equal(await apply.isDisabled(),true);
  await confirm.check();await presentation.fill("Otro criterio");assert.equal(await apply.count(),0);pass("Cambiar criterios invalida pauta revisada");
  await see.click();await apply.waitFor();await confirm.check();transferStatus=409;await apply.click();await transfer.getByRole("alert").waitFor();assert.equal(await page.getByTestId("draft-state").textContent(),"Receta vacía");pass("Traslado rechazado no modifica borrador");
- transferStatus=200;await see.click();await apply.waitFor();await confirm.check();await apply.click();await page.waitForFunction(()=>document.querySelector('[data-testid="draft-state"]')?.textContent==="Pauta ficticia incorporada");assert.equal(await transfer.count(),0);assert.equal(count("/emitir"),2);pass("Traslado confirmado solo rellena borrador");
+ transferStatus=200;await see.click();await apply.waitFor();await confirm.check();await apply.click();await page.waitForFunction(()=>document.querySelector('[data-testid="draft-state"]')?.textContent==="Pauta ficticia incorporada");assert.equal(await transfer.count(),0);assert.equal(count("/emitir"),0);pass("Traslado confirmado solo rellena borrador");
  // La misma función de preparación usada en Documentación, con endpoints ficticios.
  const voiceArgs={kind:"receta",documentId:7,emit:true,email:true};
  const voiceDoc={id:7,patientId:1,kind:"receta",status:"borrador",title:"Receta ficticia",content:initial,createdAt:"2026-12-12"};
@@ -138,17 +111,32 @@ try{
  const prepare=(args)=>page.evaluate(({args,doc,patient})=>window.stagingPrepareDelivery(args,doc,patient),{args,doc:voiceDoc,patient:voicePatient});
  for(const width of [390,1280]){
   await page.setViewportSize({width,height:844});
-  const first=await prepare(voiceArgs);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,false);assert.match(first.result.question,/00007.*fiction@example.invalid/);
-  const approved=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.rxReview.channel,"voice");assert.equal(approved.rxReview.reason,"");assert.equal(approved.confirmedTo,"fiction@example.invalid");
-  const replay=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);pass("Voz: una confirmación y token no reutilizable, ancho "+width);
+  const approved=await prepare(voiceArgs);assert.equal(approved.ok,true);assert.equal(approved.result,undefined);assert.equal(approved.confirmedTo,"fiction@example.invalid");pass("Voz: receta completa, orden directa sin segunda confirmación, ancho "+width);
  }
- const first=await prepare(voiceArgs);voiceRecipient="other@example.invalid";
- const changed=await prepare({...voiceArgs,confirmationId:first.result.confirmationId});assert.equal(changed.ok,false);assert.match(changed.result.question,/other@example.invalid/);pass("Voz: cambio de destinatario obliga a confirmar de nuevo");
- voiceMajor=true;voiceFingerprint="b".repeat(64);const major=await prepare(voiceArgs);assert.equal(major.result.requiresClinicalReason,true);assert.deepEqual(major.result.clinicalAlerts,["Alerta ficticia"]);
- const missing=await prepare({...voiceArgs,confirmationId:major.result.confirmationId});assert.equal(missing.ok,false);
- const authorized=await prepare({...voiceArgs,confirmationId:missing.result.confirmationId,answer:"Fundamento ficticio"});assert.equal(authorized.ok,true);assert.equal(authorized.rxReview.reason,"Fundamento ficticio");pass("Voz: alerta mayor requiere fundamento");
- assert.equal(count("/emitir"),2);pass("Voz: la preparación nunca emite ni envía");
+ const direct=await prepare({kind:"receta",documentId:7,emit:true,print:true});assert.equal(direct.ok,true);pass("Voz: emitir e imprimir la receta va directo, sin cribado ni fundamento");
+ voiceRecipient="other@example.invalid";
+ const changed=await prepare(voiceArgs);assert.equal(changed.ok,true);assert.equal(changed.confirmedTo,"other@example.invalid");pass("Voz: el envío directo conserva el destino actual verificado");
+ assert.equal(count("/revision-emision"),0);
+ assert.equal(count("/emitir"),0);pass("Voz: la preparación nunca emite ni envía");
 
+ // Barra real y layout compartido: distintos anchos de Android/iPhone, sin sesión de IA.
+ await page.goto(origin+"/continuity.html?volume=1");
+ const slider=page.getByRole("slider",{name:"Volumen de la voz de Niza"});
+ for(const width of [320,360,375,390,412,430,768]){
+  await page.setViewportSize({width,height:844});
+  await slider.waitFor({state:"visible"});
+  const box=await slider.boundingBox(), mic=await page.getByTestId("niza-launcher-start").boundingBox();
+  assert.ok(box&&mic&&box.x>=0&&box.x+box.width<=width&&box.y>=0&&box.y+box.height<=844,"barra dentro de pantalla "+width);
+  assert.ok(mic.x+mic.width<=box.x,"barra no tapa el botón "+width);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,"sin desbordamiento horizontal "+width);
+  await page.mouse.move(box.x+box.width/2,box.y+box.height*0.5);
+  await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y+2,{steps:4});await page.mouse.up();
+  assert.ok(Number(await slider.getAttribute("aria-valuenow"))>=290,"arrastre aumenta el volumen "+width);
+  await slider.focus();await page.keyboard.press("Home");assert.equal(await slider.getAttribute("aria-valuenow"),"50");
+  await page.keyboard.press("0");assert.equal(await slider.getAttribute("aria-valuenow"),"100");
+  pass("Niza: barra visible antes de conectar y ajustable a "+width+" px");
+ }
+ await page.setViewportSize({width:390,height:844});
  // Continuidad: componentes reales de SpeakDent, API exclusivamente sintética.
  continuityMode=true;await page.goto(origin+"/continuity.html");
  await page.getByTestId("dictation-open").waitFor();
@@ -157,6 +145,17 @@ try{
  const prepareClinical=(text)=>page.evaluate(t=>window.stagingPrepareClinical(t),text);
  const inspectClinical=(id)=>page.evaluate(id=>window.stagingClinicalPlan(id),id);
  const saveClinical=(reviewId,revision)=>page.evaluate(({reviewId,revision})=>window.stagingSaveClinical(reviewId,revision),{reviewId,revision});
+ // Una respuesta de infraestructura no prueba que haya fallado la corrección de la IA.
+ const unavailable=await prepareClinical(original);
+ assert.equal(unavailable.prepared,false);assert.notEqual(unavailable.motorFailed,true);
+ assert.equal(unavailable.transcriptPreserved,true);
+ await page.waitForFunction(id=>window.stagingClinicalPlan(id).inProgress===false,unavailable.reviewId);
+ const retained=await inspectClinical(unavailable.reviewId);
+ assert.equal(retained.transcript,original);assert.equal(retained.ready,false);assert.equal(retained.revision,undefined);
+ assert.equal(await page.getByTestId("dictation-save-literal").count(),0);assert.equal(syntheticNotes.length,0);
+ pass("HTTP 503 sin evidencia de la corrección conserva el relato sin habilitar el guardado literal");
+ await page.reload();await page.getByTestId("dictation-open").waitFor();
+ localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
  const prepared=await prepareClinical(original);assert.equal(prepared.motorFailed,true);
  await page.getByTestId("dictation-save-literal").waitFor();
  const plan=await inspectClinical(prepared.reviewId);assert.equal(plan.ready,true);assert.equal(plan.noteOnly,true);assert.equal(plan.body,original);
@@ -164,10 +163,10 @@ try{
  const current=await inspectClinical(prepared.reviewId);assert.equal(current.ready,true);assert.equal(current.body,corrected);assert.notEqual(current.revision,plan.revision);
  const stale=await saveClinical(prepared.reviewId,plan.revision);assert.equal(stale.saved,false);assert.equal(syntheticNotes.length,0);
  const savedNote=await saveClinical(prepared.reviewId,current.revision);assert.equal(savedNote.saved,true);assert.equal(savedNote.verified,true);assert.equal(savedNote.noteOnly,true);
- assert.equal(syntheticNotes.length,1);assert.ok(syntheticNotes[0].body.startsWith(corrected+"\n\n"));assert.ok(!syntheticNotes[0].body.includes("Pieza 2.4."));
+ assert.equal(syntheticNotes.length,1);assert.equal(syntheticNotes[0].body,corrected,"se guarda el texto tal cual, sin avisos pegados");assert.ok(!syntheticNotes[0].body.includes("Pieza 2.4."));
  assert.equal(syntheticNotes[0].clinicalDate,"2026-12-01");
  const duplicate=await saveClinical(prepared.reviewId,current.revision);assert.equal(duplicate.saved,false);assert.equal(syntheticNotes.length,1);
- pass("Fallo HTTP: texto editado confirmado, revisión anterior rechazada, relectura exacta y sin duplicados");
+ pass("Fallo explícito de corrección con texto editado confirmado, revisión anterior rechazada, relectura exacta y sin duplicados");
  await page.reload();await page.getByTestId("dictation-open").waitFor();
  localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
  await page.getByTestId("dictation-open").click();
@@ -178,9 +177,9 @@ try{
  await page.getByTestId("dictation-transcript").fill(corrected);
  await page.getByTestId("dictation-save-literal").click();
  await page.getByText("Guardado y releído.",{exact:true}).waitFor();
- assert.equal(syntheticNotes.length,2);assert.ok(syntheticNotes[1].body.startsWith(corrected+"\n\n"));
+ assert.equal(syntheticNotes.length,2);assert.equal(syntheticNotes[1].body,corrected);
  const clinicalWrites=requests.filter(r=>r.path==="/api/clinical"&&r.body);
- assert.equal(clinicalWrites.length,2);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
+ assert.equal(clinicalWrites.length,2);assert.equal(clinicalWrites[0].body.expectedBudgetScope,"a".repeat(64));assert.equal(clinicalWrites[0].body.chartHandled,true);assert.ok(clinicalWrites.every(r=>r.body.action==="addNote"));
  pass("Fallo IA con propuesta local: una sola caja editable y dos guardados de nota sin cambios estructurados");
  // Motor real del componente, respuesta sintética lenta, epoch de voz simulado. No abre OpenAI.
  await page.reload();await page.getByTestId("dictation-open").waitFor();
@@ -207,14 +206,14 @@ try{
  pass("Dictado desacoplado: epoch de voz cerrado antes de respuesta lenta, misma hoja clínica, sin duplicados ni guardado automático");
  if(process.env.STAGING_REAL_LIVE==="1"){
   await page.reload();await page.getByTestId("dictation-open").waitFor();
-  localFailure=null;
+  localFailure=await page.evaluate(t=>window.stagingLocalFailure(t),original);
   const livePrepared=await prepareClinical(original);assert.equal(livePrepared.motorFailed,true);
   await page.getByTestId("dictation-save-literal").waitFor();
   await page.getByTestId("dictation-transcript").fill(corrected);
   const before=syntheticNotes.length;
   const {validateLiveClinicalFlow}=await import("./staging/live-clinical-flow.mjs");
   await validateLiveClinicalFlow({page,reviewId:livePrepared.reviewId,notesCount:()=>syntheticNotes.length,expectedBody:corrected});
-  assert.equal(syntheticNotes.length,before+1);assert.ok(syntheticNotes.at(-1).body.startsWith(corrected+"\n\n"));assert.equal(syntheticNotes.at(-1).patientId,1);
+  assert.equal(syntheticNotes.length,before+1);assert.equal(syntheticNotes.at(-1).body,corrected);assert.equal(syntheticNotes.at(-1).patientId,1);
   pass("GPT-Live real: autorización explícita, guardado en componente clínico, relectura y rechazo de repetición");
  }
  await page.goto(origin+"/continuity.html?documents=1");await page.waitForFunction(()=>window.stagingDocumentReady?.());
@@ -226,7 +225,7 @@ try{
  const combined=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision,emit:true});assert.equal(combined.saved,false);assert.equal(syntheticDocs.length,0);
  const draft=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(draft.saved,true,JSON.stringify(draft));assert.equal(draft.incompleteDraft,true,JSON.stringify(draft));assert.equal(syntheticDocs.length,1);assert.equal(syntheticDocs[0].status,"borrador");assert.equal(JSON.parse(syntheticDocs[0].content).observaciones,"Pendiente de completar");
  const repeated=await docCall({save:true,allowIncompleteDraft:true,expectedRevision:edited.revision});assert.equal(repeated.saved,false,JSON.stringify(repeated));assert.equal(syntheticDocs.length,1);
- assert.equal(count("/emitir"),2);pass("Borrador incompleto: revisión exacta y autorización separada de emisión");
+ assert.equal(count("/emitir"),0);pass("Borrador incompleto: revisión exacta y autorización separada de emisión");
  // Consentimientos: ejecuta el manejador real de Documentación, no solo una función auxiliar.
  consentMode=true;
  syntheticDocs.push({id:52,patientId:1,kind:"consentimiento",title:"Consentimiento ficticio",status:"emitido",content:JSON.stringify({procedimiento:"Procedimiento ficticio",descripcion:"Prueba",riesgos:"Prueba",alternativas:"Prueba"}),createdBy:"fixture",createdByName:"Profesional ficticio",createdAt:"2026-12-12",issuedAt:"2026-12-12",documentMark:"",verifyToken:"fiction-only",contentHash:"c".repeat(64),registration:{status:"aprobado",qrUrl:"https://example.invalid/registro",fullName:"Profesional ficticio",profession:"Cirujano dentista",regSis:"1",specialties:[]},signature:null});
@@ -235,7 +234,7 @@ try{
  const consentArgs={kind:"consentimiento",documentId:52,emit:true,email:true};
  const consentCall=args=>page.evaluate(args=>window.stagingDocument(args),args);
  let question=await consentCall(consentArgs);
- assert.equal(question.needsVoiceConfirmation,true,JSON.stringify(question));assert.match(question.question,/00052.*firma remota.*fiction@example.invalid/);
+ assert.equal(question.needsVoiceConfirmation,true,JSON.stringify(question));assert.match(question.question,/Consentimiento ficticio.*firma remota.*fiction@example.invalid/);assert.doesNotMatch(question.question,/00052/);assert.equal(question.documentId,52);
  const signatureCount=()=>requests.filter(r=>r.path==="/api/documentos/firma").length;
  const pdfCount=()=>requests.filter(r=>r.path==="/api/documentos/enviar"&&r.body).length;
  assert.equal(signatureCount(),0);assert.equal(pdfCount(),0);

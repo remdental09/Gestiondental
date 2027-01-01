@@ -1,9 +1,11 @@
+import { isFdiTooth } from '../lib/tooth-numbering.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as livePatientIntake from '../lib/live-patient-intake.ts';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -17,11 +19,17 @@ const imports = {
   'drizzle-orm': {},
   '@/app/mcp-chart-read': { readDentalChart: async (owner, patientId) => ({ owner, patientId, found: true }) },
   '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
-  '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, agendaAvailabilityTool: { name: 'search_agenda_availability', annotations: { readOnlyHint: true } }, listAgenda() {}, searchAgendaAvailability() {} },
+  '@/app/mcp-budget-treatments': { budgetTreatmentsTool: { name: 'list_budget_treatments', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }, listBudgetTreatments() {} },
+  '@/app/mcp-agenda': { agendaConfirmationsTool: { name: 'agenda_confirmations', annotations: { readOnlyHint: true } }, listAgendaConfirmations() {}, agendaReadTool: { name: 'list_agenda' }, agendaAvailabilityTool: { name: 'search_agenda_availability', annotations: { readOnlyHint: true } }, listAgenda() {}, searchAgendaAvailability() {} },
+  '@/app/mcp-agenda-status': { agendaStatusTool: { name: 'set_appointment_status', annotations: { readOnlyHint: false } }, setAppointmentStatus() {} },
+  '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, agendaMoveTool: { name: 'move_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {}, moveAgendaEvent() {} },
+  '@/lib/day-load': { dayLoad: () => ({ summary: 'carga' }) },
   '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
+  '@/lib/mobile-patient-choice': {},
   '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam: async (owner, args, verify) => ({ owner, patientId: args.patientId, hasIdentityCheck: typeof verify === 'function' }) },
   '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
-  '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },
+  '@/lib/tooth-numbering': { isFdiTooth },
+    '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },
   '@/app/mcp-tooth-surface': { persistMcpToothSurface() {} },
   '@/app/clinical-data': { formatFdi: tooth => String(tooth) },
   '@/app/clinical-import': { ClinicalImportError: class ClinicalImportError extends Error {}, runDriveRecordImport: () => { throw new Error('Unexpected import'); } },
@@ -34,10 +42,11 @@ const imports = {
   '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
   '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
   '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
-  '@/lib/agenda-box': { blocksOn: () => [] },
+  '@/lib/agenda-box': { blocksOn: () => [], isAppointmentMinutes },
   '@/lib/rich-text': { cleanStoredNoteBody: body => body },
   '@/lib/live-patient-intake': livePatientIntake,
   '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
+  '@/lib/report-reading': { isMedicalKind: () => false, MEDICAL_KINDS_SQL: "('examen')", MEDICAL_LABEL: {} },
   '@/db/schema': { patients: patientColumns, evolutions: {} },
 };
 runInNewContext(compiled, {
@@ -72,6 +81,10 @@ test('permite descubrir herramientas sin identidad de paciente', async () => {
   assert.ok(list.result.tools.some(tool => tool.name === 'append_clinical_evolution'));
   assert.ok(list.result.tools.some(tool => tool.name === 'get_dental_chart' && tool.annotations.readOnlyHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'search_agenda_availability' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'list_agenda_blocks' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'preview_agenda_block' && tool.annotations.readOnlyHint));
+  assert.ok(list.result.tools.some(tool => tool.name === 'create_agenda_block' && tool.annotations.readOnlyHint === false));
+  assert.ok(list.result.tools.some(tool => tool.name === 'remove_agenda_block' && tool.annotations.destructiveHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'save_periodontal_exam' && !tool.annotations.readOnlyHint));
   assert.ok(list.result.tools.some(tool => tool.name === 'set_tooth_surface' && !tool.annotations.readOnlyHint));
   const contact = list.result.tools.find(tool => tool.name === 'update_patient_contact');

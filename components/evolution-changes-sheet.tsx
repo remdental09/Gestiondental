@@ -73,8 +73,8 @@ export function EvolutionChangesSheet({ cards, patientName, extra = [], busy = f
           {extra.length > 0 && <li className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4 text-sm text-teal-900">{extra.map((line) => <p key={line}>{line}</p>)}</li>}
         </ul>
         <div className="space-y-2 border-t border-[#f6ede6] px-5 pb-6 pt-4">
-          <button type="button" disabled={busy || chosen.length === 0} onClick={() => onDecide({ action: "apply", ids: chosen.flatMap((card) => card.ids), materials })} className="h-14 w-full rounded-2xl bg-[#594775] text-lg font-bold text-white shadow-lg transition active:scale-[.98] disabled:opacity-50" data-testid="changes-accept">
-            {busy ? "Guardando…" : chosen.length === 0 ? "Toca una pieza para incluirla" : chosen.length === cards.length ? "Aceptar y guardar" : `Aceptar ${chosen.length} y guardar`}
+          <button type="button" disabled={busy} onClick={() => onDecide(chosen.length === 0 ? { action: "skip" } : { action: "apply", ids: chosen.flatMap((card) => card.ids), materials })} className="h-14 w-full rounded-2xl bg-[#594775] text-lg font-bold text-white shadow-lg transition active:scale-[.98] disabled:opacity-50" data-testid="changes-accept">
+            {busy ? "Guardando…" : chosen.length === 0 ? "Guardar sin cambiar el odontograma" : chosen.length === cards.length ? "Aceptar y guardar" : `Aceptar ${chosen.length} y guardar`}
           </button>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" disabled={busy} onClick={() => onDecide({ action: "skip" })} className="h-11 rounded-xl border border-[#e5dad1] text-sm font-semibold text-[#594775] disabled:opacity-50" data-testid="changes-skip">Guardar sin cambiar</button>

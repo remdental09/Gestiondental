@@ -25,9 +25,10 @@ test("un procedimiento dictado trae su prestación del arancel, sin dinero", () 
 test("la sección de prestaciones se agrega a la nota y se reemplaza sin duplicarse", () => {
   const { p, items } = suggest("Se realiza obturación de resina compuesta en las caras oclusal y mesial de la pieza 3.5.");
   const once = withPrestacionesSection(p.evolution.body, items);
-  assert.match(once, /Prestaciones \(arancel\)\n5005018 · Composite fotocurado compuesto posterior \(FDI 3\.5\)/);
+  assert.match(once, /Prestaciones realizadas\nRestauración de resina compuesta en pieza 3\.5\./);
+  assert.doesNotMatch(once, /5005018|arancel|· /);
   assert.equal(withPrestacionesSection(once, items), once);
-  assert.doesNotMatch(withPrestacionesSection(once, []), /Prestaciones \(arancel\)/);
+  assert.doesNotMatch(withPrestacionesSection(once, []), /Prestaciones realizadas/);
 });
 
 test("sin procedimiento realizado no se sugiere prestación", () => {

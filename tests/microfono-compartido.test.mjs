@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setMicEchoCancellation, acquireMicStream, ensureMicPermission, MIC_KEEP_WARM_MS, micPermissionState, releaseMicHold, releaseMicStream, resetMicStreamForTests } from '../lib/mic-stream.ts';
+import { setMicEchoCancellation, acquireMicStream, ensureMicPermission, MIC_GUIDED_WARM_MS, MIC_KEEP_WARM_MS, micPermissionState, releaseMicHold, releaseMicStream, resetMicStreamForTests } from '../lib/mic-stream.ts';
 
 class Track {
   constructor(source) { this.source = source; this.enabled = true; this.readyState = 'live'; source.live.add(this); }
@@ -126,3 +126,58 @@ test('«volumen con los botones» pide el micrófono sin cancelación de eco, si
   setMicEchoCancellation(true);
   t.mock.timers.reset();
 }));
+
+/** Dicta una vez de principio a fin con un grabador simulado sobre el micrófono compartido. */
+async function dictateOnce(options, onRecording = async () => {}) {
+  const saved = { recorder: globalThis.MediaRecorder, fetch: globalThis.fetch, window: Object.getOwnPropertyDescriptor(globalThis, 'window') };
+  let recorder;
+  globalThis.window = {};
+  globalThis.MediaRecorder = class {
+    static isTypeSupported() { return true; }
+    constructor() { recorder = this; this.state = 'inactive'; this.mimeType = 'audio/mp4'; }
+    start() { this.state = 'recording'; }
+    stop() { this.state = 'inactive'; this.ondataavailable({ data: new Blob([new Uint8Array(500)]) }); this.onstop(); }
+  };
+  globalThis.fetch = async (_url, init) => Response.json(init.method ? { text: 'Resina.' } : { available: true });
+  const { createAudioTranscription } = await import('../lib/dictation/audio-transcription.ts');
+  const engine = createAudioTranscription();
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    engine.start('', { onTranscript() {}, onError() {}, onEnd() {} }, options);
+    for (let i = 0; i < 10 && recorder?.state !== 'recording'; i++) await settle();
+    assert.equal(recorder.state, 'recording');
+    await onRecording();
+    engine.stop();
+    for (let i = 0; i < 5; i++) await settle();
+  } finally {
+    engine.abort();
+    globalThis.MediaRecorder = saved.recorder; globalThis.fetch = saved.fetch;
+    if (saved.window) Object.defineProperty(globalThis, 'window', saved.window); else delete globalThis.window;
+  }
+}
+
+test('al terminar un dictado normal el micrófono se apaga de inmediato (Luis, 22-dic-2026)', async () => environment(async calls => {
+  await dictateOnce({}, async () => assert.ok(calls.sources[0].live.size > 0));
+  assert.equal(calls.sources[0].live.size, 0, 'no queda ninguna captura viva');
+}));
+
+test('terminar un dictado no corta el micrófono que otro uso mantiene abierto', async () => environment(async calls => {
+  const niza = await acquireMicStream();
+  await dictateOnce({});
+  assert.equal(niza.getAudioTracks()[0].readyState, 'live');
+  assert.equal(calls.getUserMedia, 1);
+  releaseMicStream(niza, 0);
+  assert.equal(calls.sources[0].live.size, 0);
+}));
+
+test('el dictado guiado reabre el micrófono solo: reserva corta que luego se apaga', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await environment(async calls => {
+      await dictateOnce({ stopOnSilenceMs: 3000 });
+      assert.equal(calls.sources[0].live.size, 1);
+      t.mock.timers.tick(MIC_GUIDED_WARM_MS);
+      assert.equal(calls.sources[0].live.size, 0);
+    });
+  } finally { t.mock.timers.reset(); }
+});

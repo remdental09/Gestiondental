@@ -1,0 +1,32 @@
+name: SpeakDent Print · paquete Windows
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'desktop/print/**'
+      - '.github/workflows/speakdent-print-package.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/speakdent-print-service.test.mjs
+      - name: Validar sintaxis del inicio PowerShell
+        shell: pwsh
+        run: |
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'desktop/print/Iniciar-SpeakDent-Print.ps1'),[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }
+          Compress-Archive -Path desktop/print/* -DestinationPath "$env:RUNNER_TEMP/SpeakDent-Print-Windows.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpeakDent-Print-Windows
+          path: ${{ runner.temp }}/SpeakDent-Print-Windows.zip

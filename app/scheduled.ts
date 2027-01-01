@@ -32,6 +32,8 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
   }
   if (cron === AGENDA_CHANGES_CRON) {
     const { syncGoogleCalendars, syncAppEventsFromGoogle, processPendingWrites } = await import("./drive-oauth");
+    const { processAgendaBlockGoogleSync } = await import("./agenda-block-google");
+    console.log("google-blocks", JSON.stringify(await job("google-blocks", () => processAgendaBlockGoogleSync())));
     // Primero se reintenta lo que no se pudo escribir en Google (cola «pendiente de sincronizar»).
     console.log("google-pending", JSON.stringify(await job("google-pending", () => processPendingWrites())));
     // Ida y vuelta: lo que se movió o borró directo en Google Calendar vuelve a la app (citas y próximos controles).
@@ -44,6 +46,8 @@ export async function runScheduled(cron: string, env: CalendarSyncEnv) {
   }
   if (cron === BACKUP_CRON || cron === HOURLY_BACKUP_CRON) {
     if (cron === HOURLY_BACKUP_CRON) {
+      const {purgeAudioRecoveryCancellations}=await import("@/lib/dictation/audio-lease");
+      await job("audio-recovery-cleanup",()=>purgeAudioRecoveryCancellations(env.DB as unknown as Parameters<typeof purgeAudioRecoveryCancellations>[0]));
       const { sweepReceiptDrafts } = await import("@/lib/payment-receipt-cleanup");
       await job("payment-receipt-drafts",()=>sweepReceiptDrafts(env as unknown as Parameters<typeof sweepReceiptDrafts>[0]));
     }

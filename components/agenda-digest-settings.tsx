@@ -52,7 +52,7 @@ export function AgendaDigestSettings() {
 
   if (!digest) return null;
   const shown = email ?? digest.toEmail;
-  return <section className="mt-6 overflow-hidden rounded-xl border border-[#efe9e3] border-l-8 border-l-[#ef895f] bg-white p-4" aria-label="Agenda de la semana por correo" data-testid="agenda-digest">
+  return <section className="mt-6 overflow-hidden rounded-xl border border-[#efe9e3] border-l-8 border-l-[#ef895f] bg-white p-4" data-live-record="resumen_agenda" aria-label="Agenda de la semana por correo" data-testid="agenda-digest">
     <p className="-mx-4 -mt-4 mb-4 bg-[#ef895f] px-4 py-2 text-sm font-bold uppercase tracking-wide text-[#3a2c4a]" data-testid="audience-staff">Para el personal técnico de la clínica · agenda de la semana</p>
     <div className="flex items-start gap-3"><CalendarDays className="mt-0.5 size-5 text-[#594775]" />
       <div><h4 className="font-semibold">Agenda de la semana por correo</h4>

@@ -121,7 +121,7 @@ export function summarizePerio(exam?: PerioExam) {
     for (const score of Object.values(values.gingivalIndex ?? {})) {
       if (score === 0 || score === 1 || score === 2 || score === 3) { gingivalScore += score; gingivalSites++; }
     }
-    for (const site of Object.values(values.sites)) {
+    for (const site of Object.values(values.sites ?? {})) {
       if (!site || site.depth === null) continue;
       measured++;
       if (site.bleeding) bleeding++;

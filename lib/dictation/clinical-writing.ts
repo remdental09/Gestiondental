@@ -61,7 +61,7 @@ export function deduplicateProcedureSentences(text: string): string {
 const NARRATIVE_SECTIONS = new Set(["Motivo de consulta", "Motivo y relato", "Anamnesis y antecedentes", "Examen", "Diagnóstico", "Procedimientos realizados", "Plan de tratamiento", "Indicaciones", "Próxima cita", "Condición al egreso"]);
 /** Restos sin clasificar: se quitan si ya están dichos en otra sección. */
 const LEFTOVER_SECTIONS = new Set(["Pendiente de aclarar", "Otros dichos"]);
-const STRUCTURED_SECTIONS = new Set(["Examen (odontograma)", "Diagnósticos (CIE-11)", "Prestaciones (arancel)", "Presupuesto", "Alergias", "Medicamentos"]);
+const STRUCTURED_SECTIONS = new Set(["Examen (odontograma)", "Diagnósticos (CIE-11)", "Prestaciones (arancel)", "Diagnósticos registrados", "Prestaciones realizadas", "Presupuesto", "Alergias", "Medicamentos"]);
 const ALL_SECTIONS = new Set([...NARRATIVE_SECTIONS, ...LEFTOVER_SECTIONS, ...STRUCTURED_SECTIONS]);
 const REPEAT_STOP = new Set("se le les el la los las lo un una unos unas de del al a en con por para y e o u que su sus pieza piezas pza pzas realiza realizan realizo efectua efectuan efectuo hace hacen hizo posteriormente luego despues hoy tambien ademas plan planifica planifican planificado planificada tratamiento mediante utilizando".split(" "));
 const PLANNED_SENTENCE = /\b(?:planific\w*|plan|proxim\w*|futur\w*|pendiente|deriv\w*)\b/;

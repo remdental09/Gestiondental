@@ -12,11 +12,32 @@
  */
 
 export const MIC_KEEP_WARM_MS = 120_000;
+/** Dictado guiado: el micrófono se vuelve a abrir solo entre pregunta y respuesta; basta una reserva corta. */
+export const MIC_GUIDED_WARM_MS = 30_000;
 const audioConstraints = (echoCancellation: boolean): MediaTrackConstraints => ({ echoCancellation, noiseSuppression: true, autoGainControl: true });
+/**
+ * Un solo micrófono: el predeterminado del equipo (15-dic-2026, pedido de Luis). No se lista ni se elige otro, ni se
+ * cambia solo a «otro» cuando el actual parece mudo (durante una llamada lo está). Si el equipo cambia su predeterminado
+ * (auto, audífonos), la próxima captura toma el nuevo. Se borra la elección guardada por la versión anterior.
+ */
+const LEGACY_MIC_DEVICE_KEY = "speakdent-mic-device";
+const forgetLegacyMicChoice = () => { try { if (typeof localStorage !== "undefined") localStorage.removeItem(LEGACY_MIC_DEVICE_KEY); } catch { /* sin almacenamiento */ } };
 // Android: con la cancelación de eco activa, Chrome pone el teléfono en modo llamada y los botones físicos de volumen
 // dejan de mover la voz de Niza. Sin ella los botones vuelven al volumen multimedia, pero con parlantes puede haber eco.
 let echoCancellation = true;
 let masterEcho = true;
+
+/**
+ * Chrome y Edge aceptan `applyConstraints` sin error, pero no cambian el eco ni el filtro de ruido de una pista ya
+ * abierta (comprobado en Chromium, 31-dic-2026); Safari sí. Devuelve `false` solo si la pista declara lo contrario.
+ */
+export async function applyMicProcessing(track: MediaStreamTrack, wanted: MediaTrackConstraints, required: readonly ("echoCancellation" | "noiseSuppression")[] = ["echoCancellation", "noiseSuppression"]): Promise<boolean> {
+  const applied = Promise.resolve(track.applyConstraints?.(wanted)).catch(() => undefined);
+  await Promise.race([applied, new Promise(resolve => setTimeout(resolve, 400))]);
+  const settings = track.getSettings?.() as Record<string, unknown> | undefined;
+  return required.every(key =>
+    settings?.[key] === undefined || wanted[key] === undefined || Boolean(settings[key]) === wanted[key]);
+}
 
 export type MicPermission = "granted" | "denied" | "prompt" | "unknown";
 
@@ -52,11 +73,24 @@ export function setMicEchoCancellation(on: boolean) {
 }
 export const micEchoCancellation = () => echoCancellation;
 
-/** Entrega una copia del micrófono compartido; pide permiso solo si todavía no hay una captura viva. */
-export async function acquireMicStream(): Promise<MediaStream> {
+/** Entrega una copia del micrófono compartido (siempre el predeterminado del equipo); pide permiso solo si todavía no hay una captura viva. */
+export async function acquireMicStream(existing?: MediaStream | null): Promise<MediaStream> {
+  if (existing) {
+    const track = existing.getAudioTracks()[0];
+    if (existing.active && track?.readyState === "live" && track.enabled && !track.muted) {
+      // El micrófono de los aplausos llega sin cancelación de eco: si no se puede activar, Niza se
+      // oiría a sí misma por los parlantes. En ese caso se abre uno nuevo. El filtro de ruido solo no
+      // justifica esa demora: con el eco resuelto se conserva la pista.
+      if (await applyMicProcessing(track, audioConstraints(echoCancellation), ["echoCancellation"]) && track.readyState === "live") return existing;
+    }
+    stopTracks(existing);
+  }
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite acceder al micrófono.");
   clearWarmTimer();
+  forgetLegacyMicChoice();
   if (live(master) && masterEcho !== echoCancellation && leases <= 0) releaseMicHold();
+  // Una reserva «muted» (iPhone/Android la dejan muda al volver de segundo plano o de una llamada) no se reutiliza: se abre de nuevo.
+  if (live(master) && leases <= 0 && master.getAudioTracks().some(track => track.muted)) releaseMicHold();
   if (!live(master)) {
     stopTracks(master);
     master = null;
@@ -76,16 +110,20 @@ export async function acquireMicStream(): Promise<MediaStream> {
   return copy;
 }
 
-/** Suelta una copia; la captura compartida queda en reserva silenciada y se apaga sola después de `MIC_KEEP_WARM_MS`. */
-export function releaseMicStream(stream: MediaStream | null | undefined) {
+/**
+ * Suelta una copia; la captura compartida queda en reserva silenciada y se apaga sola después de `keepWarmMs`.
+ * Con 0 se apaga ya: el teléfono muestra el micrófono encendido mientras exista la reserva, aunque esté silenciada.
+ */
+export function releaseMicStream(stream: MediaStream | null | undefined, keepWarmMs = MIC_KEEP_WARM_MS) {
   if (!stream) return;
   stopTracks(stream);
   if (!copies.has(stream)) return;
   copies.delete(stream);
   leases = Math.max(0, leases - 1);
   if (leases > 0 || !master) return;
+  if (keepWarmMs <= 0) { releaseMicHold(); return; }
   clearWarmTimer();
-  warmTimer = setTimeout(() => { warmTimer = null; if (leases <= 0) releaseMicHold(); }, MIC_KEEP_WARM_MS);
+  warmTimer = setTimeout(() => { warmTimer = null; if (leases <= 0) releaseMicHold(); }, keepWarmMs);
 }
 
 /** Apaga la reserva ya mismo (las copias en uso siguen funcionando). Usar antes de SpeechRecognition. */

@@ -1,9 +1,11 @@
-import { AuthorizationError, OAuthProvider, type ConsentDescription, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import {taskPath,statusURL} from "./lib/niza-task";
+import { AuthorizationError, OAuthAuthorizationServer, OAuthResourceServer, OAuthProvider, type ConsentDescription, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import app from "vinext/server/fetch-handler";
 import { aboutPage, privacyPage, termsPage } from "./lib/public-pages";
 import { portadaPage, sharedLogoutPage, PORTADA_CSP, PORTADA_SCENE_CSP } from "./lib/portada-page";
 import { INSTALLED_APP_COOKIE, isInstallAsset } from "./lib/install-app";
+import { intakeFormUrl } from "./lib/intake-invite";
 import { contactRoute } from "./lib/contact-web";
 import { consentPageCsp } from "./lib/oauth-consent-csp";
 import type { ContactDb } from "./lib/contact";
@@ -37,7 +39,7 @@ type AccessContext = {
   aud?: string;
   getIdentity: () => Promise<AccessIdentity | null>;
 };
-type DentalOAuthProps = { ownerId: string; displayName: string };
+type DentalOAuthProps = { ownerId?: string; displayName?: string; diagnosticOwner?: string };
 type WorkerContext = ExecutionContext & {
   access?: AccessContext;
   props?: DentalOAuthProps;
@@ -69,7 +71,12 @@ const MCP_RESOURCE = "https://gestion-dental-luis-rodriguez.remdental09.workers.
 const OAUTH_ISSUER = "https://gestion-dental-luis-rodriguez.remdental09.workers.dev";
 const SPEAKDENT_MCP_RESOURCE = "https://speakdent.cl/mcp";
 const SPEAKDENT_OAUTH_ISSUER = "https://speakdent.cl";
-const OAUTH_SCOPES = ["dental:access", "offline_access"];
+const TECH_ISSUER = SPEAKDENT_OAUTH_ISSUER + "/niza-oauth";
+const TECH_RESOURCE = SPEAKDENT_OAUTH_ISSUER + "/niza-mcp";
+const TECH_AUTHORIZE = "/niza-oauth/authorize";
+const DIAGNOSTICS_SCOPE = "niza:diagnostics:read";
+const DIAGNOSTICS_DETAIL_SCOPE = "niza:diagnostics:detail";
+const OAUTH_SCOPES = ["dental:access", "offline_access", DIAGNOSTICS_SCOPE];
 const MCP_RETURN_COOKIE = "sd_mcp_return";
 
 const denied = () => new Response("Acceso privado requerido.", {
@@ -654,6 +661,11 @@ async function privateAppFetch(request: Request, env: OAuthEnv, context: Executi
   const denied = apiDenied(space.role, request.method, new URL(request.url).pathname);
   if (denied) return Response.json({ error: denied }, { status: 403, headers: { "Cache-Control": "no-store" } });
 
+  if(new URL(request.url).pathname==="/api/live/sideband"){
+    const {openPilot}=await import("./app/niza-sideband-server");
+    return openPilot(request,{owner:identity.owner.ownerId,space:space.spaceId,role:space.role,
+      email:identity.email,developers:env.DEVELOPER_EMAILS},env.DB,env.OPENAI_API_KEY?.trim()??"");
+  }
   const headers = new Headers(request.headers);
   clearInboundIdentityHeaders(headers);
   headers.set(ACCESS_EMAIL_HEADER, identity.email);
@@ -661,7 +673,43 @@ async function privateAppFetch(request: Request, env: OAuthEnv, context: Executi
   headers.set(PERSONAL_ID_HEADER, identity.owner.ownerId);
   headers.set(SPACE_ROLE_HEADER, space.role);
   headers.set(ACCESS_NAME_HEADER, encodeURIComponent(identity.owner.name));
-  const response = await app.fetch(new Request(request, { headers }), env, context);
+  const path=new URL(request.url).pathname;
+  if(path==="/api/live/task-control"&&env.DB){
+    const {openPreview}=await import("./app/niza-preview-control");
+    const origin=new URL(request.url).origin;
+    // Construir la llamada interna con los encabezados ya autenticados.
+    const inner=new Headers({"Content-Type":"application/json",origin});
+    for(const name of [ACCESS_EMAIL_HEADER,ACCESS_OWNER_ID_HEADER,PERSONAL_ID_HEADER,SPACE_ROLE_HEADER,ACCESS_NAME_HEADER])
+      inner.set(name,headers.get(name)!);
+    return openPreview(request,env.OPENAI_API_KEY?.trim()??"",{
+      db:env.DB,email:identity.email,developers:env.DEVELOPER_EMAILS,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},origin,
+      authorize:async()=>{
+        const who=await identify(request,env,context);
+        if(who instanceof Response||who.owner.ownerId!==identity.owner.ownerId)return false;
+        const fresh=await resolveSpace(request,env,who);
+        return fresh.spaceId===space.spaceId&&fresh.role===space.role;
+      },
+      run:async r=>{
+        const h=new Headers(inner);
+        h.set("x-niza-task",r.headers.get("x-niza-task")!);
+        return app.fetch(new Request(r,{headers:h}),env,context);
+      }
+    });
+  }
+  const authenticated=new Request(request,{headers});
+  let response:Response;
+  if(path===statusURL||headers.has("x-niza-task")&&taskPath(path)){
+    if(!env.DB)return Response.json({error:"No se pudo reservar la operación."},{status:503});
+    const db=env.DB;
+    const run=(r:Request)=>app.fetch(r,env,context);
+    const work=import("./app/niza-task-server").then(({runTask})=>runTask(authenticated,{
+      db,scope:{actor:identity.owner.ownerId,space:space.spaceId,role:space.role},run,
+      apiKey:env.OPENAI_API_KEY?.trim()
+    })).catch(()=>Response.json({uncertain:true,error:"Revisa el resultado. No se reenvió la orden."},{status:503}));
+    // Mantener viva la misma promesa si se va la pestaña, sin otro despacho.
+    context.waitUntil(work.then(()=>undefined));
+    response=await work;
+  }else response=await app.fetch(authenticated,env,context);
   if (!identity.setCookies?.length && !identity.shared) return response;
   // Sesión renovada (30 días más) o recién pasada a D1: se reenvía la cookie. En equipo compartido nada queda en la caché del navegador.
   const withCookies = new Response(response.body, response);
@@ -675,6 +723,8 @@ function escapeHtml(value: string) {
 }
 
 function scopeLabel(scope: string) {
+  if (scope === DIAGNOSTICS_SCOPE) return "Solo leer estadísticas técnicas agregadas de Niza. Sin acceso clínico.";
+  if (scope === DIAGNOSTICS_DETAIL_SCOPE) return "Leer recorridos técnicos detallados, fallos, motores y automejora de Niza. Sin acceso a fichas, capturas, audio ni dictados.";
   if (scope === "dental:access") return "Consultar y gestionar las fichas del espacio vinculado a esta cuenta.";
   if (scope === "offline_access") return "Mantener y renovar la conexión de forma segura.";
   return scope;
@@ -704,7 +754,7 @@ ${localWarning}
 <h2>Permisos solicitados</h2><form method="post">
 <input type="hidden" name="handle" value="${escapeHtml(handle)}">
 ${scopes}
-<p>El cliente podrá utilizar las herramientas disponibles para esta cuenta. Las acciones clínicas mantienen sus validaciones y confirmaciones.</p>
+<p>${details.scope.includes(DIAGNOSTICS_SCOPE) ? "La conexión de diagnóstico requiere un permiso separado y no permite consultar ni modificar fichas." : "El cliente podrá utilizar las herramientas disponibles para esta cuenta. Las acciones clínicas mantienen sus validaciones y confirmaciones."}</p>
 <p><button name="decision" value="approve">Autorizar</button>
 <button name="decision" value="deny">Cancelar</button></p>
 </form></main></body></html>`;
@@ -724,7 +774,7 @@ function safeMcpOAuthReturn(request: Request, value: string | null | undefined):
   try {
     const current = new URL(request.url);
     const target = new URL(value, current);
-    if (target.origin !== current.origin || target.pathname !== "/authorize" || !target.search || target.search.length > 3000 || target.hash) return null;
+    if (target.origin !== current.origin || !(target.pathname === "/authorize" || (target.pathname === TECH_AUTHORIZE && current.origin === SPEAKDENT_OAUTH_ISSUER)) || !target.search || target.search.length > 3000 || target.hash) return null;
     return target.pathname + target.search;
   } catch {
     return null;
@@ -809,11 +859,13 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     if (!allowedEmail) return notReady();
     if (identity.email !== allowedEmail) return denied();
   }
-  const oauth = env.OAUTH_PROVIDER;
+  const technical = new URL(request.url).pathname === TECH_AUTHORIZE;
+  const oauth = technical ? technicalAuth.getOAuthApi(env) : env.OAUTH_PROVIDER;
 
   if (request.method === "GET") {
     try {
       const oauthRequest = await oauth.parseAuthRequest(request);
+      if (technical && !technicalScopes(oauthRequest.scope)) return denied();
       const details = await oauth.describeConsent(oauthRequest);
       const consent = await oauth.beginConsent(oauthRequest);
       const headers = securePageHeaders(consent.headers);
@@ -860,12 +912,19 @@ async function authorize(request: Request, env: OAuthEnv, context: ExecutionCont
     const approved = await oauth.approveConsent(request, handle, {
       scope: form.getAll("scope").filter((scope): scope is string => typeof scope === "string"),
     });
+    if (technical && !technicalScopes(approved.request.scope)) return denied();
+    const diagnosticsOnly = approved.request.scope.includes(DIAGNOSTICS_SCOPE);
+    if (!diagnosticsOnly && !approved.request.scope.includes("dental:access")) return denied();
+    if (diagnosticsOnly && approved.request.scope.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access" && !(technical && s === DIAGNOSTICS_DETAIL_SCOPE)))
+      return new Response("Conecta el diagnóstico por separado del acceso clínico.", { status: 400 });
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
       userId: `owner-${encodeURIComponent(identity.owner.ownerId)}`,
       metadata: {},
       scope: approved.request.scope,
-      props: { ownerId: identity.owner.ownerId, displayName: identity.owner.name },
+      // Un Worker anterior tampoco debe interpretar la concesión técnica como una identidad clínica.
+      props: diagnosticsOnly ? { diagnosticOwner: identity.owner.ownerId } :
+        { ownerId: identity.owner.ownerId, displayName: identity.owner.name },
     });
     approved.headers.set("Location", redirectTo);
     approved.headers.set("Cache-Control", "no-store");
@@ -890,8 +949,17 @@ function canonicalGoogleRedirect(request: Request) {
 
 const mcpHandler = {
   async fetch(request: Request, env: OAuthEnv, context: ExecutionContext): Promise<Response> {
-    const ownerId = (context as WorkerContext).props?.ownerId;
+    const {ownerId, diagnosticOwner} = (context as WorkerContext).props ?? {};
+    const scopes = (context as WorkerContext).auth?.scope ?? [];
+    // La concesión técnica no puede convertirse en clínica al renovar o reducir permisos.
+    if (diagnosticOwner || scopes.includes(DIAGNOSTICS_SCOPE) || scopes.includes(DIAGNOSTICS_DETAIL_SCOPE)) {
+      if (ownerId || !diagnosticOwner || !scopes.includes(DIAGNOSTICS_SCOPE) ||
+          scopes.some(s => s !== DIAGNOSTICS_SCOPE && s !== "offline_access")) return denied();
+      const { diagnosticMcp } = await import("./app/niza-learning-db");
+      return diagnosticMcp(request, env, diagnosticOwner);
+    }
     if (!ownerId) return denied();
+    if ((context as WorkerContext).auth && !scopes.includes("dental:access")) return denied();
 
     const headers = new Headers(request.headers);
     clearInboundIdentityHeaders(headers);
@@ -899,6 +967,13 @@ const mcpHandler = {
     return app.fetch(new Request(request, { headers }), env, context);
   },
 };
+
+/** Rutas públicas de la app: se quita toda cabecera de identidad que venga de afuera. */
+function publicAppFetch(request: Request, env: OAuthEnv, context: ExecutionContext) {
+  const headers = new Headers(request.headers);
+  for (const name of [ACCESS_EMAIL_HEADER, ACCESS_OWNER_ID_HEADER, ACCESS_NAME_HEADER, PERSONAL_ID_HEADER, SPACE_ROLE_HEADER, USER_ID_HEADER, USER_EMAIL_HEADER, USER_FULL_NAME_HEADER, USER_FULL_NAME_ENCODING_HEADER]) headers.delete(name);
+  return app.fetch(new Request(request, { headers }), env, context);
+}
 
 function createOAuthProvider(resource: string, issuer: string, multiUser: boolean) {
   return new OAuthProvider<OAuthEnv>({
@@ -909,6 +984,9 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
         const path = new URL(request.url).pathname;
         const canonical = canonicalGoogleRedirect(request);
         if (canonical) return canonical;
+        // Enlace corto de preingreso: público y sin identidad, igual que la ruta del formulario.
+        const intakeUrl = request.method === "GET" || request.method === "HEAD" ? intakeFormUrl(request.url) : null;
+        if (intakeUrl) return publicAppFetch(new Request(intakeUrl, request), env, context);
         if ((path === "/acerca" || path === "/privacidad" || path === "/terminos") && (request.method === "GET" || request.method === "HEAD")) {
           return new Response(request.method === "HEAD" ? null : path === "/acerca" ? aboutPage() : path === "/terminos" ? termsPage() : privacyPage(), {
             headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" },
@@ -916,9 +994,7 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
         }
         if (path === "/contacto") return contactRoute(request, (env as unknown as { DB?: ContactDb }).DB, Date.now(), env as unknown as ContactMailEnv);
         if ((path === "/api/confirmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/verificar" && (request.method === "GET" || request.method === "HEAD")) || (path === "/api/firmar" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST")) || (path === "/api/ingreso-paciente" && (request.method === "GET" || request.method === "HEAD" || request.method === "POST"))) {
-          const headers = new Headers(request.headers);
-          for (const name of [ACCESS_EMAIL_HEADER, ACCESS_OWNER_ID_HEADER, ACCESS_NAME_HEADER, PERSONAL_ID_HEADER, SPACE_ROLE_HEADER, USER_ID_HEADER, USER_EMAIL_HEADER, USER_FULL_NAME_HEADER, USER_FULL_NAME_ENCODING_HEADER]) headers.delete(name);
-          return app.fetch(new Request(request, { headers }), env, context);
+          return publicAppFetch(request, env, context);
         }
         if (path.startsWith("/portada/") && (request.method === "GET" || request.method === "HEAD")) return (env as unknown as { ASSETS: Fetcher }).ASSETS.fetch(request);
         // Instalación en el teléfono: el navegador pide el manifiesto sin cookies y la portada ya lo enlaza, así que van sin sesión (no tienen datos).
@@ -951,14 +1027,51 @@ function createOAuthProvider(resource: string, issuer: string, multiUser: boolea
   });
 }
 
+// Emisor, audiencia y consentimiento propios. No cambia la conexión histórica de /mcp.
+function technicalScopes(scopes: readonly string[]) {
+  return scopes.includes(DIAGNOSTICS_SCOPE) && scopes.every(s=>s===DIAGNOSTICS_SCOPE || s===DIAGNOSTICS_DETAIL_SCOPE || s==="offline_access");
+}
+const technicalAuth = new OAuthAuthorizationServer<OAuthEnv>({
+  issuer: TECH_ISSUER, resources: [TECH_RESOURCE], defaultResource: TECH_RESOURCE,
+  clientRegistrationEndpoint: TECH_ISSUER + "/register",
+  scopesSupported: [DIAGNOSTICS_SCOPE, DIAGNOSTICS_DETAIL_SCOPE, "offline_access"],
+  cookiePrefix: "__Host-niza-diagnostics",
+  clientIdMetadataDocumentEnabled: true,
+});
+const technicalMcp = new OAuthResourceServer<OAuthEnv,DentalOAuthProps>({
+  resourceMetadata: {resource:TECH_RESOURCE, authorization_servers:[TECH_ISSUER], resource_name:"Diagnóstico técnico de Niza"},
+  requiredScopes: [DIAGNOSTICS_SCOPE],
+  validateToken: env => (resource,token) => technicalAuth.validateToken<DentalOAuthProps>(resource,token,env),
+  handler: {async fetch(request,env,ctx){
+    if (!ctx.props?.diagnosticOwner || ctx.props.ownerId || !technicalScopes(ctx.auth.scope??[])) return denied();
+    const { diagnosticMcp } = await import("./app/niza-learning-db");
+    return diagnosticMcp(request,env,ctx.props.diagnosticOwner,ctx.auth.scope?.includes(DIAGNOSTICS_DETAIL_SCOPE)===true);
+  }},
+});
 const legacyOauthProvider = createOAuthProvider(MCP_RESOURCE, OAUTH_ISSUER, false);
 const speakdentOauthProvider = createOAuthProvider(SPEAKDENT_MCP_RESOURCE, SPEAKDENT_OAUTH_ISSUER, true);
+declare const __NIZA_COMMIT__:string;
+declare const __BUILD_TIME__:string;
 const worker = {
   fetch(request: Request, env: OAuthEnv, context: ExecutionContext) {
     // Archivos del build: públicos como siempre, pero un faltante no queda en caché (ver lib/build-assets.ts).
     const assets = (env as unknown as { ASSETS?: Fetcher }).ASSETS;
     if (assets && isBuildAssetPath(new URL(request.url).pathname)) return serveBuildAsset(request, assets);
-    const hostname = new URL(request.url).hostname;
+    const {hostname,origin,pathname} = new URL(request.url);
+    if (origin === SPEAKDENT_OAUTH_ISSUER) {
+      if (pathname === "/.well-known/oauth-protected-resource/niza-mcp" && request.method === "GET")
+        return technicalMcp.fetch(request,env,context).then(async response=>{
+          if(!response.ok)return response;
+          const metadata=await response.json() as Record<string,unknown>;
+          // El recurso admite un permiso adicional optativo; el requisito mínimo sigue siendo read.
+          return Response.json({...metadata,scopes_supported:[DIAGNOSTICS_SCOPE,DIAGNOSTICS_DETAIL_SCOPE]}, {headers:response.headers});
+        });
+      if (pathname === "/niza-mcp" || pathname === "/.well-known/oauth-protected-resource/niza-mcp")
+        return technicalMcp.fetch(request,env,context);
+      if (pathname === TECH_AUTHORIZE) return authorize(request,env,context,true);
+      if (pathname.startsWith("/niza-oauth/") || pathname === "/.well-known/oauth-authorization-server/niza-oauth")
+        return technicalAuth.fetch(request,env,context);
+    }
     const provider = hostname === "speakdent.cl" ? speakdentOauthProvider : legacyOauthProvider;
     return provider.fetch(request, env, context);
   },
@@ -972,6 +1085,28 @@ const worker = {
     }
   },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {
+    if(controller.cron==="* * * * *" && env.BUCKET){
+      if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()%15===5)
+        context.waitUntil(import("./app/niza-lab").then(m=>m.tick(env as unknown as Parameters<typeof m.tick>[0],controller.scheduledTime)));
+      // Biblioteca de voz autorizada: ensayo de las 03:05 de Chile, en su propia pasada para no demorar el informe.
+      if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()===5)
+        context.waitUntil(import("./app/niza-replay").then(m=>m.replayNight(env as unknown as Parameters<typeof m.replayNight>[0],controller.scheduledTime)).catch(()=>undefined));
+      if(env.DB&&new Date(controller.scheduledTime).getUTCMinutes()===15)
+        context.waitUntil(env.DB.prepare("DELETE FROM niza_sideband_returns WHERE expires_at<=?").bind(Date.now()).run().catch(()=>undefined));
+      if(env.DB&&new Date(controller.scheduledTime).getUTCMinutes()===25){
+        context.waitUntil(env.DB.prepare("DELETE FROM niza_tasks WHERE created_at<?").bind(Date.now()-7*86400000).run().catch(()=>undefined));
+        context.waitUntil(env.DB.prepare("DELETE FROM niza_task_sessions WHERE created_at<?").bind(Date.now()-86400000).run().catch(()=>undefined));
+      }
+      const bucket=env.BUCKET;
+      context.waitUntil(import("./lib/niza-audio-vault").then(m=>m.purgeVoiceIncidents(bucket)));
+      context.waitUntil(import("./app/niza-replay").then(m=>m.purgeLibrary(bucket)).catch(()=>undefined));
+    }
+    // Trabajo independiente del guardián de voz. Nunca se escribe desde MCP.
+    if(controller.cron==="* * * * *" && env.DB && typeof __NIZA_COMMIT__==="string" && typeof __BUILD_TIME__==="string"){
+      const db=env.DB;
+      context.waitUntil(import("./app/niza-learning-db").then(m=>
+        m.measureRelease(db,Date.parse(__BUILD_TIME__),__NIZA_COMMIT__)));
+    }
     const { runScheduled } = await import("./app/scheduled");
     context.waitUntil(runScheduled(controller.cron, env as unknown as Parameters<typeof runScheduled>[1]));
   },

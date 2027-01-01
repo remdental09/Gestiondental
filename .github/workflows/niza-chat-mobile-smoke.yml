@@ -1,0 +1,50 @@
+name: Niza chat móvil - conexión real aislada
+on:
+  pull_request:
+    paths:
+      - 'components/gpt-live-panel.tsx'
+      - 'app/api/live/session/route.ts'
+      - 'scripts/test-niza-chat-mobile-live.mjs'
+      - '.github/workflows/niza-chat-mobile-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'fix/niza-chat-mobile'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verificar credencial aislada
+        id: credential
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_LIVE_TEST_API_KEY" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::NO EJECUTADO: falta la credencial aislada de GPT-Live. No certifica la conexión."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Instalar navegador de pruebas
+        if: steps.credential.outputs.available == 'true'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/niza-chat-smoke" --no-save --package-lock=false playwright@1.51.1
+          node "$RUNNER_TEMP/niza-chat-smoke/node_modules/playwright/cli.js" install --with-deps ${{ matrix.browser }}
+      - name: Enviar texto y completar una herramienta sintética
+        if: steps.credential.outputs.available == 'true'
+        env:
+          OPENAI_LIVE_TEST_API_KEY: ${{ secrets.OPENAI_LIVE_TEST_API_KEY }}
+        run: |
+          export LIVE_TEST_PLAYWRIGHT_MODULE="$RUNNER_TEMP/niza-chat-smoke/node_modules/playwright/index.mjs"
+          node scripts/test-niza-chat-mobile-live.mjs ${{ matrix.browser }}

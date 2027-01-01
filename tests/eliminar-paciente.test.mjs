@@ -11,7 +11,7 @@ test("eliminar paciente: primero cuotas, luego historial, y al final los datos p
   assert.ok(tables.indexOf("payment_schedules") < tables.indexOf("payments"));
   assert.ok(tables.includes("patient_profiles") && tables.includes("patient_addresses"));
   assert.ok(tables.indexOf("evolutions") < tables.indexOf("patient_profiles"));
-  for (const step of PATIENT_DELETE_STEPS) assert.match(step.sql, /owner_id = \?1/, step.table);
+  for (const step of PATIENT_DELETE_STEPS) assert.match(step.sql, /(owner_id|space_id) = \?1/, step.table);
   assert.match(PATIENT_ROW_DELETE_SQL, /owner_id = \?1 AND id = \?2/);
 });
 

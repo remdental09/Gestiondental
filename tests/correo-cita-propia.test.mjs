@@ -12,7 +12,9 @@ test('la tarjeta semanal ofrece el correo en toda cita futura y no tiene control
   const page = src('app/page.tsx');
   assert.match(page, /onMail&&event\.id!==0&&!\["cancelada","reagendada"\]/);
   assert.doesNotMatch(page, /data-testid="agenda-status"/, 'sin etiqueta de estado en la tarjeta');
-  assert.match(page, /Enviar correo de confirmación"\}/);
+  assert.match(page, /"Reenviar correo":"Enviar correo de confirmación"/);
+  assert.match(page, /"Activar reenvío de confirmación":"Activar envío de confirmación"/);
+  assert.match(page, /La cita ya terminó.*enlaces vencidos/);
   assert.doesNotMatch(page, /AttendanceSelect|onStatus=\{setAgendaStatus\}/);
   assert.match(src('app/api/appointment-mail/route.ts'), /eventId === 0/);
 });
@@ -117,6 +119,56 @@ test('con base real: envío automático, confirmación del paciente y aislamient
   assert.deepEqual(await db.declinedEvents('A'), []);
   assert.equal((await db.sentReminders('A'))[-1], undefined);
   assert.ok(chileLocalToIso(day, '16:00'));
+  // Envío tardío manual. Ni el reloj, ni la asistencia, ni el correo automático se modifican.
+  const pastDay='2020-01-03', start=chileLocalToIso(pastDay,'09:00');
+  sqlite.prepare("INSERT INTO appointments (id,owner_id,patient_id,day,time,reason,minutes) VALUES (4,'A',1,?,'09:00','privado',60)").run(pastDay);
+  await attendance.setAttendance('A','app',4,'atendida');
+  await assert.rejects(mail.previewReminder('A',-4),/ya pasó/);
+  await assert.rejects(mail.previewReminder('A',-2,true),/horario/);
+  const late=await mail.previewReminder('A',-4,true);
+  assert.equal(late.startAt,start);
+  assert.equal(late.previousSentAt,null);
+  const count=sentMails.length;
+  await assert.rejects(mail.sendReminderNow('A',-4,false,undefined,undefined,true),/vista previa/);
+  for(const changed of [{patientId:2},{email:'otro@example.invalid'},{startAt:at},{from:'otra@example.invalid'}])
+    await assert.rejects(mail.sendReminderNow('A',-4,false,undefined,{...late,...changed},true),/cambió/);
+  assert.equal(sentMails.length,count);
+  await mail.sendReminderNow('A',-4,false,undefined,late,true);
+  assert.equal(sentMails.length,count+1);
+  const delivered=Buffer.from(sentMails.at(-1),'base64url').toString();
+  const decoded=[...delivered.matchAll(/\r?\n\r?\n([A-Za-z0-9+/=\r\n]{40,})/g)].map(m=>Buffer.from(m[1],'base64').toString()).join('\n');
+  assert.match(decoded,/Le recordamos su cita/);
+  assert.match(decoded,/09:00/);
+  assert.doesNotMatch(decoded,/privado|justificativo|constancia/i);
+  const lateToken=decoded.match(/confirmar\?t=([A-Za-z0-9_-]{30,80})/)[1];
+  assert.match(decoded,/No podré asistir/);
+  for(const a of ['si','no']){
+    const form=new URLSearchParams({t:lateToken,a});
+    const url='https://speakdent.cl/api/confirmar';
+    assert.equal((await route.GET(new Request(url+'?'+form))).status,404);
+    assert.equal((await route.POST(new Request(url,{method:'POST',headers:{origin:'https://speakdent.cl'},body:form}))).status,404);
+  }
+  const again=await mail.previewReminder('A',-4,true);
+  assert.ok(Date.parse(again.previousSentAt)>Date.parse(start));
+  await assert.rejects(mail.sendReminderNow('A',-4,false,undefined,again,true),/Ya se envió/);
+  await mail.sendReminderNow('A',-4,false,again,again,true);
+  assert.equal(sentMails.length,count+2);
+  assert.equal((await attendance.loadAttendance('A'))['app:4'],'atendida');
+  assert.equal((await mail.previewReminder('A',-4,true)).previousResponse,null);
+  await attendance.setAttendance('A','app',4,'reagendada');
+  await assert.rejects(mail.previewReminder('A',-4,true),/No encontré/);
+
+  sqlite.prepare("INSERT INTO calendar_events (id,owner_id,calendar_id,google_event_id,title,start_at,end_at,status,all_day,patient_id) VALUES (51,'A','c','g51','x',?,?,'confirmed',0,2)").run(start,chileLocalToIso(pastDay,'10:00'));
+  await db.insertReminder('A',51,start,'anterior','berta@example.com');
+  await db.setResponse('anterior','confirmed');
+  const prior=(await db.confirmedByMail('A'))[51];
+  const calendar=await mail.previewReminder('A',51,true);
+  await mail.sendReminderNow('A',51,false,calendar,calendar,true);
+  assert.equal((await db.confirmedByMail('A'))[51],prior);
+  assert.equal((await mail.previewReminder('A',51,true)).previousResponse,'confirmed');
+  await attendance.setAttendance('A','cal',51,'cancelada');
+  await assert.rejects(mail.previewReminder('A',51,true),/cancelada/);
+
 });
 
 test('sin correo de envío, el diálogo explica dónde conectarlo y quién puede hacerlo', () => {

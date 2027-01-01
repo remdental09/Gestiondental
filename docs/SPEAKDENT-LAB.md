@@ -1,5 +1,5 @@
 # SpeakDent LAB (privado)
-Laboratorio completo basado en las rutas reales de la app, separado del arnés local wrangler.staging.jsonc. La rama feat/speakdent-lab parte del PR de vouchers #901 para comprobarlo antes de publicar.
+Laboratorio completo basado en las rutas reales de la app, separado del arnés local wrangler.staging.jsonc. Prueba de voz periodontal sobre 801ecbb4188d. En PC iniciar la guía, en Android e iOS dejar a Niza dirigir el examen. Usar solo datos ficticios.
 
 ## Recursos aislados
 - Worker: speakdent-lab; dominio propuesto staging.speakdent.cl. Sin workers.dev, previews, cron, correo, Google, KV, MCP externo o bucket de respaldo clínico.

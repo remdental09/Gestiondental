@@ -64,7 +64,7 @@ test('la pantalla ofrece subir, explica cómo y avisa que lo lee OpenAI; el equi
   const upload = src('components/inbox-upload.tsx');
   for (const label of ['Subir o pegar', 'Pegar examen', 'Subir examen', 'Subir pase', 'Subir archivo', 'WhatsApp', 'OpenAI']) assert.ok(upload.includes(label), label);
   assert.match(src('components/received-imaging.tsx'), /<InboxUpload medical=\{medical\}/);
-  assert.match(src('lib/public-pages.ts'), /los subes en «Imagenología recibida» o «Exámenes y pases»/);
+  assert.match(src('lib/public-pages.ts'), /los subes en «Imagenología recibida» o «Exámenes, pases y dispositivos médicos»/);
   assert.ok(apiDenied('recepcion', 'POST', '/api/inbox'));
   assert.ok(apiDenied('asistente', 'POST', '/api/inbox'));
 });

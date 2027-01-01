@@ -7,6 +7,17 @@ const safeMs=(n:number)=>Number.isFinite(n)?Math.max(0,Math.min(300000,Math.roun
 export function traceHttp(status:number):TraceCode{
  return status>=200&&status<300?"ok":status>=400&&status<500?"http_4xx":status>=500&&status<600?"http_5xx":"http_other";
 }
+/** Relectura tras una escritura de agenda: solo es «failed» si se escribió y no coincide. Una pregunta pendiente
+ * (needsBoxSelection, needsProfessionalSelection, cruce…) no escribió nada: es «waiting», no un fallo (21-dic-2026). */
+export function postReadCode(output:string):TraceCode{
+ let v:Record<string,unknown>;
+ try{const p=JSON.parse(output);if(!p||typeof p!=="object"||Array.isArray(p))return "failed";v=p as Record<string,unknown>;}catch{return "failed";}
+ if(v.verified===true)return "ok";
+ if(v.verified===false||v.verificationFailed===true)return v.verificationUnavailable===true?"uncertain":"failed";
+ const asking=Object.keys(v).some(k=>/^needs[A-Z]/.test(k)&&v[k]===true)||typeof v.nextQuestion==="string"||Array.isArray(v.existingPatients);
+ if(asking)return "waiting";
+ return typeof v.error==="string"?"failed":"uncertain";
+}
 export class NizaTrace{
  private points:TracePoint[]=[];
  private group:DiagnosticGroup|undefined;
@@ -16,12 +27,13 @@ export class NizaTrace{
   this.group=(Object.keys(diagnosticGroups) as DiagnosticGroup[]).find(k=>(diagnosticGroups[k] as readonly string[]).includes(tool));
   this.add("queue","ok",queueMs);
  }
- add(stage:TraceStage,code:TraceCode,ms=0){if(this.group&&this.points.length<32)this.points.push({stage,code,ms:safeMs(ms)});}
+ add(stage:TraceStage,code:TraceCode,ms=0){if(this.points.length<32)this.points.push({stage,code,ms:safeMs(ms)});}
  async run<T>(stage:TraceStage,fn:()=>Promise<T>,classify?:(value:T)=>TraceCode):Promise<T>{
   const start=this.now();
   try{const value=await fn();this.add(stage,classify?classify(value):"ok",this.now()-start);return value;}
   catch(error){this.add(stage,error instanceof Error&&(error.name==="TimeoutError"||error.name==="AbortError")?"timeout":"network_or_exception",this.now()-start);throw error;}
  }
+ snapshot():TracePoint[]{return this.points.slice();}
  finish(output:string):DiagnosticTrace|null{
   if(!this.group)return null;
   let v:Record<string,unknown>={};
@@ -29,6 +41,11 @@ export class NizaTrace{
   const contradiction=v.saved===true&&v.verificationFailed===true||v.analyzed===true&&v.retrieved!==true;
   const fail=typeof v.error==="string"||v.updated===false||v.shown===false||v.retrieved===false||v.prepared===false||v.verificationFailed===true||v.done===false;
   const waiting=v.cancelled===true||v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.inProgress===true||v.prepared===true||v.ready===true||typeof v.nextQuestion==="string"||Array.isArray(v.questions)&&v.questions.length>0;
+  if(this.group==="budget"){
+    const pending=v.needsVoiceConfirmation===true||v.needsConfirmation===true||v.needsChoice===true||v.needsPriceDecision===true||v.pending===true||v.cancelled===true&&v.saved!==true;
+    this.add("result",pending?"waiting":v.uncertain===true||v.saved===true&&v.verified!==true?"uncertain":v.ok===false||fail?"failed":v.verified===true&&v.saved===true||v.ok===true?"ok":"uncertain");
+    return {group:this.group,points:this.points.slice()};
+  }
   this.add("result",contradiction||v.partial===true?"uncertain":fail?"failed":waiting?"waiting":v.verified===true&&v.saved===true||v.found===true||v.shown===true||v.retrieved===true?"ok":"uncertain");
   return {group:this.group,points:this.points.slice()};
  }

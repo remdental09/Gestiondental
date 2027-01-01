@@ -1,6 +1,5 @@
 import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
-import {PrescriptionIssuanceReview} from "../../../components/prescription-issuance-review";
 import {PharmacologyTransferCard} from "../../../components/pharmacology-transfer-card";
 import {prepareLiveDocumentDelivery} from "../../../lib/live-document-delivery";
 import {runLiveUi} from "../../../lib/live-ui";
@@ -19,7 +18,6 @@ function Fixture(){
  <button data-testid="switch-patient" onClick={()=>{setPatientId(p=>p+1);setIssued(false);setDraft({medicamentos:""});}}>Cambiar paciente ficticio</button>
  <button data-testid="change-content" onClick={()=>{setRevision(r=>r+1);setIssued(false);}}>Modificar borrador ficticio</button>
  <output data-testid="issue-state">{issued?"Emitido (simulado)":"Borrador"}</output>
- {!issued&&<PrescriptionIssuanceReview key={JSON.stringify([patientId,content])} id={7} patientId={patientId} patientName={"Paciente ficticio "+patientId} content={content} onIssued={()=>setIssued(true)}/>}
  <PharmacologyTransferCard key={JSON.stringify([patientId,draft])} patientId={patientId} content={draft} onApply={(med,expected)=>setDraft(previous=>previous===expected?{...previous,medicamentos:JSON.stringify([med])}:previous)}/>
  <output data-testid="draft-state">{draft.medicamentos?"Pauta ficticia incorporada":"Receta vacía"}</output>
  </main>;

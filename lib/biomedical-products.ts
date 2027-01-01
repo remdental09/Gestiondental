@@ -11,7 +11,7 @@ export const PRODUCT_CATEGORIES = [
   { id: "membrana", label: "Membrana" },
   { id: "pilar", label: "Pilar, tornillo o aditamento" },
   { id: "sutura", label: "Sutura o hemostático" },
-  { id: "otro", label: "Otro producto" },
+  { id: "otro", label: "Otro dispositivo médico" },
 ] as const;
 export type ProductCategory = typeof PRODUCT_CATEGORIES[number]["id"];
 export const isProductCategory = (value: unknown): value is ProductCategory => PRODUCT_CATEGORIES.some(item => item.id === value);
@@ -132,6 +132,9 @@ export function productSummary(p: Pick<ProductFields, "category" | "brand" | "re
 /** ¿Falta algún identificador clave para trazar el producto? (aviso suave, no bloquea). */
 export const missingTrace = (p: Pick<ProductFields, "lot" | "serial">) => !p.lot && !p.serial;
 
+/** `ai_read`: 1 = leído con IA y revisado; 2 = registrado solo desde la bandeja y aún sin revisar contra la foto. */
+export const AI_PENDING = 2;
+
 /* ───────── Lectura de la etiqueta con IA ───────── */
 
 export const LABEL_SCHEMA = {
@@ -148,7 +151,7 @@ export const LABEL_SCHEMA = {
 } as const;
 
 export const LABEL_PROMPT = [
-  "Lees la foto de la etiqueta o envase de un producto biomédico odontológico (implante, injerto óseo, membrana, pilar, sutura) y transcribes TODO lo que se ve impreso, sin omitir datos.",
+  "Lees la foto de la etiqueta o envase de un dispositivo médico o producto biomédico, casi siempre odontológico (implante, injerto óseo, membrana, pilar, sutura) y transcribes TODO lo que se ve impreso, sin omitir datos.",
   "Reglas estrictas: no inventes, no completes ni corrijas números; si un dato no se ve con total claridad, devuélvelo como cadena vacía.",
   "model = descripción o nombre del producto como está impreso (si viene en varios idiomas, una sola vez, en español si existe).",
   "diameter y length = medidas en milímetros impresas en la etiqueta (por ejemplo «SIZE 3.3X9MM» o «Ø 3,3 x 9 mm» en un implante: diameter 3,3 y length 9). No las deduzcas del código de referencia. Otras medidas (volumen, granulometría, dimensiones de una membrana) van en other.",
@@ -199,12 +202,13 @@ export function measureText(p: { diameter?: string; length?: string }): string {
 }
 
 /** Líneas de detalle del producto para el documento; solo lo que está registrado (no se imprimen «sin dato»). */
-export function productFigureLines(p: Pick<ProductFields, "reference" | "lot" | "serial" | "expiry" | "manufacturer" | "note"> & Partial<Pick<ProductFields, "model" | "diameter" | "length" | "registration" | "manufactured" | "gtin" | "details">> & { placedOnLabel: string; stageLabel?: string }): string[] {
+export function productFigureLines(p: Pick<ProductFields, "reference" | "lot" | "serial" | "expiry" | "manufacturer" | "note"> & Partial<Pick<ProductFields, "model" | "diameter" | "length" | "registration" | "manufactured" | "gtin" | "details">> & { placedOnLabel: string; stageLabel?: string; pendingReview?: boolean }): string[] {
   const measures = measureText(p);
   // El resto de la etiqueta va en un solo párrafo acotado: cada producto debe caber en una página (el dato completo queda en la ficha y su foto).
   const others = parseDetails(p.details).map(item => item.label ? `${item.label}: ${item.value}` : item.value).join(" · ");
   return [
     p.stageLabel && `Fase del implante: ${p.stageLabel}`,
+    p.pendingReview && "Datos leídos de la foto, pendientes de revisión profesional",
     p.model && `Producto: ${p.model}`, measures && `Medidas: ${measures}`,
     p.reference && `Referencia / código: ${p.reference}`, p.lot && `Lote: ${p.lot}`, p.serial && `N.º de serie: ${p.serial}`,
     p.manufactured && `Fabricación: ${expiryLabel(p.manufactured)}`, p.expiry && `Vencimiento: ${expiryLabel(p.expiry)}`,

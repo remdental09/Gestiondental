@@ -40,7 +40,7 @@ const ARCHES: number[][] = [
 ];
 
 /** «tres seis» → «36», «treinta» → «30» (chilena): solo los números que pueden ser una pieza; cantidades («tres conductos») quedan como palabras. */
-function spokenToDigits(text: string, numbering: ToothNumbering): string {
+export function spokenToDigits(text: string, numbering: ToothNumbering): string {
   const runs = numberRuns(text).filter((run) => run.spoken);
   let out = "";
   let at = 0;
@@ -190,7 +190,7 @@ function codesFor(text: string, tooth: number | null, faces: number): string[] {
 const COMPLEX_EXTRACTION = /quirurgic|compleja|retenid|incluid|cordal|tercer\s+molar/;
 
 /** Piezas dichas con prestaciones del arancel; devuelve las filas del presupuesto y lo que no se pudo usar. */
-export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi"): QuickParse {
+export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi", personalOnly = false): QuickParse {
   const first = numberingOf(fold(raw.normalize("NFC")), fallback);
   const { numbering } = first;
   const rest = spokenToDigits(first.rest, numbering);
@@ -214,7 +214,7 @@ export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi"):
     const source = [whereLabel({ teeth: where, zones }), text].filter(Boolean).join(" · ");
     if (!text) { if (where.length || zones.length) leftovers.push(`falta el tratamiento de ${whereLabel({ teeth: where, zones })}`); continue; }
     const faces = facesOf(text, segment.faces);
-    const options = candidatePrestaciones(text, 6).map(({ code, name }) => ({ code, name: prestacionLabel(name) }));
+    const options = personalOnly ? [] : candidatePrestaciones(text, 6).map(({ code, name }) => ({ code, name: prestacionLabel(name) }));
     const unresolved = (teeth: number[], zone: string) => push({ source, teeth, zone, code: null, label: sentence(text), needsChoice: true, options });
     const resolved = (code: string, teeth: number[], zone: string) => {
       const found = prestacionByCode(code);
@@ -227,6 +227,12 @@ export function parseQuickBudget(raw: string, fallback: ToothNumbering = "fdi"):
       if (covered.length > 16) { for (const zone of zones) unresolved([], zone); continue; }
       where = [...new Set([...where, ...covered])];
       zones.length = 0;
+    }
+    if (personalOnly) {
+      if (zones.length) for (const zone of zones) unresolved([], zone);
+      else if (where.length && PER_TOOTH.test(text)) for (const tooth of where) unresolved([tooth], "");
+      else unresolved(where, "");
+      continue;
     }
     if (zones.length) {
       for (const zone of zones) {
@@ -273,3 +279,41 @@ export function quickRowToItem(row: QuickRow, amount: number): BudgetItem {
 }
 
 export const QUICK_BUDGET_EXAMPLE = "36 exodoncia. 14 15 resina dos caras. 2.6 endodoncia. Cuadrante 2 pulido radicular. Boca completa destartraje";
+
+/** Resuelve la nomenclatura por fila y detecta referencias ambiguas en órdenes mixtas. */
+export function orderNumbering(wheres: readonly string[], preference: ToothNumbering | null | undefined): Array<ToothNumbering | null> {
+  const first = preference ?? "chile", other: ToothNumbering = first === "chile" ? "fdi" : "chile";
+  const read = wheres.map((w) => ({ own: whereFromSpeech(w, first), alt: whereFromSpeech(w, other) }));
+  const switched = read.some(({ own, alt }) => own.problems.length > 0 && !alt.problems.length);
+  return read.map(({ own, alt }) => {
+    if (!switched || own.problems.length && alt.problems.length) return first;
+    if (own.teeth.some((t) => !alt.teeth.includes(t))) return null;
+    return own.problems.length ? other : first;
+  });
+}
+
+/** «Dónde» dicho por el profesional («3.6 y 3.7», «del 14 al 16», «cuadrante 2», «boca completa») → piezas FDI y zonas. */
+export function whereFromSpeech(raw: string, fallback: ToothNumbering): { teeth: number[]; zones: string[]; problems: string[] } {
+  const { numbering, rest } = numberingOf(fold(raw.normalize("NFC")), fallback);
+  // Una coma entre piezas («3.6, 3.7») separa; el punto final de la frase sobra.
+  const segments = segmentsOf(spokenToDigits(rest.replace(/[.\s]+$/, ""), numbering), numbering);
+  const words = segments.flatMap((segment) => segment.words);
+  const teeth = [...new Set(segments.flatMap((segment) => segment.teeth))];
+  const zones = [...new Set(segments.flatMap((segment) => segment.zones))];
+  return {
+    teeth,
+    zones,
+    problems: [...(!teeth.length && !zones.length && !words.length ? [`«${raw.trim()}» no es una pieza válida`] : []), ...segments.flatMap((segment) => segment.problems), ...(words.length ? [`no entendí «${words.join(" ")}»`] : [])],
+  };
+}
+
+/** Prestación del arancel para lo dicho en una pieza; null si no hay una sola respuesta segura. */
+export function quickCodeFor(raw: string, tooth: number | null, saidFaces = 0): string | null {
+  const text = fold(raw.normalize("NFC"));
+  const said = text.match(/\b(\d|un|una|dos|tres|cuatro|cinco)\s+(?:caras?|superficies?)\b/)?.[1];
+  const faces = facesOf(text, Math.max(saidFaces, said ? FACE_WORDS[said] ?? Number(said) : 0));
+  const codes = prestacionCodesForSegment(text, tooth, faces);
+  return codes.length === 1 && !(codes[0] === "5003001" && COMPLEX_EXTRACTION.test(text)) ? codes[0] : null;
+}
+/** ¿Este tratamiento se cobra pieza por pieza? */
+export const chargedPerTooth = (raw: string) => PER_TOOTH.test(fold(raw));

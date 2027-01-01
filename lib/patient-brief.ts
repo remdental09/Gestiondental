@@ -1,4 +1,5 @@
 import { anamnesisAlerts, anamnesisSummary, hasAnamnesis, type Anamnesis } from "./anamnesis.ts";
+import { parseZone, zoneLabel, zoneTeeth } from "./treatment-zones.ts";
 import { budgetTotals, itemTeeth, type BudgetItem } from "./budget-plans.ts";
 
 /**
@@ -80,6 +81,18 @@ export function buildPatientBrief(input: {
   const main = budgets.filter(budget => !budget.isAlternative);
   const pending = main.flatMap(budget => budget.items.filter(item => !item.doneOn).map(item => {
     const teeth = itemTeeth(item);
+    const zone = parseZone(item.zone);
+    const sameTeeth = (expected: number[]) =>
+      teeth.length === expected.length && expected.every(tooth => teeth.includes(tooth));
+    if (zone && !zone.option.usesTeeth) {
+      const label = zoneLabel(item.zone);
+      return item.label.toLocaleLowerCase().includes(label.toLocaleLowerCase())
+        ? item.label : `${item.label} (${label})`;
+    }
+    const wholeMouth = !zone && (sameTeeth(zoneTeeth("perm:boca")) || sameTeeth(zoneTeeth("temp:boca")));
+    if (wholeMouth) {
+      return /boca completa/i.test(item.label) ? item.label : `${item.label} (boca completa)`;
+    }
     return `${item.label}${teeth.length ? ` (${teeth.map(fdiLabel).join(", ")})` : ""}`;
   }));
 

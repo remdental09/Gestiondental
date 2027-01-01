@@ -1,13 +1,13 @@
 import { digitsFromWords } from "./live-document.ts";
 import { spokenDate, spokenTime } from "./spoken-datetime.ts";
-import { addDays, repeatFromWords } from "./reminders.ts";
+import { addDays, repeatFromWords, type EventRepeat } from "./reminders.ts";
 
 /**
  * Dictado de un recordatorio: «recuérdame 3 días antes que revise los insumos para la cirugía de Ana Prueba el 18 de diciembre,
  * cada día». La transcripción la hace el motor de dictado de SpeakDent; aquí solo se separan, sin inventar, el texto, el día del
  * evento, los días antes, la hora y la frecuencia. Lo que no se dijo queda en null y el formulario lo conserva.
  */
-export type SpokenReminder = { text: string; eventDay: string | null; remindDays: number | null; repeatEvery: number | null; time: string | null };
+export type SpokenReminder = { text: string; eventDay: string | null; remindDays: number | null; repeatEvery: number | null; time: string | null; /** El evento se repite («cada año», «todos los meses», «cada lunes», un cumpleaños). */ eventRepeat: EventRepeat | null };
 
 const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 /** Letra con o sin tilde, para quitar del texto original lo que se detectó en la versión sin tildes. */
@@ -20,6 +20,17 @@ export function parseSpokenReminder(spoken: string, today: string): SpokenRemind
   let text = ` ${String(spoken ?? "").replace(/\s+/g, " ").trim()} `;
   const strip = (pattern: string) => { text = text.replace(new RegExp(pattern, "i"), " "); };
   const detect = () => fold(digitsFromWords(text));
+
+  // El evento mismo se repite (vida personal: cumpleaños, arriendo, reunión semanal). Va antes de la frecuencia del aviso.
+  let eventRepeat: EventRepeat | null = null;
+  const lowered = detect();
+  if (/\b(cada ano|todos los anos|anualmente|una vez al ano)\b/.test(lowered)) { eventRepeat = "año"; strip(`cada\\s+a[ñn]o|todos\\s+los\\s+a[ñn]os|anualmente|una\\s+vez\\s+al\\s+a[ñn]o`); }
+  else if (/\b(cada mes|todos los meses|mensualmente|una vez al mes)\b/.test(lowered)) { eventRepeat = "mes"; strip(`cada\\s+mes|todos\\s+los\\s+meses|mensualmente|una\\s+vez\\s+al\\s+mes`); }
+  else {
+    const weekly = new RegExp(`\\b(?:cada|todos los|todas las semanas el)\\s+(${WEEKDAYS.join("|")})s?\\b`).exec(lowered);
+    if (weekly) { eventRepeat = "semana"; text = text.replace(new RegExp(`(?:cada|todos\\s+los|todas\\s+las\\s+semanas\\s+el)\\s+(${accent(weekly[1]).replace("[ií][eé]rcoles", "[mM][ií][eé]rcoles")})s?`, "i"), " el $1 "); }
+  }
+  if (!eventRepeat && /\b(cumpleanos|aniversario)\b/.test(lowered)) eventRepeat = "año";
 
   let remindDays: number | null = null;
   const before = new RegExp(`\\b(${NUMBER})\\s+dias?\\s+antes\\b`).exec(detect());
@@ -58,5 +69,5 @@ export function parseSpokenReminder(spoken: string, today: string): SpokenRemind
   const clean = text
     .replace(/^\s*(?:por favor,?\s*)?(?:niza,?\s*)?(?:recu[eé]rdame|av[ií]same|anota)\s+(?:que\s+)?/i, "")
     .replace(/\s+([,.])/g, "$1").replace(/(?:^|\s)(?:y|,)\s*$/i, "").replace(/[\s,.]+$/g, "").replace(/^[\s,.]+/, "").replace(/\s+/g, " ").trim();
-  return { text: clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "", eventDay, remindDays, repeatEvery, time };
+  return { text: clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "", eventDay, remindDays, repeatEvery, time, eventRepeat };
 }

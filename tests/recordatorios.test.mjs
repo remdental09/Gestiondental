@@ -69,6 +69,14 @@ test("estado, lista de los que suenan y lo que se dice en voz alta", () => {
   assert.equal(reminderSummary({ ...base, eventDay: "" }), "Nota, sin aviso.");
 });
 
+test("uno de una sola vez ya avisado sigue pendiente (post-it de Inicio) hasta el día del evento", () => {
+  const now = new Date(chile("2026-12-16", "10:00"));
+  const avisado = { ...base, nextAt: null, lastShownAt: chile("2026-12-15", "09:00") };
+  assert.equal(reminderState(avisado, now), "programado");
+  assert.deepEqual(dueReminders([avisado], now), []);
+  assert.equal(reminderState(avisado, new Date(chile("2026-12-19", "00:00"))), "terminado");
+});
+
 test("un recordatorio vencido no suena después del día del evento y reabrir parte de cero", () => {
   const late = new Date(chile("2026-12-25", "10:00"));
   const stale = { ...base, nextAt: chile("2026-12-17", "09:00") };
@@ -126,7 +134,7 @@ test("validación: falta qué recordar o la fecha; la nota no necesita fecha", (
 test("Niza: lo dictado se convierte en el recordatorio y pregunta lo que falta", () => {
   const today = "2026-12-10";
   const { body } = reminderBody({ text: "Revisar insumos", eventDate: "18 de diciembre", daysBefore: 3, frequency: "cada día", time: "a las ocho y media" }, today);
-  assert.deepEqual({ ...body }, { text: "Revisar insumos", eventDay: "2026-12-18", time: "08:30", remindDays: 3, repeatEvery: 1, patientId: null, patientName: "", note: false });
+  assert.deepEqual({ ...body }, { text: "Revisar insumos", eventDay: "2026-12-18", time: "08:30", remindDays: 3, repeatEvery: 1, patientId: null, patientName: "", eventRepeat: "", note: false });
   assert.match(reminderBody({ text: "Revisar insumos" }, today).problem, /Pregunta qué día/);
   assert.match(reminderBody({ text: "x", eventDate: "el día del níspero" }, today).problem, /No entendí la fecha/);
   assert.match(reminderBody({ text: "x", eventDate: "2026-12-01" }, today).problem, /ya pasó/);
@@ -159,6 +167,11 @@ test("Niza: crear, consultar «¿qué recordatorios tengo?», marcar hecho y cam
   assert.equal(store[0].eventDay, "2026-12-18", "lo que no cambió se conserva");
   await runLiveReminder("update_reminder", { id: 1, status: "hecho" }, call, "2026-12-15", now);
   assert.equal((await runLiveReminder("list_reminders", {}, call, "2026-12-15", now)).count, 1);
+  // Uno de una sola vez ya avisado («Entendido») sigue pendiente para Niza hasta su día, igual que en Inicio.
+  store.push({ ...store[0], id: 99, text: "Llamar al laboratorio", doneAt: null, nextAt: null, repeatEvery: 0, lastShownAt: now.toISOString() });
+  const afterSeen = await runLiveReminder("list_reminders", {}, call, "2026-12-15", now);
+  assert.equal(afterSeen.count, 2);
+  assert.equal(afterSeen.reminders.find(item => item.id === 99).status, "programado");
   assert.equal((await runLiveReminder("update_reminder", {}, call, "2026-12-15", now)).done, false);
 });
 

@@ -14,12 +14,14 @@ test("CIE-10 equivalente de diagnósticos dentales comunes", () => {
 test("Niza usa el motor de dictado y guarda los diagnósticos con la evolución", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
   const dictation = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
-  assert.match(panel, /motorTriedRef/);
+  assert.match(panel, /routeEvolutionCall\(incomingItem\)/);
+  assert.doesNotMatch(panel, /motorTriedRef/);
+  assert.match(panel, /liveDictationBridge\.prepare\(/);
   assert.match(panel, /action: "setEvolutionDiagnoses"/);
   assert.match(dictation, /cie10:item.code \? icd10For\(item.code\)/);
   assert.match(dictation, /action: "setEvolutionDiagnoses"/);
   assert.match(dictation, /sameDiagnosisTags\(dxTags, rereadNote.diagnoses/);
-  assert.match((readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8")), /SIEMPRE usa primero structure_clinical_evolution/);
+  assert.match((readFileSync(new URL("../app/api/live/session/route.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/niza-instructions.ts", import.meta.url), "utf8") + readFileSync(new URL("../lib/live-evolution-guide.ts", import.meta.url), "utf8")), /SIEMPRE usa primero structure_clinical_evolution/);
 });
 
 test("Niza pasa los cambios estructurados al revisor de la ficha", async () => {
@@ -28,7 +30,7 @@ test("Niza pasa los cambios estructurados al revisor de la ficha", async () => {
   assert.match(panel, /await liveDictationBridge.prepare/);
   assert.match(dictation, /liveDictationBridge.register/);
   assert.doesNotMatch(panel, /gd-dictation-load|fetch\("\/api\/dictation\/structure"/);
-  assert.match(dictation, /await structure\(request.transcript, true, current, request.onAccepted\)/);
+  assert.match(dictation, /await structure\(request.transcript, true, current, request.onAccepted, sessionNote\?\.body\)/);
   const bridge = new LiveDictationBridge();
   const proposal = {prepared:true,shown:true,saved:false,pendingStructuredChanges:{odontogram:2,perio:1,diagnoses:1},message:"Simulado"};
   let count = 0;
@@ -42,7 +44,7 @@ test("La fecha clínica dictada viaja con el relato a la ficha y se limpia si no
   const dictation = readFileSync(new URL("../components/clinical-dictation.tsx", import.meta.url), "utf8");
   assert.match(panel, /validClinicalDictationDate\(args.clinicalDate, santiagoToday\(\)\)/);
   assert.match(panel, /liveDictationBridge.prepare\(\{patientId,transcript,clinicalDate:date/);
-  assert.match(dictation, /setAttentionDate\(request.clinicalDate \?\? ""\)/);
+  assert.match(dictation, /setAttentionDate\(\(sessionNote \? sessionNote.clinicalDate \?\? sessionNote.date : request.clinicalDate\) \?\? ""\)/);
   assert.match(dictation, /attentionDate \? \{ clinicalDate:/);
   const today="2026-12-12";
   for (const date of ["2026-12-12","2024-02-29","2026-01-01"]) assert.equal(validClinicalDictationDate(date,today),true);

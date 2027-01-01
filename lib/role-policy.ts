@@ -15,6 +15,7 @@ export type AccessRole = "titular" | "admin" | "dentista" | "recepcion" | "asist
 export type StaffRole = "recepcion" | "asistente";
 
 /** Nisa reads only the signed-in professional’s personal tariffs, never clinic-wide settings. */
+export const canAdjustPayments = (role:unknown):boolean => role==="titular"||role==="admin"||role==="dentista";
 export const canUseVoiceBudgetTariffs = (role:unknown):boolean => role==="titular"||role==="admin"||role==="dentista";
 export const isStaffRole = (role: unknown): role is StaffRole => role === "recepcion" || role === "asistente";
 export const ACCESS_ROLE_LABEL: Record<AccessRole, string> = { titular: "Titular", admin: "Administrador", dentista: "Dentista colaborador", recepcion: "Recepción", asistente: "Asistente" };
@@ -27,7 +28,7 @@ const READS: Record<StaffRole, string[]> = {
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/appointment-confirmations", "/api/controles", "/api/dashboard",
     "/api/calendar", "/api/presupuesto", "/api/payment-link", "/api/payment-receipts", "/api/aranceles", "/api/profesionales", "/api/equipo", "/api/estado", "/api/clinica", "/api/profile",
     "/api/preferencias", "/api/lista-espera", "/api/drive/status", "/api/appointment-mail", "/api/llamar", "/api/caja",
-    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades", "/api/indicadores", "/api/clima",
+    "/api/ingreso-paciente/pendientes", "/api/ingreso-paciente/envios", "/api/prioridades", "/api/indicadores", "/api/clima", "/api/niza/patient-reference",
   ],
   asistente: [
     "/api/clinical", "/api/agenda-box", "/api/box", "/api/asistencia", "/api/images", "/api/anamnesis", "/api/endodontics", "/api/orthodontics",
@@ -39,7 +40,7 @@ const READS: Record<StaffRole, string[]> = {
 /** Escrituras permitidas: método + ruta exacta. Lo fino (qué acción, qué estado) lo revisa cada ruta. */
 const WRITES: Record<StaffRole, string[]> = {
   recepcion: [
-    "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
+    "POST /api/live/task-status", "POST /api/clinical", "POST /api/agenda-box", "PUT /api/asistencia", "PUT /api/appointment-confirmations", "POST /api/appointment-confirmations",
     "POST /api/controles", "PATCH /api/controles", "DELETE /api/controles", "POST /api/presupuesto/enviar", "POST /api/presupuesto/pdf",
     "POST /api/equipo", "POST /api/lista-espera", "POST /api/appointment-mail", "POST /api/llamar",
     "POST /api/caja", "POST /api/payment-receipts", "POST /api/payment-link", "PUT /api/payment-link",
@@ -49,7 +50,7 @@ const WRITES: Record<StaffRole, string[]> = {
     // Agenda semanal (editar/borrar/asignar paciente). Conectar o quitar calendarios sigue siendo solo del dueño (managesSpace en la ruta).
     "POST /api/calendar",
   ],
-  asistente: ["POST /api/agenda-box", "PUT /api/asistencia", "POST /api/images", "POST /api/images/tipo", "POST /api/images/informe", "POST /api/equipo", "POST /api/contacto", "POST /api/ayuda"],
+  asistente: ["POST /api/live/task-status", "POST /api/agenda-box", "PUT /api/asistencia", "POST /api/images", "POST /api/images/tipo", "POST /api/images/informe", "POST /api/equipo", "POST /api/contacto", "POST /api/ayuda"],
 };
 
 /** Las cuentas de equipo de la clínica (/api/equipo) solo aceptan estas acciones de un rol de apoyo. */

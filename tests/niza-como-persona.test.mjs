@@ -9,7 +9,7 @@ import { consultNizaManual } from '../lib/niza-manual.ts';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
 test('Niza como persona: mirar, clic, escribir, teclas y listas están declarados y conectados', () => {
-  assert.deepEqual([...liveComputerNames].sort(), ['choose_option', 'click', 'look_at_screen', 'press_key', 'type_text']);
+  assert.deepEqual([...liveComputerNames].sort(), ['choose_option', 'click', 'find_ui_element', 'look_at_screen', 'press_key', 'scroll_to_element', 'stop_ui_actions', 'type_text']);
   assert.deepEqual(liveComputerFunctions.map(f => f.name).sort(), [...liveComputerNames].sort());
   for (const name of liveComputerNames) assert.ok(liveUiNames.has(name) && liveUiFunctions.some(f => f.name === name), name);
   const panel = read('components/gpt-live-panel.tsx');
@@ -25,10 +25,11 @@ test('Niza como persona: lo delicado sigue pidiendo el «sí» hablado y no hay 
     assert.ok(tool.parameters.properties.confirmationId, name);
   }
   const code = read('lib/live-computer.ts');
-  assert.match(code, /isMutatingButton\(label\) && !approved\) return askVoiceConfirmation\("click"/);
-  assert.match(code, /isMutatingButton\(acting\) && !approved/);
+  assert.match(code, /needsSpokenYes\(el, label\) && !approved\) return askVoiceConfirmation\("click"/);
+  assert.match(code, /needsSpokenYes\(activates \? target : submitter, acting\) && !approved/);
   assert.match(code, /settleAlertDialog/);
-  assert.match(code, /HUMAN_ONLY/);
+  assert.doesNotMatch(code,/PAYMENT_VOID_MESSAGE/);
+  assert.doesNotMatch(code, /HUMAN_ONLY/);
   assert.match(code, /type === "password"/);
   assert.doesNotMatch(code, /window\.confirm|alert\(/);
 });

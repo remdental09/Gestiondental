@@ -3,7 +3,7 @@ import {useState} from "react";
 import {incidentCodeLabels,parseDiagnosticIncident,type IncidentBucket} from "@/lib/live-diagnostic-history";
 import {stageLabels} from "@/lib/live-diagnostic-trace";
 import type {IncidentPattern} from "@/lib/live-diagnostic-patterns";
-const labels={dictation:"Dictado",chart:"Odontograma",periodontal:"Periodonto",agenda:"Agenda",images:"Imágenes",records:"Fichas",specialists:"Motores especializados",navigation:"Navegación"};
+const labels={dictation:"Dictado",chart:"Odontograma",periodontal:"Periodonto",agenda:"Agenda",images:"Imágenes",records:"Fichas",specialists:"Motores especializados",navigation:"Navegación",budget:"Presupuestos"};
 type History={from:string;to:string;retentionDays:number;rows:IncidentBucket[];truncated:boolean;patterns?:{recentFrom:string;recentTo:string;previousFrom:string;previousTo:string;total:number;patterns:IncidentPattern[]}};
 const trendLabels={increased:"Más reportes",decreased:"Menos reportes",stable:"Sin variación",new:"Sin reportes en período anterior"};
 const priorityLabels={critical:"Crítica",high:"Alta",medium:"Media"};

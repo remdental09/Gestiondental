@@ -30,7 +30,9 @@ test("tras una lectura clara piensa rápido; ante ambigüedad o trabajo clínico
   assert.equal(nextReasoning("find_patient", ok({ foundInApp: true, matchCount: 2, needsClarification: true, matches: [{}, {}] }), "medium"), "high");
   assert.equal(nextReasoning("find_patient", ok({ foundInApp: false, matchCount: 0, matches: [], didYouMean: [{ id: 1 }] }), "medium"), "high");
   assert.equal(nextReasoning("find_patient", ok({ foundInApp: true, matchCount: 1, matches: [{}] }), "medium"), "low");
-  assert.equal(nextReasoning("structure_clinical_evolution", ok({ prepared: true }), "medium"), "high");
+  // Evolución dictada: lo clínico lo hizo el motor; Niza resume y pregunta con el nivel base (más fluida). Solo una ambigüedad sube.
+  assert.equal(nextReasoning("structure_clinical_evolution", ok({ prepared: true }), "medium"), "medium");
+  assert.equal(nextReasoning("structure_clinical_evolution", ok({ prepared: true, needsClarification: true }), "medium"), "high");
   assert.equal(nextReasoning("create_appointment", ok({ needsVoiceConfirmation: true }), "medium"), "medium");
   assert.equal(nextReasoning("fill_form", ok({ askTarget: true }), "medium"), "high");
 });
@@ -153,5 +155,5 @@ test("la ruta y el panel usan el razonamiento según la tarea", () => {
   assert.match(panel, /reasoningRef\.current\?\.handle\(message\)/);
   assert.match(panel, /mustRetry\(item\.name, decidedWith\)/);
   assert.match(panel, /if \(!retryReasoning( && !engineCall)?\) try \{/);
-  assert.match(panel, /nextReasoning\(item\.name, output, reasoning\.baseline\)/);
+  assert.match(panel, /nextReasoning\(item\.name, output, reasoning\.baseline, hasWriteIntent\(utteranceRef\.current\)\)/);
 });

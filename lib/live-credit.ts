@@ -11,9 +11,9 @@ export const MAX_LIVE_CREDIT_MINUTES = 6000;
 /** Avisos antes del corte, en segundos restantes. */
 export const LIVE_CREDIT_WARNINGS = [5 * 60, 60] as const;
 
-export type LiveCreditPeriod = "mes" | "dia" | "conversacion";
+export type LiveCreditPeriod = "mes" | "dia" | "conversacion" | "saldo";
 export const DEFAULT_LIVE_CREDIT_PERIOD: LiveCreditPeriod = "mes";
-export const LIVE_PERIOD_LABEL: Record<LiveCreditPeriod, string> = { mes: "al mes", dia: "al día", conversacion: "por conversación" };
+export const LIVE_PERIOD_LABEL: Record<LiveCreditPeriod, string> = { mes: "al mes", dia: "al día", conversacion: "por conversación", saldo: "de saldo personal" };
 
 export function normalizeLiveMinutes(value: unknown): number {
   if (value === undefined || value === null || value === "") return DEFAULT_LIVE_CREDIT_MINUTES;
@@ -28,7 +28,7 @@ export function normalizeLivePeriod(value: unknown): LiveCreditPeriod {
 
 /** Desde qué día (YYYY-MM-DD, hora de Chile) cuenta el periodo; null si el crédito es por conversación. */
 export function livePeriodStart(period: LiveCreditPeriod, today: string): string | null {
-  if (period === "conversacion") return null;
+  if (period === "conversacion" || period === "saldo") return null;
   return period === "dia" ? today : today.slice(0, 7) + "-01";
 }
 
@@ -43,11 +43,15 @@ export type LiveCreditStatus = {
 };
 
 export function liveCreditStatus(limitMinutes: number, usedSeconds: number): LiveCreditStatus {
-  const limit = normalizeLiveMinutes(limitMinutes);
+  return liveCreditStatusSeconds(normalizeLiveMinutes(limitMinutes) * 60, usedSeconds);
+}
+
+export function liveCreditStatusSeconds(total: number, usedSeconds: number): LiveCreditStatus {
+  total = Math.max(0, Math.floor(Number.isFinite(total) ? total : 0));
+  const limit = Math.ceil(total / 60);
   const used = Math.max(0, Math.floor(Number.isFinite(usedSeconds) ? usedSeconds : 0));
-  const total = limit * 60;
   const remaining = Math.max(0, total - used);
-  const ratio = used / total;
+  const ratio = total ? used / total : 1;
   return {
     limitMinutes: limit,
     usedSeconds: used,
@@ -76,6 +80,7 @@ export function formatLiveRemaining(seconds: number): string {
 }
 
 export function liveCreditExhaustedMessage(limitMinutes: number, period: LiveCreditPeriod): string {
+  if (period === "saldo") return "Niza no tiene saldo de minutos disponible. Solicita una nueva asignación al administrador.";
   const when = period === "mes" ? " Se renueva el próximo mes." : period === "dia" ? " Se renueva mañana." : " Puedes iniciar otra conversación.";
   return "Niza se desactivó: se usaron los " + limitMinutes + " minutos de conversación " + LIVE_PERIOD_LABEL[period] + "." + when;
 }

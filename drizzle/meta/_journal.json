@@ -288,6 +288,76 @@
       "when": 1796251605958,
       "tag": "0040_auth_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1797552000000,
+      "tag": "0074_agenda_block_google_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797616800000,
+      "tag": "0075_niza_allocations",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797616801000,
+      "tag": "0076_niza_chat_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1797703200000,
+      "tag": "0077_clinic_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1797789600000,
+      "tag": "0078_niza_voice_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1797876000000,
+      "tag": "0079_budget_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1798048800000,
+      "tag": "0080_finance_payment_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798135200000,
+      "tag": "0081_tariff_adjustments",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798221600000,
+      "tag": "0082_intake_short_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798308000000,
+      "tag": "0083_niza_operations",
+      "breakpoints": true
     }
   ]
 }

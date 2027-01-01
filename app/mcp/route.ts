@@ -1,10 +1,16 @@
 import { and, count, desc, eq, gt, inArray, ne, notLike, sum } from "drizzle-orm";
 import { cleanStoredNoteBody } from "@/lib/rich-text";
+import { isFdiTooth } from "@/lib/tooth-numbering";
 import { ALL_TOOTH_STATUSES, EXFOLIATED_PERMANENT_ERROR, statusAllowedForTooth } from "@/lib/tooth-status";
 import { readDentalChart } from "@/app/mcp-chart-read";
-import { agendaAvailabilityTool, agendaReadTool, listAgenda, searchAgendaAvailability } from "@/app/mcp-agenda";
+import { agendaAvailabilityTool, agendaConfirmationsTool, agendaReadTool, listAgenda, listAgendaConfirmations, searchAgendaAvailability } from "@/app/mcp-agenda";
+import { agendaCancelTool, agendaMoveTool, cancelAgendaEvent, moveAgendaEvent } from "@/app/mcp-agenda-cancel";
+import { agendaStatusTool, setAppointmentStatus } from "@/app/mcp-agenda-status";
+import { dayLoad } from "@/lib/day-load";
 import { fuzzyPatientMatches } from "@/lib/patient-fuzzy";
+import { mobileNameMatches, mobilePatientQuestion, saysPatientName } from "@/lib/mobile-patient-choice";
 import { evolutionReadTools, getEvolution, listPatientEvolutions } from "@/app/mcp-evolutions";
+import { budgetTreatmentsTool, listBudgetTreatments } from "@/app/mcp-budget-treatments";
 import { periodontalExamTool, savePeriodontalExam } from "@/app/mcp-periodontal";
 import { persistMcpToothStatus } from "@/app/mcp-tooth-status";
 import { persistMcpToothSurface } from "@/app/mcp-tooth-surface";
@@ -17,10 +23,11 @@ import { calendarEvents, clinicalImages, evolutions, patients, payments } from "
 import { listBlocks, loadBoxAppointments, setBoxStatus, updateBoxAppointment, validateAppointmentBooking } from "@/app/agenda-box-db";
 import { db as calendarDatabase } from "@/app/box-db";
 import { ensureTwoWay } from "@/app/calendar-two-way";
-import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
+import { appointmentGoogleSyncState, cancelLinkedAppointmentInGoogle, pushAppointmentToGoogle, queueAppointmentForGoogle, syncAppEventsFromGoogle } from "@/app/drive-oauth";
 import { chileDateTime, isFutureChileAppointment } from "@/lib/appointment-booking";
-import { blocksOn } from "@/lib/agenda-box";
+import { agendaBlockWriteGuard, blocksOn, isAppointmentMinutes } from "@/lib/agenda-box";
 import { cutLeaf, radiographLeaf } from "@/lib/image-tree";
+import { isMedicalKind, MEDICAL_KINDS_SQL, MEDICAL_LABEL } from "@/lib/report-reading";
 import { emailFromInput, spokenRut } from "@/lib/live-patient-intake";
 
 export const runtime = "edge";
@@ -63,7 +70,7 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
   if (selectedNameScore === 0) return { identityMismatch: true, patientName: storedName, message: "El nombre dictado no coincide con los componentes registrados en esta ficha; no se escribió." };
   const rut = spokenRutText(string(args.identityRut, 120)).slice(0, 20);
   const birthDate = string(args.identityBirthDate, 10);
-  if (rut && !validRut(rut)) return { identityMismatch: true, patientName: storedName, message: "El RUT adicional no valida; no se escribió." };
+  if (rut && (!/^[0-9kK.\-]+$/.test(rut) || !validRut(rut))) return { identityMismatch: true, patientName: storedName, message: "El RUT adicional no valida; no se escribió." };
   if (birthDate && !validDate(birthDate)) return { identityMismatch: true, patientName: storedName, message: "La fecha de nacimiento adicional no es válida; no se escribió." };
   const ownerPatients = await db.select({ id: patients.id, name: patients.name, rut: patients.rut, birthDate: patients.birthDate }).from(patients).where(and(eq(patients.ownerId, ownerId))).limit(10000);
   const compatibleNames = ownerPatients.filter(candidate => storedNameMatchScore(args.fullName, candidate.name) > 0);
@@ -81,10 +88,41 @@ async function verifyWriteIdentity(ownerId: string, patientId: number, storedNam
 }
 const patientFields = { id: patients.id, name: patients.name, birthDate: patients.birthDate, rut: patients.rut, phone: patients.phone, email: patients.email, reason: patients.reason, status: patients.status, driveFolderId: patients.driveFolderId };
 
+const blockReadAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const blockWriteAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+const blockRangeProps = { from: { type: "string", description: "Fecha inicial AAAA-MM-DD, Chile" }, to: { type: "string", description: "Fecha final AAAA-MM-DD, inclusive" }, offset: { type: "integer", minimum: 0 } };
+const agendaBlockProps = {
+  editBlockId: {type:"integer",description:"Solo al editar un bloqueo individual, ID de list_agenda_blocks. Conserva día y alcance."},
+  editRevision: {type:"string",description:"Revisión exacta del bloqueo a editar, junto con editBlockId."},
+  day: { type: "string", description: "Primer día AAAA-MM-DD, Chile" },
+  start: { type: "string", description: "Hora inicial HH:MM. Día completo: 00:00" },
+  end: { type: "string", description: "Hora final HH:MM. Día completo: 24:00" },
+  scope: { type: "string", enum: ["all", "box", "professional"], description: "all solo para toda la clínica, box para un box concreto, professional para un profesional en todos sus boxes. No adivinar." },
+  boxId: { type: "integer", description: "ID real del box cuando scope=box; consulta list_agenda_blocks para conocer los boxes" },
+  professionalId: { type: "integer", description: "ID del profesional activo cuando scope=professional; usa list_agenda_blocks" },
+  reason: { type: "string", description: "Opcional. Incluir solo si el profesional dio un motivo." },
+  note: { type: "string" },
+  repeat: { type: "string", enum: ["none", "daily", "weekly"], description: "daily para varios días consecutivos; weekly cada semana" },
+  until: { type: "string", description: "Último día de la repetición AAAA-MM-DD" },
+};
+const blockRequired = ["day", "start", "end", "scope"];
+const agendaBlockTools = [
+  { name: "list_agenda_blocks", title: "Consultar bloqueos de agenda", description: "Lista bloqueos activos que ocurren en el rango y los boxes y profesionales del espacio. Cada bloqueo incluye su revisión y el alcance exacto. Sigue nextOffset. No modifica agenda.", inputSchema: { type: "object", properties: blockRangeProps, required: ["from", "to"], additionalProperties: false }, annotations: blockReadAnnotations },
+  { name: "preview_agenda_block", title: "Revisar bloqueo y citas afectadas", description: "Antes de bloquear, valida fechas, horas y alcance. El motivo es opcional. Muestra cantidad de citas o eventos afectados sin cancelarlos y devuelve previewToken. Informa si Google solo se comprobó por copia importada. No escribe.", inputSchema: { type: "object", properties: agendaBlockProps, required: blockRequired, additionalProperties: false }, annotations: blockReadAnnotations },
+  { name: "create_agenda_block", title: "Bloquear agenda", description: "Usa exactamente los datos normalizados de preview_agenda_block, su previewToken y boxName. Informa antes si hay citas afectadas y que ninguna se cancela ni se mueve. Pide autorización expresa; si cambió la agenda, vuelve a revisar y confirmar. No crea eventos Google.", inputSchema: { type: "object", properties: { ...agendaBlockProps, boxName: { type: "string" }, previewToken: { type: "string" }, confirmed: { type: "boolean" } }, required: [...blockRequired, "boxName", "previewToken", "confirmed"], additionalProperties: false }, annotations: blockWriteAnnotations },
+  { name: "remove_agenda_block", title: "Desbloquear agenda", description: "Primero lista bloqueos. Selecciona el ID y revisión exactos; copia fecha, horas, motivo, nombre del box, repetición y término del bloqueo listado. Para una sola fecha recurrente usa removeScope=occurrence y occurrenceDay. Retirar toda la serie requiere removeScope=series y autorización expresa. No permite liberar solo parte de las horas de una ocurrencia. No cambia citas ni Google.", inputSchema: { type: "object", properties: { blockId: { type: "integer" }, revision: { type: "string" }, removeScope: { type: "string", enum: ["single", "series", "occurrence"] }, occurrenceDay: { type: "string", description: "Fecha exacta AAAA-MM-DD a liberar dentro de la serie, solo para occurrence" }, day: agendaBlockProps.day, start: agendaBlockProps.start, end: agendaBlockProps.end, reason: { type: "string", description: "Copia el motivo original listado, incluso si es Bloqueado." }, repeat: agendaBlockProps.repeat, until: agendaBlockProps.until, boxName: { type: "string" }, confirmed: { type: "boolean" } }, required: ["blockId", "revision", "removeScope", "day", "start", "end", "reason", "repeat", "boxName", "confirmed"], additionalProperties: false }, annotations: blockWriteAnnotations },
+];
+
 const tools = [
   agendaReadTool,
+  agendaConfirmationsTool,
   agendaAvailabilityTool,
+  ...agendaBlockTools,
+  agendaCancelTool,
+  agendaMoveTool,
+  agendaStatusTool,
   ...evolutionReadTools,
+  budgetTreatmentsTool,
   { name: "find_evolutions_by_date", title: "Buscar evoluciones por fecha de atención", description: "Busca por fecha clínica en Chile. Opcionalmente limita a la ficha identificada por nombre o RUT. Usa afterId para continuar.", inputSchema: { type:"object", properties:{clinicalDate:{type:"string"},patientId:{type:"integer"},afterId:{type:"integer"}}, required:["clinicalDate"], additionalProperties:false }, annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false} },
   {
     name: "find_patient",
@@ -138,7 +176,7 @@ const tools = [
   {
     name: "list_received_medical",
     title: "Buscar exámenes y pases recibidos",
-    description: "Busca archivos pendientes en la sección «Exámenes y pases». Busca por paciente sugerido, RUT, nombre de archivo, examen o centro y devuelve el imageId exacto para abrirlo en pantalla con open_received_file. Los datos extraídos son sugerencias; el archivo no queda asignado hasta que el profesional lo haga.",
+    description: "Busca archivos pendientes en la sección «Exámenes y pases», incluidas las fotos de dispositivos médicos (docKind dispositivo). Busca por paciente sugerido, RUT, nombre de archivo, examen o centro y devuelve el imageId exacto para abrirlo en pantalla con open_received_file. Los datos extraídos son sugerencias; el archivo no queda asignado hasta que el profesional lo haga.",
     inputSchema: { type: "object", properties: { query: { type: "string", description: "Paciente, RUT, archivo, examen o centro; opcional" }, limit: { type: "integer", description: "Resultados por página (1–30; por defecto 20)" }, offset: { type: "integer", minimum: 0, description: "Continuación desde nextOffset" } }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -182,7 +220,7 @@ const tools = [
     name: "set_tooth_status",
     title: "Actualizar estado general de una pieza",
     description: "Actualiza el estado general de una pieza del odontograma de una ficha ya identificada. Envía todos los componentes del nombre que el clínico conozca junto con el ID; permite coincidencia con nombres registrados incompletos y solicita RUT o fecha de nacimiento ante empate. La interfaz muestra FDI con punto (1.2, 1.3, 2.1); el almacenamiento usa el entero compacto (1.2 se guarda como 12). En esta aplicación, una referencia dictada como 'pieza 12' sin etiqueta FDI usa numeración nacional chilena y corresponde a FDI 2.4; no la interpretes como FDI 1.2. Modifica solo la pieza indicada y conserva las superficies y demás datos del odontograma, salvo con «Sin erupcionar» o «Exfoliado», que quitan las caras, la corona, las lesiones y la causa de pérdida de esa pieza (el estado anterior queda en el historial). Usa esos dos estados para el recambio dentario («Exfoliado» solo en temporales): «Ausente» cuenta como pieza perdida en COP-D / ceo-d. Una lesión no se registra en una pieza ausente, sin erupcionar, exfoliada, con implante o con exodoncia indicada: se devuelve el motivo. Llama solo después de que el clínico haya confirmado explícitamente el registro.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha clínica ya identificada" }, fullName: { type: "string", description: "Nombre registrado o nombre dictado con todos los componentes conocidos; la ficha puede tener menos componentes" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si hace falta" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si hace falta" }, toothFDI: { type: "integer", description: "Código FDI compacto para almacenamiento (por ejemplo, entero 12 representa FDI 1.2); no es numeración nacional chilena" }, status: { type: "string", enum: [...ALL_TOOTH_STATUSES] }, confirmed: { type: "boolean", description: "true solo tras confirmación expresa del clínico" } }, required: ["patientId", "fullName", "toothFDI", "status", "confirmed"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID de la ficha clínica ya identificada" }, fullName: { type: "string", description: "Nombre registrado o nombre dictado con todos los componentes conocidos; la ficha puede tener menos componentes" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento para distinguir homónimos, si hace falta" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si hace falta" }, toothFDI: { type: "integer", description: "Código FDI compacto para almacenamiento (por ejemplo, entero 12 representa FDI 1.2); no es numeración nacional chilena" }, status: { type: "string", enum: [...ALL_TOOTH_STATUSES] }, remove: { type: "boolean", description: "true para QUITAR ese estado o lesión de la pieza (deshacer un hallazgo) en vez de ponerlo" }, crownMaterial: { type: "string", enum: ["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"], description: "Material de la corona, con status Corona, Implante o Implante con pilar" }, crownShade: { type: "string", description: "Color de la corona (p. ej. A2), si lo dijo" }, missingReason: { type: "string", enum: ["caries", "other", "unknown"], description: "Causa de la ausencia para COP-D, con status Ausente, Indicación de exodoncia, Implante o Implante con pilar" }, confirmed: { type: "boolean", description: "true solo tras confirmación expresa del clínico" } }, required: ["patientId", "fullName", "toothFDI", "status", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
@@ -307,14 +345,14 @@ const tools = [
   {
     name: "move_app_appointment",
     title: "Mover cita interna",
-    description: "Mueve una cita nativa de SpeakDent a una fecha y hora futuras, tras identificar paciente y cita y recibir orden expresa del profesional. Rechaza cruces y relee la cita guardada. Devuelve el estado comprobado de sincronización con Google Calendar; si queda pendiente, se reintenta automáticamente.",
-    inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, day: { type: "string", description: "Nueva fecha AAAA-MM-DD" }, time: { type: "string", description: "Nueva hora HH:MM" }, minutes: { type: "integer", description: "Duración opcional, 15 a 240 minutos en módulos de 15" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "day", "time", "confirmed"], additionalProperties: false },
+    description: "Mueve una cita nativa de SpeakDent a una fecha y hora futuras (y, si lo dice, a otro box o profesional), tras identificar paciente y cita y recibir orden expresa del profesional. Un cruce o Google sin comprobar devuelve needsOverlapConfirmation con el aviso; con su sí repite con acceptOverlap=true. Relee la cita guardada. Devuelve el estado comprobado de sincronización con Google Calendar; si queda pendiente, se reintenta automáticamente.",
+    inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, day: { type: "string", description: "Nueva fecha AAAA-MM-DD" }, time: { type: "string", description: "Nueva hora HH:MM" }, minutes: { type: "integer", description: "Duración opcional, 10 a 240 minutos en pasos de 5" }, box: { type: "string", description: "Nuevo box dicho, opcional" }, professional: { type: "string", description: "Nuevo profesional dicho, opcional" }, acceptOverlap: { type: "boolean", description: "true solo tras avisar el cruce y oír su sí" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "day", "time", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: "cancel_app_appointment",
     title: "Cancelar cita interna",
-    description: "Cancela una cita nativa de SpeakDent tras verificar ID, paciente y orden expresa. Conserva el historial y elimina su evento enlazado de Google Calendar; si Google falla, informa el estado pendiente y reintenta automáticamente. No cancela eventos externos sin enlace a esta cita.",
+    description: "Cancela una cita nativa de SpeakDent tras verificar ID, paciente y orden expresa. Conserva el historial y elimina su evento enlazado de Google Calendar; si Google falla, informa el estado pendiente y reintenta automáticamente. Solo citas con ficha; para eventos de Google o citas de pacientes aún sin ficha usa cancel_agenda_event.",
     inputSchema: { type: "object", properties: { appointmentId: { type: "integer" }, patientId: { type: "integer" }, fullName: { type: "string" }, identityRut: { type: "string" }, identityBirthDate: { type: "string" }, confirmed: { type: "boolean", description: "true solo tras orden expresa del profesional" } }, required: ["appointmentId", "patientId", "fullName", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
@@ -328,8 +366,8 @@ const tools = [
   {
     name: "create_appointment",
     title: "Crear cita en SpeakDent",
-    description: "Agenda a un paciente existente en SpeakDent en hora de Chile, comprobando la identidad y los cruces antes de guardar. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar. Busca primero al paciente con find_patient; ante homónimos aclara RUT o fecha de nacimiento.",
-    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID confirmado por find_patient" }, fullName: { type: "string", description: "Nombre registrado o dictado del paciente" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si corresponde" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD para distinguir homónimos" }, day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM en Chile" }, minutes: { type: "integer", description: "Duración de 15 a 240 minutos, en múltiplos de 15" }, reason: { type: "string", description: "Motivo de la cita" }, confirmed: { type: "boolean", description: "true solo tras la orden expresa del profesional" } }, required: ["patientId", "fullName", "day", "time", "minutes", "reason", "confirmed"], additionalProperties: false },
+    description: "Agenda una cita en SpeakDent en hora de Chile, como la Agenda: a un paciente con ficha (patientId de find_patient; ante homónimos aclara RUT o fecha de nacimiento) o a un paciente nuevo sin ficha (newPatient=true con su nombre y, si lo dijo, phone: crea una ficha mínima). Box y profesional opcionales, por su nombre dicho. Un cruce con otra cita o bloqueo, o Google sin comprobar, no es un veto: devuelve needsOverlapConfirmation con el aviso; con el sí del profesional repite con acceptOverlap=true (sobrecupo). Solo se rechaza si el mismo paciente ya tiene otra cita cruzada. La orden expresa del profesional autoriza crearla. Devuelve el ID de la cita releída y el estado real de sincronización con Google Calendar.",
+    inputSchema: { type: "object", properties: { patientId: { type: "integer", description: "ID confirmado por find_patient; omítelo con newPatient=true" }, newPatient: { type: "boolean", description: "true si el paciente aún no tiene ficha: se crea una ficha mínima con fullName y phone" }, phone: { type: "string", description: "Teléfono del paciente nuevo, si lo dijo" }, differentPerson: { type: "boolean", description: "true solo si el profesional aclaró que es otra persona con el mismo nombre que una ficha existente" }, fullName: { type: "string", description: "Nombre registrado o dictado del paciente" }, identityRut: { type: "string", description: "RUT para distinguir homónimos, si corresponde" }, identityBirthDate: { type: "string", description: "Fecha de nacimiento AAAA-MM-DD para distinguir homónimos" }, day: { type: "string", description: "Fecha AAAA-MM-DD en Chile" }, time: { type: "string", description: "Hora HH:MM en Chile" }, minutes: { type: "integer", description: "Duración de 10 a 240 minutos, en pasos de 5 (módulo estándar 10)" }, reason: { type: "string", description: "Motivo de la cita" }, box: { type: "string", description: "Box dicho por el profesional («box 2»), opcional" }, rememberBox: { type: "boolean", description: "true si el profesional dice que ese box es su predeterminado o el de siempre («el predeterminado es el 1»): queda guardado para sus próximas citas" }, professional: { type: "string", description: "Profesional dicho («doctora Pérez»), opcional" }, acceptOverlap: { type: "boolean", description: "true solo después de avisar el cruce (needsOverlapConfirmation) y oír su sí: queda como sobrecupo" }, confirmed: { type: "boolean", description: "true solo tras la orden expresa del profesional" } }, required: ["fullName", "day", "time", "minutes", "reason", "confirmed"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },];
 
@@ -354,17 +392,25 @@ const safeArgs = (value: unknown): JsonRecord | null => value && typeof value ==
 
 /** RUT dictado por voz → 12.345.678-5 cuando calza; cualquier otro texto queda igual. */
 function spokenRutText(value: string): string {
-  const rut = /\d|millon|mil\b/i.test(value) ? spokenRut(value) : null;
+  if (!value.trim()) return value;
+  const rut = spokenRut(value);
   return rut?.status === "ok" ? rut.rut : value;
 }
 const documentArg = (value: unknown, type: unknown) => {
   const raw = typeof value === "string" ? value.trim().slice(0, 120) : "";
-  return (type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw)).slice(0, 30);
+  return type === "extranjero" || type === "pasaporte" ? raw : spokenRutText(raw);
 };
 
-async function findPatient(ownerId: string, queryInput: unknown) {
+async function findPatient(ownerId: string, queryInput: unknown, mobileClinical = false) {
+  // La fecha solo filtra la búsqueda explícita de Manos libres. Nunca se toma de la pantalla.
+  const birth = mobileClinical && typeof queryInput === "string" ? /\s*\|\s*(\d{4}-\d{2}-\d{2})\s*$/.exec(queryInput) : null;
+  if (birth && typeof queryInput === "string") queryInput = queryInput.slice(0,birth.index);
   // Un RUT dictado («8.111.466 raya 8», en palabras, «… guion ka») se busca ya convertido.
   const query = spokenRutText(string(queryInput, 120));
+  const rawQuery = string(queryInput, 120);
+  const parsedRut = spokenRut(rawQuery);
+  const explicitRut = /\b(?:r\.?\s*u\.?\s*[tn]\.?|root)\b/iu.test(rawQuery);
+  if ((explicitRut || parsedRut.status !== "unclear" || /^[0-9kK. ,;\-]+$/.test(rawQuery)) && parsedRut.status !== "ok") return { foundInApp: false, invalidQuery: "RUT", needsMoreSpecificQuery: true, message: "Indica el RUT completo, con guion y dígito verificador. No se realizó una búsqueda por nombre ni se corrigieron cifras." };
   if (query.length < 3) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica el RUT o al menos tres caracteres del nombre." };
   const db = getDb();
   const rutLike = /[0-9]/.test(query) && /^[0-9kK.\-\s]+$/.test(query);
@@ -382,10 +428,12 @@ async function findPatient(ownerId: string, queryInput: unknown) {
   } else {
     const term = query.replace(/[%_\\]/g, " ").replace(/\s+/g, " ").trim();
     if (term.length < 3) return { foundInApp: false, needsMoreSpecificQuery: true, message: "Indica un nombre más completo." };
-    const namedPatients = await db.select(patientFields).from(patients).where(eq(patients.ownerId, ownerId)).limit(10000);
+    const namedPatients = await db.select(patientFields).from(patients).where(birth
+      ? and(eq(patients.ownerId, ownerId),eq(patients.birthDate,birth[1])) : eq(patients.ownerId, ownerId)).limit(10000);
     const normalizedTerm = normalizePatientName(term);
     const bestMatches = bestStoredNameMatches(term, namedPatients);
     matches = (bestMatches.length ? bestMatches : namedPatients.filter(patient => normalizePatientName(patient.name).includes(normalizedTerm))).slice(0, 10);
+    if (mobileClinical) matches = mobileNameMatches(term, namedPatients, matches).slice(0, 10);
     patientCount = namedPatients.length;
     if (!matches.length) {
       // Un solo nombre o apellido, nombres del medio omitidos, tildes o mal oído: búsqueda tolerante.
@@ -395,6 +443,16 @@ async function findPatient(ownerId: string, queryInput: unknown) {
     }
   }
   if (!matches.length) return { foundInApp: false, matchCount: 0, matches: [], patientsSearched: patientCount, didYouMean, nextStep: didYouMean.length ? "No hay una coincidencia exacta, pero hay nombres parecidos en didYouMean: pregunta cuál es antes de decir que no existe. También prueba solo con el apellido o con el RUT." : "Prueba con solo el apellido o con el RUT. Si tampoco aparece, busca el nombre o RUT en Google Drive antes de crear una ficha nueva." };
+  const single = matches.length === 1 ? matches[0] : undefined;
+  // Con el nombre basta si hay una sola ficha que lo lleva; la pregunta de guardado dice el nombre registrado.
+  const mobileIdentified = !mobileClinical || !single ? undefined :
+    rutLike && !birth ? "rut" :
+    birth && (saysPatientName(query, single.name) || storedNameMatchScore(query, single.name)) ? "birth" :
+    !birth && (passportLike(query) || saysPatientName(query, single.name)) ? "name" : undefined;
+  if (mobileClinical && !mobileIdentified) return {
+    foundInApp: true, matchCount: matches.length, needsClarification: true,
+    matches: matches.map(({ name }) => ({ name })), ...mobilePatientQuestion(matches),
+  };
   const ids = matches.map(patient => patient.id);
   const history = await db.select({ patientId: evolutions.patientId, clinicalDate: evolutions.clinicalDate }).from(evolutions).where(and(eq(evolutions.ownerId, ownerId), inArray(evolutions.patientId, ids), ne(evolutions.status, "anulada"))).orderBy(desc(evolutions.clinicalDate));
   const historyByPatient = new Map<number, { count: number; latestDate: string | null }>();
@@ -407,6 +465,7 @@ async function findPatient(ownerId: string, queryInput: unknown) {
   return {
     foundInApp: true,
     patientsSearched: patientCount,
+    ...(mobileIdentified ? {mobileIdentified} : {}),
     matchCount: matches.length,
     needsClarification: matches.length > 1,
     matches: matches.map(patient => ({ ...patient, rut: patient.rut || "", evolutionCount: historyByPatient.get(patient.id)?.count ?? 0, latestEvolutionDate: historyByPatient.get(patient.id)?.latestDate ?? null })),
@@ -431,7 +490,7 @@ async function listPatientImages(ownerId: string, args: JsonRecord) {
   const rows = await db.select({ id: clinicalImages.id, name: clinicalImages.name, kind: clinicalImages.kind, tooth: clinicalImages.tooth, note: clinicalImages.note, size: clinicalImages.size, contentType: clinicalImages.contentType, addedAt: clinicalImages.addedAt })
     .from(clinicalImages).where(where).orderBy(desc(clinicalImages.addedAt), desc(clinicalImages.id)).limit(limit + 1).offset(offset);
   const page = rows.slice(0, limit);
-  return { found: true, patient: patient.name, count: page.length, nextOffset: rows.length > limit ? offset + limit : null, images: page.map(image => ({ ...image, displayType: image.kind === "Radiografía" ? `Radiografía ${radiographLeaf(`${image.note} ${image.name}`)}` : image.kind === "Captura CBCT" ? `Tomografía ${cutLeaf(image.note)}` : image.kind, addedAt: new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(image.addedAt)), toothFDI: image.tooth ? `${String(image.tooth).slice(0, 1)}.${String(image.tooth).slice(1)}` : null, canViewInline: image.contentType.startsWith("image/"), imageId: image.id })) };
+  return { found: true, patientId, patient: patient.name, count: page.length, nextOffset: rows.length > limit ? offset + limit : null, images: page.map(image => ({ ...image, displayType: image.kind === "Radiografía" ? `Radiografía ${radiographLeaf(`${image.note} ${image.name}`)}` : image.kind === "Captura CBCT" ? `Tomografía ${cutLeaf(image.note)}` : image.kind, addedAt: new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(image.addedAt)), toothFDI: image.tooth ? `${String(image.tooth).slice(0, 1)}.${String(image.tooth).slice(1)}` : null, canViewInline: image.contentType.startsWith("image/"), imageId: image.id })) };
 }
 
 function bytesToBase64(bytes: Uint8Array) {
@@ -459,7 +518,7 @@ async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = 
   const { env } = await import("cloudflare:workers");
   if (!env.DB) return { found: false, error: "La bandeja no está disponible." };
   const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const category = medical ? "doc_kind IN ('examen', 'pase')" : "doc_kind NOT IN ('examen', 'pase')";
+  const category = medical ? `doc_kind IN ${MEDICAL_KINDS_SQL}` : `doc_kind NOT IN ${MEDICAL_KINDS_SQL}`;
   const rows = await env.DB.prepare(`SELECT id, name, content_type, size, subject, received_at, read_status, doc_kind, patient_name, center, radiologist, report_date, exam_date, exam, patient_rut, summary FROM report_inbox WHERE owner_id = ? AND received_at >= ? AND ${category} ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?`)
     .bind(ownerId, cutoff, limit, offset).all<{ id: number; name: string; content_type: string; size: number; subject: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; center: string; radiologist: string; report_date: string; exam_date: string; exam: string; patient_rut: string; summary: string }>();
   const terms = query.split(/\s+/).filter(Boolean);
@@ -479,7 +538,7 @@ async function listReceivedImaging(ownerId: string, args: JsonRecord, medical = 
     items: page.map(row => ({
       imageId: row.id, name: row.name, contentType: row.content_type, size: row.size, subject: row.subject,
       receivedAt: row.received_at, receivedOn: chileReceivedAt(row.received_at), readStatus: row.read_status,
-      docKind: row.doc_kind, displayType: row.doc_kind === "examen" ? "Examen médico" : row.doc_kind === "pase" ? "Pase médico" : row.doc_kind === "tomografia" ? "Tomografía" : row.doc_kind === "radiografia" ? "Radiografía" : "Informe", patientName: row.patient_name || "", patientRut: row.patient_rut || "",
+      docKind: row.doc_kind, displayType: isMedicalKind(row.doc_kind) ? MEDICAL_LABEL[row.doc_kind] : row.doc_kind === "tomografia" ? "Tomografía" : row.doc_kind === "radiografia" ? "Radiografía" : "Informe", patientName: row.patient_name || "", patientRut: row.patient_rut || "",
       center: row.center || "", radiologist: row.radiologist || "", reportDate: row.report_date || "",
       examDate: row.exam_date || "", exam: row.exam || "", summary: row.summary || "",
       assignedToPatient: false, note: "Archivo pendiente de asociar a una ficha; los datos extraídos son sugerencias."
@@ -515,7 +574,7 @@ async function getReceivedImagingFile(ownerId: string, args: JsonRecord) {
   if (!Number.isSafeInteger(imageId) || imageId <= 0) return { found: false, error: "Archivo inválido." };
   const { env } = await import("cloudflare:workers");
   if (!env.DB || !env.BUCKET) return { found: false, error: "La bandeja no está disponible." };
-  const row = await env.DB.prepare("SELECT id, name, content_type, size, subject, object_key, received_at, read_status, doc_kind, patient_name, patient_rut FROM report_inbox WHERE id = ? AND owner_id = ? AND doc_kind NOT IN ('examen', 'pase')")
+  const row = await env.DB.prepare(`SELECT id, name, content_type, size, subject, object_key, received_at, read_status, doc_kind, patient_name, patient_rut FROM report_inbox WHERE id = ? AND owner_id = ? AND doc_kind NOT IN ${MEDICAL_KINDS_SQL}`)
     .bind(imageId, ownerId).first<{ id: number; name: string; content_type: string; size: number; subject: string; object_key: string; received_at: string; read_status: string; doc_kind: string; patient_name: string; patient_rut: string }>();
   if (!row) return { found: false, error: "El archivo no está en la bandeja de imagenología de tu cuenta." };
   const object = await env.BUCKET.get(row.object_key);
@@ -584,7 +643,7 @@ async function createPatient(ownerId: string, args: JsonRecord) {
   const missingFields = hasMinimumPatientName(name) ? [] : ["nombre y un apellido"];
   if (missingFields.length) return { created: false, missingFields, nextQuestion: `Pregunta por ${missingFields[0].toLowerCase()}.` };
   if (birthDate && (!validDate(birthDate) || dateIsFuture(birthDate) || Number(birthDate.slice(0, 4)) < Number(dateInChile().slice(0, 4)) - 125)) return { created: false, invalidFields: ["Fecha de nacimiento"], message: "Revisa la fecha antes de guardar." };
-  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { created: false, invalidFields: ["RUT"], message: "El documento de identidad no es válido. Un RUT chileno debe tener dígito verificador; un pasaporte o documento extranjero, de 4 a 20 letras o números (usa documentType pasaporte o extranjero). El RUT o dígito verificador no es válido." };
+  if (rutRaw && (documentType === "rut" && spokenRut(rutRaw).status !== "ok" || !isValidDocument(rutRaw, documentType))) return { created: false, invalidFields: ["RUT"], message: "El documento de identidad no es válido. Un RUT chileno debe tener dígito verificador; un pasaporte o documento extranjero, de 4 a 20 letras o números (usa documentType pasaporte o extranjero). El RUT o dígito verificador no es válido." };
   if (!validPhone(phone)) return { created: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
   if (!validEmail(email)) return { created: false, invalidFields: ["Correo electrónico"], message: "Revisa el correo electrónico antes de guardar." };
   if (driveFolderId && !driveIdPattern.test(driveFolderId)) return { created: false, invalidFields: ["Carpeta de Drive"], message: "El ID de carpeta no tiene un formato válido." };
@@ -618,7 +677,7 @@ async function updatePatientContact(ownerId: string, args: JsonRecord) {
   const documentType = asDocumentType(args.documentType);
   const phone = hasPhone ? string(args.phone, 24) : undefined;
   const email = hasEmail ? emailFromInput(string(args.email, 254)) : undefined;
-  if (rutRaw && !isValidDocument(rutRaw, documentType)) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
+  if (rutRaw && (documentType === "rut" && spokenRut(rutRaw).status !== "ok" || !isValidDocument(rutRaw, documentType))) return { saved: false, invalidFields: ["RUN / RUT"], message: "Revisa el documento de identidad: RUT con dígito verificador o, con documentType pasaporte o extranjero, de 4 a 20 letras o números. Revisa el RUN / RUT y su dígito verificador." };
   const rut = rutRaw ? storedDocument(rutRaw, documentType) : null;
   if (phone !== undefined && !validPhone(phone)) return { saved: false, invalidFields: ["Teléfono"], message: "Revisa el teléfono antes de guardar." };
   if (email !== undefined && !validEmail(email)) return { saved: false, invalidFields: ["Correo electrónico"], message: "Revisa el correo electrónico antes de guardar." };
@@ -686,7 +745,7 @@ async function evolvePatientByName(ownerId: string, args: JsonRecord) {
   const name = string(args.name, 180), rutInput = spokenRutText(string(args.rut, 120)).slice(0, 20), birthDate = string(args.birthDate, 10);
   if (typeof args.name !== "string" || args.name.trim().length > 180 || name.length < 3) return { saved: false, invalidFields: ["Nombre completo"] };
   if (normalizePatientName(name).split(/\s+/).filter(Boolean).length < 2) return { saved: false, needsIdentityCompletion: true, message: "Indica al menos dos componentes del nombre; si conoces nombre y apellidos completos, inclúyelos." };
-  if (rutInput && (!validRut(rutInput) || rutInput.length > 20)) return { saved: false, invalidFields: ["RUT"] };
+  if (rutInput && (!/^[0-9kK.\-]+$/.test(rutInput) || !validRut(rutInput) || rutInput.length > 20)) return { saved: false, invalidFields: ["RUT"] };
   if (birthDate && (!validDate(birthDate) || (typeof args.birthDate === "string" && args.birthDate.trim().length > 10))) return { saved: false, invalidFields: ["Fecha de nacimiento"] };
   const db = getDb();
   const candidates: { id: number; name: string; rut: string | null; birthDate: string }[] = [];
@@ -717,32 +776,34 @@ async function evolvePatientByName(ownerId: string, args: JsonRecord) {
 async function setToothStatus(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { saved: false, needsConfirmation: true, message: "Confirma verbalmente con el clínico antes de modificar el odontograma." };
   const patientId = Number(args.patientId), tooth = Number(args.toothFDI), status = string(args.status, 48);
-  const allowedTeeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
   const statuses = ALL_TOOTH_STATUSES;
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { saved: false, missingFields: ["Paciente"] };
-  if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !statuses.includes(status)) return { saved: false, invalidFields: ["Pieza o estado general"] };
+  if (!Number.isSafeInteger(tooth) || !isFdiTooth(tooth) || !statuses.includes(status)) return { saved: false, invalidFields: ["Pieza o estado general"] };
   if (!statusAllowedForTooth(status, tooth)) return { saved: false, invalidFields: ["Pieza o estado general"], error: EXFOLIATED_PERMANENT_ERROR };
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { saved: false, error: "No encontré esa ficha. Busca al paciente antes de guardar." };
   const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, args, db);
   if (identityError) return { saved: false, ...identityError, patient };
-  return persistMcpToothStatus(ownerId, patientId, tooth, status);
+  // Corona y su material, causa de la ausencia y quitar un estado (14-dic-2026): antes solo por clics en la pantalla.
+  const crownMaterial = string(args.crownMaterial, 40), missingReason = string(args.missingReason, 10);
+  if (crownMaterial && !["Zirconio", "Disilicato", "Metal cerámica", "PMMA", "Resina", "Otro"].includes(crownMaterial)) return { saved: false, invalidFields: ["Material de la corona"] };
+  if (missingReason && !["caries", "other", "unknown"].includes(missingReason)) return { saved: false, invalidFields: ["Causa de la ausencia"] };
+  return persistMcpToothStatus(ownerId, patientId, tooth, status, { remove: args.remove === true, crownMaterial: crownMaterial || undefined, crownShade: string(args.crownShade, 20) || undefined, missingReason: (missingReason || undefined) as "caries" | "other" | "unknown" | undefined }, args.expectedChartVersion);
 }
 
 async function setToothSurface(ownerId: string, args: JsonRecord) {
   if (args.confirmed !== true) return { saved: false, needsConfirmation: true, message: "Confirma el hallazgo antes de modificar el odontograma." };
   const patientId = Number(args.patientId), tooth = Number(args.toothFDI), surface = string(args.surface, 2);
-  const allowedTeeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
   if (!Number.isSafeInteger(patientId) || patientId <= 0) return { saved: false, missingFields: ["Paciente"] };
   const finding = safeArgs(args.finding);
-  if (!Number.isSafeInteger(tooth) || !allowedTeeth.has(tooth) || !["V", "P", "M", "D", "O"].includes(surface) || !finding || Object.keys(finding).some(key => !["condition", "depth", "restorationStage", "restorationMaterial"].includes(key))) return { saved: false, invalidFields: ["Pieza, superficie o hallazgo"] };
+  if (!Number.isSafeInteger(tooth) || !isFdiTooth(tooth) || !["V", "P", "M", "D", "O"].includes(surface) || !finding || Object.keys(finding).some(key => !["condition", "depth", "restorationStage", "restorationMaterial"].includes(key))) return { saved: false, invalidFields: ["Pieza, superficie o hallazgo"] };
   const db = getDb();
   const [patient] = await db.select({ id: patients.id, name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
   if (!patient) return { saved: false, error: "No encontré esa ficha. Busca al paciente antes de guardar." };
   const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, args, db);
   if (identityError) return { saved: false, ...identityError, patient };
-  return persistMcpToothSurface(ownerId, patientId, tooth, surface, args.finding);
+  return persistMcpToothSurface(ownerId, patientId, tooth, surface, args.finding, args.expectedChartVersion);
 }
 
 async function linkDriveBackup(ownerId: string, args: JsonRecord) {
@@ -775,8 +836,8 @@ async function noteDigest(body: string) {
 }
 
 async function appointmentAvailability(ownerId: string, day: string, time?: string, minutes = 30) {
-  const appointments = await loadBoxAppointments(ownerId, day, day);
-  const blocks = blocksOn(await listBlocks(ownerId, day, day), day);
+  const [appointments, rawBlocks] = await Promise.all([loadBoxAppointments(ownerId, day, day), listBlocks(ownerId, day, day)]);
+  const blocks = blocksOn(rawBlocks, day);
   const start = time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null;
   const overlaps = (from: string, duration: number) => {
     const other = Number(from.slice(0, 2)) * 60 + Number(from.slice(3));
@@ -785,7 +846,47 @@ async function appointmentAvailability(ownerId: string, day: string, time?: stri
   const busy = appointments.filter(item => item.status !== "cancelada" && item.status !== "reagendada");
   const conflicts = busy.filter(item => overlaps(item.start, item.minutes));
   const blocked = blocks.filter(item => overlaps(item.start, Number(item.end.slice(0, 2)) * 60 + Number(item.end.slice(3)) - Number(item.start.slice(0, 2)) * 60 - Number(item.start.slice(3))));
-  return { day, time: time ?? null, minutes: time ? minutes : null, available: start === null ? null : conflicts.length === 0 && blocked.length === 0, busy: busy.map(item => ({ start: item.start, minutes: item.minutes, source: item.source, boxId: item.boxId })), blocks: blocks.map(item => ({ start: item.start, end: item.end, boxId: item.boxId })), conflicts: conflicts.length, blocked: blocked.length };
+  return { appointments, availability: { day, time: time ?? null, minutes: time ? minutes : null, available: start === null ? null : conflicts.length === 0 && blocked.length === 0, busy: busy.map(item => ({ start: item.start, minutes: item.minutes, source: item.source, boxId: item.boxId })), blocks: blocks.map(item => ({ start: item.start, end: item.end, boxId: item.boxId })), conflicts: conflicts.length, blocked: blocked.length } };
+}
+
+type Place = { boxId: number | null; box: string | null; professionalId: number | null; professional: string | null };
+/** Box y profesional dichos por voz («box dos», «con la doctora Pérez»). Sin decirlos, la cita queda como antes: sin box ni profesional. */
+async function placeFor(ownerId: string, input: JsonRecord): Promise<Place | { error: string; options?: string[] }> {
+  const place: Place = { boxId: null, box: null, professionalId: null, professional: null };
+  const boxSaid = string(input.box, 60), proSaid = string(input.professional, 80);
+  if (!boxSaid && !proSaid) return place;
+  const { pickByName } = await import("@/lib/agenda-voice-pick");
+  if (boxSaid) {
+    const { listBoxes } = await import("@/app/box-db");
+    const picked = pickByName((await listBoxes(ownerId)).filter(item => item.enabled), boxSaid);
+    if (!picked.item) return { error: `No encontré ${picked.ambiguous ? "un único box" : "el box"} «${boxSaid}». Pregunta cuál.`, options: picked.options };
+    place.boxId = picked.item.id; place.box = picked.item.name;
+  }
+  if (proSaid) {
+    const { database } = await import("@/app/professionals-db");
+    const list = (await (await database()).prepare("SELECT id, name FROM professionals WHERE owner_id = ? AND active = 1 ORDER BY is_owner DESC, name").bind(ownerId).all<{ id: number; name: string }>()).results;
+    const picked = pickByName(list, proSaid);
+    if (!picked.item) return { error: `No encontré ${picked.ambiguous ? "un único profesional" : "al profesional"} «${proSaid}». Pregunta cuál.`, options: picked.options };
+    place.professionalId = picked.item.id; place.professional = picked.item.name;
+  }
+  return place;
+}
+
+/** Lo que Niza dice antes de un sobrecupo: con qué se cruza, o que Google no se pudo comprobar. Es un aviso: con su «sí», acceptOverlap=true. */
+function overlapMessage(availability: { conflicts?: number; blocked?: number }, googleUnchecked: boolean): string {
+  const parts = [
+    availability.conflicts ? `se cruza con ${availability.conflicts === 1 ? "otra cita" : availability.conflicts + " citas"}` : "",
+    availability.blocked ? `cae en ${availability.blocked === 1 ? "un bloqueo" : availability.blocked + " bloqueos"} de la agenda` : "",
+    googleUnchecked ? "no pude comprobar Google Calendar en este momento" : "",
+  ].filter(Boolean);
+  return `Aviso, no veto: ${parts.join(", ")}. Díselo en una frase y pregunta «¿la agendo igual?»; con su sí repite la misma llamada con acceptOverlap=true.`;
+}
+
+/** La cita que se mueve no cuenta como cruce consigo misma (sigue en su hora anterior hasta guardarse). */
+function overlapsSelf(current: { time: string; minutes: number | null }, time: string, minutes: number): boolean {
+  const toMin = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  const a = toMin(current.time), b = toMin(time);
+  return a < b + minutes && b < a + (current.minutes ?? 30);
 }
 
 
@@ -809,20 +910,31 @@ async function internalAppointmentAction(ownerId: string, name: string, input: J
   if (identityError) return { changed: false, ...identityError };
   if (input.confirmed !== true) return { changed: false, needsConfirmation: true, appointment: { id: current.id, patient: patient.name, day: current.day, time: current.time, status: current.status } };
   if (current.status === "cancelada" || current.status === "reagendada") return { changed: false, error: "La cita ya no está activa." };
+  const deferred = input.deferGoogleSync === true;
+  const retain = deferred ? await (await import("@/app/after-response")).afterResponse() : undefined;
   if (name === "move_app_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5), minutes = input.minutes === undefined ? current.minutes ?? 30 : Number(input.minutes);
-    if (!validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isSafeInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440 || !isFutureChileAppointment(day, time)) return { changed: false, error: "Indica una fecha y hora futuras y duración válida." };
-    const refreshed = await syncAppEventsFromGoogle(ownerId, { onDemand: true }).then(results => results.every(result => result.ok && result.detail === "al día")).catch(() => false);
-    if (!refreshed) return { changed: false, error: "No se pudo actualizar Google Calendar para verificar cruces." };
-    const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes });
+    if (!validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isSafeInteger(minutes) || !isAppointmentMinutes(minutes) || Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440 || !isFutureChileAppointment(day, time)) return { changed: false, error: "Indica una fecha y hora futuras y duración válida." };
+    // Por voz se mueve sobre la agenda local, igual que al agendar: Google se actualiza después de verificar.
+    const refreshed = deferred || await syncAppEventsFromGoogle(ownerId, { onDemand: true }).then(results => results.every(result => result.ok && result.detail === "al día")).catch(() => false);
+    // Cruce o Google sin comprobar: aviso, no veto (14-dic-2026). Con su «sí», acceptOverlap=true lo deja como sobrecupo.
+    const acceptOverlap = input.acceptOverlap === true;
+    const place = await placeFor(ownerId, input);
+    if ("error" in place) return { changed: false, ...place };
+    const { availability } = await appointmentAvailability(ownerId, day, time, minutes);
+    const others = (availability.conflicts ?? 0) - (current.day === day && overlapsSelf(current, time, minutes) ? 1 : 0);
+    const crossing = others > 0 || (availability.blocked ?? 0) > 0 || !refreshed;
+    if (crossing && !acceptOverlap) return { changed: false, needsOverlapConfirmation: true, message: overlapMessage({ conflicts: Math.max(0, others), blocked: availability.blocked }, !refreshed) };
+    const result = await updateBoxAppointment(ownerId, appointmentId, { day, time, minutes, ...(place.boxId !== null ? { boxId: place.boxId } : {}), ...(place.professionalId !== null ? { professionalId: place.professionalId } : {}) }, { allowOverlap: acceptOverlap, ...(retain ? { retain } : {}) });
     if (!result.ok) return { changed: false, error: result.error };
     const saved = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, appointmentId).first();
     const googleSync = await appointmentGoogleSyncState(ownerId, appointmentId);
-    return { changed: Boolean(saved), appointment: saved ?? null, googleSync };
+    const load = saved ? dayLoad(await loadBoxAppointments(ownerId, day, day).catch(() => []), { time, minutes, excludeKey: `app:${appointmentId}` }) : null;
+    return { changed: Boolean(saved), appointment: saved ?? null, googleSync, ...(deferred ? { googleCheck: "imported_only" } : {}), ...(load ? { dayLoad: load } : {}) };
   }
   const cancelled = await setBoxStatus(ownerId, "app", appointmentId, "cancelada");
   const state = await database.prepare("SELECT status FROM appointment_attendance WHERE owner_id = ? AND source = 'app' AND ref_id = ?").bind(ownerId, appointmentId).first<{ status: string }>();
-  const googleSync = cancelled && state?.status === "cancelada" ? await cancelLinkedAppointmentInGoogle(ownerId, appointmentId).catch(() => "error" as const) : "sin-conexion";
+  const googleSync = cancelled && state?.status === "cancelada" ? await cancelLinkedAppointmentInGoogle(ownerId, appointmentId, ...(retain ? [retain] : [])).catch(() => "error" as const) : "sin-conexion";
   return { cancelled: cancelled && state?.status === "cancelada", appointmentId, patientId, status: state?.status ?? null, googleSync };
 }
 
@@ -841,11 +953,30 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       .orderBy(evolutions.id).limit(11);
     return {evolutions:rows.slice(0,10).map(row => ({ ...row, body: cleanStoredNoteBody(row.body) })),nextAfterId:rows.length > 10 ? rows[9].evolutionId : null};
   }
-  if (name === "find_patient") return findPatient(ownerId, input.query);
+  if (name === "find_patient") {
+    // Una pestaña anterior a la unificación puede seguir en plena conversación.
+    const legacy = input.androidClinical === true && input.mobileClinical !== true;
+    const found = await findPatient(ownerId, input.query, input.mobileClinical === true || legacy);
+    if (legacy && "mobileIdentified" in found) {
+      const { mobileIdentified, ...result } = found;
+      return { ...result, androidIdentified: mobileIdentified };
+    }
+    return found;
+  }
   if (name === "list_agenda") return listAgenda(ownerId, input);
+  if (name === "agenda_confirmations") return listAgendaConfirmations(ownerId, input);
   if (name === "search_agenda_availability") return searchAgendaAvailability(ownerId, input);
+  if (name === "list_agenda_blocks" || name === "preview_agenda_block" || name === "create_agenda_block" || name === "remove_agenda_block") {
+    const handlers = await import("@/app/mcp-agenda-blocks");
+    if (name === "list_agenda_blocks") return handlers.listAgendaBlocks(ownerId, input);
+    if (name === "preview_agenda_block") return handlers.previewAgendaBlock(ownerId, input);
+    const {waitUntil}=await import("cloudflare:workers");
+    if (name === "create_agenda_block") return handlers.createAgendaBlock(ownerId, input, waitUntil);
+    return handlers.removeAgendaBlock(ownerId, input, waitUntil);
+  }
   if (name === "get_patient_record") return getPatientRecord(ownerId, input.patientId);
   if (name === "list_patient_payments") return listPatientPayments(ownerId, input);
+  if (name === "list_budget_treatments") return listBudgetTreatments(ownerId, input);
   if (name === "list_patient_evolutions") return listPatientEvolutions(ownerId, input);
   if (name === "get_evolution") return getEvolution(ownerId, input);
   if (name === "get_dental_chart") return readDentalChart(ownerId, input.patientId);
@@ -855,10 +986,15 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
   if (name === "list_received_medical") return listReceivedImaging(ownerId, input, true);
   if (name === "get_received_imaging_file") return getReceivedImagingFile(ownerId, input);
   if (name === "list_app_appointments" || name === "move_app_appointment" || name === "cancel_app_appointment") return internalAppointmentAction(ownerId, name, input);
+  if (name === "cancel_agenda_event" || name === "move_agenda_event") {
+    const retain = input.deferGoogleSync === true ? await (await import("@/app/after-response")).afterResponse() : undefined;
+    return name === "cancel_agenda_event" ? cancelAgendaEvent(ownerId, input, retain) : moveAgendaEvent(ownerId, input, retain);
+  }
+  if (name === "set_appointment_status") return setAppointmentStatus(ownerId, input);
   if (name === "get_appointment_availability" || name === "create_appointment") {
     const day = string(input.day, 10), time = string(input.time, 5);
     const minutes = input.minutes === undefined && name === "get_appointment_availability" ? 30 : Number(input.minutes);
-    if (!validDate(day) || (name === "create_appointment" || time) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(minutes) || minutes < 15 || minutes > 240 || minutes % 15 !== 0 || (time && Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440)) return { error: "Indica fecha, hora y duración válidas en Chile (15 a 240 minutos, en módulos de 15)." };
+    if (!validDate(day) || (name === "create_appointment" || time) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(minutes) || !isAppointmentMinutes(minutes) || (time && Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes > 1440)) return { error: "Indica fecha, hora y duración válidas en Chile (10 a 240 minutos, en pasos de 5)." };
     // Con la hora de ahora en Chile, para que Niza corrija el año o la mañana/tarde en vez de repetir la consulta
     // (registro del 9-dic-2026). Consultar un día de hoy cuya hora ya pasó no es error: se muestra el resto del día.
     let pastTimeNote = "";
@@ -868,33 +1004,72 @@ async function callTool(ownerId: string, name: unknown, args: unknown) {
       if (name === "create_appointment" || day !== now.day) return { error: "La fecha y la hora deben ser futuras. " + hint };
       pastTimeNote = `Las ${time} de hoy ya pasaron (ahora son las ${now.time}): te muestro la agenda del resto del día.`;
     }
-    // La agenda de la aplicación actualiza Google bajo demanda antes de mostrar los cupos.
-    const calendarRefresh = await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
+    // Niza reserva sobre la agenda local del día, incluidos los eventos importados. No hace llamadas a Google.
+    const deferredGoogle = name === "create_appointment" && input.deferGoogleSync === true;
+    const calendarRefresh = deferredGoogle ? "deferred" as const : await syncAppEventsFromGoogle(ownerId, { onDemand: name === "get_appointment_availability" })
       .then(results => results.every(result => result.ok && result.detail === "al día") ? "completed" as const : "failed" as const)
       .catch(() => "failed" as const);
-    const availability = { ...await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes), calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
-    if (name === "get_appointment_availability") return availability;
-    if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability };
-    if (calendarRefresh === "failed") return { created: false, error: "No se pudo actualizar Google Calendar para comprobar los cruces. Intenta nuevamente.", availability };
-    const patientId = Number(input.patientId), reason = string(input.reason, 500);
-    if (!Number.isSafeInteger(patientId) || patientId <= 0 || !reason || !string(input.fullName, 180)) return { created: false, error: "Confirma paciente y motivo de la cita." };
-    const db = getDb();
-    const [patient] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
-    if (!patient) return { created: false, error: "No se encontró la ficha indicada." };
-    const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, input, db);
-    if (identityError) return { created: false, ...identityError };
-    const conflict = await validateAppointmentBooking(ownerId, { patientId, day, time, minutes, reason });
-    if (conflict || !availability.available) return { created: false, error: conflict ?? "Ese horario ya tiene una cita o bloqueo.", availability };
-    await ensureTwoWay();
+    const snapshot = await appointmentAvailability(ownerId, day, (pastTimeNote ? "" : time) || undefined, minutes);
+    const availability = { ...snapshot.availability, calendarRefresh, ...(pastTimeNote ? { note: pastTimeNote } : {}) };
+    const slotLoad = time && !pastTimeNote ? dayLoad(snapshot.appointments, { time, minutes }) : null;
+    if (name === "get_appointment_availability") return slotLoad ? { ...availability, dayLoad: slotLoad } : availability;
+    if (input.confirmed !== true) return { created: false, needsConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}) };
+    // Agenda completa por voz (14-dic-2026, Luis): como en la Agenda, se puede agendar a un paciente nuevo (ficha mínima con nombre
+    // y teléfono), elegir box y profesional, y un cruce es un aviso, no un veto: con su «sí» queda como sobrecupo.
+    const acceptOverlap = input.acceptOverlap === true;
+    const reason = string(input.reason, 500), fullName = string(input.fullName, 180);
+    const isNew = input.newPatient === true && input.patientId === undefined;
+    let patientId = Number(input.patientId);
+    if (!reason || !fullName || (!isNew && (!Number.isSafeInteger(patientId) || patientId <= 0))) return { created: false, error: isNew || input.patientId !== undefined ? "Confirma paciente y motivo de la cita." : "Falta la ficha: búscala con find_patient; si no tiene ficha, usa newPatient=true con su nombre." };
     const database = calendarDatabase();
     if (!database) return { created: false, error: "La agenda no está disponible." };
-    // Una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas.
-    const saved = await database.prepare("INSERT INTO appointments (owner_id, patient_id, day, time, minutes, reason, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ? AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) RETURNING id")
-      .bind(ownerId, patientId, day, time, minutes, reason, now(), ownerId, day, Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes, Number(time.slice(0, 2)) * 60 + Number(time.slice(3))).first<{ id: number }>();
-    if (!saved) return { created: false, error: "El horario fue ocupado mientras se creaba la cita." };
-    const calendar = await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason }, patient.name, patientId).catch(() => "error" as const);
-    const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string }>();
-    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok" };
+    let patientName = fullName, phone = "";
+    if (isNew) {
+      if (fullName.length < 3) return { created: false, error: "Dime el nombre del paciente nuevo." };
+      phone = string(input.phone, 30);
+      const same = (await database.prepare("SELECT id, name FROM patients WHERE owner_id = ? AND lower(trim(name)) = lower(?) LIMIT 5").bind(ownerId, fullName).all<{ id: number; name: string }>().catch(() => ({ results: [] as { id: number; name: string }[] }))).results;
+      if (same.length && input.differentPerson !== true) return { created: false, existingPatients: same.map(row => ({ patientId: row.id, name: row.name })), message: "Ya hay una ficha con ese nombre. Pregunta si es esa persona (agenda con su patientId) o si es otra (repite con differentPerson=true)." };
+    } else {
+      const db = getDb();
+      const [patient] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+      if (!patient) return { created: false, error: "No se encontró la ficha indicada." };
+      const identityError = await verifyWriteIdentity(ownerId, patientId, patient.name, input, db);
+      if (identityError) return { created: false, ...identityError };
+      patientName = patient.name;
+    }
+    const place = await placeFor(ownerId, input);
+    if ("error" in place) return { created: false, ...place };
+    const crossing = availability.available === false || calendarRefresh === "failed";
+    if (crossing && !acceptOverlap) return { created: false, needsOverlapConfirmation: true, availability, ...(slotLoad ? { dayLoad: slotLoad } : {}), message: overlapMessage(availability, calendarRefresh === "failed") };
+    const conflict = await validateAppointmentBooking(ownerId, { patientId: isNew ? null : patientId, day, time, minutes, reason, boxId: place.boxId, professionalId: place.professionalId, ...(acceptOverlap ? { allowOverlap: true } : {}) });
+    if (conflict) return { created: false, error: conflict, availability };
+    await ensureTwoWay();
+    if (isNew) {
+      const stamp = now();
+      const row = await database.prepare("INSERT INTO patients (owner_id, name, phone, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id").bind(ownerId, fullName, phone, stamp, stamp).first<{ id: number }>();
+      if (!row) return { created: false, error: "No se pudo crear la ficha del paciente nuevo." };
+      patientId = row.id;
+    }
+    const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    // Una inserción condicional evita duplicar una hora si dos solicitudes llegan juntas. Con sobrecupo solo se descarta
+    // un cruce del mismo paciente (Codex, PR 912): otro paciente sí puede quedar a la misma hora.
+    const columns = "owner_id, patient_id, day, time, minutes, reason, created_at, box_id, professional, professional_id";
+    const values = [ownerId, patientId, day, time, minutes, reason, now(), place.boxId, place.professional, place.professionalId];
+    const samePatientOnly = acceptOverlap ? " AND a.patient_id = ?" : "";
+    const blockGuard = agendaBlockWriteGuard(ownerId, { day, time, minutes, boxId: place.boxId, professionalId: place.professionalId });
+    const saved = await database.prepare(`INSERT INTO appointments (${columns}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM appointments a LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.owner_id = ? AND a.day = ?${samePatientOnly} AND COALESCE(aa.status, '') NOT IN ('cancelada', 'reagendada') AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER)) < ? AND (CAST(substr(a.time, 1, 2) AS INTEGER) * 60 + CAST(substr(a.time, 4, 2) AS INTEGER) + COALESCE(a.minutes, 30)) > ?) AND ${blockGuard.sql} RETURNING id`)
+      .bind(...values, ownerId, day, ...(acceptOverlap ? [patientId] : []), start + minutes, start, ...blockGuard.params).first<{ id: number }>();
+    if (!saved) return { created: false, error: "El horario se ocupó o bloqueó mientras se creaba la cita. Revisa la agenda.", ...(isNew ? { patientId, newPatientCreated: true } : {}) };
+    // La cola es persistente: se confirma su escritura en D1, no la respuesta de Google.
+    const calendar = deferredGoogle
+      ? await queueAppointmentForGoogle(ownerId, saved.id).catch(() => "queue-error" as const)
+      : await pushAppointmentToGoogle(ownerId, { id: saved.id, day, time, minutes, reason, ...(place.professional ? { professional: place.professional } : {}), ...(place.box ? { box: place.box } : {}) }, patientName, patientId).catch(() => "error" as const);
+    const persisted = await database.prepare("SELECT id, patient_id, day, time, minutes, reason, box_id, professional_id FROM appointments WHERE owner_id = ? AND id = ?").bind(ownerId, saved.id).first<{ id: number; patient_id: number; day: string; time: string; minutes: number; reason: string; box_id: number | null; professional_id: number | null }>();
+    const bookingVerified = !!persisted && persisted.id === saved.id && persisted.patient_id === patientId && persisted.day === day && persisted.time === time && persisted.minutes === minutes && persisted.reason === reason && persisted.box_id === place.boxId && persisted.professional_id === place.professionalId;
+    // Aviso (no veto): cuántos pacientes hay antes y después de la franja en que quedó la cita.
+    // La carga de otros pacientes es orientativa, del mismo snapshot previo a guardar. La cita sí se relee de forma independiente.
+    const load = persisted ? slotLoad : null;
+    return { created: Boolean(persisted), appointment: persisted ?? null, calendar, syncedToGoogle: calendar === "ok", ...(deferredGoogle ? { saved: true, verified: bookingVerified, verifiedBy: bookingVerified ? "booking_readback" : undefined, verificationFailed: !bookingVerified, googleCheck: "imported_only", googleSync: calendar === "pending" ? "pending" : calendar, ...(calendar === "queue-error" ? { googleWarning: "Cita guardada en SpeakDent; no se pudo registrar la sincronización pendiente. Revisa Google Calendar sin repetir la cita." } : {}) } : {}), ...(place.box ? { box: place.box } : {}), ...(place.professional ? { professional: place.professional } : {}), ...(acceptOverlap && crossing ? { overbooked: true } : {}), ...(isNew ? { newPatientCreated: true, patientId, pending: "Ficha mínima con nombre" + (phone ? " y teléfono" : "") + ": completa RUT y demás datos en «Editar datos»." } : {}), ...(load ? { dayLoad: load } : {}) };
   }
   if (name === "save_periodontal_exam") return savePeriodontalExam(ownerId, input, verifyWriteIdentity);
   if (name === "create_patient") return createPatient(ownerId, input);

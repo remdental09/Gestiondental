@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import * as nodeModule from 'node:module';
 import {
-  STATUS_COLOR, LEGEND, QUICK_STATUS, BLOCK_COLOR, freeSlots, blockOccursOn, blocksOn, checkBlock, checkSchedule, columnsFor, columnOf, cardBox, clockAt,
+  STATUS_COLOR, LEGEND, QUICK_STATUS, BLOCK_COLOR, freeSlots, agendaBlockWriteGuard, appointmentBlockingBlock, blockOccursOn, blocksOn, checkBlock, checkSchedule, columnsFor, columnOf, cardBox, clockAt,
   dayRange, weekOf, weekdayOf, whatsappNumber, textOn, BOX_SCHEMA_DDL, BOX_COLUMNS_DDL, statusOf,
 } from '../lib/agenda-box.ts';
 import { ATTENDANCE_STATUSES, ATTENDANCE_LABEL, baseAttendance, appointmentStats, isAttendanceStatus } from '../lib/dashboard.ts';
@@ -45,12 +45,12 @@ test('estados de Dentalsoft con su color, y equivalencia con los del Dashboard',
   assert.equal(textOn('#a5bbc7'), '#1f2430'); assert.equal(textOn('#473a6d'), '#ffffff');
 });
 
-test('semana, días y grilla de 15 minutos', () => {
+test('semana, días y grilla de 10 minutos', () => {
   assert.deepEqual(weekOf('2026-11-20'), ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22']);
   assert.equal(weekOf('2026-11-22')[0], '2026-11-16', 'domingo cae en la semana que empezó el lunes');
   assert.equal(weekdayOf('2026-11-21'), 6);
-  assert.deepEqual(cardBox('09:30', 45, 8 * 60, 26), { top: 6 * 26, height: 3 * 26 }, 'alto proporcional a la duración');
-  assert.equal(clockAt(26 * 5 + 3, 8 * 60, 26), '09:15');
+  assert.deepEqual(cardBox('09:30', 45, 8 * 60, 20), { top: 9 * 20, height: 4.5 * 20 }, 'alto proporcional a la duración');
+  assert.equal(clockAt(20 * 7 + 3, 8 * 60, 20), '09:10');
   assert.deepEqual(dayRange([], '2026-11-20', []), { from: 480, to: 1200 });
   assert.deepEqual(dayRange([], '2026-11-20', [{ start: '07:15', minutes: 30 }, { start: '20:30', minutes: 60 }]), { from: 420, to: 1320 });
 });
@@ -208,8 +208,105 @@ test('con base real: horarios, bloqueos, cita en box (paciente nuevo), mover de 
   assert.equal((await ab.listBlocks('A', '2099-11-19', '2099-11-21')).length, 1);
   assert.equal((await ab.listBlocks('A', '2100-01-04', '2100-01-10')).length, 0);
   assert.equal((await ab.listBlocks('B', '2099-11-16', '2099-11-22')).length, 0);
+  const blockedCandidate = { patientId: 1, day: '2099-11-20', time: '13:15', minutes: 30, reason: 'Control', boxId: boxes[0].id, allowOverlap: true };
+  assert.match(await ab.validateAppointmentBooking('A', blockedCandidate), /horario está bloqueado.*Almuerzo/i);
+  assert.equal(await ab.validateAppointmentBooking('A', { ...blockedCandidate, boxId: boxes[1].id }), null);
+  assert.equal((await ab.createBoxAppointment('A', { patientId: 1, day: '2099-11-20', time: '13:15', minutes: 30, boxId: boxes[0].id }, { name: 'Dr. Luis Rodríguez' })).ok, false);
+  assert.equal((await ab.updateBoxAppointment('A', old, { day: '2099-11-20', time: '13:15', boxId: boxes[0].id }, { allowOverlap: true })).ok, false);
+  assert.equal(await ab.skipBlockOccurrence('B', block.block, '2099-11-27'), false);
+  assert.equal(await ab.skipBlockOccurrence('A', block.block, '2099-11-26'), false);
+  assert.equal(await ab.skipBlockOccurrence('A', block.block, '2099-11-27'), true);
+  assert.equal(await ab.skipBlockOccurrence('A', block.block, '2099-12-04'), false, 'revisión antigua');
+  const currentBlock = await ab.getActiveBlock('A', block.block.id);
+  assert.deepEqual(currentBlock.excludedDays, ['2099-11-27']);
+  assert.equal(blockOccursOn(currentBlock, '2099-11-27'), false);
+  assert.equal(blockOccursOn(currentBlock, '2099-12-04'), true);
+  assert.equal(await ab.validateAppointmentBooking('A', {...blockedCandidate,day:'2099-11-27'}), null);
+  assert.match(await ab.validateAppointmentBooking('A', {...blockedCandidate,day:'2099-12-04'}), /horario está bloqueado/);
   assert.equal(await ab.removeBlock('B', block.block.id), false);
   assert.equal(await ab.removeBlock('A', block.block.id), true);
   assert.equal((await ab.listBlocks('A', '2099-11-16', '2099-11-22')).length, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agenda_blocks').get().n, 1);
+  assert.equal(await ab.validateAppointmentBooking('A', blockedCandidate), null);
+  const wholeDay = { day: '2099-11-21', start: '00:00', end: '24:00', boxId: null, reason: 'Vacaciones' };
+  const first = await ab.addBlock('A', wholeDay, true);
+  const second = await ab.addBlock('A', wholeDay, true);
+  assert.equal(first.ok, true); assert.deepEqual(first, second);
+  assert.equal((await ab.getActiveBlock('A', first.block.id)).end, '24:00');
+  assert.equal(await ab.getActiveBlock('B', first.block.id), null);
+  assert.equal(await ab.removeBlock('A', first.block.id), true);
+  assert.equal(await ab.getActiveBlock('A', first.block.id), null);
+});
+
+
+test('bloqueos explícitos: alcance, recurrencia, bordes y cruce de medianoche', () => {
+  const block = { id: 1, boxId: 7, day: '2099-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2099-12-31', reason: 'Almuerzo', note: '' };
+  const candidate = { day: '2099-11-27', time: '13:15', minutes: 30, boxId: 7 };
+  assert.equal(appointmentBlockingBlock([block], candidate), block);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, boxId: 8 }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, time: '12:30' }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, time: '14:00' }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, day: '2099-11-26' }), undefined);
+  assert.equal(appointmentBlockingBlock([block], { ...candidate, day: '2100-01-01' }), undefined);
+  const global = { ...block, boxId: null };
+  assert.equal(appointmentBlockingBlock([global], { ...candidate, boxId: null }), global);
+  const midnight = { ...global, day: '2099-11-28', start: '00:00', end: '01:00', repeat: 'none', until: null };
+  assert.equal(appointmentBlockingBlock([midnight], { ...candidate, time: '23:45' }), midnight);
+});
+
+
+test('guarda SQL: mismo resultado que la regla de bloques y evita reservas después de una lectura antigua', { skip: !canRun && 'node:sqlite no disponible' }, async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const sqlite = new DatabaseSync(':memory:');
+  for (const sql of BOX_SCHEMA_DDL) sqlite.exec(sql);
+  sqlite.exec("CREATE TABLE appointments (id INTEGER PRIMARY KEY, owner_id TEXT, day TEXT, time TEXT, box_id INTEGER, minutes INTEGER)");
+  const sample = [
+    { id: 1, boxId: 7, day: '2099-11-20', start: '13:00', end: '14:00', repeat: 'weekly', until: '2099-12-31', reason: 'Almuerzo', note: '' },
+    { id: 2, boxId: null, day: '2099-11-21', start: '00:00', end: '24:00', repeat: 'none', until: null, reason: 'Vacaciones', note: '' },
+    { id: 3, boxId: 8, day: '2099-11-22', start: '15:00', end: '16:00', repeat: 'daily', until: '2099-11-25', reason: 'Curso', note: '' },
+  ];
+  const insert = sqlite.prepare("INSERT INTO agenda_blocks (id, owner_id, box_id, day, start_time, end_time, repeat, until, reason, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'x')");
+  const saveBlock = (owner, b) => insert.run(b.id, owner, b.boxId, b.day, b.start, b.end, b.repeat, b.until, b.reason, b.note);
+  const slot = { day: '2099-11-20', time: '13:15', minutes: 30, boxId: 7 };
+  const readGuard = (owner, c) => { const g = agendaBlockWriteGuard(owner,c); return Number(sqlite.prepare("SELECT " + g.sql + " AS allowed").get(...g.params).allowed); };
+  assert.equal(readGuard('A', slot), 1, 'lectura previa a la creación del bloqueo');
+  for (const b of sample) saveBlock('A',b);
+  saveBlock('B', {...sample[0], id:4, boxId:null});
+  const candidates = [
+    slot, {...slot,boxId:8}, {...slot,boxId:null}, {...slot,time:'12:30'}, {...slot,time:'14:00'},
+    {...slot,day:'2099-11-27'}, {...slot,day:'2100-01-01'}, {...slot,time:'23:45'},
+    {...slot,day:'2099-11-21',time:'23:50',boxId:null}, {...slot,day:'2099-11-23',time:'15:30',boxId:8},
+    {...slot,day:'2099-11-26',time:'15:30',boxId:8}, {...slot,day:'2099-11-22',time:'00:00'},
+  ];
+  for (const c of candidates) assert.equal(readGuard('A', c), appointmentBlockingBlock(sample,c) ? 0 : 1, JSON.stringify(c));
+  assert.equal(readGuard('C',slot), 1, 'aislamiento de espacios');
+  const guard = agendaBlockWriteGuard('A',slot);
+  assert.equal(sqlite.prepare("INSERT INTO appointments (owner_id,day,time,box_id,minutes) SELECT ?,?,?,?,? WHERE "+guard.sql+" RETURNING id").get('A',slot.day,slot.time,slot.boxId,slot.minutes,...guard.params),undefined);
+  sqlite.prepare("INSERT INTO appointments (id,owner_id,day,time,box_id,minutes) VALUES (1,'A','2099-11-20','12:00',7,30)").run();
+  assert.equal(sqlite.prepare("UPDATE appointments SET time=? WHERE id=1 AND owner_id=? AND "+guard.sql+" RETURNING id").get(slot.time,'A',...guard.params),undefined);
+  assert.equal(sqlite.prepare("SELECT time FROM appointments WHERE id=1").get().time,'12:00');
+  sqlite.prepare("UPDATE agenda_blocks SET excluded_days='2099-11-27' WHERE id=1").run();
+  assert.equal(readGuard('A', {...slot,day:'2099-11-27'}),1);
+  assert.equal(readGuard('A', {...slot,day:'2099-12-04'}),0);
+  assert.equal(readGuard('A',slot),0);
+  sqlite.prepare("UPDATE agenda_blocks SET removed_at='x' WHERE id=1").run();
+  assert.equal(readGuard('A',slot),1);
+  assert.equal(readGuard('B',slot),0);
+});
+
+test('bloqueo profesional en todos los boxes, sin afectar a otros profesionales, incluso en SQL', {skip:!canRun && 'node:sqlite no disponible'}, async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const db=new DatabaseSync(':memory:');for(const sql of BOX_SCHEMA_DDL)db.exec(sql);
+ const block={id:1,boxId:null,professionalId:11,day:'2099-11-20',start:'00:00',end:'24:00',repeat:'daily',until:'2099-12-03',reason:'Vacaciones',note:''};
+ db.prepare("INSERT INTO agenda_blocks (owner_id,professional_id,day,start_time,end_time,repeat,until,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?)").run('A',11,block.day,block.start,block.end,block.repeat,block.until,block.reason,'x');
+ const candidates=[{day:'2099-11-20',time:'10:00',minutes:30,boxId:1,professionalId:11},{day:'2099-12-03',time:'10:00',minutes:30,boxId:2,professionalId:11},{day:'2099-12-04',time:'10:00',minutes:30,boxId:2,professionalId:11},{day:'2099-11-25',time:'10:00',minutes:30,boxId:1,professionalId:12},{day:'2099-11-25',time:'10:00',minutes:30,boxId:1,professionalId:null}];
+ const expected=[0,0,1,1,0];
+ for(let i=0;i<candidates.length;i++){const c=candidates[i],g=agendaBlockWriteGuard('A',c);assert.equal(Number(db.prepare("SELECT "+g.sql+" AS allowed").get(...g.params).allowed),expected[i]);assert.equal(appointmentBlockingBlock([block],c)?0:1,expected[i]);}
+ const schedule={id:1,boxId:1,professional:'Dra. A',professionalId:11,weekdays:[weekdayOf(block.day)],start:'09:00',end:'13:00',validFrom:null,validTo:null,blockMinutes:30};
+ assert.equal(freeSlots([schedule],1,block.day,[],[block]).length,0);
+ assert.equal(freeSlots([{...schedule,professionalId:12}],1,block.day,[],[block]).length,8);
+ const g=agendaBlockWriteGuard('B',candidates[0]);assert.equal(Number(db.prepare("SELECT "+g.sql+" AS allowed").get(...g.params).allowed),1);
+ db.prepare("UPDATE agenda_blocks SET excluded_days=? WHERE id=1").run('2099-11-20');
+ const a=agendaBlockWriteGuard('A',candidates[0]);assert.equal(Number(db.prepare("SELECT "+a.sql+" AS allowed").get(...a.params).allowed),1);
+ db.close();
 });

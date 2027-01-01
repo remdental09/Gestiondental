@@ -18,6 +18,10 @@ test("PATIENT_RESET_STEPS elimina tablas hijas antes que padres y conserva datos
   assert.ok(indexOf("evolution_pieces") >= 0 && indexOf("evolution_pieces") < indexOf("evolutions"));
   assert.ok(indexOf("evolution_authors") >= 0 && indexOf("evolution_authors") < indexOf("evolutions"));
   assert.ok(indexOf("audit_note_claims") >= 0 && indexOf("audit_note_claims") < indexOf("evolutions"));
+  for(const table of ["payment_schedule_allocations","payment_schedule_installments","payment_schedules","payment_adjustments"])
+    assert.ok(indexOf(table)>=0 && indexOf(table)<indexOf("payments"),table);
+  assert.ok(indexOf("payment_schedule_allocations")<indexOf("payment_schedule_installments"));
+  assert.ok(indexOf("payment_schedule_installments")<indexOf("payment_schedules"));
   assert.ok(indexOf("payment_allocations") >= 0 && indexOf("payment_allocations") < indexOf("payments"));
   assert.ok(indexOf("payments") >= 0 && indexOf("payments") < indexOf("budgets"));
   assert.ok(indexOf("budget_authors") >= 0 && indexOf("budget_authors") < indexOf("budgets"));
@@ -29,7 +33,14 @@ test("PATIENT_RESET_STEPS elimina tablas hijas antes que padres y conserva datos
   assert.equal(tables.includes("patient_addresses"), false);
   assert.equal(tables.includes("patient_profiles"), false);
 
+  // Los borradores de presupuesto (y la memoria operativa de Niza) también se limpian; esas tablas llaman space_id al espacio.
+  assert.ok(indexOf("budget_drafts") >= 0 && indexOf("budget_operation_context") >= 0);
   for (const step of PATIENT_RESET_STEPS) {
+    if (step.table === "budget_drafts" || step.table === "budget_operation_context") {
+      assert.match(step.sql, /space_id = \?1/, `${step.table} debe filtrar por espacio`);
+      assert.match(step.sql, /patient_id = \?2|'\$\.patientId'\) END = \?2/, `${step.table} debe filtrar por paciente`);
+      continue;
+    }
     assert.match(step.sql, /owner_id = \?1/, `${step.table} debe filtrar por owner_id`);
     assert.match(step.sql, /patient_id = \?2/, `${step.table} debe filtrar por patient_id`);
   }

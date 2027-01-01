@@ -217,7 +217,7 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
   const where = (item: Item) => item.storage === "app" ? "En la app" : item.storage === "drive" ? "En tu Drive" : "Enlace a Drive";
   const outline = `${button} border border-[#d8cec6] bg-white text-[#594775]`;
 
-  return <section className="surface space-y-4" data-testid="cadcam-panel" aria-label="CAD/CAM">
+  return <section className="surface space-y-4" data-live-record="cadcam" data-live-editing={adding || editing !== null || undefined} data-testid="cadcam-panel" aria-label="CAD/CAM">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-xl font-semibold"><Box className="size-5 text-[#594775]" aria-hidden="true"/>CAD/CAM</h2><p className="mt-1 max-w-2xl text-sm text-[#646072]">Escaneos 3D del paciente y resultados de diseño (exocad u otro programa), sueltos o como carpeta completa. STL, PLY y OBJ se ven y giran aquí; lo demás se guarda y se descarga.</p></div>
       <div className="flex items-center gap-3">
@@ -283,8 +283,8 @@ export function CadcamPanel({ patientId, active }: { patientId: number; active: 
             {!item.isFolder && <a className={outline} href={`/api/cadcam/${item.id}`} download={item.name}><Download className="size-4" aria-hidden="true"/>Descargar</a>}
             <button type="button" aria-label={`Editar ${item.name}`} className={outline} onClick={() => { setEditing(editing === item.id ? null : item.id); setDraft(fromItem(item)); setConfirmId(null); }}><Pencil className="size-4" aria-hidden="true"/></button>
             {confirmId === item.id
-              ? <><button type="button" className={`${button} bg-[#a43542] text-white`} onClick={() => void remove(item)}>{item.storage === "app" ? "Sí, eliminar" : "Sí, quitar de la ficha"}</button><button type="button" className={`${button} border border-[#d8cec6] bg-white`} onClick={() => setConfirmId(null)}>No</button></>
-              : <button type="button" aria-label={`Eliminar ${item.name}`} className={`${button} text-[#a43542] hover:bg-[#fbeaec]`} onClick={() => { setConfirmId(item.id); setEditing(null); }}><Trash2 className="size-4" aria-hidden="true"/></button>}
+              ? <><button type="button" data-live-confirm className={`${button} bg-[#a43542] text-white`} onClick={() => void remove(item)}>{item.storage === "app" ? "Sí, eliminar" : "Sí, quitar de la ficha"}</button><button type="button" className={`${button} border border-[#d8cec6] bg-white`} onClick={() => setConfirmId(null)}>No</button></>
+              : <button type="button" data-live-opens aria-label={`Eliminar ${item.name}`} className={`${button} text-[#a43542] hover:bg-[#fbeaec]`} onClick={() => { setConfirmId(item.id); setEditing(null); }}><Trash2 className="size-4" aria-hidden="true"/></button>}
           </div>
         </div>
         {confirmId === item.id && item.storage !== "app" && <p className="mt-2 text-xs text-[#646072]">Se quita de esta ficha. Lo que está en tu Google Drive no se borra.</p>}

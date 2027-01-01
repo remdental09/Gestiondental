@@ -26,3 +26,12 @@ test("LAB config binds only isolated resources, no external integrations or sche
   assert.match(code,/_speakdent_lab_guard/);assert.match(code,/BUCKET.head\(LAB_MARKER\)/);
   assert.doesNotMatch(code,/async scheduled\(|async email\(/);
 });
+
+test("LAB periodontal: diagnóstico y consumo privados, sin conceder administración ni envíos",()=>{
+  for(const path of ["/api/live/operations","/api/live/usage","/api/live/session"])assert.ok(labRequestAllowed("POST",path));
+  assert.ok(labRequestAllowed("POST","/api/live/action",{name:"save_periodontal_exam"}));
+  assert.ok(labRequestAllowed("GET","/api/audio-transcription"));
+  assert.ok(labRequestAllowed("GET","/perio/fluidos/b1.webp"));
+  assert.ok(!labRequestAllowed("PUT","/api/live/usage"));
+  assert.ok(!labRequestAllowed("POST","/api/live/voice-library"));
+});

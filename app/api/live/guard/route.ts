@@ -24,12 +24,15 @@ export async function POST(request:Request){
    const owner=personalIdOf(user);
    const active=await heartbeatLive(db,owner,id,input.metrics);
    if(active&&(await readLiveCredit(owner)).remainingSeconds<=0){await closeGuard(db,owner,id,key,"credit_exhausted");return json({active:false,creditExhausted:true},409);}
-   return json({active},active?200:409);
+   if(!active){await closeGuard(db,owner,id,key,"server_timeout");return json({active:false},409);}
+   return json({active:true});
   }
   if(input.action==="close"){
    await reportEfficiency(db,personalIdOf(user),id,input.metrics).catch(()=>undefined);
    const closed=await closeGuard(db,personalIdOf(user),id,key,"client_close");
-   return json({closed},closed?200:409);
+   if(closed)return json({closed});
+   const settled=await db.prepare("SELECT token FROM niza_allocation_sessions WHERE owner_id=? AND session_id=? AND state='settled'").bind(personalIdOf(user),id).first();
+   return json({closed:false,reservationReleased:Boolean(settled)},409);
   }
   return json({error:"Acción inválida."},400);
  }catch{return json({error:"No se pudo verificar la sesión."},503);}

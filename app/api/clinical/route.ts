@@ -1,6 +1,11 @@
+import { isFdiTooth } from "@/lib/tooth-numbering";
+import { sameClinicalValue } from "@/lib/clinical-value";
+import { cleanStoredNoteBody } from "@/lib/rich-text";
 import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
+import { agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, isAppointmentMinutes } from "@/lib/agenda-box";
 import { emailFromInput } from "@/lib/spoken-email";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
@@ -47,7 +52,7 @@ import { appendToothHistory, mergeRecentSurfaceEvent, toothHistorySnapshot } fro
 import { revertEvolution } from "@/lib/odontogram-timeline";
 import { addLink, revertLinks, LINK_KINDS, type LinkKind, hasLinks } from "@/app/evolution-links-db";
 import { crownShadeAfterDictation } from "@/lib/dictation/tooth-mode";
-import { CALENDAR_SYNC_STATE_SQL, agendaSyncedAt, type CalendarSyncState } from "@/lib/calendar-freshness";
+import { CALENDAR_SYNC_STATE_SQL, agendaCoverage, agendaSyncedAt, type CalendarSyncState } from "@/lib/calendar-freshness";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -149,7 +154,7 @@ function calendarSnapshot(email: string, persisted: typeof calendarEvents.$infer
   } catch { return { events: [], capturedAt: null }; }
 }
 
-const allowedTeeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
+const allowedTeeth = new Set(Array.from({length: 89}, (_, tooth) => tooth).filter(isFdiTooth));
 const surfaceKeys = new Set(["V","P","M","D","O"]);
 const validPerioTeeth = (value: unknown) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -266,14 +271,154 @@ async function archiveEvolution(ownerId: string, patientId: number, evolutionId:
   } catch { return false; }
 }
 
-export async function GET() {
+/** Quién entró y con qué permisos: lo usan la carga completa y la inicial del teléfono, para que el espacio y el rol sean los mismos. */
+async function viewerView(viewer: ChatGPTUser, profile: Awaited<ReturnType<typeof loadProfile>>, profileFailed: boolean) {
+  const ownerId = viewer.userId, personalId = personalIdOf(viewer), spaceRole = spaceRoleOf(viewer);
+  return { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer.displayName || "", email: viewer.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer.fullName || viewer.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) };
+}
+
+const appointmentView = (a: typeof appointments.$inferSelect) => ({ id: a.id, patientId: a.patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason });
+type AllocationRow = { payment_id: number; item_index: number; item_label: string; amount: number };
+type PieceRow = { evolution_id: number; pieces: string };
+type RecordRows = {
+  ps: (typeof patients.$inferSelect)[]; ns: (typeof evolutions.$inferSelect)[]; bs: (typeof budgets.$inferSelect)[];
+  pe: (typeof periodontalExams.$inferSelect)[]; ts: (typeof toothStatuses.$inferSelect)[]; pays: (typeof payments.$inferSelect)[];
+  dxs: (typeof evolutionDiagnoses.$inferSelect)[]; scheduleRows: (typeof paymentSchedules.$inferSelect)[];
+  scheduleInstallmentRows: (typeof paymentScheduleInstallments.$inferSelect)[]; scheduleAllocationRows: (typeof paymentScheduleAllocations.$inferSelect)[];
+  authors: Awaited<ReturnType<typeof authorsOf>>; budgetAuthorMap: Awaited<ReturnType<typeof budgetAuthorsOf>>; allocations: AllocationRow[]; pieces: PieceRow[];
+};
+/** Lo clínico tal como lo ve la ficha. La carga completa y la de un paciente pasan por aquí: no pueden diferir. */
+function recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations, pieces }: RecordRows, ownerId: string, personalId: string, spaceRole: ReturnType<typeof spaceRoleOf>) {
+  const authorView = (id: number) => {
+    const row = authors.get(id);
+    const authorId = evolutionAuthor(row?.author_id, ownerId);
+    return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
+  };
+  const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
+  for (const installment of scheduleInstallmentRows) installmentsBySchedule.set(installment.scheduleId, [...(installmentsBySchedule.get(installment.scheduleId) ?? []), installment]);
+  const schedulesByBudget = new Map<number, PaymentSchedule[]>();
+  for (const row of scheduleRows) {
+    const schedule: PaymentSchedule = {
+      id: row.id, patientId: row.patientId, budgetId: row.budgetId, totalAmount: row.totalAmount,
+      installmentCount: row.installmentCount, frequency: row.frequency as PaymentScheduleFrequency,
+      firstDueOn: row.firstDueOn, status: row.status === "replaced" ? "replaced" : "active",
+      createdAt: row.createdAt,
+      installments: (installmentsBySchedule.get(row.id) ?? []).map(item => ({ id: item.id, scheduleId: item.scheduleId, number: item.number, amount: item.amount, dueOn: item.dueOn })),
+    };
+    schedulesByBudget.set(row.budgetId, [...(schedulesByBudget.get(row.budgetId) ?? []), schedule]);
+  }
+  const scheduleAllocationsByPayment = new Map<number, PaymentScheduleAllocation[]>();
+  for (const row of scheduleAllocationRows) scheduleAllocationsByPayment.set(row.paymentId, [...(scheduleAllocationsByPayment.get(row.paymentId) ?? []), paymentScheduleAllocationView(row)]);
+  // Resumen por pieza de cada evolución (tabla aditiva; si no existe aún, la ficha carga igual).
+  const piecesByNote = new Map<number, PieceChip[]>();
+  for (const row of pieces) { try { piecesByNote.set(row.evolution_id, sanitizeChips(JSON.parse(row.pieces))); } catch { /* fila dañada: se omite */ } }
+  const diagnosesByNote = new Map<number, ReturnType<typeof diagnosisView>[]>();
+  for (const dx of dxs) diagnosesByNote.set(dx.evolutionId, [...(diagnosesByNote.get(dx.evolutionId) ?? []), diagnosisView(dx)]);
+  const notesByPatient = new Map<number, typeof ns>();
+  for (const note of ns) {
+    const patientNotes = notesByPatient.get(note.patientId);
+    if (patientNotes) patientNotes.push(note);
+    else notesByPatient.set(note.patientId, [note]);
+  }
+  const examsByPatient = new Map<number, typeof pe>();
+  for (const exam of pe) {
+    const patientExams = examsByPatient.get(exam.patientId);
+    if (patientExams) patientExams.push(exam);
+    else examsByPatient.set(exam.patientId, [exam]);
+  }
+  const toothStatusByPatient = new Map(ts.map(status => [status.patientId, status]));
+  const charts = Object.fromEntries(ps.map(p => {
+    const saved = toothStatusByPatient.get(p.id);
+    const chart = normalizeOdontogram(saved ? JSON.parse(saved.data) : {});
+    for (const note of notesByPatient.get(p.id) ?? []) {
+      if (note.status === "anulada") continue;
+      const crown = cementedCrownFromEvolution(note.body);
+      const status = chart.teeth[crown?.tooth ?? -1];
+      if (crown?.material && !chart.crowns?.[crown.tooth] && ((crown.onImplant && status === "Implante") || (!crown.onImplant && status === "Corona"))) {
+        chart.crowns![crown.tooth] = { material: crown.material, shade: crown.shade, source: "evolution", clinicalDate: note.clinicalDate, foundation: crown.onImplant ? "implant" : "tooth" };
+      }
+    }
+    return [p.id, chart];
+  }));
+  return {
+    notes: ns.map(n => ({ id: n.id, patientId: n.patientId, date: displayDate(n.clinicalDate), clinicalDate: n.clinicalDate, recordedAt: n.recordedAt, title: n.title, body: n.body, sourceDocumentId: n.sourceDocumentId, backupStatus: n.backupStatus, diagnoses: diagnosesByNote.get(n.id) ?? [], pieces: piecesByNote.get(n.id) ?? [], ...annulView(n), ...authorView(n.id) })),
+    // Quién armó cada presupuesto (en una clínica, el colega que lo estableció); los antiguos, del titular.
+    budgets: bs.map(b => {
+      const row = budgetAuthorMap.get(b.id);
+      const author = row?.author_id || ownerId;
+      return { ...budgetView(b), paymentSchedules: schedulesByBudget.get(b.id) ?? [], authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
+    }),
+    payments: (() => {
+      // Abonos aplicados a ítems (tabla aditiva); los abonos sin asignación son «libres».
+      const byPayment = new Map<number, Allocation[]>();
+      for (const row of allocations) byPayment.set(row.payment_id, [...(byPayment.get(row.payment_id) ?? []), { index: row.item_index, label: row.item_label, amount: row.amount }]);
+      return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}), ...(scheduleAllocationsByPayment.has(p.id) ? { scheduleAllocations: scheduleAllocationsByPayment.get(p.id) } : {}) }));
+    })(),
+    periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
+    toothStatuses: charts,
+  };
+}
+
+/** Una sola ficha: sin agenda de Google, imágenes, preingresos ni tareas de mantenimiento, que siguen en la carga completa. */
+async function patientLoad(viewer: ChatGPTUser, patientId: number) {
+  const ownerId = viewer.userId, personalId = personalIdOf(viewer), spaceRole = spaceRoleOf(viewer), db = getDb();
+  const mine = (table: { ownerId: SQLiteColumn; patientId: SQLiteColumn }) => and(eq(table.ownerId, ownerId), eq(table.patientId, patientId));
+  const authorDb = teamDb();
+  const rawDb = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
+  const linked = <T,>(sql: string) => rawDb ? rawDb.prepare(sql).bind(ownerId, ownerId, patientId).all<T>().then(r => r.results).catch(() => [] as T[]) : Promise.resolve([] as T[]);
+  const [ps, ns, bs, as, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations, pieces, budgetCreationScope] = await Promise.all([
+    db.select().from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.id, patientId))).limit(1),
+    db.select().from(evolutions).where(mine(evolutions)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
+    db.select().from(budgets).where(mine(budgets)).orderBy(desc(budgets.id)),
+    db.select().from(appointments).where(mine(appointments)).orderBy(appointments.day),
+    db.select().from(periodontalExams).where(mine(periodontalExams)).orderBy(desc(periodontalExams.id)),
+    db.select().from(toothStatuses).where(mine(toothStatuses)),
+    // Como en la carga completa: si falta una tabla añadida después, la ficha se lee igual.
+    db.select().from(payments).where(mine(payments)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(() => [] as (typeof payments.$inferSelect)[]),
+    db.select().from(evolutionDiagnoses).where(mine(evolutionDiagnoses)).orderBy(evolutionDiagnoses.id).catch(() => [] as (typeof evolutionDiagnoses.$inferSelect)[]),
+    db.select().from(paymentSchedules).where(mine(paymentSchedules)).orderBy(desc(paymentSchedules.createdAt)).catch(() => [] as (typeof paymentSchedules.$inferSelect)[]),
+    db.select().from(paymentScheduleInstallments).where(mine(paymentScheduleInstallments)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(() => [] as (typeof paymentScheduleInstallments.$inferSelect)[]),
+    db.select().from(paymentScheduleAllocations).where(mine(paymentScheduleAllocations)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
+    authorDb ? authorsOf(authorDb, ownerId).catch(() => new Map()) : new Map(),
+    authorDb ? budgetAuthorsOf(authorDb, ownerId).catch(() => new Map()) : new Map(),
+    linked<AllocationRow>("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? AND payment_id IN (SELECT id FROM payments WHERE owner_id = ? AND patient_id = ?) ORDER BY id"),
+    linked<PieceRow>("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ? AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ? AND patient_id = ?)"),
+    budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId, personalId]))),
+  ]);
+  if (!ps.length) return error("No se encontró la ficha en este espacio.", 404);
+  const views = recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations, pieces }, ownerId, personalId, spaceRole);
+  return Response.json(filterClinicalLoad(spaceRole, {
+    onlyPatient: patientId,
+    viewer: { budgetCreationScope },
+    patients: ps.map(p => ({ ...p, rut: p.rut || "" })),
+    ...views,
+    appointments: as.map(appointmentView),
+    clinicalImages: [],
+  }), { headers: { "Cache-Control": "no-store" } });
+}
+
+/** `?acceso=1` responde solo quién entró, sin leer fichas: el teléfono abre Manos libres sin esperar la carga completa.
+ * `?paciente=ID` responde solo esa ficha, con la misma forma: comprobar un guardado no necesita releer toda la clínica. */
+export async function GET(request?: Request) {
   const viewer = await getChatGPTUser();
   const ownerId = viewer?.userId;
   if (!ownerId) return error("Inicia sesión para ver las fichas.", 401);
+  if (request && new URL(request.url).searchParams.get("acceso") === "1") {
+    let profileFailed = false;
+    const profile = await loadProfile(personalIdOf(viewer)).catch(() => { profileFailed = true; return null; });
+    return Response.json({ viewer: await viewerView(viewer, profile, profileFailed) }, { headers: { "Cache-Control": "no-store" } });
+  }
+  const asked = request ? new URL(request.url).searchParams.get("paciente") : null;
+  const only = asked === null ? null : Number(asked);
+  if (only !== null && (!/^\d{1,15}$/.test(asked!) || only <= 0)) return error("Ficha inválida.");
+  if (only !== null) {
+    try { return await patientLoad(viewer, only); }
+    catch { return error("No se pudo leer la ficha. Intenta de nuevo.", 503); }
+  }
   try {
     // La papelera de presupuestos se vacía sola a los 30 días; si falla, la ficha carga igual.
     const bin = trashDb();
-    if (bin) await purgeBudgetTrash(bin, ownerId).catch(() => undefined);
+    const purgeP = bin ? purgeBudgetTrash(bin, ownerId).catch(() => undefined) : undefined;
     const db = getDb();
     let profileFailed = false;
     const personalId = viewer ? personalIdOf(viewer) : ownerId;
@@ -300,13 +445,8 @@ export async function GET() {
       : Promise.resolve(null);
     // Ida y vuelta con Google: duración real, citas sin paciente y marcas «pendiente de sincronizar» (si falla, la agenda carga igual).
     const agendaSyncP = import("@/app/calendar-two-way").then(m => m.agendaSyncFlags(ownerId)).catch(() => ({ minutes: {} as Record<number, number>, needsPatient: [] as number[], pendingAppointments: [] as number[], pendingEvents: [] as number[], links: {} as Record<number, number> }));
-    const authorView = (id: number) => {
-      const row = authors.get(id);
-      const authorId = evolutionAuthor(row?.author_id, ownerId);
-      return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
-    };
     // Evoluciones importadas con el JSON del editor de otra plataforma: se limpian en la base antes de leerlas (si falla, la ficha carga igual).
-    await repairImportedNotes(ownerId).catch(() => 0);
+    await Promise.all([purgeP, repairImportedNotes(ownerId).catch(() => 0)]);
     const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
       db.select().from(patients).where(eq(patients.ownerId, ownerId)).orderBy(patients.name),
       db.select().from(evolutions).where(eq(evolutions.ownerId, ownerId)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
@@ -332,79 +472,23 @@ export async function GET() {
         .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; health: string | null; extra: string | null; receivedAt: string | null }[]),
     ]);
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
-    const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
-    for (const installment of scheduleInstallmentRows) installmentsBySchedule.set(installment.scheduleId, [...(installmentsBySchedule.get(installment.scheduleId) ?? []), installment]);
-    const schedulesByBudget = new Map<number, PaymentSchedule[]>();
-    for (const row of scheduleRows) {
-      const schedule: PaymentSchedule = {
-        id: row.id, patientId: row.patientId, budgetId: row.budgetId, totalAmount: row.totalAmount,
-        installmentCount: row.installmentCount, frequency: row.frequency as PaymentScheduleFrequency,
-        firstDueOn: row.firstDueOn, status: row.status === "replaced" ? "replaced" : "active",
-        createdAt: row.createdAt,
-        installments: (installmentsBySchedule.get(row.id) ?? []).map(item => ({ id: item.id, scheduleId: item.scheduleId, number: item.number, amount: item.amount, dueOn: item.dueOn })),
-      };
-      schedulesByBudget.set(row.budgetId, [...(schedulesByBudget.get(row.budgetId) ?? []), schedule]);
-    }
-    const scheduleAllocationsByPayment = new Map<number, PaymentScheduleAllocation[]>();
-    for (const row of scheduleAllocationRows) scheduleAllocationsByPayment.set(row.paymentId, [...(scheduleAllocationsByPayment.get(row.paymentId) ?? []), paymentScheduleAllocationView(row)]);
-    // Resumen por pieza de cada evolución (tabla aditiva; si no existe aún, la ficha carga igual).
-    const piecesByNote = new Map<number, PieceChip[]>();
-    for (const row of pieceRows.results) { try { piecesByNote.set(row.evolution_id, sanitizeChips(JSON.parse(row.pieces))); } catch { /* fila dañada: se omite */ } }
-    const diagnosesByNote = new Map<number, ReturnType<typeof diagnosisView>[]>();
-    for (const dx of dxs) diagnosesByNote.set(dx.evolutionId, [...(diagnosesByNote.get(dx.evolutionId) ?? []), diagnosisView(dx)]);
-    const notesByPatient = new Map<number, typeof ns>();
-    for (const note of ns) {
-      const patientNotes = notesByPatient.get(note.patientId);
-      if (patientNotes) patientNotes.push(note);
-      else notesByPatient.set(note.patientId, [note]);
-    }
-    const examsByPatient = new Map<number, typeof pe>();
-    for (const exam of pe) {
-      const patientExams = examsByPatient.get(exam.patientId);
-      if (patientExams) patientExams.push(exam);
-      else examsByPatient.set(exam.patientId, [exam]);
-    }
-    const toothStatusByPatient = new Map(ts.map(status => [status.patientId, status]));
     const snapshot = calendarSnapshot(viewer?.email || "", ces);
-    const charts = Object.fromEntries(ps.map(p => {
-      const saved = toothStatusByPatient.get(p.id);
-      const chart = normalizeOdontogram(saved ? JSON.parse(saved.data) : {});
-      for (const note of notesByPatient.get(p.id) ?? []) {
-        if (note.status === "anulada") continue;
-        const crown = cementedCrownFromEvolution(note.body);
-        const status = chart.teeth[crown?.tooth ?? -1];
-        if (crown?.material && !chart.crowns?.[crown.tooth] && ((crown.onImplant && status === "Implante") || (!crown.onImplant && status === "Corona"))) {
-          chart.crowns![crown.tooth] = { material: crown.material, shade: crown.shade, source: "evolution", clinicalDate: note.clinicalDate, foundation: crown.onImplant ? "implant" : "tooth" };
-        }
-      }
-      return [p.id, chart];
-    }));
+    const views = recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations: allocationRows.results, pieces: pieceRows.results }, ownerId, personalId, spaceRole);
     return Response.json(filterClinicalLoad(spaceRole, {
       patients: ps.map(p => ({ ...p, rut: p.rut || "", intakeCompleted: intakePatientIds.has(p.id), address: addresses.get(p.id) ?? emptyAddress(), profile: profiles.get(p.id) ?? emptyProfile() })),
       pendingPatientIntakes: pendingIntakes.map(row => ({ id: row.id, name: row.name || "", birthDate: row.birthDate || "", rut: row.rut || "", phone: row.phone || "", email: row.email || "", receivedAt: row.receivedAt || "", extra: readIntakeExtra(row.extra), health: (() => { const d = readHealthDeclaration(row.health); return d ? { declaredAt: d.declaredAt, signer: d.signer, highlights: declarationHighlights(d) } : null; })() })),
-      notes: ns.map(n => ({ id: n.id, patientId: n.patientId, date: displayDate(n.clinicalDate), clinicalDate: n.clinicalDate, recordedAt: n.recordedAt, title: n.title, body: n.body, sourceDocumentId: n.sourceDocumentId, backupStatus: n.backupStatus, diagnoses: diagnosesByNote.get(n.id) ?? [], pieces: piecesByNote.get(n.id) ?? [], ...annulView(n), ...authorView(n.id) })),
-      budgets: await (async () => {
-        // Quién armó cada presupuesto (en una clínica, el colega que lo estableció); los antiguos, del titular.
-        return bs.map(b => {
-          const row = budgetAuthorMap.get(b.id);
-          const author = row?.author_id || ownerId;
-          return { ...budgetView(b), paymentSchedules: schedulesByBudget.get(b.id) ?? [], authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
-        });
-      })(),
-      appointments: as.map(a => ({ id: a.id, patientId: a.patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason, ...(agendaSync.minutes[a.id] ? { minutes: agendaSync.minutes[a.id] } : {}) })),
+      notes: views.notes,
+      budgets: views.budgets,
+      appointments: as.map(a => ({ ...appointmentView(a), ...(agendaSync.minutes[a.id] ? { minutes: agendaSync.minutes[a.id] } : {}) })),
       agendaSync: { needsPatient: agendaSync.needsPatient, pendingAppointments: agendaSync.pendingAppointments, pendingEvents: agendaSync.pendingEvents },
-      payments: (() => {
-        // Abonos aplicados a ítems (tabla aditiva); los abonos sin asignación son «libres».
-        const byPayment = new Map<number, Allocation[]>();
-        for (const row of allocationRows.results) byPayment.set(row.payment_id, [...(byPayment.get(row.payment_id) ?? []), { index: row.item_index, label: row.item_label, amount: row.amount }]);
-        return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}), ...(scheduleAllocationsByPayment.has(p.id) ? { scheduleAllocations: scheduleAllocationsByPayment.get(p.id) } : {}) }));
-      })(),
+      payments: views.payments,
       calendarEvents: [...ces.filter(e => e.status !== "cancelled").map(e => ({ id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, sourceTimeZone: e.sourceTimeZone, htmlLink: e.htmlLink, status: e.status, allDay: e.allDay, patientId: e.patientId, ...(agendaSync.links[e.id] ? { appointmentId: agendaSync.links[e.id] } : {}) })), ...snapshot.events],
       calendarSnapshotAt: snapshot.events.length ? snapshot.capturedAt : null,
       calendarSyncedAt: agendaSyncedAt(ces, await calendarAccountsP),
-      viewer: { budgetCreationScope:await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalId]))), name: profile ? displayName(profile) : viewer?.displayName || "", email: viewer?.email || "", registered: Boolean(profile) || profileFailed || isSupportRole(spaceRole), personalName: viewer?.fullName || viewer?.displayName || "", specialty: profile?.specialty || "", clinicName: (personalId === ownerId ? profile?.clinicName : (await loadProfile(ownerId).catch(() => null))?.clinicName) || "", developer: isDeveloperEmail(viewer?.email, (env as unknown as { DEVELOPER_EMAILS?: string }).DEVELOPER_EMAILS), spaceRole, inClinic: personalId !== ownerId, manageTeam: canManageTeam(spaceRole) },
-      periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
-      toothStatuses: charts,
+      calendarCoverage: agendaCoverage(await calendarAccountsP),
+      viewer: await viewerView(viewer, profile, profileFailed),
+      periodontalExams: views.periodontalExams,
+      toothStatuses: views.toothStatuses,
       clinicalImages: imgs.filter(i => !i.kind.startsWith("Comprobante de pago")).map(i => ({ id: i.id, patientId: i.patientId, url: "/api/images/" + i.id, name: i.name, kind: i.kind, tooth: i.tooth ?? null, note: i.note, addedAt: displayDate(i.addedAt.slice(0, 10)), addedOn: chileDay(i.addedAt), size: i.size, contentType: i.contentType })),
     }), { headers: { "Cache-Control": "no-store" } });
   } catch {
@@ -441,9 +525,9 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
   const action = input.action, patientId = Number(input.patientId);
   try {
     // The browser's immutable origin must agree with the authenticated space, even if another tab switched it during save.
-    if(action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"||(action==="addPayment"&&input.expectedBudgetScope!==undefined)){
+    if(input.expectedBudgetScope!==undefined||action==="readQuickEvolution"||action==="addBudget"||action==="addBudgetItems"||action==="updateBudget"||action==="resolveBudgetCreation"){
       const actualScope=await budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId,personalIdOf(actor)])));
-      if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen del presupuesto no coincide. Actualiza la ficha antes de guardar.",409);
+      if(input.expectedBudgetScope!==actualScope)return error("El espacio de origen no coincide. Actualiza la ficha antes de guardar.",409);
     }
     if (action === "importCalendarEvents") {
       const raw = input.events;
@@ -811,6 +895,18 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         const otherPatients = await db.select({ id: patients.id, name: patients.name }).from(patients).where(eq(patients.ownerId, ownerId));
         if (otherPatients.some(other => other.id !== patientId && normalizePatientName(other.name) === normalizedName)) return error("Ya hay otra ficha con ese nombre. Verifica la identidad antes de actualizar.", 409);
       }
+      // Corrección explícita por voz: escritura parcial con guardia del nombre anterior y relectura.
+      if (Object.prototype.hasOwnProperty.call(input, "expectedName")) {
+        if (typeof input.expectedName !== "string" || input.expectedName !== patient.name) return error("El nombre registrado cambió. Reabre la ficha antes de corregir.", 409);
+        if (typeof input.name !== "string" || !hasMinimumPatientName(nameInput)) return error("Indica el nombre corregido y al menos un apellido.");
+        const [renamed] = await db.update(patients).set({ name: nameInput, updatedAt: now() })
+          .where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId), eq(patients.name, input.expectedName))).returning({ id: patients.id });
+        if (!renamed) return error("La ficha cambió antes de guardar. Reabre la ficha.", 409);
+        const [verified] = await db.select({ id: patients.id, name: patients.name }).from(patients)
+          .where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).limit(1);
+        if (!verified || verified.name !== nameInput) return error("No se pudo verificar el nombre. Revisa la ficha antes de repetir.", 503);
+        return Response.json({ patient: verified });
+      }
       const hasPhone = Object.prototype.hasOwnProperty.call(input, "phone");
       const hasEmail = Object.prototype.hasOwnProperty.call(input, "email");
       const phone = hasPhone && typeof input.phone === "string" ? string(input.phone, 24) : patient.phone;
@@ -850,6 +946,24 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
           : (await loadProfiles(ownerId)).get(patientId) ?? emptyProfile();
       return Response.json({ patient: { ...updated, rut: updated.rut || "", address, profile } });
     }
+    if (action === "readQuickEvolution") {
+      const requestId = string(input.requestId, 80);
+      if (!requestId) return error("Falta la operación a verificar.");
+      const rows = await db.select({ id: evolutions.id, patientId: evolutions.patientId, requestId: evolutions.requestId,
+        clinicalDate: evolutions.clinicalDate, title: evolutions.title, body: evolutions.body, status: evolutions.status })
+        .from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId),
+          eq(evolutions.requestId, requestId))).limit(2);
+      if (input.resume === true && rows.length === 1 && rows[0].status === "anulada")
+        return Response.json({ error: ANNULLED_REQUEST, code: "evolution_annulled" }, { status: 409 });
+      if (rows.length !== 1 || rows[0].status !== "vigente") return error("La evolución no se pudo identificar como vigente.", 409);
+      const [chart] = await db.select({ data: toothStatuses.data }).from(toothStatuses)
+        .where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
+      const odontogram = normalizeOdontogram(chart ? JSON.parse(chart.data) : {});
+      const events = (odontogram.history ?? [])
+        .filter(event => event.sourceEvolutionId === rows[0].id && event.sourceActionId?.startsWith("evolve:"));
+      // Al recuperar una respuesta perdida, también hay que refrescar la pieza en pantalla.
+      return Response.json({ note: rows[0], events, ...(input.resume === true ? { odontogram } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (action === "addNote") {
       const title = string(input.title, 180) || "Evolución clínica", body = string(input.body, 30000);
       if (!body) return error("Escribe o dicta el registro clínico.");
@@ -861,7 +975,9 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if (requestId) {
         const [existing] = await db.select().from(evolutions).where(and(eq(evolutions.ownerId, ownerId), eq(evolutions.requestId, requestId)));
         if (existing && existing.patientId !== patientId) return error("Esta solicitud pertenece a otra ficha.", 409);
-        if (existing && input.chartHandled === true && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
+        if (existing && existing.status === "anulada") return error(ANNULLED_REQUEST, 409);
+        if (existing && (existing.title !== title || existing.body !== body || existing.clinicalDate !== clinicalDate))
+          return error("La operación anterior ya guardó otra versión. Revisa la evolución antes de continuar.", 409);
         if (existing) return Response.json({ note: { id: existing.id, patientId: existing.patientId, date: displayDate(existing.clinicalDate), clinicalDate: existing.clinicalDate, recordedAt: existing.recordedAt, title: existing.title, body: existing.body, backupStatus: existing.backupStatus } });
       }
       const [[n]] = await db.batch([db.insert(evolutions).values({ ownerId, patientId, clinicalDate, recordedAt: t, title, body, requestId, backupStatus: "not_configured" }).returning(), (await authorStatement(db, ownerId)).statement]);
@@ -911,6 +1027,8 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const replacementTitle = string(input.replacementTitle, 180) || "Evolución clínica";
       const [note] = await db.select().from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
+      if ((input.expectedBody !== undefined && (typeof input.expectedBody !== "string" || input.expectedBody !== cleanStoredNoteBody(note.body))) ||
+          (input.expectedTitle !== undefined && input.expectedTitle !== note.title)) return error("La evolución cambió. Vuelve a leerla antes de continuar.", 409);
       if (note.status === "anulada") return error("Esta evolución ya estaba anulada.", 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       const viewer = await getChatGPTUser();
@@ -945,8 +1063,10 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if (input.confirm !== "eliminar") return error("Falta confirmar la eliminación.");
       const replacementBody = string(input.replacementBody, 30000);
       const replacementTitle = string(input.replacementTitle, 180) || "Evolución clínica";
-      const [note] = await db.select({ id: evolutions.id }).from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
+      const [note] = await db.select({ id: evolutions.id, body: evolutions.body, title: evolutions.title }).from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
+      if ((input.expectedBody !== undefined && (typeof input.expectedBody !== "string" || input.expectedBody !== cleanStoredNoteBody(note.body))) ||
+          (input.expectedTitle !== undefined && input.expectedTitle !== note.title)) return error("La evolución cambió. Vuelve a leerla antes de continuar.", 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       const t = now();
       const archived = await archiveEvolution(ownerId, patientId, evolutionId, (await getChatGPTUser())?.email || ownerId, t);
@@ -1017,6 +1137,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if ("error" in parsed) return error(parsed.error);
       const [note] = await db.select().from(evolutions).where(and(eq(evolutions.id, evolutionId), eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId))).limit(1);
       if (!note) return error("Evolución no encontrada en esta ficha.", 404);
+      if (note.status === "anulada") return error(ANNULLED_REQUEST, 409);
       if (!await mayChangeEvolution(ownerId, evolutionId)) return error(NOT_AUTHOR, 403);
       const t = now();
       const remove = db.delete(evolutionDiagnoses).where(and(eq(evolutionDiagnoses.evolutionId, evolutionId), eq(evolutionDiagnoses.ownerId, ownerId)));
@@ -1341,21 +1462,23 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const boxRow = boxName ? (await (await import("@/app/box-db")).listBoxes(ownerId)).find(b => b.enabled && b.name === boxName) : undefined;
       const box = boxRow?.name;
       if (boxName && !box) return error("Ese box no está disponible.");
-      // Duración elegida al agendar (módulos de 15 min, hasta 4 h); sin ella la cita queda en 30 min.
+      // Duración elegida al agendar (10 min a 4 h, en pasos de 5); sin ella la cita queda en 30 min.
       const rawMinutes = Number(input.minutes);
-      const minutes = Number.isInteger(rawMinutes) && rawMinutes >= 15 && rawMinutes <= 240 && rawMinutes % 15 === 0 ? rawMinutes : null;
-      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null });
+      const minutes = isAppointmentMinutes(rawMinutes) ? rawMinutes : null;
+      const selectedProfessional = input.professionalId == null || input.professionalId === "" ? null : Number(input.professionalId);
+      const professional = selectedProfessional === null ? null : Number.isSafeInteger(selectedProfessional) && selectedProfessional > 0 ? await (await import("@/app/professionals-db")).getProfessional(ownerId, selectedProfessional) : null;
+      if (selectedProfessional !== null && !professional?.active) return error("Elige un profesional activo de la clínica.");
+      const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
       if (conflict) return error(conflict, 409);
-      const [a] = await db.insert(appointments).values({ ownerId, patientId, day, time, reason, createdAt: now() }).returning();
-      if (minutes) {
-        await (await import("@/app/calendar-two-way")).ensureTwoWay();
-        await (await import("@/app/box-db")).db()?.prepare("UPDATE appointments SET minutes = ? WHERE owner_id = ? AND id = ?").bind(minutes, ownerId, a.id).run();
-      }
-      // Agenda por box: la cita queda en la columna de su box (box_id; listBoxes ya creó la columna).
-      if (boxRow) await (await import("@/app/box-db")).db()?.prepare("UPDATE appointments SET box_id = ? WHERE owner_id = ? AND id = ?").bind(boxRow.id, ownerId, a.id).run();
+      const raw = (await import("@/app/box-db")).db();
+      if (!raw) return error("La agenda no está disponible.", 503);
+      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? 30, boxId: boxRow?.id ?? null, professionalId: professional?.id ?? null });
+      const a = await raw.prepare(`INSERT INTO appointments (owner_id, patient_id, day, time, reason, created_at, minutes, box_id, professional_id, professional) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} RETURNING id`)
+        .bind(ownerId, patientId, day, time, reason, now(), minutes, boxRow?.id ?? null, professional?.id ?? null, professional?.name ?? null, ...guard.params).first<{ id: number }>();
+      if (!a) return error(AGENDA_BLOCK_RACE_ERROR, 409);
       const [who] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
       const { pushAppointmentToGoogle } = await import("@/app/drive-oauth");
-      const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
+      const calendar = await pushAppointmentToGoogle(ownerId, { id: a.id, day, time, reason, ...(minutes ? { minutes } : {}), ...(box ? { box } : {}), ...(professional ? { professional: professional.name } : {}) }, who?.name || "", patientId).catch(() => "error" as const);
       return Response.json({ appointment: { id: a.id, patientId, day: day.split("-").reverse().join("-"), time, reason, ...(minutes ? { minutes } : {}) }, calendar }, { status: 201 });
     }
     if (action === "savePaymentSchedule") {
@@ -1446,7 +1569,11 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
           if (!draft || !draft.note.startsWith(requestId+":") || !draft.objectKey.startsWith(ownerId+"/"+patientId+"/payment-receipt/"+budgetId+"/")) return error("El comprobante no pertenece a este paciente y folio.",409);
           const object = await env.BUCKET.head(draft.objectKey);
           if (!object || object.customMetadata?.requestId!==requestId || object.customMetadata?.budgetId!==String(budgetId)) return error("El comprobante no está disponible.",409);
-          if (object.customMetadata?.amount !== String(amount) || object.customMetadata?.method !== method || object.customMetadata?.date !== paidOn) return error("Los datos no coinciden con la lectura del comprobante.",409);
+          const metadata=object.customMetadata;
+          const reviewRequired=metadata.review==="required";
+          if (reviewRequired && (input.receiptReviewAcknowledged!==true || input.receiptDuplicateAcknowledged!==true)) return error("Confirma que verificaste la transferencia en tu cuenta y que no existe otro abono.",409);
+          // Old and complete drafts remain strictly immutable. Only explicit empty fields of a review draft can be filled.
+          if ((metadata.amount!==String(amount) && !(reviewRequired&&metadata.amount==="")) || (metadata.method!==method && !(reviewRequired&&metadata.method==="")) || (metadata.date!==paidOn && !(reviewRequired&&metadata.date===""))) return error("Los datos no coinciden con la lectura del comprobante.",409);
           receiptImageHash = object.customMetadata?.imageId ?? "";
           if (!/^voucher-[a-f0-9]{64}$/.test(receiptImageHash) || draft.note!==requestId+":"+receiptImageHash) return error("Identificador de comprobante inválido.",409);
           receiptDraft = draft;
@@ -1537,10 +1664,15 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if (!Number.isSafeInteger(appointmentId) || appointmentId < 1 || !validDate(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !reason) return error("Revisa fecha, hora y motivo.");
       const conflict = await (await import("@/app/agenda-box-db")).validateAppointmentBooking(ownerId, { patientId, day, time, reason, minutes: validMinutes(input.minutes) }, appointmentId);
       if (conflict) return error(conflict, 409);
-      const [a] = await db.update(appointments).set({ day, time, reason }).where(and(eq(appointments.id, appointmentId), eq(appointments.patientId, patientId), eq(appointments.ownerId, ownerId))).returning();
-      if (!a) return error("Cita no encontrada en esta ficha.", 404);
       const minutes = validMinutes(input.minutes);
-      if (minutes) await (await import("@/app/box-db")).db()?.prepare("UPDATE appointments SET minutes = ? WHERE owner_id = ? AND id = ?").bind(minutes, ownerId, a.id).run();
+      const raw = (await import("@/app/box-db")).db();
+      if (!raw) return error("La agenda no está disponible.", 503);
+      const previous = await raw.prepare("SELECT day, time, minutes, box_id, professional_id FROM appointments WHERE id = ? AND patient_id = ? AND owner_id = ?").bind(appointmentId, patientId, ownerId).first<{ day: string; time: string; minutes: number | null; box_id: number | null; professional_id: number | null }>();
+      if (!previous) return error("Cita no encontrada en esta ficha.", 404);
+      const guard = agendaBlockWriteGuard(ownerId, { day, time, minutes: minutes ?? previous.minutes, boxId: previous.box_id, professionalId: previous.professional_id });
+      const a = await raw.prepare(`UPDATE appointments SET day = ?, time = ?, reason = ?, minutes = COALESCE(?, minutes) WHERE id = ? AND patient_id = ? AND owner_id = ? AND day = ? AND time = ? AND minutes IS ? AND box_id IS ? AND professional_id IS ? AND ${guard.sql} RETURNING id, day, time, reason`)
+        .bind(day, time, reason, minutes ?? null, appointmentId, patientId, ownerId, previous.day, previous.time, previous.minutes, previous.box_id, previous.professional_id, ...guard.params).first<{ id: number; day: string; time: string; reason: string }>();
+      if (!a) return error(AGENDA_BLOCK_RACE_ERROR, 409);
       // Si la cita es la de un próximo control, el control sigue la nueva fecha.
       await import("@/app/followup-db").then(m => m.controlFollowsAppointment(ownerId, a.id, { day: a.day })).catch(() => undefined);
       const [who] = await db.select({ name: patients.name }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
@@ -1627,10 +1759,16 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const [exam] = await db.select().from(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId))).limit(1);
       if (!exam) return error("Examen no encontrado en esta ficha.", 404);
       const saved = JSON.parse(exam.teeth) as { teeth?: Record<string, unknown> };
+      if ((Object.hasOwn(input, "expectedReading") && !sameClinicalValue(saved.teeth?.[String(tooth)], input.expectedReading)) ||
+          (input.expectedRecordedAt !== undefined && input.expectedRecordedAt !== exam.recordedAt)) return error("El examen cambió. Revisa la medición antes de guardar.", 409);
       const teeth = { ...(saved.teeth ?? {}), [String(tooth)]: input.reading };
       const recordedAt = clinicalDate ? `${clinicalDate}T15:00:00.000Z` : exam.recordedAt;
-      await db.update(periodontalExams).set({ teeth: JSON.stringify({ ...saved, teeth }), recordedAt }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.ownerId, ownerId)));
-      return Response.json({ exam: { id: exam.id, recordedAt, ...saved, teeth } });
+      const serialized = JSON.stringify({ ...saved, teeth });
+      const changed = await db.update(periodontalExams).set({ teeth: serialized, recordedAt }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId), eq(periodontalExams.teeth, exam.teeth), eq(periodontalExams.recordedAt, exam.recordedAt))).returning({ id: periodontalExams.id });
+      if (!changed.length) return error("El examen cambió en otra sesión. Revísalo antes de guardar.", 409);
+      const [verified] = await db.select().from(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId))).limit(1);
+      if (!verified || verified.teeth !== serialized || verified.recordedAt !== recordedAt) return error("No se pudo verificar el examen. Relee la ficha.", 503);
+      return Response.json({ exam: { id: exam.id, recordedAt, ...saved, teeth }, verified: true });
     }
     if (action === "deletePerioToothReading") {
       // Quita la medición de una pieza en un examen; si el examen queda sin piezas, se elimina completo.
@@ -1639,14 +1777,19 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       const [exam] = await db.select().from(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId))).limit(1);
       if (!exam) return error("Examen no encontrado en esta ficha.", 404);
       const saved = JSON.parse(exam.teeth) as { teeth?: Record<string, unknown>; epb?: unknown; classification?: unknown };
+      if ((Object.hasOwn(input, "expectedReading") && !sameClinicalValue(saved.teeth?.[String(tooth)], input.expectedReading)) ||
+          (input.expectedRecordedAt !== undefined && input.expectedRecordedAt !== exam.recordedAt)) return error("El examen cambió. Revisa la medición antes de quitarla.", 409);
       const teeth = { ...(saved.teeth ?? {}) };
       if (!(String(tooth) in teeth)) return error("La pieza no tiene medición en ese examen.", 404);
       delete teeth[String(tooth)];
       if (Object.keys(teeth).length === 0) {
-        await db.delete(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.ownerId, ownerId)));
+        const removed = await db.delete(periodontalExams).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId), eq(periodontalExams.teeth, exam.teeth), eq(periodontalExams.recordedAt, exam.recordedAt))).returning({ id: periodontalExams.id });
+        if (!removed.length) return error("El examen cambió en otra sesión. Revísalo antes de quitarlo.", 409);
         return Response.json({ examId, deleted: true });
       }
-      await db.update(periodontalExams).set({ teeth: JSON.stringify({ ...saved, teeth }) }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.ownerId, ownerId)));
+      const serialized = JSON.stringify({ ...saved, teeth });
+      const changed = await db.update(periodontalExams).set({ teeth: serialized }).where(and(eq(periodontalExams.id, examId), eq(periodontalExams.patientId, patientId), eq(periodontalExams.ownerId, ownerId), eq(periodontalExams.teeth, exam.teeth), eq(periodontalExams.recordedAt, exam.recordedAt))).returning({ id: periodontalExams.id });
+      if (!changed.length) return error("El examen cambió en otra sesión. Revísalo antes de quitar la medición.", 409);
       return Response.json({ examId, deleted: false, exam: { id: exam.id, recordedAt: exam.recordedAt, ...saved, teeth } });
     }
     if (action === "addToothNote") {

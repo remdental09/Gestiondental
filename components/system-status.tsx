@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Estado = {
   tareas: { ultima: string | null; fallando: { tarea: string; desde: string | null; detalle?: string | null }[] };
-  ia: { llamadas: number; tokens: number; audioMinutos: number; limites: { llamadas: number; tokens: number; audioMinutos: number } };
+  ia: { llamadas: number; tokens: number; audioMinutos: number; limites: { llamadas: number; audioMinutos: number } };
 };
 
 const hora = (iso: string | null) => iso ? new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" }).format(new Date(iso)) : "—";
@@ -21,7 +21,7 @@ export function SystemStatus({ developer = false }: { developer?: boolean } = {}
   if (!estado) return null;
   const { tareas, ia } = estado;
   const fallando = tareas.fallando.length > 0;
-  const pct = Math.min(100, Math.round(100 * Math.max(ia.llamadas / ia.limites.llamadas, ia.tokens / ia.limites.tokens)));
+  const pct = Math.min(100, Math.round(100 * ia.llamadas / ia.limites.llamadas));
   return (
     <section className="surface space-y-1 text-sm" aria-label={developer ? "Estado técnico del sistema" : "Mi uso de IA"} data-testid="estado-sistema">
       {developer && <><p className={fallando ? "font-medium text-amber-800" : "text-[#4e4b5b]"}>
@@ -31,7 +31,7 @@ export function SystemStatus({ developer = false }: { developer?: boolean } = {}
       </p>
       {tareas.fallando.some((item) => item.detalle) && <p className="break-words text-xs text-[#6e6b7b]">{tareas.fallando.filter((item) => item.detalle).map((item) => `${item.tarea}: ${item.detalle}`).join(" · ")}</p>}
       </>}
-      {!developer && <p className={pct >= 90 ? "text-amber-800" : "text-[#6e6b7b]"}>IA hoy: {ia.llamadas} de {ia.limites.llamadas} consultas{ia.audioMinutos ? ` · ${ia.audioMinutos} min de audio` : ""} ({pct}% del tope diario).</p>}
+      {!developer && <p className={pct >= 90 ? "text-amber-800" : "text-[#6e6b7b]"}>IA hoy: {ia.llamadas} de {ia.limites.llamadas} consultas{ia.audioMinutos ? ` · ${ia.audioMinutos} min de audio` : ""} ({pct}% del tope diario de consultas).</p>}
     </section>
   );
 }

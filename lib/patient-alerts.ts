@@ -32,10 +32,16 @@ const ANAMNESIS_KEYS: Record<string, string> = {
   "Prótesis valvular / endocarditis / fiebre reumática": "endocarditis", "Trastorno de coagulación / sangrado": "coagulacion", "Osteoporosis / bifosfonatos": "bifosfonatos",
 };
 
-/** ¿La mención está negada en su frase? («niega diabetes», «no es diabético», «sin anticoagulantes»). */
+/**
+ * ¿La mención está negada en su frase? («niega diabetes», «no es diabético», «sin anticoagulantes»).
+ * La lista de la declaración «Niega: hipertensión, diabetes, epilepsia» niega las tres,
+ * salvo que una cláusula afirmativa la corte («Niega: hipertensión, pero tiene diabetes»).
+ */
 function negated(sentence: string, index: number): boolean {
   const before = sentence.slice(Math.max(0, index - 30), index);
-  return /\b(niega|no|sin|nunca|descarta|descartado|tampoco|ni)\b[^,;]*$/.test(before);
+  if (/\b(niega|no|sin|nunca|descarta|descartado|tampoco|ni)\b[^,;]*$/.test(before)) return true;
+  // Solo la lista con dos puntos que genera la declaración («Niega: a, b, c»), sin cláusulas afirmativas.
+  return /\bniega: (?![^;]*\b(pero|salvo|excepto|aunque|sin embargo|refiere|presenta|tiene|padece|toma|usa|en tratamiento|si|sí)\b)[^;]*$/.test(sentence.slice(0, index));
 }
 
 /** Alertas médicas automáticas, sin duplicados. */

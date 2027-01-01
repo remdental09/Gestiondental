@@ -1,3 +1,4 @@
+import { isFdiTooth } from '../lib/tooth-numbering.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,6 +24,7 @@ function setup(initial, { concurrent = false, failVerify = false } = {}) {
     '@/app/clinical-data': { formatFdi: tooth => `${Math.floor(tooth / 10)}.${tooth % 10}` },
     '@/app/odontogram-history': { appendToothHistory, toothHistorySnapshot },
     '@/lib/caries': { isCariesDepth },
+    '@/lib/tooth-numbering': { isFdiTooth },
     '@/lib/tooth-status': { isNotInMouth, NO_SURFACES_ERROR },
     '@/db': { getDb: () => db },
     '@/db/schema': { toothStatuses: { patientId: 'patientId', ownerId: 'ownerId', data: 'data' } },

@@ -7,7 +7,8 @@ import { DictationHealthPanel } from "@/components/dictation-health-panel";
 
 type Group = { category: string; label: string; total: number; corrected: number; ignored: number; rate: number; top: Array<{ kind: string; rejected: number; edited: number; added: number; ignored: number }> };
 type Clinician = { owner_id: string; label: string; fichas: number; evoluciones: number; evoluciones30d: number; dictados: number; ultima: string | null; aceptacion: number | null; groups: Group[]; aprendido: string[] };
-type Summary = { clinicians: Clinician[]; overall: Group[]; dictados: number; casos: number; iaDisponible: boolean };
+type Shared = { heard: string; written: string; usuarios: number; veces: number };
+type Summary = { clinicians: Clinician[]; overall: Group[]; dictados: number; casos: number; iaDisponible: boolean; compartidas?: Shared[] };
 type CaseResult = { id: string; nota: string; motor: string; ok: boolean; fallas: string[]; odontograma: string[]; arancel: string[] };
 
 const pct = (value: number | null) => value === null ? "—" : `${Math.round(value * 100)} %`;
@@ -58,6 +59,15 @@ export function ImprovementPanel() {
     </div>
 
     <DictationHealthPanel />
+
+    <div className="mt-4 rounded-lg border border-[#f5ede6] p-3" data-testid="improvement-shared-glossary">
+      <h4 className="text-sm font-semibold">Palabras que varios usuarios enseñaron a su dictado</h4>
+      <p className="mt-1 text-xs text-[#6e6b7b]">Cada usuario tiene su propio glosario (Mi perfil → Mi glosario). Aquí aparece lo que dos o más cuentas corrigieron igual por su cuenta: solo cuántas, nunca cuáles. Son candidatas para el diccionario común de todos.</p>
+      {data.compartidas?.length ? <ul className="mt-2 space-y-1 text-sm">{data.compartidas.map((item) => <li key={`${item.heard}→${item.written}`}>
+        <span className="text-rose-800 line-through">{item.heard}</span> → <span className="font-medium text-emerald-900">{item.written}</span>
+        <span className="ml-1 text-xs text-[#6e6b7b]">· {item.usuarios} usuarios · {item.veces} correcciones</span>
+      </li>)}</ul> : <p className="mt-2 text-xs text-[#6e6b7b]">Todavía ninguna palabra se repite entre cuentas.</p>}
+    </div>
 
     {(running || results.length > 0 || error) && <div className="mt-4 rounded-lg border border-[#efe9e3] bg-[#fbf8f5] p-3 text-sm" data-testid="improvement-results">
       <p className="font-medium">{running ? `Evaluando… ${results.length} de ${data.casos}` : `Resultado: ${passed} de ${results.length} casos correctos con la IA real.`}</p>

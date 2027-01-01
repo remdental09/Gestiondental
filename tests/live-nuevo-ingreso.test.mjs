@@ -45,16 +45,21 @@ test('nuevo ingreso por voz: fecha, teléfono y correo dictados quedan en el for
   assert.deepEqual(spokenPhone('9 1234 5678'), { phone: '+56912345678' });
   assert.deepEqual(spokenPhone('nueve uno dos tres cuatro cinco seis siete ocho'), { phone: '+56912345678' });
   assert.deepEqual(spokenPhone('+56 9 1234 5678'), { phone: '+56912345678' });
+  // Dictado en pares y decenas: antes los números en palabras se perdían y el celular quedaba con 8 cifras.
+  assert.deepEqual(spokenPhone('nueve doce treinta y cuatro cincuenta y seis setenta y ocho'), { phone: '+56912345678' });
+  assert.deepEqual(spokenPhone('nueve ochenta y siete sesenta y cinco cuarenta y tres veintiuno'), { phone: '+56987654321' });
+  assert.deepEqual(spokenPhone('9 cero cinco doce treinta y cuatro cincuenta y seis'), { phone: '+56905123456' });
+  assert.deepEqual(spokenPhone('más cincuenta y seis nueve uno dos tres cuatro cinco seis siete ocho'), { phone: '+56912345678' });
   assert.ok('problem' in spokenPhone('1234 5678'));
   assert.deepEqual(spokenEmail('ana punto prueba arroba ejemplo punto cl'), { email: 'ana.prueba@ejemplo.cl' });
 });
 
 test('nuevo ingreso por voz: basta con nombre y apellido; lo demás queda pendiente sin bloquear', () => {
   const basic = prepareLivePatientIntake({ name: 'ana prueba', save: true }, today);
-  assert.deepEqual(basic, { fields: { name: 'Ana Prueba' }, problems: [] });
+  assert.deepEqual(basic, { fields: { name: 'Ana Prueba' }, problems: [], inferredGender: 'Femenino' });
   assert.deepEqual(livePatientPending({ name: 'Ana Prueba', rut: '', birthDate: '', phone: '' }), ['segundo apellido', 'RUT o pasaporte', 'fecha de nacimiento', 'teléfono']);
   const full = prepareLivePatientIntake({ name: 'Ana Prueba Ficticia', rut: '12.345.678 raya 5', birthDate: '15/03/1980', phone: '9 1234 5678' }, today);
-  assert.deepEqual(full, { fields: { name: 'Ana Prueba Ficticia', rut: '12.345.678-5', docType: 'rut', birthDate: '1980-03-15', phone: '+56912345678' }, problems: [] });
+  assert.deepEqual(full, { fields: { name: 'Ana Prueba Ficticia', rut: '12.345.678-5', docType: 'rut', birthDate: '1980-03-15', phone: '+56912345678' }, problems: [], inferredGender: 'Femenino' });
   assert.deepEqual(livePatientPending({ name: 'Ana Prueba Ficticia', rut: '12.345.678-5', birthDate: '1980-03-15', phone: '+56912345678' }), []);
   const onlyFirst = prepareLivePatientIntake({ name: 'Ana' }, today);
   assert.equal(onlyFirst.fields.name, undefined);
@@ -115,4 +120,24 @@ test('find_patient y las demás funciones de ficha entienden el RUT dictado', ()
   const mcp = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
   assert.match(mcp, /const query = spokenRutText\(/);
   assert.match(mcp, /rutRaw = documentArg\(args\.rut/);
+});
+
+
+test('RUN/RUT: variantes de habla chilena, separadores repetidos y dígito ausente', () => {
+  for (const said of [
+    'RUN/RUT 12.345.678-5',
+    'el número de RUN es 12.345.678 guion dígito verificador cinco',
+    'RUT 12.345.678 - verificador cinco',
+    'doce trescientos cuarenta y cinco seiscientos setenta y ocho cinco',
+    'doce punto trescientos cuarenta y cinco punto seiscientos setenta y ocho guion cinco',
+    'uno dos tres cuatro cinco seis siete ocho cinco',
+  ]) {
+    assert.deepEqual(spokenRut(said), { status: 'ok', rut: '12.345.678-5' }, said);
+    assert.equal(prepareLivePatientIntake({ rut: said }, today).fields.rut, '12.345.678-5', said);
+  }
+  assert.deepEqual(spokenRut('doce trescientos cuarenta y cinco seiscientos setenta y ocho'), { status: 'missing_dv', heard: '12.345.678' });
+  assert.deepEqual(spokenRut('RUN 12.345.678 guion dígito verificador cuatro'), { status: 'invalid', heard: '12.345.678-4' });
+  assert.equal(prepareLivePatientIntake({ rut: '12.345.678 guion dígito verificador cuatro' }, today).fields.rut, undefined);
+  assert.deepEqual(spokenRut('uno dos tres cuatro cinco seis siete ocho cuatro'), { status: 'invalid', heard: '12.345.678-4' });
+  assert.deepEqual(spokenRut('1 2 3 4 5 6 7 0 guion letra ka'), { status: 'ok', rut: '12.345.670-K' });
 });

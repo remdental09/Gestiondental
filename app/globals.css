@@ -359,7 +359,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-board { width: fit-content; margin-inline-start: auto; }
 .postit-board-grid {
   display: grid; grid-template-columns: repeat(var(--paper-count), minmax(0, 144px));
-  gap: 12px; align-items: start; padding: 7px 6px 8px;
+  gap: 18px 12px; align-items: start; padding: 7px 6px 8px;
 }
 .postit-card { width: 100%; min-height: 114px; }
 .postit-card-canvas { right: -20px; top: -110px; width: min(420px, calc(100vw - 24px)); }
@@ -402,7 +402,7 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .postit-more { display: block; margin: 5px 0 0 auto; padding: 4px 7px; color: #594775; font-size: 11px; font-weight: 600; text-decoration: underline; }
 @media (max-width: 767px) {
   .postit-board { width: 100%; margin-inline-start: 0; }
-  .postit-board-grid { grid-template-columns: repeat(var(--paper-count), minmax(0, 1fr)); max-width: 468px; gap: 10px; }
+  .postit-board-grid { grid-template-columns: repeat(var(--paper-count), minmax(0, 1fr)); max-width: 468px; gap: 16px 10px; }
   .postit-board-grid:has(> :only-child) { max-width: 158px; }
   .postit-board-grid:has(> :nth-child(2):last-child) { max-width: 316px; }
   .postit-card { min-height: 101px; }
@@ -425,3 +425,70 @@ input[data-slot="input"]:is([type="date"], [type="time"])::-webkit-date-and-time
 .niza-point { border-radius: 12px; animation: niza-point 2s ease-out 1; }
 @keyframes niza-point { 0% { box-shadow: 0 0 0 4px rgba(89, 71, 117, .55); } 100% { box-shadow: 0 0 0 4px rgba(89, 71, 117, 0); } }
 @media (prefers-reduced-motion: reduce) { .niza-point { animation: none; outline: 2px solid #594775; outline-offset: 2px; } }
+
+/* Lo que Niza va haciendo en el computador: puntero propio y marco de lo que pulsa o llena (lib/live-showcase.ts). */
+.niza-stop-layer { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; z-index: 2147483001; transform: translateX(-50%); }
+.niza-stop-layer button { pointer-events: auto; min-height: 44px; padding: 0 22px; border: 2px solid #fff; border-radius: 999px; background: #b42332; color: #fff; font-size: 15px; font-weight: 600; box-shadow: 0 6px 20px rgba(42, 37, 64, .4); cursor: pointer; }
+.niza-stop-layer button:focus-visible { outline: 3px solid #594775; outline-offset: 2px; }
+@media print { .niza-stop-layer { display: none; } }
+.niza-showcase { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; overflow: hidden; }
+.niza-pointer { position: absolute; left: 0; top: 0; transition: transform .17s ease-out; }
+.niza-pointer::before { content: ""; position: absolute; width: 22px; height: 26px; background: #594775; clip-path: polygon(0 0, 0 78%, 24% 60%, 42% 100%, 60% 92%, 43% 54%, 74% 54%); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
+.niza-pointer::after { content: "Niza"; position: absolute; left: 18px; top: 20px; padding: 1px 8px; border-radius: 999px; background: #594775; color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; }
+.niza-pointer[hidden] { display: none; }
+.niza-ring { position: absolute; left: 0; top: 0; border: 3px solid #594775; border-radius: 10px; box-shadow: 0 0 0 4px rgba(89, 71, 117, .22); }
+@media (prefers-reduced-motion: reduce) { .niza-pointer { transition: none; } }
+@media print { .niza-showcase { display: none; } }
+
+/* Dirección de recepción visible en las dos bandejas del menú. */
+.inbox-reception-email {
+  display: inline-block;
+  margin-top: 3px;
+  color: #ffe0b5;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  animation: inbox-email-bounce 4s ease-in-out infinite;
+}
+@keyframes inbox-email-bounce {
+  0%, 12%, 24%, 100% { transform: translateY(0); }
+  6% { transform: translateY(-3px); }
+  18% { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inbox-reception-email { animation: none; }
+}
+
+/* Agenda al agendar citas */
+.appt-week-container {
+  container-type: inline-size;
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+  border: 1px solid #e9e0d8;
+  border-radius: .5rem;
+  background: white;
+  padding: .5rem;
+}
+.appt-week-dayPicker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .2rem; }
+.appt-week-grid { display: flex; min-width: 0; }
+.appt-week-gutter { width: 3.5rem; flex: none; color: #625d70; font-size: .7rem; font-variant-numeric: tabular-nums; }
+.appt-week-header { height: 2.5rem; display: flex; align-items: center; justify-content: center; gap: .2rem; font-size: .8rem; font-weight: 600; color: #594775; }
+.appt-week-tick { position: absolute; right: .4rem; line-height: 1; white-space: nowrap; }
+.appt-week-tick:not(:first-child) { transform: translateY(-50%); }
+.appt-week-columns { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.appt-week-column { display: none; min-width: 0; }
+.appt-week-activeColumn { display: block; }
+.appt-week-dayGrid { position: relative; display: block; width: 100%; text-align: left; border-radius: .3rem; background-color: #fdfbf9; box-shadow: inset 0 0 0 1px #e9e0d8; cursor: crosshair; }
+.appt-week-selectedGrid { background-color: #fbf8f6; box-shadow: inset 0 0 0 1px #bcb7d0; }
+.appt-week-event, .appt-week-block { position: absolute; left: 2px; right: 2px; display: flex; flex-direction: column; overflow: hidden; border-radius: .25rem; padding: 1px .3rem; line-height: 1.2; pointer-events: none; }
+.appt-week-event { background: #cfd8e8; color: #1f2a44; font-size: .78rem; font-weight: 600; }
+.appt-week-eventTime { font-size: .68rem; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.appt-week-eventTitle, .appt-week-blockText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appt-week-block { background: #f8dede; color: #791b22; font-size: .75rem; font-weight: 600; border: 1px solid #e9a4a4; }
+@container (min-width: 52rem) {
+  .appt-week-dayPicker { display: none; }
+  .appt-week-columns { grid-template-columns: repeat(var(--days), minmax(0, 1fr)); gap: 2px; }
+  .appt-week-column { display: block; }
+}

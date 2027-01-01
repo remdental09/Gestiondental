@@ -5,9 +5,9 @@ import { normalize, wer, termRecall, extractTeeth, toothAccuracy, scoreOne, buil
 
 const guion = JSON.parse(readFileSync(new URL("./stt-bench/guion.json", import.meta.url), "utf8"));
 
-test("guion: 40 dictados con id único, texto y términos", () => {
-  assert.equal(guion.dictados.length, 40);
-  assert.equal(new Set(guion.dictados.map((d) => d.id)).size, 40);
+test("guion: 46 dictados con id único, texto y términos", () => {
+  assert.equal(guion.dictados.length, 46);
+  assert.equal(new Set(guion.dictados.map((d) => d.id)).size, 46);
   for (const d of guion.dictados) {
     assert.ok(d.texto.length > 80, d.id);
     assert.ok(d.terminos.length >= 4, d.id);

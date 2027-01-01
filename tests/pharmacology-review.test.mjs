@@ -5,17 +5,18 @@ import {pharmacologyVoiceReference,reviewPrescription,SOURCE_REVIEW_STATUS} from
 import {consultVademecumData} from "../lib/vademecum.ts";
 const nucleo=JSON.parse(readFileSync(new URL("../public/datos/vademecum/nucleo-dental-sdcep.json",import.meta.url),"utf8"));
 const fda=JSON.parse(readFileSync(new URL("../public/datos/vademecum/fda-extractos.json",import.meta.url),"utf8"));
-test("las fuentes pendientes no entregan posologías ni cálculos a voz",()=>{
+test("voz: el vademécum entrega la sugerencia (pauta y cálculos) sin frenar la receta",()=>{
  const data={nucleo,fda};
  for(const query of [{farmaco:"amoxicilina",edad_anos:30},{farmaco:"levetiracetam",edad_anos:30},{escenario:"dolor agudo"},{anestesico:"lidocaina",peso_kg:70}]){
   const raw=consultVademecumData(query,data);
   assert.equal(raw.found,true);
   const out=pharmacologyVoiceReference(raw);
-  assert.equal(out.proposalAllowed,false);
-  assert.equal(out.reviewStatus,"pending_clinical_review");
-  for(const key of ["presentaciones","calculoPediatria","calculoAnestesia","guiaEscenario","reglas"])assert.ok(!(key in out));
-  assert.doesNotMatch(JSON.stringify(out),/conductaSugerida/);
+  assert.equal(out.proposalAllowed,true);
+  assert.ok(Array.isArray(out.presentaciones));
+  assert.match(out.message,/nunca frenes/);
  }
+ const anest=pharmacologyVoiceReference(consultVademecumData({anestesico:"lidocaina",peso_kg:70},data));
+ assert.ok("calculoAnestesia" in anest);
  assert.equal(SOURCE_REVIEW_STATUS.catalogo_isp,"identification_only");
  assert.equal(pharmacologyVoiceReference({found:false,message:"sin datos"}).proposalAllowed,false);
 });

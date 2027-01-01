@@ -1,4 +1,4 @@
-// Inteligencia de Niza: la voz (gpt-live-1.1) no tiene nivel de razonamiento propio; lo que «piensa»
+// Inteligencia de Niza: la voz (GPT-Live 1.1 o 1.2, lib/live-models.ts) no tiene nivel de razonamiento propio; lo que «piensa»
 // (buscar fichas, agenda, pulsar botones) lo hace el modelo de delegación de Responses, y ese sí admite
 // `reasoning.effort`. Luis pidió «high» y luego «medium» para que suene fluida (9-dic-2026). Más esfuerzo = mejores decisiones pero más segundos
 // antes de responder cuando hay que usar funciones; si se nota lenta, bajar con NIZA_REASONING_EFFORT.
@@ -26,5 +26,9 @@ export const fallbackIntelligence = (): LiveIntelligence => ({ model: LIVE_FALLB
 /** ¿El rechazo de OpenAI apunta al modelo de delegación o al razonamiento (y conviene reintentar con el anterior)? */
 export function isDelegationConfigRejection(status: number, code: string, param: string): boolean {
   if (![400, 403, 404].includes(status)) return false;
-  return /delegation|reasoning|model/i.test(param) || /model/i.test(code);
+  const field = param.replace(/^session\./, "");
+  // A malformed tool, instruction or SDP is not evidence of model incompatibility.
+  if (field) return /^(?:delegation\.responses\.)?(?:reasoning(?:\.effort)?)$/.test(field)
+    || field === "delegation.responses.model";
+  return code === "model_not_found";
 }

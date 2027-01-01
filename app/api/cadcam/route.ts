@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const patientId = Number(new URL(request.url).searchParams.get("patientId"));
   if (!Number.isSafeInteger(patientId) || patientId < 1) return fail("Paciente no válido.");
   const rows = await env.DB.prepare(`SELECT ${CADCAM_COLUMNS} FROM cadcam_files WHERE owner_id = ? AND patient_id = ? ORDER BY id DESC`).bind(ownerId, patientId).all<CadcamRow>();
-  return Response.json({ items: rows.results.map(cadcamItem) }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ patientId, items: rows.results.map(cadcamItem) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 /**
