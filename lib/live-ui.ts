@@ -1,5 +1,5 @@
 import { trackUiInterrupt } from "./live-ui-wait.ts";
-import { observeDomRescue } from "./live-dom-rescue.ts";
+import { observeDomRescue, readDomView } from "./live-dom-rescue.ts";
 import { roomToScroll } from "./live-dialog-state.ts";
 import { mixedRutLabel, patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
@@ -531,7 +531,7 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   const interrupted=trackUiInterrupt();
   const result=await executeUi(name,args,approved);
-  return approved ? result : observeDomRescue(name,args,result,activeDialog,interrupted);
+  return approved ? result : observeDomRescue(name,args,result,topLayer,interrupted);
 }
 
 async function executeUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
@@ -858,7 +858,7 @@ async function runFillForm(args: Record<string, unknown>): Promise<UiResult> {
   };
 }
 
-export type ScreenDetails = { dialog?: string; panel?: string; tooth?: ScreenTooth; pendingFields: string[]; alerts: string[] };
+export type ScreenDetails = { domView?: ReturnType<typeof readDomView>; dialog?: string; panel?: string; tooth?: ScreenTooth; pendingFields: string[]; alerts: string[] };
 
 /**
  * Lo que la pantalla le está pidiendo al profesional: el diálogo abierto, los campos obligatorios vacíos o marcados
@@ -877,7 +877,8 @@ export function readScreenDetails(): ScreenDetails {
   const alerts = [...new Set(Array.from(scope.querySelectorAll<HTMLElement>('[role="alert"]')).filter(element => !own(element) && visible(element))
     .map(element => (element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean))].slice(0, 5);
   const panel = openPanel(), tooth = toothOnScreen();
-  return { ...(dialogTitle ? { dialog: dialogTitle } : {}), ...(panel ? { panel: panelTitle(panel) } : {}), ...(tooth ? { tooth: screenTooth(tooth) } : {}), pendingFields, alerts };
+  const domView=readDomView(()=>panel ?? dialog);
+  return { ...(domView ? {domView} : {}), ...(dialogTitle ? { dialog: dialogTitle } : {}), ...(panel ? { panel: panelTitle(panel) } : {}), ...(tooth ? { tooth: screenTooth(tooth) } : {}), pendingFields, alerts };
 }
 
 /**

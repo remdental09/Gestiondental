@@ -52,7 +52,7 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       </svg>
     </button>}
     <div role="status" className="font-semibold">
-      {!native&&<p>Rescate web automático por controles</p>}
+      {!native&&<p>Lectura automática de la página</p>}
       <p>{video}</p>
       {developer&&<p>{automatic?(active?"Respaldo automático activo en este equipo":"Respaldo automático pendiente"):active?"Respaldo activo hasta medianoche · Chile":"Respaldo desactivado"}</p>}
       {failure&&<p role="alert">{failure}</p>}
@@ -62,7 +62,7 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       {native&&<p className="mt-1">Autoriza el video en la barra de Windows. Solo ante atascos. Las capturas pueden incluir datos clínicos. Se cifran y conservan 7 días. El respaldo automático se renueva en esta cuenta y perfil de Windows hasta revocarlo.</p>}
       {native&&!automatic&&!active&&<button type="button" className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white"
         onClick={e=>{if(e.isTrusted)setFailure(rescue.windows.remember()?"":"Comprueba el permiso de video en Windows y el almacenamiento de este equipo.");}}>Autorizar respaldo automático en este equipo</button>}
-      {!native&&!active&&!asking&&!unavailable&&<p className="mt-1">Opcional. Niza ya puede localizar controles sin video. Al compartir la pestaña, la vista puede incluir datos clínicos. Capturas privadas cifradas por 7 días. Hasta medianoche de Chile o al salir o recargar.</p>}
+      {!native&&!active&&!asking&&!unavailable&&<p className="mt-1">Video opcional. Niza consulta primero la página. Al compartir la pestaña, la vista puede incluir datos clínicos. Capturas privadas cifradas por 7 días. Hasta medianoche de Chile o al salir o recargar.</p>}
       {native&&automatic?<button type="button" className="mt-1 min-h-8 font-semibold underline"
         onClick={()=>{rescue.stop();setFailure(rescue.windows.forget()?"":"No se pudo borrar el permiso. Desmarca el video en la barra de Windows.");}}>Revocar respaldo automático</button>:active||asking?<button type="button" className="mt-1 min-h-8 font-semibold underline"
         onClick={()=>rescue.deactivateDay()}>{asking?"Cancelar":native?"Desactivar respaldo":"Detener video y respaldo"}</button>:

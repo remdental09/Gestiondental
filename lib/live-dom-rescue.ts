@@ -12,13 +12,23 @@ const labels = new Set([
   "agenda", "ficha", "ficha clinica", "presupuesto", "presupuestos", "pagos",
   "periodontograma", "odontograma", "evoluciones", "imagenes", "imaginologia",
   "documentos", "dictar", "detener dictado", "iniciar dictado", "precio", "cantidad",
+  "inicio", "pacientes", "buscar paciente", "abrir ficha", "nueva ficha", "resumen", "anamnesis",
+  "evolucion", "nueva evolucion", "dictar nueva evolucion", "dictar evolucion", "diagnostico",
+  "receta", "recetas", "certificados", "ordenes", "documentos medicos", "pases", "examenes",
+  "mostrar imagenes", "ocultar imagenes", "subir imagenes", "archivos", "adjuntar", "radiografias",
+  "nuevo presupuesto", "agregar prestacion", "guardar presupuesto", "enviar al correo", "enviar",
+  "registrar pago", "abonar", "cartola", "pagos y abonos", "tratamientos", "implantologia",
+  "bloquear", "desbloquear", "bloquear agenda", "desbloquear agenda", "agendar", "nueva cita",
+  "programar proxima cita", "dia", "semana", "mes", "hoy", "calendario", "sala de espera",
+  "configuracion", "profesionales", "arancel", "aranceles", "laboratorio", "imprimir", "descargar",
+  "guardar borrador", "cerrar panel", "cerrar menu", "opciones", "aceptar cambios", "confirmar",
   "prestacion", "material", "descuento", "observaciones", "fecha", "hora"
 ]);
 function key(s: string) {
   return s.slice(0, 128).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/\s+/g, " ").trim();
 }
-const selectable = 'button,[role="button"],a[href],[role="tab"],[role="menuitem"],input:not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"],[role="textbox"],summary';
+const selectable = 'button,[role="button"],a[href],[role="tab"],[role="menuitem"],input:not([type="hidden"]):not([type="file"]),textarea,select,[role="combobox"],[role="textbox"],[role="switch"],[role="checkbox"],[role="radio"],[role="option"],[role="treeitem"],[role="gridcell"][tabindex],[data-tooth-cell],summary';
 const excluded = '[hidden],[inert],[aria-hidden="true"],[data-testid^="gpt-live"],[data-niza-private],[contenteditable="true"]';
 const privateArea = '[data-niza-private],input[type="password"],input[autocomplete~="one-time-code"]';
 
@@ -36,15 +46,36 @@ function anchor(el:HTMLElement, label:string, scope:HTMLElement) {
 
 function controlName(el:HTMLElement) {
   const field=el.matches('input,textarea,select,[role="combobox"],[role="textbox"]');
-  return key(el.getAttribute("aria-label") || el.title ||
-    (field ? el.getAttribute("placeholder") : el.textContent) || "");
+  const direct=el.getAttribute("aria-label");
+  if(direct)return key(direct);
+  const id=el.getAttribute("aria-labelledby")?.trim();
+  const byId=id && !/\s/.test(id) ? document.getElementById(id) : null;
+  const caption=field && "labels" in el ? (el as HTMLInputElement).labels?.[0] : null;
+  const label=byId || caption;
+  const text=label && !label.closest(excluded) && !label.matches("input,textarea,select") ?
+    label.textContent : "";
+  return key(text || el.title || (field ? el.getAttribute("placeholder") : el.textContent) || "");
 }
-function inspect(root: HTMLElement, target: string) {
+function inspect(root: HTMLElement, target: string, primary=false) {
   const controls: { control: string; matches: boolean; state: string; kind: string; zone: string; ref?: string }[] = [];
   const nodes = root.querySelectorAll<HTMLElement>(selectable);
-  for (let i = 0; i < Math.min(nodes.length, 400); i++) {
-    const el = nodes[i];
-    if (!el.isConnected || el.closest(excluded) || el.closest('dialog:not([open])')) continue;
+  // En listas largas el viewport puede empezar después del control 400.
+  // No recorrer geometría de toda la ficha para saber qué se ve.
+  let sample=Array.from({length:Math.min(nodes.length,400)},(_,i)=>nodes[i]);
+  if(primary && nodes.length>400) {
+    const hits=new Set<HTMLElement>();
+    for(let y=12;y<innerHeight;y+=Math.max(48,innerHeight/16))for(let x=16;x<innerWidth;x+=Math.max(84,innerWidth/12)){
+      const hit=document.elementFromPoint(x,y)?.closest<HTMLElement>(selectable);
+      if(hit && root.contains(hit))hits.add(hit);
+    }
+    sample=Array.from(new Set([...hits,...sample])).slice(0,400);
+  }
+  for (const el of sample) {
+    if (!el.isConnected || el.matches('input[type="file"],input[type="hidden"]') || el.closest(excluded) || el.closest('dialog:not([open])')) continue;
+    const name = controlName(el);
+    const label = labels.has(name) ? name : name === "×" || name === "✕" ? "×" : "";
+    const matches = !!target && name === target;
+    if (!label && !matches) continue;
     const box = el.getBoundingClientRect();
     const left = Math.max(0, box.left), top = Math.max(0, box.top);
     const right = Math.min(innerWidth, box.right), bottom = Math.min(innerHeight, box.bottom);
@@ -55,14 +86,11 @@ function inspect(root: HTMLElement, target: string) {
     }
     if (transparent) continue;
     const field = el.matches('input,textarea,select,[role="combobox"],[role="textbox"]');
-    const name = controlName(el);
-    const label = labels.has(name) ? name : name === "×" || name === "✕" ? "×" : "";
-    const matches = !!target && name === target;
-    if (!label && !matches) continue;
     const x = (left + right) / 2, y = (top + bottom) / 2;
     const front = document.elementFromPoint(x, y);
     const state = el.matches(":disabled") || el.closest('[aria-disabled="true"]') ? "deshabilitado"
       : !front || !el.contains(front) ? "cubierto" : "visible";
+    if(primary && state==="cubierto")continue;
     controls.push({
       control: label || "coincidencia exacta", matches, state,
       kind: field ? "campo" : el.matches('a[href]') ? "enlace" : "control",
@@ -72,7 +100,7 @@ function inspect(root: HTMLElement, target: string) {
     });
   }
   const rank = (c: typeof controls[number]) => c.matches ? 2 : /^(cerrar|×|volver|cancelar)/.test(c.control) ? 1 : 0;
-  return controls.sort((a,b) => rank(b) - rank(a)).slice(0, 12);
+  return controls.sort((a,b) => rank(b) - rank(a)).slice(0, primary ? 8 : 12);
 }
 
 function obstacle(tool:string,args:Record<string,unknown>,result:Record<string,unknown>) {
@@ -90,6 +118,32 @@ function scope(dialog:Dialog) {
   if (typeof document === "undefined" || document.hidden || !document.hasFocus() || window.top !== window ||
       document.querySelector(privateArea)) return;
   return dialog() ?? Array.from(document.querySelectorAll<HTMLElement>("dialog[open]")).at(-1) ?? document.body;
+}
+
+// Lectura normal de SpeakDent. Las referencias solo describen controles actuales.
+// No añadir a la ficha, al historial del paciente ni a métricas.
+export function readDomView(dialog:Dialog) {
+  try {
+    if(clinicalVoiceActive())return;
+    const root=scope(dialog);
+    if(!root || !root.isConnected || root.closest(excluded))return;
+    const controls=inspect(root,"",true).map(c=>({
+      control:c.control, kind:c.kind, ...(c.ref ? {ref:c.ref} : {state:c.state})
+    }));
+    if(!controls.length)return;
+    return {scope:root===document.body?"vista actual":"ventana activa",partial:true,controls};
+  } catch {return;}
+}
+
+// React puede reutilizar el mismo botón para otra acción mientras se mueve el cursor.
+// Un control relabelado exige una nueva lectura, incluso si conserva el identificador.
+export function domTargetChanged(ref:unknown,el:HTMLElement){
+  if(typeof ref!=="string")return false;
+  const seen=anchors.get(ref);
+  if(!seen)return false;
+  const name=controlName(el);
+  return elementForRef(ref)!==el || !el.isConnected || seen.parent.deref()!==el.parentElement ||
+    !seen.scope.deref()?.contains(el) || seen.label!==(name==="✕"?"×":name);
 }
 
 type Controls=ReturnType<typeof inspect>;
