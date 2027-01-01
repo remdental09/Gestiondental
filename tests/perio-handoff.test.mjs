@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {observePerioGate,perioGate} from "../lib/perio-handoff.ts";
+import {nizaInstructions} from "../lib/niza-instructions.ts";
+import {mobilePerioDirect,observePerioGate,perioGate} from "../lib/perio-handoff.ts";
 import {observeClinicalVoice,clinicalVoiceActive,takePeriodontalVoice} from "../lib/clinical-voice-owner.ts";
 import {libraryEvent,automaticGoal} from "../lib/niza-voice-library.ts";
 import {packRecording,readRecording,reviewOnly} from "../lib/niza-audio-incident.ts";
@@ -69,4 +70,31 @@ test("Solo se archiva audio autorizado después del recibo de la operación",asy
  assert.ok(events.some(e=>e.id===record.info.event.id));
  assert.ok(events.some(e=>e.points[0].stage==="audio_perio_archived"));
  assert.ok(!JSON.stringify(events).includes("tres"));
+});
+
+test("PC usa la guía. Android, iPhone e iPad mantienen la voz de Niza solo durante la sesión",()=>{
+ let active=true;
+ const off=observePerioGate(()=>({connected:active,input:null,output:null}));
+ try{
+  for(const ua of ["Windows NT 10.0","Macintosh; Intel Mac OS X"])assert.equal(mobilePerioDirect(ua,0),false);
+  for(const ua of ["Android 14","iPhone OS 17","iPad","Macintosh; Intel Mac OS X"]){
+    active=true;assert.equal(mobilePerioDirect(ua,5),true);
+    active=false;assert.equal(mobilePerioDirect(ua,5),false);
+  }
+ }finally{off();}
+ const starting=observePerioGate(()=>({connected:false,voiceBusy:true,input:null,output:null}));
+ try{assert.equal(mobilePerioDirect("Android",1),true);}finally{starting();}
+ assert.equal(mobilePerioDirect("iPhone",1),false);
+});
+test("La ruta persiste al cambiar de motor y no se impone al chat",()=>{
+ for(const engine of ["directo","clinico","todos"]){
+   const rules=perioPlatform=>nizaInstructions(engine,{engines:true,mode:"manos",perioPlatform},"");
+   assert.match(rules("pc"),/Deja las preguntas y mediciones a la guía local/);
+   assert.doesNotMatch(rules("pc"),/En móvil dirige tú/);
+   for(const platform of ["android","ios"]){
+     assert.match(rules(platform),/En móvil dirige tú el periodontograma/);
+     assert.doesNotMatch(rules(platform),/Deja las preguntas y mediciones a la guía local/);
+   }
+   assert.doesNotMatch(rules(undefined),/En móvil dirige tú|Deja las preguntas y mediciones/);
+ }
 });

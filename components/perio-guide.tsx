@@ -1,4 +1,5 @@
 "use client";
+import {mobilePerioDirect,directPerioHint,perioGate} from "@/lib/perio-handoff";
 import { voiceValues } from "@/lib/dictation/perio-voice";
 import { PerioSession } from "@/lib/perio-session";
 import { PerioTurn, isPerioResume } from "@/lib/perio-turn";
@@ -272,12 +273,17 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   }, []);
 
   const start = (mode: "all" | "from" | "only" = "all", pick?: number) => {
+    if(mobilePerioDirect()){setError(directPerioHint);return;}
+    if(stateRef.current&&!stateRef.current.done)return;
     stopAll();
     release.current=takePeriodontalVoice();
     if(!release.current){setError("Termina primero el otro dictado periodontal.");return;}
     const giveBack=release.current;
     try{session.current=new PerioSession();}catch{/* Diagnóstico opcional. */}
     release.current=()=>{giveBack();session.current?.close();session.current=null;};
+    if(perioGate(true)==="overlap"){
+      stopAll();setError("Niza sigue con audio activo. No se inició la guía.");return;
+    }
     const target = pick ?? selectedTooth;
     setError(""); setHeard(""); setSaved([]); muted.current = false; setRecords([]); setAlert("");
     const Recognition = recognizerClass();
@@ -352,6 +358,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
 
   const picked = selectedTooth ? formatFdi(selectedTooth) : "";
   if (!state) return <div className="mb-2 space-y-1.5">
+    {error&&<p role="status">{error}</p>}
     <div className="flex flex-wrap items-center gap-2">
       {selectedTooth && <Button type="button" onClick={() => start("only")} className="bg-[#594775] text-white hover:bg-[#4b3b62]" data-testid="perio-dictate-only"><Mic className="size-4" /> Dictar solo la pieza {picked}</Button>}
       <Button type="button" variant={selectedTooth ? "outline" : "default"} onClick={() => start("all")} className={selectedTooth ? "" : "bg-[#594775] text-white hover:bg-[#4b3b62]"} data-testid="perio-dictate-all"><Mic className="size-4" /> Dictar periodontograma completo</Button>

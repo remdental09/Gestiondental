@@ -1,4 +1,5 @@
 "use client";
+import {mobilePerioDirect,directPerioHint,perioGate} from "@/lib/perio-handoff";
 import {takePeriodontalVoice} from "@/lib/clinical-voice-owner";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
@@ -30,11 +31,13 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const result = phase === "review" ? parsePerioDictation(text, numbering) : null;
 
   const start = () => {
+    if(mobilePerioDirect()){setError(directPerioHint);return;}
     engine.current ??= createAudioTranscription();
     setError("");
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); setPhase("review"); return; }
     const giveBack=takePeriodontalVoice();
     if(!giveBack){setError("Termina primero el dictado guiado.");return;}
+    if(perioGate(true)==="overlap"){giveBack();setError("Niza sigue con audio activo. No se inició el dictado.");return;}
     release.current=giveBack;
     setPhase("starting");
     livePreview.reset();

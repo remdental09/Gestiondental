@@ -948,7 +948,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   useEffect(() => {
     const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); };
     window.addEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
-    const stopGate=observePerioGate(()=>({connected:voiceStatusRef.current==="connected",input:streamRef.current,output:remoteStreamRef.current}));
+    const stopGate=observePerioGate(()=>({
+      connected:voiceStatusRef.current==="connected"&&!textTransportRef.current,
+      voiceBusy:!textTransportRef.current&&["starting","connected","closing","unconfirmed"].includes(voiceStatusRef.current),
+      input:streamRef.current,output:remoteStreamRef.current
+    }));
     let waiting=false;
     const off=observeClinicalVoice(()=>{
       if(waiting&&!clinicalVoiceActive()&&voiceStatusRef.current==="connected")lastActivityAtRef.current=Date.now();

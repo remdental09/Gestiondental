@@ -191,7 +191,9 @@ export async function POST(request: Request) {
     const speakerLine = speakerInstruction(speaker) + (quiet ? QUIET_VOICE_INSTRUCTION : "") + numberingInstruction(numbering);
     const nizaInstructions = (...args: Parameters<typeof baseNizaInstructions>) =>
       baseNizaInstructions(...args) + "\n" + preferenceInstruction(personalPreferences) + "\n" + speakerLine;
-    const instructionOptions = { vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
+    const perioPlatform: "pc"|"android"|"ios" = input.enginePlatform==="android"||input.enginePlatform==="ios"||input.enginePlatform==="pc"
+      ?input.enginePlatform:device(request.headers.get("user-agent")??"",0).platform;
+    const instructionOptions = { perioPlatform, vademecum: vademecumOn, engines, mode: (body as Record<string, unknown>).mode === "pantalla" ? "pantalla" as const : "manos" as const };
     const now = new Date();
     const localDate = new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(now);
     const allTools = engines ? [...catalog, selectEngineFunction] : catalog;
