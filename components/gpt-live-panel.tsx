@@ -186,7 +186,7 @@ import { HANGUP_AFTER_VOICE_MS, HANGUP_GAP_MS, HANGUP_SETTLE_MS, HangUpListener,
 import { endsWithReturnToMic } from "@/lib/live-return-phrase";
 import { endsWithShowScreen, explicitMobileDisplay, showCurrentClinicalReview } from "@/lib/live-show-phrase";
 import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-background";
-import {routeEvolutionCall,decodeOrder,dispatchPlan,DispatchSignal,closeDispatch} from "@/lib/niza-dispatch";
+import {routeEvolutionCall,decodeOrder,dispatchPlan,DispatchSignal,closeDispatch,chatOrder} from "@/lib/niza-dispatch";
 import {executionPolicy, InterruptedEffects, TurnEffects, checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
 import {exactPromptAnswer, repeatProposal, writtenProposal, type WrittenOffer, settledContext, explicitPdfView, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem, sameUnlockAsked} from "@/lib/niza-coordination";
 import {reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
@@ -2593,6 +2593,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Quitar únicamente los datos redundantes cotejados con la revisión
               // local antes de comparar la propuesta en voz recuperada y en chat.
               if(clinicOperationsNames.has(item.name))callArgs=clinicOperations.current.confirmationArgs(callArgs);
+              if(startsInChat&&callArgs.confirmationId!==undefined)
+                callArgs=chatOrder(item.name,callArgs,chatOffer?.name===item.name||pendingVoiceConfirmation(item.name,callArgs));
               const requestedArgs=callArgs;
               let dispatch=dispatchPlan(item.name,parsedInput?callArgs:undefined);
               let policy=dispatch.policy;
@@ -5331,7 +5333,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 // La app quiso preguntar algo (confirm, prompt): no se hizo y la pregunta pasa a Niza para hacerla en voz alta.
                 const asked = voiceDialogOutcome(dialogs);
                 if (asked.question && !voiceApproved) {
-                  const offer=askVoiceConfirmation(item.name,navigationTool?scopeNavigation():callArgs,asked.question);
+                  const offer=askVoiceConfirmation(item.name,navigationTool ? scopeNavigation() : callArgs,asked.question);
                   promptId=asked.prompt?offer.confirmationId:undefined;
                   output=JSON.stringify(offer);
                 }

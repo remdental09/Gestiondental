@@ -4,7 +4,7 @@ import {checkUniversalCycle} from "../scripts/check-niza-universal.mjs";
 import {TurnEffects,InterruptedEffects} from "../lib/niza-execution.ts";
 import {NizaSpecialtyActions} from "../lib/live-specialty-actions.ts";
 import {resultPhase} from "../lib/niza-task.ts";
-import {closeDispatch} from "../lib/niza-dispatch.ts";
+import {chatOrder,closeDispatch} from "../lib/niza-dispatch.ts";
 import {emptyEndo,newCase} from "../lib/endodontics.ts";
 
 test("catálogo de diagnóstico completo en una sola pasada",()=>{
@@ -89,4 +89,14 @@ test("la consulta financiera no devuelve datos ni prepara cuotas de otra ficha",
    assert.equal(reply.reviewId,undefined);
    assert.ok(!JSON.stringify(reply).includes("Otra"));
  }
+});
+
+test("la clasificación se decide con los argumentos efectivos, sin prestar autorizaciones",()=>{
+ for(const [name,args] of [["make_budget",{save:true}],["fill_clinical_document",{email:true}],["manage_clinic_operations",{action:"apply"}],["save_budget_draft",{}]]){
+   const input={...args,confirmationId:"sin-pregunta"};
+   assert.equal(chatOrder(name,input,false),input);
+ }
+ const query={list:true,confirmationId:"inexistente"};
+ assert.deepEqual(chatOrder("fill_clinical_document",query,false),{list:true});
+ assert.deepEqual(chatOrder("show_app",query,true),query);
 });

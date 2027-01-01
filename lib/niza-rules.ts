@@ -61,7 +61,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id:"ciclo-universal-niza",tipo:"motor",motores:"base",
     orden:["corrige solo ese dato","retoma el cambio"],ejemplo:"Corrige solo ese dato y conserva el resto",
-    regla:"Crea o edita con el motor del área. Conserva lo demás. Para corregir una propuesta usa prepare con su reviewId, misma operación y solo los cambios. Nunca apliques la versión anterior. Tras una interrupción verifica antes de repetir.",
+    regla:"Crea o edita con el motor del área. Conserva lo demás. Si el gestor admite prepare, corrige con su reviewId, misma operación y solo los cambios. Nunca apliques la versión anterior. Tras una interrupción verifica antes de repetir.",
     codigo:{archivo:"lib/niza-dispatch.ts",contiene:"operationProof"},
     origen:{fecha:"2027-01-01",motivo:"34e4e0ad. Mantener la revisión precisa en voz y chat y cotejar el resultado también tras una interrupción."},
     prueba:"tests/niza-ciclo-universal.test.mjs",estado:"vigente",

@@ -47,6 +47,18 @@ export function dispatchPlan(name:string,input:Args|undefined){
     restoreOrder:!!input&&(policy.kind==="effect"||policy.kind==="draft")&&args.confirmationId===undefined};
 }
 
+// El catálogo admite un ID opcional incluso al consultar. En chat el modelo puede
+// copiar uno de otra orden. Descartarlo antes de interpretar el turno, nunca usarlo
+// como permiso. Una vista que realmente espera respuesta conserva su cotejo.
+export function chatOrder(name:string,args:Args,hasQuestion:boolean):Args{
+  if(hasQuestion||args.confirmationId===undefined||args.answer!==undefined)return args;
+  const {kind}=executionPolicy(name,args);
+  if(kind!=="read"&&kind!=="navigation")return args;
+  const clean={...args};
+  delete clean.confirmationId;
+  return clean;
+}
+
 // El registro de duplicados y la respuesta al modelo reciben el mismo comprobante.
 export function closeDispatch(output:string,expected:unknown,reservation?:{finish:(result:string)=>void},order?:{name:string;args:Args}){
   const scoped=checkReceipt(output,expected);

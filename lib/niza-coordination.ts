@@ -116,6 +116,9 @@ export function writtenProposal(o:WrittenOffer|undefined,id:unknown,reply:{turn:
 /** Identifica la propuesta sin conceder ni consumir el permiso. El llamador
  * comprueba por separado el turno, la ficha y lo que contestó el profesional. */
 export function repeatProposal(name:string,args:Args,offer:{id:string;name:string;args:Args;origin?:string}):Args&{confirmationId:string}|undefined {
+  // El descarte lleva la selección y las versiones de borrador resueltas por
+  // Smart Budget. No se puede reponer su permiso en un cambio de canal.
+  if(name==="discard_budget_draft")return;
   if(offer.name!==name||args.answer!==undefined||
      args.confirmationId!==undefined&&args.confirmationId!==offer.id)return;
   const exact={...offer.args,confirmationId:offer.id};
@@ -235,8 +238,11 @@ export class VoiceConfirmationTurns {
    * quien llama exige un «sí» claro y el ejecutor vuelve a cotejar. Otro dato u otra ficha es otra orden. */
   repeatedOrder(name:string,args:Args,patient:unknown):Args&{confirmationId:string}|undefined{
     const o=this.active();
-    if(!o?.origin||o.name!==name||o.origin.patient!==patient||args.answer!==undefined)return;
+    if(name==="discard_budget_draft"||!o?.origin||o.name!==name||o.origin.patient!==patient||args.answer!==undefined)return;
     if(args.confirmationId!==undefined&&!(name==="manage_clinic_operations"&&args.action==="prepare"))return;
+    // Cuando el ejecutor resolvió solo parte de una orden, sus argumentos
+    // de salida no expresan por sí solos lo que autorizó el profesional.
+    if(name!=="manage_clinic_operations"&&o.origin.key!==voiceActionKey(name,args))return;
     const exact=repeatProposal(name,args,{...o,origin:o.origin.key});
     if(exact)return exact;
     // Algunos ejecutores completan datos al leer la pantalla y vuelven a

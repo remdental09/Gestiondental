@@ -176,3 +176,18 @@ test("answer solo sirve para el texto pedido por un prompt de la aplicación, nu
     s.c.revoke();
   }
 });
+
+test("chat a voz · el descarte nunca reconstruye un permiso desde la selección restante",()=>{
+  const name="discard_budget_draft";
+  const exact={patientId:70,draftIds:["a"]};
+  for(const order of [exact,{patientId:70,draftIds:["a","b"]}]){
+    const s=open(name,exact,order,"¿Descarto el borrador A?");
+    s.deliver(70);s.next();
+    const offer={name,id:s.id,args:exact,origin:voiceActionKey(name,order)};
+    assert.equal(s.c.repeatedOrder(name,exact,70),undefined);
+    assert.equal(repeatProposal(name,exact,offer),undefined);
+    assert.equal(takeVoiceConfirmation(name,exact),false);
+    assert.ok(takeVoiceConfirmation(name,s.call));
+    assert.equal(takeVoiceConfirmation(name,s.call),false);
+  }
+});

@@ -6,8 +6,8 @@ const {build} = require("esbuild");
 const {chromium, devices} = require("playwright");
 const bundle = await build({
   stdin:{contents:`
-    import {checkUniversalCycle} from "./scripts/check-niza-universal.mjs";
-    window.checkUniversalCycle=checkUniversalCycle;
+    import {checkTariffCycle,checkUniversalCycle} from "./scripts/check-niza-universal.mjs";
+    Object.assign(window,{checkTariffCycle,checkUniversalCycle});
     import {checkBudgetEditCycle,checkBudgetReview} from "./scripts/check-niza-budget-edit-cycle.mjs";
     Object.assign(window,{checkBudgetEditCycle,checkBudgetReview});
     import {checkBudgetMail} from "./scripts/check-niza-budget-mail.mjs";
@@ -46,7 +46,8 @@ try {
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const coverage=await page.evaluate(()=>window.checkUniversalCycle());
     assert.ok(coverage.tools>140&&coverage.writes>40);
-    console.log(profile,"ciclo universal",coverage);
+    assert.equal(await page.evaluate(()=>window.checkTariffCycle()),2);
+    console.log(profile,"ciclo universal y alta corregida en voz y chat",coverage);
     assert.deepEqual(await page.evaluate(()=>window.checkBudgetReview()),{
       rows:1,amount:90000,tariff:120000,agreed:true,revoked:true,verified:1,unsupported:false
     },profile);
