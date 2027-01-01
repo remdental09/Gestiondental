@@ -15,6 +15,7 @@ jobs:
           node-version: '22'
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
+      - run: node --experimental-strip-types scripts/test-niza-voice-library-worker.mjs
       - name: Controles
         run: npm run check
       - name: Compilación

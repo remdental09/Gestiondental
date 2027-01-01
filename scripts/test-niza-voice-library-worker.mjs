@@ -6,7 +6,7 @@ import {recoveryWave} from "../lib/niza-transcript-recovery.ts";
 import {packRecording,readRecording} from "../lib/niza-audio-incident.ts";
 import {recordOperations} from "../app/niza-operations-db.ts";
 import {purgeLibrary,replayNight} from "../app/niza-replay.ts";
-const require=createRequire(import.meta.url),{Miniflare}=require("miniflare"),{build}=require("esbuild");
+const require=createRequire(import.meta.url),{Miniflare}=createRequire(require.resolve("wrangler"))("miniflare"),{build}=createRequire(require.resolve("wrangler"))("esbuild");
 const {outputFiles:[worker]}=await build({stdin:{contents:`import {POST} from "./app/api/live/voice-library/route";export default {fetch:r=>POST(r)};`,
   loader:"ts",resolveDir:process.cwd()},bundle:true,format:"esm",write:false,external:["cloudflare:workers","node:*"],plugins:[{name:"identity",setup(b){
     b.onResolve({filter:/app\/chatgpt-auth$/},()=>({path:"auth",namespace:"fixture"}));
@@ -49,6 +49,8 @@ try{
   assert.equal((await retry(pack(good,[link(bad)]))).status,200);
   assert.equal((await retry(pack(good))).status,409);
   assert.equal(await code("store",pack(bad),grant),200);
+  const objectVersions=async()=>(await BUCKET.list()).objects.map(o=>[o.key,o.etag]);
+  const beforeRead=await objectVersions();
   let s=await data("status");
   assert.equal(s.entries.length,2);assert.deepEqual(s.runs.map(r=>[r.id,r.manual]),[[good.id,false]]);
   assert.ok(!JSON.stringify(s).includes("Texto privado"));
@@ -56,6 +58,7 @@ try{
     assert.doesNotMatch(o.key+JSON.stringify(o.customMetadata??{})+Buffer.from(await (await BUCKET.get(o.key)).arrayBuffer()),/Texto privado|example\.invalid|RIFF/);
   const at=x=>({id:x.id,at:x.at});
   const opened=readRecording(new Uint8Array(await (await post("open",at(good))).arrayBuffer()),Date.now(),true);
+  assert.deepEqual(await objectVersions(),beforeRead,"Consultar y abrir no deben crear ni modificar objetos");
   assert.equal(opened.info.live,"Texto privado");assert.deepEqual(opened.info.links,[link(bad)]);
   assert.equal(await code("goal",{...at(bad),expected:"inventada"}),400);
   assert.equal(await code("goal",{...at(bad),expected:"mark_teeth"}),200);
