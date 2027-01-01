@@ -130,6 +130,7 @@ export function useReminders(enabled: boolean) {
 }
 
 /** Lee el aviso en voz alta con la voz del navegador (sin costo). Prefiere una voz en español. */
+import {speakClinical} from "@/lib/clinical-voice-owner";
 function speak(text: string) {
   try {
     const synth = window.speechSynthesis;
@@ -141,7 +142,7 @@ function speak(text: string) {
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? "es-CL";
     utterance.rate = 1;
-    synth.speak(utterance);
+    speakClinical(synth,utterance);
     return true;
   } catch { return false; }
 }

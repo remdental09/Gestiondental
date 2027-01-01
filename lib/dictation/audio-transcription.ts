@@ -1,6 +1,7 @@
 import { IS_IOS, type DictationHandlers, type TranscriptionEngine } from "./transcription.ts";
 import { AUDIO_CONFIG_TIMEOUT_MS, AUDIO_UPLOAD_TIMEOUT_MS } from "./audio-policy.ts";
 import { startRealtimePreview } from "./live-preview.ts";
+import { claimClinicalVoice } from "../clinical-voice-owner.ts";
 import { acquireMicStream, MIC_GUIDED_WARM_MS, releaseMicStream } from "../mic-stream.ts";
 import { TOOTH_ANSWER_SILENCE_MS, updateVoiceSilence, VOICE_ACTIVITY_THRESHOLD } from "./voice-answer.ts";
 
@@ -18,6 +19,7 @@ type PreviewRecognizer = {
 };
 
 type Session = {
+  releaseVoice?:()=>void;
   handlers: DictationHandlers; base: string; purpose?: "tooth_command"; /** El flujo guiado reabre el micrófono solo. */ guided: boolean; cancelled: boolean; stream?: MediaStream;
   recorder?: MediaRecorder; chunks: Blob[]; bytes: number; audio?: Blob;
   controller: AbortController; timer?: ReturnType<typeof setTimeout>; silenceTimer?: ReturnType<typeof setTimeout>;
@@ -133,6 +135,7 @@ export function createAudioTranscription(): TranscriptionEngine {
     session.audioContext = undefined;
     if (context && context.state !== "closed") void context.close().catch(() => {});
     // Al terminar de dictar el micrófono se apaga de inmediato (Luis, 22-dic-2026).
+    session.releaseVoice?.();
     releaseMicStream(session.stream, session.guided ? MIC_GUIDED_WARM_MS : 0);
   };
   const monitorSilence = (session: Session, stream: MediaStream, recorder: MediaRecorder, silenceMs: number) => {
@@ -227,6 +230,7 @@ export function createAudioTranscription(): TranscriptionEngine {
       abort();
       const session: Session = { handlers, base: base.trim(), purpose: options.purpose, guided: !!options.purpose || Number(options.stopOnSilenceMs) > 0, cancelled: false, chunks: [], bytes: 0, controller: new AbortController(), startedAt: 0 };
       current = session;
+      session.releaseVoice=claimClinicalVoice();
       handlers.onStatus?.("starting");
       void (async () => {
         try {

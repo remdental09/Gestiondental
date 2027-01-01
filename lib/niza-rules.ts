@@ -370,6 +370,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba:"tests/niza-learning.test.mjs",estado:"vigente",
   },
   {
+    id:"voz-periodontal-exclusiva",tipo:"motor",motores:"directo",
+    orden:["dictado periodontal","dictado guiado"],ejemplo:"Inicia el dictado periodontal",
+    regla:"Cede la voz a cada motor hablado de SpeakDent hasta que termine. Cerrar la vista ampliada no termina el examen. La opacidad de la encía no es una medición. Protege las ediciones pendientes.",
+    codigo:{archivo:"lib/clinical-voice-owner.ts",contiene:"takePeriodontalVoice"},
+    origen:{fecha:"2026-12-31",motivo:"Recorrido 4d635668. Interferencia durante el guiado periodontal y cierres sin verificar."},
+    prueba:"tests/niza-perio-voice-owner.test.mjs",estado:"vigente",
+  },
+  {
     id:"rescate-visual-pc",tipo:"motor",motores:"base",
     orden:["rescate visual","no encuentro el botón"],ejemplo:"No encuentro el botón en esta ventana",
     regla:"En PC usa find_ui_element por nombre y contexto. Exige referencia única vigente o pregunta. Video autorizado solo para orientarte. En navegador solo desarrolladores autorizan pestaña y respaldo por jornada. Minimizar conserva el permiso. Selector y transmisión siempre visibles. Al colgar corta el video. Windows requiere permiso de video y otro revocable para renovar respaldos. Un reintento de video en 12 s. El respaldo autorizado conserva la imagen inicial aunque falle el envío. Enseñar solo sugiere etiquetas. Respeta permisos y confirmaciones. No repitas escrituras ni envíos.",

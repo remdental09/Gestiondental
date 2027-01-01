@@ -1,4 +1,5 @@
 "use client";
+import {takePeriodontalVoice} from "@/lib/clinical-voice-owner";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
@@ -24,25 +25,29 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const [error, setError] = useState("");
   const { numbering } = useDentalNumbering();
   const [help, setHelp] = useState(false);
-  useEffect(() => () => engine.current?.abort(), []);
+  const release=useRef<(()=>void)|undefined>(undefined);
+  useEffect(() => () => {engine.current?.abort();release.current?.();}, []);
   const result = phase === "review" ? parsePerioDictation(text, numbering) : null;
 
   const start = () => {
     engine.current ??= createAudioTranscription();
     setError("");
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); setPhase("review"); return; }
+    const giveBack=takePeriodontalVoice();
+    if(!giveBack){setError("Termina primero el dictado guiado.");return;}
+    release.current=giveBack;
     setPhase("starting");
     livePreview.reset();
     engine.current.start(phase === "review" ? text : "", {
       onStatus: status => { if (status === "recording") setPhase("recording"); if (status === "transcribing") setPhase("transcribing"); },
       ...livePreview.handlers,
       onTranscript: heard => setText(heard),
-      onError: message => { setError(message); setPhase("review"); },
-      onEnd: () => setPhase("review"),
+      onError: message => { giveBack(); setError(message); setPhase("review"); },
+      onEnd: () => {giveBack();setPhase("review");},
     });
   };
   const stop = () => { setPhase("transcribing"); engine.current?.stop(); };
-  const discard = () => { engine.current?.abort(); setText(""); setError(""); setPhase("idle"); };
+  const discard = () => { engine.current?.abort();release.current?.(); setText(""); setError(""); setPhase("idle"); };
   const busy = phase === "starting" || phase === "transcribing";
 
   return <div data-back={phase === "starting" || phase === "recording" || phase === "transcribing" ? "retener" : undefined} className="mb-3 rounded-lg border border-[#e8ded6] bg-white p-2.5">

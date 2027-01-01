@@ -241,7 +241,7 @@ function FaceAndGum({ face, setFace, gumPct, setGumPct, label }: { face: ArchFac
       {(["vestibular", "lingual"] as const).map(option => <button key={option} type="button" aria-pressed={face === option} onClick={() => setFace(option)} className={`rounded-full px-4 py-1.5 font-medium transition-colors ${face === option ? "bg-[#594775] text-white" : "text-[#5b5769] hover:bg-[#f7f1eb]"}`}>{option === "vestibular" ? "Vestibular" : "Lingual / palatino"}</button>)}
     </div>
     <label className="flex items-center gap-2 text-xs text-[#5b5769]">Encía translúcida
-      <input type="range" min={0} max={100} value={gumPct} onChange={event => setGumPct(Number(event.target.value))} aria-label="Opacidad de la encía" className="w-32 accent-[#594775]" />
+      <input type="range" data-perio-opacity="" min={0} max={100} value={gumPct} onChange={event => setGumPct(Number(event.target.value))} aria-label="Opacidad de la encía" className="w-32 accent-[#594775]" />
     </label>
   </div>;
 }

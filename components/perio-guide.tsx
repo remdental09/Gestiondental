@@ -1,4 +1,5 @@
 "use client";
+import {takePeriodontalVoice,hidePeriodontalView} from "@/lib/clinical-voice-owner";
 import { isAndroid } from "@/lib/android-back";
 import { acquireMicStream, releaseMicHold, releaseMicStream } from "@/lib/mic-stream";
 import { AUDIO_CONFIG_TIMEOUT_MS } from "@/lib/dictation/audio-policy";
@@ -27,8 +28,9 @@ const stepLabel = (state: GuideState, tooth: number) => state.step === "await" ?
  * Dictado guiado del periodontograma: la aplicación anuncia la pieza y el paso en voz alta, escucha la respuesta
  * y avanza sola. Solo llena el examen en curso; no escribe en la evolución ni guarda.
  */
-export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onApply, onFocus, onAbsent, onMarkAbsent, onLive }: {
+export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onApply, onFocus, onAbsent, onMarkAbsent, onLive, onHideTooth }: {
   ref?: Ref<PerioGuideHandle>;
+  onHideTooth?: (tooth:number)=>void;
   statuses: Record<number, string>; clinicianName?: string; /** Pieza marcada en la arcada: se puede dictar solo ella o desde ella en adelante. */ selectedTooth?: number;
   onApply: (result: PerioDictationResult) => void;
   onFocus: (tooth: number, face: "vestibular" | "lingual") => void;
@@ -49,6 +51,8 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   const recognizer = useRef<Recognizer | null>(null);
   const speaking = useRef(false);
   const active = useRef(false);
+  const release=useRef<(()=>void)|undefined>(undefined);
+  const speechEpoch=useRef(0);
   /** Con ruido o varias voces la escucha queda detenida hasta que el clínico la reanude o escriba el valor. */
   const muted = useRef(false);
   const firstName = (clinicianName ?? "").replace(/^(dr|dra|doctor|doctora)\.?\s+/i, "").trim().split(/\s+/)[0] ?? "";
@@ -99,6 +103,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     if (!clip.current.recorder) startClip();
   }, [startClip]);
   const speak = useCallback((text: string, then: () => void, shown = text) => {
+    const epoch=++speechEpoch.current;
     setSaid(shown);
     const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
     if (voiceOffRef.current || !lines.length || typeof window === "undefined" || !("speechSynthesis" in window)) { then(); return; }
@@ -112,10 +117,10 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     const voice = pickLatinVoice(synth.getVoices());
     let finished = false, stopped = false;
     // Pausa breve tras la voz antes de volver a escuchar, para no captar el final de la frase.
-    const finish = () => { if (finished) return; finished = true; stopped = true; setTimeout(() => { speaking.current = false; then(); }, 300); };
+    const finish = () => { if (finished) return; finished = true; stopped = true; setTimeout(() => { if(epoch===speechEpoch.current){ speaking.current = false; then(); } }, 300); };
     // Cada frase se dice por separado, con una pausa: la confirmación del valor no se mezcla con la pregunta siguiente.
     const sayLine = (index: number) => {
-      if (stopped) return;
+      if (stopped||epoch!==speechEpoch.current) return;
       if (index >= lines.length) { finish(); return; }
       const utterance = new SpeechSynthesisUtterance(lines[index]);
       if (voice) { utterance.voice = voice; utterance.lang = voice.lang; } else utterance.lang = "es-MX";
@@ -144,11 +149,13 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
     if (out.state.done) { active.current = false; try { recognizer.current?.abort(); } catch { /* nada que detener */ } setListening(false); }
     if (out.records?.length || out.alert) { setRecords(out.alert ? [] : out.records ?? []); setAlert(out.alert ?? ""); setRecordId(id => id + 1); }
     else if (out.state.index !== prev?.index || out.state.pos !== prev?.pos || out.state.step !== prev?.step) setAlert("");
-    if (out.say) speak(out.spoken ?? out.say, listen, out.say); else listen();
+    const after=()=>{if(out.state.done){release.current?.();release.current=undefined;}else listen();};
+    if (out.say) speak(out.spoken ?? out.say, after, out.say); else after();
   }, [dropClip, listen, onAbsent, onApply, onFocus, speak]);
   const hear = useCallback(async (utterance: string, typed = false) => {
     const current = stateRef.current;
     if (!current || current.done) return;
+    if(hidePeriodontalView(utterance)&&onHideTooth){onHideTooth(current.order[current.index]);dropClip();listen();return;}
     setHeard(utterance);
     const out = guideHear(current, utterance, firstName, typed, numbering);
     // El navegador no dio una medida válida: se intenta una vez con la transcripción de OpenAI de ese mismo fragmento.
@@ -176,7 +183,7 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
       if (stateRef.current !== current) return;
     }
     settle(out);
-  }, [firstName, numbering, settle, takeClip]);
+  }, [firstName, numbering, settle, takeClip, onHideTooth, dropClip, listen]);
   const authorize = useCallback((tooth: number) => {
     const current = stateRef.current;
     if (!current || current.done) return false;
@@ -189,6 +196,8 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
   useEffect(() => { hearRef.current = hear; }, [hear]);
 
   const stopAll = useCallback(() => {
+    speechEpoch.current++;
+    release.current?.();release.current=undefined;
     active.current = false;
     try { recognizer.current?.abort(); } catch { /* nada que detener */ }
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -219,22 +228,24 @@ export function PerioGuide({ ref, statuses, clinicianName, selectedTooth, onAppl
 
   const start = (mode: "all" | "from" | "only" = "all", pick?: number) => {
     stopAll();
+    release.current=takePeriodontalVoice();
+    if(!release.current){setError("Termina primero el otro dictado periodontal.");return;}
     const target = pick ?? selectedTooth;
     setError(""); setHeard(""); setSaved([]); muted.current = false; setRecords([]); setAlert("");
     const Recognition = recognizerClass();
     if (Recognition) {
       const instance = new Recognition();
       instance.lang = "es-CL"; instance.continuous = true; instance.interimResults = false;
-      instance.onresult = event => { for (let i = event.resultIndex; i < event.results.length; i++) if (event.results[i].isFinal && !speaking.current) hearRef.current(event.results[i][0].transcript); };
-      instance.onend = () => { setListening(false); if (active.current && !speaking.current && !muted.current) setTimeout(() => { if (active.current && !speaking.current && !muted.current) { try { instance.start(); setListening(true); } catch { /* ya escucha */ } } }, 150); };
-      instance.onerror = event => { if (event.error === "not-allowed" || event.error === "service-not-allowed") { setError("El navegador no autorizó el micrófono. Puedes escribir las respuestas abajo."); active.current = false; } };
+      instance.onresult = event => { if(recognizer.current!==instance||!active.current)return; for (let i = event.resultIndex; i < event.results.length; i++) if (event.results[i].isFinal && !speaking.current) hearRef.current(event.results[i][0].transcript); };
+      instance.onend = () => { setListening(false); if (active.current && !speaking.current && !muted.current) setTimeout(() => { if (recognizer.current===instance && active.current && !speaking.current && !muted.current) { try { instance.start(); setListening(true); } catch { /* ya escucha */ } } }, 150); };
+      instance.onerror = event => { if(recognizer.current!==instance||!active.current)return; if (event.error === "not-allowed" || event.error === "service-not-allowed") { setError("El navegador no autorizó el micrófono. Puedes escribir las respuestas abajo."); active.current = false; release.current?.();release.current=undefined; } };
       recognizer.current = instance;
     } else setError("Este navegador no reconoce voz en vivo (funciona en Chrome). Puedes escribir las respuestas abajo o usar el dictado libre.");
     const begin = guideStart(statuses, firstName, mode === "all" ? undefined : target, mode === "only");
     stateRef.current = begin.state; setState(begin.state);
     active.current = !begin.state.done && Boolean(Recognition);
     if (!begin.state.done) onFocus(begin.state.order[begin.state.index], "vestibular");
-    speak(begin.say, listen);
+    speak(begin.say, ()=>{if(active.current)listen();else{release.current?.();release.current=undefined;}});
     if (active.current) void prepareClip();
   };
   useEffect(() => { startRef.current = start; });
