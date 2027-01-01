@@ -106,7 +106,10 @@ export function FlowEvidence({flow}:{flow:string}){
   useEffect(()=>{
     const controller=new AbortController(),signal=controller.signal;
     void call("evidence",{id:flow},signal).then(res=>res.json()).then(value=>{
-      if(!signal.aborted)setData(value);
+      if(signal.aborted)return;
+      const data=value as {entries:Item[];runs:Run[]};
+      if(!Array.isArray(data?.entries)||!Array.isArray(data?.runs))throw Error();
+      setData(data);
     }).catch(err=>{
       if(!signal.aborted)setError(err.message==="403"?"Audio privado no disponible para esta sesión.":"No se pudo consultar el audio del recorrido.");
     });
