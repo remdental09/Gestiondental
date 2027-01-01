@@ -68,3 +68,34 @@ test("El comparador conserva el cierre tardío, transmite el segmento completo y
  assert.deepEqual([...new Set(sent)],["session.start","session.input_audio.append","session.close"]);
  assert.deepEqual(decisions,[["mark_teeth","{}","corrección","inicio",false,false]]);
 });
+
+import {libraryOwner,libraryVault,readExamples,syncExamples} from "../app/niza-replay.ts";
+test("Consultar y descifrar una grabación no sincroniza, ni siquiera con ejemplos pendientes",async()=>{
+ const objects=new Map(),writes=[];
+ const bucket={
+  async put(key,value,opts){
+    writes.push(key);
+    const blob=new Blob([value]);
+    objects.set(key,{key,customMetadata:opts?.customMetadata,arrayBuffer:()=>blob.arrayBuffer()});return true;
+  },
+  get:async key=>objects.get(key),
+  list:async({prefix})=>({objects:[...objects.values()].filter(o=>o.key.startsWith(prefix))}),
+  delete:assert.fail
+ };
+ const secret=crypto.randomUUID(),owner=await libraryOwner("local");
+ const vault=await libraryVault({BUCKET:bucket,SESSION_SECRET:secret},owner);
+ const {event,bytes}=await sample(1);
+ assert.ok(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:"pc",reply:"0"}));
+ writes.length=0;
+ const data=await readExamples(bucket,owner,vault);
+ assert.equal(data.pending.length,1);
+ assert.equal(data.runs[0].expected,event.tool);
+ assert.deepEqual(await vault.open(data.entries[0]),bytes);
+ const other=await libraryVault({BUCKET:bucket,SESSION_SECRET:secret},await libraryOwner("other"));
+ assert.equal(await other.open(event),null);
+ assert.deepEqual(writes,[]);
+ await syncExamples(bucket,owner,vault);
+ assert.equal(writes.length,1);
+ assert.equal((await readExamples(bucket,owner,vault)).pending.length,0);
+ assert.equal(writes.length,1);
+});
