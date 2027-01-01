@@ -99,9 +99,9 @@ test("una consulta clínica por ID no mueve la pantalla; lo guardado sí se mues
 
 test("detener mientras el puntero viaja anula el clic, aunque se reanude enseguida", async () => {
   const saved = Object.fromEntries(["document", "window", "requestAnimationFrame", "cancelAnimationFrame"].map(key => [key, globalThis[key]]));
-  const node = () => ({ style: {}, hidden: false, isConnected: true, setAttribute() {}, appendChild() {}, remove() {}, contains: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) });
+  const node = () => ({ style: {}, dataset: {}, replaceChildren() {}, hidden: false, isConnected: true, setAttribute() {}, appendChild() {}, remove() {}, contains: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) });
   Object.assign(globalThis, {
-    document: { createElement: node, body: node(), elementFromPoint: () => null },
+    document: Object.assign(new EventTarget(), { createElement: node, body: node(), elementFromPoint: () => null }),
     window: { innerWidth: 1366, innerHeight: 768, matchMedia: () => ({ matches: false }) },
     requestAnimationFrame: () => 1, cancelAnimationFrame: () => undefined,
   });

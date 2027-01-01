@@ -1,4 +1,5 @@
 // Solo se observan controles en el documento actual. No se capturan imágenes ni valores de campos.
+import {trackUiInterrupt} from "./live-ui-wait.ts";
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 
 function painted(node:HTMLElement){
@@ -23,6 +24,8 @@ export function editorInFront(key:string,doc:Document=document){
 }
 
 export async function verifyEditor(key:string,current:()=>boolean,timeout=2400){
+  // Mostrar un borrador puede abrir su ficha durante la espera. La vigencia la
+  // decide su propia operación. El cambio de vista solo cancela los gestos anteriores.
   const end=Date.now()+timeout;
   let seen=false;
   while(current()){
@@ -38,7 +41,7 @@ export async function verifyEditor(key:string,current:()=>boolean,timeout=2400){
 // El atributo data-state cambia al INICIO de la animación. Esperar al desmontaje o al ocultamiento
 // efectivo del elemento. Una nueva instancia del mismo editor o PDF tampoco acredita el cierre.
 export function watchWindow(node:HTMLElement){
-  const doc=node.ownerDocument;
+  const doc=node.ownerDocument, interrupted=trackUiInterrupt();
   const keys=["data-niza-budget-editor","data-budget-id","id"];
   const attr=keys.find(k=>node.getAttribute(k));
   const value=attr&&node.getAttribute(attr);
@@ -46,6 +49,7 @@ export function watchWindow(node:HTMLElement){
     const end=Date.now()+timeout;
     let gone=false;
     do{
+      if(interrupted())return false;
       const matches=doc&&attr&&value?(attr==="id"?[doc.getElementById(value)]:
         Array.from(doc.querySelectorAll<HTMLElement>(attr==="data-budget-id"?"[data-budget-print-dialog][data-budget-id]":"[data-niza-budget-editor]"))):[];
       const replacement=matches.some(other=>other&&other!==node&&attr&&other.getAttribute(attr)===value&&painted(other));

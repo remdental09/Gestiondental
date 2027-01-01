@@ -6,6 +6,9 @@ const {build} = require("esbuild");
 const {chromium, devices} = require("playwright");
 const bundle = await build({
   stdin:{contents:`
+    import {checkDomRecovery} from "./scripts/check-niza-dom-recovery.mjs";
+    import {checkWebContinuity} from "./scripts/check-niza-web-continuity.mjs";
+    Object.assign(window,{checkDomRecovery,checkWebContinuity});
     import {runLiveComputer} from "./lib/live-computer";
     import {runLiveUi} from "./lib/live-ui";
     import {claimClinicalVoice} from "./lib/clinical-voice-owner";
@@ -61,6 +64,10 @@ try {
       assert.equal(control.ref,undefined);
     }
     console.log("OK rescate DOM",profile,data.map.controls.length);
+    await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1">');
+    await page.evaluate(()=>window.checkDomRecovery());
+    await page.evaluate(()=>window.checkWebContinuity());
+    console.log("OK interrupción y reanudación web",profile);
     await page.close();
   }
 } finally {await browser.close();}

@@ -11,6 +11,7 @@ export function view(section:string,tab:string){
 }
 export const dialogs=[
  ["[data-niza-budget-editor]","Ventana de presupuesto"],
+ ['[aria-labelledby="perio-tooth-title"]',"Ventana periodontal"],
  ['[data-testid="appt-dialog"]',"Cita"],
  ['[data-testid="appointment-mail-dialog"]',"Correo de cita"],
  ['[data-testid="clinical-review"]',"Revisión"],
@@ -89,6 +90,7 @@ export type Guide={id:string,enabled:boolean,approvedAt:number,steps:Transition[
 // Nunca aceptar identificadores del DOM, contenido del formulario ni selectores libres.
 function validTransition({from,dialog,control,expect}:Transition){
  if(!pages.includes(from)||!navigation.includes(control))return false;
+ if(dialog==="Ventana periodontal"&&from!=="Ficha · periodontograma")return false;
  if(dialog!=="")return knownDialogs.includes(dialog)&&control==="Cerrar"&&expect===dialog+" cerrada";
  if(control==="Mostrar borrador"||control==="Nuevo presupuesto")return expect==="Ventana de presupuesto abierta";
  return pages.includes(expect)&&from!==expect&&(control==="Volver"||normal(control)===normal(expect.replace(/^Ficha · /,"")));
@@ -148,6 +150,55 @@ export function strategy(run:Run):Transition[]{
   else if(code==="Ventana abierta"||code==="Ventana cerrada")break;
  }
  return steps;
+}
+
+// Reproducir en memoria únicamente las transiciones tipificadas. A diferencia
+// de strategy, no deduplicar ni saltar un control fallido antes de otro intento.
+type Replay={at:number;matched:number;total:number;expected?:string;observed?:Step};
+export function replayGuide(guide:Guide,attempt:Run):Replay|undefined{
+ if(!guide.enabled||attempt.actor!=="Niza"||attempt.partial)return;
+ const steps=cleanSteps(guide.steps);
+ if(!steps||!attempt.steps.length||attempt.steps.length>=limit)return;
+ const events=attempt.steps.filter(s=>s.code!=="Desplazamiento"&&s.code!=="Señal de Niza");
+ let i=0,from=events[i++]?.code,dialog="";
+ const first=steps[0];
+ if(from!==first.from)return;
+ if(events[i]?.code==="Borrador en pausa")i++;
+ if(first.dialog){
+  if(events[i++]?.code!==first.dialog+" abierta")return;
+  dialog=first.dialog;
+ }
+ const control=(s?:Step)=>s?.code.replace(/^Control · /,"");
+ // No atribuir a esta guía otra operación que parte de la misma pantalla.
+ if(control(events[i])!==first.control)return;
+ const report=(matched:number,expected?:string,observed?:Step):Replay=>
+  ({at:attempt.at,matched,total:steps.length,expected,observed});
+ for(const [n,step] of steps.entries()){
+  if(n>0){
+   // Cambios del formulario entre dos transiciones no verifican sus valores.
+   while(["Campo editado","Selección","Valor modificado","Fila añadida","Fila retirada","Borrador fuera de pausa"].includes(events[i]?.code))i++;
+  }
+  if(step.from!==from||step.dialog!==dialog)return report(n,step.dialog||step.from,events[i]);
+  const click=events[i++],effect=events[i++];
+  if(control(click)!==step.control)return report(n,step.control,click);
+  if(effect?.code!==step.expect||effect.ms<click.ms||effect.ms-click.ms>5000)
+   return report(n,step.expect,effect);
+  if(dialog)dialog="";
+  else if(pages.includes(effect.code))from=effect.code;
+  else dialog=effect.code.replace(/ abierta$/,"");
+ }
+ if(steps.at(-1)?.expect==="Ventana de presupuesto cerrada"&&events[i]?.code==="Borrador en pausa")i++;
+ if(events[i])return report(steps.length,"fin de la guía",events[i]);
+ return report(steps.length);
+}
+
+// Los intentos se leen ya saneados de esta pestaña. No se guarda, envía,
+// habilita ni ejecuta nada al comprobar una guía de la cuenta.
+export function latestReplay(guide:Guide,runs:Run[]){
+ for(const attempt of runs){
+  const result=replayGuide(guide,attempt);
+  if(result)return result;
+ }
 }
 export const guideKey="niza.demo.approved.v1",runKey="niza.demo.v1";
 export function approved(runs:Run[],raw:string|null,now:number){
@@ -233,7 +284,8 @@ export function conDemostracion(tool:string,output:string,developer:boolean,args
   if(!step)return output;
   const controls=Array.from((open[0]??document).querySelectorAll('button,a,[role="tab"],[role="button"]')).filter(el=>
    visible(el)&&!el.closest('[data-demo-control],[data-testid^="gpt-live"]')&&
-   !el.matches(':disabled,[aria-disabled="true"]')&&normal(el.getAttribute("aria-label")||el.textContent||"")===normal(step.control));
+   !el.matches(':disabled,[aria-disabled="true"]')&&normal(el.getAttribute("aria-label")||el.textContent||"")===
+    normal(dialog==="Ventana periodontal"?"Cerrar ventana periodontal":step.control));
   if(controls.length>1)return output;
   const box=controls[0]?.getBoundingClientRect();
   const hit=box&&document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
