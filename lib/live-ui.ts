@@ -1,4 +1,5 @@
-import { withDomRescue } from "./live-dom-rescue.ts";
+import { trackUiInterrupt } from "./live-ui-wait.ts";
+import { observeDomRescue } from "./live-dom-rescue.ts";
 import { roomToScroll } from "./live-dialog-state.ts";
 import { mixedRutLabel, patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
@@ -474,6 +475,7 @@ async function foldSection(button: HTMLElement): Promise<UiResult & { title: str
 }
 
 async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, approved: boolean): Promise<UiResult & { title: string }> {
+  const turn=actTurn();
   const panel = layer === openPanel();
   const title = panel ? panelTitle(layer) : dialogTitle(layer);
   const named = (panel ? "" : "la ventana ") + (title ? "«" + title + "»" : "abierta");
@@ -519,13 +521,17 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
   if (closer) closer.click();
   else if (trigger && !isMenu(layer)) trigger.click();
   else layer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-  if (!await disappeared()) return { title, visualVerified:false, closed: false, done: false, message: "Intenté cerrar " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
+  const gone=await disappeared();
+  if(turn!==actTurn())return interrupted;
+  if (!gone) return { title, visualVerified:false, closed: false, done: false, message: "Intenté cerrar " + named + ", pero sigue abierta (puede estar guardando). Espera un momento y vuelve a intentarlo; no le pidas al profesional que la toque." };
   const next = topLayer();
   return { title, visualVerified:true, closed: true, done: true, message: "Cerré " + named + "." + (next ? " Debajo queda abierta «" + (next === openPanel() ? panelTitle(next) : dialogTitle(next)) + "»; ciérrala también si el profesional lo pidió." : "") };
 }
 
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
-  return withDomRescue(name, args, await executeUi(name, args, approved), activeDialog);
+  const interrupted=trackUiInterrupt();
+  const result=await executeUi(name,args,approved);
+  return approved ? result : observeDomRescue(name,args,result,activeDialog,interrupted);
 }
 
 async function executeUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {

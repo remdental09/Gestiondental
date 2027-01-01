@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useNizaGuides} from "./use-niza-guides";
 import {chooseGuide,type PendingGuide} from "@/lib/niza-guide-choice";
-import {actors,action,append,compare,dialogs,lifetime,limit,readRuns,view,divergence,strategy,approved,guideKey,runKey,connectDemonstration,currentScope,linkScope,resetDemonstrations,type Actor,type Run,type Step} from "@/lib/niza-demonstration";
+import {actors,action,append,compare,dialogs,lifetime,limit,readRuns,view,divergence,strategy,approved,guideKey,runKey,connectDemonstration,currentScope,linkScope,resetDemonstrations,latestReplay,type Actor,type Run,type Step} from "@/lib/niza-demonstration";
 
 const key=runKey,pending=key+".start";
 const center="/desarrollador/simulacion#demostracion";
@@ -93,14 +93,22 @@ export function Demonstrations({demoScope}:{demoScope:string}){
    busy?<p role="status">Verificando el cambio en tu cuenta…</p>:!loaded?<p role="status">Consultando tus guías…</p>:<>
     {notice&&<p role="status">{notice}</p>}
     {!guides.length&&<small>Abre el detalle de un recorrido completo para revisar y aprobar sus pasos.</small>}
-    {guides.map(g=><details key={g.id} className="savedGuide">
-     <summary>{g.steps[0].from} → {g.steps[0].control} · {g.steps.length} {g.steps.length===1?"paso":"pasos"} · {g.enabled?"Activa":"Desactivada"}</summary>
+    {guides.some(g=>g.enabled)&&<p>Para cada guía activa se revisa el último recorrido completo de Niza de esta pestaña que comienza en la misma vista y con el mismo control. Solo se compara navegación. La revisión no pulsa botones ni comprueba valores o guardados.</p>}
+    {guides.map(g=>{
+     const check=latestReplay(g,runs);
+     return <details key={g.id} className="savedGuide">
+     <summary>{g.steps[0].from} → {g.steps[0].control} · {g.steps.length} {g.steps.length===1?"paso":"pasos"} · {g.enabled?"Activa":"Desactivada"}
+      {g.enabled&&(!check?" · Sin intento comparable":check.expected?" · Revisar recorrido":" · Navegación coincidente")}
+     </summary>
+     {check&&<p>Intento de {new Date(check.at).toLocaleString("es-CL",{timeZone:"America/Santiago"})} · {check.matched} de {check.total} transiciones coincidentes.
+      {check.expected&&<> En el paso {check.matched+1} se esperaba «{check.expected}». {check.observed?.code===check.expected?"El cambio tardó más de cinco segundos.":check.observed?"Se observó «"+show(check.observed)+"».":"Faltó el cambio de pantalla."}</>}
+     </p>}
      <small>Aprobada el {new Date(g.approvedAt).toLocaleString("es-CL",{timeZone:"America/Santiago"})}</small>
      {g.steps.map((s,n)=><p key={n}>{s.from}{s.dialog?" · "+s.dialog:""} → {s.control} → {s.expect}</p>)}
      <button onClick={()=>void manage(g.id,g.enabled?"disable":"enable")}>{g.enabled?"Desactivar guía":"Reactivar guía"}</button>{" "}
      {removing===g.id?<><button onClick={()=>void manage(g.id,"remove")}>Eliminar definitivamente</button>{" "}<button onClick={()=>remove("")}>Cancelar</button></>:
       <button onClick={()=>remove(g.id)}>Eliminar guía</button>}
-    </details>)}
+    </details>})}
    </>}
   {error&&<p role="alert">{error}</p>}
   <h3>Comparador de recorridos</h3>
@@ -272,7 +280,11 @@ export function DemoControl(props:Props){
     return;
    }
    const button=el.closest('button,a,[role="button"],[role="tab"]');
-   if(button)add(action(button.getAttribute("aria-label")||button.textContent||""));
+   if(button){
+    const name=button.getAttribute("aria-label")||button.textContent||"";
+    const periodontal=name==="Cerrar ventana periodontal"&&button.closest('[role="dialog"][aria-labelledby="perio-tooth-title"]');
+    add(periodontal?"Cerrar":action(name));
+   }
   }
   // A new ring marks a target. The click can still be cancelled before arrival.
   const marks=new MutationObserver(records=>{

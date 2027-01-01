@@ -18,25 +18,59 @@ let pointer: HTMLDivElement | null = null;
 let rings: Array<{ el: HTMLElement; box: HTMLDivElement; until: number }> = [];
 let target: HTMLElement | null = null;
 type Direction = "up" | "down" | "left" | "right";
-let scrolling: { el: Element; direction: Direction } | null = null;
+type Point = { x: number; y: number };
+let scrolling: { el: Element; direction: Direction; axis: "x" | "y"; from: number; delta: number } | null = null;
+let position: Point | null = null;
+let cueLabel: HTMLSpanElement | null = null;
+const pending = new Set<() => void>();
 let restAt = 0;
 let frame = 0;
 let cancelled = 0;
 
 const reduced = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
+/** Las correcciones sobre el mismo campo no necesitan otro viaje. */
+export function cursorTravelMs(distance: number, reduce: boolean) {
+  if (reduce || distance < 4) return 0;
+  return Math.min(SHOWCASE_TRAVEL_MS, Math.round(55 + Math.sqrt(distance) * 4));
+}
+
+function waitForTravel(ms: number) {
+  return new Promise<void>(resolve => {
+    const finish = () => { clearTimeout(timer); pending.delete(finish); resolve(); };
+    const timer = setTimeout(finish, ms);
+    pending.add(finish);
+  });
+}
+
+function hideOnLeave() {
+  if (document.hidden) cancelPendingAct();
+}
+
+function manualControl(event: Event) {
+  if (event.isTrusted && pending.size) cancelPendingAct();
+}
+
 /** «Detener», el control tomado a mano o el cierre anulan el clic que esperaba al puntero, aunque luego se reanude. */
+import { interruptUiWaits } from "./live-ui-wait.ts";
 export function cancelPendingAct(): void {
+  interruptUiWaits();
   ++cancelled;
+  pending.forEach(finish => finish());
   if (frame) cancelAnimationFrame(frame);
   frame = 0; target = null; scrolling = null; rings = [];
-  layer?.remove(); layer = null; pointer = null;
+  layer?.remove(); layer = null; pointer = null; position = null; cueLabel = null;
 }
 /** Cambia cuando se detiene a Niza: una tarea de varios pasos lo mira entre un paso y el siguiente. */
 export const actTurn = (): number => cancelled;
 
 export function setShowcase(on: boolean): void {
   enabled = on && !isMobilePhoneBrowser();
+  if (typeof document !== "undefined") {
+    const method = enabled ? "addEventListener" : "removeEventListener";
+    document[method]("visibilitychange", hideOnLeave);
+    for (const type of ["pointerdown", "wheel", "keydown"]) document[method](type, manualControl, true);
+  }
   if (!enabled) cancelPendingAct();
 }
 
@@ -48,6 +82,7 @@ function ensureLayer(): HTMLDivElement {
   // El prefijo gpt-live marca lo propio de Niza: ni look_at_screen ni la espera de pantalla quieta lo toman por la app.
   layer.setAttribute("data-testid", "gpt-live-showcase");
   layer.setAttribute("aria-hidden", "true");
+  layer.inert = true;
   layer.className = "niza-showcase";
   pointer = document.createElement("div");
   pointer.className = "niza-pointer";
@@ -55,6 +90,34 @@ function ensureLayer(): HTMLDivElement {
   layer.appendChild(pointer);
   document.body.appendChild(layer);
   return layer;
+}
+
+// Solo verbos locales. No copiar texto de la ficha en la capa.
+function labelAction(kind: ShowcaseKind) {
+  if (!pointer) return;
+  const badge = document.createElement("span");
+  badge.textContent = ({ click: "Pulsar", write: "Escribir", close: "Cerrar", point: "Aquí" })[kind];
+  badge.style.cssText = "position:absolute;padding:2px 7px;border-radius:6px;background:#372855;color:white;font:600 12px/17px system-ui;white-space:nowrap;box-shadow:0 0 0 1px white";
+  pointer.dataset.action = kind;
+  pointer.replaceChildren(badge);
+  cueLabel = badge;
+}
+
+function place(at: Point, travel = false) {
+  if (!pointer) return 0;
+  const distance = position ? Math.hypot(at.x - position.x, at.y - position.y) : 0;
+  const ms = travel ? cursorTravelMs(distance, reduced()) : 0;
+  if (cueLabel) {
+    cueLabel.style.left = at.x > window.innerWidth - 90 ? "-72px" : "18px";
+    cueLabel.style.top = at.y < 28 ? "42px" : "-26px";
+  }
+  // El destino que se mueve al hacer scroll se sigue exactamente, sin encadenar transiciones.
+  if (!position || distance > 0 || travel) {
+    pointer.style.transition = ms ? `transform ${ms}ms cubic-bezier(.2,.6,.3,1)` : "none";
+    pointer.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    position = at;
+  }
+  return ms;
 }
 
 /** Una ventana que se abrió encima (a menudo por ese mismo clic) tapa el elemento: el recuadro no debe flotar sobre ella. */
@@ -80,11 +143,13 @@ export function showScroll(el: Element, axis: "x" | "y", delta: number) {
   ensureLayer();
   target = null;
   const direction = axis === "x" ? delta < 0 ? "left" : "right" : delta < 0 ? "up" : "down";
-  scrolling = { el, direction };
+  scrolling = { el, direction, axis, delta, from: axis === "x" ? el.scrollLeft : el.scrollTop };
   restAt = performance.now() + 1300;
   const arrow = document.createElement("span");
   arrow.style.cssText = "position:absolute;left:28px;top:0;width:13px;height:13px;border:solid #594775;border-width:0 4px 4px 0;filter:drop-shadow(0 0 2px white)";
   arrow.style.transform = "rotate(" + ({ up: 225, right: -45, down: 45, left: 135 })[direction] + "deg)";
+  cueLabel = null;
+  delete pointer!.dataset.action;
   pointer!.replaceChildren(arrow);
   pointer!.dataset.scroll = direction;
   pointer!.hidden = false;
@@ -101,9 +166,10 @@ export function hideScroll() {
 }
 
 /** Sigue a los elementos mientras la página se desplaza; se apaga solo. */
-function paint() {
+function paint(travel = false): number {
   frame = 0;
-  if (!layer || !pointer) return;
+  if (!layer || !pointer) return 0;
+  let duration = 0;
   const time = performance.now();
   rings = rings.filter(ring => {
     const keep = ring.until > time && ring.el.isConnected;
@@ -116,26 +182,36 @@ function paint() {
     return true;
   });
   if (scrolling) {
-    const { el, direction } = scrolling;
-    const cue = el.isConnected && scrollCue(el.getBoundingClientRect(), window.innerWidth, window.innerHeight, direction);
+    const { el, direction, axis, from, delta } = scrolling;
+    const rect = el.getBoundingClientRect();
+    const cue = el.isConnected && scrollCue(rect, window.innerWidth, window.innerHeight, direction);
     if (!cue) hideScroll();
     else {
+      if (!reduced()) {
+        const progress = Math.min(1, Math.max(0, ((axis === "x" ? el.scrollLeft : el.scrollTop) - from) / delta));
+        const key = axis === "x" ? "x" : "y";
+        const middle = axis === "x"
+          ? (Math.max(0, rect.left) + Math.min(window.innerWidth, rect.right)) / 2
+          : (Math.max(0, rect.top) + Math.min(window.innerHeight, rect.bottom)) / 2;
+        cue[key] = middle + (cue[key] - middle) * progress;
+      }
       const top = document.elementFromPoint(cue.x, cue.y);
       pointer.style.opacity = top && el.contains(top) ? "1" : "0";
-      pointer.style.transform = `translate(${cue.x}px, ${cue.y}px)`;
+      place(cue);
     }
   } else if (target?.isConnected) {
     const r = target.getBoundingClientRect();
     const x = r.left + Math.min(r.width / 2, 120), y = r.top + r.height / 2;
     const top = document.elementFromPoint(x, y);
     pointer.style.opacity = top && target.contains(top) && !isCovered(target, r) ? "1" : "0";
-    pointer.style.transform = `translate(${x}px, ${y}px)`;
+    duration = place({ x, y }, travel);
   } else {
     target = null;
     pointer.hidden = true;
   }
   if (time > restAt || document.hidden) { hideScroll(); pointer.hidden = true; target = null; }
-  if (rings.length || target || scrolling) frame = requestAnimationFrame(paint);
+  if (rings.length || target || scrolling) frame = requestAnimationFrame(() => paint());
+  return duration;
 }
 
 /** Muestra dónde actúa Niza; false = se detuvo mientras el puntero viajaba y no se debe pulsar. En un clic espera a que el puntero llegue; al escribir no espera (varias cajas a la vez). */
@@ -149,6 +225,7 @@ export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<bool
     if (r.top < 0 || r.bottom > window.innerHeight || isCovered(el, r)) el.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
   }
   const host = ensureLayer();
+  labelAction(kind);
   const time = performance.now();
   const known = rings.find(ring => ring.el === el);
   if (known) known.until = time + RING_MS;
@@ -161,14 +238,17 @@ export async function showAct(el: HTMLElement, kind: ShowcaseKind): Promise<bool
   }
   if (pointer!.hidden) {
     // Aparece desde donde está Niza (abajo a la derecha) y viaja hasta el elemento.
-    pointer!.style.transform = `translate(${window.innerWidth - 60}px, ${window.innerHeight - 60}px)`;
+    place({ x: window.innerWidth - 60, y: window.innerHeight - 60 });
     pointer!.hidden = false;
     void pointer!.offsetWidth;
   }
   target = el;
   restAt = time + REST_MS;
   if (frame) cancelAnimationFrame(frame);
-  paint();
-  if ((kind === "click" || kind === "close") && !reduced()) await new Promise(resolve => setTimeout(resolve, SHOWCASE_TRAVEL_MS));
+  const travel = paint(true);
+  if (kind === "click" || kind === "close") {
+    if (travel) await waitForTravel(travel);
+    return turn === cancelled && showcaseActive() && el.isConnected;
+  }
   return turn === cancelled;
 }

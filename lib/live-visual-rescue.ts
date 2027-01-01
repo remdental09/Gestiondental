@@ -1,3 +1,4 @@
+import {adaptWebVideo,waitVideo} from "./live-web-video.ts";
 import type {VisualBackup} from "./niza-visual-backup.ts";
 import { desktopBridge, desktopFrames } from "./live-desktop-video.ts";
 import {WindowsBackup} from "./niza-windows-backup.ts";
@@ -93,6 +94,8 @@ export class VisualRescue {
   private video?:RTCRtpTransceiver;
   private timer?:ReturnType<typeof setTimeout>;
   private unwatch?:()=>void;
+  private videoWait?:AbortController;
+  private stopAdapting?:()=>void;
   private key="";
   private epoch=0;
   private usedTurn?:number;
@@ -176,6 +179,8 @@ export class VisualRescue {
   private capture?:ReturnType<VisualBackup["start"]>;
   private incident?:{tool:string;turn:number;measure:Measure};
   stop(status:"unresolved"|"retry_ok"|"rescue_timeout"="unresolved"){
+    this.videoWait?.abort();this.videoWait=undefined;
+    this.stopAdapting?.();this.stopAdapting=undefined;
     this.unwatch?.();this.unwatch=undefined;
     const incident=this.incident;
     this.incident=undefined;
@@ -268,12 +273,15 @@ export class VisualRescue {
         this.stop(ok?"retry_ok":"unresolved");
         if(!obstacle)return output;
       }
+      const map=result.domRescue as {controls?:unknown;recoveredRef?:unknown}|undefined;
+      // La nueva referencia aún requiere comprobación, sin emitir vídeo ni repetir la acción.
+      if(typeof map?.recoveredRef==="string" && Array.isArray(map.controls)){this.stop();return output;}
       if(reason==="ui_missing" && lookup && tool!=="scroll_to_element" && !this.live){
         // Un diálogo que aparece tras un clic puede estar en animación.
         // Releer una vez la referencia antes de iniciar el rescate, sin otro clic.
         let hit=lookup();
         const named = filtered || typeof args?.label==="string" && !!args.label.trim()&&!args.ref&&!args.expect;
-        if(!hit&&named&&current()){
+        if(!hit&&named&&current()&&!Array.isArray(map?.controls)){
           await new Promise(resolve=>setTimeout(resolve,180));
           if(!current()||document.hidden||this.live)return output;
           hit=lookup();
@@ -308,6 +316,7 @@ export class VisualRescue {
       const frames=this.frames;
       const track=frames?.track??source!.clone();
       this.live=track;
+      const {signal}=this.videoWait=new AbortController();
       const safe=()=>this.live===track&&current()&&!privateSurface()&&valid()&&track.readyState==="live";
       this.unwatch=monitorSurface(safe,()=>{if(this.live===track)this.stop();});
       this.set("sharing");
@@ -349,14 +358,16 @@ export class VisualRescue {
       this.incident?.measure.step("video_on","ok");
       (frames?.track as CanvasCaptureMediaStreamTrack|undefined)?.requestFrame?.();
       this.tell?.("Se comparte temporalmente la vista de SpeakDent. "+hint+" No anuncies este cambio.");
-      // Deja pasar los primeros fotogramas antes de continuar la delegación.
-      await new Promise(resolve=>setTimeout(resolve,650));
+      // Continuar al primer fotograma enviado. Sin estadísticas mantener
+      // la espera conservadora anterior y registrar el resultado incierto.
+      await waitVideo(initial===undefined?650:90,signal);
       if(this.live!==track)return output;
       let sent:number|undefined;
       if(initial!==undefined){
         sent=await framesSent(sender);
-        for(let i=0;i<3 && safe() && (sent===undefined||sent<=initial);i++){
-          await new Promise(resolve=>setTimeout(resolve,200));
+        for(let i=0;i<6 && safe() && (sent===undefined||sent<=initial);i++){
+          await waitVideo(200,signal);
+          if(signal.aborted)return output;
           sent=await framesSent(sender);
         }
         if(this.live!==track)return output;
@@ -376,7 +387,7 @@ export class VisualRescue {
           if(this.live!==track)return output;
           if(!ready)return failed();
           for(let i=0;i<4&&this.live===track;i++){
-            await new Promise(resolve=>setTimeout(resolve,200));
+            await waitVideo(200,signal);
             if(this.live!==track)return output;
             sent=await framesSent(sender);
             if(sent!==undefined&&sent>initial)break;
@@ -386,6 +397,7 @@ export class VisualRescue {
         }
       }
       if(!safe()||track.readyState!=="live"){this.stop();return output;}
+      if(source&&sent!==undefined)this.stopAdapting=adaptWebVideo(sender,safe);
       this.incident?.measure.step("video_frames",sent===undefined?"uncertain":"ok");
       return JSON.stringify({...result,visualRescue:hint});
     }catch{this.stop();return output;}

@@ -1,4 +1,5 @@
-import { withDomRescue } from "./live-dom-rescue.ts";
+import { trackUiInterrupt, waitForUiMatch } from "./live-ui-wait.ts";
+import { observeDomRescue } from "./live-dom-rescue.ts";
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, isCloseLabel } from "./live-cleanup.ts";
@@ -577,12 +578,13 @@ export async function humanClick(el: HTMLElement, options: { double?: boolean; h
   let target = under();
   for (const type of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"]) mouse(type, target, x, y);
   if (options.hover) return;
+  const interrupted=trackUiInterrupt();
   const times = options.double ? 2 : 1;
   for (let i = 0; i < times; i++) {
     if (i) {
       // El primer clic pudo redibujar lo de adentro: el segundo va a lo que hay ahora bajo el puntero, y nunca a otro elemento.
       await wait(40);
-      if (!el.isConnected) return;
+      if (interrupted()||!el.isConnected) return;
       target = under();
     }
     mouse("pointerdown", target, x, y, { detail: i + 1 });
@@ -605,12 +607,8 @@ export function toothDetailMatches(fdi: string, current: string | null): boolean
 }
 
 async function verifyToothDetail(fdi: string) {
-  for (let i = 0; i < 20; i++) {
-    const current = activeDialog()?.getAttribute("data-live-tooth-detail") ?? null;
-    if (toothDetailMatches(fdi, current)) return { verified: true, note: " Se abrió el detalle de la pieza solicitada." };
-    if (current) break;
-    await wait(75);
-  }
+  const current=await waitForUiMatch(()=>activeDialog()?.getAttribute("data-live-tooth-detail")||null,1500);
+  if (toothDetailMatches(fdi, current)) return { verified: true, note: " Se abrió el detalle de la pieza solicitada." };
   return { verified: false, note: " No aparece el detalle de esa pieza." };
 }
 
@@ -643,11 +641,13 @@ function coveredBy(el: Element): Element | null {
 
 /** Espera a que lo esperado aparezca, lo lleva a la vista y comprueba que nada lo tape. */
 async function verifyShown(text: string): Promise<{ verified: boolean; onScreen?: boolean; uiIssue?: UiIssue; note: string }> {
-  let el = findShown(text);
-  for (const until = Date.now() + EXPECT_MS; !el && Date.now() < until; el = findShown(text)) await wait(120);
+  const interrupted=trackUiInterrupt();
+  const el=await waitForUiMatch(()=>findShown(text),EXPECT_MS);
+  if(interrupted())return {verified:false,note:" Se interrumpió la comprobación."};
   if (!el) return { verified: false, note: ` No se ve «${clean(text, 80)}»: no afirmes que resultó; revisa view.` };
   const dialog = activeDialog();
   if (!uiElementInView(el, dialog?.contains(el) ? dialog : null)) await revealUiElement(el, dialog?.contains(el) ? dialog : null);
+  if(interrupted()||!el.isConnected||!visible(el))return {verified:false,note:" La vista cambió durante la comprobación."};
   const cover = coveredBy(el);
   if (cover) return own(cover)
     ? { verified: true, onScreen: false, uiIssue:"ui_covered", note: ` «${clean(text, 80)}» está en la app, pero lo tapa tu propia pantalla de micrófono: el profesional no lo está viendo.` }
@@ -669,9 +669,12 @@ function clickBlock(el:HTMLElement,message:string):ComputerResult{
 }
 
 async function click(args: Record<string, unknown>, approved: boolean): Promise<ComputerResult> {
+  const interrupted=trackUiInterrupt();
+  const stopped=(pressed:boolean):ComputerResult=>({done:false,verified:false,cancelled:true,pressed,message:pressed?"Interrumpiste la comprobación tras el clic. Revisa el efecto sin repetirlo.":"Se canceló antes del clic."});
   // «La pieza 2.5»: si está en otro cuadrante o dentición, primero se muestra.
   const tooth = args.ref || args.context ? null : toothFromLabel(args.label), cell = tooth && !activeDialog() ? await toothButton(tooth) : null;
   const found = cell ? { element: cell } : await reach(args, isInteractive);
+  if(interrupted())return stopped(false);
   if (!found.element) return found.error!;
   const el = found.element;
   const label = elementLabel(el);
@@ -717,12 +720,14 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   let check: Awaited<ReturnType<typeof verifyShown>> | null = null;
   if (expected(args) || detailFdi) {
     await before.watch.quiet();
+    if(interrupted()){before.watch.stop();return stopped(!args.hover);}
     if (!tabs.blocked) {
       if (detailFdi) check = await verifyToothDetail(detailFdi);
       const genericDetail = /^(?:(?:vista|ventana|detalle|imagen) (?:de )?(?:la )?pieza|pieza(?: en grande| ampliada| 3d)?|vista 3d|odontograma en grande)$/.test(normalizeLabel(expected(args)));
-      if (expected(args) && (!check || check.verified && !genericDetail)) check = await verifyShown(expected(args));
+      if (!interrupted() && expected(args) && (!check || check.verified && !genericDetail)) check = await verifyShown(expected(args));
     }
   }
+  if(interrupted()){before.watch.stop();return stopped(!args.hover);}
   const result = await afterAction(before, (args.hover ? "Pasé el puntero sobre «" : args.double ? "Hice doble clic en «" : "Hice clic en «") + label + "».", { pressed: !args.hover });
   if (!args.hover) noteExpanded(el);
   if (tabs.blocked) return { ...result, done: false, popupBlocked: true, message: popupBlockedMessage(label) };
@@ -970,7 +975,16 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
 
 /** approved=true solo con el «sí» hablado vigente para esta misma llamada (confirmationId). */
 export async function runLiveComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
-  return withDomRescue(name, args, await executeComputer(name, args, approved), activeDialog);
+  const interrupted=trackUiInterrupt();
+  const result=await executeComputer(name,args,approved);
+  return approved ? result : observeDomRescue(name,args,result,activeDialog,interrupted,(ref,label)=>{
+    // La recuperación no vuelve a consultar el contenido de la ficha ni los valores del formulario.
+    const el=elementForRef(ref);
+    if(!el || args.context || args.kind && args.kind!=="control" && args.kind!=="any" ||
+        own(el) || !isInteractive(el) || !visible(el))return;
+    return {done:true,total:1,matches:[{ref,label,context:"",kind:"control",inView:true}],
+      message:"Encontré el destino en la vista actualizada."};
+  });
 }
 
 async function executeComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {

@@ -456,7 +456,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     window.addEventListener("pagehide",leave);
     return ()=>{document.removeEventListener("visibilitychange",hide);window.removeEventListener("pagehide",leave);leave();};
   },[rescue]);
-  useEffect(()=>{rescue.stop();},[rescue,screen?.patientId,taskScope]);
+  useEffect(()=>{rescue.stop();cancelPendingAct();stopUiActions();},[rescue,screen?.patientId,taskScope]);
 
   const [uiStopNotice, setUiStopNotice] = useState("");
   // «Detente»: además del desplazamiento, frena lo que quedó en cola y lleva la cuenta de lo hecho (lib/live-stop-ledger.ts).
@@ -508,7 +508,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       if(motion && performance.now()-motion.at<120000 && continueMotion(words)){
         const turn=budgetTurnRef.current,pause=stopLedgerRef.current.pauseId;
         // La herramienta de Live tiene prioridad. Si solo llegó la voz, usar la misma cola.
-        window.setTimeout(()=>{if(lastMotion.current===motion)motion.resume(turn,pause);},450);
+        window.setTimeout(()=>{if(lastMotion.current===motion&&!clinicalVoiceActive())motion.resume(turn,pause);},120);
       }
     }
     setUiStopNotice("");
@@ -953,7 +953,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       waiting=clinicalVoiceActive();
       setClinicalWaiting(waiting);
       applyMicGate();
-      if(clinicalVoiceActive())rescue.stop();
+      if(clinicalVoiceActive()){
+        cancelPendingAct();stopUiActions();rescue.stop();lastMotion.current=null;localStep.current=null;
+      }
       remoteStreamRef.current?.getAudioTracks().forEach(track=>{track.enabled=!clinicalVoiceActive()&&!chatOpenRef.current;});
     });
     return () => {off();window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);};
@@ -3979,7 +3981,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       const motion={at:performance.now(),resume:(turn:number,pause:number)=>{
                         const current=()=>lastMotion.current===motion && channelRef.current===channel && channel.readyState==="open" &&
                           budgetTurnRef.current===turn && continueMotion(utteranceRef.current) &&
-                          stopLedgerRef.current.uninterrupted(pause) && !document.hidden &&
+                          stopLedgerRef.current.uninterrupted(pause) && !document.hidden && !clinicalVoiceActive() &&
                           !callResumeConfirmationPendingRef.current && !transcriptFreshRef.current &&
                           originScope===handoffScope.current && patientAtCall===screenRef.current?.patientId &&
                           section===screenRef.current?.section && editAtCall===navigationRevision() && dialog===activeDialog();

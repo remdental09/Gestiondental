@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Continuidad web de Niza · 1 de enero de 2027
+
+GPT-Live 1.2 conserva la espera local sin temporizador de inactividad del proveedor. El rescate autorizado observa el obstáculo durante la operación y limita el vídeo de una pestaña estática a un fotograma por segundo cuando el navegador lo admite. Una referencia recuperada no equivale a una acción. Interrumpir invalida las esperas de pantalla. La comparación automática de guías aprobadas en Simulación valida transiciones de interfaz sin ejecutar escrituras ni certificar valores clínicos.
+
 ## Rescate web automático · 31 de diciembre de 2026
 
 Al atascarse, las herramientas de pantalla de Niza devuelven un mapa parcial de controles de la vista o del diálogo activo junto al resultado original. Funciona en web de escritorio y móvil, sin permiso diario. El mapa usa nombres de interfaz acotados, zonas y referencias efímeras. No copia valores ni imágenes. El Centro de Diagnóstico registra solo el paso técnico. No acredita que se haya resuelto la operación. Compartir video y guardar capturas siguen siendo opcionales y requieren autorización independiente del rescate web. Se mantiene GPT-Live 1.2.
