@@ -2,6 +2,7 @@ import {waitForUiMatch,trackUiInterrupt} from "../lib/live-ui-wait.ts";
 import {cancelPendingAct} from "../lib/live-showcase.ts";
 import {runLiveComputer} from "../lib/live-computer.ts";
 import {runLiveUi} from "../lib/live-ui.ts";
+import {verifyEditor} from "../lib/niza-window-proof.ts";
 import {adaptWebVideo} from "../lib/live-web-video.ts";
 
 // Solo hitos técnicos. Elementos y valores aislados, sin micrófono ni red.
@@ -32,6 +33,15 @@ export async function checkWebContinuity(){
     button.textContent="Cerrar";
     const close=await runLiveUi("close_window",{});
     check(close.cancelled&&!close.closed&&clicks===2,"Cierre interrumpido sin verificar");
+    // Mostrar un borrador puede montar otra ficha y cancelar sus gestos antiguos.
+    // Solo sirve el editor solicitado si la operación sigue vigente.
+    const editor=verifyEditor("prueba",()=>true,800);
+    cancelPendingAct();
+    host.dataset.nizaBudgetEditor="prueba";
+    check(await editor,"Cambio de ficha invalidó el editor de destino");
+    const expired=verifyEditor("prueba",()=>host.isConnected && !!host.dataset.nizaBudgetEditor,500);
+    delete host.dataset.nizaBudgetEditor;
+    check(!await expired,"Se acreditó un editor que dejó de estar vigente");
     // Emisor simulado. No se abre una captura.
     const changes=[];
     let params={encodings:[{maxFramerate:5}]};

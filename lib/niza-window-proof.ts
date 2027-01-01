@@ -24,9 +24,11 @@ export function editorInFront(key:string,doc:Document=document){
 }
 
 export async function verifyEditor(key:string,current:()=>boolean,timeout=2400){
-  const end=Date.now()+timeout, interrupted=trackUiInterrupt();
+  // Mostrar un borrador puede abrir su ficha durante la espera. La vigencia la
+  // decide su propia operación. El cambio de vista solo cancela los gestos anteriores.
+  const end=Date.now()+timeout;
   let seen=false;
-  while(!interrupted()&&current()){
+  while(current()){
     const visible=editorInFront(key);
     if(visible&&seen)return true;
     if(Date.now()>=end)return false;
