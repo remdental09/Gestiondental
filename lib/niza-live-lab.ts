@@ -10,7 +10,7 @@ const model=LIVE_VOICE_MODELS[1];
 // El objetivo esperado se mantiene fuera de la sesión. Ninguna herramienta clínica se registra en este canal.
 type Original={tool:Operation["tool"];question:string};
 /** Ensayo con las instrucciones y funciones reales de Niza. Solo se anota cuál eligió; ninguna se ejecuta. */
-export type Rehearsal={instructions:string;tools:readonly {name:string}[];intelligence:LiveIntelligence};
+export type Rehearsal={observeDecision?:(name:string,args:string,words:string,initial:string,final:boolean,quiet:boolean)=>void;instructions:string;tools:readonly {name:string}[];intelligence:LiveIntelligence};
 export function startLab(kind:Subject|Original|Rehearsal){
  if(typeof kind!=="string"&&"tools" in kind)return {type:"session.start",event_id:"simulation",session:{
   model,store:false,instructions:"Escucha toda la intervención. No saludes ni respondas. Delega la orden a SpeakDent tal como se dijo.",
@@ -39,9 +39,9 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
    socket=ws;
  }catch{return {state:"connection"};}
  const rehearsal=typeof kind!=="string"&&"tools" in kind?kind:undefined;
- let words="",withdrawn=false,picked:string|undefined;
+ let ambiguous=false,words="",withdrawn=false,picked:string|undefined,decisionArgs="",initial="",final=false,quiet=false,lastWord=0,ended=false;
  const result=await new Promise<Verdict>(resolve=>{
-   let matched=false,started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0,ambiguous=false;
+   let matched=false,started=false,done=false,closing=false,index=0,heard:Goal|undefined,calls=0;
    let stream:ReturnType<typeof setInterval>|undefined,grace:ReturnType<typeof setTimeout>|undefined;
    let state:Verdict["state"]="timeout";
    const end=(closed=false,seconds?:number)=>{
@@ -78,6 +78,9 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
            // 100 ms PCM mono. Mantener el reloj durante el silencio final para admitir una rectificación.
            const chunk=new Uint8Array(4800);chunk.set(pcm.subarray(index,index+4800));index+=4800;
            try{socket.send(JSON.stringify({type:"session.input_audio.append",audio:btoa(String.fromCharCode(...chunk))}))}catch{close("connection");return;}
+           if(index>=pcm.length+72000&&rehearsal?.observeDecision&&picked){
+             close(ambiguous?"ambiguous":"ok");return;
+           }
            if(index>=pcm.length+72000&&calls)close(ambiguous||calls!==1||!heard?"ambiguous":"ok");
          },100);return;
        }
@@ -91,12 +94,20 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
            const utterance=input[1]==="delta"?words+part:part;
            withdrawn ||= voiceWithdrawal(expected==="send"||expected===null?"document_email":"document_save","effect",utterance);
            words=utterance.slice(-800);
+           lastWord=Date.now();ended=input[1]!=="delta";
          }
        }
        if(event?.type==="response.output_item.done"&&event.item?.type==="function_call"){
          if(rehearsal){
            // La primera función basta. Se cierra sin devolver resultado, así que no hay segundo paso.
-           if(!picked&&rehearsal.tools.some(t=>t.name===event.item.name)){picked=event.item.name;close("ok");}
+           if(rehearsal.observeDecision){
+             if(picked||!rehearsal.tools.some(t=>t.name===event.item.name)||typeof event.item.arguments!=="string"||event.item.arguments.length>64000){
+               ambiguous=true;return;
+             }
+             picked=event.item.name;decisionArgs=event.item.arguments;
+             initial=words;final=ended;quiet=!!lastWord&&Date.now()-lastWord>=850;
+             if(index>=pcm.length+72000)close(ambiguous?"ambiguous":"ok");
+           }else if(!picked&&rehearsal.tools.some(t=>t.name===event.item.name)){picked=event.item.name;close("ok");}
            return;
          }
          calls++;if(closing)state="ambiguous";
@@ -108,6 +119,8 @@ export async function liveLab(key:string,owner:string,pcm:Uint8Array,kind:Subjec
    });
    try{socket.accept();socket.send(JSON.stringify(startLab(kind)))}catch{state="connection";end()}
  });
+ if(rehearsal?.observeDecision&&picked&&result.closed&&result.state==="ok"&&!ambiguous)
+   rehearsal.observeDecision(picked,decisionArgs,words,initial,final,quiet);
  if(rehearsal)return {state:result.state,picked:result.state==="ok"?picked:undefined,seconds:result.seconds,closed:result.closed};
  if(result.state!=="ok"||!result.heard)return result;
  if(!result.closed)return {...result,state:"connection"};

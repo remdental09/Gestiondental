@@ -3,7 +3,8 @@ import {env} from "cloudflare:workers";
 import {getChatGPTUser,managesSpace,personalIdOf} from "@/app/chatgpt-auth";
 import {operationExists} from "@/app/niza-operations-db";
 import {claim,type LabEnv} from "@/app/niza-lab";
-import {currentRehearsal,dropAll,dropRun,libraryOwner,libraryVault,readConsent,readRuns,replay,saveRun,syncExamples,type Consent} from "@/app/niza-replay";
+import {comparisonKey} from "@/lib/niza-journey-comparison";
+import {comparisonReport,currentRehearsal,dropAll,dropRun,libraryOwner,libraryVault,readConsent,readRuns,replay,saveRun,readExamples,type Consent} from "@/app/niza-replay";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
 import {limitedBody} from "@/lib/limited-body";
 import {evidenceId,maxLibraryBytes,readRecording,reviewOnly} from "@/lib/niza-audio-incident";
@@ -64,8 +65,10 @@ export async function POST(request:Request){
     if(action==="status"){
       const {entries,runs}=access.remote
         ? {...await vault.list(),runs:await readRuns(bucket,owner)}
-        : await syncExamples(bucket,owner,vault);
-      return json({canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
+        : await readExamples(bucket,owner,vault);
+      const comparison=!access.remote&&consent&&consent.personal===personal&&consent.space===user.userId&&consent.email===user.email?
+        await comparisonReport(vault,consent.since).catch(()=>undefined):undefined;
+      return json({comparison,canReview:access.canReview,shared:access.shared,on:!!consent,since:consent?.since??null,entries,runs,report:libraryReport(runs),goals:goalChoices()});
     }
     if(action==="enable"){
       if(body?.consent!==true)return fail(400);
@@ -73,11 +76,11 @@ export async function POST(request:Request){
       if(!consent)await vault.note("consent",JSON.stringify(record));
       return json({ok:true});
     }
-    if(action==="disable"){await vault.dropNote("consent");return json({ok:true});}
+    if(action==="disable"){await vault.dropNote("consent");await vault.dropNote(comparisonKey);return json({ok:true});}
     if(action==="clear"){await dropAll(bucket,owner,vault);return json({ok:true});}
     if(!evidenceId(body?.id)||!Number.isSafeInteger(body.at))return fail(400);
     const entry={id:body.id,at:Number(body.at)};
-    if(action==="delete"){await vault.remove(entry);await dropRun(bucket,owner,entry);return json({ok:true});}
+    if(action==="delete"){await vault.remove(entry);await vault.dropNote(comparisonKey);await dropRun(bucket,owner,entry);return json({ok:true});}
     const data=await vault.open(entry);
     if(!data)return fail(404);
     if(action==="open")return new Response(new Uint8Array(data),{headers:{...headers,"Content-Type":"application/octet-stream"}});
@@ -90,7 +93,7 @@ export async function POST(request:Request){
       return json({run});
     }
     if(action==="replay"){
-      const run=(await readRuns(bucket,owner)).find(r=>r.id===entry.id&&r.at===entry.at);
+      const run=(await readExamples(bucket,owner,vault)).runs.find(r=>r.id===entry.id&&r.at===entry.at);
       if(!run||record.clips.reply)return fail(409);
       if(!await claim(bucket,"replay/"+owner,String(Math.floor(Date.now()/20000))))return fail(429);
       const done=await replay(config,owner,vault,{email:user.email,personal,space:user.userId,since:0},run,await currentRehearsal(config,personal));
