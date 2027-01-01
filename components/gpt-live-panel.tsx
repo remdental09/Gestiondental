@@ -189,7 +189,7 @@ import {backgroundRead, independentCatalog, readOnlyCall} from "@/lib/niza-backg
 import {routeEvolutionCall,decodeOrder,dispatchPlan,DispatchSignal,closeDispatch,chatOrder} from "@/lib/niza-dispatch";
 import {executionPolicy, InterruptedEffects, TurnEffects, checkedReceiptData, conflictingPatient} from "@/lib/niza-execution";
 import {exactPromptAnswer, repeatProposal, writtenProposal, type WrittenOffer, settledContext, explicitPdfView, coordinationScope, detachedRead, screenChangeBlocks, VoiceConfirmationTurns, explicitReviewSave, executionContextProblem, sameUnlockAsked} from "@/lib/niza-coordination";
-import {reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
+import {pendingClinicalSpeech,reportReviewGate,type ReviewGateReason,type ReviewGateAudit} from "@/lib/niza-review-gates";
 import { displayGate, internalRecordResult } from "@/lib/live-display-gate";
 import { internalAgendaRange, recordArguments, recordProblem, uniqueRecordId, liveNavigationNames, liveNavigationProblem, parseLiveNavigation, type LiveNavigation } from "@/lib/live-navigation";
 import { formatLiveMinutes, formatLiveRemaining, formatLiveUsd, LIVE_CREDIT_WARNINGS, liveCreditExhaustedMessage, liveCreditStatus, liveCreditStatusSeconds, type LiveCreditPeriod } from "@/lib/live-credit";
@@ -2643,6 +2643,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 !withdrawsReviewSave(utteranceRef.current));
               const reviewCall=item.name==="save_clinical_review";
               const voiceReview=voiceInput&&reviewCall;
+              const speechPending=()=>pendingClinicalSpeech(item.name,budgetTranscriptFinalRef.current,
+                transcriptFreshRef.current,phraseDone(850),inputTurns.finalContradicted());
+              if(voiceInput&&!!utteranceRef.current.trim()&&speechPending()&&turnIsCurrent()&&!responseOutdated()){
+                await speechSignal.wait(()=>turnIsCurrent()&&uninterrupted()&&!responseOutdated()&&
+                  !inputTurns.finalContradicted()&&speechPending(),1500);
+                if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
+              }
               const commandNow=(audit?:ReviewGateAudit)=>{
                 const staleReason:ReviewGateReason|undefined=responseOutdated()?"review_provider_stale":!turnIsCurrent()?"review_turn_stale":
                   originScope!==handoffScope.current?"review_scope_changed":voiceInput&&!inputTurns.replyInWindow()?"review_reply_window":undefined;
@@ -3093,7 +3100,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
 
-              const redirectedBy = agendaPath?undefined:resumeMail||draftRoute||recoveredRead?.name === item.name ? requestedItem?.name : undefined;
+              const redirectedBy = agendaPath?undefined:resumeMail||draftRoute&&requestedItem?.name!==item.name||recoveredRead?.name === item.name ? requestedItem?.name : undefined;
               const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name,redirectedBy,observe) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
@@ -3124,6 +3131,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Una lectura no necesita esperar permiso para mostrar una ventana.
               if (!agendaRead && !statusCall && !directReview && !background && !budgetTranscriptFinalRef.current && (emailAction || budgetDisplayCall || mobileSession && !explicitMobileDisplay(utteranceRef.current)))
                 await speechSignal.wait(()=>sameTurnAtCall()&&(!phraseDone()||emailAction&&!budgetTranscriptFinalRef.current&&Date.now()-(userVoiceAtRef.current??0)<1800)&&!canViewDraft()&&!canPreview()&&!(evolutionStep(item.name) && speechSettled(STEP_QUIET_MS)),budgetDisplayCall?6000:emailAction?3000:1500);
+              // Una lectura directa también puede llegar antes de la última sílaba.
+              if(voiceInput&&item.name==="show_budget_draft"&&!budgetTranscriptFinalRef.current&&
+                !isBudgetDisplayRequest(utteranceRef.current,hasDraftContext())&&sameTurnAtCall()){
+                await speechSignal.wait(()=>sameTurnAtCall()&&uninterrupted()&&!uiPausedRef.current&&
+                  !budgetTranscriptFinalRef.current&&(!isBudgetDisplayRequest(utteranceRef.current,hasDraftContext())||
+                    !phraseDone()&&!canViewDraft()),1500);
+                if(!orchestratorRef.current.isCurrent(operationEpoch)||channelRef.current!==channel)return;
+              }
               const { explicit: displayRequested, allowed: displayGateOpen } = displayGate({ mobile: mobileSession, latest: utteranceRef.current, atCall: turnAtCall, sameTurn: sameTurnAtCall() });
               // El «sí» a «¿quieres salir de todos modos?» continúa la vista ya pedida: no hay que volver a decir «muéstrame».
               // Igual con el «sí» a «¿Te lo muestro en pantalla?».
@@ -3249,6 +3264,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if(uiPausedRef.current&&!uiPaused&&["get_screen_state","look_at_screen","list_buttons"].includes(item.name))
                 observe("pause_inspect","ok");
               // Lo que quedó en cola antes de «detente» no corre, y nada que escriba corre hasta una orden nueva (las lecturas sí).
+              if(voiceInput&&!lateConfirmationStop&&speechPending()&&!replay&&
+                (inputTurns.finalContradicted()||!!utteranceRef.current.trim()&&!reviewStands()&&!directReview)){
+                lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"transcript_pending",
+                  message:"La indicación cambió o sigue en curso. No se guardó ningún cambio con esta llamada."};
+              }
               let clinicalStopReason:ReviewGateReason|undefined;
               const clinicalStop = clinicalVoice && sameTurnAtCall() && !retryReasoning && !engineCall
                 ? mobileClinicalStop(item.name,callArgs,budgetTurnRef.current,utteranceRef.current,transcriptFreshRef.current,phraseDone()||directReview,reason=>{clinicalStopReason=reason;}) : undefined;
@@ -4764,7 +4784,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         canCommit: () => uninterrupted() && (accepted ? reviewStands() : !declinesHere()) }), v => v.saved === true ? "ok" : v.verificationFailed === true ? "uncertain" : "blocked");
                   if (typeof result.total === "number") clinicalMeasure?.marks(result.total, result.total, typeof result.applied === "number" ? result.applied : null);
                   if (result.verified === true) trace.add("post_read", "ok");
-                  setNavigationMessage(result.saved === true ? "Odontograma actualizado." : "Revisa el odontograma.");
+                  setNavigationMessage(result.saved === true && result.verified === true && (result.total==null||result.total===result.applied) ? "Odontograma actualizado." : "Revisa el odontograma.");
                   // Falló la lectura antes de escribir: las piezas siguen listas y se ofrecen de nuevo, sin dictarlas otra vez.
                   const again = result.retry === true && !stopLedgerRef.current.stopped && !declinesHere() ? askVoiceConfirmation(item.name, step.args, step.question) : undefined;
                   if (again) dictatedChart = { ...step, id: again.confirmationId };

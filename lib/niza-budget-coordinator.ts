@@ -7,7 +7,7 @@ const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().re
 
 // Redirigir solo la visualización de un único borrador, sin trasladar referencias de pantalla.
 export function draftViewRoute(name:string,raw:string,text:string,patient:unknown,owner:number|null,id:string|null){
-  if(!["list_budget_drafts","list_patient_budgets","open_budget_draft","resume_budget_draft","look_at_screen","list_buttons","find_ui_element","get_screen_state"].includes(name)||
+  if(!["show_budget_draft","get_budget_draft","list_budget_drafts","list_patient_budgets","open_budget_draft","resume_budget_draft","look_at_screen","list_buttons","find_ui_element","get_screen_state"].includes(name)||
     !owner||!id||patient!=null&&patient!==owner||!isBudgetDisplayRequest(text,true))return;
   const order=fold(text);
   if(!/^(?:niza )?(?:por favor )?(?:vuelve a mostrarme|vuelve a mostrar|muestra(?:me|melo|lo)?|ensena(?:me|melo|lo)?|abre(?:me|lo)?|quiero ver)(?: de nuevo| otra vez)?(?: (?:el |este |mi )?(?:borrador|presupuesto|cotizacion)(?: actual| en curso)?)?(?: en pantalla)?(?: de nuevo| otra vez)?(?: por favor)?$/.test(order))return;
