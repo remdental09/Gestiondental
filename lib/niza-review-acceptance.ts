@@ -1,3 +1,4 @@
+import {universalConsent} from "./niza-consent.ts";
 import {discardReply} from "./live-dialog-state.ts";
 import {aboutAction,declinesClinicalWrite,lateVoiceAffirmation} from "./live-voice-confirm.ts";
 import {confirmsUnlock,reopensUnlock} from "./niza-unlock-reply.ts";
@@ -18,6 +19,7 @@ export const neutralTail=(said:string)=>!!said&&!dropTail(said);
 const saveDraftReply=/^(?:(?:si|ya|dale|niza|por favor) )*(?:guardalo|guarda (?:el |este )?borrador|guarda el documento)(?: por favor| porfa| gracias)?$/;
 /** Lo que se dijo después de aceptar retira o cambia la propuesta. Ruido, «gracias» u otra conversación no lo hacen. */
 export function withdrawsReviewSave(heard:string):boolean {
+  if(universalConsent(heard)==="deny")return true;
   const text=aboutAction("save_clinical_review",heard);
   const said=words(text);
   if(!said)return false;
@@ -34,13 +36,23 @@ export type ReviewAnswer={turn:number;text:string;withdrawals:number};
 /** La orden se aceptó con estas palabras y en este turno. La anula cualquier negativa o corrección posterior,
  * aunque después se diga otra cosa («no la guardes»… «gracias»). */
 export function reviewSaveStands(accepted:ReviewAnswer,now:ReviewAnswer):boolean {
+  if(now.turn===accepted.turn&&now.text!==accepted.text&&universalConsent(now.text)==="ambiguous")return false;
   return now.withdrawals===accepted.withdrawals&&
     (now.turn===accepted.turn&&now.text===accepted.text||!withdrawsReviewSave(now.text));
+}
+
+function compatiblePartial(partial:string,full:string){
+  if(/[¿?]/.test(partial))return false;
+  const consent=universalConsent(partial);
+  if(consent!=="ambiguous")return consent!=="deny";
+  // «Autoriz…» solo se completa si el audio inequívoco contiene ese mismo prefijo literal.
+  return universalConsent(full)==="accept"&&full.trim().normalize("NFC").toLowerCase().startsWith(partial.trim().normalize("NFC").toLowerCase());
 }
 
 /** El respaldo oyó completa la respuesta a esta pregunta, pero el canal la entregó cortada o con otra terminación
  * («guard» / «guárdala»). Vale solo si el audio completo es un «sí» inequívoco y lo parcial no lo contradice. */
 export function sameReviewAnswer(partial:string,full:string,name="save_clinical_review",question=""):boolean {
+  if(!compatiblePartial(partial,full)||universalConsent(full)==="ambiguous")return false;
   const a=words(partial),b=words(full);
   // Es el mismo audio, oído completo: vale aunque el parcial empiece distinto, salvo que el parcial negara, preguntara o cambiara algo.
   if(name==="remove_agenda_block")return !!a&&!/[¿?]/.test(partial)&&confirmsUnlock(full,question)&&
@@ -154,6 +166,8 @@ export class ReviewReply {
    * esa frase, sin heredar parciales, turnos ni la interpretación del modelo. */
   static confirmsProposal(name:string,text:string,question:string){
     if(!text.trim()||text.length>=600||/[¿?]/.test(text)||declinesClinicalWrite(text))return false;
+    const consent=universalConsent(text);
+    if(consent)return consent==="accept";
     if(name==="remove_agenda_block")return confirmsUnlock(text,question);
     if(lateVoiceAffirmation(name,text))return true;
     // No separar una orden compuesta ("sí, pero no envíes") ni interpretar
@@ -222,6 +236,8 @@ export class ReviewReply {
     return (this.name==="close_window"||this.priceOnly())&&this.agreed(id);
   }
   private affirms(text:string){
+    const consent=universalConsent(text);
+    if(consent)return consent==="accept";
     if(this.priceOnly()&&!/[¿?]/.test(text)&&lateVoiceAffirmation(this.name,text))return true;
     if(this.priceOnly())return !/[¿?]/.test(text)&&/^(?:(?:si|dale|ya|correcto|confirmo)(?: |$))?(?:(?:aplica|asigna|pon|deja)(?:lo| (?:ese|el) (?:valor|precio|monto))(?: al borrador)?)?(?: por favor)?$/.test(words(text))&&!!words(text);
     const said=words(text);
@@ -250,33 +266,36 @@ export class ReviewReply {
   completesDelivery(id:string,partial:string,full:string){
     const prefix=words(partial);
     return this.awaits(id)&&sends.has(this.name)&&!!prefix&&words(full).startsWith(prefix)&&
-      !this.withdraws(partial)&&!this.withdraws(full)&&!/[¿?]/.test(full)&&this.affirms(full);
+      compatiblePartial(partial,full)&&!this.withdraws(partial)&&!this.withdraws(full)&&!/[¿?]/.test(full)&&this.affirms(full);
+  }
+  private scopedText(heard:string){
+    return universalConsent(heard)?heard:withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
   }
   hear(turn:number,heard:string){
-    const text=withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
+    const text=this.scopedText(heard);
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(declaresAnswer(this.name)){this.heard.set(turn,text);if(this.granted)return;}
     // El final del mismo turno puede cambiar el sentido del parcial.
-    if(this.name==="send_budget_email"&&turn===this.yesTurn&&this.affirmed&&
-       (/[¿?]/.test(text)||!this.affirms(text))){
+    if(turn===this.yesTurn&&this.affirmed&&(!this.granted||this.name==="send_budget_email")&&!this.affirms(text)){
       this.affirmed=false;
       if(this.granted){this.withdrawn=true;return;}
     }
     if(this.granted){
-      if(this.withdraws(text)||this.redirects(said)||this.reschedules(said)){this.withdrawn=true;this.affirmed=false;}
+      if(this.withdraws(text)||universalConsent(text)==="ambiguous"||this.redirects(said)||this.reschedules(said)){this.withdrawn=true;this.affirmed=false;}
       else if(this.withdrawn&&this.affirms(text)){this.withdrawn=this.granted=false;this.affirmed=true;}
       return;
     }
     this.spoke=this.heardWords=true;this.last=text;
     if(this.withdraws(text)){this.unclear=this.insists(text);this.withdrawn||=!this.unclear;this.affirmed=false;}
+    else if(universalConsent(text)==="ambiguous"){this.affirmed=false;this.unclear=true;}
     else if(this.name==="remove_agenda_block"){
       // Ya contestó que sí: otra frase en otro turno solo lo anula si nombra algo que cambie la propuesta.
       if(this.affirmed&&turn>this.yesTurn&&!reopensUnlock(text,this.asks))return;
       this.affirmed=!this.withdrawn&&this.affirms(text);
       if(this.affirmed){this.unclear=false;this.yesTurn=turn;}
     }
-    else if(this.name==="close_window"||this.priceOnly()){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
+    else if(this.name==="close_window"||this.priceOnly()){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed){this.unclear=false;this.yesTurn=turn;}}
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
     else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;this.yesTurn=turn;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
@@ -311,9 +330,10 @@ export class ReviewReply {
   voice(){if(this.id)this.spoke=true;}
   /** Lo que oyó el respaldo de audio. Sin palabras del canal, solo un «sí» claro cuenta como respuesta. */
   recovered(heard:string){
-    const text=withoutIdiom(this.name==="remove_agenda_block"?heard:aboutAction(this.name,heard));
+    const text=this.scopedText(heard);
     if(declaresAnswer(this.name)&&words(text))this.heard.set(-1,text);
     if(this.withdraws(text)){this.unclear=this.insists(text);this.withdrawn||=!this.unclear;this.affirmed=false;return;}
+    if(universalConsent(text)==="ambiguous"){this.affirmed=false;this.unclear=true;if(this.granted)this.withdrawn=true;return;}
     const yes=this.affirms(text);
     if(!savesToRecord(this.name)&&!yes)this.affirmed=false;
     if(!this.heardWords&&!yes)this.spoke=false;
@@ -341,6 +361,7 @@ export class ReviewReply {
     }
     if(this.withdrawn)return "review_declined";
     if(!this.spoke)return "review_turn_same";
+    if(/[¿?]/.test(this.last)&&universalConsent(this.last)==="ambiguous")return "review_reply_question";
     if(/[¿?]/.test(this.last)&&!(this.name==="remove_agenda_block"&&this.affirmed)&&!/\b(?:si|guard\w*|registr\w*)\b/.test(words(this.last)))return "review_reply_question";
     if(this.unclear||!savesToRecord(this.name)&&!this.affirmed)return "review_reply_not_affirmative";
   }

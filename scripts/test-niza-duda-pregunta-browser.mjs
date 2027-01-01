@@ -5,6 +5,7 @@
 // PART=catalogo|despues|dialogos, PROFILE=iPhone|Android|PC, ONLY=función,función
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
+import {addTariffReplyChecks} from "./check-niza-tariff-reply.mjs";
 const require=createRequire(import.meta.url);
 const {chromium}=require("playwright-core"),{build}=require("esbuild");
 const NEUTRAL="Hágale nomás con eso";
@@ -28,12 +29,13 @@ const uas={Android:"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--no-sandbox"]});
 const day="2099-07-07",block={id:1,day,start:"10:00",end:"11:00",reason:"Texto de prueba",repeat:"none",boxName:"Box A",revision:"r1"};
 /** Una conversación: cada paso es lo que dice el profesional y la llamada que hace Niza, con acceso a la respuesta anterior. */
-const talk=async(mode,profile,steps)=>{
+const talk=async(mode,profile,steps,tariff)=>{
  const mobile=profile!=="PC",page=await browser.newPage({userAgent:uas[profile],viewport:mobile?{width:390,height:844}:{width:1280,height:850},isMobile:mobile,hasTouch:mobile});page.setDefaultTimeout(15000);
  const results=[],posts=[],plans=[],errors=[];let receipt=null;page.on("pageerror",e=>errors.push(e.message));
  try{
  await page.route("**/*",async route=>{const r=route.request(),p=new URL(r.url()).pathname,b=r.postData()?.startsWith("{")?r.postDataJSON():{};
   if(p==="/")return route.fulfill({contentType:"text/html",body:'<div id="app"></div>'});
+  if(tariff&&p==="/api/aranceles/custom")return route.fulfill(tariff(r.method(),b));
   if(p==="/api/live/session")return route.fulfill({json:{sessionId:"f",sdp:"v=0",startupSeeded:true,engines:null}});
   if(p==="/api/niza/chat/history"){const c={id:"mock",title:"x",created_at:"2026-12-30T01:00:00Z",updated_at:"2026-12-30T01:00:00Z"};return route.fulfill({json:r.method()==="POST"?{ok:true,conversation:c}:new URL(r.url()).searchParams.get("id")?{conversation:c,rows:[],next:null}:{rows:[c],next:null}});}
   if(p==="/api/niza/chat"){const l=b.input.at(-1);if(l.type==="function_call_output")receipt=JSON.parse(l.output);const n=plans.shift();
@@ -64,10 +66,12 @@ const talk=async(mode,profile,steps)=>{
    await page.locator('[data-testid="niza-chat"] textarea').fill(step.text);await page.getByTestId("niza-chat-send").click();
    await page.getByTestId("niza-chat-history").getByText(say).waitFor();results.push(receipt);
   }else{
-   await page.evaluate(({t,text,n})=>{window.receipt=null;mock.emit({type:"input_audio_buffer.speech_started",item_id:"s"+n});mock.emit({type:"session.input_transcript.delta",delta:text,item_id:"s"+n});if(!t.open)mock.emit({type:"session.input_transcript.done",transcript:text,item_id:"s"+n});
+   await page.evaluate(({t,text,n})=>{window.receipt=null;mock.emit({type:"input_audio_buffer.speech_started",item_id:"s"+n});
+    const transcript=()=>{mock.emit({type:"session.input_transcript.delta",delta:text,item_id:"s"+n});if(!t.open)mock.emit({type:"session.input_transcript.done",transcript:text,item_id:"s"+n});};
+    if(t.deferTranscript)setTimeout(transcript,80);else transcript();
     mock.emit({type:"response.event",event:{type:"response.created",response:{id:"r"+n}}});mock.emit({type:"response.event",event:{type:"response.output_item.done",response_id:"r"+n,item:{type:"function_call",name:t.name,arguments:JSON.stringify(t.args),call_id:"c"+n}}});
     // Lo que se oye justo después de que Niza llamó.
-    if(t.late)setTimeout(()=>{mock.emit({type:"input_audio_buffer.speech_started",item_id:"l"+n});mock.emit({type:"session.input_transcript.delta",delta:t.late,item_id:"l"+n});mock.emit({type:"session.input_transcript.done",transcript:t.late,item_id:"l"+n});},20);},{t:{...call,late:step.late,open:step.open},text:step.text,n});
+    if(t.late)setTimeout(()=>{mock.emit({type:"input_audio_buffer.speech_started",item_id:"l"+n});mock.emit({type:"session.input_transcript.delta",delta:t.late,item_id:"l"+n});mock.emit({type:"session.input_transcript.done",transcript:t.late,item_id:"l"+n});},20);},{t:{...call,late:step.late,open:step.open,deferTranscript:step.deferTranscript},text:step.text,n});
    await page.waitForFunction(()=>!!window.receipt);results.push(await page.evaluate(()=>window.receipt));
    await page.evaluate(n=>mock.emit({type:"response.event",event:{type:"response.done",response:{id:"r"+n}}}),n);
   }
@@ -107,6 +111,7 @@ const talks=[
  ["desbloqueo: negativa inicial","remove_agenda_block",short,null,0,"No, déjalo así"],
 ];
 if(!part||part==="dialogos"){
+ if(!only||only.includes("manage_clinic_operations"))addTariffReplyChecks({jobs,check,talk,want});
  for(const [mode,profile] of [["voz","iPhone"],["voz","Android"],["voz","PC"],["chat","PC"],["chat","Android"]].filter(x=>want(x[1]))){
   for(const [label,name,args,answer,writes,first] of talks)jobs.push(()=>check(`${mode} ${profile} ${label}`,async()=>{
    const steps=[{text:first??NEUTRAL,name,args}];if(answer)steps.push({text:answer,name,args:withId(args)});

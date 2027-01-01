@@ -72,3 +72,16 @@ test("en toda acción, «sí» acepta, «no» cancela y el silencio no autoriza"
   assert.ok(answer(tool,""),tool);
  }
 });
+
+test("2e84f8cd · cuando hay una propuesta, el criterio verbal y escrito es común al catálogo servido",()=>{
+ for(const {name} of [...catalog,selectEngineFunction]){
+  for(const [text,yes] of [["Autorizo.",true],["Sí, autorizado",true],["Perfecto, sí",true],["Sí, sí",true],
+   ["Muéstramelo en pantalla",false],["Sí, autorizado a otro precio",false],["No te autorizo",false],["¿Autorizo?",false]]){
+   const reply=new ReviewReply(),question="¿Confirmas esta acción?";
+   reply.offered("x",1,question,name);
+   reply.hear(2,text);
+   assert.equal(reply.agreed("x"),yes,name+" · voz · "+text);
+   assert.equal(ReviewReply.confirmsProposal(name,text,question),yes,name+" · chat · "+text);
+  }
+ }
+});

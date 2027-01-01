@@ -1,3 +1,4 @@
+import {universalConsent} from "./niza-consent.ts";
 import {declinesAction,voiceWithdrawal} from "./live-voice-confirm.ts";
 import {retractsOrder} from "./niza-order-stop.ts";
 import {normalizeHangUp} from "./live-hangup.ts";
@@ -28,6 +29,7 @@ export function splitDeclaredAnswer(args:Record<string,unknown>):{args:Record<st
 
 /** Un «no» claro detiene siempre, aunque Niza haya entendido otra cosa. «Sí, porque no viajo» o «sí, no más» no niegan. */
 export function refusesOffer(name:string,text:string):boolean {
+  if(universalConsent(text)==="deny")return true;
   const said=normalizeHangUp(text).replace(/\bno mas\b/g," ").replace(/\s+/g," ").trim();
   return !!said&&(voiceWithdrawal(name,"effect",text)||declinesAction(name,text)||retractsOrder(text)||
     /^(?:(?:ya|niza|oye|ay|eh|pero) )*para(?: ya| niza| por favor| ahi)*$|\b(?:nunca|jamas|tampoco|negativo|nones|nica|ni se te ocurra|para nada|de ningun(?:a manera| modo)|arrepent\w*|(?:un|espera un) (?:momento|segundo|minuto))\b/.test(said)||
@@ -38,6 +40,7 @@ const facts=/\b(?!1\b)\d+\b|\b(?:1|una) hora\b|\b(?:doctora?|dra?|profesional|de
 const asks=/^(?:(?:y|pero|niza|oye) )*(?:que|cual|cuales|cuando|cuanto|cuantos|quien|como|donde|por que|a que)(?: |$)/;
 /** Nombra un dato que no estaba en la pregunta, aplaza o pregunta otra cosa: ya no es la propuesta que se leyó. */
 export function changesOffer(text:string,question:string,today?:string):boolean {
+  if(universalConsent(text)==="ambiguous")return true;
   let rest=" "+withoutOffer(plainUnlock(text),question,today)+" ";
   // Las horas exactas de la pregunta se pueden repetir («sí, a las diez» para una cita a las 10:00).
   for(const [,hour,minute] of question.matchAll(/ a las (\d{1,2}):(\d\d)/g)){

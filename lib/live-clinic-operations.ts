@@ -362,11 +362,32 @@ export class NizaClinicOperations {
     if (["team_invite", "team_role"].includes(op) && !text(f.role)) fail("Indica el rol.");
     if (op !== "digest_send" && !Object.keys(f).length) fail("Faltan los datos del cambio.");
   }
+  /** Solo identifica la revisión. Nunca prepara, renueva ni autoriza. Si Live
+   * devuelve los campos en otra representación, cotejar la propuesta completa
+   * sin rellenar un parche con valores anteriores ni volver a consultar. */
+  matchesProposal = (args: Data, reviewId: string, sameOrigin = false): boolean => {
+    const r = this.pending(reviewId);
+    if (!r || r.editing || r.expires <= Date.now() || this.preparing.has(definitions[r.operation][0]) ||
+      Object.keys(args).some(k => !["action","operation","reviewId","fields","confirmationId"].includes(k))) return false;
+    const apply = args.action === "apply";
+    if (apply ? args.reviewId !== r.id || args.operation !== undefined && args.operation !== r.operation
+      : args.action !== "prepare" || args.operation !== r.operation || args.reviewId !== undefined && args.reviewId !== r.id) return false;
+    if (apply && (args.fields === undefined || canonical(args.fields) === "{}")) return true;
+    if (!apply && sameOrigin) return true;
+    const fields = obj(args.fields);
+    if (!Object.keys(fields).length) return false;
+    if (canonical(fields) === canonical(r.fields)) return true;
+    if (r.operation !== "tariff_custom_create" && r.operation !== "tariff_custom_update") return false;
+    try {
+      let full = revisedFields(r.operation, fields);
+      if (r.operation === "tariff_custom_create") full = customProposal(full, fields);
+      else if (full.price !== undefined) full.price = tariffPrice(full.price);
+      return canonical(full) === canonical(r.fields);
+    } catch { return false; }
+  };
   /** Los valores de una revisión se conservan en la sesión. No aceptar argumentos nuevos con el sí. */
   confirmationArgs(args: Data): Data {
-    const r = this.pending(args.reviewId);
-    if (args.action !== "apply" || !r || (args.operation !== undefined && args.operation !== r.operation)) return args;
-    if (args.fields !== undefined && canonical(args.fields) !== "{}" && canonical(args.fields) !== canonical(r.fields)) return args;
+    if (args.action !== "apply" || typeof args.reviewId !== "string" || !this.matchesProposal(args, args.reviewId)) return args;
     const { operation, fields, ...rest } = args;
     return rest;
   }
@@ -517,7 +538,7 @@ export class NizaClinicOperations {
       const op = r.operation, f = r.fields, area = definitions[op][0];
       if (r.editing || this.preparing.has(area)) fail("La propuesta se está corrigiendo. Confirma solo la nueva revisión.");
       const checked = this.confirmationArgs(args);
-      if (checked.fields !== undefined || checked.operation !== undefined) fail("La confirmación no coincide. Corrige con prepare y el reviewId antes de confirmar.");
+      if (Object.keys(checked).some(key => key !== "action" && key !== "reviewId")) fail("La confirmación no coincide. Corrige con prepare y el reviewId antes de confirmar.");
       if (!approved) return { reviewId: r.id, question: r.question };
       phase = "agenda_config";
       const custom = op.startsWith("tariff_custom_") ? customList(await this.request(customPath)) : null;

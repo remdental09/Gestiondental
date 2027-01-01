@@ -1,3 +1,4 @@
+import {universalConsent} from "./niza-consent.ts";
 import {BLOCK_REASON,refusesReason} from "./niza-block-reason.ts";
 import {retractsOrder} from "./niza-order-stop.ts";
 import type {ReviewGateAudit} from "./niza-review-gates.ts";
@@ -60,6 +61,7 @@ const replyWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u03
 // «que no se aplicó flúor» (29-dic-2026). «No lo hagas», «no confirmes» y «espera» siguen deteniendo.
 const aboutOthers=/\b(?:en|de) (?:la )?(?:(?:lista|sala) de )?espera\b|\b(?:ahora|todavia|aun) no (?:puede|pueden|viene|vienen|esta|estan|tiene|tienen|llega|llegan)\b|\b(?:que|porque|ya que) no (?:(?:se|le|me) )?(?:(?:puede|pueden|pudo|podra) \w+|aplico|hizo|hicieron|hace|hago)\b/g;
 export function declinesClinicalWrite(text: string): boolean {
+  if(universalConsent(text)==="deny")return true;
   const words = replyWords(text).replace(aboutOthers," ").replace(/ +/g," ").trim();
   return /^(?:no|no gracias|no por ahora|no todavia|no dejal[ao] asi|mejor no|despues|mas tarde|espera|esperate|alto|detente|cancela|cancelalo|cancelala)$/.test(words) ||
     /\b(?:todavia no|aun no|ahora no|espera|esperate|detente|dejalo pendiente|dejala pendiente)\b/.test(words) ||
@@ -79,6 +81,8 @@ export function withdrawsDictation(text: string): boolean {
 }
 
 function confirmsClinicalWrite(name: string, text: string) {
+  const decision=universalConsent(text);
+  if(decision)return decision==="accept";
   const words = replyWords(text);
   if (name === "remove_existing_evolution" && /\b(?:guard|registr)\w*/.test(words)) return false;
   const saveEvolution = name === "save_clinical_review" || name === "save_reviewed_evolution" || name === "revise_existing_evolution";
@@ -193,6 +197,8 @@ function confirmsAgendaUnlock(text:string){
 /** En una reasociación excepcional no basta una orden suelta ni una respuesta a otra pregunta. */
 export function lateVoiceAffirmation(name:string,text:string):boolean {
   if(/[¿?]/.test(text)||declinesClinicalWrite(text))return false;
+  const decision=universalConsent(text);
+  if(decision)return decision==="accept";
   if(name==="remove_agenda_block")return confirmsAgendaUnlock(text);
   if(mobileClinicalWrites.has(name))return confirmsClinicalWrite(name,text);
   // Cortesías alrededor de un asentimiento. No quitar condiciones, importes ni destinos.
@@ -502,7 +508,7 @@ export function aboutAction(tool:string,text:string):string{
 // La intención negativa se evalúa también con transcripción nativa, antes de reservar.
 // Distinguir el verbo dirigido a Niza de datos como «no registra correo».
 /** Retira esta orden, no otra: los bloqueos de agenda se juzgan por lo que se dice de bloquear. */
-export const declinesAction=(tool:string,text:string)=>tool===BLOCK_REASON?refusesReason(text):tool==="create_agenda_block"?voiceWithdrawal(tool,"effect",text):
+export const declinesAction=(tool:string,text:string)=>universalConsent(text)==="deny"?true:tool===BLOCK_REASON?refusesReason(text):tool==="create_agenda_block"?voiceWithdrawal(tool,"effect",text):
   declinesClinicalWrite(aboutAction(tool,text));
 export function voiceWithdrawal(tool:string,kind:string,heard:string){
   if(kind==="read"||kind==="observation"||tool==="stop_ui_actions")return false;

@@ -113,9 +113,10 @@ export function writtenProposal(o:WrittenOffer|undefined,id:unknown,reply:{turn:
      ReviewReply.confirmsProposal(o.name,reply.text,o.question))return o;
 }
 
+type MatchesProposal=(args:Args,reviewId:string,sameOrigin:boolean)=>boolean;
 /** Identifica la propuesta sin conceder ni consumir el permiso. El llamador
  * comprueba por separado el turno, la ficha y lo que contestó el profesional. */
-export function repeatProposal(name:string,args:Args,offer:{id:string;name:string;args:Args;origin?:string}):Args&{confirmationId:string}|undefined {
+export function repeatProposal(name:string,args:Args,offer:{id:string;name:string;args:Args;origin?:string},matches?:MatchesProposal):Args&{confirmationId:string}|undefined {
   // El descarte lleva la selección y las versiones de borrador resueltas por
   // Smart Budget. No se puede reponer su permiso en un cambio de canal.
   if(name==="discard_budget_draft")return;
@@ -124,11 +125,17 @@ export function repeatProposal(name:string,args:Args,offer:{id:string;name:strin
   const exact={...offer.args,confirmationId:offer.id};
   if(!pendingVoiceConfirmation(name,exact))return;
   const key=voiceActionKey(name,args);
+  if(name==="manage_clinic_operations"&&offer.args.action==="apply"){
+    const {reviewId}=offer.args;
+    if(typeof reviewId!=="string"||!reviewId||args.reviewId!==undefined&&args.reviewId!==reviewId)return;
+    // Al repetir prepare, Live puede agregar el ID devuelto por la pregunta.
+    // Solo el gestor sabe cotejar campos normalizados contra esa revisión viva.
+    const {reviewId:echoed,...withoutId}=args;
+    const sameOrigin=args.action==="prepare"&&(offer.origin===key||echoed===reviewId&&offer.origin===voiceActionKey(name,withoutId));
+    if(matches?matches(args,reviewId,sameOrigin):sameOrigin||key===voiceActionKey(name,exact))return exact;
+    return;
+  }
   if(key===voiceActionKey(name,exact))return {...args,confirmationId:offer.id};
-  // El gestor preguntó por la revisión de este prepare. Solo una repetición
-  // íntegra de aquel prepare puede identificarse con ese apply.
-  if(name==="manage_clinic_operations"&&args.action==="prepare"&&offer.args.action==="apply"&&
-     typeof offer.args.reviewId==="string"&&offer.args.reviewId&&offer.origin===key)return exact;
 }
 // Etiquetar la primera condición fallida sin conservar valores clínicos.
 function actionProblem(ticket:VoiceTicket,name:string,args:Args):ReviewGateReason|undefined{
@@ -236,14 +243,14 @@ export class VoiceConfirmationTurns {
   }
   /** La misma orden, repetida sin decir a qué pregunta responde. Devuelve los datos con ese permiso; no autoriza:
    * quien llama exige un «sí» claro y el ejecutor vuelve a cotejar. Otro dato u otra ficha es otra orden. */
-  repeatedOrder(name:string,args:Args,patient:unknown):Args&{confirmationId:string}|undefined{
+  repeatedOrder(name:string,args:Args,patient:unknown,matches?:MatchesProposal):Args&{confirmationId:string}|undefined{
     const o=this.active();
     if(name==="discard_budget_draft"||!o?.origin||o.name!==name||o.origin.patient!==patient||args.answer!==undefined)return;
-    if(args.confirmationId!==undefined&&!(name==="manage_clinic_operations"&&args.action==="prepare"))return;
+    if(args.confirmationId!==undefined&&name!=="manage_clinic_operations")return;
     // Cuando el ejecutor resolvió solo parte de una orden, sus argumentos
     // de salida no expresan por sí solos lo que autorizó el profesional.
     if(name!=="manage_clinic_operations"&&o.origin.key!==voiceActionKey(name,args))return;
-    const exact=repeatProposal(name,args,{...o,origin:o.origin.key});
+    const exact=repeatProposal(name,args,{...o,origin:o.origin.key},matches);
     if(exact)return exact;
     // Algunos ejecutores completan datos al leer la pantalla y vuelven a
     // cotejarlos al aplicar. Conservar aquí la orden original, sin rellenarlos.
