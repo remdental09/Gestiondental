@@ -27,8 +27,9 @@ export function confirmedDictationFailure(value:Data) {
 }
 
 export function verifiedMark(v:Data){
-  return v.saved===true&&v.verified===true&&!contradictory(v)&&
-    (v.total==null&&v.applied==null||positive(v.total)&&v.total===v.applied);
+  const failed=Array.isArray(v.failed)?v.failed.length>0:v.failed;
+  return v.saved===true&&v.verified===true&&!contradictory({...v,failed})&&
+    (v.total==null?v.applied==null||positive(v.applied):positive(v.total)&&v.total===v.applied);
 }
 
 export function checkedAnnouncement(name:string,output:string,request:Data){
@@ -37,8 +38,7 @@ export function checkedAnnouncement(name:string,output:string,request:Data){
       const v=JSON.parse(output);
       if(v?.saved!==true)return output;
       const same=v.patientId==null||request.patientId==null||v.patientId===request.patientId;
-      const complete=name!=="mark_teeth"||verifiedMark(v);
-      const confirmed=same&&complete&&v.verified===true&&!contradictory(v);
+      const confirmed=same&&(name==="mark_teeth"?verifiedMark(v):v.verified===true&&!contradictory(v));
       // Conservar el comprobante original. El alcance de la respuesta verbal
       // termina en esta acción aunque haya una segunda pregunta en el turno.
       const announcement=confirmed
