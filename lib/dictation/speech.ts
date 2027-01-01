@@ -1,5 +1,6 @@
 // Voz de los avisos: español latinoamericano (nunca la voz de España por defecto) y desbloqueo en móvil.
 
+import {speakClinical} from "../clinical-voice-owner.ts";
 const LATAM = ["es-cl", "es-419", "es-mx", "es-us", "es-ar", "es-co", "es-pe", "es-uy", "es-ve", "es-ec", "es-bo", "es-py", "es-cr", "es-pa", "es-gt", "es-hn", "es-ni", "es-sv", "es-do", "es-pr", "es-cu"];
 
 type VoiceLike = { lang: string; name?: string; default?: boolean };
@@ -72,7 +73,7 @@ export function speakTextNow(text: string, handlers: SpeechPlaybackHandlers = {}
     utterance.onstart = () => handlers.onStart?.();
     utterance.onend = () => finish();
     utterance.onerror = event => finish(event.error);
-    synth.speak(utterance);
+    speakClinical(synth,utterance);
     if (synth.paused) synth.resume();
     watchdog = setTimeout(() => {
       if (finished) return;
@@ -98,7 +99,7 @@ export function speakPhrases(phrases: string[], onBlocked?: () => void): boolean
     if (voice) { utterance.voice = voice; utterance.lang = voice.lang; }
     else utterance.lang = "es-MX";
     utterance.onerror = (event) => { if (event.error === "not-allowed" && onBlocked) onBlocked(); };
-    synth.speak(utterance);
+    speakClinical(synth,utterance);
   }
   return true;
 }

@@ -12,8 +12,8 @@ import { liveReminderFunctions } from '../lib/live-reminders.ts';
 import { liveChartFunctions } from '../lib/live-chart.ts';
 
 // Cada ejemplo del manual es también una prueba: si alguien agrega una frase, se comprueba sola.
-const clinicalRoute = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8');
-const mcpRoute = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-agenda.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-evolutions.ts', import.meta.url), 'utf8');
+const clinicalRoute = readFileSync(new URL('../lib/live-clinical.ts', import.meta.url), 'utf8') + readFileSync(new URL('../lib/live-evolution-guide.ts', import.meta.url), 'utf8');
+const mcpRoute = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-agenda.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-evolutions.ts', import.meta.url), 'utf8') + readFileSync(new URL('../app/mcp-budget-treatments.ts', import.meta.url), 'utf8');
 const browserTools = new Set([...liveNavigationFunctions, ...liveUiFunctions, ...livePatientFunctions, ...liveManualFunctions, ...liveScreenFunctions, ...liveDocumentFunctions, ...liveChartFunctions, ...liveReminderFunctions].map(tool => tool.name));
 const knownTool = name => browserTools.has(name) || new RegExp(`["']${name}["']`).test(clinicalRoute);
 // Botones visibles en la pestaña Evoluciones (tests/live-ui.test.mjs usa la misma lista).
@@ -33,6 +33,22 @@ test('manual de Niza: la frase de cada ejemplo trae su propio tema y su ejemplo'
     const answer = consultNizaManual({ query: example.phrase });
     assert.ok(answer.topics.some(topic => topic.id === example.topic), `${example.phrase} → trajo ${answer.topics.map(t => t.id).join(', ')}`);
     assert.ok(answer.examples.some(item => item.phrase === example.phrase), example.phrase);
+  }
+});
+
+test('manual: los mensajes reportados recuperan el ejemplo de presupuesto o de sesión correspondiente', () => {
+  for (const [query, phrase] of [
+    ['Hay un formulario o borrador conservado. Termínalo o descártalo antes de abrir otro', 'formulario o borrador conservado'],
+    ['El borrador sigue preparado. Guarda solo cuando el profesional lo ordene.', 'guarda solo cuando el profesional lo ordene'],
+    ['El borrador sigue preparado. Para guardarlo, pide «guárdalo» o confirma la pregunta de guardado.', 'pide guárdalo o confirma la pregunta'],
+    ['Todavía no llegó completa la orden de voz. El borrador sigue intacto; vuelve a pedir guardarlo.', 'no llegó completa la orden de voz'],
+    ['Prestación 1: falta el nombre de la prestación.', 'falta el nombre de la prestación'],
+    ['Esta ficha tiene varios borradores sin guardar', 'varios borradores sin guardar'],
+    ['invalid_value', 'invalid_value'],
+  ]) {
+    const answer = consultNizaManual({query});
+    assert.ok(answer.examples.some(example => example.phrase.includes(phrase)), query);
+    assert.ok(JSON.stringify(answer).length < 4000, query);
   }
 });
 

@@ -4,8 +4,8 @@ import { missingData } from "../lib/dictation/proposal.ts";
 
 const base = { evolution: { title: "Evolución", body: "Motivo y relato\nControl." }, odontogram: [], budget: [], perio: [], clarifications: [] };
 
-test("Falta prioriza plan y hallazgos (sin dinero), y es solo una lista (no bloquea)", () => {
-  assert.deepEqual(missingData(base).map((item) => item.split(":")[0]), ["Plan", "Hallazgos", "Próxima cita"]);
+test("Falta prioriza plan y cita (sin dinero ni odontograma), y es solo una lista (no bloquea)", () => {
+  assert.deepEqual(missingData(base).map((item) => item.split(":")[0]), ["Plan", "Próxima cita"]);
 });
 
 test("Falta desaparece cuando el dictado trae plan, hallazgo y cita", () => {

@@ -3,6 +3,7 @@
 // Sirve igual en manos libres (antes de retirar la pantalla del micrófono) y con pantalla. No lee ni cambia datos.
 import { patientTabLabel } from "./speakdent-map.ts";
 import type { LiveNavigation } from "./live-navigation.ts";
+import { scrollSettled } from "./live-settle.ts";
 
 export type PointResult = { inView: boolean; point: string; message: string };
 
@@ -42,6 +43,18 @@ async function activePanel(timeoutMs: number): Promise<HTMLElement | null> {
   }
 }
 
+/**
+ * ¿Ya se ve parte de la pestaña abierta (aunque no su inicio)? Al «mostrar lo que estás viendo» no se mueve la vista:
+ * puede estar justo en la evolución o el punto que se comentaba.
+ */
+export function activePanelVisible(): boolean {
+  if (typeof document === "undefined") return false;
+  const panel = document.querySelector<HTMLElement>('[data-slot="tabs-content"][data-state="active"]');
+  if (!panel) return false;
+  const rect = panel.getBoundingClientRect();
+  return rect.height > 40 && rect.bottom > stickyBottom() + 40 && rect.top < window.innerHeight - 96;
+}
+
 function highlight(element: HTMLElement) {
   element.classList.add("niza-point");
   window.setTimeout(() => element.classList.remove("niza-point"), 2200);
@@ -69,7 +82,8 @@ export async function bringPointIntoView(target: LiveNavigation): Promise<PointR
       const top = panel.getBoundingClientRect().top;
       if (startsInView(top, sticky, window.innerHeight)) break;
       window.scrollTo({ top: window.scrollY + top - sticky - 8, behavior: reduceMotion() ? "auto" : "smooth" });
-      await wait(attempt === 0 ? 450 : 250);
+      // Se sigue en cuanto el desplazamiento suave termina (antes: 450 ms y 250 ms fijos).
+      await scrollSettled(window, attempt === 0 ? 700 : 450);
     }
   } else await wait(500);
   const rect = panel.getBoundingClientRect();

@@ -7,6 +7,7 @@
 const HEADINGS = [
   "Motivo de consulta", "Anamnesis y antecedentes", "Examen", "Diagnóstico", "Procedimientos realizados",
   "Plan de tratamiento", "Indicaciones", "Prestaciones (arancel)", "Examen (odontograma)", "Diagnósticos (CIE-11)",
+  "Prestaciones realizadas", "Diagnósticos registrados",
 ] as const;
 
 const MAX = 90;
@@ -46,7 +47,7 @@ const NO_PROCEDURE = /no\s+se\s+(?:realizan|realizó|realiza|efectuaron)\s+proce
 function fromServices(text: string): string {
   const names: string[] = [];
   for (const line of text.split(/\n/u)) {
-    const name = line.replace(/^\s*[\w-]*\d[\w-]*\s*·\s*/u, "").replace(/\s*\(FDI[^)]*\)\s*$/iu, "").replace(/\s+/gu, " ").trim();
+    const name = line.replace(/^\s*[\w-]*\d[\w-]*\s*·\s*/u, "").replace(/\s*\(FDI[^)]*\)\s*$/iu, "").replace(/\.$/u, "").replace(/\s+/gu, " ").trim();
     if (name && !names.some(existing => existing.toLocaleLowerCase("es-CL") === name.toLocaleLowerCase("es-CL"))) names.push(name);
   }
   if (!names.length) return "";
@@ -71,7 +72,7 @@ function fromProcedures(text: string): string {
 export function evolutionHeadline(note: { title: string; body: string }): string {
   const sections = noteSections(note.body);
   const procedures = fromProcedures(sections["Procedimientos realizados"] ?? "");
-  const services = fromServices(sections["Prestaciones (arancel)"] ?? "");
+  const services = fromServices([sections["Prestaciones realizadas"], sections["Prestaciones (arancel)"]].filter(Boolean).join("\n"));
   if (procedures) return clip(capitalize(procedures));
   if (services) return clip(services);
   const plan = sentences(sections["Plan de tratamiento"] ?? "")[0];

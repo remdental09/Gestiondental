@@ -26,7 +26,11 @@ test("conecta el motor único, bloquea revisión paralela y conserva ID sin pagi
  assert.match(catalog,/liveWrites = \[[^\n]*"save_periodontal_exam"/);
  assert.match(block,/draftRef.current \|\| liveDictationBridge.isReviewOpen\(\)/);
  assert.match(block,/askVoiceConfirmation\(item.name,callArgs,plan.question\)/);
- assert.match(block,/data\?\.saved===true&&data\?\.verified===true/);
+ assert.match(block,/periodontalReceipt\(response.status,await response.json\(\).catch\(\(\)=>null\),plan.summary.patientId,/);
+ assert.match(block,/if\(receipt.saved && receipt.verified\)setNavigationMessage/);
+ const receipt=readFileSync(new URL("../lib/niza-periodontal-receipt.ts",import.meta.url),"utf8");
+ assert.match(receipt,/data\?\.saved!==true \|\| data.verified!==true/);
+ assert.match(receipt,/data.patient\?\.id!==patientId/);
  assert.match(route,/if \(offset !== 0 \|\| responseOffset !== 0 \|\| responseVersion !== undefined\) return new Response/);
  assert.match(route,/examId:exam.id/);
 });

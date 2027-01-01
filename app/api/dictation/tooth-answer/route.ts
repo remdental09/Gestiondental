@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { aiLimitResponse, trackAi } from "@/app/ai-guard";
 import { redraftToothAnswer, ToothAnswerFaceError, ToothAnswerNumericMismatchError } from "@/lib/dictation/tooth-answer-redraft";
+import { dictationWithNumbering, numberingMatters } from "@/lib/dental-numbering-preference";
+import { readDentalNumbering } from "@/app/dental-numbering-db";
 import { isFdiTooth } from "@/lib/tooth-numbering";
 import { focusedToothReview } from "@/lib/dictation/proposal";
 import { OPENAI_CORRECTION_MODEL } from "@/lib/dictation/openai-structure";
@@ -25,6 +27,9 @@ export async function POST(request: Request) {
   const tooth = value.tooth;
   const transcript = value.transcript;
   if ((step !== "diagnosis" && step !== "plan" && step !== "done") || typeof tooth !== "number" || !isFdiTooth(tooth) || typeof transcript !== "string" || transcript.trim().length < 3 || transcript.length > (step === "diagnosis" ? 1_000 : 4_000)) return error("Respuesta o pieza inválida.");
+  const numbering = await readDentalNumbering(personalIdOf(user)).catch(() => null);
+  if (!numbering && numberingMatters(transcript)) return error("No se pudo leer tu nomenclatura de Configuración y el dictado trae piezas que cambian según ella. Reintenta, o di el sistema junto al número («pieza FDI 14» o «pieza chilena 14»).", 503);
+  const answer = dictationWithNumbering(transcript, numbering);
   // El uso de IA cuenta contra la cuenta (espacio) en que se trabaja: en una clínica, la del titular.
   const account = user.userId;
   const limited = await aiLimitResponse(account);
@@ -32,8 +37,8 @@ export async function POST(request: Request) {
   void trackAi(account, { calls: 1 });
   try {
     const model = env.OPENAI_TEXT_MODEL?.trim() || OPENAI_CORRECTION_MODEL;
-    const text = await redraftToothAnswer(transcript, step, tooth, env.OPENAI_API_KEY.trim(), { model, signal: request.signal });
-    const otherTeeth = focusedToothReview(transcript, tooth).otherTeeth;
+    const text = await redraftToothAnswer(answer, step, tooth, env.OPENAI_API_KEY.trim(), { model, signal: request.signal });
+    const otherTeeth = focusedToothReview(answer, tooth).otherTeeth;
     return Response.json({ text, otherTeeth, provider: "openai", model }, { headers: { "Cache-Control": "no-store" } });
   } catch (cause) {
     if (cause instanceof ToothAnswerNumericMismatchError) {

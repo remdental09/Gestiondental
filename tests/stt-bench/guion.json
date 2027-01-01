@@ -128,6 +128,24 @@
       "terminos": ["indicaciones postoperatorias", "dieta blanda", "sangrado abundante", "fiebre", "próxima cita"] },
     { "id": "ad03", "especialidad": "administrativo", "numeracion": "nacional", "real": true,
       "texto": "Anamnesis de ingreso. Paciente refiere hipertensión controlada con losartán, diabetes tipo dos con metformina y alergia a la penicilina con reacción cutánea. Sin cirugías previas, no fuma. Se registra presión arterial de ciento treinta sobre ochenta y se agenda control de glicemia antes de la cirugía.",
-      "terminos": ["hipertensión", "losartán", "diabetes tipo dos", "metformina", "alergia a la penicilina", "presión arterial", "glicemia"] }
+      "terminos": ["hipertensión", "losartán", "diabetes tipo dos", "metformina", "alergia a la penicilina", "presión arterial", "glicemia"] },
+    { "id": "gl01", "especialidad": "operatoria", "numeracion": "nacional",
+      "texto": "Pieza 30 con caries cervical vestibular. Sin anestesia, aislamiento relativo, se limpia la lesión y se obtura con vidrio ionómero modificado con resina. Se indica control en seis meses y aplicación de barniz de flúor en el sector.",
+      "terminos": ["caries cervical", "vidrio ionómero", "modificado con resina", "barniz de flúor", "aislamiento relativo"] },
+    { "id": "gl02", "especialidad": "rehabilitación", "numeracion": "nacional",
+      "texto": "Paciente edéntulo total superior y desdentado parcial inferior, clase uno de Kennedy. Se toma impresión preliminar con alginato y se pide cubeta individual. El reborde edéntulo superior está reabsorbido; se planifica prótesis total superior y prótesis parcial removible inferior.",
+      "terminos": ["edéntulo total", "desdentado parcial", "alginato", "cubeta individual", "reborde edéntulo", "prótesis parcial removible"] },
+    { "id": "gl03", "especialidad": "implantología", "numeracion": "nacional",
+      "texto": "Brecha edéntula en la zona de la pieza 19 por desdentamiento de larga data. Se instala implante Neoss de cuatro por diez, torque de inserción de treinta y cinco Newton centímetro, se deja tornillo de cobertura y se rellena con Bio-Oss y membrana de colágeno.",
+      "terminos": ["brecha edéntula", "desdentamiento", "Neoss", "torque de inserción", "tornillo de cobertura", "Bio-Oss", "membrana de colágeno"] },
+    { "id": "gl04", "especialidad": "implantología", "numeracion": "nacional",
+      "texto": "Control de implantes: en la pieza 3 implante Straumann BLX, en la pieza 14 implante Nobel Biocare, y en el sector anterior implante MegaGen AnyRidge. Se retiran pilares de cicatrización y se toman transfer para impresión definitiva con silicona por adición.",
+      "terminos": ["Straumann", "Nobel Biocare", "MegaGen", "AnyRidge", "pilares de cicatrización", "silicona por adición"] },
+    { "id": "gl05", "especialidad": "rehabilitación", "numeracion": "nacional",
+      "texto": "Pieza 8 tratada endodónticamente. Se cementa poste de fibra de vidrio con cemento resinoso dual y se reconstruye el muñón. Se prepara para corona de disilicato de litio, se coloca hilo retractor y se cementa corona provisoria.",
+      "terminos": ["poste de fibra de vidrio", "cemento resinoso dual", "muñón", "disilicato de litio", "hilo retractor", "corona provisoria"] },
+    { "id": "gl06", "especialidad": "endodoncia", "numeracion": "nacional",
+      "texto": "Pieza 19, recubrimiento pulpar directo con Biodentine en la exposición mesial. En la pieza 30 se instrumenta con ProTaper Gold hasta F2, se obtura con cono maestro y cemento sellador biocerámico por técnica de onda continua.",
+      "terminos": ["recubrimiento pulpar directo", "Biodentine", "ProTaper Gold", "cono maestro", "cemento sellador biocerámico", "onda continua"] }
   ]
 }

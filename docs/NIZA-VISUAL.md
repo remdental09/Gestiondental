@@ -1,10 +1,13 @@
-# Niza fase 5B: recuperación visual
+# Niza y recuperación visual
 
-Flujo de lectura: find_patient → list_patient_images → open_patient_record (tab imagenes, imageId) → review_patient_image. Solo se admite una imagen asociada a la ficha abierta; se comprueba el visor antes y después de consultar. El backend reutiliza get_patient_image con preview:false, que restringe el acceso a propietario, ficha e imagen. Se verifica el MIME, la firma del formato y tamaño; se aceptan JPEG, PNG y WebP hasta 8 MiB. La respuesta al canal de voz no lleva bytes ni URL.
+El flujo identifica la ficha, lista sus imágenes y abre el archivo exacto. SpeakDent verifica propietario, ficha, identificador, formato y tamaño del original. Se admiten JPEG, PNG y WebP de hasta 8 MiB. El canal recibe el resultado de la consulta, sin bytes ni URL.
 
-- recover: recupera el original y devuelve un comprobante, no interpretación.
-- photo_quality: únicamente ante solicitud expresa sobre una fotografía clasificada. Devuelve nitidez, iluminación y encuadre (adecuada, limitada, incierta). No es diagnóstico. Radiografías, CBCT, PDF, formatos no admitidos y bandeja sin asignar quedan fuera del motor de IA.
-- El envío de una fotografía a OpenAI queda desactivado por defecto. Para activar: revisar condiciones de tratamiento de datos clínicos, disponibilidad del modelo de visión compatible con Responses y configurar NIZA_VISUAL_ANALYSIS=1 y NIZA_VISUAL_MODEL en el Worker; usa el secreto OPENAI_API_KEY existente. store:false no equivale por sí solo a ausencia de retención. No se envían metadatos de la ficha ni se guarda el resultado. Una imagen puede contener identificadores visibles: usar únicamente si el tratamiento está autorizado.
-- El gasto usa aiLimitResponse y trackAi. No hay repetición automática ante error; no se modifica la base clínica.
-- Pruebas con datos ficticios, revisión de código y Gate obligatorios. Verificar en sesión real con imágenes ficticias antes de activar con pacientes. La comprobación del original no certifica la integridad de cada píxel ni la calidad diagnóstica; el visor confirma que cargó el raster.
-- Referencia de limitación: https://developers.openai.com/api/docs/guides/images-vision (modelos generales no apropiados para interpretar imágenes médicas especializadas). El análisis radiológico requeriría un motor clínicamente validado y una integración separada.
+- `recover` confirma la recuperación del original.
+- `photo_quality` evalúa nitidez, iluminación y encuadre de una fotografía clasificada.
+- `clinical_description` solicita observaciones preliminares de una radiografía o captura CBCT 2D clasificada. Requiere autorización expresa de envío a OpenAI. El profesional revisa el original. El resultado no constituye un diagnóstico ni se guarda en la ficha.
+
+El análisis externo requiere `NIZA_VISUAL_ANALYSIS=1`, `NIZA_VISUAL_MODEL` y `OPENAI_API_KEY` en el Worker. Antes de habilitarlo, revisar las condiciones de tratamiento de datos clínicos y comprobar la disponibilidad del modelo. `store:false` no garantiza ausencia de retención. Las imágenes pueden contener identificadores visibles.
+
+Los modelos generales de visión tienen limitaciones importantes con imágenes médicas. Las observaciones no sustituyen la interpretación clínica ni permiten evaluar un volumen DICOM o CBCT completo. Validar el desempeño con imágenes ficticias antes de usar esta función en consulta.
+
+El gasto usa `aiLimitResponse` y `trackAi`. No se repite automáticamente ante error. Las pruebas automáticas usan datos ficticios. La comprobación del visor confirma que cargó el raster, sin certificar la calidad diagnóstica.

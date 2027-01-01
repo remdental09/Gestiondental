@@ -131,7 +131,7 @@ export function anamnesisAlerts(a: Anamnesis): string[] {
 
 const PREGNANCY: Record<string, string> = { no: "No", embarazada: "Embarazada", lactancia: "En lactancia", "no-aplica": "No aplica" };
 
-/** Líneas legibles «etiqueta → valor» solo de lo registrado, para la vista rápida al pasar el mouse. */
+/** Líneas legibles «etiqueta → valor» solo de lo registrado y afirmativo (sin los «No»), para la vista rápida al pasar el mouse. */
 export function anamnesisSummary(a: Anamnesis): Array<[string, string]> {
   const yes = (v: YesNo) => v === "si" ? "Sí" : v === "no" ? "No" : "";
   const rows: Array<[string, string]> = [
@@ -140,7 +140,15 @@ export function anamnesisSummary(a: Anamnesis): Array<[string, string]> {
     ["Cirugías", a.surgeries], ["Hospitalizaciones", a.hospitalizations], ["Reacciones a anestesia", a.anesthesiaReactions],
     ["Embarazo / lactancia", PREGNANCY[a.pregnancy] ?? ""], ["Tabaco", a.smoking], ["Alcohol", a.alcohol],
     ["Bruxismo", yes(a.bruxism)], ["Sangrado de encías", yes(a.gumBleeding)], ["Última visita dental", a.lastDentalVisit],
-    ["Antecedentes odontológicos", a.dentalHistory], ["Observaciones", a.observations],
+    ["Antecedentes odontológicos", a.dentalHistory], ["Observaciones", splitDenied(a.observations).rest],
   ];
-  return rows.filter(([, v]) => v);
+  // Los «No» (y «No aplica») no aportan: se ve solo lo que el paciente sí tiene o declaró.
+  return rows.filter(([, v]) => v && !/^(no|no aplica|niega)\.?$/i.test(v.trim()));
+}
+
+/** Separa de las observaciones la lista «Niega: a, b, c.» (declaración del preingreso): lo negado no es relevante a primera vista. */
+export function splitDenied(observations: string): { rest: string; denied: string[] } {
+  const m = /\s*Niega: ([^.]*)\./.exec(observations);
+  if (!m || /\b(pero|salvo|excepto|aunque|sin embargo|refiere|presenta|tiene|padece|toma|usa|en tratamiento|si)\b|(^|[\s,])sí(?![a-záéíóúñ])/i.test(m[1])) return { rest: observations, denied: [] };
+  return { rest: (observations.slice(0, m.index) + " " + observations.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim(), denied: m[1].split(/,\s*/).map(x => x.trim()).filter(Boolean) };
 }

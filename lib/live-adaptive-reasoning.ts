@@ -5,18 +5,20 @@
  * trabajo clínico. Ninguna escritura se ejecuta bajo un nivel rebajado: se devuelve sin ejecutar y el
  * modelo la vuelve a decidir con el nivel base. No cambia permisos, confirmaciones ni herramientas.
  */
+import { liveCommandMatches } from "./live-startup.ts";
 import { candidateReasoning, confirmedReasoning, reasoningUpdate, type ReasoningProfile, type ReasoningTask } from "./live-reasoning-policy.ts";
 import { operationPhase } from "./live-orchestrator.ts";
+import { EVOLUTION_MOTOR_TOOLS } from "./live-evolution-fast.ts";
 
 export type ToolKind = "read" | "navigate" | "write" | "clinical";
 const RANK: Record<ReasoningProfile, number> = { low: 0, medium: 1, high: 2 };
 export const below = (a: ReasoningProfile, b: ReasoningProfile) => RANK[a] < RANK[b];
 const lowest = (a: ReasoningProfile, b: ReasoningProfile) => below(a, b) ? a : b;
 
-const READS = ["list_agenda","list_patient_evolutions","get_evolution","find_evolutions_by_date","find_patient","get_patient_record","get_dental_chart","list_received_imaging","list_received_medical","list_patient_images","list_patient_payments","get_appointment_availability","search_agenda_availability","list_app_appointments","consult_speakdent_manual","list_reminders","get_budget_draft","list_budget_protocols","list_patient_budgets","search_budget_tariffs","consult_clinical_catalog","consult_dental_knowledge","get_current_evolution_draft","get_clinical_review_plan","get_clinical_review_status"];
-const NAVIGATION = ["select_engine","open_agenda_date","open_patient_record","open_received_file","open_section","shift_agenda","get_screen_state","show_app","show_microphone","list_buttons","scroll_screen","zoom_screen","voice_volume","adjust_image","look_at_screen","open_budget_draft","close_budget_preview","preview_budget_pdf"];
+const READS = ["find_ui_element","list_clinical_documents","list_consent_templates","list_local_printers","get_cash_status","get_finance_report","list_team","list_call_lists","get_evolution_guide","list_agenda","list_patient_evolutions","get_evolution","find_evolutions_by_date","find_patient","get_patient_record","get_dental_chart","list_received_imaging","list_received_medical","list_patient_images","list_patient_payments","get_appointment_availability","search_agenda_availability","list_agenda_blocks","preview_agenda_block","list_app_appointments","consult_speakdent_manual","list_reminders","get_budget_draft","list_budget_drafts","resume_budget_draft","validate_budget_draft","get_budget_operation_status","list_budget_protocols","list_patient_budgets","search_budget_tariffs","consult_clinical_catalog","consult_dental_knowledge","get_current_evolution_draft","get_clinical_review_plan","get_clinical_review_status"];
+const NAVIGATION = ["scroll_to_element","stop_ui_actions","select_engine","open_agenda_date","open_patient_record","open_received_file","open_section","shift_agenda","get_screen_state","show_app","show_microphone","list_buttons","scroll_screen","zoom_screen","voice_volume","adjust_image","look_at_screen","open_budget_draft","close_budget_preview","preview_budget_pdf"];
 /** Clínico: escribe o propone datos clínicos, o consulta farmacología. Lo que siga a estas funciones se piensa en alto. */
-const CLINICAL = ["structure_clinical_evolution","save_clinical_review","revise_current_draft","revise_existing_evolution","save_reviewed_evolution","append_clinical_evolution","set_tooth_status","set_tooth_surface","mark_teeth","save_periodontal_exam","fill_clinical_document","structure_patient_anamnesis","structure_document_dictation","review_patient_image","consult_vademecum","consult_reviewed_regimen","assess_reviewed_regimen"];
+const CLINICAL = ["structure_clinical_evolution","amend_clinical_review","save_clinical_review","revise_current_draft","revise_existing_evolution","save_reviewed_evolution","append_clinical_evolution","set_tooth_status","set_tooth_surface","mark_teeth","save_periodontal_exam","fill_clinical_document","structure_patient_anamnesis","structure_document_dictation","review_patient_image","consult_vademecum","consult_reviewed_regimen","assess_reviewed_regimen"];
 const KINDS = new Map<string, ToolKind>([...READS.map(n => [n, "read"] as const), ...NAVIGATION.map(n => [n, "navigate"] as const), ...CLINICAL.map(n => [n, "clinical"] as const)]);
 
 /** Cualquier función que no se conoce cuenta como escritura (lo más prudente). */
@@ -40,12 +42,41 @@ export function isAmbiguous(value: Record<string, unknown> | null): boolean {
     || (Array.isArray(value.matches) && value.matches.length > 1);
 }
 
-/** Nivel para la respuesta que sigue a una función, según qué función fue y qué devolvió. Nunca sube por encima de alto. */
-export function nextReasoning(name: string, output: string, baseline: ReasoningProfile): ReasoningProfile {
+/** Funciones clínicas donde SpeakDent ya hizo el trabajo (armar la receta, preparar el grupo de piezas, guardar el examen) y a Niza
+ * solo le queda leer summary, nextQuestion o la pregunta del «sí». Pensar en alto ahí solo agregaba segundos (16-dic-2026, Luis:
+ * «que no dé tantas vueltas»). Una ambigüedad igual sube a alto. Farmacología e imágenes siguen en alto. */
+export const CLINICAL_REPORT_TOOLS: ReadonlySet<string> = new Set(["fill_clinical_document", "structure_document_dictation", "structure_patient_anamnesis", "mark_teeth", "set_tooth_status", "set_tooth_surface", "save_periodontal_exam"]);
+
+/** ¿La última frase del profesional pide escribir, agendar, mover, anular, recetar…? Solo sirve para NO bajar el nivel tras una
+ * lectura que es un paso previo (buscar al paciente o la cita antes de escribir): así la escritura no se rechaza por haberse
+ * decidido en bajo y no hace falta otra vuelta del modelo. Nunca sube el nivel ni autoriza nada. */
+const WRITE_INTENT = /\b(agend(ar|alo|ala|ame|e)\b|agenda (a|al|para|una)\b|reagend|bloque|desbloque|cital[ao]\b|citar\b|cancel|anul|elimin|borr|quit|muev|mov(er|e|ela|elo)\b|cambi|pasal[ao]\b|corr(ige|egir|ijo)|recet|certific|emit|imprim|envi|mand|guard|anot|apunt|registr|marc|recuerd|evolucion(a|ar|ale|alo)\b|agreg|anad|pon(e|le|lo|la|er)?\b|dej(a|ala|alo)\b|cre(a|ar)\b|ingres|actualiz|abon|pagar|pago\b|escrib|llen|complet|firm|descart|lleg(o|ue)\b|no vino|en box|atendid)/i;
+export function hasWriteIntent(utterance: string | null | undefined): boolean {
+  return typeof utterance === "string" && WRITE_INTENT.test(utterance.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+
+/** Nivel para la respuesta que sigue a una función, según qué función fue y qué devolvió. Nunca sube por encima de alto.
+ * writeIntent: la orden en curso pide escribir; tras leer o navegar se queda en el nivel base para que la escritura salga a la primera. */
+export function nextReasoning(name: string, output: string, baseline: ReasoningProfile, writeIntent = false): ReasoningProfile {
   // Cargar un motor no es la tarea: lo que sigue (usar sus funciones) parte del nivel base.
-  if (name === "select_engine") return baseline;
+  // Si select_engine trajo además la búsqueda del paciente (patientSearch), una búsqueda ambigua sube a alto como find_patient.
+  if (name === "select_engine") {
+    const search = parse(output)?.patientSearch;
+    if (!search || typeof search !== "object" || Array.isArray(search)) return baseline;
+    return nextReasoning("find_patient", JSON.stringify(search), baseline, writeIntent);
+  }
+  // Evolución dictada: lo clínico ya lo hizo el motor de SpeakDent; a Niza le queda resumir y preguntar (Luis: fluida, no lenta).
+  // Una ambigüedad igual sube a alto.
+  if (EVOLUTION_MOTOR_TOOLS.has(name) || CLINICAL_REPORT_TOOLS.has(name)) return isAmbiguous(parse(output)) ? "high" : baseline;
   const kind = toolKind(name);
   const value = parse(output);
+  // Al leer una fila o su precio todavía puede faltar la transcripción de la edición.
+  // Mantener el nivel base evita una segunda decisión sin relajar mustRetry.
+  if (["get_budget_draft","search_budget_tariffs","resume_budget_draft","open_budget_draft","validate_budget_draft"].includes(name))
+    return isAmbiguous(value) ? "high" : baseline;
+  if(name==="preview_agenda_block"||name==="list_agenda_blocks")return isAmbiguous(value)?"high":baseline;
+  // La consulta de boxes es preparación de una escritura; no bajar para luego rechazar el agendamiento.
+  if (name === "get_appointment_availability" && value?.bookingSetup === true) return baseline;
   const phase = value ? operationPhase(value) : "unknown";
   const task: ReasoningTask = {
     kind: kind === "clinical" ? "clinical" : kind === "write" ? "write" : phase === "failed" || phase === "unknown" && !value ? "unknown" : kind,
@@ -56,6 +87,7 @@ export function nextReasoning(name: string, output: string, baseline: ReasoningP
     clinicalReview: kind === "clinical",
   };
   const profile = candidateReasoning(task);
+  if (profile === "low" && writeIntent) return baseline;
   // «medium» de la política significa «el nivel base configurado» (p. ej. si Luis lo deja en high, no se rebaja a medium).
   return profile === "medium" ? baseline : profile === "low" ? lowest("low", baseline) : profile;
 }
@@ -102,6 +134,8 @@ export class AdaptiveReasoning {
   get enabled() { return this.adapting; }
   /** ¿Hay que seguir vigilando el nivel (adaptación activa o vuelta al base sin confirmar)? */
   get active() { return this.adapting || (this.guard && (this.confirmed !== this.baseline || !!this.pending)); }
+  /** ¿Pedir este nivel exige un cambio (y esperar a OpenAI)? Si ya rige, no hay nada que esperar. */
+  needsChange(effort: ReasoningProfile): boolean { return !!this.pending || effort !== this.confirmed; }
   floor(): ReasoningProfile { return this.pending ? lowest(this.confirmed, this.pending.effort) : this.confirmed; }
   /** ¿Esta llamada se decidió con menos nivel del que exige para ejecutarse? El freno no se apaga con la adaptación. */
   mustRetry(name: string, decidedWith: ReasoningProfile): boolean { return this.guard && below(decidedWith, requiredReasoning(name, this.baseline)); }
@@ -135,8 +169,7 @@ export class AdaptiveReasoning {
     if (!p) return;
     if (confirmedReasoning(message, p.id, p.effort)) { this.confirmed = p.effort; p.done(true); return; }
     if (message.type === "error") {
-      const e = message.error as { event_id?: unknown } | undefined;
-      if (message.event_id === p.id || e?.event_id === p.id) p.done(false);
+      if (liveCommandMatches(message, p.id)) p.done(false);
     }
   }
   /** Sin confirmación no se sabe el nivel: se deja de adaptar y se pide volver al base. El freno sigue hasta que OpenAI lo confirme. */

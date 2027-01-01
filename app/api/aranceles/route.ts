@@ -1,5 +1,5 @@
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
-import { loadHidden, loadNames, loadPrices, savePrice, setHidden, setName, loadTariffPreferences, saveTariffPreference } from "@/app/aranceles-db";
+import { personalTariffsOnly, setPersonalTariffsOnly, loadHidden, loadNames, loadPrices, savePrice, setHidden, setName, loadTariffPreferences, saveTariffPreference } from "@/app/aranceles-db";
 import { normalizePrice } from "@/lib/aranceles";
 import { validTariffKey, validTariffUnit, type TariffPreference } from "@/lib/arancel-smart";
 import { listCustom } from "@/app/custom-prestaciones-db";
@@ -15,7 +15,12 @@ export async function GET() {
   const viewer = await getChatGPTUser();
   const ownerId = viewer ? personalIdOf(viewer) : null;
   if (!ownerId) return fail("Inicia sesión.", 401);
-  try { const [prices, hidden, names, preferences] = await Promise.all([loadPrices(ownerId), loadHidden(ownerId), loadNames(ownerId), loadTariffPreferences(ownerId)]); return Response.json({ prices, hidden, names, preferences }, { headers }); } catch { return fail("No se pudo leer el arancel.", 500); }
+  try {
+    if (await personalTariffsOnly(ownerId)) {
+      const own = Object.entries(await loadTariffPreferences(ownerId)).filter(([key]) => key.startsWith("custom:"));
+      return Response.json({ personalOnly:true, prices:{}, hidden:[], names:{}, preferences:Object.fromEntries(own) }, {headers});
+    }
+    const [prices, hidden, names, preferences] = await Promise.all([loadPrices(ownerId), loadHidden(ownerId), loadNames(ownerId), loadTariffPreferences(ownerId)]); return Response.json({ personalOnly:false, prices, hidden, names, preferences }, { headers }); } catch { return fail("No se pudo leer el arancel.", 500); }
 }
 
 /** Fija (price = número) o quita (price = null) el precio de una prestación del catálogo. */
@@ -45,7 +50,12 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return fail("Origen no permitido.", 403);
   try {
-    const body = await request.json() as { code?: unknown; hidden?: unknown; name?: unknown; tariffKey?: unknown; favorite?: unknown; unit?: unknown };
+    const body = await request.json() as { code?: unknown; personalOnly?: unknown; hidden?: unknown; name?: unknown; tariffKey?: unknown; favorite?: unknown; unit?: unknown };
+    if ("personalOnly" in body) {
+      if (typeof body.personalOnly !== "boolean") return fail("Preferencia inválida.");
+      await setPersonalTariffsOnly(ownerId, body.personalOnly);
+      return Response.json({ personalOnly:body.personalOnly }, {headers});
+    }
     if ("tariffKey" in body) {
       if (!validTariffKey(body.tariffKey)) return fail("Prestación inválida.");
       const key = body.tariffKey;

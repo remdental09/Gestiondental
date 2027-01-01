@@ -68,3 +68,12 @@ test('marca cuando la nota convierte una pieza chilena en una pieza FDI errónea
   const found = kinds(noteFidelity(nota, [dictado]));
   assert.ok(found.includes('pieza:18') || found.includes('pieza:1.8'), found.join(' | '));
 });
+
+test('«cone beam» dicho en inglés (o mal oído) cuenta como examen dictado, no como paso inventado', () => {
+  const nota = 'Se solicita tomografía cone beam (CBCT) del sector de la pieza 3.6.';
+  for (const dictado of ['Pido cone beam de la 3.6.', 'Pido un con bim de la 3.6.', 'Pido cono beam de la 3.6.']) {
+    const pasos = noteFidelity(nota, [dictado]).filter((flag) => flag.kind === 'paso');
+    assert.deepEqual(pasos, [], dictado);
+  }
+  assert.ok(noteFidelity(nota, ['Control de la 3.6.']).some((flag) => flag.kind === 'paso'));
+});

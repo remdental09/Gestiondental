@@ -313,7 +313,7 @@ export function EndodonticsPanel({ data: saved, onSave, focusTooth, patientName,
     {dirty && <span className="text-sm text-amber-800">Hay cambios sin guardar.</span>}
   </div>;
 
-  return <div className="surface space-y-5" data-testid="endo-panel">
+  return <div className="surface space-y-5" data-live-record="endodoncia" data-live-editing={dirty || undefined} data-testid="endo-panel">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">Endograma</h3><p className="mt-1 text-sm text-[#646072]">Ficha endodóntica por pieza: diagnóstico AAE, conductos y medidas, sesiones, obturación, RX y controles. En el odontograma general solo aparece la marca «Endo».</p></div></div>
     {error && <p role="alert" className="text-sm font-medium text-[#a43542]">{error}</p>}
     {message && !error && <p role="status" className="text-sm font-medium text-[#0f766e]">{message}</p>}

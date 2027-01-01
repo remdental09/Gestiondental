@@ -8,9 +8,16 @@ import { ensureMicPermission, releaseMicHold } from "../mic-stream.ts";
  * la misma interfaz sin cambiar la ficha ni enviar audio a una API de pago.
  */
 export type DictationHandlers = {
+  /** Texto definitivo. Sin `onPreview`, también recibe el provisional en `interim` mientras se graba. */
   onTranscript: (text: string, interim: string) => void;
+  /** Texto provisional de esta grabación; si está, `onTranscript` se llama una sola vez, con el definitivo. */
+  onPreview?: (text: string) => void;
+  /** Grabación completa ya transcrita, justo antes de `onTranscript`. Solo motores que graban. */
+  onAudio?: (audio: Blob, durationMs: number) => void;
   onError: (message: string) => void;
   onEnd: () => void;
+  /** `reason`: código técnico corto cuando no hay vista en vivo; nunca contiene texto dictado. */
+  onPreviewStatus?: (status: "connecting" | "live" | "unavailable", reason?: string) => void;
   onStatus?: (status: "starting" | "recording" | "transcribing" | "error" | "idle") => void;
 };
 

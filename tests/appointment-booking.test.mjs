@@ -22,3 +22,9 @@ test("permite repetir motivo a otra hora e impide los cruces de horario, box o p
   assert.match(appointmentConflictMessage({ patientId: 8, day: "2099-11-20", time: "09:00", minutes: 30, reason: "Control", professionalId: 3 }, [row]) ?? "", /profesional/);
   assert.equal(appointmentConflictMessage({ patientId: 8, day: "2099-11-20", time: "09:30", minutes: 30, reason: "Control", boxId: 2, professionalId: 4 }, [row]), null);
 });
+
+test("sobrecupo ordenado: box y profesional pueden repetirse, el mismo paciente nunca", () => {
+  const row = { id: 1, patient_id: 7, time: "09:00", minutes: 60, box_id: 1, professional_id: 3, reason: "Control" };
+  assert.equal(appointmentConflictMessage({ patientId: 8, day: "2099-11-20", time: "09:00", minutes: 30, reason: "Control", boxId: 1, professionalId: 3, allowOverlap: true }, [row]), null);
+  assert.match(appointmentConflictMessage({ patientId: 7, day: "2099-11-20", time: "09:00", minutes: 30, reason: "Control", allowOverlap: true }, [row]) ?? "", /en ese horario/);
+});

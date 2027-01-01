@@ -96,6 +96,19 @@ try {
     await cards.last().getByRole("button", { name: /Ver recordatorio completo/ }).click();
     await page.waitForFunction(() => window.scrollY > 0);
     assert.deepEqual(errors, []);
+    // Muchos pendientes: rejilla de 5 (escritorio) o 3 (celular) columnas, hasta 10 / 6 papeles, sin taparse.
+    await page.goto("http://127.0.0.1:5178/tests/browser/postit.html?n=12");
+    await page.waitForFunction(max => document.querySelectorAll(".postit-card.postit-static").length === max, mobile ? 6 : 10, { timeout: 30000 });
+    const boxes = await page.locator(".postit-card .postit-note").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+    for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) {
+      const A = boxes[a], B = boxes[b];
+      const overlapX = Math.min(A.right, B.right) - Math.max(A.left, B.left), overlapY = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+      assert.ok(overlapX <= 4 || overlapY <= 4, `papeles ${a} y ${b} se tapan: ${JSON.stringify([A, B])}`);
+    }
+    assert.equal(new Set(boxes.map(b => Math.round(b.top / 40))).size, 2, "dos filas");
+    assert.equal(await page.locator(".postit-more").textContent(), mobile ? "+6 más · Ver todos" : "+2 más · Ver todos");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "no horizontal scroll with many");
+    await page.screenshot({ path: resolve(out, label + "-muchos.png") });
     console.log(label + ": WebGL, fotograma final intacto, colores, tres tarjetas horizontales, cierre individual, acceso al texto y sin scroll lateral OK");
     await context.close();
   }

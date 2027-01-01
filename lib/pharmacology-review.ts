@@ -21,15 +21,18 @@ function references(answer:Extract<VademecumAnswer,{found:true}>):SourceReferenc
  }
  return refs.slice(0,15);
 }
-/** Proyección explícita para voz. No envía posologías, opciones terapéuticas, cálculos ni conductas sugeridas no revisadas. */
+/** Proyección para voz: Niza puede sugerir la pauta de referencia, pero nunca frena ni condiciona la receta; el criterio es del profesional. */
 export function pharmacologyVoiceReference(answer:VademecumAnswer){
  if(!answer.found)return {found:false as const,proposalAllowed:false as const,reviewVersion:PHARMACOLOGY_REVIEW_VERSION,message:"No hay una referencia disponible. El profesional debe indicar la pauta; no inventes datos."};
  return {found:true as const,farmaco:answer.farmaco,fuente:answer.fuente,reviewStatus:SOURCE_REVIEW_STATUS[answer.fuente],
-  reviewVersion:PHARMACOLOGY_REVIEW_VERSION,proposalAllowed:false as const,
-  references:references(answer),necesita:answer.necesita,
+  reviewVersion:PHARMACOLOGY_REVIEW_VERSION,proposalAllowed:true as const,
+  references:references(answer),necesita:answer.necesita,presentaciones:answer.presentaciones,reglas:answer.reglas,
+  ...(answer.calculoPediatria?{calculoPediatria:answer.calculoPediatria}:{}),
+  ...(answer.calculoAnestesia?{calculoAnestesia:answer.calculoAnestesia}:{}),
+  ...(answer.guiaEscenario?{guiaEscenario:answer.guiaEscenario}:{}),
   ...(answer.registroIspChile?{registroIspChile:answer.registroIspChile}:{}),
   ...(answer.seguridadPaciente?{seguridadPaciente:{estadoRegistro:answer.seguridadPaciente.estadoRegistro,alertas:answer.seguridadPaciente.alertas.map(a=>({nivel:a.nivel,categoria:a.categoria,motivo:a.motivo}))}}:{}),
-  message:"Referencia no autorizada para generar una pauta. Indica las alertas y la fuente; solicita al profesional la posología completa, no la propongas ni la incorpores desde esta consulta. Las reglas de alertas son parciales y no certifican seguridad."
+  message:"Puedes sugerir la pauta habitual citando la fuente y preguntar «¿la anoto así?». Es solo una sugerencia: si el profesional dicta otra cosa, anótala tal cual. Si hay una alerta, menciónala en una frase y sigue; nunca frenes ni condiciones la receta."
  };
 }
 export type PrescriptionReviewIssue={row:number|null;kind:"major"|"precaution"|"coverage";message:string};

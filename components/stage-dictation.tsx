@@ -9,6 +9,8 @@ import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff } from "lucide-react";
 import { AUDIO_DICTATION_NOTICE, createAudioTranscription } from "@/lib/dictation/audio-transcription";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
+import { dictationWithNumbering } from "@/lib/dental-numbering-preference";
 import { useTextCorrection, WordDiffView } from "@/components/text-correction";
 
 export function StageDictation({ onInsert, disabled }: { onInsert: (text: string) => void; disabled?: boolean }) {
@@ -23,6 +25,7 @@ export function StageDictation({ onInsert, disabled }: { onInsert: (text: string
   const [error, setError] = useState("");
   const [retryable, setRetryable] = useState(false);
   const correction = useTextCorrection();
+  const { numbering } = useDentalNumbering();
   const [supported, setSupported] = useState(true);
   useEffect(() => { setSupported(engine.current.isSupported()); }, []);
 
@@ -50,7 +53,7 @@ export function StageDictation({ onInsert, disabled }: { onInsert: (text: string
 
   const insert = (text: string) => {
     text = text.trim();
-    if (text) onInsert(text);
+    if (text) onInsert(dictationWithNumbering(text, numbering));
     setOpen(false);
     setTranscript("");
     setInterim("");

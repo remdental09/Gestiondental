@@ -10,7 +10,10 @@ import { embeddedPdfWorks } from "@/lib/pdf-embed";
 import { checkBudgetFormat, previewActions, type BudgetClinicData, type BudgetFormat } from "@/lib/budget-format";
 import type { BudgetPlan } from "@/components/budget-plan";
 import { readDocumentProof, type BudgetDocumentProof } from "@/lib/budget-document-proof";
+import { matchesMailReceipt } from "@/lib/niza-receipts";
 import { matchesBudgetMailReview, registerBudgetDelivery, type BudgetVoiceMailReview } from "@/lib/live-budget-delivery";
+import { previewWindow, watchWindow } from "@/lib/niza-window-proof";
+import { printBudgetLocally } from "@/lib/live-local-print";
 import { readEmailAloud } from "@/lib/spoken-email";
 
 type PrintMode = "detailed" | "total" | "no-prices";
@@ -35,7 +38,7 @@ export function BudgetPrintDialog({ open, onOpenChange, budget, patientName }: {
   clinicName?: string;
 }) {
   return <Dialog open={open && Boolean(budget)} onOpenChange={onOpenChange}>
-    <DialogContent data-live-human-only data-budget-print-dialog className="max-h-[92vh] w-[calc(100vw-2rem)] max-w-6xl overflow-x-hidden overflow-y-auto sm:max-w-6xl">
+    <DialogContent data-budget-print-dialog data-budget-id={budget?.id} className="max-h-[92vh] w-[calc(100vw-2rem)] max-w-6xl overflow-x-hidden overflow-y-auto sm:max-w-6xl">
       {budget && <BudgetPrintBody key={budget.id} budget={budget} patientName={patientName} onClose={() => onOpenChange(false)}/>}
     </DialogContent>
   </Dialog>;
@@ -76,6 +79,10 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
   const [problem, setProblem] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const printSession = useRef({});
+  const printing = useRef(false);
+  const currentPdf = useRef<File | null>(null);
+  currentPdf.current = pdfFile;
   // URL que el iframe terminó de cargar: imprimir antes de eso imprimiría la hoja anterior o una en blanco.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [embedded] = useState(() => typeof navigator === "undefined" || embeddedPdfWorks(navigator));
@@ -168,28 +175,42 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     finally {setBusy("");}
   };
   const downloadPdf = () => {
-    if (!pdfUrl || !actions.canDownload) return;
+    if (!pdfUrl || !actions.canDownload) return false;
     const link = document.createElement("a");
     link.href = pdfUrl; link.download = `${budget.isAlternative ? "Alternativa-de-tratamiento" : "Presupuesto-de-tratamiento"}-${budget.id}.pdf`;
     document.body.appendChild(link); link.click(); link.remove();
-    setNotice({ kind: "ok", text: "PDF descargado. Revisa tus descargas." });
+    setNotice({ kind: "ok", text: "Descarga del PDF solicitada. Revisa tus descargas." });
+    return true;
   };
   /**
    * Imprime exactamente el PDF que se está viendo. Safari y los teléfonos no imprimen un PDF incrustado (salen hojas en blanco
    * sin avisar), así que ahí se abre el PDF en otra pestaña para imprimirlo con el visor del sistema.
    */
   const canPrint = actions.canDownload && loadedUrl === pdfUrl;
-  const printPdf = () => {
-    if (!pdfUrl || !canPrint) return;
+  const printPdf = async () => {
+    if (!pdfUrl || !canPrint) return {ok:false,printRequested:false,message:"La vista del PDF no está lista."};
+    if(printing.current||!pdfFile)return {ok:false,message:"Hay una impresión en curso."};
+    printing.current=true;
+    try {
+      const file=pdfFile;
+      const local=await printBudgetLocally(file, pdfUrl,{conversation:printSession.current,active:()=>currentPdf.current===file&&!closingPreview.current});
+      if(!local.unavailable){
+        setNotice({kind:local.ok?"ok":"error",text:String(local.message??"No se pudo imprimir.")});
+        return local;
+      }
+      if(currentPdf.current!==file||closingPreview.current)return {ok:false,message:"Cambió la vista. No se imprimió."};
+    } finally {printing.current=false;}
     const ua = navigator.userAgent;
     const embeddedPrintWorks = !/iPhone|iPad|iPod|Android|Mobile/i.test(ua) && !(/Safari/i.test(ua) && !/Chrome|Chromium|Edg|CriOS|FxiOS/i.test(ua));
     try {
       const frame = frameRef.current?.contentWindow;
       if (!embeddedPrintWorks || !frame) throw new Error("abrir aparte");
       frame.focus(); frame.print();
+      return {ok:true,printRequested:true,message:"Impresión solicitada al dispositivo. Elige la impresora local en el diálogo."};
     } catch {
       const tab = window.open(pdfUrl, "_blank");
       setNotice(tab ? { kind: "ok", text: "Abrí el PDF en otra pestaña: imprímelo desde ahí (botón compartir o imprimir)." } : { kind: "error", text: "El navegador bloqueó la ventana. Usa «Abrir el PDF en una pestaña nueva» e imprime desde ahí." });
+      return {ok:!!tab,printRequested:false,viewerOpened:!!tab,message:tab?"PDF abierto en el visor. Selecciona Imprimir.":"El navegador bloqueó la ventana. Usa el enlace Abrir el PDF en una pestaña nueva."};
     }
   };
   const saveFormat = async () => {
@@ -219,7 +240,7 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     finally { preparing.current=false;setBusy(""); }
     return null;
   };
-  const sendNow = async (deliberate?:{receiptId:string;to:string;from:string;token:number;digest:string}):Promise<Record<string,unknown>> => {
+  const sendNow = async (deliberate?:{receiptId:string;to:string;from:string;token:number;digest:string},request:typeof fetch=fetch,reviewId?:unknown):Promise<Record<string,unknown>> => {
     const target=deliberate??targetRef.current;
     if(deliberate&&(deliberate.token!==requestToken.current||deliberate.digest!==documentProof?.digest))return {sent:false,message:"La vista cambió. Prepara otra vez el envío."};
     if (!actions.canSend || !target || !documentProof || sending.current || preparing.current || uncertainDelivery.current) return {sent:false,message:"El envío no está disponible o hay un envío pendiente de verificar."};
@@ -228,13 +249,13 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     sending.current = true;
     setBusy("send"); setNotice(null);
     try {
-      const response = await fetch("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id, mode, confirmation:{...documentProof,to:target.to,from:target.from},...(deliberate?{resendOf:deliberate.receiptId}:{}) }) });
+      const response = await request("/api/presupuesto/enviar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ budgetId: budget.id,patientId:budget.patientId,reviewId, mode, confirmation:{...documentProof,to:target.to,from:target.from},...(deliberate?{resendOf:deliberate.receiptId}:{}) }) });
       const result = await response.json().catch(() => ({})) as { ok?:boolean; to?: string; error?: string;uncertain?:boolean;receiptId?:string;replayed?:boolean;manualVerified?:boolean;resendRequired?:string;pending?:{receiptId:string;state:string;createdAt:string;canReconcile:boolean} };
       if (!response.ok) { const uncertain=result.uncertain===true||response.status>=500; if (response.status === 409&&!uncertain&&!result.resendRequired) refreshPreview(); if(uncertain)markUncertain(result.pending); if(result.resendRequired)setResend({receiptId:result.resendRequired,token:requestToken.current,digest:documentProof.digest,to:target.to,from:target.from}); setNotice({ kind: "error", text: result.error ?? "No se pudo enviar el correo." }); setTarget(null); return {sent:false,uncertain,message:result.error??"No se pudo enviar el correo."}; }
-      if(result.ok!==true||result.to!==target.to){markUncertain();setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el destinatario del envío. Revisa el correo enviado."};}
+      if(!matchesMailReceipt(result,{...documentProof,to:target.to,from:target.from})){markUncertain();setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el destinatario del envío. Revisa el correo enviado."};}
       if(result.receiptId)setResend({receiptId:result.receiptId,token:requestToken.current,digest:documentProof.digest,to:target.to,from:target.from});
       const message=result.manualVerified?`Envío anterior a ${result.to} verificado por el profesional. No se envió otra copia.`:result.replayed?`Este documento ya estaba enviado a ${result.to}. No se envió otro correo.`:`Correo aceptado por el proveedor para ${result.to}.`;
-      setNotice({ kind: "ok", text: message }); setTarget(null); return {sent:!result.manualVerified,previouslyVerified:result.manualVerified===true,replayed:result.replayed===true,to:result.to,budgetId:budget.id,message};
+      setNotice({ kind: "ok", text: message }); setTarget(null); return {sent:!result.manualVerified&&!result.replayed,receiptVerified:true,receiptId:result.receiptId,previouslyVerified:result.manualVerified===true||result.replayed===true,replayed:result.replayed===true,to:result.to,budgetId:budget.id,message};
     } catch { markUncertain();setNotice({ kind: "error", text: "Se perdió la conexión. No puedo confirmar si se envió. Revisa el correo enviado antes de reintentar." }); setTarget(null);return {sent:false,uncertain:true,message:"No se pudo verificar el envío. No lo repitas; revisa el correo enviado."}; }
     finally { sending.current = false; setBusy(""); }
   };
@@ -254,15 +275,22 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
       uncertainDelivery.current=false;setDeliveryUncertain(false);setPendingDelivery(null);voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);setNotice({kind:"ok",text:resolution==="sent"?"Comprobación del envío registrada. No se envió otra copia.":"Comprobación registrada. Si deseas enviar una copia, vuelve a revisar el PDF y confirma el reenvío deliberado."});
     }catch(e){setNotice({kind:"error",text:e instanceof Error?e.message:"No se pudo comprobar el envío."});}finally{preparing.current=false;setBusy("");}
   };
-  useEffect(()=>registerBudgetDelivery({patientId:budget.patientId,budgetId,run:async(name,args,approved)=>{
+  useEffect(()=>registerBudgetDelivery({patientId:budget.patientId,budgetId,run:async(name,args,approved,request)=>{
     if(args.patientId!==budget.patientId||args.budgetId!==budgetId)return {ok:false,message:"La vista abierta no corresponde al presupuesto."};
     if(closingPreview.current)return {ok:false,sent:false,message:"La vista previa se está cerrando."};
     if(name==="close_budget_preview"){
       if(preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,pending:true,closed:false,message:"Hay una operación en curso; espera a que termine antes de cerrar."};
        if(dirty)return {ok:false,closed:false,message:"Hay cambios de diseño sin guardar; revísalos antes de cerrar."};
+      const box=previewWindow(budgetId);
+      if(!box)return {ok:false,closed:false,visualVerified:false,reason:"preview_missing",message:"No pude identificar en pantalla la vista previa de ese folio."};
+      const disappeared=watchWindow(box);
       const uncertain=uncertainDelivery.current;
       closingPreview.current=true;voiceReview.current=null;requestToken.current++;setTarget(null);setResend(null);onClose();
-      return {ok:true,closed:true,budgetId,uncertain,message:uncertain?"Vista previa cerrada sin reenviar. El envío sigue pendiente de verificar; puedes continuar trabajando.":"Vista previa cerrada. La autorización anterior quedó invalidada."};
+      if(!await disappeared()){
+        closingPreview.current=false;
+        return {ok:false,closed:false,visualVerified:false,uncertain,reason:"preview_still_open",message:"No pude verificar el cierre del PDF. No reenvíes el presupuesto."};
+      }
+      return {ok:true,closed:true,budgetId,uncertain,visualVerified:true,message:uncertain?"Vista previa cerrada sin reenviar. El envío sigue pendiente de verificar; puedes continuar trabajando.":"Vista previa cerrada. La autorización anterior quedó invalidada."};
     }
     if(name==="preview_budget_pdf"){
       if(args.mode!=="detailed"&&args.mode!=="total"&&args.mode!=="no-prices")return {ok:false,message:"Elige un formato válido."};
@@ -270,10 +298,21 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
       if(args.mode!==mode){if(preparing.current||sending.current||busy==="save"||busy==="share")return {pending:true,message:"Hay una operación en curso."};voiceReview.current=null;chooseMode(args.mode);return {pending:true,message:"Preparando el formato solicitado."};}
       return {shown:!!pdfUrl&&loadedUrl===pdfUrl&&inSync&&!undrawn&&!problem,pending:!problem&&(!pdfUrl||loadedUrl!==pdfUrl||!inSync),budgetId,mode,message:problem??(undrawn?"No se pudo dibujar el PDF.": "Consulta el estado de la vista previa antes de enviar.")};
     }
+    if(name==="output_budget_pdf"){
+      if(args.mode!==mode||!["printer","pdf"].includes(String(args.destination)))return {ok:false,message:"Comprueba el formato y destino del PDF exacto."};
+      if(!actions.canDownload||!pdfUrl||loadedUrl!==pdfUrl||!inSync||undrawn||problem||busy!==""||dirty)return {ok:false,message:"La vista exacta no está lista o tiene cambios de diseño sin guardar. Revisa el PDF antes de imprimir."};
+      if(args.destination==="printer")return printPdf();
+      try{const requested=downloadPdf();return {ok:requested,downloadRequested:requested,budgetId,mode,message:requested?"PDF generado. Descarga solicitada.":"No se pudo solicitar la descarga."};}catch{return {ok:false,downloadRequested:false,message:"El navegador no permitió la descarga."};}
+    }
     if(uncertainDelivery.current)return {sent:false,uncertain:true,message:"Hay un envío sin confirmar. Revisa el correo enviado antes de volver a enviarlo."};
     // The review is consumed synchronously before the POST. A replay must not wait for React to render.
     if(name==="send_budget_email"&&(!voiceReview.current||!targetRef.current||voiceReview.current.id!==args.reviewId))return {ok:false,sent:false,message:"La autorización ya fue utilizada o no está vigente. No se envió otro correo."};
-    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||busy==="save"||busy==="share")return {ok:false,sent:false,pending:rendering||drawing||preparing.current||sending.current||busy==="save"||busy==="share",message:"La vista previa todavía no está lista para enviar."};
+    if(dirty||formatError)return {ok:false,sent:false,message:"Guarda el diseño antes de enviar el PDF que estás viendo."};
+    if(problem||undrawn)return {ok:false,sent:false,message:problem??"No se pudo mostrar el PDF para revisarlo."};
+    if(!actions.canSend||!documentProof||loadedUrl!==pdfUrl||preparing.current||sending.current||busy==="save"||busy==="share"){
+      const pending=!formatReady||!pdfUrl||loadedUrl!==pdfUrl||!inSync||rendering||drawing||preparing.current||sending.current||busy==="save"||busy==="share";
+      return {ok:false,sent:false,pending,message:pending?"La vista previa todavía se está preparando.":"No se pudo verificar el PDF para enviar."};
+    }
     if(name==="prepare_budget_email"){
       const token=requestToken.current;
       const prepared=await prepareSend();
@@ -285,8 +324,8 @@ function BudgetPrintBody({ budget, patientName, onClose }: { budget: BudgetPlan;
     const target=targetRef.current;
     if(name!=="send_budget_email"||!target||!matchesBudgetMailReview(voiceReview.current,{id:args.reviewId,mode,...documentProof,...target,requestToken:requestToken.current}))return {sent:false,message:"Cambió el PDF o venció la revisión. Prepara nuevamente el correo."};
     if(!approved)return {sent:false,question:`¿Envío el presupuesto número ${budgetId}, formato ${modes.find(m=>m.value===mode)?.title}, al correo ${readEmailAloud(target.to)}?`};
-    return sendNow();
-  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
+    return sendNow(undefined,request,args.reviewId);
+  }}),[budgetId,budget.patientId,mode,pdfUrl,loadedUrl,inSync,undrawn,problem,actions.canSend,actions.canDownload,canPrint,documentProof,busy,rendering,drawing,target,allUndefined,dirty,onClose]);
   const blockSend = canEdit && dirty;
 
   return <>

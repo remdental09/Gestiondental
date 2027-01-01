@@ -26,13 +26,18 @@ test("las herramientas están registradas, se exigen ficha y revisión y no escr
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  const route=readFileSync(new URL("../app/api/live/budget-tariffs/route.ts",import.meta.url),"utf8");
+ const tariffs=readFileSync(new URL("../app/voice-tariffs.ts",import.meta.url),"utf8");
  const tools=readFileSync(new URL("../lib/live-clinical.ts",import.meta.url),"utf8");
  assert.match(tools,/liveBudgetFunctions/);
  assert.match(panel,/screenRef\.current\?\.patientId!==args\.patientId/);
- assert.match(page,/args\.revision!==revision/);
+ // La revisión ya no vive en React: la exige el motor persistente (pruebas de comportamiento en budget-draft-engine.test.mjs).
+ const engine=readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8");
+ assert.match(engine,/String\(expected\) !== draft\.revision/);
+ assert.match(page,/draftRequest\(op,body,request\)/);
  assert.match(page,/onBudgetAction=\{liveBudgetAction\}/);
  assert.match(route,/personalIdOf\(user\)/);
- assert.match(route,/!hidden\.includes\(item\.code\)/);
+ assert.match(route,/loadVoiceTariffs\(owner\)/);
+ assert.match(tariffs,/!hidden\.includes\(item\.code\)/);
 });
 
 import {prepareVoiceBudgetSave} from "../lib/live-budget.ts";
@@ -59,10 +64,14 @@ test("guardado por voz usa confirmación, versión de origen e idempotencia y re
  const migration=readFileSync(new URL("../drizzle/0065_budget_creation_request.sql",import.meta.url),"utf8");
  assert.ok(liveBudgetNames.has("save_budget_draft"));
  assert.match(panel,/askVoiceConfirmation\(item.name,callArgs,result.question\)/);
- assert.match(page,/if\(!approved\)return \{ok:true,saved:false,question:/);
+ assert.match(page,/if\(name==="save_budget_draft"&&!approved\)return \{ok:true,saved:false,question:/);
  assert.match(page,/expectedBudgetVersion:origin.version/);
- assert.match(page,/creationRequestId:request.id/);
- assert.match(page,/saved:true,verified:true,budgetId:id/);
+ // Voz y texto guardan en el servidor con clave de operación persistente, versión de origen y relectura desde D1.
+ const engine=readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8");
+ assert.match(engine,/creationRequestId: operationId/);
+ assert.match(engine,/expectedBudgetVersion: draft\.sourceVersion/);
+ assert.match(engine,/const saved = await deps\.readBudget\(id\)/);
+ assert.match(engine,/saved: true, verified: true/);
  assert.match(route,/input.expectedBudgetVersion !== budgetVersionData/);
  assert.match(route,/eq\(budgets.items,existing.items\)/);
  assert.match(migration,/CREATE UNIQUE INDEX.*budgets_owner_creation_request_idx/);
@@ -93,7 +102,7 @@ test("voz reutiliza PDF y envío reales, no llama a un motor alternativo",()=>{
  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
  assert.match(dialog,/matchesBudgetMailReview\(voiceReview.current/);
  assert.match(dialog,/if\(!approved\)return \{sent:false,question:/);
- assert.match(dialog,/return sendNow\(\)/);
+ assert.match(dialog,/return sendNow\(undefined,request,args.reviewId\)/);
  assert.match(dialog,/uncertainDelivery.current=true/);
  assert.match(panel,/waitBudgetDelivery\(patientId,budgetId,current\)/);
 });
@@ -125,17 +134,44 @@ test("edición manual conserva la versión al abrir y todas las mutaciones direc
  for(const action of ["setBudgetItemStatus","setBudgetItemDone","removeBudgetItem","setBudgetStatus","addPayment"]){const line=page.split("\n").find(x=>x.includes('action:"'+action+'"')&&x.includes("expectedBudgetVersion"));assert.ok(line,action);}
 });
 
-test("la creación manual y de voz conservan la solicitud y el servidor recupera el folio",()=>{const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");assert.match(page,/creation=input.action==="addBudget"\|\|fromItems\?await beginBudgetCreation/);assert.match(page,/if\(!originalId\)\{const operation=await beginBudgetCreation/);assert.match(route,/db.insert\(budgetCreationRequests\).values/);assert.match(route,/const winner=await recoverCreation\(\)/);assert.match(route,/action==="resolveBudgetCreation"/);});
+test("la creación manual y de voz conservan la solicitud y el servidor recupera el folio",()=>{const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");assert.match(page,/creation=input.action==="addBudget"\|\|fromItems\?await beginBudgetCreation/);assert.match(readFileSync(new URL("../lib/budget-draft-engine.ts",import.meta.url),"utf8"),/action: "resolveBudgetCreation", patientId: draft\.patientId, creationRequestId: operationId/);assert.match(route,/db.insert\(budgetCreationRequests\).values/);assert.match(route,/const winner=await recoverCreation\(\)/);assert.match(route,/action==="resolveBudgetCreation"/);});
 
 
 test("editor vincula origen inmutable y servidor rechaza cambio de espacio",()=>{
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  const route=readFileSync(new URL("../app/api/clinical/route.ts",import.meta.url),"utf8");
- assert.match(page,/Object.freeze\(\{scope:budgetCreationScope,patientId:selectedId,mode,budgetId,parentId,version\}\)/);
- assert.match(page,/origin.scope!==budgetScopeRef.current\|\|origin.patientId!==selectedIdRef.current/);
+ assert.match(page,/Object.freeze\(\{editorKey:crypto.randomUUID\(\),scope:budgetCreationScope,patientId:owner,mode,budgetId,parentId,version\}\)/);
+ assert.match(page,/const owner=voicePatientId\?\?selectedId/);
+ assert.match(page,/origin.scope!==budgetScopeRef.current/);
+ assert.match(page,/budgetHiddenRef.current \? modalRef.current!==null : origin.patientId!==selectedIdRef.current\|\|origin.mode!==modalRef.current/);
+ assert.match(page,/!patients.some\(p=>p.id===owner\)/);
  assert.match(page,/if\(selectedIdRef.current!==id\)\{parkBudgetDraft\(\)/);
  assert.match(page,/if\(budgetScopeRef.current!==scope\)\{parkBudgetDraft\(\)/);
- assert.match(page,/checkDraftOrigin\(origin\);\s*const input=\{action:originalId/);
- assert.match(page,/beforePost\?\.\(\);\s*const response=await fetch\("\/api\/clinical"/);
+ assert.match(readFileSync(new URL("../app/api/presupuesto/borradores/route.ts",import.meta.url),"utf8"),/expectedBudgetScope: scope/);
+ assert.match(page,/beforePost\?\.\(\);\s*const response=await commandFetch\("\/api\/clinical"/);
  assert.match(route,/input.expectedBudgetScope!==actualScope/);
+});
+
+test('guardar el presupuesto por orden del profesional no pide un segundo «sí»', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../components/gpt-live-panel.tsx', import.meta.url), 'utf8');
+  assert.match(src, /result=await runBudgetSave\(/);
+  const { runBudgetSave } = await import('../lib/niza-budget-save.ts');
+  let writes=0;
+  const result=await runBudgetSave({text:()=>"Guárdalo",supplied:{},activePatient:7,current:()=>true,confirmed:false,
+    offerConfirmation:()=>{throw Error("No pide otro sí");},
+    handler:(name,args,approved)=>name==="get_budget_draft"?{ok:true,patientId:7,draftId:"d1",revision:"2"}:(writes++,assert.equal(approved,true),{ok:true,saved:true,verified:true})});
+  assert.equal(result.verified,true);assert.equal(writes,1);
+  assert.match(src, /register_budget_payment/);
+});
+
+test("el borrador identifica cada prestación sin precio para preguntarla por voz",async()=>{
+ const {draftBudgetView,editVoiceBudget,LIVE_BUDGET_INSTRUCTION}=await import('../lib/live-budget.ts');
+ const rows=[{label:"Composite",amount:0},{label:"Control",amount:25000},{label:"Corona",amount:0}];
+ const view=draftBudgetView(7,"Plan",rows,"rev",null);
+ assert.deepEqual(view.missingPrices,[{index:0,label:"Composite"},{index:2,label:"Corona"}]);
+ assert.match(LIVE_BUDGET_INSTRUCTION,/Los valores que falten se preguntan juntos, una sola vez/);
+ const edited=editVoiceBudget("Plan",rows,{operation:"update",index:0,row:{unitPrice:45000}});
+ assert.equal(edited.ok,true);
+ assert.deepEqual(draftBudgetView(7,"Plan",edited.items,"rev2",null).missingPrices,[{index:2,label:"Corona"}]);
 });

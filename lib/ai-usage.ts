@@ -12,8 +12,8 @@ export type UsageDb = {
   };
 };
 
-export type AiLimits = { calls: number; tokens: number; audioSeconds: number };
-export const DEFAULT_AI_LIMITS: AiLimits = { calls: 400, tokens: 6_000_000, audioSeconds: 4 * 3600 };
+export type AiLimits = { calls: number; audioSeconds: number };
+export const DEFAULT_AI_LIMITS: AiLimits = { calls: 400, audioSeconds: 4 * 3600 };
 
 export const AI_USAGE_DDL = "CREATE TABLE IF NOT EXISTS ai_usage (owner_id TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, audio_seconds INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (owner_id, day))";
 
@@ -29,18 +29,17 @@ const positive = (value: unknown, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 };
 
-/** Topes desde el entorno (AI_DAILY_CALLS, AI_DAILY_TOKENS, AI_DAILY_AUDIO_MINUTES); si faltan, los de fábrica. */
+/** Topes de llamadas y audio desde el entorno. Los tokens se registran sin aplicar un tope. */
 export function limitsFrom(env: Record<string, unknown> | undefined): AiLimits {
   return {
     calls: positive(env?.AI_DAILY_CALLS, DEFAULT_AI_LIMITS.calls),
-    tokens: positive(env?.AI_DAILY_TOKENS, DEFAULT_AI_LIMITS.tokens),
     audioSeconds: env?.AI_DAILY_AUDIO_MINUTES ? positive(env.AI_DAILY_AUDIO_MINUTES, 240) * 60 : DEFAULT_AI_LIMITS.audioSeconds,
   };
 }
 
 /**
  * Topes de una persona concreta: los correos de AI_DEVELOPER_EMAILS (separados por coma) tienen más cupo para probar y
- * correr lotes (AI_DEVELOPER_DAILY_CALLS, por defecto 1000; AI_DEVELOPER_DAILY_TOKENS, por defecto 15 millones).
+ * correr lotes (AI_DEVELOPER_DAILY_CALLS, por defecto 1000).
  * Los demás usan los topes de siempre; el tope no baja nunca por debajo del normal.
  */
 export function limitsFor(env: Record<string, unknown> | undefined, email: string | null | undefined): AiLimits {
@@ -51,7 +50,6 @@ export function limitsFor(env: Record<string, unknown> | undefined, email: strin
   return {
     ...base,
     calls: Math.max(base.calls, positive(env?.AI_DEVELOPER_DAILY_CALLS, 1000)),
-    tokens: Math.max(base.tokens, positive(env?.AI_DEVELOPER_DAILY_TOKENS, 15_000_000)),
   };
 }
 
@@ -60,7 +58,6 @@ export type UsageRow = { calls: number; input_tokens: number; output_tokens: num
 export function overLimit(row: UsageRow | null, limits: AiLimits, kind: "text" | "audio" = "text"): boolean {
   if (!row) return false;
   if (Number(row.calls) >= limits.calls) return true;
-  if (Number(row.input_tokens) + Number(row.output_tokens) >= limits.tokens) return true;
   return kind === "audio" && Number(row.audio_seconds) >= limits.audioSeconds;
 }
 

@@ -24,9 +24,10 @@ const actions:Record<DiagnosticGroup,string>={
  images:"Comprobar ID, autorización y carga del original ficticio; no deducir interpretación radiológica.",
  records:"Comprobar identificación, filtros, paginación y lectura de una ficha ficticia.",
  specialists:"Probar cada herramienta especializada con datos ficticios y revisar su resultado estructurado.",
- navigation:"Comprobar destino y estado real de pantalla con una ficha ficticia."
+ navigation:"Comprobar destino y estado real de pantalla con una ficha ficticia.",
+ budget:"Contrastar orden de guardado, lectura, revisión y recibo del folio con un presupuesto ficticio."
 };
-const labels:Record<DiagnosticGroup,string>={dictation:"Dictado",chart:"Odontograma",periodontal:"Periodonto",agenda:"Agenda",images:"Imagenología",records:"Fichas",specialists:"Motores especializados",navigation:"Navegación"};
+const labels:Record<DiagnosticGroup,string>={dictation:"Dictado",chart:"Odontograma",periodontal:"Periodonto",agenda:"Agenda",images:"Imagenología",records:"Fichas",specialists:"Motores especializados",navigation:"Navegación",budget:"Presupuestos"};
 const priorities={critical:0,high:1,medium:2,info:3};
 export function intelligentDiagnostics(rows:DiagnosticRow[],samples:DiagnosticSample[]):DiagnosticFinding[]{
  const out:DiagnosticFinding[]=[];

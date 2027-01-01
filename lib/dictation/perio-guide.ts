@@ -1,3 +1,4 @@
+import {isPerioResume} from "../perio-turn.ts";
 /**
  * Dictado guiado del periodontograma: la aplicación lleva el orden, anuncia la pieza y el sitio, y el clínico
  * solo responde. Lógica pura (sin micrófono ni voz) para poder probarla: cada frase oída produce el estado
@@ -12,6 +13,7 @@
  */
 import { isNotInMouth } from "../tooth-status.ts";
 import { describePerioDictation, spokenPerioValues, type PerioDictationSite, type PerioDictationTooth } from "./perio-dictation.ts";
+import type { ToothNumbering } from "../tooth-numbering.ts";
 import { perioCommand, perioSuspicious, spokenNumber, spokenToothCommand, voiceValues } from "./perio-voice.ts";
 
 /** «await»: la aplicación propone una pieza y espera que el profesional la autorice con un clic antes de escuchar medidas. «site»: sondaje o margen de un sitio (ver `pos`). */
@@ -26,7 +28,7 @@ export type GuideRecord = { tooth: number; site: PerioDictationSite; field: "dep
  * `say`: texto completo (se muestra). `spoken`: versión breve que se dice en voz alta («Sondaje 3.» y la pregunta corta).
  * `alert`: aviso grande en ámbar («¿Repite? Oí 15»). `miss`: no se reconoció una medida (la interfaz puede reintentar con otro transcriptor).
  */
-export type GuideOutcome = { state: GuideState; say: string; spoken?: string; apply?: PerioDictationTooth; markedAbsent?: number; records?: GuideRecord[]; alert?: string; miss?: boolean };
+export type GuideOutcome = { state: GuideState; say: string; spoken?: string; apply?: PerioDictationTooth; markedAbsent?: number; records?: GuideRecord[]; alert?: string; miss?: boolean; wrongCount?: boolean };
 
 /** Intentos fallidos seguidos antes de avisar de ruido o varias voces. */
 export const MAX_MISSES = 3;
@@ -150,7 +152,7 @@ function inlineFlags(text: string): { bleeding: boolean; suppuration: boolean } 
   return { bleeding: has(affirmed, /\b(sangrado|sangra|sangran|sangrando|sangramiento)\b/), suppuration: has(affirmed, /\b(supuracion|supura|supuran|supurando|pus)\b/) };
 }
 
-export function guideHear(current: GuideState, utterance: string, name = "", typed = false): GuideOutcome {
+export function guideHear(current: GuideState, utterance: string, name = "", typed = false, numbering: ToothNumbering | null = "chile"): GuideOutcome {
   const text = fold(utterance).trim();
   const state: GuideState = { ...current, absent: [...current.absent] };
   if (state.done || !text) return { state, say: "" };
@@ -161,17 +163,18 @@ export function guideHear(current: GuideState, utterance: string, name = "", typ
     state.index = Math.max(0, index); state.step = "await"; state.pos = 0; state.depths = {}; state.retry = undefined;
     return { state, say: `${lead}${lead ? "\n" : ""}${guidePrompt(state, name)}` };
   };
-  /** No entendió: repite la pregunta; tras varios intentos seguidos avisa de ruido o varias voces y deja de escuchar. */
+  /** No entendió: repite la pregunta; tras tres intentos solo admite una orden explícita de reanudación. */
   const miss = (reason: string): GuideOutcome => {
     state.misses += 1;
     if (state.misses >= MAX_MISSES) {
       state.noisy = true; state.paused = true;
-      return { state, say: `Hay mucho ruido o varias voces y no puedo escucharte bien. Dejé de escuchar para no anotar datos equivocados. Pulsa «Reintentar escucha» o escribe el valor para completar la pieza ${spokenTooth(tooth)}.` };
+      return { state, say: `${reason} Pausé las mediciones. Di «reanuda» o pulsa «Reintentar escucha».` };
     }
     return { state, say: `${reason}\n${guidePrompt(state, name)}` };
   };
 
-  const command = perioCommand(text);
+  if(state.noisy && !typed && !isPerioResume(text))return {state,say:""};
+  const command = state.noisy && isPerioResume(text) ? "sigue" : perioCommand(text);
   if (command === "terminar") { state.done = true; return { state, say: "Examen terminado. Revisa la arcada y guarda el examen." }; }
   if (state.paused) {
     if (command === "sigue") { state.paused = false; state.noisy = false; state.misses = 0; return { state, say: guidePrompt(state, name) }; }
@@ -203,7 +206,7 @@ export function guideHear(current: GuideState, utterance: string, name = "", typ
   if (command === "salta") return goTooth(state.index + 1);
 
   // «Pieza N»: autoriza por voz la pieza nombrada (solo mientras se espera autorización).
-  const named = spokenToothCommand(text);
+  const named = spokenToothCommand(text, numbering);
   if (state.step === "await") {
     if (command === "sigue") return guideAuthorize(state, tooth, name);
     if (named) return guideAuthorize(state, named, name);
@@ -244,7 +247,7 @@ export function guideHear(current: GuideState, utterance: string, name = "", typ
   if (margin && !values.length && has(text, /\b(normal|normales|sin recesion|en la union|nada)\b/)) values = [0];
   if (!values.length) return { ...miss("No te entendí."), miss: true };
   const limit = margin ? 1 : 2;
-  if (values.length > limit) return { ...miss(`Escuché ${values.length} valores y esperaba ${limit === 1 ? "uno" : "uno o dos"}.`), miss: true };
+  if (values.length > limit) return { ...miss(`Escuché ${values.length} valores y esperaba ${limit === 1 ? "uno" : "uno o dos"}.`), miss: true, wrongCount:true };
   const [first, second] = values;
   const key = SITE_KEYS[guideSite(state.pos)];
   // Fuera de rango (sondaje > 12, |margen| > 12) o salto ≥ 5 mm respecto de un sitio vecino: no se anota y se pregunta de nuevo.

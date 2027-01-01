@@ -1,6 +1,10 @@
+import { expressionGuidance, type ExpressionGuide } from "./expression.ts";
+import { reconcileRestoration } from "./restoration-review.ts";
 import { isPmmaCrown, isProvisionalCrown } from "../../app/crown-evidence.ts";
 import { normalizeShades } from "./shade.ts";
+import { clinicalDiagnosisText, withoutIcdCodes } from "../clinical-procedure-text.ts";
 import { asksKnownAbbreviation, expandClinicShorthand } from "./clinic-shorthand.ts";
+import { applyPersonalGlossary, type LearnedPair } from "./personal-glossary.ts";
 import { dentalDictionaryHints } from "./dental-lexicon.ts";
 import { ALL_TOOTH_STATUSES, APICAL_STATUSES, ENDO_STATUSES, FRACTURE_STATUSES, hasNoSurfaces, isLesionStatus } from "../tooth-status.ts";
 import { calmClarifications, type Sensitivity } from "./sensitivity.ts";
@@ -323,6 +327,7 @@ export type ChartSnapshot = {
 };
 
 export type StructureInput = {
+  expressionHints?: ExpressionGuide[];
   transcript: string;
   chart: { tooth: number; status: string; foundation?: "tooth" | "implant"; extras?: string[] }[];
   /** Sexo y edad (sin identidad) para la concordancia de la nota. */
@@ -1623,7 +1628,10 @@ export function planFichaUpdate(patient: { allergies?: string | null; history?: 
   return { allergies: allergies || "Sin registrar", history };
 }
 
-export const DIAGNOSES_HEADER = "Diagnósticos (CIE-11)";
+/** Sección de la nota con los diagnósticos confirmados, en palabras y sin códigos CIE (Luis, dic-2026). Los códigos quedan en las etiquetas de diagnóstico. */
+export const DIAGNOSES_HEADER = "Diagnósticos registrados";
+/** Encabezado de las notas guardadas antes de dic-2026 («FDI 4.1: … (CIE-11 DA08.0)»): se sigue reconociendo. */
+export const LEGACY_DIAGNOSES_HEADER = "Diagnósticos (CIE-11)";
 
 const DIAGNOSIS_STEM = "(?:pulp|necros|absces|periodont|fractur|fisur|quiste|retracc|recesi|agrand|hiperplas|atrici|desgast|abras|erosi|abfracc|infracc|pericoron|rest|raiz)";
 const DIAGNOSIS_DOUBT = new RegExp(`\\b(?:descart\\p{L}*|sospecha|probable|posible|diagnostico diferencial|d\\/d|no\\s+se\\s+confirma|sin\\s+confirmar|por\\s+confirmar|a\\s+descartar|sin\\s+(?:signos?\\s+de\\s+|evidencia\\s+de\\s+)?(?:\\p{L}+\\s+)?${DIAGNOSIS_STEM})`, "iu");
@@ -1888,14 +1896,14 @@ function withoutSection(lines: string[], header: string): string[] {
 
 /** Agrega (o reemplaza) la sección de diagnósticos CIE-11 dictados, antes de la transcripción literal. */
 export function withDiagnosesSection(body: string, diagnoses: DiagnosisItem[]): string {
-  const lines = withoutSection(body.replace(/\r\n/g, "\n").split("\n"), DIAGNOSES_HEADER);
+  const lines = withoutSection(withoutSection(body.replace(/\r\n/g, "\n").split("\n"), DIAGNOSES_HEADER), LEGACY_DIAGNOSES_HEADER);
   // Un mismo código sin pieza sobra si ya está con pieza («FDI 4.3: Pérdida de dientes…» y «Pérdida de dientes…»).
   const withTooth = new Set(diagnoses.filter((item) => item.tooth).map((item) => item.code));
-  const textOnly = diagnoses.filter((item) => !item.code.startsWith("DA08.0") && !(!item.tooth && withTooth.has(item.code))).map((item) => ({ ...item, label: item.label || diagnosisLabel(item) }));
+  const textOnly = diagnoses.filter((item) => !item.code.startsWith("DA08.0") && !(!item.tooth && withTooth.has(item.code))).map((item) => ({ ...item, label: clinicalDiagnosisText(item.label || diagnosisLabel(item)) }));
   if (!textOnly.length) return lines.join("\n").trim();
   const cut = lines.findIndex((line) => line.trim() === TRANSCRIPT_HEADER);
   const at = cut >= 0 ? cut : lines.length;
-  lines.splice(at, 0, ...(at > 0 && lines[at - 1].trim() !== "" ? [""] : []), DIAGNOSES_HEADER, ...textOnly.map((item) => item.label), "");
+  lines.splice(at, 0, ...(at > 0 && lines[at - 1].trim() !== "" ? [""] : []), DIAGNOSES_HEADER, ...[...new Set(textOnly.map((item) => item.label))], "");
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -1919,7 +1927,7 @@ export function finalizeEvolution(body: string, accepted: OdontogramChange[], di
       at = stop + 1;
     } else at = kept.length;
   }
-  const registry = examLines(accepted);
+  const registry = examLines(accepted).map(withoutIcdCodes);
   if (registry.length) kept.splice(Math.min(at, kept.length), 0, EXAM_REGISTRY_HEADER, ...registry, "");
   const note = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return note.slice(0, 30000);
@@ -3273,7 +3281,7 @@ export function buildModelUserPrompt(input: StructureInput): string {
   const session = input.sessionContext?.trim()
     ? `\n\nEste dictado COMPLEMENTA una atención (sesión) ya registrada; no la reemplaza. Texto ya guardado de esa atención (solo contexto, no lo reescribas ni lo repitas):\n«${input.sessionContext.trim().slice(0, 6000)}»\nRedacta SOLO lo que aporta el dictado nuevo. Si repite algo ya registrado, no lo vuelvas a escribir; si lo precisa o agrega un detalle, escribe solo el detalle nuevo; si parece contradecir lo ya guardado, escríbelo tal como se dictó y no corrijas lo anterior.`
     : "";
-  return `Transcripción literal del dictado:\n«${input.transcript.trim()}»${session}${chart}\n\nNumeración resuelta por la aplicación (en la narrativa conserva el sistema de origen; si mencionas equivalencia FDI, usa EXCLUSIVAMENTE el número con punto indicado aquí y nunca el número chileno como FDI): ${toothContext.join("; ") || "sin piezas identificadas"}.${patientPrompt(input.patient)}\n\n${catalog}${clinicalContext}\n\nDevuelve el JSON.`;
+  return `Transcripción literal del dictado:\n«${input.transcript.trim()}»${session}${chart}\n\nNumeración resuelta por la aplicación (en la narrativa conserva el sistema de origen; si mencionas equivalencia FDI, usa EXCLUSIVAMENTE el número con punto indicado aquí y nunca el número chileno como FDI): ${toothContext.join("; ") || "sin piezas identificadas"}.${patientPrompt(input.patient)}\n\n${catalog}${clinicalContext}${expressionGuidance(input.expressionHints)}\n\nDevuelve el JSON.`;
 }
 
 /** Normaliza para comparar citas: sin tildes, minúsculas y solo letras o números. */
@@ -5081,7 +5089,7 @@ export async function proposeFromTranscript(
   input: StructureInput,
   model: ClinicalModel | null,
   log: DictationLog = defaultDictationLog,
-  options: { timeoutMs?: number; today?: string; learned?: Learned; sensitivity?: Sensitivity } = {},
+  options: { timeoutMs?: number; today?: string; learned?: Learned; sensitivity?: Sensitivity; /** Glosario personal del usuario (pares activos). */ personalTerms?: readonly LearnedPair[] } = {},
 ): Promise<StructureOutcome> {
   // La biblioteca conserva la revisión completa si nadie dice otra cosa; la aplicación (API y pantalla) manda «basic» por defecto.
   const sensitivity = options.sensitivity ?? "full";
@@ -5095,10 +5103,12 @@ export async function proposeFromTranscript(
   const frame = stripDictationFrame(transcript);
   // Siglas de la clínica (Rc, Pza, OBC, Cdto, A2%, PFP…) antes del diccionario de voz.
   const shorthand = expandClinicShorthand(frame.text);
-  const dictionary = applyLexicon(normalizeShades(shorthand.text));
+  // Lo que este usuario ya corrigió a mano antes (su glosario personal), antes del diccionario común.
+  const personal = applyPersonalGlossary(shorthand.text, options.personalTerms ?? []);
+  const dictionary = applyLexicon(normalizeShades(personal.text));
   const selfFix = applySelfCorrections(dictionary.text);
   const stutter = collapseRepeatedPhrases(selfFix.text);
-  const lexicon = { text: stutter.text, corrections: [...frame.corrections, ...shorthand.corrections, ...dictionary.corrections, ...selfFix.corrections, ...stutter.corrections] };
+  const lexicon = { text: stutter.text, corrections: [...frame.corrections, ...shorthand.corrections, ...personal.corrections, ...dictionary.corrections, ...selfFix.corrections, ...stutter.corrections] };
   const fixed = hyphenFdiLists(lexicon.text);
   const localOnly = structureTranscript(fixed, { today });
   // Lista clínica (diagnóstico · plan · realizado): reconcilia odontograma, arancel y CIE-11, y pule la nota.
@@ -5124,7 +5134,7 @@ export async function proposeFromTranscript(
     let body = polished.body;
     const changed = applied.odontogram.length !== proposal.odontogram.length || applied.odontogram.some((change, index) => change !== proposal.odontogram[index]);
     if (changed && body.split("\n").some((line) => line.trim() === EXAM_REGISTRY_HEADER)) body = replaceExamSection(body, applied.odontogram.filter((item) => !item.advisory));
-    return { ...applied, evolution: { ...applied.evolution, body }, itemWarnings: [...(applied.itemWarnings ?? []), ...polished.notes] };
+    return reconcileRestoration({ ...applied, evolution: { ...applied.evolution, body }, itemWarnings: [...(applied.itemWarnings ?? []), ...polished.notes] }, text);
   };
   const withText = (proposal: DictationProposal, text: string, corrections: TranscriptCorrection[], aiDiagnoses: DiagnosisItem[] = [], aiItems: ClinicalItem[] = []): DictationProposal => {
     // En la nota solo entran los diagnósticos no sugeridos; las equivalencias sugeridas esperan confirmación.
@@ -5197,7 +5207,7 @@ export async function proposeFromTranscript(
   if (!model) return { engine: "reglas-locales", model: null, notice: LOCAL_NOTICE, proposal: withText(localOnly, fixed, lexicon.corrections) };
   const started = Date.now();
   try {
-    const raw = await withTimeout(Promise.resolve(model.complete({ transcript: fixed, chart: input.chart, ...(input.patient ? { patient: input.patient } : {}), ...(input.sessionContext ? { sessionContext: input.sessionContext } : {}) })), options.timeoutMs ?? 50_000);
+    const raw = await withTimeout(Promise.resolve(model.complete({ transcript: fixed, chart: input.chart, ...(input.expressionHints?.length ? { expressionHints: input.expressionHints } : {}), ...(input.patient ? { patient: input.patient } : {}), ...(input.sessionContext ? { sessionContext: input.sessionContext } : {}) })), options.timeoutMs ?? 50_000);
     const usedModel = isModelAnswer(raw) ? raw.usedModel : model.model;
     const aiNote = isModelAnswer(raw) && typeof raw.note === "string" && raw.note ? raw.note : undefined;
     const json = modelOutputToJson(isModelAnswer(raw) ? raw.output : raw);
@@ -5655,11 +5665,10 @@ export function buildDictatedPerio(
 export function missingData(proposal: DictationProposal): string[] {
   const body = proposal.evolution?.body ?? "";
   const plan = (proposal.procedures?.length ?? 0) > 0 || /^(?:Plan de tratamiento|Procedimientos realizados|Indicaciones)$/m.test(body);
-  const findings = proposal.odontogram.length > 0 || (proposal.incomplete?.length ?? 0) > 0 || (proposal.diagnoses?.length ?? 0) > 0 || proposal.perio.length > 0 || /^(?:Otros hallazgos del examen|Diagnóstico|Sondaje)$/m.test(body);
   const next = (proposal.appointments?.length ?? 0) > 0 || /^Próxima cita$/m.test(body);
   const missing: string[] = [];
   if (!plan) missing.push("Plan: ¿qué se hará y en qué pieza?");
-  if (!findings) missing.push("Hallazgos: ¿alguna pieza con hallazgo (fracturada, caries y su profundidad, etc.)?");
+  // Sin «Hallazgos: ¿alguna pieza…?»: el odontograma es opcional al evolucionar (Luis, 15-dic-2026: «no obligues a llenar todo el odontograma»).
   if (!next) missing.push("Próxima cita: ¿cuándo vuelve?");
   return missing;
 }

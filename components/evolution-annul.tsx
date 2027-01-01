@@ -104,7 +104,7 @@ export function AnnulEvolutionDialog({ note, onClose, onConfirm }: { note: Comma
       </div>}
       <DialogFooter className="gap-2">
         <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={() => { reset(); onClose(); }}>Cancelar</Button>
-        <Button type="button" className="min-h-11 bg-[#a43542] hover:bg-[#8a2c37]" disabled={saving || !ready} onClick={() => void submit()} data-testid="annul-confirm">
+        <Button type="button" className="min-h-11 bg-[#a43542] hover:bg-[#8a2c37]" disabled={saving || !ready} onClick={() => void submit()} data-live-confirm data-testid="annul-confirm">
           <Ban className="mr-2 size-4" aria-hidden="true" />{saving ? "Guardando…" : mode === "annul" ? (replace ? "Anular y guardar la nueva" : "Anular evolución") : mode === "delete" ? (replace ? "Quitar y guardar la nueva" : "Quitar de la ficha") : "Elige una opción"}
         </Button>
       </DialogFooter>

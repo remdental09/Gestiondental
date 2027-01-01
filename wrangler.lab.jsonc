@@ -1,0 +1,54 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "speakdent-lab",
+  "main": "worker-lab.ts",
+  "compatibility_date": "2026-10-30",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "staging.speakdent.cl",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "SPEAKDENT_LAB": "1",
+    "LAB_ACCESS_ISSUER": "https://wild-wildflower-9921.cloudflareaccess.com",
+    "LAB_ACCESS_AUD": "427250f7f7c7428e53926dd4ac34fd00a7e76fd21e4e833c37a1fd2ac2ccef0a",
+    "LAB_ALLOWED_EMAILS": "remdental09@gmail.com",
+    "AI_DAILY_CALLS": "40",
+    "AI_DAILY_TOKENS": "200000",
+    "AI_DAILY_AUDIO_MINUTES": "10",
+    "OPENAI_TRANSCRIPTION_MODEL": "gpt-transcribe",
+    "CLINIC_OPEN_REGISTRATION": "false"
+  },
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "speakdent-lab",
+      "database_id": "cd4fbb57-b80c-463d-8a68-b5421aafc10d",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "speakdent-lab-attachments"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  }
+}

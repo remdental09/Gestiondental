@@ -55,18 +55,18 @@ type CatalogModule = typeof import("@/lib/prestaciones-catalog");
 type OwnPrestacion = { id: number; name: string; price: number | null; specialty: string };
 const foldText = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPickCustom, preferences, prices }: { value: string; onChange: (label: string) => void; onPick: (label: string, code: string) => void; hidden: string[]; names: Record<string, string>; customs: OwnPrestacion[]; onPickCustom: (item: OwnPrestacion) => void; preferences: TariffPreferences; prices: Record<string, number> }) {
+function PrestacionField({ personalOnly, value, onChange, onPick, hidden, names, customs, onPickCustom, preferences, prices }: { personalOnly: boolean; value: string; onChange: (label: string) => void; onPick: (label: string, code: string) => void; hidden: string[]; names: Record<string, string>; customs: OwnPrestacion[]; onPickCustom: (item: OwnPrestacion) => void; preferences: TariffPreferences; prices: Record<string, number> }) {
   const [catalog, setCatalog] = useState<CatalogModule | null>(null);
   const [open, setOpen] = useState(false);
   const matches = useMemo<Prestacion[]>(() => {
-    if (!catalog || !open) return [];
+    if (personalOnly || !catalog || !open) return [];
     const words = foldText(value).trim().split(/\s+/).filter(Boolean);
     const renamed = words.length > 0 && words.join("").length >= 2 ? Object.entries(names).filter(([, name]) => words.every(word => foldText(name).includes(word))).flatMap(([code]) => { const found = catalog.prestacionByCode(code); return found ? [found] : []; }) : [];
     const candidates = catalog.PRESTACIONES.filter(item => tariffMatches(value, item.name, names[item.code] ?? "", item.code, item.group));
     const merged = words.length ? [...renamed, ...candidates, ...catalog.searchPrestaciones(value, 12 + hidden.length)] : catalog.PRESTACIONES.filter(item => preferences[catalogTariffKey(item.code)]?.favorite || prices[item.code]);
     const seen = new Set<string>();
     return rankTariffs(merged.filter(item => !hidden.includes(item.code) && !seen.has(item.code) && seen.add(item.code)), item => catalogTariffKey(item.code), preferences, item => prices[item.code]).slice(0, 8);
-  }, [catalog, hidden, names, open, value, preferences, prices]);
+  }, [personalOnly, catalog, hidden, names, open, value, preferences, prices]);
   const ownMatches = useMemo(() => {
     const words = foldText(value).trim().split(/\s+/).filter(Boolean);
     return open ? rankTariffs(customs.filter(item => words.length ? tariffMatches(value, item.name, item.specialty) : preferences[customTariffKey(item.id)]?.favorite || item.price), item => customTariffKey(item.id), preferences, item => item.price).slice(0, 5) : [];
@@ -74,7 +74,7 @@ function PrestacionField({ value, onChange, onPick, hidden, names, customs, onPi
   return <div className="relative">
     <Input
       maxLength={180} value={value} autoComplete="off" role="combobox" aria-expanded={open && (matches.length > 0 || ownMatches.length > 0)} aria-autocomplete="list"
-      onFocus={() => { setOpen(true); if (!catalog) void import("@/lib/prestaciones-catalog").then(setCatalog); }}
+      onFocus={() => { setOpen(true); if (!personalOnly && !catalog) void import("@/lib/prestaciones-catalog").then(setCatalog); }}
       onBlur={() => setTimeout(() => setOpen(false), 120)}
       onChange={(event) => { onChange(event.target.value); setOpen(true); }}
       placeholder="Ej.: rehabilitación protésica, sellante, exodoncia…"
@@ -136,6 +136,7 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
     section?.scrollIntoView({ block: "center", behavior: "smooth" });
     section?.querySelector<HTMLInputElement>("input[aria-invalid='true']")?.focus({ preventScroll: true });
   }, [invalidIndex]);
+  const [personalOnly, setPersonalOnly] = useState(true);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [customs, setCustoms] = useState<OwnPrestacion[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -144,12 +145,12 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
   // Aranceles propios del profesional: al elegir una prestación del catálogo se completa el valor si estaba vacío.
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/aranceles").then(response => response.ok ? response.json() as Promise<{ prices?: Record<string, number>; hidden?: string[]; names?: Record<string, string>; preferences?: TariffPreferences }> : null).then(result => { if (cancelled || !result) return; if (result.prices) setPrices(result.prices); if (result.hidden) setHidden(result.hidden); if (result.names) setNames(result.names); if (result.preferences) setPreferences(result.preferences); }).catch(() => {});
+    fetch("/api/aranceles").then(response => response.ok ? response.json() as Promise<{ personalOnly?: boolean; prices?: Record<string, number>; hidden?: string[]; names?: Record<string, string>; preferences?: TariffPreferences }> : null).then(result => { if (cancelled || !result) return; setPersonalOnly(result.personalOnly === true); if (result.prices) setPrices(result.prices); if (result.hidden) setHidden(result.hidden); if (result.names) setNames(result.names); if (result.preferences) setPreferences(result.preferences); }).catch(() => {});
     fetch("/api/aranceles/custom").then(response => response.ok ? response.json() as Promise<{ items?: OwnPrestacion[] }> : null).then(result => { if (!cancelled && result?.items) setCustoms(result.items); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
   const lookupProtocolPrice = (row: ProtocolRow) => {
-    if (row.code && hidden.includes(row.code)) return null;
+    if (row.code && (personalOnly || hidden.includes(row.code))) return null;
     const amount = arancelFor(row, prices, customs);
     const name = row.code ? names[row.code] : row.customTariffId ? customs.find(own => own.id === row.customTariffId)?.name : undefined;
     return { label: name ?? row.label, price: amount };
@@ -189,13 +190,13 @@ export function BudgetItemsEditor({ items, onChange, invalidIndex = null }: { it
       <div><h3 className="font-semibold">Prestaciones y fases</h3><p className="text-xs text-[#6e6b7b]">Selecciona una zona y abre solo la prestación que quieras editar.</p></div>
       <Button type="button" variant="outline" size="sm" disabled={items.length >= MAX_BUDGET_ITEMS} onClick={() => { setFilter("Todas"); setPhaseFilter(null); setExpanded(rowKeys.next); onChange([...items, { itemId: crypto.randomUUID(), label: "", amount: 0, phase: "Fase 1", discountPercent: 0 }]); }}><Plus className="mr-1 size-4"/>Agregar</Button>
     </div>
-    <BudgetProtocols items={items} lookup={lookupProtocolPrice} renderPrestacion={(row,patch)=><PrestacionField value={row.label} onChange={label=>patch({label,code:undefined,customTariffId:undefined})} onPick={(label,code)=>patch({label,code,customTariffId:undefined,billingUnit:effectiveTariffUnit(label,preferences[catalogTariffKey(code)])})} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own=>patch({label:own.name,code:undefined,customTariffId:own.id,billingUnit:effectiveTariffUnit(own.name,preferences[customTariffKey(own.id)])})}/>} onApply={next => { setFilter("Todas"); setPhaseFilter(null); setExpanded(null); onChange(next); }}/>
+    <BudgetProtocols personalOnly={personalOnly} items={items} lookup={lookupProtocolPrice} renderPrestacion={(row,patch)=><PrestacionField personalOnly={personalOnly} value={row.label} onChange={label=>patch({label,code:undefined,customTariffId:undefined})} onPick={(label,code)=>patch({label,code,customTariffId:undefined,billingUnit:effectiveTariffUnit(label,preferences[catalogTariffKey(code)])})} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own=>patch({label:own.name,code:undefined,customTariffId:own.id,billingUnit:effectiveTariffUnit(own.name,preferences[customTariffKey(own.id)])})}/>} onApply={next => { setFilter("Todas"); setPhaseFilter(null); setExpanded(null); onChange(next); }}/>
     <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar prestaciones por zona">{FILTERS.map(f => <button type="button" key={f} aria-pressed={filter === f} onClick={() => { setFilter(f); setExpanded(null); }} className={"rounded-md border px-2.5 py-2 text-xs font-semibold " + (filter === f ? "bg-[#594775] text-white border-[#594775]" : "bg-white text-[#534f61] border-[#e9e0d8]")}>{f} <span className="opacity-80">{f === "Todas" ? items.length : items.filter(item => budgetFilter(item) === f).length}</span></button>)}</div>
     {budgetPhases(items).length > 1 && <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por etapa clínica"><span className="mr-1 text-xs font-semibold">Etapa</span><button type="button" aria-pressed={phaseFilter===null} onClick={()=>{setPhaseFilter(null);setExpanded(null);}} className="rounded border px-2 py-1 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white">Todas</button>{budgetPhases(items).map(phase=><button type="button" key={phase.name} aria-pressed={phaseFilter===phase.name} onClick={()=>{setPhaseFilter(phase.name);setExpanded(null);}} className="rounded border px-2 py-1 text-xs aria-pressed:bg-[#594775] aria-pressed:text-white">{phase.name}</button>)}</div>}
     {items.map((item, index) => { const flagged = invalidIndex === index; const open = expanded === keyOf(index) || flagged; const visible = ((filter === "Todas" || filter === budgetFilter(item)) && (phaseFilter === null || budgetPhases([item])[0]?.name === phaseFilter)) || open; const problem = flagged ? budgetItemsProblem([item], true)?.field ?? (item.amount < 1 ? "amount" : null) : null; return <section key={keyOf(index)} ref={element => { sectionRefs.current[index] = element; }} data-invalid={flagged || undefined} hidden={!visible} className={`rounded-xl border p-3 ${flagged ? "border-[#d88d96] bg-[#fff5f5] ring-2 ring-[#e4a0a7]" : "border-[#efe9e3] bg-[#fcfaf8]"}`} aria-label={`Prestación ${index + 1}`}>
       <div className={`flex items-center justify-between gap-3 ${open ? "mb-3" : ""}`}><button type="button" aria-expanded={open} aria-label={`Editar prestación ${index + 1}`} onClick={() => setExpanded(open ? null : keyOf(index))} className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"><span className="min-w-0"><span className="block break-words font-semibold text-[#37353e]">{item.label || `Prestación ${index + 1}`}</span><span className="block break-words text-xs text-[#6e6b7b]">{itemWhereText(item) || "Sin zona"} · {item.phase || "Fase 1"}{item.quantity !== undefined ? ` · ${item.quantity.toLocaleString("es-CL")} ${item.billingUnit ?? priceUnitFromName(item.label) ?? "prestación"}` : ""}</span></span><span className="shrink-0 text-sm font-semibold">{money(budgetItemTotal(item))} {open ? "−" : "+"}</span></button>{items.length > 1 && <button type="button" aria-label={`Quitar prestación ${index + 1}`} className="rounded p-1 text-[#8c4a51] hover:bg-rose-50" onClick={() => removeItem(index)}><Trash2 className="size-4"/></button>}</div>
       {open && <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField value={item.label} onChange={label => update(index, { label, code: undefined, customTariffId: undefined })} onPick={(label, code) => update(index, { label, code, customTariffId: undefined, billingUnit: effectiveTariffUnit(label, preferences[catalogTariffKey(code)]), ...(prices[code] && !item.amount && item.unitPrice === undefined ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own => update(index, { label: own.name, code: undefined, customTariffId: own.id, billingUnit: effectiveTariffUnit(own.name, preferences[customTariffKey(own.id)]), ...(own.price && !item.amount && item.unitPrice === undefined ? { amount: own.price } : {}) })}/></label>
+        <label className="space-y-1 text-sm font-medium sm:col-span-2">Prestación<PrestacionField personalOnly={personalOnly} value={item.label} onChange={label => update(index, { label, code: undefined, customTariffId: undefined })} onPick={(label, code) => update(index, { label, code, customTariffId: undefined, billingUnit: effectiveTariffUnit(label, preferences[catalogTariffKey(code)]), ...(prices[code] && !item.amount && item.unitPrice === undefined ? { amount: prices[code] } : {}) })} hidden={hidden} names={names} customs={customs} preferences={preferences} prices={prices} onPickCustom={own => update(index, { label: own.name, code: undefined, customTariffId: own.id, billingUnit: effectiveTariffUnit(own.name, preferences[customTariffKey(own.id)]), ...(own.price && !item.amount && item.unitPrice === undefined ? { amount: own.price } : {}) })}/></label>
         <WherePicker item={item} onChange={patch => update(index, patch)}/>
         <label className="space-y-1 text-sm font-medium">Fase<Input maxLength={80} value={item.phase ?? ""} onChange={event => update(index, { phase: event.target.value })} placeholder="Fase 1 · Resolución"/></label>
         <BudgetDecimalField label="Cantidad" value={item.quantity ?? 1} scale={3} onChange={value => updatePricing(index, value ?? NaN, item.unitPrice ?? item.amount)} invalid={problem === "amount"}/>

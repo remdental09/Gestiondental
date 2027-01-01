@@ -3,11 +3,13 @@
  * con reglas fijas (sin IA): lo que no se entiende se devuelve aparte y nunca se inventa un valor.
  *
  * Numeración, igual que en el resto de la aplicación: «uno seis», «1.6» o «FDI 16» son FDI; un cardinal
- * sin etiqueta entre 1 y 32 («pieza 3», «pieza dieciséis») es numeración nacional chilena y se convierte a FDI.
+ * sin etiqueta («pieza 3», «pieza dieciséis») se lee con la nomenclatura de Configuración y se guarda en FDI.
  *
  * Forma de dictar: pieza, cara y tres números de mesial a distal.
  *   «uno seis vestibular tres dos cuatro, margen cero uno uno, sangrado mesial, palatino cinco seis cinco, movilidad dos»
  */
+import { untaggedTooth } from "../dental-numbering-preference.ts";
+import { chileToFdiTooth, type ToothNumbering } from "../tooth-numbering.ts";
 export type PerioDictationSite = "MV" | "V" | "DV" | "ML" | "L" | "DL";
 export type PerioDictationReading = { depth?: number; margin?: number; bleeding?: boolean; suppuration?: boolean };
 export type PerioDictationTooth = { tooth: number; sites: Partial<Record<PerioDictationSite, PerioDictationReading>>; mobility?: string; furcation?: string };
@@ -79,13 +81,13 @@ export function spokenPerioValues(text: string): number[] {
   return values;
 }
 
-export function parsePerioDictation(text: string): PerioDictationResult {
+export function parsePerioDictation(text: string, numbering: ToothNumbering | null = "chile"): PerioDictationResult {
   const tokens = tokenize(text);
   const teeth: PerioDictationTooth[] = [];
   const ignored: string[] = [];
   let current: PerioDictationTooth | null = null;
   let face: "V" | "L" = "V", mode: "depth" | "margin" = "depth", index = 0, single = false, marginSign = 1, negative = false;
-  let expectTooth = false, fdiLabel = false, lost = false, gradeFor: "mobility" | "furcation" | null = null;
+  let expectTooth = false, fdiLabel = false, chileLabel = false, lost = false, gradeFor: "mobility" | "furcation" | null = null;
   let flag: { field: "bleeding" | "suppuration"; value: boolean; used: boolean } | null = null, negateFlag = false;
 
   const cur = () => current as unknown as PerioDictationTooth;
@@ -99,18 +101,20 @@ export function parsePerioDictation(text: string): PerioDictationResult {
     flushFlag();
     current = teeth.find(item => item.tooth === n) ?? null;
     if (!current) { current = { tooth: n, sites: {} }; teeth.push(current); }
-    face = "V"; mode = "depth"; index = 0; single = false; marginSign = 1; expectTooth = false; fdiLabel = false; lost = false; gradeFor = null;
+    face = "V"; mode = "depth"; index = 0; single = false; marginSign = 1; expectTooth = false; fdiLabel = false; chileLabel = false; lost = false; gradeFor = null;
   };
   // Una pieza dictada que no existe: se descarta lo que siga hasta la próxima pieza válida, para no cargarlo a otra.
-  const loseTooth = (raw: string) => { flushFlag(); skip(raw); current = null; lost = true; expectTooth = false; fdiLabel = false; };
-    // Un cardinal sin etiqueta FDI entre 1 y 32 es numeración chilena; sobre 32 solo puede ser FDI.
-  const cardinalTooth = (n: number) => (fdiLabel ? (validTooth(n) ? n : null) : n >= 1 && n <= 32 ? chileToFdi(n) : validTooth(n) ? n : null);
+  const loseTooth = (raw: string) => { flushFlag(); skip(raw); current = null; lost = true; expectTooth = false; fdiLabel = false; chileLabel = false; };
+  // Un cardinal sin etiqueta se lee con la nomenclatura de Configuración; si ahí no existe, con la otra.
+  const cardinalTooth = (n: number) => { const tooth = fdiLabel ? n : chileLabel ? chileToFdiTooth(String(n)) : untaggedTooth(n, numbering); return tooth && validTooth(tooth) ? tooth : null; };
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i], next = tokens[i + 1];
     if (token.kind === "word") {
       const word = token.word;
-      if (word === "pieza" || word === "diente" || word === "fdi" || word === "iso") { flushFlag(); expectTooth = true; if (word === "fdi" || word === "iso") fdiLabel = true; gradeFor = null; continue; }
+      if (word === "pieza" || word === "diente" || word === "fdi" || word === "iso") { flushFlag(); expectTooth = true; if (word === "fdi" || word === "iso") { fdiLabel = true; chileLabel = false; } gradeFor = null; continue; }
+      // «pieza chilena 14» o «chilena 14»: manda el sistema nombrado, no la preferencia.
+      if (word === "chilena" || word === "chileno" || word === "nacional") { flushFlag(); expectTooth = true; chileLabel = true; fdiLabel = false; gradeFor = null; continue; }
       if (word === "menos" || word === "negativo") { negative = true; continue; }
       if (word === "sin" || word === "no") { negateFlag = true; continue; }
       if (!current && !FILLER.has(word)) { skip(word); continue; }
@@ -141,7 +145,7 @@ export function parsePerioDictation(text: string): PerioDictationResult {
     if (token.pair) { if (validTooth(token.pair)) setTooth(token.pair); else loseTooth(token.raw); continue; }
     if (expectTooth || !current) {
       if (lost && !expectTooth) { skip(token.raw); continue; }
-      if (pairWithNext) { setTooth(pairWithNext); i++; continue; }
+      if (pairWithNext && !chileLabel) { setTooth(pairWithNext); i++; continue; }
       const resolved = expectTooth || value >= 11 ? cardinalTooth(value) : null;
       if (resolved) { setTooth(resolved); continue; }
       loseTooth(token.raw); continue;

@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { bestStoredNameMatches, normalizePatientName, storedNameMatchScore } from '../app/patient-identity.ts';
 import * as livePatientIntake from '../lib/live-patient-intake.ts';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -43,7 +44,11 @@ function createHandler(record, duplicates = []) {
     'drizzle-orm': { and, desc: () => null, eq, ne, gt: () => null, inArray: () => null },
     '@/app/mcp-chart-read': { readDentalChart() {} },
     '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
-    '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+    '@/app/mcp-budget-treatments': { budgetTreatmentsTool: { name: 'list_budget_treatments', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }, listBudgetTreatments() {} },
+    '@/app/mcp-agenda': { agendaConfirmationsTool: { name: 'agenda_confirmations', annotations: { readOnlyHint: true } }, listAgendaConfirmations() {}, agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+    '@/app/mcp-agenda-status': { agendaStatusTool: { name: 'set_appointment_status', annotations: { readOnlyHint: false } }, setAppointmentStatus() {} },
+    '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, agendaMoveTool: { name: 'move_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {}, moveAgendaEvent() {} },
+    '@/lib/day-load': { dayLoad: () => ({ summary: 'carga' }) },
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
@@ -59,10 +64,11 @@ function createHandler(record, duplicates = []) {
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
     '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
-    '@/lib/agenda-box': { blocksOn: () => [] },
+    '@/lib/agenda-box': { blocksOn: () => [], isAppointmentMinutes },
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
     '@/lib/live-patient-intake': livePatientIntake,
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
+    '@/lib/report-reading': { isMedicalKind: () => false, MEDICAL_KINDS_SQL: "('examen')", MEDICAL_LABEL: {} },
     '@/db/schema': { patients, evolutions: {}, toothStatuses: {} },
   };
   runInNewContext(compiled, {
@@ -155,5 +161,14 @@ test('acepta el RUN / RUT tal como se dictó por voz («… raya 5», en palabra
     const result = await call(createHandler(patient), { patientId: 8, fullName: 'Paciente María de Prueba', identityBirthDate: '1980-01-01', rut: said, confirmed: true });
     assert.equal(result.result.structuredContent.saved, true, said);
     assert.equal(result.result.structuredContent.patient.rut, '123456785', said);
+  }
+});
+
+test('rechaza texto con cifras válidas pero contexto o verificador ambiguo, sin escribir', async () => {
+  for (const said of ['12.345.678-5 o seis', '81114668', '12.345.678-6']) {
+    const patient = { id: 8, ownerId: 'owner-1', name: 'Paciente María de Prueba', birthDate: '1980-01-01', rut: '', phone: '', email: '', updatedAt: '' };
+    const result = await call(createHandler(patient), { patientId: 8, fullName: 'Paciente María de Prueba', identityBirthDate: '1980-01-01', rut: said, confirmed: true });
+    assert.equal(result.result.structuredContent.saved, false, said);
+    assert.equal(patient.rut, '');
   }
 });

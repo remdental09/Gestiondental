@@ -42,7 +42,7 @@ test('el «sí» hablado: la primera llamada solo pregunta; el confirmationId si
   assert.equal(takeVoiceConfirmation('set_tooth_status', { status: 'ausente', toothFDI: 36, patientId: 7, confirmationId: again.confirmationId }), true, 'mismo pedido, otro orden de claves');
   assert.equal(takeVoiceConfirmation('set_tooth_status', { ...args, confirmationId: again.confirmationId }), false, 'se usa una sola vez');
   const old = askVoiceConfirmation('cancel_app_appointment', { appointmentId: 3 }, '¿Cancelo?', 0);
-  assert.equal(takeVoiceConfirmation('cancel_app_appointment', { appointmentId: 3, confirmationId: old.confirmationId }), false, 'vence a los dos minutos');
+  assert.equal(takeVoiceConfirmation('cancel_app_appointment', { appointmentId: 3, confirmationId: old.confirmationId }), false, 'vence a los diez minutos');
   assert.equal(voiceActionKey('x', { a: 1, confirmationId: 'z', confirmed: true }), voiceActionKey('x', { a: 1 }));
   assert.deepEqual(withoutVoiceConfirmation({ a: 1, confirmationId: 'z' }), { a: 1 });
   // Lo que la app pidió escribir (prompt) se dicta después de la pregunta: el sí sigue valiendo con answer.
@@ -62,6 +62,17 @@ test('los cambios clínicos de Niza se preguntan en voz alta, en palabras y con 
   }
 });
 
+test('agendar con paciente, día y hora no repite el «¿lo hago?»; mover y cancelar sí', async () => {
+  const { ordersAppointmentDirectly } = await import('../lib/live-voice-confirm.ts');
+  assert.equal(ordersAppointmentDirectly('create_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', time: '10:30', minutes: 30, reason: 'control' }), true);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { patientId: 12, day: '2026-12-15', time: '9:00', minutes: 45, reason: 'limpieza' }), true);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { patientId: 12, day: '2026-12-15', time: '9:00' }), false);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', minutes: 30, reason: 'control' }), false);
+  assert.equal(ordersAppointmentDirectly('create_appointment', { day: '2026-12-15', time: '10:30', minutes: 30, reason: 'control' }), false);
+  assert.equal(ordersAppointmentDirectly('move_app_appointment', { fullName: 'Paciente Prueba', day: '2026-12-15', time: '10:30' }), false);
+  assert.equal(ordersAppointmentDirectly('cancel_app_appointment', { fullName: 'Paciente Prueba' }), false);
+});
+
 test('mientras actúa Niza, los confirm, alert y prompt de la app no abren ventanas', async () => {
   const { win, opened } = fakeWindow();
   await withGlobals({ window: win, document: undefined }, async () => {
@@ -79,11 +90,11 @@ test('mientras actúa Niza, los confirm, alert y prompt de la app no abren venta
     // Lo que la app pide escribir se dicta.
     const typed = await withVoiceDialogs(true, async () => window.prompt('Motivo del rechazo'), 'Documento ilegible');
     assert.equal(typed.result, 'Documento ilegible');
-    // Con el «sí», si la app pregunta tarde (red lenta), esa primera pregunta tardía se acepta; la siguiente ya no.
+    // Al terminar la acción ya no se puede atribuir una pregunta tardía a ese sí.
     await withVoiceDialogs(true, async () => 'pulsado');
-    assert.equal(window.confirm('¿Enviar el PDF a Paciente Prueba?'), true, 'el sí vale para la pregunta tardía de esa acción');
-    assert.equal(window.confirm('¿Otra cosa?'), false, 'pero solo una vez');
-    takeLateVoiceDialogs();
+    assert.equal(window.confirm('¿Enviar el PDF a Paciente Prueba?'), false, 'el permiso se extingue al terminar su acción');
+    assert.equal(window.confirm('¿Otra cosa?'), false, 'tampoco debe aprobarse una segunda pregunta');
+    assert.deepEqual(takeLateVoiceDialogs().map(d=>[d.text,d.answered]),[['¿Enviar el PDF a Paciente Prueba?',false],['¿Otra cosa?',false]]);
     // Si la app pregunta después de que la función respondió, tampoco hay ventana: queda para avisar.
     window.confirm('¿Cerrar sin guardar lo escrito?');
     assert.match(voiceDialogOutcome(takeLateVoiceDialogs()).question, /Cerrar sin guardar/);

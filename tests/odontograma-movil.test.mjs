@@ -15,7 +15,7 @@ test("en el celular el odontograma se ve por cuadrante, sin scroll lateral", () 
 test("la cuadrícula del celular muestra el esquema de caras en solo lectura; se edita en la ficha de la pieza", () => {
   assert.match(src, /<OcclusalToothView compact=\{compact\}/);
   assert.match(src, /compact\?"pointer-events-none aspect-square/);
-  assert.match(src, /onClick=\{\(\)=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact\)setSheetOpen\(true\)\}\} onDoubleClick=\{e=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact\)setSheetOpen\(true\);else openTooth3D/);
+  assert.match(src, /onClick=\{\(\)=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact&&isPhoneWidth\(\)\)setSheetOpen\(true\)\}\} onDoubleClick=\{e=>\{setMessage\(""\);setSelectedTooth\(tooth\);if\(compact&&isPhoneWidth\(\)\)setSheetOpen\(true\);else openTooth3D/);
 });
 
 test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra", () => {
@@ -26,9 +26,10 @@ test("la ficha de la pieza se abre como hoja inferior en el celular y se cierra"
   assert.match(src, /e\.key==="Escape"&&!escapeTaken\([^;]*\)setSheetOpen\(false\)/);
 });
 
-test("cada pieza identifica la equivalencia chilena", () => {
-  assert.match(src, /title=\{`Chile \$\{chileCode\(tooth\)\}`\}[^>]*>\{chileCode\(tooth\)\}/);
-  assert.match(src, /Número gris = código Chile/);
+test("cada pieza muestra ambas nomenclaturas según la preferencia", () => {
+  assert.match(src, /dentalLabels\(tooth,preferredNumbering\)\.primary/);
+  assert.match(src, /dentalLabels\(tooth,preferredNumbering\)\.secondary/);
+  assert.match(src, /Número gris = equivalencia/);
 });
 
 test("la tira de piezas va limpia: sin marco ni fondo cuando no hay hallazgos", () => {

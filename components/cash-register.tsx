@@ -184,7 +184,7 @@ export function CashRegisterSection({ onOpenPatient }: { onOpenPatient: (patient
 
   const detail = current?.detail ?? null;
   const outsideCash = (current?.outside ?? []).filter(payment => payment.method === "efectivo");
-  return <div className="space-y-4" data-testid="cash-section">
+  return <div className="space-y-4" data-live-record="caja" data-testid="cash-section">
     <div className="inline-flex rounded-lg bg-[#f7f1eb] p-1" role="tablist" aria-label="Vista de la caja">
       {([["actual", "Caja actual"], ["cerradas", "Cajas cerradas"]] as const).map(([key, label]) =>
         <button key={key} type="button" role="tab" aria-selected={view === key} data-testid={`cash-view-${key}`} onClick={() => { if (key === "cerradas") void showClosed(); else { setView("actual"); setShown(null); void load(); } }}

@@ -3,7 +3,7 @@
   "name": "gestion-dental-luis-rodriguez",
   "main": "worker.ts",
   "compatibility_date": "2026-10-30",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "enable_request_signal"],
   "vars": {
     "OPENAI_TRANSCRIPTION_MODEL": "gpt-transcribe",
     "CLINIC_OPEN_REGISTRATION": "true",

@@ -69,3 +69,11 @@ export async function saveEndo(ownerId: string, patientId: number, data: EndoDat
     await database.prepare("INSERT INTO endodontic_versions (owner_id, patient_id, day, saved_at, data) VALUES (?, ?, ?, ?, ?)").bind(ownerId, patientId, chileDay(), new Date().toISOString(), JSON.stringify(data)).run();
   } catch { /* la versión es un extra: el guardado principal ya quedó */ }
 }
+
+/** Append the dated history after a successful conditional save. */
+export async function recordEndoVersion(ownerId: string, patientId: number, data: EndoData) {
+  const database = endoDb();
+  if (!database) return;
+  await ensureVersions(database);
+  await database.prepare("INSERT INTO endodontic_versions (owner_id, patient_id, day, saved_at, data) VALUES (?, ?, ?, ?, ?)").bind(ownerId, patientId, chileDay(), new Date().toISOString(), JSON.stringify(data)).run();
+}

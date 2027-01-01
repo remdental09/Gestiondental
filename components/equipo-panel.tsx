@@ -204,14 +204,22 @@ const KIND_LABEL: Record<string, string> = {
   "cita.crear": "Agendó una cita", "cita.editar": "Editó una cita", "cita.borrar": "Borró una cita", "cita.motivo": "Cambió el motivo de una cita", "cita.mover": "Movió una cita", "cita.estado": "Cambió el estado de una cita",
   "pago.crear": "Registró un pago", "presupuesto.crear": "Creó un presupuesto", "presupuesto.editar": "Editó un presupuesto", "presupuesto.estado": "Cambió el estado de un presupuesto", "presupuesto.items": "Agregó prestaciones a un presupuesto",
   "presupuesto.alternativa": "Eligió una alternativa de presupuesto", "presupuesto.avance": "Marcó avance de una prestación", "presupuesto.realizado": "Marcó una prestación realizada",
-  "paciente.crear": "Creó un paciente", "paciente.editar": "Editó datos de un paciente", "agenda.bloquear": "Bloqueó un horario", "agenda.desbloquear": "Quitó un bloqueo", "agenda.horario": "Cambió horarios",
+  "paciente.crear": "Creó un paciente", "paciente.editar": "Editó datos de un paciente", "agenda.bloquear": "Bloqueó un horario", "agenda.desbloquear": "Quitó un bloqueo", "agenda.desbloquear.motivo": "Indicó el motivo de un desbloqueo", "niza.agenda.block_reason": "Agregó el motivo de un bloqueo", "agenda.horario": "Cambió horarios",
   "espera.agregar": "Agregó a la lista de espera", "espera.quitar": "Quitó de la lista de espera",
 };
 const ROLE_SHORT: Record<string, string> = { titular: "Titular", admin: "Administrador", dentista: "Dentista", recepcion: "Recepción", asistente: "Asistente" };
 
+function withdrawalReason(kind: string, detail?: string) {
+  if (kind !== "agenda.desbloquear" && kind !== "agenda.desbloquear.motivo" || !detail) return null;
+  try {
+    const reason = JSON.parse(detail)?.unlockReason;
+    return typeof reason === "string" && reason ? <span className="basis-full break-words">Motivo del desbloqueo · {reason}</span> : null;
+  } catch { return null; }
+}
+
 /** Quién hizo cada cambio (citas, pagos, presupuestos, pacientes). Se carga solo al abrirlo. */
 function TeamActivity() {
-  type Event = { id: number; actor_email: string; actor_role: string; kind: string; at: string };
+  type Event = { id: number; actor_email: string; actor_role: string; kind: string; detail?: string; at: string };
   const [events, setEvents] = useState<Event[] | null>(null);
   const load = () => { if (events) return; fetch("/api/actividad", { cache: "no-store" }).then(async r => (r.ok ? await r.json() as { events?: Event[] } : { events: [] })).then(d => setEvents(d.events ?? [])).catch(() => setEvents([])); };
   return (
@@ -219,7 +227,7 @@ function TeamActivity() {
       <summary className="cursor-pointer font-medium text-[#594775]">Actividad del equipo (quién hizo cada cambio)</summary>
       {!events ? <p className="mt-2">Cargando…</p> : !events.length ? <p className="mt-2">Aún no hay cambios registrados.</p> : (
         <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">{events.map(ev => (
-          <li key={ev.id} className="flex flex-wrap gap-x-2"><span className="text-[#6e6b7b]">{new Date(ev.at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}</span><span className="text-[#37353e]">{KIND_LABEL[ev.kind] ?? ev.kind}</span><span className="text-[#6e6b7b]">· {ev.actor_email} ({ROLE_SHORT[ev.actor_role] ?? ev.actor_role})</span></li>
+          <li key={ev.id} className="flex flex-wrap gap-x-2"><span className="text-[#6e6b7b]">{new Date(ev.at).toLocaleString("es-CL", { timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short" })}</span><span className="text-[#37353e]">{KIND_LABEL[ev.kind] ?? ev.kind}</span><span className="text-[#6e6b7b]">· {ev.actor_email} ({ROLE_SHORT[ev.actor_role] ?? ev.actor_role})</span>{withdrawalReason(ev.kind, ev.detail)}</li>
         ))}</ul>
       )}
     </details>
@@ -255,7 +263,7 @@ export function EquipoPanel() {
   const past = team.members.filter(m => m.status === "revocada" || m.status === "rechazada");
 
   return (
-    <section className="surface space-y-5" aria-labelledby="equipo-titulo" data-testid="team-panel">
+    <section className="surface space-y-5" aria-labelledby="equipo-titulo" data-live-record="equipo" data-testid="team-panel">
       <div>
         <h3 id="equipo-titulo" className="flex items-center gap-2 text-base font-semibold text-[#39304a]"><Users className="size-5 text-[#594775]"/>Equipo de la clínica</h3>
         <p className="mt-1 text-sm text-[#646072]">

@@ -113,7 +113,7 @@ test("GES-10 cierre: la interfaz oculta al personal lo que el servidor le rechaz
   assert.ok(page.includes('{!isStaffRole(spaceRole)&&<Suspense fallback={null}><GoogleDriveBackup/></Suspense>}'));
   assert.ok(page.includes('{!isStaffRole(spaceRole)&&<Suspense fallback={null}><SystemStatus/></Suspense>}'));
   assert.ok(page.includes('{!isStaffRole(spaceRole)&&<details className="mt-4 rounded-xl border border-[#efe9e3] p-3" data-testid="agenda-ajustes">'));
-  assert.equal(page.split('<CalendarFreshness syncedAt={calendarSyncedAt} staff={isStaffRole(spaceRole)}/>').length - 1, 3);
+  assert.equal(page.split('<CalendarFreshness coverage={calendarCoverage} syncedAt={calendarSyncedAt} staff={isStaffRole(spaceRole)}/>').length - 1, 3);
   for (const m of page.matchAll(/<CalendarSources /g)) assert.ok(page.slice(Math.max(0, m.index - 400), m.index).includes("!isStaffRole(spaceRole)&&"), "CalendarSources siempre bajo !isStaffRole");
   assert.equal(page.split('onEdit={spaceRole==="asistente"?undefined:startEditAgendaEvent}').length - 1, 3);
   assert.ok(page.includes('<SpaceRoleContext.Provider value={spaceRole}>'));
@@ -122,7 +122,7 @@ test("GES-10 cierre: la interfaz oculta al personal lo que el servidor le rechaz
   assert.ok(page.includes('{!isStaffRole(spaceRole)&&<p className="mt-10 text-center text-xs text-[#8b849d]">La ficha se guarda'));
   const box = readFileSync(new URL("../components/agenda-box-day.tsx", import.meta.url), "utf8");
   assert.ok(box.includes('{appt.source === "app" && !assistant && <div className="mt-3 grid grid-cols-2 gap-2">'), "asistente: sin cambiar box / hora / profesional / duración");
-  assert.ok(box.includes("{!assistant && <Button") && box.includes('action: "quitarBloqueo"'));
+  assert.ok(box.includes("{!assistant && <AgendaUnlockReason") && box.includes('action: "quitarBloqueo"'));
   assert.ok(box.includes("selectableStatuses(spaceRole, [item.status], appt.status)"));
   assert.ok(box.includes("!isStaffRole(spaceRole) && <p"), "sin tip de Configuración → Box para el personal");
   const controls = readFileSync(new URL("../components/next-controls.tsx", import.meta.url), "utf8");

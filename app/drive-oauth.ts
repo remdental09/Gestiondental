@@ -1,9 +1,12 @@
 import { env } from "cloudflare:workers";
+import { isAppointmentMinutes } from "@/lib/agenda-box";
+import { isBlockGoogleEvent, type BlockGoogleEvent } from "@/lib/agenda-block-google";
 import type { ChatGPTUser } from "@/app/chatgpt-auth";
 import { attachmentFileName, signatureFileName, signatureImageBytes } from "@/lib/attachment-name";
 import { BACKUP_QUERIES, DRIVE_BACKUP_MAX_PER_RUN, MIRROR_COPY_QUERIES, MIRROR_RESERVE_QUERIES, SNAPSHOT_QUERIES, affordablePage, fairQueryShare, fairShare, nextCursor, queryBudget, rotateOwners, runClock, type QueryBudget } from "@/lib/drive-backup-rotation";
 import { BackupReason, LARGE_BACKUP_CHARS, backupReason, confirmDriveSnapshot, getDriveSnapshot, listDriveBackupQueue, technicalDetail, type QueryCost } from "@/app/drive-backup";
 import { saveSender, type MailSender } from "@/app/appointment-mail-db";
+import { cachedAccessToken, cachedLiveEvents, forgetLiveEvents, withDeadline } from "@/lib/google-live-cache";
 
 type DriveStatement = {
   bind(...values: unknown[]): DriveStatement;
@@ -154,14 +157,14 @@ function redirectWithDriveStatus(request: Request, returnTo: string, status: str
   return new Response(null, { status: 302, headers });
 }
 
-export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUser) {
+export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUser, notificationAccount?: { id: string; email: string }) {
   const config = configuration();
-  const returnTo = safeReturnPath(request);
+  const returnTo = notificationAccount ? "/?seccion=configuracion" : safeReturnPath(request);
   if (!config.configured) return redirectWithDriveStatus(request, returnTo, "not-configured");
 
   const state = randomToken(24);
   const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(user.userId))));
-  const stateValue = state + "." + base64Url(encoder.encode(returnTo)) + "." + ownerTag;
+  const stateValue = state + "." + base64Url(encoder.encode(returnTo)) + "." + ownerTag + (notificationAccount ? "." + base64Url(encoder.encode(notificationAccount.id)) : "");
   const verifier = randomToken(48);
   const redirectUri = new URL("/api/drive/callback", request.url).toString();
   const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(verifier))));
@@ -174,12 +177,13 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   const mailMode = !calendarMode && new URL(request.url).searchParams.get("mail") === "1";
   // ?withCalendar=1 (registro): un solo consentimiento para Drive y Calendar.
   const withCalendar = !calendarMode && new URL(request.url).searchParams.get("withCalendar") === "1";
-  authorization.searchParams.set("scope", mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
+  authorization.searchParams.set("scope", notificationAccount ? "openid email " + CALENDAR_LIST_SCOPE : mailMode ? "openid email " + GMAIL_SEND_SCOPE : calendarMode ? "openid email " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : "openid email https://www.googleapis.com/auth/drive.file" + (withCalendar ? " " + CALENDAR_SCOPE + " " + CALENDAR_WRITE_SCOPE : ""));
   authorization.searchParams.set("access_type", "offline");
-  authorization.searchParams.set("include_granted_scopes", "true");
+  if (!notificationAccount) authorization.searchParams.set("include_granted_scopes", "true");
   // ?auto=1 (registro): Google parte con la misma cuenta con que se entró y no muestra el selector de cuentas.
   const auto = new URL(request.url).searchParams.get("auto") === "1" && new URL(request.url).searchParams.get("mirror") !== "1";
-  if (auto && user.email) authorization.searchParams.set("login_hint", user.email);
+  if (notificationAccount) authorization.searchParams.set("login_hint", notificationAccount.email);
+  else if (auto && user.email) authorization.searchParams.set("login_hint", user.email);
   authorization.searchParams.set("prompt", auto && user.email ? "consent" : "consent select_account");
   authorization.searchParams.set("state", stateValue);
   authorization.searchParams.set("code_challenge", challenge);
@@ -190,8 +194,8 @@ export async function beginGoogleDriveConnect(request: Request, user: ChatGPTUse
   headers.append("Set-Cookie", "__Host-gd-drive-verifier=" + verifier + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
   // ?mirror=1 conecta una segunda cuenta de Google Drive como copia adicional, sin reemplazar la principal.
   // ?calendar=1 conecta el Google Calendar de cualquier cuenta (solo lectura), sin tocar Drive.
-  headers.append("Set-Cookie", "__Host-gd-drive-mode=" + (mailMode ? "mail" : calendarMode ? "calendar" : new URL(request.url).searchParams.get("mirror") === "1" ? "mirror" : withCalendar ? "primary-calendar" : "primary") + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
-  return new Response(null, { status: 302, headers });
+  headers.append("Set-Cookie", "__Host-gd-drive-mode=" + (notificationAccount ? "calendar-notifications" : mailMode ? "mail" : calendarMode ? "calendar" : new URL(request.url).searchParams.get("mirror") === "1" ? "mirror" : withCalendar ? "primary-calendar" : "primary") + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600");
+  return new Response(null, { status: notificationAccount ? 303 : 302, headers });
 }
 
 async function deriveTokenKey(ownerId: string, clientSecret: string) {
@@ -235,12 +239,15 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
   const returnedError = url.searchParams.get("error");
   const origin = url.origin;
 
-  if (returnedError) return redirectWithDriveStatus(request, "/", "denied", true);
+  if (returnedError) return cookieValue(request, "__Host-gd-drive-mode") === "calendar-notifications"
+    ? redirectWithDriveStatus(request, "/?seccion=configuracion", "calendar-notifications-denied", true)
+    : redirectWithDriveStatus(request, "/", "denied", true);
   if (!config.configured) return redirectWithDriveStatus(request, "/", "not-configured", true);
   if (!code || !state || !verifier || state !== stateCookie) return redirectWithDriveStatus(request, "/", "error", true);
 
   const stateParts = state.split(".");
-  if (stateParts.length !== 3) return redirectWithDriveStatus(request, "/", "error", true);
+  const notificationsMode = cookieValue(request, "__Host-gd-drive-mode") === "calendar-notifications";
+  if (stateParts.length !== (notificationsMode ? 4 : 3)) return redirectWithDriveStatus(request, "/", "error", true);
   const ownerTag = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(user.userId))));
   if (ownerTag !== stateParts[2]) return redirectWithDriveStatus(request, "/", "error", true);
   let returnTo = "/";
@@ -267,7 +274,24 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
     });
     if (!tokenResponse.ok) throw new Error("Google no pudo completar la autorización.");
     const tokens = await tokenResponse.json() as GoogleTokens;
-    if (!tokens.access_token || !tokens.refresh_token) throw new Error("Google no entregó autorización permanente para Drive.");
+    if (!tokens.access_token) throw new Error("Google no entregó autorización.");
+    if (notificationsMode) {
+      if (!(tokens.scope || "").split(/\s+/).includes(CALENDAR_LIST_SCOPE)) return redirectWithDriveStatus(request, returnTo, "calendar-notifications-scope-missing", true);
+      let targetId = "";
+      try { targetId = new TextDecoder().decode(fromBase64Url(stateParts[3])); } catch { /* se valida abajo */ }
+      const target = await notificationCalendarAccount(user.userId, targetId);
+      const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
+      const person = who.ok ? await who.json() as { sub?: string; email_verified?: boolean } : {};
+      if (!target || person.sub !== target.id || person.email_verified === false) return redirectWithDriveStatus(request, returnTo, "calendar-notifications-account-mismatch", true);
+      try {
+        const { disableCalendarCreationEmail } = await import("@/lib/google-calendar-notifications");
+        const result = await disableCalendarCreationEmail(tokens.access_token);
+        return redirectWithDriveStatus(request, returnTo, result === "disabled" ? "calendar-notifications-disabled" : "calendar-notifications-already-off", true);
+      } catch {
+        return redirectWithDriveStatus(request, returnTo, "calendar-notifications-error", true);
+      }
+    }
+    if (!tokens.refresh_token) throw new Error("Google no entregó autorización permanente para Drive.");
     if (cookieValue(request, "__Host-gd-drive-mode") === "mail") {
       if (!(tokens.scope || "").split(/\s+/).includes(GMAIL_SEND_SCOPE)) return redirectWithDriveStatus(request, returnTo, "mail-scope-missing", true);
       const who = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: "Bearer " + tokens.access_token } });
@@ -334,7 +358,7 @@ export async function finishGoogleDriveConnect(request: Request, user: ChatGPTUs
     }
     return redirectWithDriveStatus(request, returnTo, "connected", true);
   } catch {
-    return redirectWithDriveStatus(request, returnTo, "error", true);
+    return redirectWithDriveStatus(request, returnTo, notificationsMode ? "calendar-notifications-error" : "error", true);
   }
 }
 
@@ -468,10 +492,16 @@ async function unverifyMirror(ownerId: string, googleSub: string, patientId: num
   await database().prepare("UPDATE drive_mirror_backups SET snapshot_digest = '' WHERE owner_id = ? AND google_sub = ? AND patient_id = ?").bind(ownerId, googleSub, patientId).run();
 }
 
-async function getAccessToken(user: ChatGPTUser, connection: DriveConnection, clientSecret: string) {
+/** Token de acceso reutilizado mientras vale (~1 h): antes se pedía uno nuevo a Google en cada consulta de agenda. */
+function getAccessToken(user: ChatGPTUser, connection: DriveConnection, clientSecret: string) {
+  return cachedAccessToken(user.userId + "\u0000" + connection.refresh_token_ciphertext, () => refreshAccessToken(user, connection, clientSecret));
+}
+
+async function refreshAccessToken(user: ChatGPTUser, connection: DriveConnection, clientSecret: string) {
   const refreshToken = await decryptRefreshToken(user.userId, connection.refresh_token_ciphertext, clientSecret);
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal: AbortSignal.timeout(8000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: configuration().clientId,
@@ -486,7 +516,7 @@ async function getAccessToken(user: ChatGPTUser, connection: DriveConnection, cl
   }
   const tokens = await response.json() as GoogleTokens;
   if (!tokens.access_token) throw new Error("Google no entregó un token de acceso.");
-  return tokens.access_token;
+  return { token: tokens.access_token, expiresInSec: tokens.expires_in };
 }
 
 async function googleApi<T>(accessToken: string, url: string, init?: RequestInit): Promise<T> {
@@ -494,6 +524,8 @@ async function googleApi<T>(accessToken: string, url: string, init?: RequestInit
   headers.set("Authorization", "Bearer " + accessToken);
   if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const response = await fetch(url, { ...init, headers });
+  // Una escritura en Google Calendar deja vieja la lectura en vivo que Niza guardó unos segundos.
+  if (init?.method && init.method !== "GET" && url.includes("/calendar/v3/")) forgetLiveEvents();
   if (!response.ok) {
     const reason = await googleErrorReason(response);
     const service = new URL(url).hostname.startsWith("docs") ? "Docs" : "Drive";
@@ -1275,6 +1307,7 @@ export async function syncDriveMirrors(user: ChatGPTUser, source: "manual" | "cr
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 /** Crear y modificar citas en el calendario (sin acceso a borrar calendarios ni a ajustes). */
 const CALENDAR_WRITE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist";
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 type CalendarConnection = { owner_id: string; google_sub: string; google_email: string; refresh_token_ciphertext: string; connected_at: string; last_sync_at: string | null; last_result: string | null; ok: number; can_write?: number };
 
@@ -1288,6 +1321,20 @@ async function ensureCalendarTable() {
   await database().prepare("CREATE TABLE IF NOT EXISTS appointment_google_events (owner_id TEXT NOT NULL, appointment_id INTEGER NOT NULL, google_sub TEXT NOT NULL, calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (owner_id, appointment_id))").run();
 }
 
+async function notificationCalendarAccount(ownerId: string, id: string): Promise<{ id: string; email: string } | null> {
+  if (!/^[A-Za-z0-9_-]{1,255}$/.test(id)) return null;
+  await ensureCalendarTable();
+  const row = await database().prepare("SELECT google_sub, google_email FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, id).first<{ google_sub: string; google_email: string }>();
+  return row ? { id: row.google_sub, email: row.google_email } : null;
+}
+
+/** Solo autoriza el cambio de avisos de una cuenta ya vinculada a este espacio. */
+export async function beginCalendarNotificationsConnect(request: Request, user: ChatGPTUser, accountId: string) {
+  const account = await notificationCalendarAccount(user.userId, accountId);
+  if (!account) return new Response("Cuenta de calendario no vinculada.", { status: 404 });
+  return beginGoogleDriveConnect(request, user, account);
+}
+
 async function saveCalendarConnection(ownerId: string, googleSub: string, email: string, refreshToken: string, clientSecret: string, canWrite = false) {
   await ensureCalendarTable();
   const stamp = now();
@@ -1296,6 +1343,8 @@ async function saveCalendarConnection(ownerId: string, googleSub: string, email:
     "ON CONFLICT(owner_id, google_sub) DO UPDATE SET google_email = excluded.google_email, refresh_token_ciphertext = excluded.refresh_token_ciphertext, can_write = excluded.can_write"
   ).bind(ownerId, googleSub, email, await encryptRefreshToken(ownerId, refreshToken, clientSecret), stamp, canWrite ? 1 : 0).run();
   await syncGoogleCalendars(ownerId).catch(() => undefined);
+  const { retryAgendaBlockGoogleSync } = await import("@/app/agenda-block-google");
+  await retryAgendaBlockGoogleSync(ownerId).catch(() => undefined);
 }
 
 /**
@@ -1332,6 +1381,33 @@ async function firstWritableCalendar(rows: CalendarConnection[]): Promise<Calend
   return undefined;
 }
 
+/** Destino de bloqueos: calendario principal de la misma cuenta usada para escribir citas.
+ * Una vez enlazado, nunca se cambia de cuenta automáticamente. */
+export async function agendaBlockGoogleAccess(ownerId: string, target?: { googleSub: string; calendarId: string }): Promise<
+  { status: "ok"; accessToken: string; googleSub: string; calendarId: string } |
+  { status: "sin_conexion" | "solo_lectura" | "error" }> {
+  const config = configuration();
+  if (!config.configured) return { status: "sin_conexion" };
+  try {
+    await ensureCalendarTable();
+    const query = target
+      ? database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id=? AND google_sub=?").bind(ownerId, target.googleSub)
+      : database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id=? ORDER BY connected_at").bind(ownerId);
+    const { results } = await query.all<CalendarConnection>();
+    if (!results.length) return { status: "sin_conexion" };
+    const row = await firstWritableCalendar(results);
+    if (!row) return { status: "solo_lectura" };
+    const accessToken = await getAccessToken({ userId: ownerId, displayName: "", email: row.google_email, fullName: null }, row as unknown as DriveConnection, config.clientSecret);
+    const calendarId = target?.calendarId ?? (await googleApi<{ id: string }>(accessToken,
+      "https://www.googleapis.com/calendar/v3/calendars/primary?fields=id", { signal: AbortSignal.timeout(5000) })).id;
+    if (!calendarId) return { status: "error" };
+    const calendar = await googleApi<{ accessRole?: string }>(accessToken,
+      "https://www.googleapis.com/calendar/v3/users/me/calendarList/" + encodeURIComponent(calendarId) + "?fields=accessRole", { signal: AbortSignal.timeout(5000) });
+    if (calendar.accessRole !== "writer" && calendar.accessRole !== "owner") return { status: "solo_lectura" };
+    return { status: "ok", accessToken, googleSub: row.google_sub, calendarId };
+  } catch { return { status: "error" }; }
+}
+
 export async function listCalendarConnections(ownerId: string) {
   await ensureCalendarTable();
   const { results } = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? ORDER BY connected_at").bind(ownerId).all<CalendarConnection>();
@@ -1358,22 +1434,31 @@ export async function removeCalendarConnection(ownerId: string, googleSub: strin
   await database().prepare("UPDATE calendar_events SET status = 'cancelled', imported_at = ? WHERE owner_id = ? AND calendar_id LIKE ?").bind(now(), ownerId, "g:" + googleSub + ":%").run();
 }
 
-type GoogleEvent = { id?: string; status?: string; summary?: string; description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+type GoogleEvent = BlockGoogleEvent & { description?: string; attendees?: Array<{ email?: string; self?: boolean; resource?: boolean }>; updated?: string };
 
 export type LiveGoogleAgendaRow = { calendarKey: string; eventId: string; calendarUid?: string; title: string; start: string; end: string };
 
+/** Lo más que la voz espera a Google en una lectura de agenda; pasado eso responde con la copia importada (imported_only). */
+const LIVE_AGENDA_DEADLINE_MS = 4500;
+
 /** Solo lectura. No importa eventos ni modifica citas, calendarios o estados de asistencia. */
-export async function readLiveGoogleAgenda(ownerId: string, from: string, to: string): Promise<LiveGoogleAgendaRow[] | null> {
+export function readLiveGoogleAgenda(ownerId: string, from: string, to: string): Promise<LiveGoogleAgendaRow[] | null> {
+  return withDeadline(readLiveGoogleAgendaNow(ownerId, from, to), LIVE_AGENDA_DEADLINE_MS, null);
+}
+
+async function readLiveGoogleAgendaNow(ownerId: string, from: string, to: string): Promise<LiveGoogleAgendaRow[] | null> {
   const config = configuration();
   if (!config.configured) return null;
   try {
     const db = database();
-    const chosen = await db.prepare("SELECT google_sub, calendar_id FROM calendar_choices WHERE owner_id = ? AND enabled = 1 ORDER BY google_sub, calendar_id LIMIT 6")
-      .bind(ownerId).all<{ google_sub: string; calendar_id: string }>();
+    // Las tres lecturas de D1 van juntas: antes se esperaban una tras otra en cada tramo.
+    const [chosen, connections, links] = await Promise.all([
+      db.prepare("SELECT google_sub, calendar_id FROM calendar_choices WHERE owner_id = ? AND enabled = 1 ORDER BY google_sub, calendar_id LIMIT 6").bind(ownerId).all<{ google_sub: string; calendar_id: string }>(),
+      db.prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ?").bind(ownerId).all<CalendarConnection>(),
+      db.prepare("SELECT calendar_id, event_id FROM appointment_google_events WHERE owner_id = ?").bind(ownerId).all<{ calendar_id: string; event_id: string }>(),
+    ]);
     if (!chosen.results.length || chosen.results.length > 5) return null;
-    const connections = await db.prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ?").bind(ownerId).all<CalendarConnection>();
     const bySub = new Map(connections.results.map(row => [row.google_sub, row]));
-    const links = await db.prepare("SELECT calendar_id, event_id FROM appointment_google_events WHERE owner_id = ?").bind(ownerId).all<{ calendar_id: string; event_id: string }>();
     const linked = new Set(links.results.map(row => JSON.stringify([row.calendar_id, row.event_id])));
     const { zonedToIso } = await import("@/app/calendar-ics");
     const afterTo = new Date(Date.parse(to + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
@@ -1382,28 +1467,33 @@ export async function readLiveGoogleAgenda(ownerId: string, from: string, to: st
     const rows = await Promise.all(chosen.results.map(async choice => {
       const account = bySub.get(choice.google_sub);
       if (!account) throw new Error("Calendario sin conexión");
-      let pending = tokens.get(choice.google_sub);
-      if (!pending) {
-        pending = getAccessToken({ userId: ownerId, displayName: "", email: account.google_email, fullName: null }, account as unknown as DriveConnection, config.clientSecret);
-        tokens.set(choice.google_sub, pending);
-      }
-      const token = await pending;
       const calendarKey = "g:" + choice.google_sub + ":" + choice.calendar_id;
-      const events: LiveGoogleAgendaRow[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < 2; page++) {
-        const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime))" });
-        if (cursor) params.set("pageToken", cursor);
-        const result = await googleApi<{ items?: Array<GoogleEvent & { iCalUID?: string }>; nextPageToken?: string }>(token,
-          "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(choice.calendar_id) + "/events?" + params, { signal: AbortSignal.timeout(3500) });
-        for (const item of result.items ?? []) {
-          if (!item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled" || linked.has(JSON.stringify([calendarKey, item.id]))) continue;
-          events.push({ calendarKey, eventId: item.id, calendarUid: item.iCalUID, title: (item.summary || "(sin título)").slice(0, 300), start: item.start.dateTime, end: item.end.dateTime });
+      // Lo leído de Google se reutiliza unos segundos (página siguiente, «¿y quién confirmó?»); los vínculos con fichas se
+      // vuelven a leer de D1 en cada consulta.
+      const all = await cachedLiveEvents(JSON.stringify([ownerId, calendarKey, timeMin, timeMax]), async () => {
+        let pending = tokens.get(choice.google_sub);
+        if (!pending) {
+          pending = getAccessToken({ userId: ownerId, displayName: "", email: account.google_email, fullName: null }, account as unknown as DriveConnection, config.clientSecret);
+          tokens.set(choice.google_sub, pending);
         }
-        cursor = result.nextPageToken;
-        if (!cursor) return events;
-      }
-      throw new Error("Google devolvió más páginas de las que admite una consulta de voz");
+        const token = await pending;
+        const events: LiveGoogleAgendaRow[] = [];
+        let cursor: string | undefined;
+        for (let page = 0; page < 2; page++) {
+          const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", maxResults: "500", showDeleted: "false", fields: "nextPageToken,items(id,iCalUID,summary,status,start(dateTime),end(dateTime),recurringEventId,extendedProperties(private))" });
+          if (cursor) params.set("pageToken", cursor);
+          const result = await googleApi<{ items?: Array<GoogleEvent & { iCalUID?: string }>; nextPageToken?: string }>(token,
+            "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(choice.calendar_id) + "/events?" + params, { signal: AbortSignal.timeout(3500) });
+          for (const item of result.items ?? []) {
+            if (isBlockGoogleEvent(item) || !item.id || !item.start?.dateTime || !item.end?.dateTime || item.status === "cancelled") continue;
+            events.push({ calendarKey, eventId: item.id, calendarUid: item.iCalUID, title: (item.summary || "(sin título)").slice(0, 300), start: item.start.dateTime, end: item.end.dateTime });
+          }
+          cursor = result.nextPageToken;
+          if (!cursor) return events;
+        }
+        throw new Error("Google devolvió más páginas de las que admite una consulta de voz");
+      });
+      return all.filter(row => !linked.has(JSON.stringify([calendarKey, row.eventId])));
     }));
     const unique = new Map<string, LiveGoogleAgendaRow>();
     for (const row of rows.flat()) {
@@ -1452,10 +1542,10 @@ export async function syncGoogleCalendars(ownerId?: string) {
       const stamp = now();
       let count = 0;
       for (const cal of calendars) {
-        const params = new URLSearchParams({ timeMin: win.fromIso, timeMax: win.toIso, singleEvents: "true", orderBy: "startTime", maxResults: "2500", showDeleted: "false", fields: "items(id,status,summary,description,attendees(email,self,resource),updated,start,end)" });
+        const params = new URLSearchParams({ timeMin: win.fromIso, timeMax: win.toIso, singleEvents: "true", orderBy: "startTime", maxResults: "2500", showDeleted: "false", fields: "items(id,status,summary,description,attendees(email,self,resource),updated,start,end,recurringEventId,extendedProperties(private))" });
         const events = await googleApi<{ items?: GoogleEvent[] }>(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.id) + "/events?" + params.toString());
         const calendarId = "g:" + row.google_sub + ":" + cal.id;
-        const rows = (events.items ?? []).filter(e => e.id && (e.start?.dateTime || e.start?.date));
+        const rows = (events.items ?? []).filter(e => !isBlockGoogleEvent(e) && e.id && (e.start?.dateTime || e.start?.date));
         const stmts = rows.map(e => {
           const allDay = !e.start?.dateTime;
           const startAt = e.start?.dateTime ? new Date(e.start.dateTime).toISOString() : e.start!.date! + "T03:00:00.000Z";
@@ -1499,17 +1589,20 @@ export async function syncGoogleCalendars(ownerId?: string) {
 
 
 /** Envía un correo con la cuenta de Google elegida por el clínico (permiso «solo enviar»). Nunca lee la bandeja. */
-export async function sendMailWithSender(sender: MailSender, raw: string): Promise<string|null> {
+export async function sendMailWithSender(sender: MailSender, raw: string, phase?:(step:"mail_auth"|"provider"|"mail_rejected")=>void): Promise<string|null> {
+  phase?.("mail_auth");
   const config = configuration();
   if (!config.configured) throw new Error("Falta configurar Google en la aplicación.");
   const user: ChatGPTUser = { userId: sender.owner_id, displayName: "", email: sender.google_email, fullName: null };
   const token = await getAccessToken(user, sender as unknown as DriveConnection, config.clientSecret);
+  phase?.("provider");
   const response = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({ raw }),
   });
   if (!response.ok) {
+    if (response.status>=400&&response.status<500) phase?.("mail_rejected");
     const reason = await googleErrorReason(response);
     throw new Error(/accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(reason) ? "Falta activar la «Gmail API» en el proyecto de Google Cloud (" + reason + ")." : "Gmail no aceptó el envío (" + reason + ").");
   }
@@ -1520,6 +1613,17 @@ export async function sendMailWithSender(sender: MailSender, raw: string): Promi
 
 export type CalendarPushStatus = "ok" | "sin-conexion" | "solo-lectura" | "error";
 type AppointmentForGoogle = { id: number; day: string; time: string; reason: string; box?: string; minutes?: number | null; professional?: string | null };
+
+/** Agendamiento por voz: no refresca token ni llama a Google. La cola sobrevive al cierre de Niza. */
+export async function queueAppointmentForGoogle(ownerId: string, appointmentId: number): Promise<"pending" | "sin-conexion"> {
+  if (!configuration().configured) return "sin-conexion";
+  await ensureCalendarTable();
+  const connected = await database().prepare("SELECT 1 AS connected FROM google_calendar_connections WHERE owner_id = ? LIMIT 1").bind(ownerId).first<{ connected: number }>();
+  if (!connected) return "sin-conexion";
+  const twoWay = await import("@/app/calendar-two-way");
+  await twoWay.enqueuePending(ownerId, appointmentId, "upsert", "agendamiento por voz: pendiente de sincronizar");
+  return "pending";
+}
 /** El box va en «location» y en la descripción del evento (no en el título, para que el título siga siendo «Paciente · motivo»). */
 /** El profesional que atiende también va en la descripción («Profesional: …»). */
 const boxFields = (box: string | null | undefined, professional?: string | null) => {
@@ -1657,6 +1761,27 @@ async function calendarTitleAlreadyBooked(ownerId: string, title: string, day: s
   return appointments.results.some(row => normalizedAppointmentText([row.name, row.reason].filter(Boolean).join(" · ")) === key);
 }
 
+/** Trae a SpeakDent un solo evento de Google (el elegido en la agenda en vivo), aunque esté fuera de la ventana de sincronización de dos semanas. */
+export async function importGoogleEvent(ownerId: string, calendarKey: string, eventId: string): Promise<number | null> {
+  const config = configuration();
+  const match = calendarKey.match(/^g:([^:]+):(.+)$/);
+  if (!config.configured || !match) return null;
+  await ensureCalendarTable();
+  const row = await database().prepare("SELECT * FROM google_calendar_connections WHERE owner_id = ? AND google_sub = ?").bind(ownerId, match[1]).first<CalendarConnection>();
+  if (!row) return null;
+  const user: ChatGPTUser = { userId: row.owner_id, displayName: "", email: row.google_email, fullName: null };
+  const token = await getAccessToken(user, row as unknown as DriveConnection, config.clientSecret);
+  const e = await googleApi<GoogleEvent>(token, "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(match[2]) + "/events/" + encodeURIComponent(eventId) + "?fields=id,status,summary,updated,start,end");
+  if (!e.id || !(e.start?.dateTime || e.start?.date)) return null;
+  const allDay = !e.start?.dateTime;
+  const startAt = e.start?.dateTime ? new Date(e.start.dateTime).toISOString() : e.start!.date! + "T03:00:00.000Z";
+  const endAt = e.end?.dateTime ? new Date(e.end.dateTime).toISOString() : (e.end?.date ?? e.start!.date!) + "T03:00:00.000Z";
+  const { UPSERT_EVENT } = await import("@/app/calendar-sync");
+  await database().prepare(UPSERT_EVENT).bind(ownerId, calendarKey, e.id, (e.summary || "(sin título)").slice(0, 300), startAt, endAt, "America/Santiago", e.status === "cancelled" ? "cancelled" : "confirmed", allDay ? 1 : 0, now(), e.updated ?? null).run();
+  const saved = await database().prepare("SELECT id FROM calendar_events WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(ownerId, calendarKey, e.id).first<{ id: number }>();
+  return saved?.id ?? null;
+}
+
 /** Borra una cita de la agenda: en Google (si hay permiso) y, si venía de «Agendar control», también de la ficha. */
 const markAppChanged = (ownerId: string, appointmentId: number) => import("@/app/calendar-two-way").then(m => m.markAppChanged(ownerId, appointmentId)).catch(() => undefined);
 const noteAppWrite = (ownerId: string, appointmentId: number, updated: string | null | undefined, iCalUID?: string) => import("@/app/calendar-two-way").then(m => m.noteAppWrite(ownerId, appointmentId, updated, iCalUID)).catch(() => undefined);
@@ -1682,6 +1807,7 @@ export async function deleteAgendaEvent(ownerId: string, eventId: number): Promi
     const user: ChatGPTUser = { userId: found.row.owner_id, displayName: "", email: found.row.google_email, fullName: null };
     const token = await getAccessToken(user, found.row as unknown as DriveConnection, config.clientSecret);
     const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(found.calendar) + "/events/" + encodeURIComponent(found.ev.google_event_id), { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+    forgetLiveEvents();
     if (!response.ok && response.status !== 404 && response.status !== 410) return { ok: false, error: "Google no permitió borrar la cita (HTTP " + response.status + ")." };
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "No se pudo borrar en Google." }; }
   const link = await database().prepare("SELECT appointment_id FROM appointment_google_events WHERE owner_id = ? AND calendar_id = ? AND event_id = ?").bind(ownerId, found.ev.calendar_id, found.ev.google_event_id).first<{ appointment_id: number }>();
@@ -1722,6 +1848,11 @@ export async function updateAgendaEvent(ownerId: string, eventId: number, change
     if (conflict) return { ok: false, error: conflict };
   }
   const duration = change.minutes ? change.minutes * 60000 : Math.max(15 * 60000, new Date(found.ev.end_at).getTime() - new Date(found.ev.start_at).getTime());
+  // Los eventos externos sin ficha no tienen identidad de profesional verificable.
+  if (!linked) {
+    const blocked = await (await import("@/app/agenda-box-db")).validateAgendaBlockBooking(ownerId, { day: isoDay, time: change.time, minutes: Math.ceil(duration / 60000) });
+    if (blocked) return { ok: false, error: blocked };
+  }
   let googleUpdated: string | undefined;
   const endIso = new Date(new Date(startIso).getTime() + duration).toISOString();
   const wall = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
@@ -1759,7 +1890,9 @@ export async function createAgendaEvent(ownerId: string, input: { title: string;
   if (!results.length) return { ok: false, error: "Primero conecta tu Google Calendar." };
   const row = await firstWritableCalendar(results);
   if (!row) return { ok: false, error: "Tu Google Calendar está conectado solo para lectura: vuelve a conectarlo dando permiso para modificar eventos." };
-  const minutes = [15, 30, 45, 60, 90, 120, 150, 180, 240].includes(Number(input.minutes)) ? Number(input.minutes) : 30;
+  const minutes = isAppointmentMinutes(input.minutes) ? Number(input.minutes) : 30;
+  const blocked = await (await import("@/app/agenda-box-db")).validateAgendaBlockBooking(ownerId, { day: input.day, time: input.time, minutes });
+  if (blocked) return { ok: false, error: blocked };
   const endIso = new Date(new Date(startIso).getTime() + minutes * 60000).toISOString();
   const wall = (iso: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso)).replace(" ", "T");
   try {
@@ -1813,7 +1946,7 @@ export async function deleteAppointmentEverywhere(ownerId: string, appointmentId
 }
 
 /** Cancela solo el evento de Google enlazado; la cita de SpeakDent permanece en el historial. */
-export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointmentId: number): Promise<"ok" | "pending" | "sin-conexion"> {
+export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointmentId: number, retain?: (task: Promise<unknown>) => void): Promise<"ok" | "pending" | "sin-conexion"> {
   const db = database();
   await ensureCalendarTable();
   await (await import("@/app/calendar-two-way")).ensureTwoWay();
@@ -1826,6 +1959,7 @@ export async function cancelLinkedAppointmentInGoogle(ownerId: string, appointme
   if (link.google_status === "cancelled") return "ok";
   const twoWay = await import("@/app/calendar-two-way");
   await twoWay.enqueuePending(ownerId, appointmentId, "delete", "cancelación en SpeakDent", { googleSub: link.google_sub, calendarId: link.calendar_id, eventId: link.event_id });
+  if (retain) { retain(processPendingWrites(ownerId).catch(() => undefined)); return "pending"; }
   await processPendingWrites(ownerId);
   const pending = await db.prepare("SELECT appointment_id FROM google_pending_writes WHERE owner_id = ? AND appointment_id = ? AND op = 'delete'")
     .bind(ownerId, appointmentId).first<{ appointment_id: number }>();
@@ -1845,14 +1979,14 @@ export async function appointmentGoogleSyncState(ownerId: string, appointmentId:
   return link ? "ok" : "sin-conexion";
 }
 
-type TwoWayGoogleEvent = { id?: string; status?: string; updated?: string; summary?: string; iCalUID?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+type TwoWayGoogleEvent = BlockGoogleEvent & { updated?: string; iCalUID?: string };
 const googleCalendarIdOf = (calendarKey: string) => calendarKey.split(":").slice(2).join(":");
 
 /**
  * Cola de escrituras pendientes: lo que no se pudo escribir en Google se reintenta en cada pasada del cron y al abrir la agenda.
  * Antes de reescribir se compara con Google: si allá hay un cambio más reciente que el de la app, gana Google (se aplica a la app).
  */
-export async function processPendingWrites(ownerId?: string) {
+export async function processPendingWrites(ownerId?: string, round = 0): Promise<{ done: number; failed: number }> {
   const config = configuration();
   if (!config.configured) return { done: 0, failed: 0 };
   await ensureCalendarTable();
@@ -1860,6 +1994,7 @@ export async function processPendingWrites(ownerId?: string) {
   const owners = ownerId ? [ownerId] : await twoWay.pendingOwners();
   let done = 0, failed = 0;
   for (const owner of owners) {
+    let changedMeanwhile = false;
     for (const item of await twoWay.listPending(owner)) {
       try {
         if (item.op === "delete") {
@@ -1868,6 +2003,7 @@ export async function processPendingWrites(ownerId?: string) {
           if (!row || !await confirmCalendarWrite(row)) throw new Error("sin permiso de escritura");
           const token = await getAccessToken({ userId: owner, displayName: "", email: row.google_email, fullName: null }, row as unknown as DriveConnection, config.clientSecret);
           const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(googleCalendarIdOf(item.calendar_id)) + "/events/" + encodeURIComponent(item.event_id), { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+          forgetLiveEvents();
           if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error("HTTP " + response.status);
           const kept = await database().prepare("SELECT id FROM appointments WHERE owner_id = ? AND id = ?").bind(owner, item.appointment_id).first<{ id: number }>();
           if (kept) {
@@ -1910,12 +2046,29 @@ export async function processPendingWrites(ownerId?: string) {
         const summary = [appointment.name ?? "", appointment.reason].filter(Boolean).join(" · ").slice(0, 300);
         const patched = await googleApi<{ updated?: string; iCalUID?: string }>(token, url + "?fields=id,updated,iCalUID", { method: "PATCH", body: JSON.stringify({ status: "confirmed", summary, ...boxFields(appointment.box, appointment.professional), start: { dateTime: wall(startIso), timeZone: "America/Santiago" }, end: { dateTime: wall(endIso), timeZone: "America/Santiago" } }) });
         await database().prepare("UPDATE calendar_events SET title = ?, start_at = ?, end_at = ?, status = 'confirmed', imported_at = ? WHERE owner_id = ? AND calendar_id = ? AND google_event_id = ?").bind(summary, startIso, endIso, now(), owner, link.calendar_id, link.event_id).run();
+        // La cita pudo cambiar mientras Google respondía: lo escrito ya no vale y se repite con lo último guardado en SpeakDent.
+        const latest = await database().prepare("SELECT a.day, a.time, a.minutes, a.reason, b.name AS box, COALESCE(pr.name, a.professional) AS professional, COALESCE(aa.status, '') AS status FROM appointments a LEFT JOIN treatment_boxes b ON b.id = a.box_id AND b.owner_id = a.owner_id LEFT JOIN professionals pr ON pr.id = a.professional_id AND pr.owner_id = a.owner_id LEFT JOIN appointment_attendance aa ON aa.owner_id = a.owner_id AND aa.source = 'app' AND aa.ref_id = a.id WHERE a.id = ? AND a.owner_id = ?").bind(item.appointment_id, owner).first<{ day: string; time: string; minutes: number | null; reason: string; box: string | null; professional: string | null; status: string }>();
+        if (!latest || latest.status === "cancelada") {
+          await twoWay.enqueuePending(owner, item.appointment_id, "delete", "cancelada durante la escritura", { googleSub: link.google_sub, calendarId: link.calendar_id, eventId: link.event_id });
+          changedMeanwhile = true;
+          continue;
+        }
+        if ((["day", "time", "minutes", "reason", "box", "professional"] as const).some(field => latest[field] !== appointment[field])) {
+          await twoWay.markAppChanged(owner, item.appointment_id); // el eco de esta escritura no es un cambio hecho en Google
+          await twoWay.enqueuePending(owner, item.appointment_id, "upsert", "cambió durante la escritura");
+          changedMeanwhile = true;
+          continue;
+        }
         await twoWay.noteAppWrite(owner, item.appointment_id, patched.updated, patched.iCalUID);
         done++;
       } catch (error) {
         await twoWay.finishPending(owner, item.appointment_id, item.op, (error instanceof Error ? error.message : "error").replace(/[A-Za-z0-9_-]{40,}/g, "…"));
         failed++;
       }
+    }
+    if (changedMeanwhile && round < 2) {
+      const again = await processPendingWrites(owner, round + 1);
+      done += again.done; failed += again.failed;
     }
   }
   return { done, failed };
@@ -1971,7 +2124,7 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
         if (!syncToken && !pageToken && cal.primary && state.sync_token) syncToken = state.sync_token;
         let restarted = false, finished = false;
         while (budget > 0) {
-          const params = new URLSearchParams({ showDeleted: "true", maxResults: syncToken ? "250" : "2500", fields: "items(id,status,updated,summary,iCalUID,location,start,end),nextPageToken,nextSyncToken" });
+          const params = new URLSearchParams({ showDeleted: "true", maxResults: syncToken ? "250" : "2500", fields: "items(id,status,updated,etag,summary,iCalUID,location,start,end,recurrence,recurringEventId,originalStartTime,extendedProperties(private)),nextPageToken,nextSyncToken" });
           if (syncToken) params.set("syncToken", syncToken);
           if (pageToken) params.set("pageToken", pageToken);
           const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal.id) + "/events?" + params.toString(), { headers: { Authorization: "Bearer " + token } });
@@ -1988,7 +2141,12 @@ export async function syncAppEventsFromGoogle(ownerId?: string, options: { onDem
         if (!finished) partial = true;
         cursors.push({ calendarId: cal.id, cursor: { sync_token: syncToken, page_token: pageToken } });
       }
-      const applied = await twoWay.applyGoogleEvents(row.owner_id, row.google_sub, seen);
+      const blocks = seen.filter(item => isBlockGoogleEvent(item.event));
+      if (blocks.length) {
+        const { applyBlockGoogleExceptions } = await import("@/app/agenda-block-google");
+        await applyBlockGoogleExceptions(row.owner_id, row.google_sub, blocks);
+      }
+      const applied = await twoWay.applyGoogleEvents(row.owner_id, row.google_sub, seen.filter(item => !isBlockGoogleEvent(item.event)));
       // Los tokens se guardan después de aplicar: si algo falla antes (o quedaron citas nuevas por importar), la próxima pasada vuelve a leer lo mismo.
       if (!applied.deferred) for (const item of cursors) await twoWay.writeCursor(row.owner_id, row.google_sub, item.calendarId, item.cursor);
       else partial = true;

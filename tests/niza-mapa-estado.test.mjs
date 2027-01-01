@@ -50,6 +50,7 @@ test('mapa: entiende el nombre sin tildes, en minúscula o con otro nombre, y re
   assert.equal(resolveSection('configuracion'), 'Configuración');
   assert.equal(resolveSection('Ajustes'), 'Configuración');
   assert.equal(resolveSection('examenes y pases'), 'Exámenes y pases');
+  assert.equal(resolveSection('Exámenes, pases y dispositivos médicos'), 'Exámenes y pases', 'el nombre visible lleva a la misma sección');
   assert.equal(resolveSection('Borrar todo'), null);
   assert.equal(resolvePatientTab('Imagenología'), 'imagenes');
   assert.equal(resolvePatientTab('radiografías'), 'imagenes');

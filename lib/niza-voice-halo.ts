@@ -73,6 +73,19 @@ export class NizaVoiceHalo {
     } catch { this.detach(); }
   }
 
+  running() {
+    return !!this.analyser && this.context?.state === "running";
+  }
+
+  // Reutiliza el contexto inicial, incluso si el navegador exige un toque para reanudarlo.
+  recover(stream: MediaStream, publish: (level: number, speaking: boolean) => void) {
+    if (this.closed) return;
+    if (this.context && this.context.state !== "running") {
+      try { void this.context.resume().catch(() => undefined); } catch { /* Sin bloquear la voz. */ }
+    }
+    this.attach(stream, publish);
+  }
+
   private detach() {
     if (this.frame !== null) window.cancelAnimationFrame(this.frame);
     this.frame = null;

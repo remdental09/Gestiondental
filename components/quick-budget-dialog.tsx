@@ -1,5 +1,6 @@
 "use client";
 
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Mic, MicOff, Trash2 } from "lucide-react";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { arancelFor } from "@/components/budget-plan";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription, AUDIO_DICTATION_NOTICE } from "@/lib/dictation/audio-transcription";
 import { parseQuickBudget, quickRowToItem, QUICK_BUDGET_EXAMPLE, type QuickRow } from "@/lib/quick-budget";
 import { prestacionByCode, prestacionLabel } from "@/lib/prestaciones-catalog";
@@ -14,7 +16,7 @@ import { zoneSummary } from "@/lib/treatment-zones";
 import { formatFdiTooth, fdiToChile, type ToothNumbering } from "@/lib/tooth-numbering";
 import type { BudgetItem } from "@/lib/budget-plans";
 
-type Own = { name: string; price: number | null };
+type Own = { id: number; name: string; price: number | null };
 const money = (amount: number) => "$" + amount.toLocaleString("es-CL");
 const whereOf = (row: QuickRow) => row.zone ? zoneSummary(row.zone) : row.teeth.length ? `FDI ${row.teeth.map(formatFdiTooth).join(", ")} · Ch. ${row.teeth.map(fdiToChile).join(", ")}` : "General";
 
@@ -25,8 +27,11 @@ export function QuickBudgetDialog({ open, onOpenChange, onCreate, originMismatch
 
 function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: MutableRefObject<boolean>; onClose: () => void; onCreate: (title: string, items: BudgetItem[]) => Promise<void>; originMismatch: boolean }) {
   const engine = useRef(createAudioTranscription());
+  const livePreview = useLivePreview();
   const [text, setText] = useState("");
-  const [numbering, setNumbering] = useState<ToothNumbering>("fdi");
+  const { numbering: preferredNumbering } = useDentalNumbering();
+  const [chosenNumbering, setNumbering] = useState<ToothNumbering | null>(null);
+  const numbering = chosenNumbering ?? preferredNumbering ?? "fdi";
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   useKeepAwake(listening);
@@ -34,6 +39,7 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
   const [saving, setSaving] = useState(false);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [customs, setCustoms] = useState<Own[]>([]);
+  const [personalOnly, setPersonalOnly] = useState(true);
   const [pricesState, setPricesState] = useState<"loading" | "ready" | "failed">("loading");
   // Cambios del profesional sobre lo entendido: prestación elegida y filas quitadas.
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -42,19 +48,26 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
     let cancelled = false;
     const live = engine.current;
     Promise.all([
-      fetch("/api/aranceles").then(r => r.ok ? r.json() as Promise<{ prices?: Record<string, number> }> : Promise.reject(new Error("aranceles"))),
+      fetch("/api/aranceles").then(r => r.ok ? r.json() as Promise<{ personalOnly?: boolean; prices?: Record<string, number> }> : Promise.reject(new Error("aranceles"))),
       fetch("/api/aranceles/custom").then(r => r.ok ? r.json() as Promise<{ items?: Own[] }> : Promise.reject(new Error("aranceles"))),
-    ]).then(([own, custom]) => { if (cancelled) return; setPrices(own.prices ?? {}); setCustoms(custom.items ?? []); setPricesState("ready"); }).catch(() => { if (!cancelled) setPricesState("failed"); });
+    ]).then(([own, custom]) => { if (cancelled) return; setPersonalOnly(own.personalOnly === true); setPrices(own.prices ?? {}); setCustoms(custom.items ?? []); setPricesState("ready"); }).catch(() => { if (!cancelled) setPricesState("failed"); });
     return () => { cancelled = true; live.abort(); };
   }, []);
 
-  const parsed = useMemo(() => parseQuickBudget(text, numbering), [text, numbering]);
+  const parsed = useMemo(() => parseQuickBudget(text, numbering, personalOnly), [text, numbering, personalOnly]);
   const rows = useMemo(() => parsed.rows.filter(row => !removed.has(row.id)).map(row => {
+    if (personalOnly) {
+      const fold = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+      const exact = customs.filter(item => fold(item.name) === fold(row.label));
+      const selected = picked[row.id] ? customs.find(item => String(item.id) === picked[row.id]) : exact.length === 1 ? exact[0] : undefined;
+      return {...row, customTariffId:selected?.id, label:selected?.name ?? row.label, needsChoice:!selected && customs.length > 0,
+        options:customs.filter(item => item !== selected).map(item => ({code:String(item.id),name:item.name}))};
+    }
     const code = picked[row.id] ?? row.code;
     const found = code ? prestacionByCode(code) : undefined;
-    return { ...row, code: found ? found.code : null, label: found ? prestacionLabel(found.name) : row.label, needsChoice: !found };
-  }), [parsed, picked, removed]);
-  const items = rows.map(row => { const base = quickRowToItem(row, 0); return { ...base, amount: arancelFor(base, prices, customs) ?? 0 }; });
+    return { ...row, customTariffId:undefined, code: found ? found.code : null, label: found ? prestacionLabel(found.name) : row.label, needsChoice: !found };
+  }), [parsed, picked, removed, personalOnly, customs]);
+  const items = rows.map(row => { const base = {...quickRowToItem(row, 0), ...(row.customTariffId ? {customTariffId:row.customTariffId} : {})}; return { ...base, amount: arancelFor(base, prices, customs) ?? 0 }; });
   const total = items.reduce((sum, item) => sum + item.amount, 0);
   const undefinedCount = items.filter(item => item.amount === 0).length;
 
@@ -63,8 +76,10 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
     setError("");
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); return; }
     setListening(true);
+    livePreview.reset();
     engine.current.start(text, {
       onStatus: status => { setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); },
+      ...livePreview.handlers,
       onTranscript: value => changeText(value),
       onError: message => { setError(message); setListening(false); setTranscribing(false); },
       onEnd: () => { setListening(false); setTranscribing(false); },
@@ -85,8 +100,8 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
     } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo crear el presupuesto."); setSaving(false); busy.current = false; }
   };
 
-  if(originMismatch)return <DialogContent data-live-human-only><DialogHeader><DialogTitle>Borrador de otra ficha o espacio</DialogTitle><DialogDescription>El dictado permanece en su ficha original y no se guardará aquí. Puedes volver a la ficha original mediante navegación o descartar este borrador.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={saving} onClick={onClose}>Descartar borrador rápido</Button></DialogFooter></DialogContent>;
-  return <DialogContent data-live-human-only data-back={listening || transcribing ? "retener" : undefined} className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
+  if(originMismatch)return <DialogContent><DialogHeader><DialogTitle>Borrador de otra ficha o espacio</DialogTitle><DialogDescription>El dictado permanece en su ficha original y no se guardará aquí. Puedes volver a la ficha original mediante navegación o descartar este borrador.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={saving} onClick={onClose}>Descartar borrador rápido</Button></DialogFooter></DialogContent>;
+  return <DialogContent data-back={listening || transcribing ? "retener" : undefined} className="max-h-[92vh] overflow-y-auto sm:max-w-7xl">
     <DialogHeader>
       <DialogTitle>Presupuesto rápido por dictado</DialogTitle>
       <DialogDescription>Di dónde y qué, tramo a tramo: «{QUICK_BUDGET_EXAMPLE}». Puedes saltarte piezas. Los valores salen de tus aranceles; si falta uno queda «por definir».</DialogDescription>
@@ -102,6 +117,7 @@ function QuickBudgetBody({ busy, onClose, onCreate, originMismatch }: { busy: Mu
       </div>
       {transcribing && <p role="status" className="rounded-lg bg-sky-50 p-3 font-medium text-sky-950">Transcribiendo el audio…</p>}
       {listening && <p role="status" className="font-medium text-[#594775]">Escuchando… di «36 exodoncia», «14 15 resina dos caras»; con puntos (3.6) siempre es FDI.</p>}
+      <LivePreviewText preview={livePreview} recording={listening} transcribing={transcribing} />
       <p className="rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-950">{AUDIO_DICTATION_NOTICE}</p>
       <label className="block space-y-1.5 font-medium">Lo dictado (editable)
         <Textarea rows={4} lang="es-CL" spellCheck={false} className="field-sizing-fixed text-base sm:text-sm" value={text} onChange={event => changeText(event.target.value)} placeholder={QUICK_BUDGET_EXAMPLE} />

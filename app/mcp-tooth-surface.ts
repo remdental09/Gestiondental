@@ -1,19 +1,19 @@
 import { and, eq } from "drizzle-orm";
 import { formatFdi, type OdontogramData, type OdontogramSurface, type SurfaceFinding } from "@/app/clinical-data";
 import { appendToothHistory, toothHistorySnapshot } from "@/app/odontogram-history";
+import { isFdiTooth } from "@/lib/tooth-numbering";
 import { isCariesDepth } from "@/lib/caries";
 import { isNotInMouth, NO_SURFACES_ERROR } from "@/lib/tooth-status";
 import { getDb } from "@/db";
 import { toothStatuses } from "@/db/schema";
 
-const teeth = new Set([11,12,13,14,15,16,17,18,21,22,23,24,25,26,27,28,31,32,33,34,35,36,37,38,41,42,43,44,45,46,47,48,51,52,53,54,55,61,62,63,64,65,71,72,73,74,75,81,82,83,84,85]);
 const keys = new Set(["V", "P", "M", "D", "O"]);
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 /** Call only after explicit authorization and patient/owner identity verification. */
-export async function persistMcpToothSurface(ownerId: string, patientId: number, tooth: number, surface: string, rawFinding: unknown) {
-  if (!Number.isSafeInteger(tooth) || !teeth.has(tooth) || !keys.has(surface) || !object(rawFinding)) return { saved: false, invalidFields: ["Pieza o superficie"] };
+export async function persistMcpToothSurface(ownerId: string, patientId: number, tooth: number, surface: string, rawFinding: unknown, expectedVersion?: unknown) {
+  if (!Number.isSafeInteger(tooth) || !isFdiTooth(tooth) || !keys.has(surface) || !object(rawFinding)) return { saved: false, invalidFields: ["Pieza o superficie"] };
   const condition = text(rawFinding.condition);
   if (!["not_examined", "sound", "caries", "restored", "sealant", "other_restoration"].includes(condition)) return { saved: false, invalidFields: ["Estado de superficie"] };
   let finding: SurfaceFinding;
@@ -30,6 +30,8 @@ export async function persistMcpToothSurface(ownerId: string, patientId: number,
 
   const db = getDb();
   const [old] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
+  if (expectedVersion !== undefined && expectedVersion !== (old?.updatedAt ?? null))
+    return { saved:false, concurrentChange:true, message:"El odontograma cambió. Relee la ficha antes de continuar." };
   let raw: unknown;
   try { raw = old ? JSON.parse(old.data) : {}; }
   catch { return { saved: false, error: "El odontograma existente no se pudo leer; no se modificó." }; }
@@ -66,5 +68,5 @@ export async function persistMcpToothSurface(ownerId: string, patientId: number,
   if (!changed.length) return { saved: false, concurrentChange: true, message: "El odontograma cambió en otra sesión; vuelve a leerlo antes de reintentar." };
   const [verified] = await db.select({ data: toothStatuses.data }).from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId))).limit(1);
   if (!verified || verified.data !== serialized) return { saved: false, verificationFailed: true, message: "No se pudo verificar el odontograma; relee la ficha antes de reintentar." };
-  return { saved: true, verified: true, patientId, toothFDI: tooth, toothFDILabel: formatFdi(tooth), surface, finding, odontogram: JSON.parse(verified.data) };
+  return { saved: true, verified: true, ...(expectedVersion !== undefined ? {chartVersion:updatedAt} : {}), patientId, toothFDI: tooth, toothFDILabel: formatFdi(tooth), surface, finding, odontogram: JSON.parse(verified.data) };
 }

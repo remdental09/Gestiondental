@@ -1,6 +1,7 @@
 // Llamada a OpenAI que lee los datos de identificación de un informe o imagen recibida. La usan la lectura manual
 // (/api/images/informe) y la bandeja por correo. No guarda nada.
 import { OPENAI_STRUCTURE_MODEL, isReasoningModel } from "@/lib/dictation/openai-structure";
+import { documentLabel, documentLines, isDocumentType } from "@/lib/word-report";
 import { REPORT_PROMPT, REPORT_SCHEMA, mailContextText, parseReport, type MailContext, type ReportReading } from "@/lib/report-reading";
 
 export type ReportAiEnv = { OPENAI_API_KEY?: string; OPENAI_VISION_MODEL?: string };
@@ -9,14 +10,22 @@ export type ReportAiResult = { reading: ReportReading | null; notice: string; in
 export async function readReportWithAi(env: ReportAiEnv, bytes: Uint8Array, contentType: string, signal = AbortSignal.timeout(45_000), mail?: MailContext): Promise<ReportAiResult> {
   const key = env.OPENAI_API_KEY?.trim();
   if (!key) return { reading: null, notice: "La lectura con IA no está configurada." };
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const dataUrl = `data:${contentType};base64,${btoa(binary)}`;
   const mailText = mail ? mailContextText(mail) : "";
   const model = env.OPENAI_VISION_MODEL?.trim() || OPENAI_STRUCTURE_MODEL;
-  const part = contentType === "application/pdf"
-    ? { type: "file", file: { filename: "informe.pdf", file_data: dataUrl } }
-    : { type: "image_url", image_url: { url: dataUrl, detail: "high" } };
+  let part: Record<string, unknown>;
+  if (isDocumentType(contentType)) {
+    // Word, LibreOffice, RTF o texto: se guarda tal cual, pero a la IA va solo su texto (no lee esos archivos).
+    const lines = await documentLines(bytes, contentType);
+    if (!lines) return { reading: null, notice: `No pude leer el texto del archivo ${documentLabel(contentType)}.` };
+    part = { type: "text", text: `Texto del archivo ${documentLabel(contentType)} (sin formato):\n${lines.join("\n").slice(0, 40_000)}` };
+  } else {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const dataUrl = `data:${contentType};base64,${btoa(binary)}`;
+    part = contentType === "application/pdf"
+      ? { type: "file", file: { filename: "informe.pdf", file_data: dataUrl } }
+      : { type: "image_url", image_url: { url: dataUrl, detail: "high" } };
+  }
   try {
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, signal,

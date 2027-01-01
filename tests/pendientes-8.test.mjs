@@ -72,6 +72,7 @@ test("un diagnóstico sin pieza no se repite si ya está con pieza", async () =>
   const { withDiagnosesSection } = await import("../lib/dictation/proposal.ts");
   const dx = { code: "DA0A.1", title: "Pérdida de dientes por traumatismo, extracción o enfermedad periodontal focal" };
   const body = withDiagnosesSection("Examen\nAusencia de la 4.3.", [{ id: "a", tooth: 43, ...dx }, { id: "b", ...dx }]);
-  assert.equal(body.split("\n").filter((line) => line.includes("DA0A.1")).length, 1);
-  assert.match(body, /FDI 4\.3/);
+  assert.equal(body.split("\n").filter((line) => line.includes("Pérdida de dientes")).length, 1);
+  assert.match(body, /Pieza 4\.3: Pérdida de dientes/);
+  assert.doesNotMatch(body, /DA0A\.1|CIE/);
 });

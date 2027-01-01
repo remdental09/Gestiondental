@@ -2,8 +2,9 @@ import { and, count, eq, like } from "drizzle-orm";
 import { getDb } from "@/db";
 import { budgets, evolutions, patients, payments } from "@/db/schema";
 import { saveAddress } from "@/app/patient-address-db";
-import { createCustomMany } from "@/app/custom-prestaciones-db";
+import { createCustomMany, listCustom } from "@/app/custom-prestaciones-db";
 import { encodeBudgetData, normalizeBudgetItems, validIsoDate } from "@/lib/budget-plans";
+import { importedPlanStatus, matchesImportedPlan, importedPaymentDetails, matchesImportedPayment } from "@/lib/niza-import-checks";
 import { MAX_CUSTOM_PER_OWNER, SPECIALTY_KEYS, normalizeName } from "@/lib/custom-prestaciones";
 import { cleanRutValue, isValidChileanRut } from "@/lib/patient-document";
 import { importedNoteBody, patientKey, type ImportBundle, type ImportTariff } from "@/lib/platform-import";
@@ -40,6 +41,64 @@ export async function importBundles(ownerId: string, input: unknown): Promise<Im
     try { await importBundle(db, ownerId, bundle, counts); } catch { counts.failed += 1; }
   }
   return counts;
+}
+
+/** Revisa identidades antes de importar y relee cada registro después de guardar. */
+export async function checkPlatformBundles(ownerId:string,input:unknown,verify:boolean) {
+  if(!Array.isArray(input))return {unresolved:1};
+  const db=getDb();
+  let unresolved=0;
+  let candidates:Array<{id:number;name:string;rut:string|null;reason:string}>|null=null;
+  for(const bundle of input as ImportBundle[]) {
+    const source=bundle?.patient,name=text(source?.name,180).replace(/\s+/g," "),document=text(source?.document,30);
+    if(!name){unresolved++;continue;}
+    let matches:Array<{id:number;name:string;rut:string|null;reason:string}>;
+    if(document) {
+      matches=await db.select({id:patients.id,name:patients.name,rut:patients.rut,reason:patients.reason}).from(patients)
+        .where(and(eq(patients.ownerId,ownerId),eq(patients.rut,document))).limit(2);
+    } else {
+      if(!candidates) {
+        candidates=await db.select({id:patients.id,name:patients.name,rut:patients.rut,reason:patients.reason}).from(patients)
+          .where(eq(patients.ownerId,ownerId)).limit(10001);
+        if(candidates.length>10000)return {unresolved:1};
+      }
+      matches=candidates.filter(p=>patientKey("",p.name)===patientKey("",name));
+    }
+    if(!verify) {
+      // Una ficha sin documento que coincide por nombre requiere revisión manual.
+      if((!document && matches.length>0) || matches.length>1 || matches.some(p=>fold(p.name)!==fold(name)))unresolved++;
+      continue;
+    }
+    if(matches.length!==1 || fold(matches[0].name)!==fold(name)){unresolved++;continue;}
+    const patientId=matches[0].id;
+    const [plans,notes,pays]=await Promise.all([
+      db.select({title:budgets.title,status:budgets.status,items:budgets.items}).from(budgets).where(and(eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId))),
+      db.select({requestId:evolutions.requestId,body:evolutions.body}).from(evolutions).where(and(eq(evolutions.ownerId,ownerId),eq(evolutions.patientId,patientId))),
+      db.select({requestId:payments.requestId,amount:payments.amount,paidOn:payments.paidOn,method:payments.method,concept:payments.concept}).from(payments).where(and(eq(payments.ownerId,ownerId),eq(payments.patientId,patientId))),
+    ]);
+    for(const plan of bundle.plans??[]) {
+      const matching=plans.filter(p=>fold(p.title)===fold(text(plan?.title,120)));
+      if(matching.length!==1 || !matchesImportedPlan(matching[0],plan))unresolved++;
+    }
+    for(const note of bundle.notes??[]) {
+      const body=importedNoteBody({...note,text:text(note.text,20000),professional:text(note.professional,120),zoneText:text(note.zoneText,200)});
+      if(!notes.some(n=>n.requestId===note.requestId&&n.body===body))unresolved++;
+    }
+    for(const pay of bundle.payments??[]) {
+      if(!pays.some(p=>matchesImportedPayment(p,pay)))unresolved++;
+    }
+  }
+  return {unresolved};
+}
+
+export async function checkPlatformTariffs(ownerId:string,input:unknown) {
+  if(!Array.isArray(input))return {unresolved:1};
+  const existing=await listCustom(ownerId);
+  const unresolved=(input as ImportTariff[]).filter(row=>{
+    const name=normalizeName(row?.name),price=Number.isSafeInteger(row?.price)&&row.price>=1?row.price:null;
+    return !name || !existing.some(item=>item.specialty===row.specialty&&item.name.toLowerCase()===name.toLowerCase()&&item.price===price);
+  }).length;
+  return {unresolved};
 }
 
 async function importBundle(db: ReturnType<typeof getDb>, ownerId: string, bundle: ImportBundle, counts: ImportCounts) {
@@ -95,7 +154,7 @@ async function importBundle(db: ReturnType<typeof getDb>, ownerId: string, bundl
     if (known) { budgetByNumber.set(String(plan.number), known); counts.plansSkipped += 1; continue; }
     const [row] = await db.insert(budgets).values({
       ownerId, patientId, title, items: encodeBudgetData(items, { isAlternative: false, parentBudgetId: null }),
-      status: text(plan.status, 60) || "Importado", createdAt: atNoon(isoDay(plan.createdOn), now),
+      status: importedPlanStatus(plan.status), createdAt: atNoon(isoDay(plan.createdOn), now),
     }).returning({ id: budgets.id });
     titles.set(fold(title), row.id);
     budgetByNumber.set(String(plan.number), row.id);
@@ -131,7 +190,7 @@ async function importBundle(db: ReturnType<typeof getDb>, ownerId: string, bundl
     counts.paymentsSkipped += pays.length - fresh.length;
     await inBatches(db, fresh.map(pay => db.insert(payments).values({
       ownerId, patientId: patientId!, budgetId: budgetByNumber.get(String(pay.plan)) ?? budgetByNumber.get(`${pay.plan}.1`) ?? null,
-      amount: pay.amount, method: text(pay.method, 40) || "otro", concept: text(pay.concept, 200), paidOn: pay.paidOn, requestId: pay.requestId, createdAt: now,
+      amount: pay.amount, ...importedPaymentDetails(pay), paidOn: pay.paidOn, requestId: pay.requestId, createdAt: now,
     }).onConflictDoNothing()));
     counts.paymentsCreated += fresh.length;
   }

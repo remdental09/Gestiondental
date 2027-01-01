@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text, uniqueIndex, index, real } from "drizzle-orm/sqlite-core";
 
+/** Marcas efímeras de cancelación; no guardan audio, texto ni identidad clínica. */
+export const audioRecoveryCancellations=sqliteTable("audio_recovery_cancellations",{
+  ownerId:text("owner_id").notNull(),token:text("token").notNull(),expiresAt:integer("expires_at").notNull(),
+}, t=>[primaryKey({columns:[t.ownerId,t.token]}),index("audio_recovery_cancellations_expiry").on(t.expiresAt)]);
+
 export const patients = sqliteTable("patients", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerId: text("owner_id").notNull(),
@@ -84,9 +89,11 @@ export const patientIntakePublicLinks = sqliteTable("patient_intake_public_links
   ownerId: text("owner_id").primaryKey(),
   /** Código público del QR; no es una credencial para leer fichas o preingresos. */
   publicToken: text("public_token").notNull(),
+  /** Código corto del enlace que se comparte; el largo sigue valiendo para los QR ya impresos. */
+  shortCode: text("short_code"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-}, table => [uniqueIndex("patient_intake_public_links_token_idx").on(table.publicToken)]);
+}, table => [uniqueIndex("patient_intake_public_links_token_idx").on(table.publicToken), uniqueIndex("patient_intake_public_links_short_idx").on(table.shortCode)]);
 
 export const evolutions = sqliteTable("evolutions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -430,7 +437,7 @@ export const biomedicalProducts = sqliteTable("biomedical_products", {
   note: text("note").notNull().default(""),
   /** Fecha clínica de colocación (AAAA-MM-DD, America/Santiago). */
   placedOn: text("placed_on").notNull(),
-  /** 1 si los datos se propusieron con IA desde la foto (el profesional los confirmó o corrigió). */
+  /** 1 si los datos se propusieron con IA desde la foto (el profesional los confirmó o corrigió); 2 si se registró solo desde la bandeja y falta revisarlo. */
   aiRead: integer("ai_read").notNull().default(0),
   createdBy: text("created_by").notNull(),
   createdByName: text("created_by_name").notNull().default(""),
@@ -643,6 +650,10 @@ export const reminders = sqliteTable("reminders", {
   remindDays: integer("remind_days").notNull().default(0),
   /** 0 una vez; N > 0 cada N días; N < 0 cada -N horas. */
   repeatEvery: integer("repeat_every").notNull().default(0),
+  /** El evento se repite: "" no, "semana", "mes" o "año" (cumpleaños, pagos). Migración 0070. */
+  eventRepeat: text("event_repeat").notNull().default(""),
+  /** Día del mes original (1-31) de un evento que se repite: 31 → 28 de febrero → 31 de marzo. Migración 0070. */
+  eventAnchor: integer("event_anchor").notNull().default(0),
   nextAt: text("next_at"),
   doneAt: text("done_at"),
   lastShownAt: text("last_shown_at"),
@@ -666,3 +677,189 @@ export const budgetProtocols = sqliteTable("budget_protocols", {
   rowsJson: text("rows_json").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, table => [primaryKey({ columns: [table.ownerId, table.id] })]);
+
+export const visitUsageDaily=sqliteTable("visit_usage_daily",{
+ day:text("day").notNull(),source:text("source").notNull(),task:text("task").notNull(),
+ result:text("result").notNull(),seconds:integer("seconds").notNull(),previous:text("previous").notNull(),
+ total:integer("total").notNull().default(1)
+},t=>[primaryKey({columns:[t.day,t.source,t.task,t.result,t.seconds,t.previous]})]);
+
+/** Immutable audit of payment corrections and reversals. */
+export const paymentAdjustments = sqliteTable("payment_adjustments", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  patientId: integer("patient_id").notNull(),
+  paymentId: integer("payment_id").notNull(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").notNull(),
+  reason: text("reason").notNull(),
+  before: text("before_json").notNull(),
+  after: text("after_json").notNull(),
+  createdAt: text("created_at").notNull(),
+}, table => [index("payment_adjustments_patient_idx").on(table.ownerId, table.patientId, table.paymentId)]);
+
+/** Vínculo privado entre bloqueos de agenda y eventos de Google Calendar. */
+export const agendaBlockGoogleSync = sqliteTable("agenda_block_google_sync", {
+  ownerId: text("owner_id").notNull(),
+  blockId: integer("block_id").notNull(),
+  googleSub: text("google_sub"),
+  calendarId: text("calendar_id"),
+  eventId: text("event_id"),
+  localHash: text("local_hash"),
+  googleEtag: text("google_etag"),
+  googleExcludedDays: text("google_excluded_days").notNull().default("[]"),
+  status: text("status").notNull().default("pendiente"),
+  lastError: text("last_error"),
+  checkedAt: text("checked_at"),
+  leaseToken: text("lease_token"),
+  leaseUntil: integer("lease_until"),
+  revision: integer("revision").notNull().default(0),
+}, table => [primaryKey({ columns: [table.ownerId, table.blockId] }), index("agenda_block_google_sync_work").on(table.status, table.checkedAt)]);
+
+// Fondo y asignaciones personales de Niza. Los disparadores se crean en 0075_niza_allocations.sql.
+export const nizaAllocationPool = sqliteTable("niza_allocation_pool", {
+  id: integer("id").primaryKey(), enabled: integer("enabled").notNull().default(0),
+  fundedSeconds: integer("funded_seconds").notNull().default(0), frozen: integer("frozen").notNull().default(0),
+  revision: integer("revision").notNull().default(0), updatedAt: text("updated_at").notNull().default(""),
+  updatedBy: text("updated_by").notNull().default(""),
+});
+export const nizaAllocations = sqliteTable("niza_allocations", {
+  ownerId: text("owner_id").primaryKey(), grantedSeconds: integer("granted_seconds").notNull().default(0),
+  spentSeconds: integer("spent_seconds").notNull().default(0), revision: integer("revision").notNull().default(0),
+  updatedAt: text("updated_at").notNull().default(""), updatedBy: text("updated_by").notNull().default(""),
+});
+export const nizaAllocationSessions = sqliteTable("niza_allocation_sessions", {
+  token: text("token").primaryKey(), ownerId: text("owner_id").notNull().references(() => nizaAllocations.ownerId),
+  sessionId: text("session_id").unique(), reservedSeconds: integer("reserved_seconds").notNull(),
+  startedMs: integer("started_ms").notNull(), state: text("state").notNull().default("held"),
+  chargedSeconds: integer("charged_seconds").notNull().default(0), overrunSeconds: integer("overrun_seconds").notNull().default(0),
+  reason: text("reason"), closedAt: text("closed_at"),
+});
+
+// Historial escrito privado de cada profesional dentro de su espacio.
+export const nizaChatConversations = sqliteTable("niza_chat_conversations", {
+  id: text("id").primaryKey(),
+  spaceId: text("space_id").notNull(),
+  userId: text("user_id").notNull(),
+  title: text("title").notNull().default("Nueva conversación"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, t => [index("niza_chat_owner_updated_idx").on(t.spaceId, t.userId, t.updatedAt, t.id)]);
+export const nizaChatTurns = sqliteTable("niza_chat_turns", {
+  seq: integer("seq").primaryKey({ autoIncrement: true }),
+  conversationId: text("conversation_id").notNull().references(() => nizaChatConversations.id, { onDelete: "cascade" }),
+  turnId: text("turn_id").notNull(),
+  userText: text("user_text").notNull(),
+  assistantText: text("assistant_text"),
+  status: text("status").notNull().default("pending"),
+  nextStep: integer("next_step").notNull().default(0),
+  leaseToken: text("lease_token"),
+  createdAt: text("created_at").notNull(),
+  completedAt: text("completed_at"),
+}, t => [uniqueIndex("niza_chat_turn_id_unique").on(t.conversationId, t.turnId), index("niza_chat_turns_page_idx").on(t.conversationId, t.seq)]);
+
+// Audio de los mensajes hablados; el archivo está en R2 (0091).
+export const nizaChatAudio = sqliteTable("niza_chat_audio", {
+  conversationId: text("conversation_id").notNull().references(() => nizaChatConversations.id, { onDelete: "cascade" }),
+  turnId: text("turn_id").notNull(), objectKey: text("object_key").notNull(), mime: text("mime").notNull(),
+  bytes: integer("bytes").notNull(), durationMs: integer("duration_ms").notNull(), createdAt: text("created_at").notNull(),
+}, t => [primaryKey({ columns: [t.conversationId, t.turnId] })]);
+
+// Inventario de la clínica. Los movimientos actualizan la existencia mediante el disparador de 0077.
+export const clinicInventoryItems = sqliteTable("clinic_inventory_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(),
+  requestId: text("request_id").notNull(), name: text("name").notNull(), detail: text("detail").notNull().default(""),
+  category: text("category").notNull(), quantity: real("quantity").notNull(), unit: text("unit").notNull(),
+  minimum: real("minimum").notNull(), location: text("location").notNull(), expiration: text("expiration").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, t => [uniqueIndex("clinic_inventory_item_request_idx").on(t.ownerId, t.requestId), index("clinic_inventory_owner_idx").on(t.ownerId, t.id)]);
+export const clinicInventoryMovements = sqliteTable("clinic_inventory_movements", {
+  id: integer("id").primaryKey({ autoIncrement: true }), ownerId: text("owner_id").notNull(),
+  requestId: text("request_id").notNull(), itemId: integer("item_id").notNull().references(() => clinicInventoryItems.id),
+  type: text("type").notNull(), quantity: real("quantity").notNull(), location: text("location").notNull(), createdAt: text("created_at").notNull(),
+}, t => [uniqueIndex("clinic_inventory_movement_request_idx").on(t.ownerId, t.requestId), index("clinic_inventory_movements_owner_idx").on(t.ownerId, t.id)]);
+
+// Modelos de voz de Niza (0078): configuración única editable por el desarrollador y registro técnico sin datos clínicos.
+export const nizaVoiceSettings = sqliteTable("niza_voice_settings", {
+  id: integer("id").primaryKey(), config: text("config").notNull(),
+  primaryBlockedUntil: integer("primary_blocked_until").notNull().default(0), blockedReason: text("blocked_reason"),
+  updatedAt: text("updated_at").notNull(), updatedBy: text("updated_by"),
+});
+export const nizaVoiceEvents = sqliteTable("niza_voice_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }), atMs: integer("at_ms").notNull(), model: text("model").notNull(),
+  kind: text("kind").notNull(), ok: integer("ok").notNull(), status: integer("status"), code: text("code"),
+  latencyMs: integer("latency_ms"), detail: text("detail"),
+}, t => [index("niza_voice_events_model_at_idx").on(t.model, t.atMs)]);
+
+
+// Bitácora transaccional de pagos. Las altas, cambios y bajas se registran mediante triggers en D1.
+export const financePaymentAudit = sqliteTable("finance_payment_audit", {
+  id: integer("id").primaryKey({autoIncrement:true}),
+  ownerId: text("owner_id").notNull(),
+  paymentId: integer("payment_id").notNull(),
+  patientId: integer("patient_id").notNull(),
+  budgetId: integer("budget_id"),
+  action: text("action").notNull(),
+  beforeAmount: integer("before_amount"),
+  afterAmount: integer("after_amount"),
+  beforeMethod: text("before_method"),
+  afterMethod: text("after_method"),
+  beforeDay: text("before_day"),
+  afterDay: text("after_day"),
+  at: text("at").notNull(),
+}, table => [index("finance_payment_audit_owner_at").on(table.ownerId, table.at, table.id)]);
+
+/** Reajustes del arancel por porcentaje; `items` guarda [clave, precio anterior, precio nuevo] para deshacer. */
+export const tariffAdjustments = sqliteTable("tariff_adjustments", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  percent: integer("percent").notNull(),
+  rounding: integer("rounding").notNull(),
+  changed: integer("changed").notNull(),
+  items: text("items").notNull(),
+  createdAt: text("created_at").notNull(),
+  undoneAt: text("undone_at"),
+}, table => [index("tariff_adjustments_owner").on(table.ownerId)]);
+
+// Solo mediciones técnicas. No existe vínculo con cuentas, pacientes ni sesiones de autenticación.
+export const nizaOperations = sqliteTable("niza_operations", {
+  id: text("id").primaryKey(), flow: text("flow").notNull(),
+  atMs: integer("at_ms").notNull(), day: text("day").notNull(), build: integer("build").notNull(),
+  platform: text("platform").notNull(), browser: text("browser").notNull(), mode: text("mode").notNull(),
+  tool: text("tool").notNull(), result: text("result").notNull(), signal: text("signal").notNull(),
+  ms: integer("ms").notNull(), requested: integer("requested").notNull(), confirmed: integer("confirmed").notNull(),
+  checked: integer("checked"), points: text("points").notNull(),
+}, t => [index("niza_operations_at").on(t.atMs), index("niza_operations_flow").on(t.flow,t.atMs)]);
+
+/** Indicadores de revisión por profesional y espacio. Nunca guarda el relato ni el contenido de la nota. */
+export const nizaExpressionSignals = sqliteTable("niza_expression_signals", {
+  evolutionId: integer("evolution_id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  authorId: text("author_id").notNull(),
+  atMs: integer("at_ms").notNull(),
+  revised: integer("revised").notNull(),
+  edited: integer("edited").notNull(),
+  sensitive: integer("sensitive").notNull(),
+  guided: integer("guided").notNull(),
+  hint: text("hint").notNull(),
+}, t => [
+  index("niza_expression_author").on(t.ownerId, t.authorId, t.atMs),
+  index("niza_expression_time").on(t.atMs),
+]);
+
+export const nizaEngineHealth = sqliteTable("niza_engine_health", {
+  id:integer("id").primaryKey({autoIncrement:true}), atMs:integer("at_ms").notNull(),
+  build:integer("build").notNull(), platform:text("platform").notNull(), engine:text("engine").notNull(),
+  bytes:integer("bytes").notNull(), ms:integer("ms").notNull(), toolCount:integer("tool_count").notNull(),
+  split:integer("split").notNull(), recovered:integer("recovered").notNull(), result:text("result").notNull(),
+}, t=>[index("niza_engine_health_at").on(t.atMs)]);
+
+/** Reserva técnica de devolución, sin contenido ni claves clínicas. */
+export const sidebandReturns=sqliteTable("niza_sideband_returns",{
+  token:text("token").primaryKey(),expiresAt:integer("expires_at").notNull(),
+}, t=>[index("niza_sideband_expiry").on(t.expiresAt)]);
+
+/** Observación del Sideband activada en la cuenta de un desarrollador, hasta que la desactive. */
+export const sidebandWatch=sqliteTable("niza_sideband_watch",{
+  ownerId:text("owner_id").primaryKey(),updatedAt:integer("updated_at").notNull(),
+});

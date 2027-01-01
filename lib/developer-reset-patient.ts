@@ -31,10 +31,18 @@ export const PATIENT_RESET_STEPS: readonly ResetSqlStep[] = [
   { table: "evolution_authors", sql: "DELETE FROM evolution_authors WHERE owner_id = ?1 AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "audit_note_claims", sql: "DELETE FROM audit_note_claims WHERE owner_id = ?1 AND note_id IN (SELECT id FROM evolutions WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "evolution_removals", sql: "DELETE FROM evolution_removals WHERE owner_id = ?1 AND patient_id = ?2" },
+  { table: "payment_schedule_allocations", sql: "DELETE FROM payment_schedule_allocations WHERE owner_id = ?1 AND patient_id = ?2" },
+  { table: "payment_schedule_installments", sql: "DELETE FROM payment_schedule_installments WHERE owner_id = ?1 AND patient_id = ?2" },
+  { table: "payment_schedules", sql: "DELETE FROM payment_schedules WHERE owner_id = ?1 AND patient_id = ?2" },
+  { table: "payment_adjustments", sql: "DELETE FROM payment_adjustments WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "payment_allocations", sql: "DELETE FROM payment_allocations WHERE owner_id = ?1 AND payment_id IN (SELECT id FROM payments WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "payments", sql: "DELETE FROM payments WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "budget_authors", sql: "DELETE FROM budget_authors WHERE owner_id = ?1 AND budget_id IN (SELECT id FROM budgets WHERE owner_id = ?1 AND patient_id = ?2)" },
   { table: "budget_trash", sql: "DELETE FROM budget_trash WHERE owner_id = ?1 AND patient_id = ?2" },
+  // Borradores de Niza y su memoria operativa: si no, Niza seguiría «recordando» presupuestos de la ficha limpiada.
+  // Estas dos tablas llaman space_id al espacio clínico (el mismo owner_id).
+  { table: "budget_drafts", sql: "DELETE FROM budget_drafts WHERE space_id = ?1 AND patient_id = ?2" },
+  { table: "budget_operation_context", sql: "DELETE FROM budget_operation_context WHERE space_id = ?1 AND CASE WHEN json_valid(state) THEN json_extract(state, '$.patientId') END = ?2" },
   { table: "consent_signatures", sql: "DELETE FROM consent_signatures WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "implant_periimplant_assessments", sql: "DELETE FROM implant_periimplant_assessments WHERE owner_id = ?1 AND patient_id = ?2" },
   { table: "biomedical_products", sql: "DELETE FROM biomedical_products WHERE owner_id = ?1 AND patient_id = ?2" },

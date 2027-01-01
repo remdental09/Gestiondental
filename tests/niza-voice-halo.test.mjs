@@ -96,18 +96,18 @@ test('unsupported Web Audio never blocks a session', () => {
 
 test('launcher attaches only remote audio and keeps the existing playback and stop button', () => {
   const panel=readFileSync(new URL('../components/gpt-live-panel.tsx',import.meta.url),'utf8');
-  assert.match(panel,/voiceHaloRef\.current\?\.attach\(event\.streams\[0\], paintVoiceHalo\)/);
-  assert.match(panel,/audioRef\.current\.srcObject = event\.streams\[0\]/);
+  assert.match(panel,/voiceHaloRef\.current\?\.attach\(remote, paintVoiceHalo\)/);
+  assert.match(panel,/audioRef\.current\.srcObject = remote/);
   assert.match(panel,/voiceHaloRef\.current\?\.close\(\)/);
   assert.match(panel,/data-testid="niza-voice-halo"/);
   assert.match(panel,/drawNizaHalo\(halo,/);
   assert.match(panel,/data-testid="niza-halo-stage"/);
-  assert.match(panel,/className="relative isolate flex size-60 shrink-0 items-center justify-center"/);
+  assert.match(panel,/className=\{"relative isolate flex aspect-square w-full max-w-\[min\(15rem,34dvh\)\] min-w-0 items-center justify-center justify-self-center " \+ \(listening \? "" : "-my-6"\)\}/);
   assert.match(panel,/pointer-events-none absolute inset-0 size-full/);
   assert.doesNotMatch(panel,/halo\.style\.transform|halo\.style\.opacity/);
   assert.match(panel,/prefers-reduced-motion: reduce/);
   assert.match(panel,/haloSpeaking \? "Hablando" : "Escuchando"/);
-  assert.match(panel,/onClick=\{\(\) => listening \? finishSession\(\) : void startSession\(\)\}/);
+  assert.match(panel,/onClick=\{event => listening \? finishSession\(\) : void startSession\("button","voice",event\.isTrusted\)\}/);
 });
 
 test('light expands gently with voice but always ends inside reserved space', () => {

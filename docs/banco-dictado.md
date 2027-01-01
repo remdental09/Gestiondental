@@ -6,10 +6,11 @@ Sirve para decidir con datos si otro motor de transcripción (ElevenLabs Scribe,
 - **WER**: porcentaje de palabras mal transcritas (menos es mejor). Los números hablados y escritos se igualan («pieza doce» = «pieza 12»).
 - **Términos dentales**: de los términos clave de cada dictado (fármacos, materiales, marcas de implantes, diagnósticos), cuántos aparecen. Es la métrica que más importa.
 - **Piezas correctas**: las piezas dichas («pieza 14», «piezas 3 y 14») deben salir iguales.
+- **Términos inventados**: términos del glosario que el motor escribió sin que se dijeran (riesgo de dar demasiadas pistas). Menos es mejor.
 - Resultados por especialidad y los términos que más falla cada motor.
 
 ## Contenido
-- `tests/stt-bench/guion.json`: 40 dictados ficticios (operatoria, endodoncia, implantología, periodoncia, cirugía, rehabilitación, ortodoncia, administrativo). Sin datos de pacientes. Los marcados `real` son los 10 que conviene grabar en consulta con ruido real.
+- `tests/stt-bench/guion.json`: 46 dictados ficticios (los `gl01`–`gl06` cubren el glosario ampliado de dic-2026: vidrio ionómero, edéntulo, desdentamiento, prótesis, biomateriales y marcas de implantes) (operatoria, endodoncia, implantología, periodoncia, cirugía, rehabilitación, ortodoncia, administrativo). Sin datos de pacientes. Los marcados `real` son los 10 que conviene grabar en consulta con ruido real.
 - `scripts/stt-bench-lib.mjs`: puntuación (con pruebas en `tests/stt-bench.test.mjs`).
 - `scripts/stt-bench.mjs`: transcribe con cada motor y arma el informe.
 
@@ -19,6 +20,7 @@ Sirve para decidir con datos si otro motor de transcripción (ElevenLabs Scribe,
 3. Claves en variables de entorno (no en archivos ni en el chat): `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`.
 4. Correr:
    - `node --experimental-strip-types scripts/stt-bench.mjs --audio ./audios --engines openai,elevenlabs`
+   - Glosario amplio contra el de antes en OpenAI: `--engines openai,openai-base` (la app usa el amplio; para volver al de antes sin desplegar código, variable del Worker `DICTATION_VOCABULARY=base`).
    - Con glosario dental como pistas: agregar `--keyterms` (se guarda aparte, para compararlo contra la misma corrida sin glosario).
    - `--only op01,en03` para probar pocos; las transcripciones quedan en caché en `--out`, repetir no vuelve a cobrar.
    - `--score-only` vuelve a puntuar lo ya guardado.

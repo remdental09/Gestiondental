@@ -1,3 +1,4 @@
+import { isFdiTooth } from '../lib/tooth-numbering.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -5,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { bestStoredNameMatches, normalizePatientName, storedNameMatchScore } from '../app/patient-identity.ts';
 import * as livePatientIntake from '../lib/live-patient-intake.ts';
+import { isAppointmentMinutes } from '../lib/agenda-box.ts';
 
 const source = readFileSync(new URL('../app/mcp/route.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -22,10 +24,16 @@ function handler() {
     'drizzle-orm': { and: (...conditions) => conditions, eq },
     '@/app/mcp-chart-read': { readDentalChart() {} },
     '@/app/mcp-evolutions': { evolutionReadTools: [], listPatientEvolutions() {}, getEvolution() {} },
-    '@/app/mcp-agenda': { agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+    '@/app/mcp-budget-treatments': { budgetTreatmentsTool: { name: 'list_budget_treatments', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }, listBudgetTreatments() {} },
+    '@/app/mcp-agenda': { agendaConfirmationsTool: { name: 'agenda_confirmations', annotations: { readOnlyHint: true } }, listAgendaConfirmations() {}, agendaReadTool: { name: 'list_agenda' }, listAgenda() {} },
+    '@/app/mcp-agenda-status': { agendaStatusTool: { name: 'set_appointment_status', annotations: { readOnlyHint: false } }, setAppointmentStatus() {} },
+    '@/app/mcp-agenda-cancel': { agendaCancelTool: { name: 'cancel_agenda_event', annotations: { readOnlyHint: false } }, agendaMoveTool: { name: 'move_agenda_event', annotations: { readOnlyHint: false } }, cancelAgendaEvent() {}, moveAgendaEvent() {} },
+    '@/lib/day-load': { dayLoad: () => ({ summary: 'carga' }) },
     '@/lib/patient-fuzzy': { fuzzyPatientMatches: () => ({ matches: [], partial: [] }) },
+    '@/lib/mobile-patient-choice': {},
     '@/app/mcp-periodontal': { periodontalExamTool: { name: 'save_periodontal_exam' }, savePeriodontalExam() {} },
     '@/app/mcp-tooth-status': { persistMcpToothStatus() {} },
+    '@/lib/tooth-numbering': { isFdiTooth },
     '@/lib/tooth-status': { ALL_TOOTH_STATUSES: ['Sin hallazgos', 'Implante', 'Implante con pilar', 'Corona', 'Ausente', 'Indicación de exodoncia', 'Resto radicular con endodoncia'] },
     '@/app/mcp-tooth-surface': { persistMcpToothSurface: async (...args) => { writes.push(args); return { saved: true, verified: true }; } },
     '@/app/clinical-import': { ClinicalImportError: class extends Error {}, runDriveRecordImport() {} },
@@ -38,10 +46,11 @@ function handler() {
     '@/app/calendar-two-way': { ensureTwoWay: async () => {} },
     '@/app/drive-oauth': { syncAppEventsFromGoogle: async () => [], pushAppointmentToGoogle: async () => 'sin-conexion' },
     '@/lib/appointment-booking': { isFutureChileAppointment: () => true },
-    '@/lib/agenda-box': { blocksOn: () => [] },
+    '@/lib/agenda-box': { blocksOn: () => [], isAppointmentMinutes },
     '@/lib/rich-text': { cleanStoredNoteBody: body => body },
     '@/lib/live-patient-intake': livePatientIntake,
     '@/lib/image-tree': { radiographLeaf: () => 'Sin tipo', cutLeaf: () => 'Sin vista' },
+    '@/lib/report-reading': { isMedicalKind: () => false, MEDICAL_KINDS_SQL: "('examen')", MEDICAL_LABEL: {} },
     '@/db/schema': { patients, evolutions: {}, calendarEvents: {} },
   };
   const exported = {};
@@ -79,4 +88,12 @@ test('pasa a persistencia solo la pieza, cara y hallazgo de la ficha verificada'
   assert.equal(h.writes.length, 1);
   assert.deepEqual(h.writes[0].slice(0, 4), ['owner-a', 12, 36, 'O']);
   assert.equal(h.writes[0][4].depth, 'dentina_profunda');
+});
+
+test('acepta las piezas permanentes que antes faltaban en la lista del servidor', async () => {
+  const h = handler();
+  for (const toothFDI of [12, 22, 45, 47]) {
+    assert.equal((await h.call({ ...valid, toothFDI })).result.structuredContent.verified, true);
+  }
+  assert.deepEqual(h.writes.map(args => args[2]), [12, 22, 45, 47]);
 });

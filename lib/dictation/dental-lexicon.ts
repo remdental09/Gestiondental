@@ -19,6 +19,7 @@
 import { MINSAL_VOCABULARY } from "./minsal-vocabulary.ts";
 import { IMPLANT_BRAND_TERMS } from "./implant-brands.ts";
 import { clinicShorthandPrompt } from "./clinic-shorthand.ts";
+import { CLINICAL_GLOSSARY, spokenFormsPrompt } from "./clinical-glossary.ts";
 
 const BASE_DICTIONARY = {
   anatomia: [
@@ -185,7 +186,15 @@ export function dentalDictionary(): Record<string, readonly string[]> {
       terms.filter((term) => !baseTerms.has(foldDictionaryTerm(term))),
     ]),
   ) as Record<string, string[]>;
-  dictionaryCache = { ...BASE_DICTIONARY, ...minsalNewTerms, marcas_y_empresas_de_implantes: IMPLANT_BRAND_TERMS };
+  const known = new Set([...baseTerms, ...Object.values(minsalNewTerms).flat().map(foldDictionaryTerm)]);
+  /** Glosario clínico ampliado: solo lo que aún no estaba. */
+  const glossaryNewTerms = Object.fromEntries(
+    Object.entries(CLINICAL_GLOSSARY).map(([group, terms]) => [
+      `glosario_${group}`,
+      terms.filter((term) => !known.has(foldDictionaryTerm(term))),
+    ]),
+  ) as Record<string, string[]>;
+  dictionaryCache = { ...BASE_DICTIONARY, ...minsalNewTerms, ...glossaryNewTerms, marcas_y_empresas_de_implantes: IMPLANT_BRAND_TERMS };
   return dictionaryCache;
 }
 
@@ -340,6 +349,39 @@ export const DENTAL_SPEECH_HINTS = [
   { phrase: "alta odontológica integral", boost: 7 },
 ] as const;
 
+/**
+ * Vocabulario que se envía al transcriptor (keywords de gpt-transcribe).
+ * - «base»: solo las pistas curadas de arriba (comportamiento anterior a dic-2026).
+ * - «amplio»: las pistas curadas primero y luego todo el diccionario (base, MINSAL y glosario clínico), sin repetidos.
+ * Las marcas de implantes entran solo con su forma larga (≥5 letras) para no inducir siglas cortas que no se dijeron.
+ */
+export type TranscriptionVocabulary = "base" | "amplio";
+export const TRANSCRIPTION_VOCABULARIES: readonly TranscriptionVocabulary[] = ["base", "amplio"];
+export const parseTranscriptionVocabulary = (value: unknown): TranscriptionVocabulary => value === "base" ? "base" : "amplio";
+const keywordAllowed = (term: string) => !/[<>\r\n]/.test(term) && (term.length >= 4 || /^[A-ZÁÉÍÓÚÑ]{3}$/.test(term));
+const keywordCache = new Map<TranscriptionVocabulary, string[]>();
+export function transcriptionKeywords(vocabulary: TranscriptionVocabulary = "amplio"): string[] {
+  const cached = keywordCache.get(vocabulary);
+  if (cached) return cached;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (term: string) => {
+    const key = foldDictionaryTerm(term.trim());
+    if (!key || seen.has(key) || !keywordAllowed(term.trim())) return;
+    seen.add(key);
+    out.push(term.trim());
+  };
+  for (const hint of DENTAL_SPEECH_HINTS) push(hint.phrase);
+  if (vocabulary === "amplio") {
+    for (const [group, terms] of Object.entries(dentalDictionary())) {
+      if (group === "marcas_y_empresas_de_implantes") continue;
+      for (const term of terms) push(term);
+    }
+  }
+  keywordCache.set(vocabulary, out);
+  return out;
+}
+
 const foldTerm = (value: string) => value
   .normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "")
@@ -372,6 +414,8 @@ export function dentalDictionaryHints(): string {
   "En cirugía bucal, conserva la marca, el material y el calibre de suturas, la técnica y las dimensiones del implante. Corrige solo errores claros de reconocimiento; no sustituyas materiales ni completes datos que no fueron dictados.",
   "Marcas y empresas de implantes (lista no exhaustiva): conserva el nombre como se dictó. Si lo dictado suena parecido a una de la lista y el contexto es un implante, corrígelo a la forma de la lista; si no está en la lista, déjalo tal cual y no lo cambies, no lo asocies a otra empresa ni inventes datos de origen. Errores frecuentes del reconocimiento: «Arxis», «Arxys» o «Arcsis» son el sistema Arcsys, y «FSM» o «efe ge eme» es la empresa FGM (Brasil). Un número con coma o punto junto a mm, «de ancho» o «de largo» es una medida del implante, nunca una pieza dental.",
   clinicShorthandPrompt(),
+  spokenFormsPrompt(),
+  "Desdentado y edéntulo: «edéntulo/edéntula», «edentulismo», «desdentado/desdentada» y «desdentamiento» son formas válidas; conserva la que se dictó y no las cambies entre sí.",
   "Taquigrafía de ficha: «Pza 2.2 Rc V Cap Hib SB-A2 / Pulido» es una restauración de resina compuesta vestibular REALIZADA en la 2.2 (el pulido es de esa resina): no es caries, no es un pulido coronario ni una higiene. «Pzas 1.6-1.4 Rc MO-DO» asigna las caras en orden (1.6 MO, 1.4 DO); una corona de otro renglón nunca pasa a esas piezas. «Cdto MV 18,5 mm … OBC Guta y Totalfill» es una endodoncia con obturación de conductos (terminada), no una trepanación de urgencia. «Cementación de PFP» es cementar una prótesis fija plural, no un ajuste oclusal.",
   "Anestesia: el dentista dice «tubos de anestesia» (no «tubetes»): conserva «tubos» tal como se dictó y no lo cambies por «tubetes» ni «cartuchos».",
   "Incisiones y colgajos: los nombres propios se escriben así: Partsch (semilunar), Neumann (completa, parcial o modificada), Ochsenbein-Luebke (submarginal), Widman modificado, Kirkland, Palacci, Ward, Szmyd, Caldwell-Luc. Errores frecuentes del reconocimiento: «seminueva», «semi nueva», «semi humana», «semi lunar», «semilunal» o «semilunas» junto a incisión o colgajo es «semilunar»; «Newman», «Neuman» o «nueva man» es «Neumann»; «intra circular», «intrasulcar» o «intra surcular» es «intrasurcular»; «incisión cristal» es «incisión crestal»; «festonada» es «festoneada»; «Oxenbein», «Oschenbein» o «Luque» con Neumann/submarginal es «Ochsenbein-Luebke»; «Parch», «Parsh» o «Partch» es «Partsch». Si lo dictado junto a «incisión» o «colgajo» no corresponde a ninguno de estos, pregunta en «dudas» ofreciendo el más parecido.",

@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFdi, type OdontogramData } from "@/app/clinical-data";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { dentalSpeechText, speakTextNow } from "@/lib/dictation/speech";
-import { toothChileSpeechLabel, toothPrompt, toothSpeechPrompt } from "@/lib/dictation/tooth-prompts";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
+import { toothSpeechLabel, toothPrompt, toothSpeechPrompt } from "@/lib/dictation/tooth-prompts";
 import { parseVoiceReviewCommand, stripFinishCommand, TOOTH_ANSWER_SILENCE_MS, TOOTH_COMMAND_MAX_MS, voiceAnswerReadback, voiceReviewApprovalPhrase } from "@/lib/dictation/voice-answer";
 import { fdiToChile } from "@/lib/tooth-numbering";
 import { dictationHealthErrorCode, recordDictationHealthEvent } from "@/lib/dictation/health-client";
@@ -80,6 +82,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
   disabled?: boolean;
   onApply?: (tooth: number, operations: ToothDictationOperation[], budgetTitle: string, budgetItems: BudgetItem[], evolution: { title: string; body: string }, performed: boolean) => Promise<void>;
 }) {
+  const { numbering } = useDentalNumbering();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("diagnosis");
   const [mode, setMode] = useState<DictationMode | null>(null);
@@ -341,6 +344,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
     askStep("diagnosis", method);
   };
 
+  const livePreview = useLivePreview();
   const startVoiceAnswer = (answerStep: Step) => {
     if (!engine.current?.isSupported()) {
       setSpeechError(engine.current?.unsupportedMessage() ?? "El micrófono no está disponible en este navegador.");
@@ -353,6 +357,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
     setAnswerReady(false);
     setListeningFor("answer");
     setAudioStatus("starting");
+    livePreview.reset();
     engine.current.start("", {
       onStatus: (status) => {
         if (status === "recording" && !recordingStarted) {
@@ -362,6 +367,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
         if (status === "transcribing" && telemetryTranscribingAt.current === null) telemetryTranscribingAt.current = Date.now();
         setAudioStatus(status === "recording" || status === "starting" || status === "transcribing" ? status : "idle");
       },
+      ...livePreview.handlers,
       onTranscript: transcript => {
         recordDictationHealthEvent("transcription_succeeded", answerStep, { durationMs: telemetryTranscribingAt.current === null ? undefined : Date.now() - telemetryTranscribingAt.current });
         telemetryTranscribingAt.current = null;
@@ -527,7 +533,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
     }
     if (method === "voice") {
       const currentFlow = flowId.current;
-      readQuestion(toothSpeechPrompt(promptStep(nextStep), tooth), () => {
+      readQuestion(toothSpeechPrompt(promptStep(nextStep), tooth, numbering), () => {
         if (flowId.current === currentFlow) startVoiceAnswer(nextStep);
       });
     }
@@ -753,7 +759,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
           ? "Antes de guardar, ¿en qué cara está la caries? Di mesial, distal, ambas o dejar pendiente."
           : !validPlan
             ? "Revisa las prestaciones y sus montos en pantalla antes de guardar. Puedes decir rectificar plan."
-            : `Propuesta preliminar para ${toothChileSpeechLabel(tooth)}. Diagnóstico: ${diagnosisText.trim()}. ${done ? "Realizado" : "Plan"}: ${planText.trim()}. Prestaciones: ${planItems.map(item => `${item.label}, ${item.amount > 0 ? `${item.amount.toLocaleString("es-CL")} pesos` : "valor por definir"}`).join("; ")}. Esta es la confirmación final. Si estás de acuerdo, di correcto. También puedes decir rectificar o repetir.`;
+            : `Propuesta preliminar para ${toothSpeechLabel(tooth, numbering)}. Diagnóstico: ${diagnosisText.trim()}. ${done ? "Realizado" : "Plan"}: ${planText.trim()}. Prestaciones: ${planItems.map(item => `${item.label}, ${item.amount > 0 ? `${item.amount.toLocaleString("es-CL")} pesos` : "valor por definir"}`).join("; ")}. Esta es la confirmación final. Si estás de acuerdo, di correcto. También puedes decir rectificar o repetir.`;
     speak(prompt, "question", () => { if (flowId.current === currentFlow) startVoiceProposal(); });
   }, [proposalReady, proposalVoiceRound]);
 
@@ -813,7 +819,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
                 ? `Diagnóstico: ${diagnosisText.trim() || "pendiente"}. Plan de tratamiento: ${planText.trim() || "pendiente"}.${diagnosisPreview?.question && !diagnosisPreview.answer ? " Falta confirmar la cara de la caries." : ""}`
                 : answerReady || currentText.trim()
                   ? currentText
-                  : toothSpeechPrompt(promptStep(step), tooth);
+                  : toothSpeechPrompt(promptStep(step), tooth, numbering);
 
   return <>
     {onApply && !choosing && <div className="flex flex-wrap gap-2">
@@ -897,7 +903,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
         <section className="rounded-xl bg-[#fbf8f5] p-4 sm:p-5" aria-live="polite">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#675d79]">{answerMethod === "manual" ? step === "diagnosis" ? "Paso 1 · hallazgos y diagnóstico" : done ? "Paso 2 · realizado hoy" : "Paso 2 · plan de tratamiento" : step === "diagnosis" ? "Pregunta 1 · hipótesis diagnóstica" : done ? "Pregunta 2 · tratamiento realizado" : "Pregunta 2 · plan de tratamiento"}</p>
           <h2 className="mt-2 text-3xl font-semibold leading-tight text-[#3f3250] sm:text-4xl">{toothPrompt(promptStep(step), tooth)}</h2>
-          <Button type="button" variant="ghost" size="sm" className="mt-2 px-2" disabled={redrafting || speaking || audioStatus !== "idle"} onClick={() => readQuestion(toothSpeechPrompt(promptStep(step), tooth))}>
+          <Button type="button" variant="ghost" size="sm" className="mt-2 px-2" disabled={redrafting || speaking || audioStatus !== "idle"} onClick={() => readQuestion(toothSpeechPrompt(promptStep(step), tooth, numbering))}>
             <Volume2 className="mr-2 size-4"/>Repetir pregunta
           </Button>
         </section>
@@ -934,6 +940,7 @@ export function ToothDictation({ tooth, chart, disabled = false, onApply }: {
         </div>
         {speaking && <p role="status" className="mt-2 text-xs text-[#646072]">{speechPurpose === "readback" ? "La aplicación lee la respuesta. Confírmala o corrígela cuando termine." : "La aplicación formula la pregunta; al terminar activa el micrófono."}</p>}
         {audioStatus === "starting" && <p role="status" className="mt-2 text-xs text-[#646072]">Preparando el micrófono…</p>}
+        {listeningFor === "answer" && <LivePreviewText preview={livePreview} recording={audioStatus === "recording"} transcribing={audioStatus === "transcribing"} />}
         {audioStatus === "recording" && <p role="status" className="mt-2 text-xs text-[#646072]">{listeningFor === "answer" ? "Te escucho. Di «terminar», guarda silencio 3 segundos o pulsa «Terminar respuesta»." : "Te escucho. Di la orden; si no detecto el silencio, la procesaré en un máximo de 10 segundos. También puedes pulsar «Terminar orden»."}</p>}
         {audioStatus === "transcribing" && <p role="status" className="mt-2 text-xs text-[#646072]">Transcribiendo tu respuesta…</p>}
         {answerReady && <section className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3" aria-live="polite">

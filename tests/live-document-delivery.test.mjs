@@ -5,25 +5,52 @@ const doc={id:7,patientId:1,kind:"receta",status:"borrador",title:"Receta fictic
 const patient={id:1,name:"Paciente ficticio"};
 const args={kind:"receta",documentId:7,emit:true,email:true};
 function fixture(){
- let recipient="fiction@example.invalid",fingerprint="a".repeat(64),major=false,content=doc.content;
- const request=async(url,init)=>new Response(JSON.stringify(url.startsWith("/api/documentos/enviar")?{preview:{patientName:patient.name,to:recipient}}:{documentId:7,patientId:1,content,fingerprint,review:{issues:[{kind:"coverage",message:"Límite ficticio"},...(major?[{kind:"major",message:"Alerta ficticia"}]:[])]}}));
- return {prepare:(a)=>prepareLiveDocumentDelivery(a,doc,patient,request),recipient:v=>recipient=v,change:()=>fingerprint="b".repeat(64),major:()=>{major=true;fingerprint="c".repeat(64);},content:()=>content="otro"};
+ let recipient="fiction@example.invalid",current=doc;
+ const calls=[];
+ const request=async(url)=>{calls.push(url);return new Response(JSON.stringify({preview:{patientName:patient.name,to:recipient}}));};
+ return {prepare:(a)=>prepareLiveDocumentDelivery(a,current,patient,request),calls,recipient:v=>recipient=v,content:()=>current={...doc,content:'{"prescripcion":"Otra"}'}};
 }
-test("receta dictada: una autorización, sin fundamento de cobertura ni paso de pantalla",async()=>{
- const f=fixture(),first=await f.prepare(args);assert.equal(first.ok,false);assert.equal(first.result.requiresClinicalReason,false);assert.match(first.result.question,/00007.*fiction@example.invalid/);
- const approved=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(approved.ok,true);assert.equal(approved.rxReview.reason,"");assert.equal(approved.rxReview.channel,"voice");assert.equal(approved.confirmedTo,"fiction@example.invalid");
- const replay=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(replay.ok,false);
+test("receta dictada: emitir o imprimir va directo, sin cribado farmacológico ni fundamento",async()=>{
+ const f=fixture();
+ for(const a of [{kind:"receta",documentId:7,emit:true},{kind:"receta",documentId:7,emit:true,print:true}]){
+  const out=await f.prepare(a);assert.equal(out.ok,true);assert.equal(out.rxReview,undefined);
+ }
+ assert.equal(f.calls.length,0);
 });
-for(const change of ["recipient","change","content"]){
- test("no reutiliza confirmación después de cambiar "+change,async()=>{const f=fixture(),first=await f.prepare(args);f[change]("other@example.invalid");const next=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(next.ok,false);});
+test("receta completa por correo: la orden explícita autoriza en una sola llamada",async()=>{
+ const f=fixture(),out=await f.prepare(args);
+ assert.equal(out.ok,true);assert.equal(out.confirmedTo,"fiction@example.invalid");
+ assert.equal(out.result,undefined);assert.equal(f.calls.length,1);
+});
+test("la receta ya emitida también va directa",async()=>{
+ const out=await prepareLiveDocumentDelivery(args,{...doc,status:"emitido"},patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ assert.equal(out.ok,true);assert.equal(out.confirmedTo,"fiction@example.invalid");
+});
+test("folio ajeno se bloquea",async()=>{
+ assert.equal((await prepareLiveDocumentDelivery(args,doc,{id:2,name:"Otro ficticio"})).ok,false);
+});
+test("sin correo válido no se autoriza envío directo",async()=>{
+ const out=await prepareLiveDocumentDelivery(args,doc,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:""}})));
+ assert.equal(out.ok,false);assert.equal(out.result.emailed,false);
+});
+for(const change of ["recipient","content"]){
+ test("otros documentos invalidan autorización si cambia "+change,async()=>{
+  let current={...doc,kind:"certificado"},recipient="fiction@example.invalid";
+  const prepare=a=>prepareLiveDocumentDelivery(a,current,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:recipient}})));
+  const a={...args,kind:"certificado"};const first=await prepare(a);assert.equal(first.ok,false);
+  if(change==="recipient")recipient="other@example.invalid";else current={...current,content:'{"motivo":"Otro"}'};
+  const next=await prepare({...a,confirmationId:first.result.confirmationId});assert.equal(next.ok,false);
+  const approved=await prepare({...a,confirmationId:next.result.confirmationId});assert.equal(approved.ok,true);
+  const replay=await prepare({...a,confirmationId:next.result.confirmationId});assert.equal(replay.ok,false);
+ });
 }
-test("alerta importante exige fundamento dictado y consume autorización incompleta",async()=>{
- const f=fixture();f.major();const first=await f.prepare(args);assert.equal(first.result.requiresClinicalReason,true);assert.deepEqual(first.result.clinicalAlerts,["Alerta ficticia"]);
- const without=await f.prepare({...args,confirmationId:first.result.confirmationId});assert.equal(without.ok,false);
- const old=await f.prepare({...args,confirmationId:first.result.confirmationId,answer:"Fundamento ficticio"});assert.equal(old.ok,false);
- const approved=await f.prepare({...args,confirmationId:old.result.confirmationId,answer:"Fundamento ficticio"});assert.equal(approved.ok,true);assert.equal(approved.rxReview.reason,"Fundamento ficticio");
+test("receta incompleta no afirma que está completa ni solicita autorización de envío",async()=>{
+ const incomplete={...doc,content:JSON.stringify({medicamentos:JSON.stringify([{nombre:"Medicamento de prueba"}])})};
+ const r=await prepareLiveDocumentDelivery(args,incomplete,patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ assert.equal(r.ok,false);assert.equal(r.result.emailed,false);assert.equal(r.result.needsVoiceConfirmation,undefined);assert.match(r.result.message,/incompleta/);
 });
-test("folio ajeno y borrador cambiado se bloquean",async()=>{
- const f=fixture();assert.equal((await prepareLiveDocumentDelivery(args,doc,{id:2,name:"Otro ficticio"})).ok,false);
- f.content();assert.equal((await f.prepare(args)).ok,false);
+test("otros documentos mantienen la confirmación ligada al documento y al destinatario sin repetir el folio",async()=>{
+ const r=await prepareLiveDocumentDelivery({...args,kind:"certificado"},{...doc,kind:"certificado",title:"Certificado ficticio"},patient,async()=>new Response(JSON.stringify({preview:{patientName:patient.name,to:"fiction@example.invalid"}})));
+ assert.equal(r.ok,false);assert.match(r.result.question,/Certificado ficticio.*fiction@example.invalid/);
+ assert.doesNotMatch(r.result.question,/00007/);assert.doesNotMatch(r.result.message,/00007/);assert.equal(r.result.documentId,7);
 });

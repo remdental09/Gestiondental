@@ -3,7 +3,7 @@ import { ensureDocumentIssuanceColumns } from "@/app/document-issuance-db";
 import { ensureConsentSignatureTable } from "@/app/consent-signature-db";
 import { fichaMarkdown } from "@/lib/backup-markdown";
 import { backupImplant } from "@/lib/implants";
-import { labelExtras } from "@/lib/biomedical-products";
+import { AI_PENDING, labelExtras } from "@/lib/biomedical-products";
 import { loadAnamnesis } from "@/app/anamnesis-db";
 import { loadAddresses } from "@/app/patient-address-db";
 import { getDb } from "@/db";
@@ -167,7 +167,7 @@ export async function getDriveSnapshot(ownerId: string, patientId: number, conne
       ...labelExtras(p),
       // Solo las piezas anotadas en una fase llevan dónde: el resto queda igual que antes.
       ...(p.implantId ? { implantId: p.implantId, stage: p.stage } : {}),
-      ...filled({ imageId: p.imageId, aiRead: Boolean(p.aiRead) }),
+      ...filled({ imageId: p.imageId, aiRead: Boolean(p.aiRead), pendingReview: p.aiRead === AI_PENDING }),
     })) } : {}),
     ...(implantRows.length ? { implants: implantRows.map(row => backupImplant(row, new Set(images.map(i => i.id)))) } : {}),
     // Las anuladas se respaldan igual (Ley 20.584), marcadas con motivo, fecha y autor.

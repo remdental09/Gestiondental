@@ -52,7 +52,7 @@ const ROWS: Array<[string, PerioSiteKey[]]> = [["vestibular", ["MV", "V", "DV"]]
 export function PerioLiveReadout({ live, data }: { live: GuideLive; data: PerioTooth | undefined }) {
   const last = live.records[0];
   const { controls } = live;
-  const status = live.transcribing ? "Revisando el audio…" : live.paused ? "En pausa" : live.listening ? "Escuchando" : "Hablando…";
+  const status = live.transcribing ? "Revisando el audio…" : live.paused ? "En pausa" : live.listening ? "Escuchando" : "Esperando audio";
   // Sin colores en conflicto: en Tailwind v4 gana el orden del CSS compilado, no el del atributo (antes «Terminar» salía blanco sobre blanco).
   const btnBase = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-base font-semibold";
   const btn = `${btnBase} border-[#e9e0d8] bg-white text-[#38304a] hover:bg-[#f7f1eb]`;

@@ -69,7 +69,7 @@ export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user?.userId) return fail("Inicia sesión.", 401);
   if (!sameOrigin(request)) return fail("Origen no permitido.", 403);
-  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown; budgetId?: unknown; provider?: unknown } | null;
+  const body = await request.json().catch(() => null) as { patientId?: unknown; amount?: unknown; budgetId?: unknown; provider?: unknown; expectedPaymentUrl?: unknown; expectedRecipient?: unknown } | null;
   const provider: PaymentProvider = body?.provider === "transbank" ? "transbank" : "mercadopago";
   if (body?.provider !== undefined && body.provider !== provider) return fail("El medio de pago seleccionado no es válido.");
   const providerName = paymentProviderLabel(provider);
@@ -107,6 +107,9 @@ export async function POST(request: Request) {
     const paymentUrl = provider === "transbank"
       ? normalizeTransbankUrl(savedLink?.transbankPaymentUrl)
       : normalizeMercadoPagoUrl(savedLink?.paymentUrl);
+    if ((body?.expectedPaymentUrl !== undefined && body.expectedPaymentUrl !== paymentUrl) ||
+        (body?.expectedRecipient !== undefined && body.expectedRecipient !== patient.email.trim()))
+      return fail("El enlace o el destinatario cambió. Prepara el envío otra vez.", 409);
     if (!paymentUrl) return fail(`Guarda primero tu link de ${providerName}.`, 409);
     const sender = await getSender(user.userId).catch(() => null);
     if (!sender) return fail("Conecta el correo de envío en Agenda → Calendarios, correos y envío de la agenda.", 409);

@@ -1,9 +1,13 @@
 "use client";
+import {mobilePerioDirect,directPerioHint,perioGate} from "@/lib/perio-handoff";
+import {takePeriodontalVoice} from "@/lib/clinical-voice-owner";
 import { useKeepAwake } from "@/components/use-keep-awake";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useDentalNumbering } from "@/components/dental-numbering-settings";
 import { formatFdi } from "@/app/clinical-data";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { describePerioDictation, parsePerioDictation, type PerioDictationResult } from "@/lib/dictation/perio-dictation";
 
@@ -17,26 +21,36 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
   const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   useKeepAwake(phase === "starting" || phase === "recording");
+  const livePreview = useLivePreview();
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const { numbering } = useDentalNumbering();
   const [help, setHelp] = useState(false);
-  useEffect(() => () => engine.current?.abort(), []);
-  const result = phase === "review" ? parsePerioDictation(text) : null;
+  const release=useRef<(()=>void)|undefined>(undefined);
+  useEffect(() => () => {engine.current?.abort();release.current?.();}, []);
+  const result = phase === "review" ? parsePerioDictation(text, numbering) : null;
 
   const start = () => {
+    if(mobilePerioDirect()){setError(directPerioHint);return;}
     engine.current ??= createAudioTranscription();
     setError("");
     if (!engine.current.isSupported()) { setError(engine.current.unsupportedMessage()); setPhase("review"); return; }
+    const giveBack=takePeriodontalVoice();
+    if(!giveBack){setError("Termina primero el dictado guiado.");return;}
+    if(perioGate(true)==="overlap"){giveBack();setError("Niza sigue con audio activo. No se inició el dictado.");return;}
+    release.current=giveBack;
     setPhase("starting");
+    livePreview.reset();
     engine.current.start(phase === "review" ? text : "", {
       onStatus: status => { if (status === "recording") setPhase("recording"); if (status === "transcribing") setPhase("transcribing"); },
+      ...livePreview.handlers,
       onTranscript: heard => setText(heard),
-      onError: message => { setError(message); setPhase("review"); },
-      onEnd: () => setPhase("review"),
+      onError: message => { giveBack(); setError(message); setPhase("review"); },
+      onEnd: () => {giveBack();setPhase("review");},
     });
   };
   const stop = () => { setPhase("transcribing"); engine.current?.stop(); };
-  const discard = () => { engine.current?.abort(); setText(""); setError(""); setPhase("idle"); };
+  const discard = () => { engine.current?.abort();release.current?.(); setText(""); setError(""); setPhase("idle"); };
   const busy = phase === "starting" || phase === "transcribing";
 
   return <div data-back={phase === "starting" || phase === "recording" || phase === "transcribing" ? "retener" : undefined} className="mb-3 rounded-lg border border-[#e8ded6] bg-white p-2.5">
@@ -52,8 +66,9 @@ export function PerioDictation({ chileOf, onApply }: { chileOf: (fdi: number) =>
       <p><strong>Margen:</strong> «margen cero uno uno», «recesión dos dos uno», «margen menos uno» si la encía cubre la UAC.</p>
       <p><strong>Sangrado y supuración:</strong> «sangrado mesial y distal», «sangrado» solo marca los tres sitios de la cara, «supuración distal».</p>
       <p><strong>Un sitio suelto:</strong> «mesiovestibular siete», «distolingual seis». <strong>Otros:</strong> «movilidad dos», «furca uno».</p>
-      <p>«Uno seis» o «1.6» es FDI; «pieza 3» sin más es numeración chilena, como en el resto de la aplicación. El audio se envía a OpenAI solo para transcribirlo.</p>
+      <p>«Uno seis» o «1.6» es FDI; {numbering === "chile" ? "«pieza 14» sin más es la 14 chilena" : numbering === "fdi" ? "«pieza 14» sin más es la 1.4" : "di el punto, porque no se pudo leer tu nomenclatura"}, según tu Configuración. El audio se envía a OpenAI solo para transcribirlo.</p>
     </div>}
+    <LivePreviewText preview={livePreview} recording={phase === "recording"} transcribing={phase === "transcribing"} />
     {error && <p role="alert" className="mt-2 rounded-md bg-rose-50 p-2 text-xs text-rose-900">{error}</p>}
     {phase === "review" && <div className="mt-2 space-y-2">
       <label className="block text-xs font-medium text-[#4b3f5e]">Lo dictado (puedes corregirlo o escribirlo)

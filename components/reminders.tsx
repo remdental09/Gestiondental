@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { POSTIT_COLORS, POSTIT_DURATION_MS, postItDelay, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
-import { BellRing, Check, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { POSTIT_DURATION_MS, POSTIT_MAX_VISIBLE, POSTIT_MAX_VISIBLE_MOBILE, postItColumns, postItDelay, postItPalette, visiblePostIts, type PostItPalette } from "@/lib/postit-display";
+import { BellRing, Check, Info, Mic, MicOff, Pencil, Plus, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LivePreviewText, useLivePreview } from "@/components/live-preview-text";
 import { createAudioTranscription } from "@/lib/dictation/audio-transcription";
 import { parseSpokenReminder } from "@/lib/reminder-dictation";
 import { Input } from "@/components/ui/input";
@@ -12,8 +13,27 @@ import { currentNizaMode, NIZA_MODE_EVENT } from "@/lib/install-app";
 import { REMINDERS_UPDATED_EVENT } from "@/lib/live-reminders";
 import {
   addDays, chileParts, countdown, dayLabel, DEFAULT_REMINDER_TIME, dueReminders, MAX_REMINDER_DAYS, MAX_REMINDER_REPEAT_DAYS, MAX_REMINDER_REPEAT_HOURS,
-  quietOnOpen, reminderAlertKey, MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
+  quietOnOpen, reminderAlertKey, EVENT_REPEAT_CHOICES, eventRepeatLabel, type EventRepeat, MAX_REMINDER_TEXT, REMINDER_DAY_CHOICES, REMINDER_REPEAT_CHOICES, REMINDER_SNOOZE_CHOICES, reminderSpeech, reminderState, reminderSummary, repeatLabel, type Reminder,
 } from "@/lib/reminders";
+
+/** Lo que explica «Solo nota»: es verdad mientras la nota se cierre solo con «Hecho» o «Eliminar» (lib/reminders.ts, estado «nota»). */
+export const NOTE_ONLY_HINT = "La nota no se borra sola ni vence: queda en tus recordatorios hasta que cumplas lo que dice y la marques como «Hecho».";
+
+/** Casilla «Solo nota» con su explicación: aparece al pasar el mouse, al llegar con el teclado o al tocar la «i» en el celular. */
+function NoteOnlyOption({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  // open: abierta con la «i» (celular). dismissed: cerrada a mano con Esc o la «i»; manda sobre mouse y foco hasta salir de la fila.
+  const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const shown = dismissed ? "invisible opacity-0" : open ? "visible opacity-100" : "invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100";
+  return <div className="group relative flex min-h-11 items-center gap-1"
+    onKeyDown={event => { if (event.key === "Escape" && !dismissed) { event.stopPropagation(); setOpen(false); setDismissed(true); } }}
+    onMouseLeave={() => { if (!open) setDismissed(false); }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); setDismissed(false); } }}>
+    <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[#594775]" checked={checked} onChange={event => onChange(event.target.checked)} aria-describedby="reminder-note-hint" data-testid="reminder-note" />Solo nota, sin fecha ni aviso</label>
+    <button type="button" aria-label="¿Qué pasa con una nota?" aria-expanded={open && !dismissed} aria-controls="reminder-note-hint" onClick={() => { const next = !(open && !dismissed); setOpen(next); setDismissed(!next); }} data-testid="reminder-note-info" className="grid size-9 place-items-center rounded-full text-[#6e6b7b] hover:bg-[#f1ebe5] hover:text-[#594775] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"><Info className="size-4" aria-hidden="true" /></button>
+    <p id="reminder-note-hint" role="tooltip" data-testid="reminder-note-hint" className={"absolute left-0 top-full z-20 mt-1 w-max max-w-[min(20rem,100%)] rounded-lg border border-[#d9cfe6] bg-white px-3 py-2 text-xs leading-snug text-[#473a6d] shadow-lg transition-opacity " + shown}>{NOTE_ONLY_HINT}</p>
+  </div>;
+}
 
 /** Voz de la ventana amarilla: encendida por defecto; se puede silenciar en este equipo. */
 export const REMINDER_VOICE_KEY = "gd-recordatorio-voz";
@@ -21,7 +41,7 @@ export const REMINDER_VOICE_KEY = "gd-recordatorio-voz";
 const SPOKEN_KEY = "gd-recordatorio-dicho";
 const CHANNEL = "gd-reminders";
 
-export type ReminderDraft = { id?: number; text: string; eventDay: string; time: string; remindDays: number; repeatEvery: number; patientId: number | null; patientName: string };
+export type ReminderDraft = { id?: number; text: string; eventDay: string; time: string; remindDays: number; repeatEvery: number; patientId: number | null; patientName: string; eventRepeat: EventRepeat };
 
 async function send(body: Record<string, unknown>): Promise<Reminder | null> {
   const response = await fetch("/api/recordatorios", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -110,6 +130,7 @@ export function useReminders(enabled: boolean) {
 }
 
 /** Lee el aviso en voz alta con la voz del navegador (sin costo). Prefiere una voz en español. */
+import {speakClinical} from "@/lib/clinical-voice-owner";
 function speak(text: string) {
   try {
     const synth = window.speechSynthesis;
@@ -121,7 +142,7 @@ function speak(text: string) {
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? "es-CL";
     utterance.rate = 1;
-    synth.speak(utterance);
+    speakClinical(synth,utterance);
     return true;
   } catch { return false; }
 }
@@ -217,7 +238,7 @@ export function ReminderAlert({ items, now, quietKeys = [], onAct, onOpenPatient
           <p id="reminder-alert-title" className="text-xs font-semibold uppercase tracking-wide text-amber-800">Recordatorio{due.length > 1 ? ` · 1 de ${due.length}` : ""}</p>
           <p id="reminder-alert-text" className="mt-0.5 break-words text-lg font-semibold leading-snug" data-testid="reminder-alert-text">{current.text}</p>
           {current.patientName && <p className="mt-1 inline-block rounded-full bg-amber-300/70 px-3 py-0.5 text-sm font-semibold" data-testid="reminder-alert-patient">Paciente: {current.patientName}</p>}
-          <p className="mt-1 text-sm">{dayLabel(current.eventDay)} · <strong>{countdown(current.eventDay, now)}</strong> · {repeatLabel(current.repeatEvery)}</p>
+          <p className="mt-1 text-sm">{dayLabel(current.eventDay)} · <strong>{countdown(current.eventDay, now)}</strong> · {repeatLabel(current.repeatEvery)}{current.eventRepeat ? ` · se repite ${eventRepeatLabel(current.eventRepeat)}` : ""}</p>
         </div>
         <button type="button" onClick={toggleVoice} aria-pressed={voice} aria-label={voice ? "Silenciar la voz" : "Activar la voz"} className="grid size-10 shrink-0 place-items-center rounded-lg hover:bg-amber-200" data-testid="reminder-alert-voice">{voice ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}</button>
       </div>
@@ -244,7 +265,7 @@ export function ReminderAlert({ items, now, quietKeys = [], onAct, onOpenPatient
   </div>;
 }
 
-const emptyDraft = (today: string): ReminderDraft => ({ text: "", eventDay: today, time: DEFAULT_REMINDER_TIME, remindDays: 0, repeatEvery: 0, patientId: null, patientName: "" });
+const emptyDraft = (today: string): ReminderDraft => ({ text: "", eventDay: today, time: DEFAULT_REMINDER_TIME, remindDays: 0, repeatEvery: 0, patientId: null, patientName: "", eventRepeat: "" });
 
 /** Panel de Inicio: los recordatorios con su próximo aviso; crear, cambiar, marcar hecho o eliminar. */
 export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { items: Reminder[]; error: string; now: Date; onAct: (body: Record<string, unknown>) => Promise<Reminder | null>; onOpenPatient?: (id: number) => void }) {
@@ -260,19 +281,21 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
   const engine = useRef<ReturnType<typeof createAudioTranscription> | null>(null);
   const [listening, setListening] = useState(false), [transcribing, setTranscribing] = useState(false);
   const [dictated, setDictated] = useState("");
+  const livePreview = useLivePreview();
   useEffect(() => () => { engine.current?.abort(); }, []);
   const startDictation = () => {
     if (!draft) return;
-    setFailure(""); setDictated("");
+    setFailure(""); setDictated(""); livePreview.reset();
     engine.current ??= createAudioTranscription();
     if (!engine.current.isSupported()) { setFailure(engine.current.unsupportedMessage()); return; }
     setListening(true);
     engine.current.start("", {
       onStatus: status => { setTranscribing(status === "transcribing"); setListening(status === "starting" || status === "recording"); },
+      ...livePreview.handlers,
       onTranscript: value => {
         const spoken = parseSpokenReminder(value, today);
         setDictated(value.trim());
-        setDraft(current => current && ({ ...current, text: spoken.text || value.trim(), ...(spoken.eventDay ? { eventDay: spoken.eventDay } : {}), ...(spoken.time ? { time: spoken.time } : {}), ...(spoken.remindDays !== null ? { remindDays: spoken.remindDays } : {}), ...(spoken.repeatEvery !== null ? { repeatEvery: spoken.repeatEvery } : {}) }));
+        setDraft(current => current && ({ ...current, text: spoken.text || value.trim(), ...(spoken.eventDay ? { eventDay: spoken.eventDay } : {}), ...(spoken.time ? { time: spoken.time } : {}), ...(spoken.remindDays !== null ? { remindDays: spoken.remindDays } : {}), ...(spoken.repeatEvery !== null ? { repeatEvery: spoken.repeatEvery } : {}), ...(spoken.eventRepeat ? { eventRepeat: spoken.eventRepeat } : {}) }));
       },
       onError: message => { setFailure(message); setListening(false); setTranscribing(false); },
       onEnd: () => { setListening(false); setTranscribing(false); },
@@ -304,7 +327,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
         <div className="flex flex-wrap gap-2">
           {item.doneAt ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "undo", id: item.id })}>Reabrir</Button>
             : <Button size="sm" disabled={busy} className="bg-emerald-700 hover:bg-emerald-800" onClick={() => void run({ action: "done", id: item.id })}><Check className="mr-1 size-3.5" />Hecho</Button>}
-          <Button size="sm" variant="outline" disabled={busy} aria-label="Editar recordatorio" onClick={() => setDraft({ id: item.id, text: item.text, eventDay: item.eventDay, time: item.time, remindDays: item.remindDays, repeatEvery: item.repeatEvery, patientId: item.patientId, patientName: item.patientName })}><Pencil className="size-3.5" /></Button>
+          <Button size="sm" variant="outline" disabled={busy} aria-label="Editar recordatorio" onClick={() => setDraft({ id: item.id, text: item.text, eventDay: item.eventDay, time: item.time, remindDays: item.remindDays, repeatEvery: item.repeatEvery, patientId: item.patientId, patientName: item.patientName, eventRepeat: item.eventRepeat })}><Pencil className="size-3.5" /></Button>
           {item.patientId && onOpenPatient && <Button size="sm" variant="outline" onClick={() => onOpenPatient(item.patientId!)}>Ficha</Button>}
           <Button size="sm" variant="outline" disabled={busy} aria-label="Eliminar recordatorio" onClick={() => { if (window.confirm("¿Eliminar este recordatorio?")) void run({ action: "remove", id: item.id }); }}><Trash2 className="size-3.5" /></Button>
         </div>
@@ -316,7 +339,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
       <h2 className="flex items-center gap-2 text-lg font-semibold"><BellRing className="size-5 text-amber-600" />Recordatorios{pending.length ? ` (${pending.length})` : ""}</h2>
       {!draft && <Button size="sm" className="min-h-10 bg-[#594775] hover:bg-[#4b3b62]" onClick={() => setDraft(emptyDraft(today))} data-testid="reminder-new"><Plus className="mr-1 size-4" />Nuevo</Button>}
     </div>
-    <p className="mt-1 flex items-center gap-1 text-xs text-[#6e6b7b]"><Mic className="size-3.5" />Dile a Niza «recuérdame 3 días antes que revise los insumos para la cirugía de…» o pregúntale «¿qué recordatorios tengo?». Cuando llegue la hora, aparece una ventana amarilla y te lo dice en voz alta.</p>
+    <p className="mt-1 flex items-center gap-1 text-xs text-[#6e6b7b]"><Mic className="size-3.5" />Dile a Niza «recuérdame 3 días antes que revise los insumos para la cirugía de…», también cosas tuyas como «recuérdame el cumpleaños de mi mamá el 3 de marzo», o pregúntale «¿qué recordatorios tengo?». Cuando llegue la hora, aparece una ventana amarilla y te lo dice en voz alta.</p>
     {(error || failure) && <p role="alert" className="mt-2 text-sm font-medium text-[#a43542]">{failure || error}</p>}
     {draft && <div className="mt-3 space-y-3 rounded-xl border border-[#e8ded5] bg-[#fbf9f7] p-3" data-testid="reminder-form">
       <div className="flex items-center justify-between"><p className="font-semibold">{draft.id ? "Editar recordatorio" : "Nuevo recordatorio"}</p><button type="button" aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg hover:bg-[#f1ebe5]" onClick={() => setDraft(null)}><X className="size-4" /></button></div>
@@ -327,11 +350,12 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
         <Button type="button" variant="outline" className={"min-h-11 w-full " + (listening ? "fx-mic-live border-[#a43542] text-[#a43542]" : "border-[#d6c5b3] bg-gradient-to-br from-[#fbf7f2] via-[#f3eae0] to-[#e9dccd] text-[#473a6d]")} disabled={transcribing || busy} onClick={listening ? stopDictation : startDictation} data-testid="reminder-dictate">
           {listening ? <MicOff className="mr-2 size-4" /> : <Mic className="mr-2 size-4" />}{listening ? "Detener" : transcribing ? "Transcribiendo…" : "Dictar el recordatorio"}
         </Button>
+        <LivePreviewText preview={livePreview} recording={listening} transcribing={transcribing} />
         {dictated && !listening && <p className="text-xs text-[#6e6b7b]" data-testid="reminder-dictated">Escuché: «{dictated}». Revisa el día, los días antes y la frecuencia abajo.</p>}
         {!dictated && <p className="text-xs text-[#6e6b7b]">Puedes decirlo todo junto: «recuérdame 3 días antes que revise los insumos de la cirugía de Ana el 18 de diciembre, cada día».</p>}
       </div>
       {draft.patientName && <p className="text-xs text-[#6e6b7b]">Paciente: {draft.patientName} <button type="button" className="underline" onClick={() => setDraft({ ...draft, patientId: null, patientName: "" })}>quitar</button></p>}
-      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[#594775]" checked={!draft.eventDay} onChange={event => setDraft({ ...draft, eventDay: event.target.checked ? "" : today })} data-testid="reminder-note" />Solo nota, sin fecha ni aviso</label>
+      <NoteOnlyOption checked={!draft.eventDay} onChange={checked => setDraft({ ...draft, eventDay: checked ? "" : today })} />
       {draft.eventDay !== "" && <><div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
         <label className="block space-y-1 text-sm font-medium">Día del evento
           <Input type="date" min={today} value={draft.eventDay} onChange={event => setDraft({ ...draft, eventDay: event.target.value })} data-testid="reminder-day" />
@@ -340,6 +364,12 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
           <Input type="time" value={draft.time} onChange={event => setDraft({ ...draft, time: event.target.value })} />
         </label>
       </div>
+      <fieldset className="space-y-1" data-testid="reminder-event-repeat">
+        <legend className="text-sm font-medium">¿El evento se repite? <span className="font-normal text-[#6e6b7b]">(cumpleaños, pagos, reuniones)</span></legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {EVENT_REPEAT_CHOICES.map(choice => <button key={choice.value || "no"} type="button" aria-pressed={draft.eventRepeat === choice.value} onClick={() => setDraft({ ...draft, eventRepeat: choice.value })} className={"min-h-11 rounded-xl text-sm font-semibold " + (draft.eventRepeat === choice.value ? "bg-[#594775] text-white" : "border border-[#e0d6ec] bg-white text-[#594775]")}>{choice.label}</button>)}
+        </div>
+      </fieldset>
       <ReminderTiming remindDays={draft.remindDays} repeatEvery={draft.repeatEvery} onChange={value => setDraft({ ...draft, ...value })} /></>}
       {/^\d{4}-\d{2}-\d{2}$/.test(draft.eventDay) && <p role="status" className="text-sm text-[#594775]" data-testid="reminder-when">{reminderSummary({ ...draft, nextAt: "pendiente", doneAt: null })}{addDays(draft.eventDay, -draft.remindDays) < today ? " Ese plazo ya empezó: el primer aviso sale apenas lo guardes." : ""}</p>}
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setDraft(null)}>Cancelar</Button><Button disabled={busy || !draft.text.trim()} className="bg-[#594775] hover:bg-[#4b3b62]" onClick={() => void save()} data-testid="reminder-save">{busy ? "Guardando…" : "Guardar"}</Button></div>
@@ -353,7 +383,7 @@ export function RemindersPanel({ items, error, now, onAct, onOpenPatient }: { it
 /** Un papel por recordatorio: la X solo oculta este papel durante la carga actual. */
 const postItPlayed = new Set<number>();
 const postItDismissed = new Set<number>();
-function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Reminder; palette: PostItPalette; slot: number; onClose: () => void; onOpen: () => void }) {
+function IndividualPostIt({ item, palette, slot, count, onClose, onOpen }: { item: Reminder; palette: PostItPalette; slot: number; count: number; onClose: () => void; onOpen: () => void }) {
   const meta = item.eventDay ? `${item.patientName ? item.patientName + " · " : ""}${dayLabel(item.eventDay)}` : "Nota";
   const signature = JSON.stringify([item.text, meta, palette.light]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -362,7 +392,7 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [settled, setSettled] = useState(() => postItPlayed.has(item.id));
   const [glFrame, setGlFrame] = useState<{ signature: string; height: number; phase: 'flight' | 'frozen' } | null>(null);
-  const delay = postItDelay(slot);
+  const delay = postItDelay(slot, count);
   // Si cambia el ancho o el alto (rotación, fuente, texto), regeneramos la imagen 3D fija.
   useEffect(() => {
     const note = noteRef.current;
@@ -467,11 +497,26 @@ function IndividualPostIt({ item, palette, slot, onClose, onOpen }: { item: Remi
   </article>;
 }
 
+/** Celular (< 768 px, el mismo corte que el CSS): menos papeles para no empujar el resto de Inicio. */
+function useNarrowScreen() {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && (window.matchMedia?.("(max-width: 767px)").matches ?? false));
+  useEffect(() => {
+    const query = window.matchMedia?.("(max-width: 767px)");
+    if (!query) return;
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date }) {
   const pending = items.filter(item => reminderState(item, now) !== "terminado")
     .sort((a, b) => (a.eventDay || "9999").localeCompare(b.eventDay || "9999") || a.time.localeCompare(b.time));
   const [dismissed, setDismissed] = useState(() => new Set(postItDismissed));
-  const { shown, more } = visiblePostIts(pending, dismissed);
+  const mobile = useNarrowScreen();
+  const { shown, more } = visiblePostIts(pending, dismissed, mobile ? POSTIT_MAX_VISIBLE_MOBILE : POSTIT_MAX_VISIBLE);
   if (!shown.length) return null;
   const open = (id?: number) => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -479,8 +524,8 @@ export function ReminderPostIt({ items, now }: { items: Reminder[]; now: Date })
     target?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
   };
   return <div className="postit-board min-w-0 max-w-full self-start max-md:order-2 md:order-last" data-testid="reminder-postit" aria-label="Recordatorios pendientes">
-    <div className="postit-board-grid" style={{ "--paper-count": shown.length } as CSSProperties}>
-      {shown.map((item, slot) => <IndividualPostIt key={item.id} item={item} slot={slot} palette={POSTIT_COLORS[slot]} onOpen={() => open(item.id)} onClose={() => {
+    <div className="postit-board-grid" data-columns={postItColumns(shown.length, mobile)} style={{ "--paper-count": postItColumns(shown.length, mobile) } as CSSProperties}>
+      {shown.map((item, slot) => <IndividualPostIt key={item.id} item={item} slot={slot} count={shown.length} palette={postItPalette(slot, postItColumns(shown.length, mobile))} onOpen={() => open(item.id)} onClose={() => {
         postItDismissed.add(item.id);
         setDismissed(previous => new Set([...previous, item.id]));
       }} />)}

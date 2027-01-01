@@ -21,13 +21,14 @@ test('punto de interés: solo cuenta como a la vista si empieza bajo lo fijo y d
   assert.equal(startsInView(40, 120, 800), false, 'tapado por la cabecera');
 });
 
-test('modo de Niza: app instalada = manos libres; navegador = con pantalla; la elección manual manda', () => {
+test('modo de Niza en escritorio y teléfono', () => {
   assert.equal(resolveNizaMode(null, true), 'manos');
-  assert.equal(resolveNizaMode(null, false), 'pantalla', 'teléfono en navegador cuenta como pantalla');
+  assert.equal(resolveNizaMode(null, false), 'pantalla', 'navegador de PC cuenta como pantalla');
+  assert.equal(resolveNizaMode(null, false, true), 'manos', 'Android parte en manos libres aunque sea el navegador');
   assert.equal(resolveNizaMode('pantalla', true), 'pantalla');
   assert.equal(resolveNizaMode('manos', false), 'manos');
   assert.equal(resolveNizaMode('cualquier cosa', false), 'pantalla');
-  assert.equal(NIZA_MODE_KEY, 'gd-niza-modo');
+  assert.equal(NIZA_MODE_KEY, 'gd-niza-modo-2');
 });
 
 test('instrucciones: cada modo recibe su regla de mostrar', () => {
@@ -38,7 +39,7 @@ test('instrucciones: cada modo recibe su regla de mostrar', () => {
   assert.match(manos, /vuelve a manos libres/);
   assert.doesNotMatch(manos, /Modo con pantalla/);
   assert.match(manos, /point\.inView/, 'manos libres también lleva al punto antes de show_app');
-  assert.match(manos, /scroll_screen hasta dejarlo a la vista antes de show_app/);
+  assert.match(manos, /usa scroll_screen hasta dejarlo a la vista y luego show_app/);
   assert.match(manos, /NO abres ni muestras nada en pantalla mientras no lo pida/);
   assert.match(manos, /muestra justo lo que se estaba conversando/);
   assert.equal(nizaInstructions('todos', {}, ''), manos, 'sin modo = manos libres como hasta ahora');
@@ -52,7 +53,8 @@ test('panel: abre el punto de interés tras navegar y manda el modo al abrir la 
   assert.match(panel, /data-testid="niza-mode-toggle"/);
   assert.match(source('app/api/live/session/route.ts'), /mode: \(body as Record<string, unknown>\)\.mode === "pantalla"/);
   // Codex (PR 882): el cambio manual de modo se respeta al volver del segundo plano y «Voz sola» activa la pantalla del micrófono.
-  assert.match(panel, /installed: installed && nizaModeRef\.current === "manos", hiddenMs/);
+  // Desde el 16-dic-2026 al volver vale lo guardado a mano (no el «Ir a SpeakDent» de esa visita) y el teléfono cuenta como manos libres.
+  assert.match(panel, /installed: handsFreeHome && homeMode === "manos", hiddenMs/);
   assert.match(panel, /else if \(floating\) setLauncher\(true\)/);
 });
 
@@ -96,4 +98,15 @@ test("el interruptor de modo muestra siempre Niza manos libres y conserva el cam
   assert.doesNotMatch(button, /Niza con pantalla/);
   assert.match(button, /chooseNizaMode\(nizaMode === "pantalla" \? "manos" : "pantalla"\)/);
   assert.match(button, /aria-pressed=\{nizaMode === "manos"\}/);
+});
+
+test("en el teléfono hay un solo botón de voz: Niza manos libres abre siempre la pantalla del micrófono", () => {
+  const panel = source('components/gpt-live-panel.tsx');
+  const [, phone, desktop] = panel.match(/\{phoneWake \? (<button[^]*?<\/button>) : <>([^]*?)<\/>\}/) ?? [];
+  assert.ok(phone, 'el teléfono tiene su propio botón');
+  assert.match(phone, /onClick=\{\(\) => chooseNizaMode\("manos"\)\}/);
+  assert.match(phone, /Niza manos libres/);
+  assert.doesNotMatch(phone, /gpt-live-floating-start/);
+  assert.match(desktop, /data-testid="niza-mode-toggle"/);
+  assert.match(desktop, /data-testid="gpt-live-floating-start"/);
 });

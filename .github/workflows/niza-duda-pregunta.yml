@@ -1,0 +1,47 @@
+name: Niza - ninguna acción bloquea por la frase
+# Recorre todo el catálogo: una función nueva entra sola en esta revisión.
+on:
+  pull_request:
+    paths:
+      - 'lib/live-*.ts'
+      - 'lib/niza-*.ts'
+      - 'components/gpt-live-panel.tsx'
+      - 'scripts/test-niza-duda-pregunta-browser.mjs'
+      - '.github/workflows/niza-duda-pregunta.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: catalogo, profile: iPhone }
+          - { part: catalogo, profile: PC }
+          - { part: despues, profile: iPhone }
+          - { part: despues, profile: PC }
+          - { part: dialogos, profile: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Instalar Chromium de prueba
+        run: |
+          npm install --prefix "$RUNNER_TEMP/niza-duda" --no-save --package-lock=false esbuild@0.28.0 playwright@1.56.1
+          node "$RUNNER_TEMP/niza-duda/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Recorrer el panel con datos ficticios
+        env:
+          PART: ${{ matrix.part }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/niza-duda/node_modules"
+          export CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
+          node --experimental-strip-types --no-warnings scripts/test-niza-duda-pregunta-browser.mjs
