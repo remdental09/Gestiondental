@@ -1,0 +1,49 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {packRecording,readRecording} from "../lib/niza-audio-incident.ts";
+import {compareJourneys,targets,compareDecision} from "../lib/niza-journey-comparison.ts";
+import {recoveryWave} from "../lib/niza-transcript-recovery.ts";
+
+const wave=recoveryWave([new Int16Array(4800).fill(200)],4800);
+async function sample(turn,reply=false,cut=""){
+ const at=Date.now()-100000+turn*1000,session=crypto.randomUUID();
+ const event={id:crypto.randomUUID(),flow:targets[turn%2],at,mode:"screen",platform:"pc",browser:"edge",build:0,
+   tool:"make_budget",result:"ready",signal:"none",ms:0,requested:0,confirmed:0,checked:null,points:[]};
+ const info={event,live:"texto confidencial",final:true,model:"",reference:"",origin:"",offer:"",question:reply?"¿Continuar?":"",
+   state:{at,session,turn,target:"match",patientId:2,section:"",tab:"",draftId:"draft"},
+   capture:{session,turn,voiced:4800,partial:"",incompatible:"",cut}};
+ const bytes=new Uint8Array(await packRecording(info,reply?{question:wave,reply:wave}:{order:wave}).arrayBuffer());
+ assert.ok(readRecording(bytes,Date.now(),true));
+ return {event,bytes};
+}
+test("Los dos motores reciben una sola decisión de voz, con orden temporal y sin efectos",async()=>{
+ const xs=await Promise.all([sample(1),sample(2,true),sample(3,false,"overlap")]);
+ const events=xs.map(x=>x.event),calls=[];
+ const r=await compareJourneys([...events,events[0]].reverse(),events,0,{
+  active:async()=>true,open:async e=>xs.find(x=>x.event.id===e.id).bytes,
+  send:async(rec,pcm,q)=>{
+    calls.push(q);assert.equal(pcm.length,14400);
+    return {name:"show_budget_draft",args:"{}",words:"Muéstrame el borrador"};
+  }
+ },12);
+ assert.deepEqual(calls,["","¿Continuar?"]);
+ assert.deepEqual(r.rows.map(x=>x.status),["compared","compared","review"]);
+ assert.equal(r.rows[0].draft,"added");
+ assert.doesNotMatch(JSON.stringify(r),/confidencial|Continuar|Muéstrame|patientId|draftId/);
+ const before=readRecording(xs[0].bytes,Date.now(),true);
+ assert.equal(compareDecision(before,{name:"make_budget",args:"{}",words:"Ármame un presupuesto"}).resume,"added");
+ assert.equal(compareDecision(before,{name:"make_budget",args:"{}",words:""}).resume,"unknown");
+});
+test("Otra ficha, otro flujo, permiso revocado o fecha distinta impiden reproducir",async()=>{
+ const x=await sample(1),e=x.event;
+ const h={open:async()=>x.bytes,active:async()=>true,send:assert.fail};
+ for(const other of [{...e,flow:crypto.randomUUID()},{...e,at:e.at+1},{...e,tool:"mark_teeth"}])
+   assert.equal((await compareJourneys([other],[e],0,h,12)).sent,0);
+ assert.equal(await compareJourneys([e],[e],0,{...h,active:async()=>false},12),undefined);
+ assert.equal((await compareJourneys([e],[e],e.at+1,h,12)).sent,0);
+ const rec=readRecording(x.bytes,Date.now(),true);
+ const {sizes,...info}=rec.info;
+ info.state.target="different";delete info.state.patientId;
+ const bytes=new Uint8Array(await packRecording(info,rec.clips).arrayBuffer());
+ assert.equal((await compareJourneys([e],[e],0,{...h,open:async()=>bytes},12)).sent,0);
+});

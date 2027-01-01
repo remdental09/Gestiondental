@@ -7,7 +7,7 @@ import {libraryEndpoint,libraryRetention,outcomes,type LibraryReport,type Run} f
 import {platforms,results,tools,type Tool} from "@/lib/niza-operations";
 
 type Item=Entry&{meta?:Record<string,string>};
-type Status={canReview?:boolean;shared?:boolean;on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
+type Status={comparison?:import("@/lib/niza-journey-comparison").Report;canReview?:boolean;shared?:boolean;on:boolean;since:number|null;entries:Item[];runs:Run[];report:LibraryReport;goals:[Tool,string][]};
 const time=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const name=(key?:string)=>key&&Object.hasOwn(tools,key)?tools[key as Tool][1]:"Ninguna acción";
 async function call(action:string,body:object={},signal?:AbortSignal){
@@ -131,6 +131,23 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
       </>}
       {message&&<p role="status">{message}</p>}
+      {!remote&&status.comparison&&<section>
+        <h3>Recorridos de PC · producción y PR #1353</h3>
+        <p>{time.format(status.comparison.at)} · {status.comparison.rows.filter(r=>r.status==="compared").length} audios comparados.
+          Operaciones sin audio directo disponible · {status.comparison.missing}.</p>
+        <p>La misma voz alimenta ambas reglas. Se comparan la reanudación y la selección del borrador con la base del PR. La espera se evalúa en la candidata.
+          Ninguna acción se ejecuta. La coincidencia de herramienta no verifica el guardado ni la pantalla.</p>
+        {status.comparison.rows.map((r,i)=>{
+          const change={same:"sin cambio",added:"solo en candidata",lost:"solo en producción",unknown:"sin evidencia"};
+          return <details key={i}>
+            <summary>{r.flow} · {name(r.tool)} · {({compared:"comparado",review:"solo revisión",context:"sin contexto suficiente",error:"sin resultado"})[r.status]}</summary>
+            <p>Resultado original · {results[r.result as keyof typeof results]}</p>
+            {r.status==="compared"&&<p>Primera herramienta · {name(r.heard)}. Reconocimiento de orden tras pausa · {change[r.resume??"unknown"]}. Ruta al borrador · {change[r.draft??"unknown"]}.</p>}
+            {r.wait!==undefined&&<p>{r.wait?"Esperaría el cierre de voz.":"Sin espera adicional."} {r.changed&&"El texto cambió después de pedir la acción."}</p>}
+            {r.receipt!==undefined&&<p>{r.receipt?"Conteos originales coincidentes.":"Revisar conteos originales."}</p>}
+          </details>;
+        })}
+      </section>}
       <h3>Resultados de simulación</h3>
       <p>Cada noche a las 03:05 Niza vuelve a escuchar hasta 12 órdenes con la versión publicada y se anota qué acción elige. No ejecuta nada.</p>
       {r&&(r.simulated?<>
