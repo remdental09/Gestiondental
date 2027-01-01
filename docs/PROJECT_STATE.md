@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Rescate web automático · 31 de diciembre de 2026
+
+Al atascarse, las herramientas de pantalla de Niza devuelven un mapa parcial de controles de la vista o del diálogo activo junto al resultado original. Funciona en web de escritorio y móvil, sin permiso diario. El mapa usa nombres de interfaz acotados, zonas y referencias efímeras. No copia valores ni imágenes. El Centro de Diagnóstico registra solo el paso técnico. No acredita que se haya resuelto la operación. Compartir video y guardar capturas siguen siendo opcionales y requieren autorización independiente del rescate web. Se mantiene GPT-Live 1.2.
+
 ## Coordinación, demostraciones y control de pantalla · 31 de diciembre de 2026
 
 Se mantiene GPT-Live 1.2. En Simulación, el desarrollador compara hasta diez recorridos por pestaña. Cada uno se limita a quince minutos o doscientos pasos tipificados. Las guías aprobadas se conservan sin caducidad en R2 por espacio y profesional, con control de revisión y relectura. Solo contienen transiciones tipificadas. Cada guía se puede desactivar, reactivar o eliminar de forma independiente. El historial local de demostraciones nunca se sube automáticamente. Las guías solo orientan la búsqueda de controles. No se reproducen escrituras ni se entrena el modelo. El puntero acompaña el desplazamiento en PC con pantalla. La inspección local precede a la asistencia visual autorizada. Una prueba de visibilidad no valida persistencia.

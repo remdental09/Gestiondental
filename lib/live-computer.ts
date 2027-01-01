@@ -1,3 +1,4 @@
+import { withDomRescue } from "./live-dom-rescue.ts";
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, isCloseLabel } from "./live-cleanup.ts";
@@ -969,6 +970,10 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
 
 /** approved=true solo con el «sí» hablado vigente para esta misma llamada (confirmationId). */
 export async function runLiveComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
+  return withDomRescue(name, args, await executeComputer(name, args, approved), activeDialog);
+}
+
+async function executeComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
   if (typeof document === "undefined") return { done: false, uiIssue:"ui_no_screen", message: "No hay pantalla disponible." };
   switch (name) {
     case "look_at_screen": return look(args);

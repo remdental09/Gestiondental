@@ -89,7 +89,7 @@ try{
    window.shift={root,rescue,backup,props,paint};
    paint();
  },scope);
- const activate=page.getByRole("button",{name:"Activar rescate visual con respaldo"});
+ const activate=page.getByRole("button",{name:"Compartir video con respaldo"});
  await page.evaluate(()=>window.cancelPick=true);
  await activate.click();
  await page.getByText(/Activación incompleta/).waitFor();
@@ -124,7 +124,7 @@ try{
  await page.evaluate(()=>{shift.props.state="standby";shift.paint();});
  await compact.click();
  await page.evaluate(()=>{shift.props.floating=false;shift.paint();});
- await page.getByRole("button",{name:"Detener rescate y respaldo"}).click();
+ await page.getByRole("button",{name:"Detener video y respaldo"}).click();
  await page.getByText("Respaldo desactivado").waitFor();
  assert.ok(await page.evaluate(()=>!shift.backup.authorized()&&dayTrack.readyState==="ended"));
  await activate.click();

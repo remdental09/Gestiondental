@@ -27,7 +27,7 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
     native?"Inicia Niza en Windows":unavailable?"Video no disponible aquí":"Video desactivado";
   // Minimizar solo cambia la presentación. Una transmisión y el selector de permisos siempre se muestran.
   const compactable=floating&&developer&&!sending&&!asking;
-  const status=video+" · "+(active?"Respaldo activo":"Respaldo desactivado");
+  const status=(native?"":"Rescate web automático · ")+video+" · "+(active?"Respaldo activo":"Respaldo desactivado");
   const alert=state==="denied"||message&&message!=="Respaldo privado activo"?state+":"+message:undefined;
   if(compactable&&!expanded&&(!alert||dismissed===alert)){
     return <button type="button" data-testid="gpt-live-rescue" aria-expanded={false}
@@ -52,6 +52,7 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       </svg>
     </button>}
     <div role="status" className="font-semibold">
+      {!native&&<p>Rescate web automático por controles</p>}
       <p>{video}</p>
       {developer&&<p>{automatic?(active?"Respaldo automático activo en este equipo":"Respaldo automático pendiente"):active?"Respaldo activo hasta medianoche · Chile":"Respaldo desactivado"}</p>}
       {failure&&<p role="alert">{failure}</p>}
@@ -61,12 +62,12 @@ export function NizaRescueControl({rescue,state,until,message,developer,floating
       {native&&<p className="mt-1">Autoriza el video en la barra de Windows. Solo ante atascos. Las capturas pueden incluir datos clínicos. Se cifran y conservan 7 días. El respaldo automático se renueva en esta cuenta y perfil de Windows hasta revocarlo.</p>}
       {native&&!automatic&&!active&&<button type="button" className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white"
         onClick={e=>{if(e.isTrusted)setFailure(rescue.windows.remember()?"":"Comprueba el permiso de video en Windows y el almacenamiento de este equipo.");}}>Autorizar respaldo automático en este equipo</button>}
-      {!native&&!active&&!asking&&!unavailable&&<p className="mt-1">Solo ante atascos. La vista puede incluir datos clínicos. Capturas privadas cifradas por 7 días. Hasta medianoche de Chile o al salir o recargar.</p>}
+      {!native&&!active&&!asking&&!unavailable&&<p className="mt-1">Opcional. Niza ya puede localizar controles sin video. Al compartir la pestaña, la vista puede incluir datos clínicos. Capturas privadas cifradas por 7 días. Hasta medianoche de Chile o al salir o recargar.</p>}
       {native&&automatic?<button type="button" className="mt-1 min-h-8 font-semibold underline"
         onClick={()=>{rescue.stop();setFailure(rescue.windows.forget()?"":"No se pudo borrar el permiso. Desmarca el video en la barra de Windows.");}}>Revocar respaldo automático</button>:active||asking?<button type="button" className="mt-1 min-h-8 font-semibold underline"
-        onClick={()=>rescue.deactivateDay()}>{asking?"Cancelar":native?"Desactivar respaldo":"Detener rescate y respaldo"}</button>:
+        onClick={()=>rescue.deactivateDay()}>{asking?"Cancelar":native?"Desactivar respaldo":"Detener video y respaldo"}</button>:
       <button type="button" disabled={unavailable} className="mt-1 min-h-8 rounded-lg bg-[#473a6d] px-2 font-semibold text-white disabled:opacity-50"
-        onClick={e=>{if(e.isTrusted){setExpanded(false);setDismissed(undefined);void rescue.activateDay();}}}>{native?"Activar respaldo solo por hoy":"Activar rescate visual con respaldo"}</button>}
+        onClick={e=>{if(e.isTrusted){setExpanded(false);setDismissed(undefined);void rescue.activateDay();}}}>{native?"Activar respaldo solo por hoy":"Compartir video con respaldo"}</button>}
     </>}
     {sending&&floating&&<button type="button" className="ml-3 min-h-8 font-semibold underline" onClick={finish}>Colgar</button>}
   </div>;
