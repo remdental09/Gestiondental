@@ -142,7 +142,16 @@ export function editVoiceBudget(title:string,items:BudgetItem[],args:Record<stri
  if("discountAmount" in patch){if(typeof patch.discountAmount!=="number"||!Number.isSafeInteger(patch.discountAmount))return error("Descuento inválido.");next.discountAmount=patch.discountAmount;delete next.discountPercent;}
  if(op==="add"||tariff||"quantity" in patch||"unitPrice" in patch){
   const quantity="quantity" in patch?parseBudgetDecimal(patch.quantity,3):old.quantity??1;
-  const price="unitPrice" in patch?parseBudgetDecimal(patch.unitPrice,2,true):tariff?tariff.price??0:old.unitPrice??old.amount;
+  // Reidentificar la misma prestación para editarla no restablece el precio
+  // sugerido por el catálogo. Cambiar de prestación sí toma su propia propuesta.
+  const sameTariff=op==="update"&&tariff&&(
+    old.customTariffId!=null&&tariff.key==="custom:"+old.customTariffId||
+    old.code!=null&&tariff.key==="catalog:"+old.code);
+  const previousPrice=old.unitPrice??old.amount;
+  if(patch.useTariffPrice===true&&(!tariff?.price||"unitPrice" in patch))
+    return error("Indica un único valor o elige una tarifa con precio.");
+  const price="unitPrice" in patch?parseBudgetDecimal(patch.unitPrice,2,true):
+    tariff&&(!sameTariff||!previousPrice||patch.useTariffPrice===true)?tariff.price??0:previousPrice;
   const amount=budgetLineAmount(quantity,price);
   if(amount===null||quantity===null||price===null)return error("Cantidad o precio inválidos.");
   next.quantity=quantity;next.unitPrice=price;next.amount=amount;

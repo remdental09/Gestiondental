@@ -39,7 +39,7 @@ export function dictatedAmount(price:unknown,order:string){
   order=normalizeSpokenThousands(order);
   // Evita reconocer solo el prefijo de un monto compuesto. Conserva las demás prestaciones.
   order=order.replace(/\b\d+\s+mil\s+(?:y\s+)?(?:\d{1,3}|cien(?:to)?|[a-z]+cientos|quinientos|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\b(?=\s*(?:pesos\b|clp\b|$|[,;.!?](?!\d)))/g," ");
-  order=order.replace(/\bde\s+\d+(?:[.,]\d+)*\s*(?:mil|lucas?|pesos)?\s+a\s+(?=\d)/g,"precio ");
+  order=order.replace(/\bde\s+\$?\s*\d+(?:[.,]\d+)*\s*(?:mil|lucas?|pesos)?\s+a\s+(?=\$?\s*\d)/g,"precio ");
   const amounts=order.match(/\b(?:un|\d+(?:[.,]\d+)*)\s*(?:mill[oó]n(?:es)?(?: y medio| \d+ mil)?|mil|lucas?|k|pesos|clp)?\b/gi)??[];
   return amounts.some(token=>{
     if(spokenPesos(token.trim())!==value)return false;
@@ -47,17 +47,39 @@ export function dictatedAmount(price:unknown,order:string){
     const before=order.slice(0,start).trim();
     if(/(?:c[oó]digo|folio|ficha|paciente|rut|tel[eé]fono|prestaci[oó]n)\s*$/i.test(before)&&/^\d+$/.test(token.trim()))return false;
     if (/\b(?:codigo|folio|ficha|paciente|rut|telefono|prestacion)\s+(?:a|en)$/.test(before)) return false;
-    if (/\b(?:a|en)$/.test(before) && /^\d{1,3}(?:\.\d{3})+$/.test(token.trim())) return true;
+    if (/\b(?:a|en)$/.test(before) && /^(?:\d{1,3}(?:\.\d{3})+|\d{4,})$/.test(token.trim()) &&
+      (token.includes(".")||/\b(?:precio|valor|cobra\w*|arancel|cambia\w*|deja\w*|ajusta\w*|corrige\w*|pon\w*)\b/.test(before))) return true;
     return /[a-záéíóú]/i.test(token)||/(?:\$|\bpor|\bprecio|\bvalor|\bcobra|\bcuesta|\bcobrale|\basigna|\bcambial[oa] a)$/i.test(before)||
       (!before&&/^(?:[.,\s]*(?:y )?gu[aá]rdalo)?[.! ]*$/i.test(order.slice(start+token.length)));
   });
 }
 
+// La sola presencia de una clave en la edición no pide recalcular el valor.
+export function requestsTariffPrice(text:string){
+  const words=normalizeSpokenThousands(text);
+  if(/[¿?$%]|\d[\s.,]\d{3}|\b(?:si|no|sin|nunca|espera|cancela|pero|mejor|mil|millones?|lucas?|pesos|clp|\d{4,}|\d+k|consulta\w*|cuanto|cuesta|dime|muestra\w*|compara\w*|revisa\w*|mant[ée]n|conserva\w*|antes|despues|cuando)\b/.test(words))return false;
+  const order=words.trim().replace(/^(?:niza[,\s]+)?(?:por favor[,\s]+)?/,"");
+  if(/^segun (?:el |mi |tu )?arancel(?: por favor)?[.!]*$/.test(order))return true;
+  if(/\b(?:referencia|referencial|ejemplo|orientativo|propuesta|sugerencia)\b/.test(order))return false;
+  return /\b(?:usa|aplica|pon|restaura|recupera|vuelve a|vuelve al) (?:el |mi |tu )?(?:(?:precio|valor) (?:del |de mi |de tu )?)?arancel\b/.test(order)||
+    /\b(?:cambia\w*|deja\w*|ajusta\w*) (?:el |su )?(?:precio|valor) (?:al |segun (?:el |mi |tu )?)arancel\b/.test(order);
+}
+
 // Un parcial incompleto solo permite proponer el valor en el borrador.
 // La orden de guardar, la revisión y el destinatario se comprueban aparte.
 export function priceDecision(price:unknown,text:string,final:boolean,prices:unknown[]=[price]){
-  const words=normalizeSpokenThousands(text);
+  let words=normalizeSpokenThousands(text);
   const value=typeof price==="string"?spokenPesos(price):price;
+  if(/\bsi\s+/i.test(text.trim())||/\b(?:o|u)\s+\$?\s*\d|\bsi (?:cambia\w*|corrig\w*|pongo|ponemos|dejo|dejamos)\b/.test(words)||
+    /[¿?]/.test(text)&&!/\b(?:puedes|podrias)\s+(?:cambiar|poner|dejar|ajustar)\b/.test(words))return "conflict";
+  // Una petición de corrección completa es distinta de una autocorrección
+  // durante el dictado. «Corrige» no otorga permiso ni escoge entre dos montos.
+  if(final&&prices.length===1&&!/[¿?]/.test(text)){
+    words=words.replace(/^\s*(?:niza[,\s]+)?(?:por favor[,\s]+)?(?:corrige(?:me|lo|la)?|rectifica(?:me|lo|la)?)\b/,"cambia");
+    if(/\b(?:cambia\w*|deja\w*|pon\w*|asigna\w*|cobra\w*|ajusta\w*)\b/.test(words))
+      words=words.replace(/\bsin (?:usar |aplicar )?(?:el |mi )?arancel\b/," ");
+    text=words;
+  }
   if(typeof value!=="number"||!Number.isSafeInteger(value)||value<0||
     /\b(?:no|nunca|tampoco|sin|cancel\w*|esper\w*|alto|deten\w*|mejor|corrig\w*|perdon|rectific\w*|quise decir|en vez de)\b/.test(words))return "conflict";
   if(/\b(?:arancel|segun tu arancel|segun mi arancel)\b/.test(words)&&!dictatedAmount(price,text))return "conflict";

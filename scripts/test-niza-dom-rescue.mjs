@@ -6,6 +6,8 @@ const {build} = require("esbuild");
 const {chromium, devices} = require("playwright");
 const bundle = await build({
   stdin:{contents:`
+    import {checkBudgetEditCycle,checkBudgetReview} from "./scripts/check-niza-budget-edit-cycle.mjs";
+    Object.assign(window,{checkBudgetEditCycle,checkBudgetReview});
     import {checkBudgetMail} from "./scripts/check-niza-budget-mail.mjs";
     window.checkBudgetMail=checkBudgetMail;
     import {checkDomRecovery} from "./scripts/check-niza-dom-recovery.mjs";
@@ -25,7 +27,13 @@ try {
   for (const [profile, options] of [["PC",{viewport:{width:1440,height:900}}],["Android",devices["Pixel 7"]],["iPhone",devices["iPhone 13"]]]) {
     assert.ok(options);
     const page = await browser.newPage({...options,defaultBrowserType:"chromium"});
-    await page.route("**/*", route=>route.abort());
+    // Origen seguro para generar identificadores de fila como en producción.
+    // Playwright sirve la página en memoria e impide todas las salidas de red.
+    const origin="https://presupuesto.invalid/";
+    await page.route("**/*", route=>route.request().url()===origin
+      ?route.fulfill({status:200,contentType:"text/html",body:"<!doctype html>"})
+      :route.abort());
+    await page.goto(origin);
     await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1">
       <button>Agenda</button><section role="dialog" aria-modal="true" style="position:fixed;inset:5%;background:white">
       <h2>Prueba simulada</h2><button id="close" aria-label="Cerrar ventana periodontal">×</button>
@@ -34,6 +42,11 @@ try {
       <span style="position:relative"><button>Editar</button><i style="position:absolute;inset:0"></i></span>
       <div data-testid="gpt-live-rescue"><button>Salir</button></div></section>`);
     await page.addScriptTag({content:bundle.outputFiles[0].text});
+    assert.deepEqual(await page.evaluate(()=>window.checkBudgetReview()),{
+      rows:1,amount:90000,tariff:120000,agreed:true,revoked:true,verified:1,unsupported:false
+    },profile);
+    console.log("OK edición, permiso y acuse de presupuesto",profile);
+    assert.deepEqual(await page.evaluate(()=>window.checkBudgetEditCycle()),{retries:0,changes:[],guard:true},profile);
     assert.deepEqual(await page.evaluate(()=>window.checkBudgetMail()),{
       target:{patientId:7,budgetId:41},stops:11,drafts:"stop",reply:"Falta comprobar el envío del presupuesto."
     },profile);

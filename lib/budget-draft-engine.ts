@@ -309,7 +309,8 @@ export async function editDraft(db: DraftDb, o: DraftOwner, draft: BudgetDraft, 
   }
   const saved = await writeRevision(db, o, draft, { title, items, notes });
   if (!saved) return conflict(db, o, draft.id);
-  const valueChange=op==="update"&&input.row&&typeof input.row==="object"&&("unitPrice" in input.row||"priceInput" in input.row);
+  const valueChange=op==="update"&&input.row&&typeof input.row==="object"&&
+    ("unitPrice" in input.row||"priceInput" in input.row||"useTariffPrice" in input.row&&input.row.useTariffPrice===true);
   if(valueChange){
     const expected=items[Number(input.index)], actual=saved.items[Number(input.index)];
     if(Number(saved.revision)!==Number(draft.revision)+1||!actual||!expected||actual.label!==expected.label||

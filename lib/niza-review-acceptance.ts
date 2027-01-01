@@ -69,6 +69,16 @@ const courtesy=new Set("si dale ok okey okay confirmo confirmado adelante proced
 const sends=new Set(["send_budget_email","send_appointment_email","document_email","digest_send"]);
 export const isDelivery=(name:string)=>sends.has(name);
 const sendOrder=/^(?:envi|mand|remit|despach)(?:a|e|al[ao]s?|ale|ales|asel[ao]s?|emosl[ao]s?|arl[ao]s?|ar)$/;
+// Live puede perder el acento en «sí, mándaselo». La orden de envío debe
+// sostenerse sola, sin convertir un «si» condicional en una autorización.
+function confirmsSameBudget(said:string,text:string){
+  const bare=dropTail(said).replace(/^(?:(?:ya|bueno|niza|gracias) )*si (?:por favor )?/,"");
+  if(bare===dropTail(said))return false;
+  const [verb,...target]=bare.split(" ");
+  if(!/^(?:envia|manda)(?:lo|la|selo|sela)$/.test(verb)&&
+     !/\bsi\s*[,!]|\bsi por favor\b/i.test(text))return false;
+  return sendOrder.test(verb)&&(!target.length||/^(?:el |este )?presupuesto$/.test(target.join(" ")));
+}
 const sendYes=/^(?:claro|dale|ok|okey|okay|confirmo|confirmado|adelante|procede|hazlo|correcto|exacto|perfecto|afirmativo|de acuerdo|por supuesto)\b/;
 const sendLater=/\b(?:otr[ao]s?|copia|tambien|ademas|despues|luego|manana|cuando|antes|primero|solo|solamente|si no)\b/;
 /** Otro canal u otro documento: no es lo que se preguntó. */
@@ -140,7 +150,7 @@ export class ReviewReply {
   /** Una pregunta nueva empieza de cero; releer la misma no borra lo ya contestado. */
   offered(id:string,turn:number,question:string,name="save_clinical_review"){
     if(this.id===id)return;
-    this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
+    this.yesTurn=0;this.id=id;this.name=answersAs(name,question);this.button=buttonVerb(question);this.turn=turn;this.asks=question;this.question=words(question);
     this.affirmed=this.spoke=this.heardWords=this.withdrawn=this.unclear=this.granted=this.trusted=false;this.last=this.lateText="";this.heard.clear();
   }
   /** El parlante puede devolver la propia pregunta de Niza: no es una respuesta. */
@@ -207,7 +217,8 @@ export class ReviewReply {
       // «Sí» con tilde: «si mañana viene…» no es una respuesta.
       const first=said.replace(/^(?:(?:ya|po|bueno|niza|gracias) )+/,"");
       const yes=/^(?:(?:ya|bueno|niza|gracias)[\s,.]+)*[¡!]*sí(?![\p{L}\p{N}])/iu.test(text.trim().normalize("NFC"))||
-        said==="ya"||said==="si"||sendYes.test(first)||sendOrder.test(first.split(" ")[0])||askedSend.test(said);
+        said==="ya"||said==="si"||sendYes.test(first)||sendOrder.test(first.split(" ")[0])||askedSend.test(said)||
+        this.name==="send_budget_email"&&confirmsSameBudget(said,text);
       if(yes)return !withdrawsReviewSave(text)&&!changesSend(dropTail(said),this.question);
     }
     return lateVoiceAffirmation(this.name,text)&&!withdrawsReviewSave(text)||
@@ -225,6 +236,12 @@ export class ReviewReply {
     const said=words(text);
     if(!this.id||turn<=this.turn||!said||this.echo(said))return;
     if(declaresAnswer(this.name)){this.heard.set(turn,text);if(this.granted)return;}
+    // El final del mismo turno puede cambiar el sentido del parcial.
+    if(this.name==="send_budget_email"&&turn===this.yesTurn&&this.affirmed&&
+       (/[¿?]/.test(text)||!this.affirms(text))){
+      this.affirmed=false;
+      if(this.granted){this.withdrawn=true;return;}
+    }
     if(this.granted){
       if(this.withdraws(text)||this.redirects(said)||this.reschedules(said)){this.withdrawn=true;this.affirmed=false;}
       else if(this.withdrawn&&this.affirms(text)){this.withdrawn=this.granted=false;this.affirmed=true;}
@@ -240,7 +257,7 @@ export class ReviewReply {
     }
     else if(this.name==="close_window"||this.priceOnly()){this.affirmed=!this.withdrawn&&this.affirms(text);if(this.affirmed)this.unclear=false;}
     else if(sends.has(this.name)&&/[¿?]/.test(text))this.affirmed=false;
-    else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;}
+    else if(this.affirms(text)){this.withdrawn=this.unclear=false;this.affirmed=true;this.yesTurn=turn;}
     else if(sends.has(this.name)?withdrawsReviewSave(text)||changesSend(dropTail(said),this.question):!savesToRecord(this.name)&&!this.onlyAsked(said))this.affirmed=false;
   }
   private redirects(said:string){
@@ -307,3 +324,4 @@ export class ReviewReply {
     if(this.unclear||!savesToRecord(this.name)&&!this.affirmed)return "review_reply_not_affirmative";
   }
 }
+
