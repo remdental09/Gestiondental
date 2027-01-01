@@ -1,5 +1,6 @@
 "use client";
 
+import {claimClinicalVoice} from "@/lib/clinical-voice-owner";
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Volume2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -96,7 +97,13 @@ export function ClinicalVoiceAssistant({
   const current = questions[index];
   const completed = stage === "complete";
 
-  const setStageNow = (next: Stage) => setStage(next);
+  const giveBack=useRef<(()=>void)|undefined>(undefined);
+  useEffect(()=>()=>{giveBack.current?.();giveBack.current=undefined;},[]);
+  const setStageNow = (next: Stage) => {
+    if(next==="speaking"||next==="listening")giveBack.current??=claimClinicalVoice();
+    else {giveBack.current?.();giveBack.current=undefined;}
+    setStage(next);
+  };
   const setTranscriptNow = (next: string) => { transcriptRef.current = next; setTranscript(next); };
   const notifyNoteAnswers = (values: Record<string, string>) => onNoteAnswers(noteQuestions.map((question) => `${question.label}: ${values[question.key]?.trim() || "Pendiente de preguntar/registrar"}`).join("\n"));
 

@@ -105,6 +105,7 @@ import { ORDER_SETTLE_MS, OrderAfterStop, resumesWork, continueMotion, relativeS
 import { verifyVoiceImage } from "@/lib/live-image-verification";
 import { patientTabLabel } from "@/lib/speakdent-map";
 import { periodontalReceipt } from "@/lib/niza-periodontal-receipt";
+import { observeClinicalVoice, clinicalVoiceActive, trackClinicalVoice } from "@/lib/clinical-voice-owner";
 import { periodontalVoicePlan } from "@/lib/periodontal-snapshot";
 import { lateVoiceAffirmation, askVoiceConfirmation as standardVoiceQuestion, mobileVoiceQuestions, mobileClinicalStop, aboutAction, asksChart, asksPeriodontal, declinesClinicalWrite, declinesAction, voiceWithdrawal, clearMobileClinicalOffers, appointmentMissingFields, DIRECT_WRITES, describeLiveWrite, orderIsEnough, pendingVoiceConfirmation, takeLateVoiceDialogs, takeVoiceConfirmation, VOICE_CONFIRM_TTL_MS, voiceActionKey, voiceDialogOutcome, withoutVoiceConfirmation, withVoiceDialogs } from "@/lib/live-voice-confirm";
 import { createMobileClinicalScope } from "@/lib/mobile-clinical";
@@ -618,6 +619,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   }
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
+  const [clinicalWaiting,setClinicalWaiting]=useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const voiceStatusRef = useRef<VoiceStatus>("idle");
   useEffect(() => { voiceStatusRef.current = voiceStatus; }, [voiceStatus]);
@@ -910,7 +912,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const quietQuestions = useRef<QuietQuestions | null>(null);
   const quietRequested = useRef(false);
   const applyMicGate = () => {
-    const open = !quietQuestions.current?.speaking && !chatOpenRef.current && nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
+    const open = !clinicalVoiceActive() && !quietQuestions.current?.speaking && !chatOpenRef.current && nizaMicOpen(evolutionMicRef.current, halfDuplexRef.current?.muted() ?? false);
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = open; });
   };
   // Cambia la pista del micrófono en la llamada sin cortarla cuando cambia la ruta de audio (auto, audífonos). Siempre toma el
@@ -945,7 +947,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   useEffect(() => {
     const onEvolutionMic = (event: Event) => { evolutionMicRef.current = evolutionMicActive(event); applyMicGate(); };
     window.addEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
-    return () => window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);
+    let waiting=false;
+    const off=observeClinicalVoice(()=>{
+      if(waiting&&!clinicalVoiceActive()&&voiceStatusRef.current==="connected")lastActivityAtRef.current=Date.now();
+      waiting=clinicalVoiceActive();
+      setClinicalWaiting(waiting);
+      applyMicGate();
+      if(clinicalVoiceActive())rescue.stop();
+      remoteStreamRef.current?.getAudioTracks().forEach(track=>{track.enabled=!clinicalVoiceActive()&&!chatOpenRef.current;});
+    });
+    return () => {off();window.removeEventListener(EVOLUTION_MIC_EVENT, onEvolutionMic);};
     // applyMicGate solo lee refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1568,7 +1579,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       // El chat permite leer y escribir durante 60 s, sin anular los límites de trabajo y crédito.
       if (chatOpenRef.current && !working && now-Math.max(connectedAtRef.current,lastActivityAtRef.current??0,lastWorkAtRef.current??0)<60000) return;
       const verdict = silenceVerdict({ now, startedAt: connectedAtRef.current, lastActivityAt: lastActivityAtRef.current, working, lastWorkAt: lastWorkAtRef.current, holdSeconds: 0, paused: uiPausedRef.current, reported: nizaVoiceAt !== null && lastToolFinishedRef.current !== null && nizaVoiceAt > lastToolFinishedRef.current, awaitingAnswer: awaitingAnswerRef.current || askedByVoiceRef.current, owesReport, owesReply, taskOpen, afterTool: lastToolFinishedRef.current !== null, startupRejected: startupRejectedRef.current });
-      if (!verdict.close) return;
+      if (!verdict.close || (clinicalVoiceActive() && verdict.reason!=="work_limit" && verdict.reason!=="startup_error")) return;
       recordSilenceCut(verdict.reason, now);
       setIdleNotice(verdict.reason === "startup_error" ? "Niza se desconectó tras un error de inicio sin voz. Vuelve a conectarla." : verdict.reason === "after_tool" ? "Niza se desactivó tras " + LIVE_ANSWER_IDLE_SECONDS + " segundos sin conversación después de la operación." : verdict.reason === "no_speech" ? NO_SPEECH_NOTICE : verdict.reason === "work_limit" ? WORK_LIMIT_NOTICE : verdict.reason === "unanswered" ? ANSWER_IDLE_NOTICE : verdict.reason === "no_report" ? REPORT_IDLE_NOTICE : verdict.reason === "task" ? TASK_OPEN_NOTICE : IDLE_NOTICE);
       finishSession();
@@ -1591,7 +1602,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const wakePlace = { phone: phoneWake, handsFreeScreen, visible: pageVisible };
   const wakeShown = wakeDevice !== "none" && wakeControlHere(wakePlace);
   // Even if usage confirmation failed, local listening can resume once the old transport is gone.
-  const wakeReady = !chatOpen && (voiceStatus === "idle" || voiceStatus === "closed" || ((voiceStatus === "unconfirmed" || voiceStatus === "error") && !sessionIdRef.current && !peerRef.current));
+  const wakeReady = !chatOpen && !clinicalWaiting && (voiceStatus === "idle" || voiceStatus === "closed" || ((voiceStatus === "unconfirmed" || voiceStatus === "error") && !sessionIdRef.current && !peerRef.current));
   const wake = useNizaWake(wakeDevice !== "none" && wakeListensHere(wakePlace) && wakeReady, () => { void startSession("wake"); }, releaseMicHold, true);
   const wakeListening = wakeReady && (wake.audioState === "listening" || wake.audioState === "sound");
   const claps = useNizaClapWake(wakeReady && pageVisible && wakeShown, () => { void startSession("wake"); }, voiceStatus);
@@ -1918,7 +1929,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             return;
           }
           remoteStreamRef.current = remote;
-          remote.getAudioTracks().forEach(track => { track.enabled = !chatOpenRef.current; });
+          remote.getAudioTracks().forEach(track => { track.enabled = !chatOpenRef.current && !clinicalVoiceActive(); });
           if (event.track.kind === "audio") voiceHaloRef.current?.attach(remote, paintVoiceHalo);
           if (!audioRef.current) return;
           audioRef.current.srcObject = remote;
@@ -2092,7 +2103,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       const speechSignal=new DispatchSignal();
       channel.addEventListener("close",()=>{readiness.current.notify();speechSignal.notify();});
       const recoveryScope=()=>JSON.stringify([handoffScope.current,screenRef.current?.patientId??null,navigationRevision()]);
-      const captureSessionValid=()=>!startsInChat&&channelRef.current===channel&&channel.readyState==="open"&&
+      const captureSessionValid=()=>!clinicalVoiceActive()&&!startsInChat&&channelRef.current===channel&&channel.readyState==="open"&&
         orchestratorRef.current.isCurrent(operationEpoch)&&voiceStatusRef.current==="connected"&&!chatOpenRef.current&&
         !textTransportRef.current&&!document.hidden&&!uiPausedRef.current&&!callResumeConfirmationPendingRef.current&&
         !quietQuestions.current?.speaking&&!priceAudio.current&&recoveryContext?.state==="running";
@@ -2345,6 +2356,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && incomingItem?.type === "function_call" && !handledCalls.has(incomingItem.call_id)) {
             const initialItem=routeEvolutionCall(incomingItem);
+            const clinicalTookVoice=trackClinicalVoice();
             const item=initialItem;
             if(item.name!=="select_engine")voiceCalls.add(item.name);
             handledCalls.add(initialItem.call_id);
@@ -3360,6 +3372,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }catch{return text;}
               };
               // Una pausa que llegó durante la espera invalida esta orden aunque ya se haya reanudado.
+              if(!taskStop&&!engineCall&&!retryReasoning&&voiceInput&&clinicalTookVoice()&&item.name!=="stop_ui_actions"){
+                observe("stop_queue","blocked");
+                taskStop={blocked:true,executed:false,message:"El motor de voz de SpeakDent tomó el control. No intervengas ni repitas esta orden."};
+              }
               if(!taskStop&&!engineCall&&!retryReasoning&&(policy.kind==="effect"||policy.kind==="draft")&&!uninterrupted()){
                 observe("stop_queue","blocked");
                 const cancelled={blocked:true,executed:false,message:"La pausa canceló esta operación. No se repitió al reanudar."};
@@ -5300,9 +5316,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
               }
               if(!mobileSession && !startsInChat){
-                if(guided || taskStop || retryReasoning || engineCall || outputAwaitsAnswer(output))rescue.stop();
+                if(clinicalTookVoice() || guided || taskStop || retryReasoning || engineCall || outputAwaitsAnswer(output))rescue.stop();
                 else output=await rescue.outcome(item.name,output,budgetTurnRef.current,()=>
-                  sameTurnAtCall() && screenRef.current?.patientId===patientAtCall && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
+                  !clinicalTookVoice() && sameTurnAtCall() && screenRef.current?.patientId===patientAtCall && !uiPausedRef.current && channelRef.current===channel && channel.readyState==="open" &&
                   orchestratorRef.current.isCurrent(operationEpoch) && voiceStatusRef.current==="connected" &&
                   handoffScope.current===originScope && !chatOpenRef.current, (reason)=>{
                     const search=item.name==="look_at_screen"||item.name==="list_buttons";
@@ -5659,7 +5675,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     now:()=>performance.now(),delay:(fn,ms)=>{window.setTimeout(fn,ms);},
                     active:()=>channelRef.current===channel&&peerRef.current===receiver&&channel.readyState==="open"&&
                       orchestratorRef.current.isCurrent(operationEpoch)&&voiceStatusRef.current==="connected"&&
-                      !chatOpenRef.current&&!document.hidden&&!uiPausedRef.current&&!evolutionMicRef.current&&
+                      !chatOpenRef.current&&!document.hidden&&!uiPausedRef.current&&!clinicalVoiceActive()&&!evolutionMicRef.current&&
                       !audioRef.current?.paused&&!!remoteStreamRef.current&&audioRef.current?.srcObject===remoteStreamRef.current,
                     interrupted:()=>professionalStarted||!!pendingCallsRef.current||
                       !!activeResponseIdsRef.current.size||!!voiceConfirmations.active(),
@@ -5958,7 +5974,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const statusLabel: Record<VoiceStatus, string> = {
     idle: "Listo para probar",
     starting: "Conectando con GPT-Live…",
-    connected: "GPT-Live está escuchando",
+    connected: clinicalWaiting ? "Niza en espera · motor de voz de SpeakDent activo" : "GPT-Live está escuchando",
     closing: "Cerrando y confirmando el consumo…",
     closed: "Sesión cerrada y consumo registrado",
     unconfirmed: "Cierre sin confirmación final",
@@ -6265,13 +6281,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         if(audio.srcObject!==remote||fault==="audio_output_clock"||fault==="audio_output_silent"){
           audio.srcObject=null;audio.srcObject=remote;
         }
-        remote.getAudioTracks().forEach(track=>{track.enabled=true;});
+        remote.getAudioTracks().forEach(track=>{track.enabled=!clinicalVoiceActive();});
         bindVoiceOutput(audio,remote);syncVoiceOutput();
         if(audio.volume===0)audio.volume=1;
         if(!voiceOutputAmplified())audio.muted=false;
       },
       stalled:notice=>{
-        if(workingNow()||draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||blockingDialog(document)||evolutionMicRef.current||document.hidden||chatOpenRef.current)return;
+        if(workingNow()||draftRef.current||saving.current||liveDictationBridge.isReviewOpen()||blockingDialog(document)||clinicalVoiceActive()||evolutionMicRef.current||document.hidden||chatOpenRef.current)return;
         if(voiceStatusRef.current!=="connected")return;
         finishSession();
         setError(notice==="mic"?"Se cerró la sesión porque el micrófono seguía interrumpido. Toca Hablar para volver a conectar.":notice==="connection"?"Se cerró la conexión interrumpida. Toca Hablar para volver a conectar.":"Se cerró la sesión porque la voz seguía interrumpida. Toca Hablar para volver a conectar.");
@@ -6328,7 +6344,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       let remembered: NizaMode | null = null;
       try { remembered = storedNizaMode(window.localStorage.getItem(NIZA_MODE_KEY), window.localStorage.getItem(LEGACY_NIZA_MODE_KEY)); } catch { /* sin almacenamiento */ }
       const homeMode = startupNizaMode({ visit: null, stored: remembered, installed, phone });
-      const protectedWork = !!draftRef.current || saving.current || handoffInProgress.current || evolutionMicRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || !!blockingDialog(document);
+      const protectedWork = !!draftRef.current || saving.current || handoffInProgress.current || clinicalVoiceActive() || evolutionMicRef.current || liveDictationBridge.isReviewOpen() || liveDictationBridge.isSaving(screenRef.current?.patientId) || !!blockingDialog(document);
       if (hiddenAt && !handoffInProgress.current && shouldRelaunchNiza({ installed: handsFreeHome && homeMode === "manos", hiddenMs: Date.now() - hiddenAt, nizaOpen: sessionOpenRef.current || voiceStatusRef.current === "starting" || voiceStatusRef.current === "closing", phone, installedPhoneHome: installed && screenRef.current?.section === "Inicio", protectedWork })) {
         if (phone) phoneVisitModeRef.current = null;
         try { window.sessionStorage.removeItem(NIZA_VISIT_MODE_KEY); } catch { /* nada */ }

@@ -1,3 +1,4 @@
+import { claimClinicalVoice, observeClinicalVoice, clinicalVoiceActive, trackClinicalVoice, speakClinical } from "../lib/clinical-voice-owner.ts";
 import { runLiveUi } from "../lib/live-ui.ts";
 import { runLiveComputer } from "../lib/live-computer.ts";
 import { VisualRescue } from "../lib/live-visual-rescue.ts";
@@ -61,6 +62,28 @@ export async function checkAdaptiveVision(){
     } finally {
       disconnect();sessionStorage.removeItem(guideKey);sessionStorage.removeItem(runKey);
     }
+    const changes=[];
+    const off=observeClinicalVoice(()=>changes.push(clinicalVoiceActive()));
+    const pending=trackClinicalVoice();
+    const done=claimClinicalVoice();
+    const utterance=new EventTarget();
+    speakClinical({speak(){}},utterance);
+    done();
+    check(clinicalVoiceActive(),"La lectura todavía tiene la voz");
+    utterance.dispatchEvent(new Event("end"));
+    off();
+    check(pending() && !clinicalVoiceActive() && changes.join()==="false,true,true,false","Espera o reanudación incorrecta");
+    // 4d635668. La opacidad vive en la escena, la medición en el examen.
+    host.innerHTML='<div role="dialog" aria-modal="true"><input type="range" data-perio-opacity="" value="72"><button aria-label="Cerrar ventana periodontal">Cerrar</button></div>';
+    const layer=host.firstElementChild;
+    layer.querySelector("button").onclick=()=>layer.remove();
+    const closed=await runLiveUi("close_window",{});
+    check(closed.closed && !layer.isConnected,"No se cerró la vista periodontal");
+    host.append(layer);
+    const edit=document.createElement("input");
+    edit.value="3";layer.append(edit);
+    const protectedResult=await runLiveUi("close_window",{});
+    check(protectedResult.needsVoiceConfirmation && layer.isConnected,"Una medición en edición debe protegerse");
     return true;
   } finally { rescue.stop(); host.remove(); }
 }
