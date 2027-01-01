@@ -4824,7 +4824,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     clinicalMeasure?.step("post_read",summary.verified?"ok":results.some(v=>v && typeof v==="object" && "verificationFailed" in v && v.verificationFailed===true)?"failed":"uncertain");
                     if(summary.verified&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)
                       clinicalContext.current.remember(chartArgs.patientId,plan.actions.map(a=>a.args),"odontograma verificado");
-                    setNavigationMessage(summary.failed.length ? "Algunas piezas no se guardaron." : "Odontograma actualizado.");
+                    setNavigationMessage(summary.failed.length ? "Algunas piezas no se guardaron." : verifiedMark(summary) ? "Odontograma actualizado." : "Revisa el odontograma.");
                     output = JSON.stringify({ ...summary, marked: plan.lines });
                   }
                 } else if (item.name === "show_app" && mobileSession && !mobileDisplayRequestRef.current) {
