@@ -4784,7 +4784,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         canCommit: () => uninterrupted() && (accepted ? reviewStands() : !declinesHere()) }), v => v.saved === true ? "ok" : v.verificationFailed === true ? "uncertain" : "blocked");
                   if (typeof result.total === "number") clinicalMeasure?.marks(result.total, result.total, typeof result.applied === "number" ? result.applied : null);
                   if (result.verified === true) trace.add("post_read", "ok");
-                  setNavigationMessage(result.saved === true ? "Odontograma actualizado." : "Revisa el odontograma.");
+                  setNavigationMessage(result.saved === true && result.verified === true && (result.total==null||result.total===result.applied) ? "Odontograma actualizado." : "Revisa el odontograma.");
                   // Falló la lectura antes de escribir: las piezas siguen listas y se ofrecen de nuevo, sin dictarlas otra vez.
                   const again = result.retry === true && !stopLedgerRef.current.stopped && !declinesHere() ? askVoiceConfirmation(item.name, step.args, step.question) : undefined;
                   if (again) dictatedChart = { ...step, id: again.confirmationId };

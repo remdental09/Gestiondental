@@ -29,3 +29,12 @@ test("El cierre de voz no borra una contradicción y el parcial estable no impid
  }
  assert.ok(!pendingClinicalSpeech("look_at_screen",false,true,false,false));
 });
+
+import {checkedAnnouncement} from "../lib/niza-receipts.ts";
+test("Una evolución no acredita una marca y una marca parcial no se anuncia como verificada",()=>{
+ const reply=(name,v)=>JSON.parse(checkedAnnouncement(name,JSON.stringify({patientId:1,saved:true,verified:true,...v}),{patientId:1}));
+ assert.match(reply("save_clinical_review",{}).announcement,/únicamente la evolución/);
+ assert.match(reply("mark_teeth",{applied:1,total:1}).announcement,/únicamente la marca/);
+ for(const v of [{applied:1,total:2},{patientId:2},{uncertain:true},{verified:false}])
+   assert.match(reply("mark_teeth",v).announcement,/No anuncies/);
+});
