@@ -2541,11 +2541,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 catch { return false; }
               })();
               const mailContext=()=>({scope:originScope,pause:pauseAtCall,turn:budgetTurnRef.current,patient:patientAtCall});
-          const mailRoute=!listOrder&&!lateRecover&&input&&currentOrder&&
-            (startsInChat||budgetTranscriptFinalRef.current)&&!transcriptFreshRef.current&&
+          const budgetMailCurrent=()=>turnIsCurrent()&&!responseOutdated()&&!inputTurns.finalContradicted()&&
             !uiPausedRef.current&&!clinicalTookVoice()&&uninterrupted()&&
-            originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId
-            ?mailHandoff.route(initialItem.name,input,utteranceRef.current,mailContext()):undefined;
+            originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId;
+          const mailOrder=()=>budgetMailCurrent()&&(startsInChat||budgetTranscriptFinalRef.current)&&
+            !transcriptFreshRef.current?utteranceRef.current:"";
+          const mailRoute=!listOrder&&!lateRecover&&input&&budgetMailCurrent()
+            ?mailHandoff.route(initialItem.name,input,mailOrder(),mailContext()):undefined;
           const resumeMail=mailRoute&&mailRoute!=="stop"?mailRoute:undefined;
           const item=resumeMail?{...initialItem,name:"prepare_budget_email",arguments:JSON.stringify(resumeMail)}:listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:lateRecover?{...initialItem,name:"save_budget_draft"}:initialItem;
               if(initialItem.name!==item.name){
@@ -3556,7 +3558,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const budgetAction:typeof onBudgetAction=budgetActionRef.current?
                 (name,args,tariff,approved,protocolRows,previewCurrent)=>budgetActionRef.current!(name,args,tariff,approved,protocolRows,previewCurrent,budgetRequest):undefined;
               const offerBudgetEmail=async(patientId:number,budgetId:number,continuing=()=>true)=>{
-                const active=()=>continuing()&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                const currentMail=mailOrder();
+              const active=()=>continuing()&&(!resumeMail||!!currentMail&&mailOrder()===currentMail)&&
+                orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+              if(resumeMail&&!active())return {ok:false,sent:false,message:"Cambió la orden. No se preparó el correo."};
                 if(!activeBudgetDelivery()||activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId){
                   const prepared=await budgetAction?.("prepare_budget_email",{patientId,budgetId});
                   if(!active()||prepared?.prepared!==true||typeof prepared.reviewId!=="string")return prepared??{ok:false,sent:false,message:"No se pudo preparar el correo."};
@@ -5262,7 +5267,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               if(!taskStop&&!retryReasoning&&!engineCall&&!duplicate){
-                output=checkedAnnouncement(item.name,output,callArgs);
+                if(item.name==="manage_clinic_operations"&&!serverReturned)
+              output=mailHandoff.afterAdminFailure(output,mailOrder(),mailContext());
+            output=checkedAnnouncement(item.name,output,callArgs);
                 output=closeDispatch(output,receiptPatient,reservation&&"finish" in reservation?reservation:undefined);
                 if(turnIsCurrent())dictationAnnouncements.current.observe(budgetTurnRef.current,item.name,output);
                 if(turnIsCurrent())announcements.current.observe(budgetTurnRef.current,item.name,output,callArgs);

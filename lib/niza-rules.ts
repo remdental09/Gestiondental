@@ -58,6 +58,14 @@ export const NIZA_RULE_KINDS: Record<NizaRuleKind, string> = {
 const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuestos y las recetas, di el folio una sola vez al confirmar el guardado verificado. Si el profesional ya dijo el folio, no lo repitas. En los pasos siguientes di solo la acción o el estado, sin leer el número ni los identificadores internos de las herramientas. Repite el folio únicamente si te lo piden, cambió o hace falta distinguir documentos.";
 
 export const NIZA_RULES: NizaRule[] = [
+  {
+    id:"presupuesto-correo-continuidad",tipo:"motor",motores:"presupuestos",
+    orden:["al correo del paciente","enviaselo por correo"],ejemplo:"Envíalo al correo del paciente",
+    regla:"Conserva el budgetId verificado al cambiar de motor. Para enviarlo usa prepare_budget_email y espera el sí. No repitas listas ni uses gestión administrativa.",
+    codigo:{archivo:"lib/niza-budget-coordinator.ts",contiene:"class BudgetMailHandoff"},
+    origen:{fecha:"2027-01-01",pr:1348,motivo:"Tras guardar, doce lecturas y un desvío administrativo dejaron el correo sin preparar. En móvil se agotó la espera de carga y hubo discrepancias de transcripción."},
+    prueba:"tests/niza-budget-mail-handoff.test.mjs",estado:"vigente",
+  },
   {"id":"demostracion-aprobada","tipo":"motor","motores":"directo","orden":["iniciar demostracion","observa como hago"],"ejemplo":"Niza, observa cómo hago este presupuesto y aprende","regla":"La guía aprobada es permanente. Compara el recorrido sin ejecutarlo. Una coincidencia no autoriza acciones ni certifica datos.","codigo":{"archivo":"lib/niza-demonstration.ts","contiene":"latestReplay"},"origen":{"fecha":"2026-12-31","motivo":"Recorridos 4d635668, 0f07084b y dbc24fe8. Solicitud de navegación web verificable con interrupción y aprendizaje."},"prueba":"tests/niza-guide-replay.test.mjs","estado":"vigente"},
   {"id":"continuidad-interrumpida","tipo":"comportamiento","motores":"directo","orden":["retoma la tarea"],"ejemplo":"Retoma la tarea","regla":"Detén la espera. Retoma desde el último paso probado. Si hubo una acción, comprueba su resultado sin repetirla.","codigo":{"archivo":"lib/live-ui-wait.ts","contiene":"interruptUiWaits"},"origen":{"fecha":"2026-12-31","motivo":"Recorridos 4d635668, 0f07084b y dbc24fe8. Solicitud de navegación web verificable con interrupción y aprendizaje."},"prueba":"tests/niza-web-continuity.test.mjs","estado":"vigente"},
   {"id":"rescate-visual-adaptativo","tipo":"clic-espera","motores":"directo","orden":["verifica la pantalla"],"ejemplo":"Verifica la pantalla","regla":"Opera directamente. Ante obstáculos revisa la interfaz y renueva referencias sin repetir acciones. Solo con permiso usa vídeo. Verifica el resultado.","codigo":{"archivo":"lib/live-dom-rescue.ts","contiene":"observeDomRescue"},"origen":{"fecha":"2026-12-31","motivo":"Recorridos 4d635668, 0f07084b y dbc24fe8. Solicitud de navegación web verificable con interrupción y aprendizaje."},"prueba":"scripts/check-niza-dom-recovery.mjs","estado":"vigente"},
@@ -1656,7 +1664,7 @@ export const NIZA_RULES: NizaRule[] = [
     id: "presupuesto-comprobante-unico", tipo: "motor", motores: "presupuestos",
     orden: ["presupuesto", "cotizacion"], ejemplo: "Envía el presupuesto",
     regla: "Consulta de arancel sin editar. Si priceProposed, usa la pregunta y sus argumentos exactos. Anuncia guardado solo con saved y verified. Anuncia el envío solo con sent y receiptVerified.",
-    capaVoz:"Anuncia solo lo verificado. Envío exige sent y receiptVerified.",
+    capaVoz:"Anuncia solo lo verificado. Envío exige sent, receiptVerified y receiptId del mismo presupuesto.",
     codigo: { archivo: "lib/niza-receipts.ts", contiene: "export function checkedAnnouncement" },
     origen: { fecha: "2026-12-30", motivo: "En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante." },
     prueba: "tests/niza-control-unico.test.mjs", estado: "vigente",

@@ -24,7 +24,9 @@ test("registro: cada id guardado sigue en el registro; una regla se retira, no s
 test("registro: toda regla está tipificada, con origen y prueba que existe; las retiradas explican por qué", () => {
   for (const rule of NIZA_RULES) {
     assert.ok(rule.tipo in NIZA_RULE_KINDS, rule.id + ": tipo");
-    assert.match(rule.origen.fecha, /^2026-\d\d-\d\d$/, rule.id + ": fecha");
+    assert.match(rule.origen.fecha, /^20\d{2}-\d{2}-\d{2}$/, rule.id + ": fecha");
+    assert.ok(rule.origen.fecha >= "2026-01-01",rule.id + ": fecha de origen");
+    assert.equal(new Date(rule.origen.fecha+"T00:00:00Z").toISOString().slice(0,10),rule.origen.fecha,rule.id + ": fecha válida");
     assert.ok(rule.origen.motivo.length > 15, rule.id + ": motivo");
     assert.ok(existsSync(new URL("../" + rule.prueba, import.meta.url)), rule.id + ": no existe " + rule.prueba);
     assert.ok(rule.regla.length > 20 && rule.orden.length && rule.ejemplo, rule.id);

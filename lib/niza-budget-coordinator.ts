@@ -52,12 +52,28 @@ export class BudgetMailHandoff {
     this.last={...c,patientId:result.patientId as number,budgetId:result.budgetId as number,until:now+120000};
   }
   offered(turn:number){if(this.last)this.last.attempt=turn;}
+  private matches(c:Context,now:number){
+    const last=this.last;
+    return !!last&&last.scope===c.scope&&last.pause===c.pause&&now<=last.until&&
+      c.turn>=last.turn&&c.turn<=last.turn+1&&(c.patient==null||last.patientId===c.patient);
+  }
+  afterAdminFailure(output:string,text:string,c:Context,now=Date.now()){
+    if(!this.matches(c,now)||!this.last||this.last.attempt===c.turn||
+      !(sendOrder(text)||combinedOrder(text)))return output;
+    try{
+      const result=JSON.parse(output);
+      if(!result||result.uncertain||result.executed||result.pending||result.needsVoiceConfirmation||
+        !(result.ok===false||result.blocked||result.error))return output;
+      return JSON.stringify({...result,nextStep:{action:"prepare_budget_email",
+        arguments:{patientId:this.last.patientId,budgetId:this.last.budgetId},
+        message:"Retoma el correo del presupuesto verificado. Espera la confirmación. No repitas gestión ni listas."}});
+    }catch{return output;}
+  }
   route(name:string,args:Data,text:string,c:Context,now=Date.now()){
     const epoch=[c.scope,c.pause,c.turn,c.patient].join("/");
     if(epoch!==this.epoch){this.epoch=epoch;this.reads.clear();}
     const last=this.last;
-    if(last&&(last.scope!==c.scope||last.pause!==c.pause||now>last.until||
-        c.turn<last.turn||c.turn>last.turn+1||c.patient!=null&&last.patientId!==c.patient||
+    if(last&&(!this.matches(c,now)||
         args.patientId!=null&&last.patientId!==args.patientId||args.budgetId!=null&&last.budgetId!==args.budgetId||
         /^(?:make_budget|send_budget_email|(?:save|discard|edit|open|resume|show)_budget_draft|open_patient_record|preview_budget_pdf)$/.test(name))){
       this.last=undefined;
@@ -65,14 +81,14 @@ export class BudgetMailHandoff {
     }
     if(!lookup(name))return;
     // Únicamente las consultas genéricas. Una lista filtrada puede buscar otro documento.
-    if(Object.keys(args).some(k=>!["patientId","limit","offset"].includes(k))||args.offset)return;
-    if(last&&this.last&&c.turn>=last.turn&&(sendOrder(text)||
+    if(Object.keys(args).some(k=>!["patientId","budgetId","limit","offset"].includes(k))||args.offset)return;
+    if(last&&this.last&&(sendOrder(text)||
       combinedOrder(text))){
       if(last.attempt===c.turn)return "stop";
       this.offered(c.turn);
       return {patientId:last.patientId,budgetId:last.budgetId};
     }
-    const key=JSON.stringify([name,args.patientId,args.limit,args.offset]);
+    const key=JSON.stringify([name,args.patientId,args.budgetId,args.limit,args.offset]);
     const n=this.reads.get(key)??0;
     if(n>=2)return "stop";
     this.reads.set(key,n+1);

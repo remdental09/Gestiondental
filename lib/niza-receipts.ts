@@ -59,6 +59,7 @@ export class BudgetAnnouncements {
   }
   observe(turn:number,name:string,output:string,request:Data){
     if(!["make_budget","save_budget_draft","send_budget_email","prepare_budget_email","edit_budget_draft","list_patient_budgets","list_budget_drafts"].includes(name))return;
+    if(turn<this.turn)return;
     if(turn!==this.turn)this.begin(turn,"");
     if(name==="send_budget_email"||name==="prepare_budget_email"||name==="make_budget"||name==="save_budget_draft")this.sent=false;
     this.budget=true;

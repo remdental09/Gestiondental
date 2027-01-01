@@ -36,6 +36,17 @@ test("no trasladar permisos ni reutilizar referencias dudosas",()=>{
     assert.equal(h.route(name,{},order,context,2),undefined);
   }
 });
+test("un fallo administrativo orienta a preparar, nunca a ejecutar ni a repetir",()=>{
+  const h=saved();
+  const fail='{"ok":false}';
+  assert.deepEqual(JSON.parse(h.afterAdminFailure(fail,order,context,1)).nextStep,
+    {action:"prepare_budget_email",arguments:target,message:"Retoma el correo del presupuesto verificado. Espera la confirmación. No repitas gestión ni listas."});
+  assert.equal(h.afterAdminFailure(fail,"No lo envíes",context,1),fail);
+  assert.equal(h.afterAdminFailure(fail,order,{...context,patient:12},1),fail);
+  const unknown='{"ok":false,"uncertain":true}';
+  assert.equal(h.afterAdminFailure(unknown,order,context,1),unknown);
+  assert.deepEqual(h.route(name,target,order,context,1),target);
+});
 test("sin orden de envío se limitan solo lecturas repetidas en el mismo turno",()=>{
   const h=saved();
   for(const expected of [undefined,undefined,"stop"])assert.equal(h.route(name,{},"Lista",context,2),expected);
@@ -52,6 +63,9 @@ test("la aceptación se acredita por comprobante válido, mismo presupuesto y pa
   }
   a.observe(2,"send_budget_email",JSON.stringify(proof),target);
   assert.equal(a.reply(2,text),text);
+  a.begin(3,"Envía el presupuesto");
+  a.observe(2,"send_budget_email",JSON.stringify(proof),target);
+  assert.ok(a.mailCorrection(3,"Enviado."));
   assert.equal(a.mailCorrection(3,"¿Envío el presupuesto?"),undefined);
   assert.equal(a.mailCorrection(3,"No se envió el presupuesto."),undefined);
 });

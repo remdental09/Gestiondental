@@ -196,5 +196,6 @@
   "chat-mensaje-hablado",
   "chat-conexion-cortada",
   "ruido-no-es-conversacion",
-  "presupuesto-continuidad-editor"
+  "presupuesto-continuidad-editor",
+  "presupuesto-correo-continuidad"
 ]
