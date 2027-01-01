@@ -19,7 +19,7 @@ export const liveScreenNames = new Set(["get_screen_state"]);
 
 export const liveScreenFunctions = [{
   type: "function" as const, name: "get_screen_state", strict: false,
-  description: "Consulta primero domView para ubicar los controles de la vista activa. Es parcial y no prueba que una acción tuvo éxito. Dice qué hay en la pantalla de SpeakDent ahora: sección, pestaña y ficha abiertas, diálogo abierto, campos obligatorios vacíos o con error (pendingFields) y avisos (alerts); con un formulario abierto, form trae todas sus cajas, casillas y botones. Úsala antes de actuar si no sabes dónde está el profesional, y después de llenar un formulario para ver qué falta. No cambia nada.",
+  description: "Lee sección, pestaña, ficha, diálogo y formulario (form). Usa primero domView (controles parciales). Revisa pendingFields y alerts al completar. No modifica ni acredita guardado.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
 }];
 
