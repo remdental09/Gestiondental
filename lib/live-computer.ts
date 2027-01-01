@@ -1,5 +1,5 @@
 import { trackUiInterrupt, waitForUiMatch } from "./live-ui-wait.ts";
-import { observeDomRescue } from "./live-dom-rescue.ts";
+import { domTargetChanged, observeDomRescue } from "./live-dom-rescue.ts";
 import type { UiIssue } from "./niza-ui-diagnosis.ts";
 import { controlProof, watchToggle } from "./niza-ui-proof.ts";
 import { DIALOG_CLOSE, isCloseLabel } from "./live-cleanup.ts";
@@ -448,6 +448,8 @@ function findTarget(args: Record<string, unknown>, accept: (el: HTMLElement) => 
       received = { url: location.pathname + location.search, dialog: layerTitle(), lines: new Set(shot.lines) };
       return { error: { done: false, view: [...viewHead(), ...shot.lines], message: `«${args.ref}» ya no está en pantalla (la pantalla cambió). En view está la pantalla de ahora: elige ahí y repite.` } };
     }
+    if(domTargetChanged(args.ref,current))return {error:{done:false,uiIssue:"ui_stale",
+      message:"La referencia ya no coincide con el control observado. Consulta la pantalla antes de actuar."}};
     const note = refNote(args.ref);
     const target = current;
     if (!accept(target) || !scopes().some(root => root.contains(target)) || own(target) ||
@@ -687,7 +689,7 @@ async function click(args: Record<string, unknown>, approved: boolean): Promise<
   if (!args.hover) {
     // En el computador el puntero de Niza llega antes de pulsar; si en ese instante cambió la pantalla, no se pulsa.
     if (!await showAct(el, "click")) return { done: false, pressed: false, uiIssue:"human_stop", message: "El profesional te detuvo antes de pulsar: no hice clic. Espera su próxima indicación." };
-    if (!el.isConnected || !visible(el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
+    if (!el.isConnected || !visible(el) || domTargetChanged(args.ref,el)) return {done:false,pressed:false,uiIssue:"ui_stale",message:"La pantalla cambió antes de pulsar. Revisa con look_at_screen."};
     const front=activeDialog();
     if(front&&!front.contains(el)&&!openPanel()?.contains(el))return {done:false,pressed:false,uiIssue:"ui_covered",message:"Otra ventana cubre el control. Revisa la ventana activa."};
     if(guardedClose(el,elementLabel(el)))return useWindowClose;
@@ -977,7 +979,7 @@ async function choose(args: Record<string, unknown>): Promise<ComputerResult> {
 export async function runLiveComputer(name: string, args: Record<string, unknown>, approved = false): Promise<ComputerResult> {
   const interrupted=trackUiInterrupt();
   const result=await executeComputer(name,args,approved);
-  return approved ? result : observeDomRescue(name,args,result,activeDialog,interrupted,(ref,label)=>{
+  return approved ? result : observeDomRescue(name,args,result,()=>openPanel() ?? activeDialog(),interrupted,(ref,label)=>{
     // Misma búsqueda y ámbito que la orden original, incluidos los controles fuera de vista.
     const el=elementForRef(ref);
     if(!el || args.context || args.kind && args.kind!=="control" && args.kind!=="any" ||

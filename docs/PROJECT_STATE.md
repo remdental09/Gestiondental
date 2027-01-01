@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Percepción de pantalla por DOM · 1 de enero de 2027
+
+El estado habitual de Niza en SpeakDent web incluye una vista parcial de hasta ocho controles visibles del panel, diálogo o página activa. Las referencias se leen de nuevo con cada consulta. Las operaciones directas siguen usando sus comprobaciones de servidor. La lectura de pantalla no acredita que se haya guardado un cambio. Si la búsqueda falla, se vuelve a inspeccionar el DOM. El vídeo de pestaña es opcional, requiere autorización y se reserva para obstáculos sin resolver. Ceder la voz interrumpe el vídeo. Diagnóstico diferencia lectura de controles, rescate y fotogramas. GPT-Live 1.2 se mantiene.
+
 ## Continuidad web de Niza · 1 de enero de 2027
 
 GPT-Live 1.2 conserva la espera local sin temporizador de inactividad del proveedor. El rescate autorizado observa el obstáculo durante la operación y limita el vídeo de una pestaña estática a un fotograma por segundo cuando el navegador lo admite. Una referencia recuperada no equivale a una acción. Interrumpir invalida las esperas de pantalla. La comparación automática de guías aprobadas en Simulación valida transiciones de interfaz sin ejecutar escrituras ni certificar valores clínicos.

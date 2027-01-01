@@ -1,3 +1,4 @@
+import {clinicalVoiceActive, observeClinicalVoice} from "./clinical-voice-owner.ts";
 import {adaptWebVideo,waitVideo} from "./live-web-video.ts";
 import type {VisualBackup} from "./niza-visual-backup.ts";
 import { desktopBridge, desktopFrames } from "./live-desktop-video.ts";
@@ -94,6 +95,7 @@ export class VisualRescue {
   private video?:RTCRtpTransceiver;
   private timer?:ReturnType<typeof setTimeout>;
   private unwatch?:()=>void;
+  private releaseVoiceWatch?:()=>void;
   private videoWait?:AbortController;
   private stopAdapting?:()=>void;
   private key="";
@@ -181,6 +183,7 @@ export class VisualRescue {
   stop(status:"unresolved"|"retry_ok"|"rescue_timeout"="unresolved"){
     this.videoWait?.abort();this.videoWait=undefined;
     this.stopAdapting?.();this.stopAdapting=undefined;
+    this.releaseVoiceWatch?.();this.releaseVoiceWatch=undefined;
     this.unwatch?.();this.unwatch=undefined;
     const incident=this.incident;
     this.incident=undefined;
@@ -238,7 +241,7 @@ export class VisualRescue {
     args?:Record<string,unknown>, lookup?:Lookup):Promise<string>{
     try{
       const result=JSON.parse(output) as Outcome;
-      if(!result||!current()){this.stop();return output;}
+      if(!result||!current()||clinicalVoiceActive()){this.stop();return output;}
       const query=typeof args?.query==="string"?args.query.trim():"";
       const filtered=!!query&&!args?.expect&&/[\p{L}\p{N}]/u.test(query);
       if(tool==="list_buttons"&&filtered&&[result.buttons,result.fields,result.selects].every(v=>Array.isArray(v)&&!v.length))
@@ -276,6 +279,13 @@ export class VisualRescue {
       const map=result.domRescue as {controls?:unknown;recoveredRef?:unknown}|undefined;
       // La nueva referencia aún requiere comprobación, sin emitir vídeo ni repetir la acción.
       if(typeof map?.recoveredRef==="string" && Array.isArray(map.controls)){this.stop();return output;}
+      // El DOM ya identificó el control o explicó por qué no es accionable.
+      // La imagen nunca desambigua por sí sola ni vence un control deshabilitado.
+      if(obstacle && Array.isArray(map?.controls) && map.controls.some(c=>
+        c?.matches===true || (typeof args?.ref==="string" && c?.ref===args.ref))){
+        this.stop();
+        return output;
+      }
       if(reason==="ui_missing" && lookup && tool!=="scroll_to_element" && !this.live){
         // Un diálogo que aparece tras un clic puede estar en animación.
         // Releer una vez la referencia antes de iniciar el rescate, sin otro clic.
@@ -304,7 +314,7 @@ export class VisualRescue {
       if((!this.video&&!this.backup?.authorized())||(!source&&!bridge))return output;
       if(bridge&&this.state!=="desktopReady"&&!this.live){this.stop();return output;}
       const valid=()=>source?this.valid(source)&&(!this.combined||this.backup?.authorized()===true):!!bridge&&this.bridge===bridge&&document.hasFocus();
-      if(privateSurface()||!current()||!valid()){this.stop();return output;}
+      if(privateSurface()||clinicalVoiceActive()||!current()||!valid()){this.stop();return output;}
       if(this.live){
         if(!observations.has(tool)||result.needsVoiceConfirmation||result.blocked||result.error||turn!==this.usedTurn)this.stop();
         return output;
@@ -317,7 +327,8 @@ export class VisualRescue {
       const track=frames?.track??source!.clone();
       this.live=track;
       const {signal}=this.videoWait=new AbortController();
-      const safe=()=>this.live===track&&current()&&!privateSurface()&&valid()&&track.readyState==="live";
+      this.releaseVoiceWatch=observeClinicalVoice(()=>{if(clinicalVoiceActive()&&this.live===track)this.stop();});
+      const safe=()=>this.live===track&&!clinicalVoiceActive()&&current()&&!privateSurface()&&valid()&&track.readyState==="live";
       this.unwatch=monitorSurface(safe,()=>{if(this.live===track)this.stop();});
       this.set("sharing");
       track.addEventListener("ended",()=>{if(this.live===track)this.stop();},{once:true});

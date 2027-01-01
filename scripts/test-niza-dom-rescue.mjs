@@ -10,7 +10,9 @@ const bundle = await build({
     import {checkWebContinuity} from "./scripts/check-niza-web-continuity.mjs";
     Object.assign(window,{checkDomRecovery,checkWebContinuity});
     import {runLiveComputer} from "./lib/live-computer";
-    import {runLiveUi} from "./lib/live-ui";
+    import {runLiveUi,readScreenDetails} from "./lib/live-ui";
+    import {liveScreenState} from "./lib/live-screen";
+    window.normalView=()=>liveScreenState({section:"prueba"},readScreenDetails()).domView;
     import {claimClinicalVoice} from "./lib/clinical-voice-owner";
     import {elementForRef} from "./lib/live-refs";
     Object.assign(window,{runLiveComputer,runLiveUi,claimClinicalVoice,elementForRef});
@@ -34,6 +36,7 @@ try {
       let clicks=0, captures=0;
       document.addEventListener("click",()=>clicks++);
       Object.defineProperty(navigator,"mediaDevices",{value:{getDisplayMedia(){captures++;throw Error("No pedir video");}}});
+      const initial=window.normalView();
       const ask=()=>window.runLiveComputer("look_at_screen",{query:"inexistente"});
       const result=await ask();
       const map=result.domRescue;
@@ -42,16 +45,21 @@ try {
       const list=await window.runLiveUi("list_buttons",{query:"inexistente"});
       const ok=await window.runLiveComputer("find_ui_element",{query:"Cerrar ventana periodontal"});
       const release=window.claimClinicalVoice();
-      const paused=await ask();release();
+      const paused=await ask(), suppressed=!window.normalView();release();
       const section=document.querySelector("section");
       section.setAttribute("data-niza-private","");
-      const blocked=await ask();section.removeAttribute("data-niza-private");
+      const blocked=await ask(), privateView=!window.normalView();section.removeAttribute("data-niza-private");
       section.querySelector("#close").remove();
       const updated=await ask();
-      return {map,identified,list:!!list.domRescue,without:[ok,paused,blocked].every(x=>!x.domRescue),
+      return {initial,suppressed,privateView,map,identified,list:!!list.domRescue,without:[ok,paused,blocked].every(x=>!x.domRescue),
         stale:!!updated.domRescue&&!updated.domRescue.controls.some(c=>c.ref===close?.ref),
         clicks,captures,original:result.uiIssue,draft:document.querySelector("input").value};
     });
+    assert.ok(data.suppressed && data.privateView);
+    assert.equal(data.initial.scope,"ventana activa");
+    assert.ok(data.initial.controls.some(c=>c.control==="cerrar ventana periodontal"&&c.ref));
+    assert.ok(data.initial.controls.some(c=>c.control==="guardar"&&c.state==="deshabilitado"&&!c.ref));
+    assert.doesNotMatch(JSON.stringify(data.initial),/confidencial|123456|agenda|cancelar|listo|salir|editar/i);
     assert.equal(data.map?.scope,"ventana activa");
     assert.ok(data.identified && data.list && data.without && data.stale);
     assert.equal(data.original,"ui_missing");
@@ -65,6 +73,36 @@ try {
     }
     console.log("OK rescate DOM",profile,data.map.controls.length);
     await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1">');
+    const modules=await page.evaluate(async()=>{
+      const results=[];
+      for(const label of ["Agenda","Presupuestos","Odontograma","Periodontograma","Imágenes","Pagos","Recetas","Configuración","Dictar nueva evolución"]){
+        const button=document.createElement("button");
+        button.textContent=label;
+        document.body.replaceChildren(button);
+        const view=window.normalView();
+        const ref=view?.controls[0]?.ref;
+        if(!ref||window.elementForRef(ref)!==button||view.scope!=="vista actual")throw Error(label);
+        results.push(ref);
+      }
+      let clicks=0;
+      const current=document.querySelector("button");
+      current.onclick=()=>clicks++;
+      current.textContent="Guardar";
+      const stale=await window.runLiveComputer("click",{ref:results.at(-1)});
+      document.body.innerHTML='<label for="money">Precio</label><input id="money" value="789321"><div role="menu" id="panel" style="position:fixed;top:80px;background:white"><button role="menuitem">Imprimir</button></div><button aria-expanded="true" aria-controls="panel">Menú</button>';
+      const menu=window.normalView();
+      document.querySelector("#panel").remove();
+      const field=window.normalView();
+      document.body.replaceChildren();
+      return {count:new Set(results).size,stale:stale.uiIssue,clicks,menu,field};
+    });
+    assert.equal(modules.count,9);
+    assert.equal(modules.stale,"ui_stale");
+    assert.equal(modules.clicks,0);
+    assert.deepEqual(modules.menu.controls.map(c=>c.control),["imprimir"]);
+    assert.ok(modules.field.controls.some(c=>c.control==="precio" && c.ref));
+    assert.doesNotMatch(JSON.stringify(modules.field),/789321/);
+    console.log("OK DOM principal",profile,modules.count,"vistas, menú, referencia obsoleta sin clic");
     await page.evaluate(()=>window.checkDomRecovery());
     await page.evaluate(()=>window.checkWebContinuity());
     console.log("OK interrupción y reanudación web",profile);

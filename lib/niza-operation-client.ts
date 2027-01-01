@@ -269,6 +269,8 @@ export class Measure {
       const tool=this.packet.tool;
       const status=v.httpStatus??v.status;
       if(typeof status==="number"&&status>=400&&status<600)this.step("http",status>=500?"http_5xx":"http_4xx");
+      const view=v.domView??v.state?.domView;
+      if(Array.isArray(view?.controls) && view.controls.length)this.step("dom_view","ok");
       if(Array.isArray(v.domRescue?.controls) && v.domRescue.controls.length) this.step("dom_rescue","ok");
       const finding=uiDiagnosis(tool,v,(stage,code)=>this.step(stage,code));
       if(finding){

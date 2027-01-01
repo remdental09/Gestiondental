@@ -1,4 +1,5 @@
 import test from "node:test";
+import {claimClinicalVoice} from "../lib/clinical-voice-owner.ts";
 import assert from "node:assert/strict";
 import { VisualRescue, reserveRescue, visualObstacle } from "../lib/live-visual-rescue.ts";
 
@@ -57,6 +58,34 @@ function setup(t){
   return {rescue,connect,source:()=>source,state:()=>now,select:fn=>choose=fn,sent,sender,notes,doc,
     run:(turn=1,tool="click",result=missing)=>rescue.outcome(tool,JSON.stringify(result),turn,()=>true)};
 }
+test("DOM primero incluso con video autorizado. El motor local corta el respaldo",async t=>{
+  const x=setup(t);x.connect();await x.rescue.authorize();
+  for(const state of ["visible","deshabilitado","cubierto"]){
+    const result={...missing,domRescue:{controls:[{matches:true,state}]}};
+    assert.deepEqual(JSON.parse(await x.run(1,"click",result)),result);
+  }
+  assert.equal(x.sent.length,0);
+  const pending=x.run(2);
+  await new Promise(resolve=>setTimeout(resolve,40));
+  const release=claimClinicalVoice();
+  try{
+    await pending;
+    assert.ok(x.sent[0] && !x.sent[0].enabled);
+    assert.equal(x.sent.at(-1),null);
+    const count=x.sent.length;await x.run(3);
+    assert.equal(x.sent.length,count);
+  }finally{release();}
+});
+
+test("el diagnóstico registra lectura DOM sin almacenar la vista",()=>{
+  const rows=[], monitor=new ClinicalMonitor(row=>rows.push(row));
+  const call=monitor.begin("get_screen_state","screen",performance.now(),()=>[]);
+  call.finish({section:"agenda",domView:{controls:[{control:"prueba privada",ref:"e77"}]}});
+  assert.ok(rows[0].points.some(p=>p.stage==="dom_view"&&p.code==="ok"));
+  assert.ok(validOperation(rows[0]));
+  assert.doesNotMatch(JSON.stringify(rows),/prueba privada|e77"/);
+});
+
 test("sin permiso, en móvil o con Live 1.1 nunca se envía video",async t=>{
   const x=setup(t);
   x.connect(true);await x.rescue.authorize();assert.equal(x.source(),undefined);
