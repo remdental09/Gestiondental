@@ -48,7 +48,7 @@ export async function POST(request:Request){
       }
       if((await readConsent(vault))?.since!==consent.since)return fail(403);
       if(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
-        ...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0",
+        ...(record.info.guide?{guide:"1"}:{}),...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0",
         output:record.clips.output||record.clips.question?"1":"0"}))return json({ok:true});
       // Si se perdió la respuesta del primer envío, solo aceptar los mismos bytes.
       if(request.headers.get("x-niza-audio-retry")==="1"){

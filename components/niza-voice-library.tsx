@@ -58,7 +58,7 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
   return <details className="record" onToggle={e=>{if(e.target!==e.currentTarget)return;if(e.currentTarget.open)void open();else shut();}}>
     <summary><span>{periodontal?"Dictado periodontal":name(item.meta?.tool)} · {results[item.meta?.result as keyof typeof results]??"Sin resultado"}</span>
       <small>{time.format(item.at)} · {platforms[item.meta?.platform as keyof typeof platforms]??""}{reply?" · Respuesta a Niza":""}{item.meta?.output==="1"?" · Ambas voces":item.meta?.output==="0"?" · Solo tu voz":""}
-        {item.meta?.review==="1"?" · Solo revisión":run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
+        {run?.perio?" · Ensayo periodontal":item.meta?.review==="1"?" · Solo revisión":run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
     {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
     {record&&<>
       {record.info.capture&&<p>Turno {record.info.capture.turn} · {Math.max(0.1,Math.round(record.info.capture.voiced/1.6)/10)} ms de voz detectada</p>}
@@ -129,11 +129,21 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
       </>:<>
         <p>Con tu permiso, Niza conserva en memoria el inicio de tu voz y guarda tus órdenes, sus preguntas y tus respuestas junto con las transcripciones y los resultados. Los fragmentos incompletos y los respaldos incompatibles quedan solo para revisión. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
         <label className="consent"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
-          <span>Autorizo guardar mi voz y la de Niza por {libraryRetention/86400000} días, cifradas, y enviar de noche solo mis órdenes a OpenAI para ensayarlas con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
+          <span>Autorizo guardar mi voz y la de Niza por {libraryRetention/86400000} días, cifradas, y enviar de noche mis órdenes y, con autorización específica, respuestas y contexto periodontal a OpenAI para ensayarlas con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
       </>}
       {message&&<p role="status">{message}</p>}
       <h3>Resultados de simulación</h3>
+      {(["pc","android","ios"] as const).map(platform=>{
+        const rows=status?.runs.filter(x=>x.perio===platform)??[];
+        if(!rows.length)return null;
+        const compared=rows.filter(x=>x.outcome&&x.outcome!=="incomplete"&&x.outcome!=="error");
+        return <p key={platform}><b>Periodontograma · {{pc:"PC",android:"Android",ios:"iPhone"}[platform]}</b>{" · "}
+          {compared.filter(x=>x.outcome==="ok").length} de {compared.length} turnos coinciden en {platform==="pc"?"mediciones y avance":"acción de Niza"}.
+          {" "}{rows.length-compared.length} sin evaluar. {compared.filter(x=>x.previous==="ok"&&x.outcome!=="ok").length} posibles regresiones.
+          {platform!=="pc"&&<> Mediciones comparadas con la ficha: {rows.filter(x=>x.fields==="match").length} coinciden, {rows.filter(x=>x.fields==="different").length} difieren, {rows.filter(x=>x.fields==="missing").length} sin referencia o propuesta completa.</>}
+          {" "}Sin guardar fichas.</p>;
+      })}
       <p>Cada noche a las 03:05 Niza vuelve a escuchar hasta 12 órdenes con la versión publicada y se anota qué acción elige. No ejecuta nada.</p>
       {r&&(r.simulated?<>
         <p><b>{r.ok} de {r.simulated}</b> con la acción correcta · {r.step} con una consulta previa · {r.other+r.none} con error</p>
