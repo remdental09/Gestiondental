@@ -26,7 +26,27 @@ export function confirmedDictationFailure(value:Data) {
     value.saved===false && typeof value.reviewId==="string" && !!value.reviewId.trim() && !contradictory(value);
 }
 
+export function verifiedMark(v:Data){
+  const failed=Array.isArray(v.failed)?v.failed.length>0:v.failed;
+  return v.saved===true&&v.verified===true&&!contradictory({...v,failed})&&
+    (v.total==null?v.applied==null||positive(v.applied):positive(v.total)&&v.total===v.applied);
+}
+
 export function checkedAnnouncement(name:string,output:string,request:Data){
+  if(name==="save_clinical_review"||name==="mark_teeth"){
+    try{
+      const v=JSON.parse(output);
+      if(v?.saved!==true)return output;
+      const same=v.patientId==null||request.patientId==null||v.patientId===request.patientId;
+      const confirmed=same&&(name==="mark_teeth"?verifiedMark(v):v.verified===true&&!contradictory(v));
+      // Conservar el comprobante original. El alcance de la respuesta verbal
+      // termina en esta acción aunque haya una segunda pregunta en el turno.
+      const announcement=confirmed
+        ?name==="mark_teeth"?"Confirma únicamente la marca verificada en el odontograma.":"Confirma únicamente la evolución guardada. Una marca propuesta todavía requiere su propio comprobante."
+        :"No anuncies un guardado verificado. Indica que falta comprobar el resultado y no repitas la escritura.";
+      return JSON.stringify({...v,announcement});
+    }catch{return output;}
+  }
   if(name==="structure_clinical_evolution"){
     try{
       const result=JSON.parse(output);

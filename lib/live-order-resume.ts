@@ -56,6 +56,9 @@ export function resumesWork(text: string): boolean {
   if (/^(?:leeme|lee|consulta|busca|lista|muestrame|dime|revisa) (?:mis |los |las )?(?:aranceles|prestaciones|precios)(?: propios| propias| del catalogo)?$/.test(request)) return true;
   if (/^(?:anade|incluye|suma|incorpora) .{1,90} (?:al|en el) presupuesto$/.test(request)&&!/\b(?:si|cuando|quizas)\b/.test(request)) return true;
   if (directDraftView(s)) return true;
+  // La pausa caduca ante un mandato completo. No recuperar la llamada anterior.
+  if (/^(?:vuelve a |retoma y |continua y |sigue y )(?:mostrarme|mostrar|abrir|preparar|hacer|muestrame|abre|prepara|hazme|arma)(?: de nuevo)? (?:el |mi |este |ese |un )?(?:presupuesto|borrador|odontograma|periodontograma|registro|documento)(?: actual| en curso)?$/.test(request)) return true;
+  if (/^(?:armame|confeccioname|hazme|generame|preparame|creame|haz|arma|confecciona) (?:un |el |este |otro )?(?:nuevo )?(?:presupuesto|borrador|documento|informe)$/.test(request)) return true;
   // Mandatos de pantalla breves. No aceptar una mera mención ni una frase condicional.
   const move=request.replace(/^(?:puedes|podrias) /,"");
   if (/^(?:vuelve a moverte|muevete|continua moviendote|sigue moviendote|reanuda el control|retoma el control|vuelve a funcionar|puedes continuar|continuar|seguir|retomar|reanudar)$/.test(move)) return true;

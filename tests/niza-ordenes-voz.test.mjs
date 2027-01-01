@@ -88,3 +88,12 @@ test("no usa una lectura auxiliar como cumplimiento ni como acción contraria",(
   f.scroll("up");
   assert.deepEqual(f.finish(),["omitted","intent_met"]);
 });
+
+test("Una confirmación reiterada literalmente en un turno recibe un solo comprobante",()=>{
+ const f=voice();f.say("Guárdalo, guárdalo");
+ f.m.begin("save_clinical_review","hands",performance.now(),()=>[]).finish({ok:true,saved:true,verified:true});
+ f.m.intent.reply("Listo, lo guardé",true);
+ assert.deepEqual(f.finish(),["intent_met"]);
+ const g=voice();g.say("Guarda el presupuesto y guarda la evolución");
+ assert.equal(g.finish().length,2);
+});
