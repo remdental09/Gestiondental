@@ -1,3 +1,4 @@
+import { withDomRescue } from "./live-dom-rescue.ts";
 import { roomToScroll } from "./live-dialog-state.ts";
 import { mixedRutLabel, patientRutLabel } from "./live-rut-field.ts";
 import { changeVoiceVolume, VOICE_VOLUME_TOOL } from "./live-voice-volume.ts";
@@ -524,6 +525,10 @@ async function closeLayer(layer: HTMLElement, args: Record<string, unknown>, app
 }
 
 export async function runLiveUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
+  return withDomRescue(name, args, await executeUi(name, args, approved), activeDialog);
+}
+
+async function executeUi(name: string, args: Record<string, unknown>, approved = false): Promise<UiResult> {
   if (typeof document === "undefined") return { message: "No hay pantalla disponible." };
   if (name === "zoom_screen") {
     const screen = changeZoom(args.action, args.percent);

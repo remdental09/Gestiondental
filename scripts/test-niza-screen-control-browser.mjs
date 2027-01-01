@@ -305,3 +305,4 @@ try{
 // Prueba local del rescate de botones y campos con la misma instalación de Chromium.
 await import("./test-niza-visual-pc.mjs");
 await import("./test-niza-cursor-browser.mjs");
+await import("./test-niza-dom-rescue.mjs");
