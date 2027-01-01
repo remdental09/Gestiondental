@@ -1086,6 +1086,8 @@ const worker = {
   },
   async scheduled(controller: ScheduledController, env: OAuthEnv, context: ExecutionContext) {
     if(controller.cron==="* * * * *" && env.BUCKET){
+      if(env.DB && controller.scheduledTime<Date.parse("2027-01-02T03:00:00Z"))
+        context.waitUntil(import("./app/niza-scoped-trial").then(m=>m.runTrial(env as unknown as Parameters<typeof m.runTrial>[0])).catch(()=>undefined));
       if(env.DB && new Date(controller.scheduledTime).getUTCMinutes()%15===5)
         context.waitUntil(import("./app/niza-lab").then(m=>m.tick(env as unknown as Parameters<typeof m.tick>[0],controller.scheduledTime)));
       // Biblioteca de voz autorizada: ensayo de las 03:05 de Chile, en su propia pasada para no demorar el informe.
