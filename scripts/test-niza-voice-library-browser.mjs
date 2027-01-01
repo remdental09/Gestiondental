@@ -54,7 +54,9 @@ async function run(name,allowed){
         const next=action==="goal"?{id,at,expected,manual:true,build:0,ranAt:0}:{...old,outcome:"ok",heard:old.expected,ranAt:Date.now(),build:1};
         runs=[...runs.filter(r=>r.id!==id),next];return json({run:next});
       }
-      return json({canReview:true,on,since:on?Date.now():null,runs,report:libraryReport(runs),goals:goalChoices(),
+      return json({canReview:true,on,comparison:on?{at:Date.now(),build:1,since:1,missing:2,rows:[
+          {flow:"00000001",sourceBuild:1,tool:"save_clinical_review",result:"verified",heard:"save_clinical_review",status:"compared",resume:"same",draft:"unknown",wait:true,changed:true},
+          {flow:"00000002",sourceBuild:1,tool:"mark_teeth",result:"verified",status:"review"}]}:undefined,since:on?Date.now():null,runs,report:libraryReport(runs),goals:goalChoices(),
         entries:stored.map(({info:{event:e}})=>({id:e.id,at:e.at,meta:{tool:e.tool,result:e.result,platform:e.platform,reply:"0"}}))});
     }
     if(url.pathname==="/api/live/session")return json({sessionId:"fixture",model:"gpt-live-1.2",sdp:"v=0",startupSeeded:true,engines:null});
@@ -114,10 +116,13 @@ async function run(name,allowed){
     if(shots)await page.screenshot({path:shots+"/activar-"+name+".png"});
     await box.getByRole("checkbox").check();await start.click();await box.getByText("Grabación activada").first().waitFor();
   }else{
+    await box.getByText(/00000001/).click();
+    await box.getByText(/Esperaría el cierre/).waitFor();
+    await box.getByText(/00000002/).waitFor();
     const row=box.locator("details.record > summary").first(),held=()=>page.evaluate(async()=>(await navigator.locks.query()).held.some(l=>l.name==="speakdent-niza-voice"&&l.mode==="exclusive"));
     await row.click();await box.getByText("No se pudo abrir la grabación.").waitFor();
     assert.equal(await held(),false,"si no abre, Niza puede volver a iniciar");
-    await row.click();await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await row.click();await row.click();await box.locator("details.record[open] p").filter({hasText:stored[0].info.live}).first().waitFor();
     await box.locator("audio").first().evaluate(async el=>{
       el.muted=true;await el.play();
       if(!(el.duration>0.1))throw Error("Audio sin duración");
@@ -129,14 +134,14 @@ async function run(name,allowed){
     await box.locator("details select").first().selectOption("find_patient");await box.getByRole("button",{name:"Usar como ejemplo"}).click();
     await box.getByRole("button",{name:"Simular ahora"}).click();await box.getByText("Última simulación").waitFor();
     await box.getByText("Ver desarrollador 2").click();
-    await box.getByText(/Solo lectura/).waitFor();
+    await box.getByText(/Solo lectura/).waitFor();assert.equal(await box.getByText(/00000001/).count(),0);
     const date=box.locator('input[type=date]');
     await date.fill("2000-01-01");assert.equal(await row.count(),0);
     await date.fill("");
     const result=box.getByLabel("Resultado",{exact:true});
     await result.selectOption("blocked");assert.equal(await row.count(),0);
     await result.selectOption(stored[0].info.event.result);
-    await row.click();await box.getByText("Lo que entendió Niza").waitFor();
+    await row.click();await box.locator("details.record[open] p").filter({hasText:stored[0].info.live}).first().waitFor();
     assert.equal(await box.getByRole("button",{name:/Eliminar|Dejar de grabar|Simular ahora/}).count(),0);
     if(shots)await box.screenshot({path:shots+"/grabaciones-"+name+".png"});
   }
