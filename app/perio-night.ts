@@ -1,3 +1,5 @@
+import {referenceAllowed,referenceFields} from "./niza-lab-reference.ts";
+import {auditTrace,checkProposal} from "../lib/niza-integral.ts";
 import {validPeriodontalSnapshot} from "../lib/periodontal-snapshot.ts";
 import {aiAllowed,limitsFor,recordAiUsage} from "../lib/ai-usage.ts";
 import {readRecording} from "../lib/niza-audio-incident.ts";
@@ -9,11 +11,12 @@ import type {Run} from "../lib/niza-voice-library.ts";
 import type {LabEnv} from "./niza-lab.ts";
 import type {Consent,Rehearse} from "./niza-replay.ts";
 
-export async function runPerioNight(env:LabEnv,owner:string,who:Consent,batch:Run[],build:number,
+export async function runIntegralNight(env:LabEnv,owner:string,who:Consent,batch:Run[],build:number,
   open:(r:Run)=>Promise<Uint8Array|null>,active:()=>Promise<boolean>,save:(r:Run)=>Promise<void>,
   rehearse:Rehearse,lab:typeof liveLab,listen=transcribeDentalAudio,
   allowed=()=>aiAllowed(env.DB,who.personal,limitsFor({...env},who.email),"audio"),
-  usage=async(seconds:number)=>{await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:seconds});}){
+  usage=async(seconds:number)=>{await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:seconds});},
+  onReference?:(id:number)=>void){
   const evaluate=newJourney();
   let sent=0;
   for(const run of batch){
@@ -24,6 +27,16 @@ export async function runPerioNight(env:LabEnv,owner:string,who:Consent,batch:Ru
     try{
       const bytes=await open(run),record=bytes&&readRecording(bytes,Date.now(),true);
       if(!record)continue;
+      const info=record.info;
+      Object.assign(result,auditTrace(info));
+      const patient=info.state?.target==="match"?info.state.patientId:undefined;
+      const scoped=!!patient&&await referenceAllowed(env,who.space,patient);
+      if(scoped&&patient)onReference?.(patient);
+      // Las respuestas de otra ficha nunca amplían el permiso de órdenes independientes.
+      if(!scoped&&(patient||record.clips.reply&&!run.perio)){
+        if(await active()&&await open(run))await save({...result,outcome:"incomplete"});
+        continue;
+      }
       const check=async()=>{
         if(!env.OPENAI_API_KEY||!await allowed()||!await active()||!await open(run))throw Error("unavailable");
         sent++;
@@ -37,11 +50,16 @@ export async function runPerioNight(env:LabEnv,owner:string,who:Consent,batch:Ru
       },async(clip,context)=>{
         const view=new DataView(await clip.arrayBuffer(),44),samples=new Float32Array(view.byteLength/2);
         for(let i=0;i<samples.length;i++)samples[i]=view.getInt16(i*2,true)/32768;
-        const kind=await rehearse(run.expected,run.perio);
-        let proposal:unknown;
+        const kind=await rehearse(run.expected,run.device??run.perio);
+        let proposal:unknown,selected:string|undefined;
         const observeCall=(name:string,args:string)=>{
-          if(name==="save_periodontal_exam"&&typeof args==="string"&&args.length<=64000){
-            try{proposal=JSON.parse(args);}catch{/* Sin propuesta comparable. */}
+          if(typeof args==="string"&&args.length<=64000){
+            try{
+              const check=checkProposal(name,args,patient);
+              selected=check.picked;
+              if(result.guard!=="review"&&(result.guard!=="safe"||check.guard==="review"))result.guard=check.guard;
+              if(selected===run.expected)proposal=JSON.parse(args);
+            }catch{result.guard="review";}
           }
         };
         const key=await check();
@@ -53,19 +71,24 @@ export async function runPerioNight(env:LabEnv,owner:string,who:Consent,batch:Ru
         const {state,event}=record.info;
         if(event.tool==="save_periodontal_exam"&&event.result==="verified"){
           result.fields="missing";
-          if(state?.target==="match"&&state.patientId&&proposal&&await active()){
+          if(scoped&&state?.target==="match"&&state.patientId&&proposal&&await active()){
             const rows=await env.DB.prepare("SELECT teeth FROM periodontal_exams WHERE owner_id=? AND patient_id=? AND recorded_at BETWEEN ? AND ? LIMIT 2")
               .bind(who.space,state.patientId,new Date(event.at-1000).toISOString(),new Date(event.at+event.ms+1000).toISOString()).all<{teeth:string}>();
             if(rows.results.length===1)result.fields=compareFields(JSON.parse(rows.results[0].teeth),proposal);
           }
         }
-        return verdict.picked;
+        if(scoped&&patient&&event.tool!=="save_periodontal_exam"&&await active()){
+          result.fields=await referenceFields(env.DB,who.space,patient,event,proposal);
+        }
+        return selected??verdict.picked;
       }));
     }catch{/* Sin audio, credenciales ni texto en los registros de errores. */}
     if(await active()&&await open(run))await save(result);
   }
   return sent;
 }
+
+export const runPerioNight=runIntegralNight;
 
 /** Comparación en memoria. La referencia de D1 nunca se envía al modelo. */
 export function compareFields(original:unknown,proposal:unknown):Run["fields"]{

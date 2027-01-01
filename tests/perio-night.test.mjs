@@ -82,12 +82,13 @@ test("Solo una lectura de la ficha identificada, sin enviar sus valores al prove
  for(const count of [0,1,2]){
    let reads=0,result;
    const DB={prepare(sql){
+     if(sql.startsWith("SELECT created_at"))return {bind:()=>({first:async()=>({created_at:"fixture"})})};
      assert.match(sql,/^SELECT teeth FROM periodontal_exams WHERE owner_id=\? AND patient_id=\?/);
      return {bind(space,target){assert.equal(space,"workspace");assert.equal(target,9);
        return {all:async()=>{reads++;return {results:Array(count).fill({teeth:JSON.stringify(snapshot)})}}};
      }};
    }};
-   await runPerioNight({DB,OPENAI_API_KEY:"test"},"owner",{since,space:"workspace"},[x.run],2,async()=>raw,async()=>true,async r=>{result=r},
+   await runPerioNight({DB,BUCKET:{head:async()=>({})},OPENAI_API_KEY:"test"},"owner",{since,space:"workspace"},[x.run],2,async()=>raw,async()=>true,async r=>{result=r},
     async()=>({instructions:"test"}),async(_key,_owner,_pcm,kind)=>{
       assert.equal(reads,0);assert.doesNotMatch(kind.instructions,/bleeding/);
       kind.observeCall("save_periodontal_exam",JSON.stringify(snapshot));

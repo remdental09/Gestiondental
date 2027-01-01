@@ -1,3 +1,5 @@
+import {issues} from "./niza-operations.ts";
+import {usable} from "./niza-integral.ts";
 import {guideHear} from "./dictation/perio-guide.ts";
 import {reviewOnly,type Recording,type Entry} from "./niza-audio-incident.ts";
 import {isPerioSample,score,type Run} from "./niza-voice-library.ts";
@@ -36,8 +38,8 @@ export function newJourney(){
   return async (r:Recording,run:Run,listen:Listen,choose:Choose):Promise<Partial<Run>>=>{
     const {info:i,clips:c}=r,e=i.event;
     const incomplete={outcome:"incomplete"} as const;
-    if(e.id!==run.id||e.at!==run.at||e.platform!==run.perio||e.tool!==run.expected||i.state?.target==="different")return incomplete;
-    if(e.platform==="pc"){
+    if(e.id!==run.id||e.at!==run.at||e.platform!==(run.device??run.perio)||e.tool!==run.expected||i.state?.target==="different")return incomplete;
+    if(e.platform==="pc"&&isPerioSample(e)){
       const g=i.guide;
       if(!isPerioSample(e)||!g||!validGuideTrace(g)||!c.order||c.reply||i.capture)return incomplete;
       const text=await listen(c.order);
@@ -48,7 +50,7 @@ export function newJourney(){
       return {outcome:JSON.stringify([out.apply,out.records,out.markedAbsent,out.state])===g.expected?"ok":"other"};
     }
     const cap=i.capture,clip=c.reply??c.order;
-    if(!cap||!clip||reviewOnly(i)||!periodontal(e.tool)||!["waiting","verified","executed","read"].includes(e.result))return incomplete;
+    if(!cap||!clip||reviewOnly(i)||!usable(e.tool,e.result))return incomplete;
     const key=JSON.stringify([e.flow,cap.session,e.platform,e.build,i.state?.patientId??null]);
     const prior=turns.get(key);
     if(prior&&prior.turn>=cap.turn)return incomplete;
@@ -58,6 +60,7 @@ export function newJourney(){
     const heard=await choose(clip,context);
     // Conservar solo contexto consecutivo durante esta ejecución, sin persistir palabras.
     turns.set(key,{turn:cap.turn,at:e.at,text:(previous+" "+(i.final&&i.live.trim()?i.live:i.reference)).slice(-2000)});
-    return {outcome:score(run.expected,heard),heard};
+    // Una ejecución fallida aporta evidencia, nunca una etiqueta positiva de aprendizaje.
+    return {outcome:issues.includes(e.result)?"incomplete":score(run.expected,heard),heard};
   };
 }
