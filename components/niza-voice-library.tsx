@@ -1,5 +1,6 @@
 "use client";
 
+import {checks,integralReport} from "@/lib/niza-integral";
 import {useEffect,useRef,useState} from "react";
 import {readRecording,reviewOnly,minimumVoiced,type Entry,type Recording} from "@/lib/niza-audio-incident";
 import {voiceLock} from "@/lib/niza-audio-capture";
@@ -25,7 +26,7 @@ function Clip({clip,label}:{clip?:Blob;label:string}){
   },[clip]);
   return url?<div><b>{label}</b><audio controls controlsList="nodownload" preload="none" aria-label={label} src={url}/></div>:null;
 }
-function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
+function Row({inline=false,remote,item,run,goals,onRun,onDelete}:{inline?:boolean;remote:boolean;item:Item;run?:Run;goals:Status["goals"];onRun:(r:Run)=>void;onDelete:()=>void}){
   const [record,setRecord]=useState<Recording>(),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [goal,setGoal]=useState<string>(run?.expected??""),unlock=useRef<(()=>void)|undefined>(undefined);
   const alive=useRef(true);
@@ -58,7 +59,7 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
   return <details className="record" onToggle={e=>{if(e.target!==e.currentTarget)return;if(e.currentTarget.open)void open();else shut();}}>
     <summary><span>{periodontal?"Dictado periodontal":name(item.meta?.tool)} · {results[item.meta?.result as keyof typeof results]??"Sin resultado"}</span>
       <small>{time.format(item.at)} · {platforms[item.meta?.platform as keyof typeof platforms]??""}{reply?" · Respuesta a Niza":""}{item.meta?.output==="1"?" · Ambas voces":item.meta?.output==="0"?" · Solo tu voz":""}
-        {item.meta?.review==="1"?" · Solo revisión":run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
+        {run?.device?" · Ensayo integral":run?.perio?" · Ensayo periodontal":item.meta?.review==="1"?" · Solo revisión":run?.outcome?" · Simulación: "+outcomes[run.outcome]:run?" · En el simulador":""}</small></summary>
     {(busy||message)&&<p role="status">{busy?"Procesando…":message}</p>}
     {record&&<>
       {record.info.capture&&<p>Turno {record.info.capture.turn} · {Math.max(0.1,Math.round(record.info.capture.voiced/1.6)/10)} ms de voz detectada</p>}
@@ -81,9 +82,12 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
       <ol className="list-decimal pl-5">{[record.info.event,...record.info.links??[]].sort((a,b)=>a.at-b.at).map(op=>
         <li key={op.id}>{name(op.tool)} · {results[op.result]} · <small>Recorrido {op.flow.slice(0,8)} · operación {op.id.slice(0,8)}</small></li>)}</ol>
     </>}
+    {run?.device&&<p>Coordinador · {checks[run.guard??"missing"]}. Operaciones vinculadas · {run.linked??0}. Reintentos observados · {run.retries??0}.
+      {run.collision&&" Hay más de una verificación en el turno. Revisar posibles duplicados."}
+      {run.fields&&" Campos contrastados con la ficha · "+({match:"coinciden",different:"difieren",missing:"sin evidencia suficiente"}[run.fields])} </p>}
     {run?.outcome&&<p><b>Última simulación</b> · {outcomes[run.outcome]}{run.heard&&run.outcome!=="ok"?" · "+name(run.heard):""} · {time.format(run.ranAt)}</p>}
-    {!remote&&<>
-    {!record||reviewOnly(record.info)?null:reply?<p>Las respuestas dependen de la conversación, por eso no se simulan sueltas.</p>:<>
+    {!remote&&!inline&&<>
+    {!record||reviewOnly(record.info)||run?.device?null:reply?<p>Las respuestas dependen de la conversación, por eso no se simulan sueltas.</p>:<>
       <label>Acción correcta
         <select value={goal} disabled={busy} onChange={e=>setGoal(e.target.value)}>
           <option value="">Elige qué debía hacer Niza</option>
@@ -95,6 +99,30 @@ function Row({remote,item,run,goals,onRun,onDelete}:{remote:boolean;item:Item;ru
     <button disabled={busy} onClick={()=>{if(window.confirm("¿Eliminar esta grabación?"))void act(async()=>{await call("delete",key);onDelete();},"No se pudo eliminar.");}}>Eliminar</button>
     </>}
   </details>;
+}
+export function FlowEvidence({flow}:{flow:string}){
+  const [data,setData]=useState<{entries:Item[];runs:Run[]}>();
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController(),signal=controller.signal;
+    void call("evidence",{id:flow},signal).then(res=>res.json()).then(value=>{
+      if(signal.aborted)return;
+      const data=value as {entries:Item[];runs:Run[]};
+      if(!Array.isArray(data?.entries)||!Array.isArray(data?.runs))throw Error();
+      setData(data);
+    }).catch(err=>{
+      if(!signal.aborted)setError(err.message==="403"?"Audio privado no disponible para esta sesión.":"No se pudo consultar el audio del recorrido.");
+    });
+    return ()=>controller.abort();
+  },[flow]);
+  if(!data)return <p role="status">{error||"Buscando grabaciones vinculadas…"}</p>;
+  if(!data.entries.length)return <p>Sin grabaciones vinculadas disponibles para este recorrido.</p>;
+  return <section aria-label="Voz del recorrido" style={{overflowWrap:"anywhere"}}>
+    <h4>Voz del recorrido</h4>
+    {data.entries.map(item=><Row key={item.id} inline remote={false} item={item}
+      run={data.runs.find(r=>r.id===item.id&&r.at===item.at)} goals={[]} onRun={()=>{}} onDelete={()=>{}}/>)}
+    <style>{".nd .record audio{max-width:100%}.nd .record summary{cursor:pointer}.nd .record small{display:block}"}</style>
+  </section>;
 }
 export default function NizaVoiceLibrary(){
   const [remote,setRemote]=useState(false);
@@ -129,11 +157,17 @@ function Library({remote,switchAccount}:{remote:boolean;switchAccount:()=>void})
       </>:<>
         <p>Con tu permiso, Niza conserva en memoria el inicio de tu voz y guarda tus órdenes, sus preguntas y tus respuestas junto con las transcripciones y los resultados. Los fragmentos incompletos y los respaldos incompatibles quedan solo para revisión. No guarda las pausas ni lo que no pide nada. Si Niza confunde una conversación cercana con una orden, ese trozo sí queda y puedes borrarlo.</p>
         <label className="consent"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>
-          <span>Autorizo guardar mi voz y la de Niza por {libraryRetention/86400000} días, cifradas, y enviar de noche solo mis órdenes a OpenAI para ensayarlas con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
+          <span>Autorizo guardar mi voz y la de Niza por {libraryRetention/86400000} días, cifradas, y enviar de noche mis órdenes y, con autorización específica, respuestas y contexto de los recorridos a OpenAI para ensayarlas con costo de API. Puede incluir datos de pacientes que yo dicte. Si alguien más habla cerca, tengo su autorización.</span></label>
         <button disabled={!agreed||busy} onClick={()=>void change("enable","Grabación activada. Empieza en tu próxima conversación con Niza.")}>Grabar mis sesiones</button>
       </>}
       {message&&<p role="status">{message}</p>}
-      <h3>Resultados de simulación</h3>
+      <h3>Resultados de tus recorridos</h3>
+      <h4>Grabaciones por módulo y dispositivo</h4>
+      {integralReport(status.runs).map(x=><details key={x.label}>
+        <summary>{x.label} · {x.ok} de {x.done} coincidencias · {x.regressions} posibles regresiones</summary>
+        <p>{x.total-x.done} turnos sin evaluar. {x.verified} con verificación original. {x.compared} con campos comparables. {x.retries} reintentos. {x.review} para revisar.</p>
+      </details>)}
+      <p>La coincidencia de una acción no acredita el guardado. Las cifras corresponden al último ensayo de cada grabación.</p>
       <p>Cada noche a las 03:05 Niza vuelve a escuchar hasta 12 órdenes con la versión publicada y se anota qué acción elige. No ejecuta nada.</p>
       {r&&(r.simulated?<>
         <p><b>{r.ok} de {r.simulated}</b> con la acción correcta · {r.step} con una consulta previa · {r.other+r.none} con error</p>

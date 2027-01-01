@@ -1,7 +1,8 @@
 import {audioAccess} from "@/app/niza-audio-access";
 import {env} from "cloudflare:workers";
 import {getChatGPTUser,managesSpace,personalIdOf} from "@/app/chatgpt-auth";
-import {operationExists} from "@/app/niza-operations-db";
+import {flowEvidence} from "@/lib/niza-flow-evidence";
+import {flowHistory,operationExists} from "@/app/niza-operations-db";
 import {claim,type LabEnv} from "@/app/niza-lab";
 import {currentRehearsal,dropAll,dropRun,libraryOwner,libraryVault,readConsent,readRuns,replay,saveRun,syncExamples,type Consent} from "@/app/niza-replay";
 import {isDeveloperEmail} from "@/lib/developer-dashboard";
@@ -48,7 +49,7 @@ export async function POST(request:Request){
       }
       if((await readConsent(vault))?.since!==consent.since)return fail(403);
       if(await vault.store(event,bytes,Date.now(),{tool:event.tool,result:event.result,platform:event.platform,
-        ...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0",
+        ...(record.info.guide?{guide:"1"}:{}),...(reviewOnly(record.info)?{review:"1"}:{}),reply:record.clips.reply?"1":"0",
         output:record.clips.output||record.clips.question?"1":"0"}))return json({ok:true});
       // Si se perdió la respuesta del primer envío, solo aceptar los mismos bytes.
       if(request.headers.get("x-niza-audio-retry")==="1"){
@@ -61,6 +62,16 @@ export async function POST(request:Request){
     if(!raw)return fail(400);
     let body:{id?:unknown;at?:unknown;consent?:unknown;expected?:unknown};
     try{body=JSON.parse(new TextDecoder().decode(raw));}catch{return fail(400);}
+    if(action==="evidence"){
+      if(access.remote||!consent||consent.personal!==personal||consent.space!==user.userId||consent.email!==user.email)return fail(403);
+      if(!evidenceId(body?.id))return fail(400);
+      const {events}=await flowHistory(config.DB,body.id);
+      const {entries}=await vault.list();
+      const selected=flowEvidence(events,entries,consent.since);
+      const runs=selected.length?(await readRuns(bucket,owner)).filter(r=>selected.some(e=>e.id===r.id&&e.at===r.at)):[];
+      if((await readConsent(vault))?.since!==consent.since)return fail(403);
+      return json({entries:selected,runs});
+    }
     if(action==="status"){
       const {entries,runs}=access.remote
         ? {...await vault.list(),runs:await readRuns(bucket,owner)}
@@ -73,7 +84,7 @@ export async function POST(request:Request){
       if(!consent)await vault.note("consent",JSON.stringify(record));
       return json({ok:true});
     }
-    if(action==="disable"){await vault.dropNote("consent");return json({ok:true});}
+    if(action==="disable"){await vault.dropNote("consent");await vault.dropNote("matrix");return json({ok:true});}
     if(action==="clear"){await dropAll(bucket,owner,vault);return json({ok:true});}
     if(!evidenceId(body?.id)||!Number.isSafeInteger(body.at))return fail(400);
     const entry={id:body.id,at:Number(body.at)};
@@ -91,7 +102,7 @@ export async function POST(request:Request){
     }
     if(action==="replay"){
       const run=(await readRuns(bucket,owner)).find(r=>r.id===entry.id&&r.at===entry.at);
-      if(!run||record.clips.reply)return fail(409);
+      if(!run||run.device||record.clips.reply)return fail(409);
       if(!await claim(bucket,"replay/"+owner,String(Math.floor(Date.now()/20000))))return fail(429);
       const done=await replay(config,owner,vault,{email:user.email,personal,space:user.userId,since:0},run,await currentRehearsal(config,personal));
       await saveRun(bucket,owner,done);

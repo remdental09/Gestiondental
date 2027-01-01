@@ -1,3 +1,5 @@
+import {planJourney,catalogName} from "../lib/niza-integral.ts";
+import {runIntegralNight} from "./perio-night.ts";
 import {incidentVault,purgeVoiceIncidents} from "../lib/niza-audio-vault.ts";
 import {readRecording,reviewOnly,type Entry} from "../lib/niza-audio-incident.ts";
 import {budgetPdfDigest} from "../lib/budget-document-proof.ts";
@@ -50,6 +52,7 @@ export async function dropAll(bucket:R2Bucket,owner:string,vault:Vault){
     for(const e of entries)await vault.remove(e);
   }
   for(const run of await readRuns(bucket,owner))await dropRun(bucket,owner,run);
+  await vault.dropNote("matrix");
 }
 export async function purgeLibrary(bucket:R2Bucket,now=Date.now()){
   await purgeVoiceIncidents(bucket,now,librarySpace);
@@ -62,7 +65,7 @@ export async function purgeLibrary(bucket:R2Bucket,now=Date.now()){
   }while(cursor);
 }
 
-export type Rehearse=(expected:string)=>Promise<Rehearsal>;
+export type Rehearse=(expected:string,perioPlatform?:Run["perio"])=>Promise<Rehearsal>;
 /** Las mismas funciones e instrucciones con que hoy abre Niza, para que el ensayo mida la versión publicada. */
 export async function currentRehearsal(env:LabEnv,personal:string):Promise<Rehearse>{
   const flags=env as LabEnv&{NIZA_VADEMECUM?:string;NIZA_DELEGATION_MODEL?:string;NIZA_REASONING_EFFORT?:string};
@@ -71,9 +74,9 @@ export async function currentRehearsal(env:LabEnv,personal:string):Promise<Rehea
   const vademecum=flags.NIZA_VADEMECUM?.trim()==="1";
   const catalog=await clinicalFunctions(personal,{vademecum}),intelligence=liveIntelligence(flags);
   const date=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",dateStyle:"full"}).format(new Date());
-  return async expected=>{
-    const engine=engineFor(expected);
-    return {tools:engineTools(catalog,engine),instructions:nizaInstructions(engine,{vademecum,engines:false,mode:"manos"},date),intelligence};
+  return async (expected,perioPlatform)=>{
+    const engine=engineFor(catalogName(expected));
+    return {tools:engineTools(catalog,engine),instructions:nizaInstructions(engine,{vademecum,perioPlatform,engines:false,mode:"manos"},date),intelligence};
   };
 }
 export async function replay(env:LabEnv,owner:string,vault:Vault,who:Consent,run:Run,rehearse:Rehearse,lab=liveLab):Promise<Run>{
@@ -86,7 +89,7 @@ export async function replay(env:LabEnv,owner:string,vault:Vault,who:Consent,run
   if(!clip||!await aiAllowed(env.DB,who.personal,limitsFor({...env},who.email),"audio"))return failed;
   const view=new DataView(await clip.arrayBuffer(),44),samples=new Float32Array(view.byteLength/2);
   for(let i=0;i<samples.length;i++)samples[i]=view.getInt16(i*2,true)/32768;
-  const verdict=await lab(env.OPENAI_API_KEY??"",owner,pcm16(samples,16000,35*48000),await rehearse(run.expected),null,{platform:"pc",browser:"other"});
+  const verdict=await lab(env.OPENAI_API_KEY??"",owner,pcm16(samples,16000,35*48000),await rehearse(run.expected),null,record.info.event);
   await recordAiUsage(env.DB,who.personal,{calls:1,audioSeconds:verdict.seconds??samples.length/16000});
   if(!verdict.picked&&verdict.state!=="timeout")return failed;
   return {...failed,outcome:score(run.expected,verdict.picked),heard:verdict.picked};
@@ -116,15 +119,25 @@ export async function replayNight(env:LabEnv,at:number,rehearsal=currentRehearsa
       try{
         const vault=await libraryVault(env,owner),who=await readConsent(vault);
         if(!who||!isDeveloperEmail(who.email,env.DEVELOPER_EMAILS))continue;
-        const {runs}=await syncExamples(env.BUCKET,owner,vault);
-        const picked=pickForNight(runs,buildNow(),nightlyRuns);
-        if(!picked.length)continue;
+        const {entries,runs}=await syncExamples(env.BUCKET,owner,vault);
+        // Autorización específica del titular para ensayar recorridos de voz y respuestas contextualizadas.
+        const personal=isDeveloperEmail(who.email)&&owner===await libraryOwner(who.personal);
+        const manual=pickForNight(runs.filter(r=>r.manual&&r.at>=who.since),buildNow(),nightlyRuns);
+        const batch=personal?planJourney(entries,runs,who.since,buildNow(),nightlyRuns-manual.length):[];
+        const reserved=new Set(batch.map(r=>r.id));
+        const picked=personal?manual:pickForNight(runs.filter(r=>r.at>=who.since&&!reserved.has(r.id)),buildNow(),nightlyRuns-batch.length);
+        if(!personal&&!picked.length&&!batch.length)continue;
         const rehearse=await rehearsal(env,who.personal);
+        if(batch.length)total+=await runIntegralNight(env,owner,who,batch,buildNow(),r=>vault.open(r),
+          async()=>{const current=await readConsent(vault);return current?.since===who.since&&current.personal===who.personal&&current.space===who.space;},
+          r=>saveRun(env.BUCKET,owner,r),rehearse,lab);
         // De a tres: el audio se envía en tiempo real y la pasada tiene un límite de 15 minutos.
         for(let i=0;i<picked.length;i+=3)await Promise.all(picked.slice(i,i+3).map(async run=>{
           // Si retiró el permiso o borró el audio a mitad de camino, no se envía.
-          if(!await readConsent(vault))return;
-          await saveRun(env.BUCKET,owner,await replay(env,owner,vault,who,run,rehearse,lab));total++;
+          if((await readConsent(vault))?.since!==who.since)return;
+          const done=await replay(env,owner,vault,who,run,rehearse,lab);
+          if((await readConsent(vault))?.since!==who.since||!await vault.open(run))return;
+          await saveRun(env.BUCKET,owner,done);total++;
         }));
       }catch{/* Una cuenta no detiene a las demás. */}
     }
