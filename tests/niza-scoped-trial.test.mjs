@@ -23,9 +23,10 @@ test("Sin vinculación o con permiso retirado jamás envía",async()=>{
 });
 test("La comparación mantiene el contexto en memoria y no devuelve texto ni argumentos",()=>{
  const event={flow:targets[1],tool:"mark_teeth",result:"verified",checked:1,requested:2};
- const row=compareDecision({info:{event}},{words:"hazme un presupuesto",initial:"privado",name:event.tool,args:"privado"});
+ const row=compareDecision({info:{event}},{words:"ármame un presupuesto",initial:"privado",name:event.tool,args:"privado"});
  assert.equal(row.receipt,false);
  assert.equal(row.wait,true);
  assert.equal(row.resume,"added");
+ assert.equal(compareDecision({info:{event}},{words:"hazme un presupuesto",name:event.tool,args:"{}"}).resume,"same");
  assert.ok(!JSON.stringify(row).includes("privado"));
 });
