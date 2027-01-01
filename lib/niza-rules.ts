@@ -59,6 +59,14 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"autorizacion-comun",tipo:"confirmacion",motores:"base",
+    orden:["autorizo","te autorizo"],ejemplo:"Sí, te autorizo",
+    regla:"«Autorizo» o «sí, autorizado» aceptan solo la propuesta vigente. Aplícala una vez sin repreguntar. Mostrar, dudar, negar o corregir no autoriza.",
+    codigo:{archivo:"lib/niza-consent.ts",contiene:"universalConsent"},
+    origen:{fecha:"2027-01-01",motivo:"2e84f8cd. Usar una sola respuesta por revisión aunque el motor repita la preparación o la voz llegue tarde."},
+    prueba:"tests/niza-consent.test.mjs",estado:"vigente",
+  },
+  {
     id:"ciclo-universal-niza",tipo:"motor",motores:"base",
     orden:["corrige solo ese dato","retoma el cambio"],ejemplo:"Corrige solo ese dato y conserva el resto",
     regla:"Crea o edita con el motor del área. Conserva lo demás. Si el gestor admite prepare, corrige con su reviewId, misma operación y solo los cambios. Nunca apliques la versión anterior. Tras una interrupción verifica antes de repetir.",

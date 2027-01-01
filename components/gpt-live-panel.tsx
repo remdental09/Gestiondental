@@ -2587,12 +2587,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               let callArgs:Record<string,unknown>={...plainArgs};
               trace.add("input",parsedInput?"ok":"blocked");
               // Pedir «prepare» para un cambio que la orden ya autoriza no agrega una pregunta.
-              if(item.name==="manage_clinic_operations"&&callArgs.action==="prepare"&&callArgs.reviewId===undefined&&canExecuteDirectly(String(callArgs.operation),callArgs.fields&&typeof callArgs.fields==="object"?callArgs.fields as Record<string,unknown>:{}))
+              if(item.name==="manage_clinic_operations"&&callArgs.action==="prepare"&&callArgs.reviewId===undefined&&callArgs.confirmationId===undefined&&canExecuteDirectly(String(callArgs.operation),callArgs.fields&&typeof callArgs.fields==="object"?callArgs.fields as Record<string,unknown>:{}))
                 callArgs={...callArgs,action:"execute"};
               if(item.name==="remove_agenda_block")callArgs=listedDay.withSeriesReason(callArgs,originScope);
               // Quitar únicamente los datos redundantes cotejados con la revisión
               // local antes de comparar la propuesta en voz recuperada y en chat.
-              if(clinicOperationsNames.has(item.name))callArgs=clinicOperations.current.confirmationArgs(callArgs);
+              const matchClinicProposal=clinicOperationsNames.has(item.name)?clinicOperations.current.matchesProposal:undefined;
+              if(matchClinicProposal)callArgs=clinicOperations.current.confirmationArgs(callArgs);
               if(startsInChat&&callArgs.confirmationId!==undefined)
                 callArgs=chatOrder(item.name,callArgs,chatOffer?.name===item.name||pendingVoiceConfirmation(item.name,callArgs));
               const requestedArgs=callArgs;
@@ -2668,7 +2669,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   declared==="accepts"&&trustsAnswer(item.name,callArgs));
                 const answered=offered?.name===item.name&&originScope===handoffScope.current&&turnIsCurrent()&&
                   patientAtCall===screenRef.current?.patientId&&declared!=="changes"&&declared!=="rejects";
-                const repeated=answered&&offered?repeatProposal(item.name,callArgs,offered):undefined;
+                const repeated=answered&&offered?repeatProposal(item.name,callArgs,offered,matchClinicProposal):undefined;
                 if(repeated)callArgs=repeated;
                 else if(callArgs.confirmationId!==undefined&&(!answered||clinicOperationsNames.has(item.name))){
                   lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
@@ -2696,10 +2697,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Cobrar, eliminar, anular…: si Niza repite la misma orden sin decir que ya preguntó, vale el «sí» ya oído a esa pregunta.
               // Sin un «sí» claro no se vincula nada y se pregunta como siempre.
               if(voiceInput&&parsedInput&&!reviewCall&&!isDelivery(policy.tool)&&item.name!=="save_budget_draft"&&item.name!=="make_budget"){
-                const repeated=voiceConfirmations.repeatedOrder(item.name,callArgs,patientAtCall);
+                const repeated=voiceConfirmations.repeatedOrder(item.name,callArgs,patientAtCall,matchClinicProposal);
                 // La llamada puede adelantarse a las palabras de la respuesta.
                 await speechSignal.wait(()=>!!repeated&&reviewReplyRef.current.answered(repeated.confirmationId)&&reviewReplyRef.current.wordless,1500);
                 if(repeated&&(item.name==="remove_agenda_block"||reviewReplyRef.current.agreed(repeated.confirmationId)))callArgs=repeated;
+                // Aún sin transcripción, asociar solo el ID para que la compuerta
+                // espere la respuesta. La propuesta no se aplica hasta cotejarla.
+                else if(repeated&&matchClinicProposal&&reviewReplyRef.current.awaits(repeated.confirmationId))
+                  callArgs={...callArgs,confirmationId:repeated.confirmationId};
                 else if(item.name==="remove_agenda_block"&&callArgs.confirmationId===undefined){
                   const prior=voiceConfirmations.active();
                   if(prior?.name===item.name&&prior.origin?.patient!==patientAtCall)voiceConfirmations.revoke();
@@ -2828,6 +2833,19 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     reportGate("review_gate_late",reason,waited);
                     observe(unanswered?"confirmation_incomplete":"confirmation_mismatch","blocked",waited);
                   }
+                }
+              }
+              // La transcripción pudo cerrar dentro de la espera anterior. Volver a
+              // vincular la orden original antes de reservar o consumir el permiso.
+              if(voiceInput&&matchClinicProposal&&!lateConfirmationStop&&callArgs.confirmationId!==undefined&&
+                !clinicOperations.current.leavesScreenAlone(callArgs)){
+                const exact=voiceConfirmations.repeatedOrder(item.name,{...requestedArgs,confirmationId:callArgs.confirmationId},patientAtCall,matchClinicProposal);
+                if(exact&&reviewReplyRef.current.agreed(exact.confirmationId)&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId)
+                  callArgs=exact;
+                else {
+                  lateConfirmationStop={blocked:true,executed:false,saved:false,reason:"confirmation_changed",
+                    message:"No se aplicó el cambio. Confirma solo la propuesta vigente. Si cambió un dato, corrígelo con prepare y su reviewId sin usar el permiso anterior."};
+                  observe("confirmation_mismatch","blocked");
                 }
               }
               // Una orden directa (ingresar un paciente, agendar…) no espera un «sí»: la llamada de Niza basta, llegue o no el cierre
@@ -3403,6 +3421,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   callArgs=agendaConfirmation.resume(callArgs,budgetTurnRef.current,reply);
                 } else agendaConfirmation.clear();
                 callArgs=clinicOperations.current.confirmationArgs(callArgs);
+                if(callArgs.confirmationId!==undefined&&(!pendingVoiceConfirmation(item.name,callArgs)||
+                   typeof callArgs.reviewId!=="string"||!clinicOperations.current.matchesProposal(callArgs,callArgs.reviewId))){
+                  observe("confirmation_mismatch","blocked");
+                  taskStop={blocked:true,message:"La confirmación ya no corresponde a esta revisión. No se realizó el cambio."};
+                }
               } else agendaConfirmation.clear();
               // Reservar solo tras los controles y antes de consumir confirmaciones. La cola serializa las llamadas del canal.
               const effectPatient=callArgs.patientId??(savingDocument&&draftAtCall?draftAtCall.patientId:budgetDraftTools.has(item.name)?budgetDraftPatientRef.current:patientAtCall);
@@ -3941,7 +3964,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 } else if(clinicOperationsNames.has(item.name)){
                   const active=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                   const touched=["list","capabilities"].includes(String(callArgs.action))||clinicOperations.current.leavesScreenAlone(callArgs)?[]:clinicOperations.current.touches(callArgs);
-                  if(touched?editingRecord(document,touched):navigationBlocked(document)){
+                  if(callArgs.confirmationId!==undefined&&!voiceApproved){
+                    // El permiso pudo vencer o consumirse durante la reserva.
+                    output=JSON.stringify({blocked:true,executed:false,saved:false,reason:"confirmation_changed",
+                      message:"La confirmación dejó de estar disponible. Comprueba el resultado antes de volver a intentarlo."});
+                  }else if(touched?editingRecord(document,touched):navigationBlocked(document)){
                     output=JSON.stringify({error:touched?"Ese mismo registro está abierto con cambios sin guardar. Guárdalos o ciérralo y repito el cambio.":"Hay un formulario abierto. Termínalo antes de este cambio, que afecta toda la pantalla."});
                   }else{
                     const result=await clinicOperations.current.run(withoutVoiceConfirmation(callArgs),active,voiceApproved,observe);

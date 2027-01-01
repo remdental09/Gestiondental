@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Consentimiento de Niza y revisión vigente · 1 de enero de 2027
+
+El recorrido 2e84f8cd mostró dos problemas. El filtro descartaba «Autorizo» y una respuesta válida podía acabar en otra pregunta. Voz, chat y recuperación usan el mismo criterio para la frase completa. Mostrar en pantalla, dudar, rectificar o negar no autoriza. La aprobación vale para una sola revisión en el contexto que la originó. Una corrección de datos requiere la nueva propuesta. Si el gestor repite la preparación equivalente se conserva la revisión, incluido el caso de transcripción tardía. Siguen vigentes los controles de permisos, caducidad, ficha, comprobante y relectura.
+
+Los casos sintéticos en tests/niza-consent.test.mjs, tests/niza-regla-comun-catalogo.test.mjs y scripts/check-niza-tariff-reply.mjs cubren la respuesta común y el guardado único. El ensayo de arancel verifica la lectura posterior y no toca registros reales. Se conserva GPT-Live 1.2 en la web.
+
 ## Niza en todos los motores web · 1 de enero de 2027
 
 GPT-Live 1.2 sigue a cargo de la conversación. El DOM, el video opcional y la prioridad local del dictado clínico mantienen sus límites. La auditoría sintética en tests/niza-regla-comun-catalogo.test.mjs recorre el catálogo servido con vademécum y el selector. Cuenta 140 funciones más el selector. Al separar variantes enum y los modos de documentos y presupuestos hay 270 casos de clasificación (61 consultas, 33 de navegación, 24 de borrador y 152 con posibles efectos). No se ejecuta una escritura clínica por cada caso. El registro de diagnóstico cuenta aparte 163 entradas técnicas, incluidas 14 de observación.
