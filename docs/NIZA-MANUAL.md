@@ -192,6 +192,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Confirmaciones por voz
 
+- **presupuesto-correo-respuesta**: Acepta una respuesta clara a la pregunta de envío vigente. Espera si la voz se solapa. Un acuse solo acredita el envío al que pertenece.
+  - Motor: presupuestos. Ejemplo: «Sí, mándaselo». Origen: 2027-01-01: 86cf12b9. La respuesta llegó incompleta y el anuncio posterior se evaluó por separado del comprobante. Prueba: `tests/niza-budget-voice-86cf12b9.test.mjs`.
 - **confirmacion-propuesta-estable**: En voz y chat, «Guarda» después de releer la misma propuesta confirma esa revisión. Una negativa o una corrección anula la autorización aunque traigas un código. Una propuesta lista conserva su pregunta al releerla y al terminar un dictado recuperado. Usa su saveOffer una vez. Si falta el final y no hay grabación de respaldo, solo vale una afirmación inequívoca inmediatamente después de la pregunta exacta, sin correcciones y con el permiso original devuelto por Live o una orden explícita de guardar en un segmento de voz cerrado e identificado. Desde la primera respuesta incompleta, conserva el dictado y pide solo la confirmación. El profesional también puede confirmar personalmente la misma revisión con el botón. Cambiar de ficha o corregir la propuesta invalida el permiso anterior. Verifica el comprobante antes de anunciar el resultado.
   - Motor: clinico. Ejemplo: «Guarda la evolución que preparaste». Origen: 2026-12-25: Tras releer la propuesta, voz rechazaba Guarda y el chat podía aceptar un permiso pese a una negativa. Prueba: `tests/niza-propuesta-estable.test.mjs`.
 - **presupuesto-decision-precio-exacta**: Si el guardado devuelve needsPriceDecision y confirmationId, pregunta una sola vez si guarda con valores por definir. Con el sí o una orden afirmativa de guardar usa save_budget_draft con arguments y confirmationId exactos; no vuelvas a componer ni a consultar en bucle. Un turno nuevo no equivale a aceptar dejar precios pendientes.
@@ -288,6 +290,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **presupuesto-precio-profesional**: El arancel propone el precio. Manda el valor del profesional en esa fila. Edita por índice y revisión sin duplicar. Para restaurar el arancel usa edit_budget_draft update con tariffKey exacta sin importe.
+  - Motor: presupuestos. Ejemplo: «Corrige el precio de la prestación». Origen: 2027-01-01: 86cf12b9. Cinco reevaluaciones tras leer el borrador o consultar el arancel. Conservar las ediciones de precio y comprobar el valor de la fila. Prueba: `tests/niza-budget-edit-cycle.test.mjs`.
 - **presupuesto-correo-continuidad**: Conserva el budgetId verificado al cambiar de motor. Para enviarlo usa prepare_budget_email y espera el sí. No repitas listas ni uses gestión administrativa.
   - Motor: presupuestos. Ejemplo: «Envíalo al correo del paciente». Origen: PR 1348, 2027-01-01: Tras guardar, doce lecturas y un desvío administrativo dejaron el correo sin preparar. En móvil se agotó la espera de carga y hubo discrepancias de transcripción. Prueba: `tests/niza-budget-mail-handoff.test.mjs`.
 - **demostracion-aprobada**: La guía aprobada es permanente. Compara el recorrido sin ejecutarlo. Una coincidencia no autoriza acciones ni certifica datos.

@@ -8,6 +8,7 @@ import type {Point} from "./niza-operation-voice.ts";
 export const intentStages={
   order_once:"Orden sin reintento observado",order_followup:"Orden con reintento o intervención",
   order_disruption:"Interrupción de la orden",order_elapsed:"Tiempo hasta comprobar la acción",
+  mail_reply_unbound:"Anuncio de correo sin turno identificable",
   receipt_recovered:"Resultado recuperado por comprobante",receipt_previous:"Resultado de una ejecución anterior",
   multiple_attempts:"Varios intentos para la misma orden",multiple_goals:"Turno con varias órdenes",voice_partial:"Frase reconstruida de fragmentos",voice_final:"Transcripción final",voice_missing:"Sin transcripción asociada",
   voice_unclear:"Intención no identificada",voice_overflow:"Lista de herramientas parcial",
@@ -83,9 +84,9 @@ function catalogGoal(part:string,catalog:Catalog){
   return labels.get(request);
 }
 type Mode=Operation["mode"];
-type Call={proof?:boolean;finished?:number;disrupted?:boolean;previous?:boolean;unsafe?:boolean;signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
+type Call={mailAck?:boolean;proof?:boolean;finished?:number;disrupted?:boolean;previous?:boolean;unsafe?:boolean;signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={agenda?:"want_block_day"|"want_unlock_day";all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={continuation?:boolean;id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
+type Turn={genericSend?:boolean;mailUnbound?:boolean;continuation?:boolean;id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
@@ -254,6 +255,11 @@ function assess(t:Turn,reason?:Signal):IntentReport{
   // Priorizar el resultado de la acción solicitada sobre esas lecturas auxiliares.
   const outcome=(actual.filter(c=>goals.some(g=>match(g,c))).at(-1)??actual.at(-1))?.result;
   if(outcome==="cancelled")return report("cancelled","none");
+  if(answer?.claim&&t.mailUnbound&&t.genericSend&&!t.final&&!t.calls.length&&
+    goals.length===1&&goals[0]==="want_send"){
+    points.push({stage:"mail_reply_unbound",code:"uncertain",ms:0});
+    return report("intent_unclear","intent_receipt");
+  }
   if(answer?.claim&&(!done||answer.all))return report("unsupported_claim","intent_receipt");
   if(outcome&&["waiting","ambiguous","correction","empty"].includes(outcome))return report("waiting","none");
   // Una aclaración posterior no borra el rechazo de una escritura ya intentada.
@@ -408,7 +414,11 @@ export class IntentMonitor {
   preview(id:number,mode:Mode,text:string){
     this.begin(id,mode);
     const t=this.current;
-    if(t&&!t.final){t.preview=true;t.goals=goalsOf(plain(text),this.catalog);}
+    if(t&&!t.final){
+      const words=plain(text);
+      t.preview=true;t.goals=goalsOf(words,this.catalog);
+      t.genericSend=/^(?:si[, ]+)?(?:envia|manda)(?:lo|la|selo|sela)?(?: por correo)?[.! ]*$/.test(words);
+    }
   }
   private current?:Turn;
   private live=new Set<Turn>();
@@ -506,6 +516,7 @@ export class IntentMonitor {
       c.section=sectionGoal(args.section);
       c.target=c.section===sectionGoal("ajustes")?"settings":"other";
     }
+    t.mailUnbound=false;
     t.calls.push(c);
     this.arm(t,180000);
     return (op:Operation)=>{
@@ -517,6 +528,7 @@ export class IntentMonitor {
         op.points.some(p=>p.stage==="receipt_recovered"||p.code==="timeout"||p.code==="network_or_exception"||p.code==="http_5xx"));
       c.proof=op.points.some(p=>p.code==="ok"&&(p.stage==="effect"||p.stage==="post_read"))&&
         (!op.requested||op.requested===op.confirmed&&op.confirmed===op.checked);
+      c.mailAck=op.points.some(p=>p.stage==="mail_ack"&&p.code==="ok");
       c.previous=op.result==="mail_previous"||op.points.some(p=>p.stage==="receipt_previous");
       c.unsafe=op.points.some(p=>["same_turn_retry","patient_mismatch","order_target","edit_step_patient","unlock_patient"].includes(p.stage));
       c.checked=op.signal==="none"&&(op.result==="verified"||op.points.some(p=>p.stage==="effect"&&p.code==="ok"));
@@ -524,11 +536,18 @@ export class IntentMonitor {
       else if(!t.responses?.size&&t.calls.every(v=>v.result))this.arm(t,45000);
     };
   }
-  reply(text:string,final=false){
-    const t=this.current;
+  reply(text:string,final=false,owner?:number){
+    // Una salida identificada tardía nunca se atribuye a la nueva orden.
+    const t=owner===undefined?this.current:[...this.live].find(v=>v.id===owner);
     if(!t)return;
     if(text.trim()){
       t.answer=response(text);
+      // Sin vínculo no compartir el acuse ni declarar un segundo éxito o fallo.
+      // Si llega la frase final o su propia llamada, se evalúa normalmente.
+      const prior=this.previous;
+      t.mailUnbound=owner===undefined&&t===this.current&&t.preview&&!t.final&&!t.calls.length&&t.genericSend&&
+        !!prior&&prior.mode===t.mode&&!prior.answer?.claim&&prior.calls.some(c=>
+          c.tool==="send_budget_email"&&c.result==="mail_sent"&&c.checked&&c.proof&&c.mailAck&&!c.previous&&!c.unsafe);
       // Anunciar un cambio como hecho antes de su recibo se registra en cualquier escritura, no solo en la agenda.
       if(t.answer.claim)for(const g of t.goals)
         if(writes(g)&&!t.calls.some(c=>evidence(g,c)))(t.early??=new Set()).add(g);

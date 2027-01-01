@@ -27,6 +27,7 @@ export class VoiceTurns{
   private endMs?:number;
   private item="";
   private items=new Map<string,number>();
+  private calls=new Map<string,number>();
   private replies=new Map<string,number>();
   private events=new Map<string,number>();
   private clear?:ReturnType<typeof setTimeout>;
@@ -99,24 +100,34 @@ export class VoiceTurns{
       return {turn:this.seq,text:this.buffer,final:done};
     }catch{/* Un evento incompleto no interrumpe la voz. */}
   }
+  // El audio de salida puede llegar después de otra entrada. La identidad
+  // del proveedor se usa solo en memoria y nunca modifica la ejecución.
+  reply(raw:Message,text:string){
+    const owner=this.replies.get(key(raw.response_id));
+    const call=this.calls.get(key(raw.call_id));
+    if(owner!==undefined&&call!==undefined&&owner!==call)return;
+    this.intent.reply(text,false,owner??call);
+  }
   // Fijar el turno al recibir la llamada, antes de esperar la cola o una subacción.
   bind(raw:Message,mode:Mode){
     if(mode==="text")return;
     const inner=raw.event as Message|undefined;
     const id=key(inner?.response_id??raw.response_id);
     const owner=this.replies.get(id);
-    if(owner!==undefined)return owner;
+    const call=key(((inner??raw).item as Message|undefined)?.call_id);
+    if(owner!==undefined){remember(this.calls,call,owner);return owner;}
     // Si ya terminó un ruido sin palabras, conservar la orden en curso.
     const pending=this.fresh&&!(this.stopped&&this.spoken&&!this.hasCall);
     if(!this.seq||pending||!this.intent.active(this.seq)||!this.spoken&&id&&this.hasCall)this.next(mode);
     remember(this.replies,id,this.seq);
+    remember(this.calls,call,this.seq);
     this.hasCall=true;
     return this.seq;
   }
   stop(){
     clearTimeout(this.clear);
     this.buffer="";this.item="";
-    this.items.clear();this.events.clear();this.replies.clear();
+    this.items.clear();this.events.clear();this.calls.clear();this.replies.clear();
   }
 }
 

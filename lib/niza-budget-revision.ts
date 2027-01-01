@@ -106,3 +106,32 @@ export function pendingRow(history:BudgetHistory, input:Data, scope:number) {
   input.items=[{index,price:row.price}];
   return true;
 }
+
+// Si llega la prestación con un valor en vez de su índice, resolver una
+// corrección de precio sobre la fila existente antes de componer una nueva.
+// La ruta habitual por índice no depende de cómo se formuló la orden.
+const words=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+export function namedPriceEdit(history:BudgetHistory,input:Data,scope:number,order:string){
+  if(input.target!=="en_curso"||input.budgetId!=null||input.priceReview||
+    !Array.isArray(input.items)||input.items.length!==1)return;
+  const row=input.items[0], text=words(order);
+  if(!row||typeof row.treatment!=="string"||!words(row.treatment)||row.price==null||
+    Object.keys(row).some(k=>k!=="price"&&k!=="treatment")||
+    !/\b(?:corrig\w*|rectific\w*|cambi\w*|ajust\w*|modific\w*|actualiz\w*|rebaj\w*|baja\w*|sub[ei]\w*)\b/.test(text)||
+    /[¿?]|\b(?:agreg\w*|anad\w*|nuev[ao]|otr[ao]|reemplaz\w*|no|nunca|cancel\w*|espera|descuento|total)\b/.test(text))return;
+  const last=history[0];
+  if(!last||last.scope!==scope||last.patientId!==input.patientId||last.draftId!==input.draftId||
+    input.revision!=null&&String(input.revision)!==last.revision)return "edit_target_unclear";
+  const label=words(row.treatment);
+  if(/\b(?:pieza|diente|cara|zona|cuadrante|sector|material|etapa|fase|cantidad|porcentaje|fila|indice|numero)\b/.test(text)||
+     !(" "+text+" ").includes(" "+label+" "))return "edit_target_unclear";
+  const matches=last.rows.flatMap((raw,index)=>{
+    const item=JSON.parse(raw);
+    return typeof item?.label==="string"&&words(item.label)===label?[index]:[];
+  });
+  if(matches.length!==1)return "edit_target_unclear";
+  const patch={...input,items:[{index:matches[0],price:row.price}]};
+  if(!bindBudgetRevision(history,patch,scope))return "edit_target_unclear";
+  Object.assign(input,patch);
+  return true;
+}

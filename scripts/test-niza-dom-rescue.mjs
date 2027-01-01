@@ -6,6 +6,8 @@ const {build} = require("esbuild");
 const {chromium, devices} = require("playwright");
 const bundle = await build({
   stdin:{contents:`
+    import {checkBudgetEditCycle,checkBudgetReview} from "./scripts/check-niza-budget-edit-cycle.mjs";
+    Object.assign(window,{checkBudgetEditCycle,checkBudgetReview});
     import {checkBudgetMail} from "./scripts/check-niza-budget-mail.mjs";
     window.checkBudgetMail=checkBudgetMail;
     import {checkDomRecovery} from "./scripts/check-niza-dom-recovery.mjs";
@@ -34,6 +36,11 @@ try {
       <span style="position:relative"><button>Editar</button><i style="position:absolute;inset:0"></i></span>
       <div data-testid="gpt-live-rescue"><button>Salir</button></div></section>`);
     await page.addScriptTag({content:bundle.outputFiles[0].text});
+    assert.deepEqual(await page.evaluate(()=>window.checkBudgetReview()),{
+      rows:1,amount:90000,tariff:120000,agreed:true,revoked:true,verified:1,unsupported:false
+    },profile);
+    console.log("OK edición, permiso y acuse de presupuesto",profile);
+    assert.deepEqual(await page.evaluate(()=>window.checkBudgetEditCycle()),{retries:0,changes:[],guard:true},profile);
     assert.deepEqual(await page.evaluate(()=>window.checkBudgetMail()),{
       target:{patientId:7,budgetId:41},stops:11,drafts:"stop",reply:"Falta comprobar el envío del presupuesto."
     },profile);

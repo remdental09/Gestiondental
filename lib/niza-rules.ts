@@ -59,6 +59,22 @@ const DOCUMENT_FOLIO_SPEECH = "En cualquier documento, incluidos los presupuesto
 
 export const NIZA_RULES: NizaRule[] = [
   {
+    id:"presupuesto-precio-profesional",tipo:"motor",motores:"presupuestos",
+    orden:["corrige el precio","cambia el valor","valor del arancel"],ejemplo:"Corrige el precio de la prestación",
+    regla:"El arancel propone el precio. Manda el valor del profesional en esa fila. Edita por índice y revisión sin duplicar. Para restaurar el arancel usa edit_budget_draft update con tariffKey exacta sin importe.",
+    codigo:{archivo:"lib/niza-budget-revision.ts",contiene:"namedPriceEdit"},
+    origen:{fecha:"2027-01-01",motivo:"86cf12b9. Cinco reevaluaciones tras leer el borrador o consultar el arancel. Conservar las ediciones de precio y comprobar el valor de la fila."},
+    prueba:"tests/niza-budget-edit-cycle.test.mjs",estado:"vigente",
+  },
+  {
+    id:"presupuesto-correo-respuesta",tipo:"confirmacion",motores:"presupuestos",
+    orden:["si mandaselo","si envialo"],ejemplo:"Sí, mándaselo",
+    regla:"Acepta una respuesta clara a la pregunta de envío vigente. Espera si la voz se solapa. Un acuse solo acredita el envío al que pertenece.",
+    codigo:{archivo:"lib/niza-review-acceptance.ts",contiene:"confirmsSameBudget"},
+    origen:{fecha:"2027-01-01",motivo:"86cf12b9. La respuesta llegó incompleta y el anuncio posterior se evaluó por separado del comprobante."},
+    prueba:"tests/niza-budget-voice-86cf12b9.test.mjs",estado:"vigente",
+  },
+  {
     id:"presupuesto-correo-continuidad",tipo:"motor",motores:"presupuestos",
     orden:["al correo del paciente","enviaselo por correo"],ejemplo:"Envíalo al correo del paciente",
     regla:"Conserva el budgetId verificado al cambiar de motor. Para enviarlo usa prepare_budget_email y espera el sí. No repitas listas ni uses gestión administrativa.",

@@ -4,7 +4,7 @@ import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
  * El audio permanece en RAM, se corta por voz/silencio y nunca se sube si llegó el final nativo.
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
-export type RecoveryStamp={diagnosticTurn?:number;review?:boolean;turn:number;scope:string;partial:string;question?:string};
+export type RecoveryStamp={diagnosticTurn?:number;review?:boolean;budgetMail?:boolean;turn:number;scope:string;partial:string;question?:string};
 type Clip={failed?:boolean;recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const RATE=16000, PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
@@ -276,7 +276,10 @@ export class TranscriptRecovery {
       this.env.newVoice();
       const question=this.env.question?.();
       // Para inicios rápidos también exigir palabras del proveedor en ese turno.
-      this.clip={scope,question,isolatedAnswer:!fast&&question&&!this.ambiguous?this.env.isolatedAnswer?.()??undefined:undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
+      // 86cf12b9. El correo puede aprovechar el inicio rápido tras la pregunta
+      // exacta. A diferencia del dictado, necesita palabras de Live en este turno.
+      const isolatedAnswer=!fast&&question&&!this.ambiguous?this.env.isolatedAnswer?.():undefined;
+      this.clip={scope,question,isolatedAnswer:isolatedAnswer?.budgetMail?undefined:isolatedAnswer??undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
       const early=this.early;this.early=undefined;
       if(early&&early.stamp.question===question&&early.stamp.scope===scope){
         const current=this.env.stamp();
@@ -320,6 +323,14 @@ export class TranscriptRecovery {
     }
     if(c.stamp&&c.stamp.turn!==stamp.turn){this.cancel(true);return;}
     if(this.requested){
+      // El proveedor aún puede completar «s…» mientras el respaldo del mismo
+      // segmento se transcribe. Cotejar el audio con TODAS las palabras nuevas,
+      // incluida una rectificación, sin renovar el plazo ni pedir otro respaldo.
+      if(this.pending&&!newTurn&&stamp.budgetMail&&c.stamp?.budgetMail&&c.question&&
+         c.stamp.turn===stamp.turn&&stamp.partial.startsWith(c.stamp.partial)&&this.same(c,stamp)){
+        c.stamp.partial=stamp.partial;
+        return;
+      }
       // El cierre asíncrono conserva esta misma copia. Exigir el prefijo más reciente
       // al aceptar el audio, sin lanzar otra petición ni cambiar una confirmación.
       if(this.pending&&!newTurn&&c.stamp&&!stamp.question&&!stamp.review&&!c.stamp.review&&

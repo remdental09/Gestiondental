@@ -136,9 +136,9 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
-import { pendingRow, reviewedPrices, bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
+import { namedPriceEdit, pendingRow, reviewedPrices, bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
 import { BudgetAnnouncements, DictationAnnouncements, checkedAnnouncement } from "@/lib/niza-receipts";
-import { discreetBudgetOutput, priceDecision } from "@/lib/niza-budget-discretion";
+import { discreetBudgetOutput, priceDecision, requestsTariffPrice } from "@/lib/niza-budget-discretion";
 import { isExplicitNewBudgetRequest, liveBudgetNames, type VoiceTariff } from "@/lib/live-budget";
 import { createBudgetStatusReader } from "@/lib/niza-budget-status";
 import { watchBudgetAnswer, priceQuestion, budgetClipFailure } from "@/lib/niza-budget-audio";
@@ -1963,6 +1963,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       }
       let spokenList:{draft:ReturnType<typeof singleListedBudget>}|null=null;
       let waitedForSpeech=-1;
+      let waitedForBudgetDetail=-1;
       let statusReader=createBudgetStatusReader();
       const handledCalls = new Set<string>();
       channelRef.current = channel;
@@ -2115,7 +2116,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       let localSpeechSequence=0;
       const recoveryStamp=():RecoveryStamp|null=>!budgetTranscriptFinalRef.current&&!transcriptFreshRef.current&&utteranceRef.current.trim()
         ?{diagnosticTurn:diagnosticInput?.key===inputTurns.responseInput?diagnosticInput.turn:undefined,
-          turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",question:voiceConfirmations.active()?.id}:null;
+          turn:budgetTurnRef.current,scope:recoveryScope(),partial:utteranceRef.current,review:voiceConfirmations.active()?.name==="save_clinical_review",budgetMail:voiceConfirmations.active()?.name==="send_budget_email",question:voiceConfirmations.active()?.id}:null;
       let recoveredAuthorityTurn:number|null=null;
       let recoveredAuthorityScope="";
       // Niza está abriendo la ficha que se pidió: ese cambio de pantalla es parte de la orden y no la anula.
@@ -2168,8 +2169,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         },
         isolatedAnswer:()=>{
           const ticket=voiceConfirmations.active();
-          if(ticket?.name!=="save_clinical_review"||budgetTurnRef.current!==ticket.turn||
-             ticket.args.patientId!==screenRef.current?.patientId||!inputTurns.heardQuestion(ticket.offer.question,performance.now()))return null;
+          if(!ticket||budgetTurnRef.current!==ticket.turn||!inputTurns.heardQuestion(ticket.offer.question,performance.now()))return null;
+          if(ticket.name==="send_budget_email"&&voiceConfirmations.pendingBudgetMail(ticket.args,screenRef.current?.patientId))
+            return {turn:ticket.turn,scope:recoveryScope(),partial:"",question:ticket.id,budgetMail:true};
+          if(ticket.name!=="save_clinical_review"||ticket.args.patientId!==screenRef.current?.patientId)return null;
           return {turn:ticket.turn,scope:recoveryScope(),partial:"",question:ticket.id};
         },
         stamp:recoveryStamp,question:()=>voiceConfirmations.active()?.id,scope:recoveryScope,now:()=>performance.now(),valid:recoveryValid,transcribe:transcribeRecovery,
@@ -2508,6 +2511,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   utteranceRef.current=turnAtCall=revoked.text;transcriptFreshRef.current=false;recoveryRevoked=false;revokedOrder=undefined;
                 }
               }
+              // Una propuesta ambigua puede haber llegado antes de terminar la frase.
+              // Resolver solo esa intervención, una vez, antes de comprobar contexto y permisos.
+              if(!startsInChat&&!textTransportRef.current&&input&&
+                (initialItem.name==="make_budget"||initialItem.name==="edit_budget_draft")&&
+                waitedForBudgetDetail!==budgetTurnRef.current&&!budgetTranscriptFinalRef.current&&
+                voiceQuestion(initialItem.name,input,utteranceRef.current,[priorVoiceWords],false)){
+                const detailTurn=waitedForBudgetDetail=budgetTurnRef.current;
+                await speechSignal.wait(()=>turnIsCurrent()&&detailTurn===budgetTurnRef.current&&uninterrupted()&&
+                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
+                  !budgetTranscriptFinalRef.current&&!!voiceQuestion(initialItem.name,input,utteranceRef.current,[priorVoiceWords],false),700);
+                if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
+              }
               // Resolver al ejecutar, también cuando la lista anterior estaba en cola.
               const statusCall=requestedItem?.name==="get_budget_operation_status";
               if(!statusCall)statusReader=createBudgetStatusReader();
@@ -2748,7 +2763,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(!reason&&(unlockReply||item.name==="close_window"||priceOffer?.id===answerId&&!!priceOffer||isDelivery(policy.tool))&&answering())return true;
                   return reason==="review_turn_same"||reason==="review_reply_not_affirmative"||!reason&&(transcriptFreshRef.current||performance.now()-localVoiceAt<1500||!speechSettled(600)||reply.wordless&&answering());
                 };
-                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current||transcriptRecovery?.hearingCut()?4500:2500)){
+                // Si se perdió el respaldo por solapamiento, la misma llamada puede
+                // recibir el final nativo tardío. Nunca inferir el sí del solapamiento.
+                const lateBudgetAnswer=()=>item.name==="send_budget_email"&&!!answerId&&
+                  !budgetTranscriptFinalRef.current&&reply.answered(answerId)&&
+                  problem()==="review_reply_not_affirmative"&&
+                  transcriptRecovery?.captureStage(answerId)==="capture_overlap";
+                while(!replay&&undecided()&&performance.now()-started<(answering()&&(reply.wordless||unlockReply||isDelivery(policy.tool)||!!problem())?recoveryDeadlineMs:transcriptFreshRef.current||transcriptRecovery?.hearingCut()||lateBudgetAnswer()?4500:2500)){
                   if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
                   await new Promise(resolve=>window.setTimeout(resolve,50));
                 }
@@ -4220,7 +4241,15 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   };
                   if(item.name==="edit_budget_draft"&&row){
                     const patch={...row};
-                    if(voiceInput&&("priceInput" in patch||"unitPrice" in patch))await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
+                    delete patch.useTariffPrice;
+                    const tariffEdit=args.operation==="update"&&typeof patch.tariffKey==="string";
+                    if(voiceInput&&(tariffEdit||"priceInput" in patch||"unitPrice" in patch))
+                      await speechSignal.wait(()=>current()&&turnIsCurrent()&&
+                        (tariffEdit?!budgetTranscriptFinalRef.current:!phraseDone()),1500);
+                    if(args.operation==="update"&&typeof patch.tariffKey==="string"&&
+                      !("priceInput" in patch||"unitPrice" in patch)&&turnIsCurrent()&&!transcriptFreshRef.current&&
+                      (!voiceInput||budgetTranscriptFinalRef.current)&&requestsTariffPrice(utteranceRef.current))
+                      patch.useTariffPrice=true;
                     for(const k of ["priceInput","unitPrice"])if(k in patch)considerPrice(patch[k]);
                     args.row=patch;
                     if(current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftPatientRef.current===args.patientId&&budgetDraftIdRef.current===args.draftId)
@@ -4320,7 +4349,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         }
                         const resolvedPrice=hasPrice&&!priceConflict&&current()&&turnIsCurrent()&&(phraseDone()||proposedPrice)&&originScope===handoffScope.current&&
                           patientAtCall===screenRef.current?.patientId&&budgetDraftPatientRef.current===input.patientId&&budgetDraftIdRef.current===input.draftId?
-                          pendingRow(budgetHistory.current,input,originScope):undefined;
+                          ((!proposedPrice&&(!voiceInput||budgetTranscriptFinalRef.current)?
+                            namedPriceEdit(budgetHistory.current,input,originScope,utteranceRef.current):undefined)??
+                            pendingRow(budgetHistory.current,input,originScope)):undefined;
                         const offerRows=resolvedPrice===true?input.items:args.items;
                         if(proposedPrice){
                           // El importe sugerido y si es total quedan en args. No sustituir el arancel con una inferencia.
@@ -4351,7 +4382,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           :variantConflict()||conflictAtCall&&!turnIsCurrent()?{ok:false,saved:false,needsClarification:true,reason:"tariff_intent_mismatch",message:"No pude vincular con seguridad las indicaciones a cada prestación. No se cambió nada. Conserva el tratamiento literal y pregunta cuál corresponde si hay ambigüedad; no elijas un parecido."}
                           :priceConflict?priceDoubt
                           :resolvedPrice===true&&proposedPrice&&!indexedOffer?priceDoubt
-                          :resolvedPrice==="ambiguous"&&(proposedPrice||Array.isArray(input.items)&&!input.items[0]?.treatment)?{...priceDoubt,question:"¿A qué fila corresponde ese valor?"}
+                          :resolvedPrice==="edit_target_unclear"||resolvedPrice==="ambiguous"&&(proposedPrice||Array.isArray(input.items)&&!input.items[0]?.treatment)?{...priceDoubt,question:"¿A qué fila corresponde ese valor?"}
                           :indexedOffer?askPrice({patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso",items:offerRows,save:false,priceReview:true},
                             {patientId:input.patientId,draftId:input.draftId,revision:input.revision,target:"en_curso"})
                           :priceReply&&pendingPrice?{ok:false,saved:false,reason:"price_reply_save_only",action:"save_budget_draft",arguments:{draftId:pendingPrice.draftId,patientId:pendingPrice.patientId,revision:pendingPrice.revision,allowUndefinedValues:true},message:"La respuesta corresponde al guardado del borrador ya preparado. Usa save_budget_draft con su revisión y confirmationId si existe; no agregues ni cambies filas ni vuelvas a componer."}
@@ -5618,11 +5649,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         }
         if(!startsInChat){
           if(message.type==="session.output_transcript.delta"&&typeof message.delta==="string"&&nizaSaidRef.current)
-            monitor.intent.reply(nizaSaidRef.current.slice(-600));
+            monitor.voice.reply(message,nizaSaidRef.current.slice(-600));
           if(message.type==="session.output_transcript.done"||message.type==="session.output_transcript.completed"){
             const spoken=message.transcript??message.text;
             const words=typeof spoken==="string"?spoken:nizaSaidRef.current;
-            monitor.intent.reply(words);
+            monitor.voice.reply(message,words);
             // WebRTC puede haber reproducido la frase. Aclara el estado en pantalla sin repetir la acción.
             const correction=dictationAnnouncements.current.correction(budgetTurnRef.current,words)??announcements.current.mailCorrection(budgetTurnRef.current,words);
             if(correction)setNavigationMessage(correction);

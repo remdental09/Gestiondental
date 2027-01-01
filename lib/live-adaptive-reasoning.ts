@@ -70,6 +70,10 @@ export function nextReasoning(name: string, output: string, baseline: ReasoningP
   if (EVOLUTION_MOTOR_TOOLS.has(name) || CLINICAL_REPORT_TOOLS.has(name)) return isAmbiguous(parse(output)) ? "high" : baseline;
   const kind = toolKind(name);
   const value = parse(output);
+  // Al leer una fila o su precio todavía puede faltar la transcripción de la edición.
+  // Mantener el nivel base evita una segunda decisión sin relajar mustRetry.
+  if (["get_budget_draft","search_budget_tariffs","resume_budget_draft","open_budget_draft","validate_budget_draft"].includes(name))
+    return isAmbiguous(value) ? "high" : baseline;
   if(name==="preview_agenda_block"||name==="list_agenda_blocks")return isAmbiguous(value)?"high":baseline;
   // La consulta de boxes es preparación de una escritura; no bajar para luego rechazar el agendamiento.
   if (name === "get_appointment_availability" && value?.bookingSetup === true) return baseline;
