@@ -34,6 +34,11 @@ function anchor(el:HTMLElement, label:string, scope:HTMLElement) {
   return ref;
 }
 
+function controlName(el:HTMLElement) {
+  const field=el.matches('input,textarea,select,[role="combobox"],[role="textbox"]');
+  return key(el.getAttribute("aria-label") || el.title ||
+    (field ? el.getAttribute("placeholder") : el.textContent) || "");
+}
 function inspect(root: HTMLElement, target: string) {
   const controls: { control: string; matches: boolean; state: string; kind: string; zone: string; ref?: string }[] = [];
   const nodes = root.querySelectorAll<HTMLElement>(selectable);
@@ -50,8 +55,7 @@ function inspect(root: HTMLElement, target: string) {
     }
     if (transparent) continue;
     const field = el.matches('input,textarea,select,[role="combobox"],[role="textbox"]');
-    const name = key(el.getAttribute("aria-label") || el.title ||
-      (field ? el.getAttribute("placeholder") : el.textContent) || "");
+    const name = controlName(el);
     const label = labels.has(name) ? name : name === "×" || name === "✕" ? "×" : "";
     const matches = !!target && name === target;
     if (!label && !matches) continue;
@@ -179,8 +183,10 @@ export async function observeDomRescue<T extends Record<string,unknown>>(tool:st
     // Las vistas recortadas no permiten concluir que exista un solo destino.
     if(!ref || root.querySelectorAll(selectable).length>400)return enrich(result,root,controls);
     const el=elementForRef(ref);
-    const replaced=stale && !stale.expired() && el && el.parentElement===stale.parent.deref() && el.tagName===stale.kind &&
-      root===stale.scope.deref() && target===stale.label;
+    const replaced=tool!=="find_ui_element" && stale && !stale.expired() && el && el.parentElement===stale.parent.deref() && el.tagName===stale.kind &&
+      root===stale.scope.deref() && target===stale.label &&
+      !Array.from(root.querySelectorAll<HTMLElement>(selectable)).some(other=>
+        other!==el && !other.closest(excluded) && controlName(other)===target);
     if(tool==="find_ui_element" && result.total===0 && labels.has(target) && refresh) {
       const found=refresh(ref,target);
       if(found && valid())return enrich(found,root,controls,ref);

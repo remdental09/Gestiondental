@@ -978,11 +978,13 @@ export async function runLiveComputer(name: string, args: Record<string, unknown
   const interrupted=trackUiInterrupt();
   const result=await executeComputer(name,args,approved);
   return approved ? result : observeDomRescue(name,args,result,activeDialog,interrupted,(ref,label)=>{
-    // La recuperación no vuelve a consultar el contenido de la ficha ni los valores del formulario.
+    // Misma búsqueda y ámbito que la orden original, incluidos los controles fuera de vista.
     const el=elementForRef(ref);
     if(!el || args.context || args.kind && args.kind!=="control" && args.kind!=="any" ||
         own(el) || !isInteractive(el) || !visible(el))return;
-    return {done:true,total:1,matches:[{ref,label,context:"",kind:"control",inView:true}],
+    const found=locateUi(args);
+    if(found.elements.length!==1 || found.elements[0]!==el || !found.matches[0]?.inView)return;
+    return {done:true,total:found.elements.length,matches:[{ref,label,context:"",kind:"control",inView:true}],
       message:"Encontré el destino en la vista actualizada."};
   });
 }

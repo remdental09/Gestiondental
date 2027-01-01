@@ -25,6 +25,15 @@ export async function checkDomRecovery(){
     document.body.append(host);
     host.innerHTML='<button>Volver</button><input aria-label="Precio" value="812345">';
     host.onclick=host.oninput=()=>{events++};
+    const ambiguous=search();
+    const pair=await new Promise(resolve=>setTimeout(()=>{
+      const visible=close(), offscreen=close();
+      offscreen.style.cssText="position:fixed;top:140vh";
+      resolve([visible,offscreen]);
+    },18));
+    const multiple=await ambiguous;
+    check(multiple.total!==1&&!multiple.domRescue?.recoveredRef,"Duplicado fuera de vista tratado como único");
+    pair.forEach(el=>el.remove());
     const pending=search();
     const mount=new Promise(resolve=>setTimeout(()=>resolve(close()),18));
     const found=await pending, button=await mount;
@@ -40,6 +49,8 @@ export async function checkDomRecovery(){
       "La referencia nueva debe ser distinta y no equivaler a un clic");
     const duplicate=close();
     check(!(await recover()).domRescue?.recoveredRef,"Se eligió un control ambiguo");
+    duplicate.style.cssText="position:fixed;top:140vh";
+    check(!(await recover()).domRescue?.recoveredRef,"Referencia ambigua fuera de la pantalla");
     duplicate.remove();
     replacement.remove();
     const cancelled=search();
