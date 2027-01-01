@@ -135,6 +135,8 @@ export class EngineSwitch {
   private rejected=new Set<string>();
   private channelLimit?: () => number | undefined;
   private separate = false;
+  private mobileBudget=false;
+  useMobileBudgetPatches(){this.mobileBudget=true;}
   /** Funciones enviadas en un cambio que nadie respondió: ni acuse ni rechazo. */
   private unanswered: Set<string> | null = null;
   useChannelLimit(read: () => number | undefined) { this.channelLimit = read; }
@@ -249,7 +251,7 @@ export class EngineSwitch {
   }
   /** Nunca partir JSON ni truncar los esquemas. Son dos actualizaciones independientes
    * del mismo motor. Comprobar ambos tamaños antes de cambiar la sesión. */
-  private async split(patch: EnginePatch, scope: EngineScope, report?: Report) {
+  private async split(patch: EnginePatch, scope: EngineScope, report?: Report, remember=true) {
     const {instructions,tools}=patch;
     if (!instructions || !this.fits({instructions}) || !this.fits({tools},2)) {
       this.sample(byteLength(this.event(patch,this.seq+1)),performance.now(),tools?.length??0,true,"engine_size");
@@ -260,7 +262,7 @@ export class EngineSwitch {
     this.on=true;
     if (!await this.sendPatch({instructions},{instructions},report,true)) return false;
     if (this.rejected.has(this.applied.instructions)||!await this.sendPatch({tools},patch,report,true)) return false;
-    this.separate=true;
+    if(remember)this.separate=true;
     report?.("engine_split","ok");
     return true;
   }
@@ -368,8 +370,12 @@ export class EngineSwitch {
     if (!this.on) return { loaded: true, engine: "todos", message: "Todas las funciones ya están disponibles." };
     if (engine === this.current && this.clinicalArea===area) return { loaded: true, engine, message: "Ese motor ya estaba cargado." };
     const target = this.patch(engineTools(this.all,engine,area),engine);
-    const split = (this.separate && !!target.instructions) || !this.fits(target);
-    const loaded = split ? await this.split(target,engine,report) : await this.sendPatch(target,target,report);
+    // En móvil se agotó el plazo del paquete de 193 kB. Mantener ambos acuses.
+    const proactive=this.mobileBudget&&engine==="presupuestos"&&!!target.instructions&&!!target.tools&&
+      !this.separate&&this.fits(target)&&byteLength(this.event(target,this.seq+1))>=180000&&
+      this.fits({instructions:target.instructions})&&this.fits({tools:target.tools},2);
+    const split = proactive || (this.separate && !!target.instructions) || !this.fits(target);
+    const loaded = split ? await this.split(target,engine,report,!proactive) : await this.sendPatch(target,target,report);
     if (loaded&&!this.rejected.has(this.applied.tools)&&!this.rejected.has(this.applied.instructions)) { this.current = engine; return { loaded: true, engine, message: "Motor cargado: ya puedes usar sus funciones." }; }
     if (!split) {
       const backup = this.patch(this.all,"todos");

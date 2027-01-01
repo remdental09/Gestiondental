@@ -32,11 +32,16 @@ export function compatibleRecovery(partial:string,full:string){
   const a=canonical(partial),b=canonical(full);
   if(!a||!b||full.length>600)return false;
   if(b===a||b.startsWith(a+" "))return true;
+  // Dos transcriptores pueden escribir el mismo canal de forma distinta.
+  // Solo una orden de presupuesto completa, sin añadir destinatarios ni permisos.
+  const mail=(words:string)=>words.replace(/\b(?:e mail|email|correo electronico)\b/g,"correo");
+  if(/\bpresupuesto\b/.test(a)&&/\bcorreo\b/.test(mail(a))&&mail(a)===mail(b)&&
+     !/[¿?]/.test(partial+full))return true;
   // El corte dentro del verbo no permite completar cifras, nombres ni un «sí».
   const stem=a.split(" ").at(-1)!;
   if(stem.length>=5&&b.startsWith(a)){
     const word=b.slice(a.length-stem.length).split(" ")[0];
-    if(/^(?:presupuestos?|arancel(?:es)?|prestacion(?:es)?|evolucion(?:es)?|borrador(?:es)?|correo|guarda(?:r|lo|la|me|melo|mela)?|envia(?:r|lo|la|me|melo|mela)?|agrega(?:r|lo|la)?)$/.test(word))return true;
+    if(/^(?:presupuestos?|arancel(?:es)?|prestacion(?:es)?|evolucion(?:es)?|borrador(?:es)?|correo|guarda(?:r|lo|la|me|melo|mela)?|envia(?:r|lo|la|me|melo|mela|selo|sela)?|agrega(?:r|lo|la)?)$/.test(word))return true;
   }
   if(!/^(?:des)?bloqu(?:e)?$/.test(stem)||!b.startsWith(a))return false;
   return /^(?:des)?bloque(?:a|ar|es|alo|ala|ame|amelo|amela)$/.test(b.slice(a.length-stem.length).split(" ")[0]);
