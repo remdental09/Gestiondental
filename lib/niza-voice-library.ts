@@ -49,16 +49,16 @@ export function score(expected:string,heard:string|undefined):Outcome{
   return support.has(heard)||heard==="find_patient"||sharedReads.has(heard)?"step":"other";
 }
 
-export type Run={fields?:"match"|"different"|"missing";perio?:Operation["platform"];id:string;at:number;expected:string;manual:boolean;heard?:string;outcome?:Outcome;previous?:Outcome;build:number;ranAt:number};
+export type Run={previousFields?:"match"|"different";fields?:"match"|"different"|"missing";perio?:Operation["platform"];id:string;at:number;expected:string;manual:boolean;heard?:string;outcome?:Outcome;previous?:Outcome;build:number;ranAt:number};
 const id=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const outcome=(v?:string):Outcome|undefined=>v&&Object.hasOwn(outcomes,v)?v as Outcome:undefined;
 /** Metadatos sin palabras, nombres ni cuenta: solo nombres de funciones y horas. */
-export const runMeta=(r:Run):Record<string,string>=>({...(r.perio?{perio:r.perio,...(r.fields?{fields:r.fields}:{})}:{}),expected:r.expected,manual:r.manual?"1":"0",heard:r.heard??"",
+export const runMeta=(r:Run):Record<string,string>=>({...(r.perio?{perio:r.perio,...(r.previousFields?{previousFields:r.previousFields}:{}),...(r.fields?{fields:r.fields}:{})}:{}),expected:r.expected,manual:r.manual?"1":"0",heard:r.heard??"",
   outcome:r.outcome??"",previous:r.previous??"",build:String(r.build),ranAt:String(r.ranAt)});
 export function readRun(name:string,m?:Record<string,string>):Run|null{
   const at=Number(name.slice(0,13)),key=name.slice(14);
   if(!m||!Number.isSafeInteger(at)||!id.test(key)||!isTool(m.expected))return null;
-  return {...(m.fields==="match"||m.fields==="different"||m.fields==="missing"?{fields:m.fields}:{}),...(m.perio==="pc"||m.perio==="android"||m.perio==="ios"?{perio:m.perio}:{}),id:key,at,expected:m.expected,manual:m.manual==="1",heard:isTool(m.heard)?m.heard:undefined,
+  return {...(m.previousFields==="match"||m.previousFields==="different"?{previousFields:m.previousFields}:{}),...(m.fields==="match"||m.fields==="different"||m.fields==="missing"?{fields:m.fields}:{}),...(m.perio==="pc"||m.perio==="android"||m.perio==="ios"?{perio:m.perio}:{}),id:key,at,expected:m.expected,manual:m.manual==="1",heard:isTool(m.heard)?m.heard:undefined,
     outcome:outcome(m.outcome),previous:outcome(m.previous),build:Number(m.build)||0,ranAt:Number(m.ranAt)||0};
 }
 
