@@ -288,6 +288,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **presupuesto-correo-continuidad**: Conserva el budgetId verificado al cambiar de motor. Para enviarlo usa prepare_budget_email y espera el sí. No repitas listas ni uses gestión administrativa.
+  - Motor: presupuestos. Ejemplo: «Envíalo al correo del paciente». Origen: PR 1348, 2027-01-01: Tras guardar, doce lecturas y un desvío administrativo dejaron el correo sin preparar. En móvil se agotó la espera de carga y hubo discrepancias de transcripción. Prueba: `tests/niza-budget-mail-handoff.test.mjs`.
 - **demostracion-aprobada**: La guía aprobada es permanente. Compara el recorrido sin ejecutarlo. Una coincidencia no autoriza acciones ni certifica datos.
   - Motor: directo. Ejemplo: «Niza, observa cómo hago este presupuesto y aprende». Origen: 2026-12-31: Recorridos 4d635668, 0f07084b y dbc24fe8. Solicitud de navegación web verificable con interrupción y aprendizaje. Prueba: `tests/niza-guide-replay.test.mjs`.
 - **presupuesto-continuidad-editor**: Muestra el borrador activo con show_budget_draft y verifica la vista. Conserva las filas entre turnos. Tras guardar y verificar, prepara el correo solicitado y espera su confirmación.

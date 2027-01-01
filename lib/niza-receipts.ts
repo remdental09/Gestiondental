@@ -13,7 +13,8 @@ export function matchesMailReceipt(v:Data,proof:Data){
 export function budgetReceipt(name:string,v:Data,request:Data){
   if(contradictory(v))return false;
   if(name==="send_budget_email")return v.receiptVerified===true&&receiptId(v.receiptId)&&
-    v.sent===true&&!v.previouslyVerified&&!v.replayed&&positive(v.budgetId)&&v.budgetId===request.budgetId;
+    v.sent===true&&!v.previouslyVerified&&!v.replayed&&positive(v.budgetId)&&v.budgetId===request.budgetId&&
+    (request.patientId==null||v.patientId==null||request.patientId===v.patientId);
   return v.saved===true&&v.verified===true&&positive(v.patientId)&&positive(v.budgetId)&&
     typeof v.draftId==="string"&&!!v.draftId&&
     (request.patientId==null||request.patientId===v.patientId)&&
@@ -34,11 +35,12 @@ export function checkedAnnouncement(name:string,output:string,request:Data){
     }catch{ /* Sin comprobante no se atribuye un fallo al motor. */ }
     return output;
   }
-  if(!["make_budget","save_budget_draft","send_budget_email"].includes(name))return output;
+  if(!["make_budget","save_budget_draft","send_budget_email","prepare_budget_email","list_patient_budgets","list_budget_drafts"].includes(name))return output;
   try{
     const v=JSON.parse(output);
     const mail=name==="send_budget_email";
-    if(!(mail?v?.sent===true:v?.saved===true)||budgetReceipt(name,v,request))return output;
+    if(mail ? v?.sent!==true||budgetReceipt(name,v,request) :
+      v?.sent!==true&&(v?.saved!==true||budgetReceipt(name,v,request)))return output;
     return JSON.stringify({uncertain:true,verificationUnavailable:true,
       message:"No hay un comprobante coincidente. Consulta el estado antes de anunciar el resultado. No repitas la operación."});
   }catch{return output;}
@@ -56,7 +58,10 @@ export class BudgetAnnouncements {
     this.budget=/\b(?:presupuestos?|cotizaci[oó]n)\b/i.test(text);
   }
   observe(turn:number,name:string,output:string,request:Data){
-    if(turn!==this.turn||!["make_budget","save_budget_draft","send_budget_email","prepare_budget_email","edit_budget_draft"].includes(name))return;
+    if(!["make_budget","save_budget_draft","send_budget_email","prepare_budget_email","edit_budget_draft","list_patient_budgets","list_budget_drafts"].includes(name))return;
+    if(turn<this.turn)return;
+    if(turn!==this.turn)this.begin(turn,"");
+    if(name==="send_budget_email"||name==="prepare_budget_email"||name==="make_budget"||name==="save_budget_draft")this.sent=false;
     this.budget=true;
     try{
       const v=JSON.parse(output);
@@ -64,13 +69,17 @@ export class BudgetAnnouncements {
       if(name==="make_budget"||name==="save_budget_draft")this.saved=budgetReceipt(name,v,request);
     }catch{/* No hay comprobante. */}
   }
+  mailCorrection(turn:number,text:string){
+    const checked=this.reply(turn,text);
+    if(checked!==text&&checked.includes("comprobar el envío"))return checked;
+  }
   reply(turn:number,text:string){
     if(turn!==this.turn)return text;
     const words=text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
     if(!this.budget&&!/\b(?:presupuestos?|cotizacion)\b/.test(words))return text;
     for(const part of words.split(/[.!;\n]/)){
       if(/[?¿]|\b(?:no|sin|falta|pendiente|antes de|si se|cuando|no pude|aun|ya estaba)\b/.test(part))continue;
-      if(!this.sent&&/\b(?:envie|enviad[oa]|mande|mandad[oa])\b/.test(part))
+      if(!this.sent&&/\b(?:envie|se envio|enviad[oa]|mande|se mando|mandad[oa])\b/.test(part))
         return this.saved?"El presupuesto se guardó. Falta comprobar el envío.":"Falta comprobar el envío del presupuesto.";
       if(!this.saved&&/\b(?:guarde|guardad[oa])\b/.test(part))return "Falta comprobar el guardado del presupuesto.";
     }

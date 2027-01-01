@@ -6,6 +6,8 @@ const {build} = require("esbuild");
 const {chromium, devices} = require("playwright");
 const bundle = await build({
   stdin:{contents:`
+    import {checkBudgetMail} from "./scripts/check-niza-budget-mail.mjs";
+    window.checkBudgetMail=checkBudgetMail;
     import {checkDomRecovery} from "./scripts/check-niza-dom-recovery.mjs";
     import {checkWebContinuity} from "./scripts/check-niza-web-continuity.mjs";
     Object.assign(window,{checkDomRecovery,checkWebContinuity});
@@ -32,6 +34,9 @@ try {
       <span style="position:relative"><button>Editar</button><i style="position:absolute;inset:0"></i></span>
       <div data-testid="gpt-live-rescue"><button>Salir</button></div></section>`);
     await page.addScriptTag({content:bundle.outputFiles[0].text});
+    assert.deepEqual(await page.evaluate(()=>window.checkBudgetMail()),{
+      target:{patientId:7,budgetId:41},stops:11,drafts:"stop",reply:"Falta comprobar el envío del presupuesto."
+    },profile);
     const data = await page.evaluate(async()=>{
       let clicks=0, captures=0;
       document.addEventListener("click",()=>clicks++);

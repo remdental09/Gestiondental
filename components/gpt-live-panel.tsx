@@ -157,7 +157,7 @@ import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recov
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, WORDLESS_NOISE_MS, pendingSpeechWindow, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
-import { draftViewRoute, nextBudgetMail } from "@/lib/niza-budget-coordinator";
+import { BudgetMailHandoff, draftViewRoute, nextBudgetMail } from "@/lib/niza-budget-coordinator";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -1823,6 +1823,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     let taskSession="";
     // Propuesta solo en memoria, vinculada a la ficha y la revisión de esta sesión.
     let mailSaveTurn=-1;
+    const mailHandoff=new BudgetMailHandoff();
     let priceOffer:{id:string;scope:number;screen:unknown;turn:number;input:Record<string,unknown>}|undefined;
     let live12=false,professionalStarted=false,greetingTextAt=0,speechOpenAt=-Infinity;
     const androidVoice=!startsInChat&&!quiet&&floating&&enginePlatform()==="android";
@@ -2539,7 +2540,16 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
                 catch { return false; }
               })();
-              const item=listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:lateRecover?{...initialItem,name:"save_budget_draft"}:initialItem;
+              const mailContext=()=>({scope:originScope,pause:pauseAtCall,turn:budgetTurnRef.current,patient:patientAtCall});
+          const budgetMailCurrent=()=>turnIsCurrent()&&!responseOutdated()&&!inputTurns.finalContradicted()&&
+            !uiPausedRef.current&&!clinicalTookVoice()&&uninterrupted()&&
+            originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId;
+          const mailOrder=()=>budgetMailCurrent()&&(startsInChat||budgetTranscriptFinalRef.current)&&
+            !transcriptFreshRef.current?utteranceRef.current:"";
+          const mailRoute=!listOrder&&!lateRecover&&input&&budgetMailCurrent()
+            ?mailHandoff.route(initialItem.name,input,mailOrder(),mailContext()):undefined;
+          const resumeMail=mailRoute&&mailRoute!=="stop"?mailRoute:undefined;
+          const item=resumeMail?{...initialItem,name:"prepare_budget_email",arguments:JSON.stringify(resumeMail)}:listOrder?{...initialItem,name:listOrder.action==="save"?"save_budget_draft":"discard_budget_draft"}:lateRecover?{...initialItem,name:"save_budget_draft"}:initialItem;
               if(initialItem.name!==item.name){
                 clinicalMeasure?.redirect();
                 clinicalMeasure=monitor.begin(item.name,mode,enqueuedAt,snapshot,listTarget?.patientId??explicitScope,hints,diagnosticTurn);
@@ -3000,7 +3010,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               const scopeNavigation=()=>({...callArgs,sourceSection:screenRef.current?.section,sourcePatient:screenRef.current?.patientId,sourceTab:screenRef.current?.tab,editRevision:navigationRevision(),epoch:operationEpoch});
 
-              const redirectedBy = agendaPath?undefined:draftRoute||recoveredRead?.name === item.name ? requestedItem?.name : undefined;
+              const redirectedBy = agendaPath?undefined:resumeMail||draftRoute||recoveredRead?.name === item.name ? requestedItem?.name : undefined;
               const unavailable = !retryReasoning && !engineCall ? await enginesRef.current?.ensure(item.name,redirectedBy,observe) : undefined;
               if (!orchestratorRef.current.isCurrent(operationEpoch) || channelRef.current !== channel) return;
               const sameTurnAtCall = () => turnIsCurrent();
@@ -3538,7 +3548,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               };
               const budgetRequest:typeof fetch=async(url,init)=>{
                 const live=taskSession&&voiceInput?{session:taskSession,call:item.call_id,
-                  sideband:live12&&!!pilot?.operational()&&!quiet&&item.name===requestedItem?.name}:undefined;
+                  sideband:live12&&!!pilot?.operational()&&!quiet&&item.name===requestedItem?.name&&
+                !["prepare_budget_email","send_budget_email"].includes(item.name)&&
+                !(["make_budget","save_budget_draft"].includes(item.name)&&isBudgetEmailRequest(utteranceRef.current,true))}:undefined;
                 const response=await taskFetch(url,init,live);
                 recordRoute(response);
                 return response;
@@ -3546,7 +3558,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               const budgetAction:typeof onBudgetAction=budgetActionRef.current?
                 (name,args,tariff,approved,protocolRows,previewCurrent)=>budgetActionRef.current!(name,args,tariff,approved,protocolRows,previewCurrent,budgetRequest):undefined;
               const offerBudgetEmail=async(patientId:number,budgetId:number,continuing=()=>true)=>{
-                const active=()=>continuing()&&orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                const currentMail=mailOrder();
+              const active=()=>continuing()&&(!resumeMail||!!currentMail&&mailOrder()===currentMail)&&
+                orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+              if(resumeMail&&!active())return {ok:false,sent:false,message:"Cambió la orden. No se preparó el correo."};
                 if(!activeBudgetDelivery()||activeBudgetDelivery()?.patientId!==patientId||activeBudgetDelivery()?.budgetId!==budgetId){
                   const prepared=await budgetAction?.("prepare_budget_email",{patientId,budgetId});
                   if(!active()||prepared?.prepared!==true||typeof prepared.reviewId!=="string")return prepared??{ok:false,sent:false,message:"No se pudo preparar el correo."};
@@ -3655,7 +3670,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   output=JSON.stringify({...(asksBack(taskStop)?asking:taskStop),...budgetNotSaved});
                 }
               }
-              else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
+              else if(!retryReasoning&&!engineCall&&mailRoute==="stop")
+              output=JSON.stringify({blocked:true,sent:false,message:"No repitas la consulta. Usa el resultado anterior. Si hay una pregunta de correo, espera la respuesta. No anuncies un envío."});
+            else if (!retryReasoning && !engineCall && item.name==="list_consent_templates") output=JSON.stringify(listConsentTemplates(callArgs.query));
               else if (!retryReasoning && !engineCall && item.name===APPOINTMENT_EMAIL) {
                 const authorizedText=utteranceRef.current;
                 // Un «por favor» o «gracias» mientras se comprueba la cita no retira la orden que ya pasó sus controles.
@@ -4529,7 +4546,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         spokenList=null;
                         lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
                       }
-                      const followMail=(item.name==="save_budget_draft"||item.name==="make_budget")&&current()&&turnIsCurrent()&&
+                      if((item.name==="save_budget_draft"||item.name==="make_budget")&&current()&&turnIsCurrent()&&
+                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&uninterrupted())
+                  mailHandoff.remember(item.name,result,args,mailContext());
+                const followMail=(item.name==="save_budget_draft"||item.name==="make_budget")&&current()&&turnIsCurrent()&&
                         originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&
                         !transcriptFreshRef.current&&phraseDone()&&!callArgs.confirmationId?
                         nextBudgetMail(utteranceRef.current,result,patientAtCall??args.patientId):undefined;
@@ -4541,7 +4561,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         try{
                           const offered:Record<string,unknown>|undefined=await offerBudgetEmail(followMail.patientId,followMail.budgetId,stillValid);
                           if(stillValid()&&offered?.needsVoiceConfirmation===true){
-                            observe("budget_mail_next","ok");
+                            mailHandoff.offered(budgetTurnRef.current);
+                    observe("budget_mail_next","ok");
                             result={...result,mailReview:offered,nextQuestion:offered.question,sent:false,message:"Guardado y verificado. Lee la pregunta de mailReview una vez. Solo tras el sí usa send_budget_email con sus arguments y confirmationId."};
                           }else result={...result,sent:false,message:"Guardado y verificado. No se envió el correo. Verifica la orden vigente antes de prepararlo."};
                         }catch{result={...result,sent:false,message:"Guardado y verificado. No pude preparar el correo. No repitas el guardado."};}
@@ -5246,10 +5267,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 }
               } catch (cause) { output = JSON.stringify({updated:false,message:cause instanceof Error ? cause.message : "No se pudo verificar el resultado."}); }
               if(!taskStop&&!retryReasoning&&!engineCall&&!duplicate){
-                output=checkedAnnouncement(item.name,output,callArgs);
+                if(item.name==="manage_clinic_operations"&&!serverReturned)
+              output=mailHandoff.afterAdminFailure(output,mailOrder(),mailContext());
+            output=checkedAnnouncement(item.name,output,callArgs);
                 output=closeDispatch(output,receiptPatient,reservation&&"finish" in reservation?reservation:undefined);
                 if(turnIsCurrent())dictationAnnouncements.current.observe(budgetTurnRef.current,item.name,output);
-                if(startsInChat&&turnIsCurrent())announcements.current.observe(budgetTurnRef.current,item.name,output,callArgs);
+                if(turnIsCurrent())announcements.current.observe(budgetTurnRef.current,item.name,output,callArgs);
               }
               // Primero salir del ámbito de diálogos de voz; el motor de preparación continúa en la ficha.
               if(closeAfterHandoff){if(orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel)finishSession();return;}
@@ -5443,14 +5466,19 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               if (!serverReturned&&channelRef.current===channel&&orchestratorRef.current.isCurrent(operationEpoch)&&channel.readyState === "open") {
                 // Las preguntas que arma otro módulo (documentos, clics, correos) también esperan su respuesta aquí.
                 if(voiceInput&&output.includes('"needsVoiceConfirmation":true'))try{
-                  const asked=JSON.parse(output) as {confirmationId?:unknown;question?:unknown};
+                  const envelope=JSON.parse(output);
+                const nested=(item.name==="make_budget"||item.name==="save_budget_draft")&&
+                  envelope.mailReview?.action==="send_budget_email"&&envelope.mailReview.needsVoiceConfirmation===true;
+                const asked=nested?envelope.mailReview:envelope;
+                const askedName=nested?"send_budget_email":item.name;
+                const askedArgs=nested?asked.arguments:requestedArgs;
                   if(typeof asked.confirmationId==="string"&&typeof asked.question==="string"&&
                     originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId){
                     // Identidad interna para el permiso, operación efectiva para interpretar la voz.
                     const offer={needsVoiceConfirmation:true as const,done:false as const,confirmationId:asked.confirmationId,question:asked.question,message:""};
-                    if(voiceConfirmations.attach(item.name,offer))inputTurns.asked();
-                    voiceConfirmations.askedFor(asked.confirmationId,item.name,requestedArgs,patientAtCall);
-                    reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,policy.tool);
+                    if(voiceConfirmations.attach(askedName,offer))inputTurns.asked();
+                    voiceConfirmations.askedFor(asked.confirmationId,askedName,askedArgs,patientAtCall);
+                    reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,nested?executionPolicy(askedName,askedArgs).tool:policy.tool);
                   }
                 }catch{/* Un texto que no es JSON no trae preguntas. */}
                 try{
@@ -5596,7 +5624,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             const words=typeof spoken==="string"?spoken:nizaSaidRef.current;
             monitor.intent.reply(words);
             // WebRTC puede haber reproducido la frase. Aclara el estado en pantalla sin repetir la acción.
-            const correction=dictationAnnouncements.current.correction(budgetTurnRef.current,words);
+            const correction=dictationAnnouncements.current.correction(budgetTurnRef.current,words)??announcements.current.mailCorrection(budgetTurnRef.current,words);
             if(correction)setNavigationMessage(correction);
           }
         }
@@ -5610,7 +5638,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         if (message.type === "session.output_transcript.delta" && !chatOpenRef.current) {
           askedByVoiceRef.current = endsWithQuestion(nizaSaidRef.current);
           window.clearTimeout(replyTimer);
-          const clarification=dictationAnnouncements.current.correction(budgetTurnRef.current,nizaSaidRef.current);
+          const clarification=dictationAnnouncements.current.correction(budgetTurnRef.current,nizaSaidRef.current)??announcements.current.mailCorrection(budgetTurnRef.current,nizaSaidRef.current);
           if(clarification) setNavigationMessage(clarification);
           else if(unconfirmedRetry(nizaSaidRef.current,[...voiceCalls]))replyTimer=window.setTimeout(()=>{
             if(channelRef.current===channel&&channel.readyState==="open"&&unconfirmedRetry(nizaSaidRef.current,[...voiceCalls])&&!responseBusyRef.current&&!pendingCallsRef.current)
@@ -5917,7 +5945,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       reasoningRef.current = adaptive ? new AdaptiveReasoning(sendEvent, adaptive.baseline, adaptive.adaptive) : null;
       responseFloorRef.current = adaptive?.baseline ?? "medium";
       enginesRef.current = Array.isArray(data.engines?.tools) && data.engines.tools.length ? new EngineSwitch(sendEvent, data.engines.tools, undefined, data.engines.instructions) : null;
-      enginesRef.current?.observeLoads(reportEngineLoad);
+      if(mobileSession)enginesRef.current?.useMobileBudgetPatches();
+        enginesRef.current?.observeLoads(reportEngineLoad);
       enginesRef.current?.useChannelLimit(() => voicePeer.sctp?.maxMessageSize);
       callResumeGreetingRef.current = typeof data.interruptionGreeting === "string" ? data.interruptionGreeting : callResumeGreetingRef.current;
       // Servidores anteriores pueden no sembrar el saludo. El respaldo siempre es breve.
