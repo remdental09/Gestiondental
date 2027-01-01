@@ -1,12 +1,19 @@
 import { getChatGPTUser, personalIdOf } from "@/app/chatgpt-auth";
 import { createCustom, deleteCustom, listCustom, updateCustom } from "@/app/custom-prestaciones-db";
 import { normalizePrice } from "@/lib/aranceles";
-import { checkNewItems, MAX_CUSTOM_PER_OWNER, normalizeName } from "@/lib/custom-prestaciones";
+import { checkNewItems, MAX_CUSTOM_PER_OWNER, normalizeName, type CustomPrestacion } from "@/lib/custom-prestaciones";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 const fail = (error: string, status = 400) => Response.json({ error }, { status, headers });
+const changed = () => fail("El arancel cambió. Revisa la prestación y confirma la nueva propuesta.", 409);
+function validExpected(value: unknown, id: number): value is CustomPrestacion | undefined {
+  if (value === undefined) return true;
+  const x = value as Partial<CustomPrestacion> | null;
+  return x?.id === id && typeof x.name === "string" && typeof x.specialty === "string"
+    && (x.price === null || (typeof x.price === "number" && Number.isSafeInteger(x.price)));
+}
 
 async function owner(request?: Request): Promise<{ ownerId: string } | Response> {
   const viewer = await getChatGPTUser();
@@ -28,12 +35,16 @@ export async function POST(request: Request) {
   const who = await owner(request);
   if (who instanceof Response) return who;
   try {
-    const checked = checkNewItems(await request.json());
+    const body = await request.json() as { requireAll?: unknown; items?: unknown[] };
+    const checked = checkNewItems(body);
     if (!checked.ok) return fail(checked.error);
-    const result = await createCustom(who.ownerId, checked.specialty, checked.items, MAX_CUSTOM_PER_OWNER);
+    const requireAll = body.requireAll === true;
+    if (requireAll && checked.items.length !== body.items?.length) return fail("Hay nombres repetidos en el lote.");
+    const result = await createCustom(who.ownerId, checked.specialty, checked.items, MAX_CUSTOM_PER_OWNER, requireAll);
+    if (requireAll && result.created === 0) return changed();
     if (result.created === 0) return fail(result.skipped ? "Esas prestaciones ya existen en tu lista (o llegaste al máximo)." : "No se creó nada.");
     return Response.json({ ...result, items: await listCustom(who.ownerId) }, { headers });
-  } catch { return fail("No se pudo crear la prestación.", 500); }
+  } catch (error) { return error instanceof Error && error.message.startsWith("El arancel cambió") ? changed() : fail("No se pudo crear la prestación.", 500); }
 }
 
 /** Cambia el precio (null = sin precio) y/o el nombre de una prestación propia. */
@@ -41,7 +52,7 @@ export async function PUT(request: Request) {
   const who = await owner(request);
   if (who instanceof Response) return who;
   try {
-    const body = await request.json() as { id?: unknown; name?: unknown; price?: unknown };
+    const body = await request.json() as { id?: unknown; name?: unknown; price?: unknown; expected?: unknown };
     const id = Number(body.id);
     if (!Number.isSafeInteger(id) || id < 1) return fail("Prestación inválida.");
     const patch: { name?: string; price?: number | null } = {};
@@ -51,7 +62,8 @@ export async function PUT(request: Request) {
       else { const price = normalizePrice(body.price); if (price === null) return fail("El precio debe ser un número entero en pesos, mayor que 0."); patch.price = price; }
     }
     if (patch.name === undefined && patch.price === undefined) return fail("No hay cambios.");
-    if (!await updateCustom(who.ownerId, id, patch)) return fail("Prestación no encontrada.", 404);
+    if (!validExpected(body.expected, id)) return fail("Revisión de prestación inválida.");
+    if (!await updateCustom(who.ownerId, id, patch, body.expected)) return body.expected ? changed() : fail("Prestación no encontrada.", 404);
     return Response.json({ ok: true }, { headers });
   } catch (error) { return error instanceof Error && error.message.startsWith("Ya tienes") ? fail(error.message, 409) : fail("No se pudo guardar el cambio.", 500); }
 }
@@ -60,9 +72,11 @@ export async function DELETE(request: Request) {
   const who = await owner(request);
   if (who instanceof Response) return who;
   try {
-    const id = Number((await request.json() as { id?: unknown }).id);
+    const body = await request.json() as { id?: unknown; expected?: unknown };
+    const id = Number(body.id);
     if (!Number.isSafeInteger(id) || id < 1) return fail("Prestación inválida.");
-    if (!await deleteCustom(who.ownerId, id)) return fail("Prestación no encontrada.", 404);
+    if (!validExpected(body.expected, id)) return fail("Revisión de prestación inválida.");
+    if (!await deleteCustom(who.ownerId, id, body.expected)) return body.expected ? changed() : fail("Prestación no encontrada.", 404);
     return Response.json({ ok: true }, { headers });
   } catch { return fail("No se pudo eliminar la prestación.", 500); }
 }

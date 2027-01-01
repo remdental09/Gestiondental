@@ -1,3 +1,7 @@
+import {NIZA_ENGINES,inEngine,selectEngineFunction} from "../lib/niza-engines.ts";
+import {dispatchPlan} from "../lib/niza-dispatch.ts";
+import {tools} from "../lib/niza-operations.ts";
+import {incidentLesson,lessonPlans} from "../lib/niza-repair-plans.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
@@ -13,7 +17,41 @@ const bundle=await build({stdin:{contents:"export {clinicalFunctions} from './li
  plugins:[{name:"aislado",setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:"env",namespace:"test"}));
   b.onLoad({filter:/.*/,namespace:"test"},()=>({contents:"export const env = {}"}));}}]});
 const {clinicalFunctions}=await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
-const names=(await clinicalFunctions("fixture",{vademecum:true})).map(f=>f.name);
+const catalog=await clinicalFunctions("fixture",{vademecum:true});
+const names=catalog.map(f=>f.name);
+test("auditoría del catálogo servido, sus variantes y el selector de motor",()=>{
+ const seen=new Set(),variants=new Set();
+ const distribution={};
+ for(const f of [...catalog,selectEngineFunction]){
+   const name=f.name;
+   assert.ok(!seen.has(name),name+" duplicada");
+   seen.add(name);
+   const p=f.parameters.properties;
+   assert.ok(NIZA_ENGINES.some(e=>inEngine(name,e)),name);
+   const actions=p.action?.enum??[],operations=p.operation?.enum??[];
+   const cases=[{},...actions.map(action=>({action})),
+     ...operations.map(operation=>({...actions.includes("prepare")?{action:"prepare"}:{},operation}))];
+   if(name==="make_budget")cases.push({save:true});
+   if(name==="fill_clinical_document")for(const flag of ["list","save","emit","print","downloadPdf","email"])cases.push({[flag]:true});
+   for(const args of cases){
+     const id=name+JSON.stringify(args);
+     variants.add(id);
+     const plan=dispatchPlan(name,args),policy=plan.policy;
+     assert.notEqual(policy.tool,"unknown_tool",id);
+     assert.ok(Object.hasOwn(tools,policy.tool),id);
+     distribution[policy.kind]=(distribution[policy.kind]??0)+1;
+     if(policy.kind==="effect"||policy.kind==="draft"){
+       assert.ok(plan.resumeNeedsOrder&&plan.awaitBackup&&!policy.retryRead,id);
+       assert.notEqual(policy.reservation,"none",id);
+       assert.ok(!!lessonPlans[incidentLesson({result:"unverified",signal:"network",mode:"text",stages:[]})]);
+     }
+     if(args.action==="list"||args.operation==="list")assert.equal(policy.kind,"read",id);
+     if(args.action==="apply"||args.action==="execute")assert.equal(policy.kind,"effect",id);
+   }
+ }
+ console.log("Niza catálogo",seen.size,"rutas auditadas",variants.size,distribution);
+ assert.ok(seen.size>=141&&variants.size>240);
+});
 // Se juzga con el nombre que usa el panel (`policy.tool`). stop_ui_actions no escribe.
 const effects=[...new Set(names.map(name=>executionPolicy(name,{})).filter(p=>p.kind==="effect").map(p=>p.tool))].filter(n=>n!=="unknown_tool");
 const stops=(tool,text)=>declinesAction(tool,text)||voiceWithdrawal(tool,"effect",text);

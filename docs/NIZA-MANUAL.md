@@ -290,6 +290,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Motor y enrutamiento de la orden
 
+- **ciclo-universal-niza**: Crea o edita con el motor del área. Conserva lo demás. Si el gestor admite prepare, corrige con su reviewId, misma operación y solo los cambios. Nunca apliques la versión anterior. Tras una interrupción verifica antes de repetir.
+  - Motor: todos. Ejemplo: «Corrige solo ese dato y conserva el resto». Origen: 2027-01-01: 34e4e0ad. Mantener la revisión precisa en voz y chat y cotejar el resultado también tras una interrupción. Prueba: `tests/niza-ciclo-universal.test.mjs`.
 - **presupuesto-precio-profesional**: El arancel propone el precio. Manda el valor del profesional en esa fila. Edita por índice y revisión sin duplicar. Para restaurar el arancel usa edit_budget_draft update con tariffKey exacta sin importe.
   - Motor: presupuestos. Ejemplo: «Corrige el precio de la prestación». Origen: 2027-01-01: 86cf12b9. Cinco reevaluaciones tras leer el borrador o consultar el arancel. Conservar las ediciones de precio y comprobar el valor de la fila. Prueba: `tests/niza-budget-edit-cycle.test.mjs`.
 - **presupuesto-correo-continuidad**: Conserva el budgetId verificado al cambiar de motor. Para enviarlo usa prepare_budget_email y espera el sí. No repitas listas ni uses gestión administrativa.

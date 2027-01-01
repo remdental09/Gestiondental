@@ -1,5 +1,6 @@
 import {causalFinding} from "./niza-causal-trace.ts";
 import {incidentSummary} from "./niza-incident.ts";
+import {incidentLesson} from "./niza-repair-plans.ts";
 import {outcome} from "./niza-verification.ts";
 import {issues,validOperation,retention,type Operation} from "./niza-operations.ts";
 
@@ -29,6 +30,7 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
   const orders=new Map<string,Order>();
   const groups=new Map<string,ReturnType<typeof bucket>>();
   const patterns=new Map<string,ReturnType<typeof pattern>&{count:number;flows:Set<string>;positive:boolean}>();
+  const previous=new Map<string,Set<string>>();
   let blind=0,active=0;
   for(const row of valid){
     const {tool,mode,platform,build,flow,ms,signal}=row;
@@ -60,12 +62,17 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
     if(!positive&&!negative&&!met){c.neutral++;continue;}
     if(positive)c.verified++;else if(met)c.met++;else c.negative++;
     c.totalMs+=ms;c.flows.add(flow);
-    if(build!==afterBuild||met)continue;
-    if(negative&&["none","unknown","context","task_gate"].includes(signal))blind++;
+    if(met||build!==afterBuild&&!negative)continue;
     const path=pattern({...row,result});
     // El agrupamiento no depende del milisegundo exacto ni combina versiones o canales.
     const id=JSON.stringify({...path,causal:path.causal?{reason:path.causal.reason,certainty:path.causal.certainty,dependencies:path.causal.dependencies,
       model:path.causal.timeline?.model,events:path.causal.timeline?.events.map(([stage])=>stage),dropped:!!path.causal.timeline?.dropped}:undefined});
+    if(build!==afterBuild){
+      const seen=previous.get(id)??new Set<string>();
+      seen.add(flow);previous.set(id,seen);
+      continue;
+    }
+    if(negative&&["none","unknown","context","task_gate"].includes(signal))blind++;
     const p=patterns.get(id)??{...path,count:0,flows:new Set<string>(),positive};
     p.count++;p.flows.add(flow);patterns.set(id,p);
   }
@@ -76,7 +83,8 @@ export function learningReport(events:(Operation|null)[],truncated=false,now=Dat
       b.success<a.success||b.meanMs>a.meanMs?"regression":
       b.success>a.success||b.meanMs<a.meanMs?"candidate":"unchanged"};
   });
-  const paths=[...patterns.values()].map(({flows,...p})=>({...p,flows:flows.size}))
+  const paths=[...patterns].map(([id,{flows,...p}])=>({...p,flows:flows.size,
+    ...(!p.positive?{lesson:{id:incidentLesson(p),previousFlows:beforeBuild&&!truncated&&valid.length===events.length?previous.get(id)?.size??0:null}}:{})}))
     .sort((a,b)=>b.flows-a.flows||b.count-a.count);
   const channelComparisons=comparisons.filter(c=>c.mode!=="text"&&c.tool!=="intent_review").flatMap(voice=>{
     const chat=comparisons.find(c=>c.tool===voice.tool&&c.platform===voice.platform&&c.mode==="text");

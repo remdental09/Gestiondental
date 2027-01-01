@@ -1,3 +1,4 @@
+import {differentServerTarget} from "./niza-action-proof.ts";
 import {contradictory,budgetReceipt,matchesMailReceipt} from "./niza-receipts.ts";
 // El identificador de la orden no depende del contenido ni lo contiene.
 // Para una llamada de Live, el mismo replay produce siempre la misma clave.
@@ -17,6 +18,7 @@ export function resultPhase(status:number,body:unknown,path="",request:Record<st
   if(status>=400)return body&&typeof body==="object"&&(body as Record<string,unknown>).uncertain?"uncertain":"rejected";
   if(!body||typeof body!=="object"||status<200||status>=300)return "uncertain";
   const r=body as Record<string,unknown>;
+  if(differentServerTarget(path,request,r))return "uncertain";
   if(r.uncertain||r.verificationFailed||r.verificationUnavailable||r.partial||r.verified===false)return "uncertain";
   if(path===mailPath&&request.op!=="prepare"){
     if(!request.confirmation||!matchesMailReceipt(r,request.confirmation as Record<string,unknown>))return "uncertain";
