@@ -74,3 +74,9 @@ export function reportReviewGate(observe:(stage:GatePoint,code:"ok"|"blocked"|"w
   observe(gate,reason?"blocked":"ok",ms);
   observe(fresh?"review_input_fresh":final?"review_input_final":"review_input_partial",final&&!fresh?"ok":"waiting");
 }
+
+// Un parcial estable es apoyo para la orden directa. Nunca concede permiso.
+export function pendingClinicalSpeech(name:string,final:boolean,fresh:boolean,quiet:boolean,contradicted:boolean){
+  return (name==="save_clinical_review"||name==="mark_teeth")&&
+    (contradicted||fresh||!final&&!quiet);
+}

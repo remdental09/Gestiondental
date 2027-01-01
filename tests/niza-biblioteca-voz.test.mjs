@@ -660,3 +660,13 @@ test("voz simultánea solo con inicio de Live y canal local diferenciado, sin ha
     }
   }
 });
+
+test("La salida de Niza conserva el último segmento aislado para revisión sin heredarlo a otro turno",async t=>{
+ const {cap,sent}=harness(t);
+ cap.frame(frame,true,true);cap.disconnect(true);cap.disconnect(true);
+ cap.words(1,"mostrar",true);cap.observe(event(),1);cap.finish();
+ assert.equal(sent.length,1);
+ assert.equal(readRecording(await bytes(sent[0].body),Date.now(),true).info.capture.cut,"overlap");
+ const b=harness(t);b.cap.frame(frame,true,true);b.cap.disconnect(true);b.cap.disconnect();
+ b.cap.words(1,"mostrar",true);b.cap.observe(event(),1);b.cap.finish();assert.equal(b.sent.length,0);
+});

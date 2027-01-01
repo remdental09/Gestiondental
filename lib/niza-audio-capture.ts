@@ -329,6 +329,12 @@ export class IncidentCapture{
       if(this.mic.silence<pauseSamples)this.mic.cut=outputOnly?"overlap":"interrupted";
       this.mic.ended=Date.now();
     }
+    // Durante la salida de Niza puede llegar tarde la transcripción del
+    // tramo aislado anterior. Solo revisión, nunca una orden nueva.
+    if(outputOnly&&this.mic?.ended&&this.mic.owner===undefined&&Date.now()-this.mic.ended<=500){
+      this.mic.cut="overlap";
+      return;
+    }
     this.mic=undefined;
   }
   frame(samples:Int16Array,voice:boolean,isolated:boolean,simultaneous=false){
@@ -453,6 +459,7 @@ export class IncidentCapture{
     const m=raw.type==="response.event"?raw.event as Record<string,unknown>|undefined:raw;
     const type=String(m?.type);
     if(this.library&&type==="input_audio_buffer.speech_started"&&this.valid()){
+      if(this.interrupted&&this.mic?.ended&&this.mic.owner===undefined)this.mic=undefined;
       this.simultaneous={audio:new Segment(),started:Date.now(),last:0};
     }
     if(type==="input_audio_buffer.speech_stopped"&&this.simultaneous)this.simultaneous.stopped=Date.now();
@@ -501,6 +508,8 @@ export class IncidentCapture{
       const spoken=this.spoken();
       this.latest=Math.max(turn,this.latest);
       let audio=this.mic;
+      if(this.interrupted&&audio?.ended&&audio.owner===undefined&&audio.cut==="overlap"&&
+          (recovered||!text.trim()||Date.now()-audio.ended>500))audio=undefined;
       const side=this.simultaneous;
       if(side){
         if(!begin||recovered||!text.trim()||side.turn!==undefined||!side.last||Date.now()-side.last>500||

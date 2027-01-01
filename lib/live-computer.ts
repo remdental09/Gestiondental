@@ -379,11 +379,19 @@ function moreHint(shot: Snapshot): string | undefined {
 
 async function look(args: Record<string, unknown>): Promise<ComputerResult> {
   const check = expected(args) ? await verifyShown(expected(args)) : null;
-  const shot = snapshot({ all: args.all === true, query: typeof args.query === "string" ? args.query : undefined });
+  const query=typeof args.query==="string"?args.query.trim():"";
+  let shot = snapshot({ all: args.all === true, query });
+  // Releer la misma capa sin activar controles ni mover el foco. Una comprobación
+  // de visibilidad sigue exigiendo que el objeto se vea en pantalla.
+  let outside=false;
+  if(!check&&query&&!shot.lines.length&&args.all!==true&&(shot.above||shot.below)){
+    const wider=snapshot({all:true,query});
+    if(wider.lines.length){shot=wider;outside=true;}
+  }
   const view = [...viewHead(), ...shot.lines];
   received = { url: location.pathname + location.search, dialog: layerTitle(), lines: new Set(shot.lines) };
   if (check) return { done: check.verified, verified: check.verified, ...(check.onScreen === undefined ? {} : { onScreen: check.onScreen }), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: check.note.trim() };
-  return { done: true, ...(args.query && !shot.lines.length ? {uiIssue:"ui_missing" as const} : {}), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
+  return { done: true, ...(args.query && !shot.lines.length ? {uiIssue:"ui_missing" as const} : {}), view, ...(moreHint(shot) ? { more: moreHint(shot) } : {}), message: outside?"Coincidencia fuera de la vista actual. Desplaza la pantalla antes de confirmar su visibilidad.":shot.lines.length ? `Veo ${shot.elements.length} elementos con que interactuar.` : args.query ? "No veo nada que calce con eso; prueba all=true o sin query." : "La pantalla está vacía o cargando." };
 }
 
 // ——— Encontrar el elemento pedido ———

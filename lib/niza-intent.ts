@@ -104,8 +104,15 @@ const goalsOf=(s:string,catalog:Catalog):Goal[]=>{
   if(/^[¿ ]*(?:niza[, ]+)?(?:como |que pasa|por que|si |cuando |explica|dime como|quiero saber|se puede|podria yo|no |nunca )/.test(s))return [];
   const goals:Goal[]=[];
   const add=(g:Goal)=>goals.push(g);
+  let previousSave="";
   let kind="";
   for(const part of s.split(/\s+(?:y(?: luego| despues)?|luego|despues|pero)\s+|[,;.]\s+/)){
+    // Una reiteración literal de la misma confirmación no necesita otro recibo.
+    // Conservar acciones diferentes, destinos explícitos y turnos distintos.
+    const save=/^(?:guarda(?:lo|la)?|graba(?:lo|la)?)(?: por favor)?[.! ]*$/.test(part.trim())
+      ?part.trim().replace(/(?: por favor)?[.! ]*$/,""):"";
+    if(save&&save===previousSave)continue;
+    previousSave=save;
     if(/^(?:por favor )?(?:no|sin|nunca)\b/.test(part.trim()))continue;
     if(/\b(?:no|sin|nunca)\s+(?:lo |la |me )?(?:guard|envi|mand|elimin|descart|hag|imprim|abr|cancel|registr)/.test(part))continue;
     if(/\b(?:mira|observa|revisa|lee|describe|que ves en) (?:la |mi |esta )?pantalla\b/.test(part)){add("want_screen");continue;}
