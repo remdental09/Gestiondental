@@ -93,9 +93,9 @@ export function priceDecision(price:unknown,text:string,final:boolean,prices:unk
     /[¿?]/.test(text)&&!/\b(?:puedes|podrias)\s+(?:cambiar|poner|dejar|ajustar)\b/.test(words))return "conflict";
   // Una petición de corrección completa es distinta de una autocorrección
   // durante el dictado. «Corrige» no otorga permiso ni escoge entre dos montos.
-  if(final&&prices.length===1&&!/[¿?]/.test(text)){
+  if(final&&prices.length>=1&&!/[¿?]/.test(text)){
     words=words.replace(/^\s*(?:niza[,\s]+)?(?:por favor[,\s]+)?(?:corrige(?:me|lo|la)?|rectifica(?:me|lo|la)?)\b/,"cambia");
-    if(/\b(?:cambia\w*|deja\w*|pon\w*|asigna\w*|cobra\w*|ajusta\w*)\b/.test(words))
+    if(prices.length===1&&/\b(?:cambia\w*|deja\w*|pon\w*|asigna\w*|cobra\w*|ajusta\w*)\b/.test(words))
       words=words.replace(/\bsin (?:usar |aplicar )?(?:el |mi )?arancel\b/," ");
     text=words;
   }

@@ -194,7 +194,83 @@ async function session({width,voice,label,profile}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
- if(process.argv.includes("--draft-view")){
+ if(process.argv.includes("--edit-plan")){
+  const partial=text=>({fragments:[{type:"input_audio_buffer.speech_started"},
+   {type:"session.input_transcript.delta",delta:text},{type:"input_audio_buffer.speech_stopped"}]});
+  for(const [i,profile] of ["PC","Android","iPhone"].entries()){
+   let s=await session({profile,width:profile==="PC"?1280:390,voice:true});
+   const patientId=1, first={treatment:"Exodoncia simple",where:"2."+(5+i)};
+   const single={treatment:"Control",where:"1."+(5+i)};
+   const started=await s.run("","make_budget",{patientId:2,target:"nuevo",items:[single]},
+     partial("Prepara un control y ponle un valor de noventa mil"));
+   assert.ok(started.draftId,JSON.stringify(started));
+   const source={patientId:2,draftId:started.draftId,revision:started.revision};
+   const carried=profile==="Android"
+    ?await s.run("","edit_budget_draft",{...source,operation:"update",index:0,row:{unitPrice:90000}},partial("Por favor"))
+    :await s.run("","make_budget",{...source,target:"en_curso",items:[{...single,price:"90 mil"}]},partial("Por favor"));
+   assert.ok(carried.priceVerified&&!carried.saved,JSON.stringify(carried));
+   const onlyRow=await runDraftOperation("get",source,draftCtx());
+   assert.equal(onlyRow.items.length,1);assert.equal(onlyRow.items[0].amount,90000);
+   await s.close();
+   s=await session({profile,width:profile==="PC"?1280:390,voice:true});
+   const prepared=await s.run("Prepara un plan de prueba con exodoncia simple y control","make_budget",
+    {patientId,target:"nuevo",title:"Plan "+profile,items:[first,{treatment:"Control"}]});
+   assert.ok(prepared.draftId,JSON.stringify(prepared));
+   const target={patientId,draftId:prepared.draftId};
+   const shown=await s.run("Muéstrame el borrador","show_budget_draft",target);
+   assert.ok(shown.visualVerified,JSON.stringify(shown));
+   const view=await s.run("Mira el plan completo","look_at_screen",{});
+   assert.equal(view.budgetEditor?.rows.length,2,JSON.stringify(view.budgetEditor));
+   assert.equal(view.budgetEditor.draftId,target.draftId);
+   assert.equal(view.budgetEditor.revision,prepared.revision);
+   const batch={...target,revision:prepared.revision,operation:"batch",title:"Plan revisado",changes:[
+    {index:0,row:{priceInput:"90 mil",phase:"Fase 2"}},{index:1,row:{unitPrice:35000,quantity:2}}]};
+   const swapped=await s.run("Exodoncia simple a noventa mil y control a treinta y cinco mil","edit_budget_draft",{
+    ...target,revision:prepared.revision,operation:"batch",changes:[{index:0,row:{unitPrice:35000}},{index:1,row:{unitPrice:90000}}]});
+   assert.equal(swapped.changed,false,JSON.stringify(swapped));
+   assert.equal((await runDraftOperation("get",target,draftCtx())).revision,prepared.revision);
+   const result=await s.run("Corrige el título a plan revisado, exodoncia a noventa mil en fase dos y dos controles a treinta y cinco mil",
+     "edit_budget_draft",batch);
+   assert.ok(result.priceVerified&&result.batchVerified&&result.changed&&!result.saved,JSON.stringify(result));
+   assert.doesNotMatch(JSON.stringify(result),/90000|35000/);
+   const read=()=>runDraftOperation("get",target,draftCtx());
+   const proof=await read();
+   assert.equal(proof.title,"Plan revisado");
+   assert.equal(proof.items.length,2);
+   assert.equal(proof.items[0].amount,90000);
+   assert.equal(proof.items[1].amount,70000);
+   assert.equal(proof.items[0].phase,"Fase 2");
+   assert.equal(Number(proof.revision),Number(prepared.revision)+1);
+   const state=await s.run("Revisa cómo quedó","get_screen_state",{});
+   assert.equal(state.budgetEditor?.revision,proof.revision,JSON.stringify(state.budgetEditor));
+   assert.equal(state.budgetEditor.rows[1].quantity,2);
+   const status=await s.run("","edit_budget_draft",{...target,revision:proof.revision,operation:"update",index:1,row:{unitPrice:65000}},partial("Sí, ¿ya está listo? ¿Algún problema?"));
+   assert.equal(status.statusOnly,true,JSON.stringify(status));
+   assert.equal((await read()).revision,proof.revision);
+   for(const name of ["save_budget_draft","get_budget_draft","make_budget"]){
+     const only=await s.run("Sí, ¿cómo va el presupuesto?",name,{...target,revision:proof.revision});
+     assert.ok(only.statusOnly&&!only.saved,JSON.stringify(only));
+     assert.equal((await read()).revision,proof.revision);
+   }
+   const rejected=await s.run("No, espera","edit_budget_draft",{...target,revision:proof.revision,operation:"batch",
+    changes:[{index:0,row:{phase:"Fase 3"}}]});
+   assert.ok(!rejected.changed&&!rejected.batchVerified);
+   assert.equal((await read()).revision,proof.revision);
+   const bad=await s.run("Cambia las etapas","edit_budget_draft",{...batch,revision:proof.revision,changes:[
+    {index:0,row:{phase:"Fase 3"}},{index:4,row:{phase:"Fase 4"}}]});
+   assert.equal(bad.ok,false);assert.equal((await read()).revision,proof.revision);
+   const priced=await s.run("","make_budget",{...target,revision:proof.revision,target:"en_curso",items:[{treatment:"Exodoncia simple",price:"95 mil"}]},
+    partial("Edita el precio de exodoncia simple a noventa y cinco mil"));
+   assert.equal(priced.priceVerified,true,JSON.stringify(priced));
+   const after=await read();
+   assert.equal(after.items.length,2);assert.equal(after.items[0].amount,95000);
+   assert.equal(after.items[1].amount,70000);
+   assert.equal(store.writes+store.emails,0);
+   if(process.env.DRAFT_SCREENSHOT)await s.p.screenshot({path:process.env.DRAFT_SCREENSHOT+"-"+profile+".png"});
+   await s.close();
+   ok(profile+" · visión, edición conjunta, relectura, estado y corrección sin duplicar");
+  }
+ }else if(process.argv.includes("--draft-view")){
   // Mismo borrador, voces simuladas y ninguna orden de guardar o enviar.
   const seed=await session({width:1280,voice:true,profile:"PC"});
   const prepared=await seed.run("Prepara un presupuesto con exodoncia simple en la 2.7 a 65000 pesos","make_budget",

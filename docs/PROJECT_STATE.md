@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Niza · edición conjunta de presupuestos · 2 de enero de 2027
+
+La lectura de pantalla incluye el plan completo del editor activo, incluso las filas fuera de vista, sin escribir ni adoptar un borrador. Si hay cambios manuales, se sincronizan antes de editar. La operación batch de edit_budget_draft aplica los cambios de las filas existentes en una sola revisión y relee el resultado. Los importes no se recitan. Una consulta de estado no confirma un cambio. Las altas, eliminaciones, guardado definitivo y correo conservan sus flujos independientes.
+
 ## Odontograma · Piloto FDI 1.6 · 2 de enero de 2027
 
 En FDI 1.6 (Chile 3), la miniatura y el visor 360° se calculan con la misma ficha y fecha. Doble clic, doble toque o botón de la hoja móvil. Los ejemplos de Blender son ilustrativos y no escriben en la ficha. Las combinaciones distintas de los ejemplos se marcan por cara, sin simular profundidad ni añadir caras. Ausencias, coronas, implantes, endodoncias y estados con capas no compatibles conservan su presentación anterior. El resto de las piezas y el periodontograma siguen con sus vistas originales.

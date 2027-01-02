@@ -153,8 +153,9 @@ const fieldStage=(name:unknown):ExtraStage=>{
   }
 };
 export function voiceContext(tool:Tool,args:Data,step:Observe){
-  if(tool==="edit_budget_draft"&&args.row&&typeof args.row==="object"&&("unitPrice" in args.row||"priceInput" in args.row))step("budget_value_input","ok");
-  if(tool==="make_budget"&&Array.isArray(args.items)&&args.items.some(r=>r?.price!=null))step("budget_value_input","ok");
+  if((tool==="edit_budget_draft"||tool==="make_budget")&&args.priceProvided===true)step("budget_value_input","ok");
+  else if(tool==="edit_budget_draft"&&args.row&&typeof args.row==="object"&&("unitPrice" in args.row||"priceInput" in args.row))step("budget_value_input","ok");
+  else if(tool==="make_budget"&&Array.isArray(args.items)&&args.items.some(r=>r?.price!=null))step("budget_value_input","ok");
   if(tool==="close_window"||tool==="close_budget_preview"||tool==="show_budget_draft")step("window_check","ok");
   if(!Object.hasOwn(voiceTools,tool))return;
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){
@@ -178,7 +179,7 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
     else if(v.visualVerified===false)step("window_unconfirmed","uncertain");
   }
   if(isEditStop(v.reason)&&!points.some(p=>p.stage===v.reason))step(v.reason,v.blocked?"blocked":"failed");
-  if(!Object.hasOwn(voiceTools,tool))return;
+  if(tool!=="edit_budget_draft"&&!Object.hasOwn(voiceTools,tool))return;
   if(tool==="fill_new_patient_form"||tool==="intake_rut"){
     if(Array.isArray(v.problems))for(const problem of v.problems.slice(0,6))step(fieldStage(problem?.field),"blocked");
     if(Array.isArray(v.written))for(const name of new Set(v.written.slice(0,10).map(fieldStage)))step(name,"ok");
@@ -194,9 +195,9 @@ export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if(v.emitted===true&&v.verified===true)step("issued_check","ok");
   if(v.verificationFailed===true)step("doc_check","failed");
   else if(v.verificationUnavailable===true)step("doc_check","uncertain");
-  if(tool==="make_budget"||tool==="save_budget_draft"){
+  if(tool==="make_budget"||tool==="edit_budget_draft"||tool==="save_budget_draft"){
     if(v.saved!==true && !v.blocked && (v.question||v.nextQuestion||v.needsPriceDecision||v.needsChoice||v.needsClarification)){
-      const missing = v.needsPriceDecision===true || Array.isArray(v.rows) && v.rows.some(row=>row?.amount===null);
+      const missing = v.reason==="price_conflict"||v.priceProposed===true||v.needsPriceDecision===true || Array.isArray(v.rows) && v.rows.some(row=>row?.amount===null);
       const problem = Array.isArray(v.notAdded) && v.notAdded.length>0;
       if(missing)step("budget_price","waiting");
       if(problem)step("budget_item","waiting");

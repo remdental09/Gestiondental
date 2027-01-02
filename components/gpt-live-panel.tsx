@@ -135,6 +135,7 @@ import { liveSpecialistNames } from "@/lib/live-specialists";
 import { runPatientImageUpload } from "@/lib/live-image-upload";
 import { nizaFileNames, NIZA_ATTACHMENT_ACCEPT, runNizaFileTool } from "@/lib/niza-file-tools";
 import { recordManagementNames, runRecordManagement } from "@/lib/live-record-management";
+import { contradictsNamedPrice, budgetMutation, budgetStatusOnly, batchPrices, pendingDictation, continuedDictation, type PendingDictation } from "@/lib/niza-budget-continuity";
 import { namedPriceEdit, pendingRow, reviewedPrices, bindBudgetRevision, composeWithRevision, rememberBudget, type BudgetHistory } from "@/lib/niza-budget-revision";
 import { BudgetAnnouncements, DictationAnnouncements, checkedAnnouncement } from "@/lib/niza-receipts";
 import { discreetBudgetOutput, priceDecision, requestsTariffPrice } from "@/lib/niza-budget-discretion";
@@ -1856,6 +1857,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
     // Propuesta solo en memoria, vinculada a la ficha y la revisión de esta sesión.
     let mailSaveTurn=-1;
     const mailHandoff=new BudgetMailHandoff();
+    let pendingDictatedPrice:PendingDictation;
     let priceOffer:{id:string;scope:number;screen:unknown;turn:number;input:Record<string,unknown>}|undefined;
     let live12=false,professionalStarted=false,greetingTextAt=0,speechOpenAt=-Infinity;
     const androidVoice=!startsInChat&&!quiet&&floating&&enginePlatform()==="android";
@@ -2373,6 +2375,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
           // Conserva el call_id de OpenAI, pero toda la ejecución y el seguimiento usan la acción real.
           const recoverNamedBudget=requestedItem?.type==="function_call" && requestedItem.name==="list_patient_budgets" && isBudgetCreationRequest(utteranceRef.current);
           // Captura el editor al recibir la llamada. Otra ficha puede abrirse mientras la herramienta espera.
+          const editKey=requestedItem?.name==="edit_budget_draft"?activeDialog()?.getAttribute("data-niza-budget-editor")??null:null;
+          const visualKey=requestedItem?.type==="function_call"&&["look_at_screen","get_screen_state"].includes(requestedItem.name)
+            ?activeDialog()?.getAttribute("data-niza-budget-editor"):null;
           const editorKeyAtCall=requestedItem?.type==="function_call"&&["click","press_button","save_budget_draft"].includes(requestedItem.name)
             ?activeDialog()?.getAttribute("data-niza-budget-editor")||null:null;
           const editorClickSave=requestedItem?.type==="function_call"&&!!editorKeyAtCall&&(()=>{
@@ -2411,7 +2416,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             !transcriptFreshRef.current&&!uiPausedRef.current&&!agendaPath?
             draftViewRoute(requestedItem.name,requestedItem.arguments||"{}",utteranceRef.current,screenRef.current?.patientId,
               viewAnchor?.patientId??null,viewAnchor?.draftId??null,retryView):undefined;
-          const incomingItem = draftRoute&&requestedItem?{...requestedItem,...draftRoute}:recoveredRead && requestedItem ? {...requestedItem,...recoveredRead} : recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
+          const statusTarget=requestedItem?.type==="function_call"&&(budgetMutation(requestedItem.name)||requestedItem.name==="get_budget_draft"||recoverBudgetSave)&&
+            !transcriptFreshRef.current&&budgetStatusOnly(utteranceRef.current)&&viewAnchor;
+          const statusArgs=statusTarget&&requestedItem&&decodeOrder(requestedItem.arguments);
+          const inspectOnly=statusTarget&&statusArgs&&!statusArgs.budgetId&&statusArgs.target!=="nuevo"&&
+            (screenRef.current?.patientId==null||screenRef.current.patientId===statusTarget.patientId)&&
+            (statusArgs.patientId==null||statusArgs.patientId===statusTarget.patientId)&&
+            (statusArgs.draftId==null||statusArgs.draftId===statusTarget.draftId);
+          const incomingItem = inspectOnly&&requestedItem?{...requestedItem,name:"get_budget_draft",arguments:JSON.stringify({...statusTarget,statusOnly:true})}:draftRoute&&requestedItem?{...requestedItem,...draftRoute}:recoveredRead && requestedItem ? {...requestedItem,...recoveredRead} : recoverBudgetSave ? {...requestedItem,name:"save_budget_draft"} :
             recoverNewBudget||recoverNamedBudget ? {...requestedItem,name:"open_budget_draft"} : requestedItem;
           if (inner?.type === "response.output_item.done" && incomingItem?.type === "function_call" && !handledCalls.has(incomingItem.call_id)) {
             const initialItem=routeEvolutionCall(incomingItem);
@@ -2483,6 +2495,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
             const queued=dispatchPlan(item.name,input);
             const explicitScope=queued.explicitPatient;
             let hints:Record<string,unknown>={};
+              if(input&&(item.name==="make_budget"&&Array.isArray(input.items)&&input.items.some(r=>r?.price!=null)||
+                  item.name==="edit_budget_draft"&&(batchPrices(input).length||input.row&&typeof input.row==="object"&&("unitPrice" in input.row||"priceInput" in input.row))))
+                hints.priceProvided=true;
               if(input && clinicOperationsNames.has(item.name) && clinicOperations.current.leavesScreenAlone(input)) hints.agendaMail=true;
               // Se conservan únicamente los indicadores de la acción durante esta llamada.
               if(input)hints={...hints,direction:input.direction,section:input.section,kind:input.kind,operation:input.operation,list:input.list,save:input.save,email:input.email,
@@ -3725,6 +3740,13 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               };
               const budgetAction:typeof onBudgetAction=budgetActionRef.current?
                 (name,args,tariff,approved,protocolRows,previewCurrent)=>budgetActionRef.current!(name,args,tariff,approved,protocolRows,previewCurrent,budgetRequest):undefined;
+              const visiblePlan=async()=>{
+                const valid=()=>visualKey&&activeDialog()?.getAttribute("data-niza-budget-editor")===visualKey&&
+                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&channelRef.current===channel;
+                if(!valid()||!budgetAction||callArgs.query||callArgs.ref)return {};
+                const plan=await budgetAction("inspect_budget_editor",{editorKey:visualKey,patientId:patientAtCall});
+                return valid()?plan:{};
+              };
               let mailScope=originScope,mailPatient=patientAtCall;
               const offerBudgetEmail=async(patientId:number,budgetId:number,continuing=()=>true)=>{
                 const currentMail=mailOrder();
@@ -4222,10 +4244,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   setNavigationMessage(result.message);
                   // Las acciones «como persona» ya esperaron a que la pantalla se asentara (afterAction): no se suma otra pausa.
                   if (!liveComputerNames.has(item.name) && item.name !== "list_buttons") await settleScreen({ minMs: QUIET_MS });
-                  output = JSON.stringify({ ...result, state: screenState() });
+                  output = JSON.stringify({ ...result, state: screenState(), ...await visiblePlan() });
                   }
                 } else if (liveScreenNames.has(item.name)) {
-                  output = JSON.stringify(screenState(true));
+                  output = JSON.stringify({...screenState(true),...await visiblePlan()});
                 } else if (liveManualNames.has(item.name)) {
                   let manualArgs: Record<string, unknown> = {};
                   try { manualArgs = JSON.parse(item.arguments || "{}"); } catch { manualArgs = {}; }
@@ -4456,15 +4478,45 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     return {...offer,priceProposed:true,saved:false,action:item.name,arguments:reference,
                       message:"El importe queda pendiente. Lee la pregunta una vez. Con el sí, repite la acción solo con arguments y confirmationId."};
                   };
-                  const prices=Array.isArray(args.items)?args.items.map(r=>r?.price):undefined;
+                  const batch=item.name==="edit_budget_draft"&&args.operation==="batch";
+                  const prices=batch?batchPrices(args):Array.isArray(args.items)?args.items.map(r=>r?.price):undefined;
+                  const dictatedAtCall=pendingDictatedPrice;
+                  if(!["get_budget_draft","search_budget_tariffs"].includes(item.name))pendingDictatedPrice=undefined;
+                  // Al abrir automáticamente la ficha identificada se reinicia la
+                  // memoria de pantalla. Solo puede seguir la misma revisión explícita.
+                  const priceTarget=(a:Record<string,unknown>)=>!a.draftId||
+                    a.patientId===budgetDraftPatientRef.current&&a.draftId===budgetDraftIdRef.current||
+                    !budgetDraftIdRef.current&&dictatedAtCall?.screen==null&&dictatedAtCall?.scope===originScope-1&&
+                    patientAtCall===a.patientId&&a.draftId===dictatedAtCall.draftId;
+                  let continued:string|undefined;
                   const considerPrice=(value:unknown)=>{
                     if(acceptingPrice)return "confirmed";
                     const decision=turnIsCurrent()&&!transcriptFreshRef.current?
-                      priceDecision(value,utteranceRef.current,!voiceInput||budgetTranscriptFinalRef.current,prices):"conflict";
+                      priceDecision(value,continued??utteranceRef.current,!voiceInput||budgetTranscriptFinalRef.current,prices):"conflict";
                     priceConflict||=decision==="conflict";
                     proposedPrice||=decision==="proposed";
                     return decision;
                   };
+                  if(batch){
+                    if(voiceInput)await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
+                    const snapshot=budgetHistory.current[0];
+                    let labels:string[]=[];
+                    if(prices?.length&&snapshot?.scope===originScope&&snapshot.draftId===args.draftId&&
+                       snapshot.patientId===args.patientId&&snapshot.revision===args.revision){
+                      labels=snapshot.rows.map(r=>String(JSON.parse(r)?.label??""));
+                    }else if(prices?.length&&editKey&&sameDraftContext()&&turnIsCurrent()){
+                      // Abrir la ficha reinicia el historial del canal. Contrastar
+                      // con el editor de la misma revisión sin sincronizar ni escribir.
+                      const view=await budgetAction?.("inspect_budget_editor",{editorKey:editKey,patientId:patientAtCall});
+                      const plan=view?.budgetEditor as Record<string,unknown>|undefined;
+                      if(plan&&plan.draftId===args.draftId&&plan.patientId===args.patientId&&
+                         plan.revision===args.revision&&Array.isArray(plan.rows))
+                        labels=plan.rows.map(r=>String(r.label??""));
+                    }
+                    for(const value of prices??[])considerPrice(value);
+                    if(prices?.length&&labels.length)
+                      priceConflict||=contradictsNamedPrice(args,labels,utteranceRef.current);
+                  }
                   if(item.name==="edit_budget_draft"&&row){
                     const patch={...row};
                     delete patch.useTariffPrice;
@@ -4476,6 +4528,10 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       !("priceInput" in patch||"unitPrice" in patch)&&turnIsCurrent()&&!transcriptFreshRef.current&&
                       (!voiceInput||budgetTranscriptFinalRef.current)&&requestsTariffPrice(utteranceRef.current))
                       patch.useTariffPrice=true;
+                    if(voiceInput&&sameDraftContext()&&turnIsCurrent()&&phraseDone()&&!transcriptFreshRef.current&&!callArgs.confirmationId&&
+                       args.operation==="update"&&priceTarget(args))
+                      continued=continuedDictation(dictatedAtCall,args,utteranceRef.current,
+                        {scope:originScope,screen:patientAtCall,turn:budgetTurnRef.current,now:Date.now()});
                     for(const k of ["priceInput","unitPrice"])if(k in patch)considerPrice(patch[k]);
                     args.row=patch;
                     if(current()&&turnIsCurrent()&&originScope===handoffScope.current&&budgetDraftPatientRef.current===args.patientId&&budgetDraftIdRef.current===args.draftId)
@@ -4499,7 +4555,14 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   }
                   const priceDoubt={ok:false,saved:false,changed:false,needsClarification:true,reason:"price_conflict",
                     question:"¿Qué valor quieres dejar en esa prestación?",message:"No se cambió el borrador. Aclara el valor antes de continuar."};
-                  if(priceConflict||!acceptingPrice&&callArgs.confirmationId&&["edit_budget_draft","make_budget"].includes(item.name))output=JSON.stringify(priceDoubt);
+                  if(batch&&(isBudgetActionDenied(utteranceRef.current)||transcriptFreshRef.current))
+                    output=JSON.stringify(withdrawal());
+                  else if(batch&&(!sameDraftContext()||!turnIsCurrent()||patientAtCall!=null&&patientAtCall!==args.patientId||
+                    (activeDialog()?.getAttribute("data-niza-budget-editor")??null)!==editKey))
+                    output=JSON.stringify({ok:false,changed:false,saved:false,reason:"editor_changed",message:"Cambió la ficha o el editor. Lee el plan actual."});
+                  else if((budgetMutation(item.name)||item.name==="get_budget_draft"&&!args.statusOnly)&&budgetStatusOnly(utteranceRef.current))
+                    output=JSON.stringify({ok:false,saved:false,changed:false,statusOnly:true,message:"Solo consulta de estado. Lee el borrador antes de informar."});
+                  else if(priceConflict||!acceptingPrice&&callArgs.confirmationId&&["edit_budget_draft","make_budget"].includes(item.name))output=JSON.stringify(priceDoubt);
                   else if(proposedPrice&&item.name==="edit_budget_draft")output=JSON.stringify(args.draftId&&args.revision&&args.patientId&&
                     args.operation==="update"&&typeof args.index==="number"&&Number.isSafeInteger(args.index)&&args.index>=0&&
                     row&&Object.keys(row).length===1&&("unitPrice" in row||"priceInput" in row)?
@@ -4579,13 +4642,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           if(isBudgetSaveDenied(utteranceRef.current))delete input.save;
                         }
                         if(hasPrice&&voiceInput)await speechSignal.wait(()=>current()&&turnIsCurrent()&&!phraseDone(),1500);
+                        const priceContext={scope:originScope,screen:patientAtCall,turn:budgetTurnRef.current,now:Date.now()};
+                        const priceWords=utteranceRef.current;
+                        if(voiceInput&&sameDraftContext()&&turnIsCurrent()&&phraseDone()&&!transcriptFreshRef.current&&!callArgs.confirmationId&&
+                          priceTarget(input))
+                          continued=continuedDictation(dictatedAtCall,input,priceWords,priceContext);
                         if(Array.isArray(input.items))for(const raw of input.items){
                           if(raw&&typeof raw==="object"&&"price" in raw&&considerPrice(raw.price)==="proposed")proposed.add(raw);
                         }
                         const resolvedPrice=hasPrice&&!priceConflict&&current()&&turnIsCurrent()&&(phraseDone()||proposedPrice)&&originScope===handoffScope.current&&
                           patientAtCall===screenRef.current?.patientId&&budgetDraftPatientRef.current===input.patientId&&budgetDraftIdRef.current===input.draftId?
-                          ((!proposedPrice&&(!voiceInput||budgetTranscriptFinalRef.current)?
-                            namedPriceEdit(budgetHistory.current,input,originScope,utteranceRef.current):undefined)??
+                          ((!proposedPrice&&!acceptingPrice?
+                            namedPriceEdit(budgetHistory.current,input,originScope,continued??utteranceRef.current):undefined)??
                             pendingRow(budgetHistory.current,input,originScope)):undefined;
                         const offerRows=resolvedPrice===true?input.items:args.items;
                         if(proposedPrice){
@@ -4627,6 +4695,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                               !isBudgetActionDenied(utteranceRef.current)&&!isBudgetSaveDenied(utteranceRef.current)&&!correctsMeanwhile(turnAtCall,utteranceRef.current,policy.tool),
                             async body=>await (budgetAction?.(item.name,body,undefined,body.save===true)??{ok:false,message:"Editor de presupuestos no disponible."}));
                         result=checkedReceiptData(result,input.patientId);
+                        if(voiceInput&&!continued&&!proposedPrice&&!callArgs.confirmationId&&sameDraftContext()&&turnIsCurrent()&&
+                          !transcriptFreshRef.current&&priceWords===utteranceRef.current&&priceContext.turn===budgetTurnRef.current)
+                          pendingDictatedPrice=pendingDictation(input,result,priceWords,priceContext);
                         if(priceReply&&pendingPrice&&result.reason==="price_reply_save_only"&&sameDraftContext()&&turnIsCurrent())
                           budgetPricesAskedRef.current={...pendingPrice,redirectTurn:composeTurn};
                         if(input.save===true&&result.needsPriceDecision===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&turnIsCurrent()&&sameDraftContext()){

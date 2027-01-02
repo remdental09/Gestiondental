@@ -83,6 +83,14 @@ export const NIZA_RULES: NizaRule[] = [
     prueba:"tests/niza-ciclo-universal.test.mjs",estado:"vigente",
   },
   {
+    id:"presupuesto-edicion-conjunta",tipo:"motor",motores:"presupuestos",
+    orden:["edita el presupuesto","modifica el plan","cambia los valores"],ejemplo:"Edita el presupuesto completo",
+    regla:"Usa edit_budget_draft batch con changes por índice y revisión para varios cambios juntos. Conserva el precio dictado al aclarar la misma prestación. No pidas repasar cada fila. Una pregunta de estado solo consulta. Comprueba batchVerified.",
+    codigo:{archivo:"lib/budget-edit-batch.ts",contiene:"applyBudgetEdits"},
+    origen:{fecha:"2027-01-02",motivo:"La edición del plan por voz se fragmentaba en preguntas y reintentos sin contexto de las demás filas."},
+    prueba:"tests/niza-budget-continuity.test.mjs",estado:"vigente",
+  },
+  {
     id:"presupuesto-precio-profesional",tipo:"motor",motores:"presupuestos",
     orden:["corrige el precio","cambia el valor","valor del arancel"],ejemplo:"Corrige el precio de la prestación",
     regla:"El arancel propone el precio. Manda el valor del profesional en esa fila. Edita por índice y revisión sin duplicar. Para restaurar el arancel usa edit_budget_draft update con tariffKey exacta sin importe.",

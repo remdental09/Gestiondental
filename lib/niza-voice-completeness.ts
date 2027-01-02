@@ -1,3 +1,5 @@
+import { MAX_BUDGET_ITEMS } from "./budget-pricing.ts";
+
 /** Solo examina propuestas de voz. Nunca concede un permiso ni crea otra orden. */
 const plain=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 // Normalizar solo las referencias de pieza. No convertir cantidades ni cambiar de nomenclatura.
@@ -14,10 +16,12 @@ const crown=/\bcoronas?\b/;
 const singleTooth=/^(?:la |el )?(?:\d{1,2}|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\w+|veinte|veinti\w+|treinta(?: y \w+)?)$/;
 
 export function voiceQuestion(name:string,args:Record<string,unknown>,text:string,previous:string[],settled:boolean){
+  const batch=name==="edit_budget_draft"&&args.operation==="batch"&&Array.isArray(args.changes)
+    ?args.changes.slice(0,MAX_BUDGET_ITEMS).map(c=>({treatment:c?.row?.label,where:c?.row?.toothInput})):undefined;
   const words=plain(text);
   const ask=(message:string)=>({blocked:true,executed:false,saved:false,reason:"incomplete_voice_order",message});
   const editing=name==="edit_budget_draft"&&(args.operation==="add"||args.operation==="update");
-  const targeted=editing||name==="mark_teeth"||name==="open_patient_record"&&!!args.tooth||name==="make_budget";
+  const targeted=!!batch||editing||name==="mark_teeth"||name==="open_patient_record"&&!!args.tooth||name==="make_budget";
   if(targeted&&(singleTooth.test(words)||/^(la|pieza|la pieza)$/.test(words))&&!args.confirmationId)
     return ask("Solo llegó un número. Pregunta qué pieza y qué acción quiere antes de continuar.");
   if(name==="structure_clinical_evolution"){
@@ -27,7 +31,7 @@ export function voiceQuestion(name:string,args:Record<string,unknown>,text:strin
       return ask("Se pidió un documento. Revisa el dictado completo y prepara el certificado con structure_document_dictation.");
   }
   const row=args.row as {label?:unknown;toothInput?:unknown}|undefined;
-  const items=editing?[{treatment:row?.label,where:row?.toothInput}]:name==="make_budget"?args.items:undefined;
+  const items=batch??(editing?[{treatment:row?.label,where:row?.toothInput}]:name==="make_budget"?args.items:undefined);
   if(!Array.isArray(items)||args.confirmationId)return;
   for(const item of items){
     if(!item||typeof item.treatment!=="string")continue;

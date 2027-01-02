@@ -346,3 +346,37 @@ test("Niza → motor → Centro en D1 local: borrador vacío y rechazo clínico 
     assert.equal((await runDraftOperation("get",{draftId},ctx)).items.length,1);
   }finally{await mf.dispose();}
 });
+
+test("edición conjunta en D1: una revisión para todo el plan, sin cambios parciales, cruce de ficha ni guardado",async()=>{
+  const {mf,db}=await setup();
+  try{
+    const {ctx,calls}=context(db,"clinica-a","dentista-1");
+    const base=await runDraftOperation("compose",{patientId:1,target:"nuevo",items:[
+      {treatment:"Control",price:"60 mil"},{treatment:"Consulta",price:"40 mil"}],numbering:"fdi"},ctx);
+    const target={patientId:1,draftId:base.draftId};
+    const read=()=>runDraftOperation("get",target,ctx);
+    const before=await read();
+    const body={...target,revision:base.revision,operation:"batch",channel:"niza",title:"Plan actualizado",notes:"Prueba",
+      changes:[{index:0,row:{unitPrice:75000,phase:"Etapa 2"}},{index:1,row:{quantity:2,discountPercent:10}}]};
+    ctx.requireTariff=true;
+    for(const change of [{patientId:2},{draftId:undefined},{patientId:undefined},{save:true},{revision:"0"},
+      {changes:[body.changes[0],{index:1,row:{quantity:-2}}]},{changes:[body.changes[0],{index:1,row:{label:"No asignada"}}]}]){
+      const rejected=await runDraftOperation("edit",{...body,...change},ctx);
+      assert.equal(rejected.ok,false,JSON.stringify(rejected));
+      assert.equal((await read()).revision,before.revision);
+    }
+    const foreign=context(db,"clinica-a","dentista-2");
+    assert.equal((await runDraftOperation("edit",body,foreign.ctx)).ok,false);
+    const result=await runDraftOperation("edit",body,ctx);
+    assert.ok(result.batchVerified&&result.priceVerified&&!result.saved,JSON.stringify(result));
+    const repeat=await runDraftOperation("edit",body,ctx);
+    assert.equal(repeat.reason,"stale_revision");
+    const after=await read();
+    assert.equal(Number(after.revision),Number(before.revision)+1);
+    assert.deepEqual(after.items.map(r=>r.itemId),before.items.map(r=>r.itemId));
+    assert.deepEqual(after.items.map(r=>r.amount),[75000,80000]);
+    assert.equal(after.items[1].discountPercent,10);
+    assert.equal(after.notes,body.notes);assert.equal(after.title,body.title);
+    assert.equal(await count(db),0);assert.deepEqual(calls,[]);
+  }finally{await mf.dispose();}
+});

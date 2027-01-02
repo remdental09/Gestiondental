@@ -117,7 +117,7 @@ export function namedPriceEdit(history:BudgetHistory,input:Data,scope:number,ord
   const row=input.items[0], text=words(order);
   if(!row||typeof row.treatment!=="string"||!words(row.treatment)||row.price==null||
     Object.keys(row).some(k=>k!=="price"&&k!=="treatment")||
-    !/\b(?:corrig\w*|rectific\w*|cambi\w*|ajust\w*|modific\w*|actualiz\w*|rebaj\w*|baja\w*|sub[ei]\w*)\b/.test(text)||
+    !/\b(?:corrig\w*|rectific\w*|cambi\w*|ajust\w*|modific\w*|actualiz\w*|edit\w*|ponle|ponelo|asignale|rebaj\w*|baja\w*|sub[ei]\w*)\b/.test(text)||
     /[¿?]|\b(?:agreg\w*|anad\w*|nuev[ao]|otr[ao]|reemplaz\w*|no|nunca|cancel\w*|espera|descuento|total)\b/.test(text))return;
   const last=history[0];
   if(!last||last.scope!==scope||last.patientId!==input.patientId||last.draftId!==input.draftId||
