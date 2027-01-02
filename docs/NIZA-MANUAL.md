@@ -155,7 +155,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Listo, cierra la ventana». Origen: 2026-12-14: Luis: «Niza no sabe cerrar ventanas emergentes después de guardar». Prueba: `tests/niza-cierra-ventanas.test.mjs`.
 - **clic-cierre-bloqueo-agenda**: La fecha y las horas precargadas o guardadas no requieren confirmar el cierre. Protege cambios pendientes del formulario, la edición y el motivo de desbloqueo.
   - Motor: gestion. Ejemplo: «Cierra la ventana de bloqueo». Origen: 2026-12-30: Cierre por voz detenido por la fecha inicial del bloqueo de agenda en escritorio. Prueba: `tests/niza-cierra-ventanas.test.mjs`.
-- **presupuesto-espera-transcripcion-voz**: Si guardar o mostrar un borrador o PDF llega antes de la transcripción final de voz, espera la orden completa antes de actuar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.
+- **presupuesto-espera-transcripcion-voz**: Para guardar o mostrar el PDF verifica la orden completa. Si sigue pendiente, conserva el borrador. Abrir su editor es una operación de lectura independiente.
   - Motor: presupuestos. Ejemplo: «Guarda el borrador por voz». Origen: 2026-12-20: Una herramienta podía llegar antes de una transcripción lenta y rechazar una orden de guardado. Prueba: `scripts/test-niza-budget-engine-browser.mjs`.
 - **presupuesto-orden-sobrevive-ruido**: Un ruido o el eco de Niza no borra la orden de voz ya transcrita ni cambia de turno: el turno nuevo empieza solo con palabras. La orden aceptada sigue en pie aunque después se oiga otra frase; la detienen un «no», una corrección (otro dato, monto o fecha) u otra ficha (por ejemplo «No, espera»).
   - Motor: presupuestos. Ejemplo: «Guárdalo (con ruido o eco justo después)». Origen: 2026-12-20: A las 7:59 save_budget_draft respondió tres veces «Todavía no llegó completa la orden de voz»: un speech_started sin palabras borraba la orden ya transcrita. Prueba: `tests/live-transcript-turn.test.mjs`.
@@ -441,12 +441,18 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Hazle un presupuesto nuevo a Juan Pérez». Origen: PR 1073, 2026-12-19: El presupuesto se abría solo y tapaba lo que el profesional miraba. Prueba: `tests/niza-new-budget.test.mjs`.
 - **presupuesto-abrir-referencia**: Si el profesional pide abrir o mostrar el borrador inequívocamente identificado, también con «¿Puedes abrirlo?», usa show_budget_draft tanto por voz como por chat. No muestres la pantalla si no lo solicitó.
   - Motor: presupuestos. Ejemplo: «¿Puedes abrirlo, el borrador?». Origen: 2026-12-20: Una petición expresa de abrir el borrador fue rechazada por los filtros de presentación. Prueba: `tests/niza-budget-presentation.test.mjs`.
-- **vista-borrador-voz-estable**: Una petición explícita de ver el borrador solo permite mostrarlo. Si falta la orden, conserva el borrador y pregunta una vez.
+- **vista-borrador-voz-estable**: PC con pantalla admite orden estable. Móvil y chat exigen pedido visual.
   - Motor: todos. Ejemplo: «Muéstrame el borrador del presupuesto». Origen: 2026-12-22: La voz llegaba por fragmentos sin evento final y bloqueaba la vista del borrador. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 - **borrador-vista-con-contexto**: Muestra el borrador solo a petición expresa. Un pronombre requiere un borrador identificado y nunca autoriza guardarlo.
   - Motor: todos. Ejemplo: «¿Me muestras el presupuesto?». Origen: 2026-12-22: La vista interpretaba de forma distinta órdenes de voz ya terminadas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
 - **presupuesto-borrador-visible**: Si pide ver el borrador actual, usa show_budget_draft con su identificador. Verifica que se vea el editor correcto antes de anunciarlo.
   - Motor: presupuestos. Ejemplo: «Muéstramelo que no lo veo». Origen: 2027-01-01: La búsqueda por texto podía confundir el control de apertura con el editor solicitado. Prueba: `tests/niza-visible-budget.test.mjs`.
+- **presupuesto-apertura-directa**: «No lo veo» recupera el editor reciente de la misma ficha. Respeta la pausa. No autoriza guardar.
+  - Motor: presupuestos. Ejemplo: «No lo veo aún». Origen: 2027-01-01: Un aviso de falta de visibilidad se confundía con el rechazo de una confirmación. Prueba: `tests/niza-draft-display.test.mjs`.
+- **presupuesto-recuperar-editor**: Verifica el editor al frente. Si queda fuera de vista, recupéralo una vez sin perder cambios.
+  - Motor: presupuestos. Ejemplo: «Vuelve a mostrarme el borrador». Origen: 2027-01-01: La pestaña podía estar abierta sin que el editor quedara visible. Prueba: `tests/niza-rescate-editor.test.mjs`.
+- **vista-aviso-vigente**: Al cambiar de vista o sesión quita el aviso.
+  - Motor: todos. Ejemplo: «Abre la ficha». Origen: 2027-01-01: El panel conservaba un aviso de navegación de una vista anterior. Prueba: `tests/niza-navigation-notice.test.mjs`.
 
 ## Reglas por tema
 

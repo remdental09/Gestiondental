@@ -206,5 +206,8 @@
   "presupuesto-orden-encadenada",
   "presupuesto-turno-de-envio",
   "presupuesto-borrador-visible",
+  "presupuesto-apertura-directa",
+  "presupuesto-recuperar-editor",
+  "vista-aviso-vigente",
   "voz-eco-y-cierre"
 ]

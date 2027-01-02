@@ -30,7 +30,9 @@ test("la recuperación prepara el borrador sin navegar ni guardar",()=>{
  assert.match(panel,/recoverNamedBudget=requestedItem\?.type==="function_call"/);
  assert.match(panel,/if\(recoverNewBudget\|\|recoverNamedBudget\)callArgs=\{patientId:callArgs.patientId\}/);
  assert.match(panel,/budgetDraftTools.has\(item.name\)/);
- assert.match(panel,/item.name==="show_budget_draft"&&!viewAnswered&&!isBudgetDisplayRequest/);
+ assert.match(panel,/item.name==="show_budget_draft"\?planDraftView\(/);
+ assert.match(panel,/!args.newDraft&&!args.budgetId&&budgetAction/);
+ assert.match(panel,/else if\(display\?\.kind==="show"\)/);
  const page=readFileSync(new URL("../app/page.tsx",import.meta.url),"utf8");
  // open_budget_draft se traduce a la operación «create» del motor persistente, sin pantalla (el motor responde shown:false).
  assert.match(readFileSync(new URL("../lib/budget-draft-client.ts",import.meta.url),"utf8"),/open_budget_draft: "create"/);

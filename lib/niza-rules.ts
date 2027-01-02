@@ -832,7 +832,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "presupuesto-espera-transcripcion-voz", tipo: "clic-espera", motores: "presupuestos",
     orden: ["guarda", "presupuest", "borrador", "voz"], ejemplo: "Guarda el borrador por voz",
-    regla: "Si guardar o mostrar un borrador o PDF llega antes de la transcripción final de voz, espera la orden completa antes de actuar. Si sigue pendiente, informa que aún no llegó y conserva el borrador.",
+    regla: "Para guardar o mostrar el PDF verifica la orden completa. Si sigue pendiente, conserva el borrador. Abrir su editor es una operación de lectura independiente.",
     ancla: { texto: "guarda directo, sin «¿lo guardo?»", motores: "presupuestos" },
     origen: { fecha: "2026-12-20", motivo: "Una herramienta podía llegar antes de una transcripción lenta y rechazar una orden de guardado." },
     prueba: "scripts/test-niza-budget-engine-browser.mjs", estado: "vigente",
@@ -1307,7 +1307,7 @@ export const NIZA_RULES: NizaRule[] = [
   {
     id: "vista-borrador-voz-estable", tipo: "vista", motores: "base",
     orden: ["borrador"], ejemplo: "Muéstrame el borrador del presupuesto",
-    regla: "Una petición explícita de ver el borrador solo permite mostrarlo. Si falta la orden, conserva el borrador y pregunta una vez.",
+    regla: "PC con pantalla admite orden estable. Móvil y chat exigen pedido visual.",
     codigo: { archivo: "lib/live-transcript-turn.ts", contiene: "settledDraftView" },
     origen: { fecha: "2026-12-22", motivo: "La voz llegaba por fragmentos sin evento final y bloqueaba la vista del borrador." },
     prueba: "tests/niza-incidentes-22dic.test.mjs", estado: "vigente",
@@ -1722,6 +1722,30 @@ export const NIZA_RULES: NizaRule[] = [
     regla:"Si pide ver el borrador actual, usa show_budget_draft con su identificador. Verifica que se vea el editor correcto antes de anunciarlo.",
     origen:{fecha:"2027-01-01",motivo:"La búsqueda por texto podía confundir el control de apertura con el editor solicitado."},
     prueba:"tests/niza-visible-budget.test.mjs",estado:"vigente",
+  },
+  {
+    id:"presupuesto-apertura-directa",tipo:"vista",motores:"presupuestos",
+    orden:["borrador","no lo veo"],ejemplo:"No lo veo aún",
+    regla:"«No lo veo» recupera el editor reciente de la misma ficha. Respeta la pausa. No autoriza guardar.",
+    codigo:{archivo:"lib/niza-draft-display.ts",contiene:"planDraftView"},
+    origen:{fecha:"2027-01-01",motivo:"Un aviso de falta de visibilidad se confundía con el rechazo de una confirmación."},
+    prueba:"tests/niza-draft-display.test.mjs",estado:"vigente",
+  },
+  {
+    id:"presupuesto-recuperar-editor",tipo:"vista",motores:"presupuestos",
+    orden:["borrador","editor"],ejemplo:"Vuelve a mostrarme el borrador",
+    regla:"Verifica el editor al frente. Si queda fuera de vista, recupéralo una vez sin perder cambios.",
+    codigo:{archivo:"lib/niza-window-proof.ts",contiene:"verifyDraftEditor"},
+    origen:{fecha:"2027-01-01",motivo:"La pestaña podía estar abierta sin que el editor quedara visible."},
+    prueba:"tests/niza-rescate-editor.test.mjs",estado:"vigente",
+  },
+  {
+    id:"vista-aviso-vigente",tipo:"vista",motores:"base",
+    orden:["pestaña","ficha"],ejemplo:"Abre la ficha",
+    regla:"Al cambiar de vista o sesión quita el aviso.",
+    codigo:{archivo:"lib/niza-navigation-notice.ts",contiene:"currentNavigationNotice"},
+    origen:{fecha:"2027-01-01",motivo:"El panel conservaba un aviso de navegación de una vista anterior."},
+    prueba:"tests/niza-navigation-notice.test.mjs",estado:"vigente",
   },
   {
     id:"voz-eco-y-cierre",tipo:"comportamiento",motores:"presupuestos",
