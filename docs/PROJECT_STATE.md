@@ -1,5 +1,11 @@
 # Estado del proyecto
 
+## Recetas por voz · 2 de enero de 2027
+
+En móvil, la búsqueda para una receta pide identificación clínica al primer intento. El borrador mantiene el nivel de razonamiento clínico al abrir la ficha. Una entrada temprana después de la voz de Niza queda limitada a revisión y nunca confirma una operación. Diagnóstico puede vincular el verbo y el canal de envío en parciales consecutivos solo con un comprobante único de emisión, relectura y acuse de correo.
+
+El guardado directo de recetas incluye una lectura independiente del registro en la misma petición. Si falta esa lectura se conserva la comprobación por folio sin repetir la escritura. Se mantienen la comprobación de identidad y destinatario, la habilitación, el QR y la lectura posterior al envío. Las mediciones con transporte simulado cuentan solicitudes y no predicen la latencia del proveedor.
+
 ## Inicio y confirmaciones de agenda · 2 de enero de 2027
 
 Inicio agrupa sólo las dependencias compartidas de su carga estática que no usan las demás páginas. El CSS y el HTML resuelven los mismos archivos locales de Fira Sans. Después de compilar, `node scripts/check-home-chunks.mjs` comprueba que la ficha no se descargue con las páginas de importación o error y que los paneles diferidos sigan separados.

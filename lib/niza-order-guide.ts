@@ -62,11 +62,21 @@ export function engineForOrder(order: string): NizaEngine | null {
   return null;
 }
 
+// Una receta dictada puede empezar en Inicio. Verificar la identidad en la
+// primera búsqueda aunque el documento se prepare sin navegar a la ficha.
+export function prescriptionSearch(order:string){
+  const s=plain(order);
+  return /\brecet(?:a|as|ar|ale|arle|ame|arme|ando|emos)\b/.test(s) &&
+    !/\b(?:agend\w*|citas?|reagend\w*|reserv\w*|hora|presupuest\w*|cotiz\w*|pagos?|abonos?|cobr\w*|saldos?)\b/.test(s) &&
+    /\b(?:busca\w*|ficha|paciente|receta(?:le|rle|me|rme)|(?:para|a) (?:la |el )?paciente)\b/.test(s);
+}
+
 /** La cita puede indicar la fecha de la evolución. Ambas rutas de búsqueda de voz móvil
  * deben pedir al servidor la misma verificación que exigirá la ficha al abrirse. */
 export function mobileClinicalSearch(order: string, previous: string[], engine?: unknown): boolean {
   const text = plain(order);
   if (evolutionAtLastVisit(text) || continuesEvolution(order, previous)) return true;
+  if (engine !== "presupuestos" && prescriptionSearch(order)) return true;
   if (engine === "gestion" || engine === "presupuestos") return false;
   // Una receta, una imagen o la fecha de la cita pueden acompañar el trabajo
   // en la ficha. No confundir el motivo de una reserva con una orden clínica.

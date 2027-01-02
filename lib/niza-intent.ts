@@ -84,9 +84,9 @@ function catalogGoal(part:string,catalog:Catalog){
   return labels.get(request);
 }
 type Mode=Operation["mode"];
-type Call={mailAck?:boolean;proof?:boolean;finished?:number;disrupted?:boolean;previous?:boolean;unsafe?:boolean;signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
+type Call={prescriptionReceipt?:boolean;mailAck?:boolean;proof?:boolean;finished?:number;disrupted?:boolean;previous?:boolean;unsafe?:boolean;signal?:Signal;section?:SectionGoal;target?:"up"|"down"|"settings"|"other";checked?:boolean;tool:Tool;start:number;result?:Result;flow?:string};
 type Reply={agenda?:"want_block_day"|"want_unlock_day";all:boolean;question:boolean;promise:boolean;claim:boolean;repeat:boolean;denied:boolean};
-type Turn={genericSend?:boolean;mailUnbound?:boolean;continuation?:boolean;id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
+type Turn={mailSuffix?:boolean;genericSend?:boolean;mailUnbound?:boolean;continuation?:boolean;id:number;responses?:Set<string>;preview?:boolean;mode:Mode;at:number;start:number;goals:Goal[];calls:Call[];answer?:Reply;early?:Set<Goal>;timer?:ReturnType<typeof setTimeout>;closed?:boolean;final?:boolean;cancelled?:boolean;ending?:Signal};
 export type IntentReport=Pick<Operation,"mode"|"at"|"ms"|"points"|"result"|"signal">&{flow?:string};
 const plain=(s:string)=>s.slice(0,4000).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
 const sections=SPEAKDENT_SECTIONS.map(s=>[s.id,s.label,s.slug??s.id,...s.aliases].map(plain));
@@ -417,6 +417,7 @@ export class IntentMonitor {
     if(t&&!t.final){
       const words=plain(text);
       t.preview=true;t.goals=goalsOf(words,this.catalog);
+      t.mailSuffix=/^(?:(?:por|al) )?(?:correo(?: electronico)?|e-?mail)[.! ]*$/.test(words);
       t.genericSend=/^(?:si[, ]+)?(?:envia|manda)(?:lo|la|selo|sela)?(?: por correo)?[.! ]*$/.test(words);
     }
   }
@@ -439,6 +440,20 @@ export class IntentMonitor {
       t.ending=reason??"none";
       this.arm(t,180000);
       return;
+    }
+    // Solo observación. Si Live separó el verbo y el canal en dos parciales,
+    // asignar el único comprobante al verbo antes de evaluar ambos turnos.
+    // No conservar palabras, repetir acciones ni cambiar la autorización.
+    const tail=this.current;
+    if(this.voice&&t===this.previous&&tail&&tail!==t&&!tail.closed&&tail.mode===t.mode&&t.mode!=="text"&&
+       (!reason||reason==="closed")&&t.genericSend&&t.preview&&!t.final&&!t.cancelled&&!t.answer&&!t.calls.length&&
+       t.goals.length===1&&t.goals[0]==="want_send"&&tail.mailSuffix&&tail.preview&&!tail.final&&!tail.cancelled&&
+       !tail.goals.length&&!tail.answer?.denied&&!tail.answer?.question&&tail.at>=t.at&&tail.at-t.at<=2500&&tail.calls.length===1){
+      const c=tail.calls[0];
+      if(c.start>=tail.start&&c.start-tail.start<=5000&&c.prescriptionReceipt&&c.flow&&c.checked&&c.proof&&c.mailAck&&!c.unsafe&&!c.previous&&!c.disrupted){
+        t.calls.push(c);
+        tail.calls=[];
+      }
     }
     t.closed=true;
     clearTimeout(t.timer);
@@ -528,6 +543,9 @@ export class IntentMonitor {
         op.points.some(p=>p.stage==="receipt_recovered"||p.code==="timeout"||p.code==="network_or_exception"||p.code==="http_5xx"));
       c.proof=op.points.some(p=>p.code==="ok"&&(p.stage==="effect"||p.stage==="post_read"))&&
         (!op.requested||op.requested===op.confirmed&&op.confirmed===op.checked);
+      c.prescriptionReceipt=tool==="document_email"&&(args.kind==="receta"||args.kind==="receta_magistral")&&
+        op.tool===tool&&op.result==="mail_sent"&&op.points.some(p=>p.stage==="issued_check"&&p.code==="ok")&&
+        op.points.some(p=>p.stage==="post_read"&&p.code==="ok");
       c.mailAck=op.points.some(p=>p.stage==="mail_ack"&&p.code==="ok");
       c.previous=op.result==="mail_previous"||op.points.some(p=>p.stage==="receipt_previous");
       c.unsafe=op.points.some(p=>["same_turn_retry","patient_mismatch","order_target","edit_step_patient","unlock_patient"].includes(p.stage));

@@ -104,10 +104,10 @@ async function mailTarget(ownerId: string, patientEmail: string, patientName: st
 /** A quién y desde dónde se enviaría (para confirmar antes). */
 export async function previewDocumentMail(ownerId: string, documentId: number, phase?:ObserveMail) {
   phase?.("select_doc");
-  const [doc] = await getDb().select({ patientId: patientDocuments.patientId }).from(patientDocuments).where(and(eq(patientDocuments.id, documentId), eq(patientDocuments.ownerId, ownerId))).limit(1);
-  if (!doc) throw new Error("No encontré ese documento.");
-  const [patient] = await getDb().select().from(patients).where(and(eq(patients.id, doc.patientId), eq(patients.ownerId, ownerId))).limit(1);
-  if (!patient) throw new Error("No encontré la ficha del paciente.");
+  const [patient] = await getDb().select({email:patients.email,name:patients.name}).from(patientDocuments)
+    .innerJoin(patients,and(eq(patients.id,patientDocuments.patientId),eq(patients.ownerId,ownerId)))
+    .where(and(eq(patientDocuments.id,documentId),eq(patientDocuments.ownerId,ownerId))).limit(1);
+  if (!patient) throw new Error("No encontré ese documento.");
   const { to, sender } = await mailTarget(ownerId, patient.email, patient.name, phase);
   return { patientName: patient.name, to, from: sender.google_email };
 }

@@ -398,6 +398,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: presupuestos. Ejemplo: «Envía el presupuesto». Origen: 2026-12-30: En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante. Prueba: `tests/niza-control-unico.test.mjs`.
 - **presupuesto-orden-encadenada**: Si pide guardar y enviar, conserva ambas instrucciones. Prepara el correo una sola vez con el folio del guardado verificado.
   - Motor: presupuestos. Ejemplo: «Guárdalo y envíalo». Origen: 2027-01-01: El asentimiento previo a una orden doble podía interrumpir la preparación del correo. Prueba: `tests/niza-budget-mail-turns.test.mjs`.
+- **receta-continuidad-voz**: Conserva la ficha identificada y la revisión de la receta. Si cambia el paciente, vuelve a identificarlo. No repitas el envío por una pausa entre la orden y el canal de correo.
+  - Motor: clinico. Ejemplo: «Busca la ficha para una receta». Origen: 2027-01-02: La búsqueda y el dictado podían perder continuidad entre turnos. El registro de envío exige un único acuse y la relectura del documento. Prueba: `tests/niza-receta-continuidad.test.mjs`.
 
 ### Qué se muestra en pantalla
 

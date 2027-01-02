@@ -4,6 +4,7 @@
 // formulario en pantalla (components/documentation-panel.tsx): mismas preguntas, mismas reglas de guardado,
 // mismo «sí» único para el correo. Solo imprimir necesita la pantalla (el diálogo de impresión es del dispositivo).
 // Si la Documentación de ese paciente está abierta, se avisa con un evento para que se actualice sola.
+import { verifyDocumentWrite } from "./live-document-verify.ts";
 import { writeDraftOnce, type DraftWrite } from "./live-document-write.ts";
 import type { LiveDocumentHandler } from "./live-document-bridge.ts";
 import { parseMedications, requiresHabilitacionQr, habilitacionNoun, CLINICAL_DOCUMENT_LABEL, type ClinicalDocumentContent } from "./clinical-documents.ts";
@@ -59,6 +60,12 @@ const deliverable = (conversation: object | undefined) => live.delivery && live.
 
 /** Paciente del documento que Niza está preparando o acaba de guardar sin pantalla, en ESTA conversación. */
 export const directDocumentPatientId = (conversation?: object): number | undefined => alive(live.session, conversation)?.patientId ?? deliverable(conversation)?.patientId;
+/** Solo mantiene el nivel clínico al consultar la pantalla o abrir la ficha.
+ * No selecciona un paciente ni permite continuar un borrador de otro canal. */
+export function pendingPrescription(conversation:object){
+  const current=alive(live.session,conversation);
+  return !!current && briefPrescription(current.kind);
+}
 /** ¿Hay un documento sin pantalla (a medias o recién guardado) para ese paciente en esta conversación? */
 export const hasDirectDocument = (patientId: number, conversation?: object) => directDocumentPatientId(conversation) === patientId;
 /** Captura la identidad del borrador sin copiar su contenido. Un folio ya guardado
@@ -105,13 +112,17 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
   if(newDocumentConflict(args))return {...direct,done:false,message:"Abrir un documento nuevo no autoriza consultar folios, guardar, emitir ni enviar."};
   if (args.save === true && (args.emit === true || args.email === true || args.print === true || args.downloadPdf === true || args.list === true)) return { ...direct, saved: false, emitted: false, emailed: false, message: "Guarda primero el borrador; emisión, impresión y envío requieren una operación separada." };
 
+  if(args.patientId!==undefined&&args.patientId!==patient.id)
+    return {...direct,saved:false,blocked:true,reason:"patient_mismatch",message:"Verifica la ficha del documento."};
+
   // Folios ya guardados: listar, emitir con QR y enviar por correo, directo contra el servidor.
   if (args.list === true || args.emit === true || args.print === true || args.downloadPdf === true || args.email === true) {
     const params = new URLSearchParams({ patientId: String(patient.id), kind: docKind });
     if (args.list !== true && args.documentId !== undefined) params.set("id", String(args.documentId));
     let known: SavedDocument[];
     try {
-      const response = await request(`/api/documentos?${params}`, { cache: "no-store" });
+      const response = await request(`/api/documentos?${params}`, { cache: "no-store",
+        ...(briefPrescription(docKind)&&args.email===true?{headers:{"X-Niza-Receta":"1"}}:{}) });
       const data = await readJson<{ documents?: SavedDocument[]; error?: string }>(response);
       if (!response.ok || !data.documents) throw new Error(data.error || "No se pudieron consultar los documentos.");
       known = data.documents;
@@ -171,7 +182,6 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
   const stored = alive(parked.get(keyForDocument) ?? null, deps.conversation);
   const same = active?.patientId === patient.id && active.kind === docKind ? active : null;
   const current = same ?? stored;
-  if(args.patientId!==undefined&&args.patientId!==patient.id)return {...direct,saved:false,blocked:true,reason:"patient_mismatch",message:"Verifica la ficha del documento."};
   if(active?.pending||current?.pending)return {...direct,saved:false,blocked:true,reason:"doc_busy",message:"Ya se está guardando un documento."};
   if(current?.uncertain)return {...direct,saved:false,uncertain:true,reason:"doc_unknown",message:"Consulta los documentos de esta ficha. No repitas un guardado sin verificar."};
   if(args.save===true&&!same)return {...direct,saved:false,blocked:true,reason:"doc_missing",message:"No hay un borrador abierto de ese tipo. Reanúdalo y revisa el contenido antes de confirmar."};
@@ -201,7 +211,7 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
   if (args.save === true) {
     if (!ready && args.allowIncompleteDraft !== true) return { ...info, saved: false, reason:"doc_incomplete", nextQuestion: next?.question, message: "Falta completar: " + (next?.question ?? "el documento") + ". Si el profesional prefiere guardar el borrador para editar después, confirma que está pendiente y usa allowIncompleteDraft=true." };
     if (!ready && !info.canSaveDraft) return { ...info, saved: false, reason:"doc_empty", message: "El documento está vacío; dicta al menos un dato." };
-    const receipt=await writeDraftOnce<SavedDocument>(state,request,{patientId:patient.id,kind:docKind,content:change.content});
+    const receipt=await writeDraftOnce<SavedDocument>(state,request,{patientId:patient.id,kind:docKind,content:change.content},briefPrescription(docKind));
     if(!receipt.document)return {...info,saved:false,reason:receipt.reason,uncertain:receipt.reason==="doc_unknown",message:receipt.error};
     const saved=receipt.document;
     state.composing=false;
@@ -212,6 +222,13 @@ async function executeDocument(args:Record<string,unknown>,patient:DirectPatient
     }
     notify(patient.id);
     const folio = documentFolio(saved.id);
+    if(receipt.readback!==undefined){
+      const check=JSON.parse(await verifyDocumentWrite(args,JSON.stringify({saved:true,documentId:saved.id}),patient.id,
+        async()=>({documents:receipt.readback?[receipt.readback]:[]}),change.content));
+      // El contenido de la base nunca se copia a la respuesta de la herramienta.
+      if(check.verified===true)Object.assign(info,{verified:true,verifiedBy:"relectura"});
+      else return {...info,...check,folio,contentSent:change.content};
+    }
     if (!ready) return { ...info, saved: true, incompleteDraft: true, contentSent: change.content, documentId: saved.id, folio, message: "Borrador pendiente guardado en la ficha. Puedes completarlo y editarlo después. No se emitió ni se envió." };
     return { ...info, saved: true, contentSent: change.content, documentId: saved.id, folio, message: briefPrescription(docKind) ? "Receta completa guardada. Si ya pidió enviarla, solicita email=true con el documentId devuelto sin repetir la prescripción." : `${CLINICAL_DOCUMENT_LABEL[docKind]}: borrador guardado en la ficha. Si solicita emitir o enviar, usa el documentId devuelto con emit=true y email=true según su pedido. La herramienta pedirá la confirmación necesaria.` };
   }

@@ -7,7 +7,7 @@ import {normalizeSpokenThousands} from "./budget-spoken-numbers.ts";
  * Sin reproducción de la orden: el destinatario solo puede cerrar el turno ya observado.
  */
 export type RecoveryStamp={diagnosticTurn?:number;review?:boolean;budgetMail?:boolean;turn:number;scope:string;partial:string;question?:string};
-type Clip={failed?:boolean;recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
+type Clip={shortPrescription?:boolean;failed?:boolean;recoveredText?:string;fragmentOnly?:boolean;scope:string;question?:string;isolatedAnswer?:RecoveryStamp;frames:Int16Array[];samples:number;voiced:number;lastVoice:number;ended:number;stamp?:RecoveryStamp;deadline?:number;attempt?:{id:string;started:number}};
 const PRE=RATE*.25, QUIET=RATE*.7, MAX=RATE*35, MIN_VOICE=RATE*.12;
 const nativeGrace=450, maxAge=4500;
 // Solo tras oír la pregunta exacta y observar la salida sin voz local. PRE sigue
@@ -37,12 +37,17 @@ export function compatibleRecovery(partial:string,full:string){
   // Dos transcriptores pueden escribir el mismo canal de forma distinta.
   // Solo una orden de presupuesto completa, sin añadir destinatarios ni permisos.
   const mail=(words:string)=>words.replace(/\b(?:e mail|email|correo electronico)\b/g,"correo");
+  // El mismo envío puede nombrar el canal de dos maneras. No se agrega
+  // un verbo ausente ni se completan datos de la receta o del destinatario.
+  if(/^(?:envia|manda)(?:la|sela)? (?:la receta )?(?:por|al) correo$/.test(mail(a)) &&
+     mail(a)===mail(b)&&!/[¿?]/.test(partial+full))return true;
   if(/\bpresupuesto\b/.test(a)&&/\bcorreo\b/.test(mail(a))&&mail(a)===mail(b)&&
      !/[¿?]/.test(partial+full))return true;
   // El corte dentro del verbo no permite completar cifras, nombres ni un «sí».
   const stem=a.split(" ").at(-1)!;
   if(stem.length>=5&&b.startsWith(a)){
     const word=b.slice(a.length-stem.length).split(" ")[0];
+    if(word==="receta")return b===a+"a"&&!/[¿?]/.test(partial+full);
     if(/^(?:presupuestos?|arancel(?:es)?|prestacion(?:es)?|evolucion(?:es)?|borrador(?:es)?|correo|guarda(?:r|lo|la|me|melo|mela)?|envia(?:r|lo|la|me|melo|mela|selo|sela)?|agrega(?:r|lo|la)?)$/.test(word))return true;
   }
   if(!/^(?:des)?bloqu(?:e)?$/.test(stem)||!b.startsWith(a))return false;
@@ -56,6 +61,8 @@ function extendsOrdinaryPartial(previous:string,next:string){
     !/^(?:no|pero|esper\w*|corrig\w*|cambi\w*|mejor|deten\w*|cancel\w*)\b/.test(b.slice(a.length+1));
 }
 type RecoveryEnv={
+  /** Solo para revisar tramos cortos de dictado. Nunca autoriza acciones. */
+  prescriptionDraft?:()=>boolean;
   android?:boolean;
   incompatible?:(stamp:RecoveryStamp,text:string)=>void;
   captureLoss?:(stage:CaptureLoss)=>void;
@@ -91,6 +98,7 @@ export class TranscriptRecovery {
   private preSamples=0;
   private quietSamples=0;
   private armed?:RecoveryStamp;
+  private prescriptionTail?:string;
   private overlap=false;
   private loss?:{question:string;stage:CaptureLoss};
   private lost(stage:CaptureLoss){
@@ -167,7 +175,7 @@ export class TranscriptRecovery {
     this.clip=undefined;this.early=undefined;this.pre=[];this.preSamples=0;this.lastPartial=0;this.requested=false;
     this.finished=false;
   }
-  cancel(keep=false){this.armed=undefined;this.erase(keep);this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
+  cancel(keep=false){this.prescriptionTail=undefined;this.armed=undefined;this.erase(keep);this.blocked=true;this.quietSamples=0;this.priorTurn=undefined;this.ambiguous=false;}
   interrupt(stage:CaptureLoss="capture_interrupted"){if(this.clip||stage!=="capture_interrupted")this.lost(stage);this.env.suspendAuthority();this.cancel(true);}
   // Un evento final real tiene prioridad, incluso si el respaldo ya se estaba enviando.
   nativeFinal(hasWords=true){if(hasWords)this.cancel();}
@@ -215,7 +223,7 @@ export class TranscriptRecovery {
       if(c&&!c.ended&&c.voiced>=MIN_VOICE&&this.ordinary(c)){
         const tail=c.samples-c.lastVoice;
         if(tail>=ANSWER_TAIL||this.env.fragment){
-          c.fragmentOnly=tail<ANSWER_TAIL;
+          c.fragmentOnly ||= tail<ANSWER_TAIL;
           this.seal(c,now+(QUIET-tail)*1000/RATE);
         }
       }
@@ -242,16 +250,23 @@ export class TranscriptRecovery {
         }else{this.lost("capture_output");this.cancel(true);}
       }else if(!c)this.cancel();
       this.armed=this.overlap?undefined:this.env.isolatedAnswer?.()??undefined;
+      this.prescriptionTail=!this.overlap&&!this.clip&&!this.armed&&!this.env.question?.()&&
+        this.env.fragment&&this.env.prescriptionDraft?.()?scope:undefined;
       this.tick();
       return;
     }
     if(this.clip&&(this.clip.scope!==scope||this.clip.question&&this.clip.question!==this.env.question?.()))this.cancel();
+    // Tras una pregunta breve de Niza puede comenzar el dictado antes de
+    // los 250 ms. Solo audio aislado, nunca un permiso ni una respuesta a
+    // una confirmación. El fragmento no puede convertirse en cierre nativo.
+    const earlyPrescription=voice&&this.blocked&&!this.overlap&&!this.clip&&this.quietSamples>=ANSWER_GAP&&
+      this.prescriptionTail===scope&&!this.env.question?.()&&this.env.prescriptionDraft?.()===true;
     if(!voice){
       this.quietSamples+=samples.length;
-      if(this.quietSamples>=PRE){this.blocked=false;this.overlap=false;this.armed=undefined;}
+      if(this.quietSamples>=PRE){this.blocked=false;this.overlap=false;this.armed=undefined;this.prescriptionTail=undefined;}
     }else if(this.blocked){
       const armed=this.armed;
-      if(!armed||this.quietSamples<ANSWER_GAP||armed.scope!==scope||armed.question!==this.env.question?.()){
+      if(!earlyPrescription&&(!armed||this.quietSamples<ANSWER_GAP||armed.scope!==scope||armed.question!==this.env.question?.())){
         // Aunque la voz nueva sea inutilizable, puede estar rectificando
         // una respuesta ya sellada. Tampoco debe sobrevivir el botón anterior.
         this.overlap=true;this.env.unverifiedVoice?.();this.interrupt("capture_early");return;
@@ -272,7 +287,8 @@ export class TranscriptRecovery {
       // 86cf12b9. El correo puede aprovechar el inicio rápido tras la pregunta
       // exacta. A diferencia del dictado, necesita palabras de Live en este turno.
       const isolatedAnswer=!fast&&question&&!this.ambiguous?this.env.isolatedAnswer?.():undefined;
-      this.clip={scope,question,isolatedAnswer:isolatedAnswer?.budgetMail?undefined:isolatedAnswer??undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
+      this.prescriptionTail=undefined;
+      this.clip={scope,question,fragmentOnly:earlyPrescription,shortPrescription:earlyPrescription,isolatedAnswer:isolatedAnswer?.budgetMail?undefined:isolatedAnswer??undefined,frames:[...this.pre],samples:this.preSamples,voiced:0,lastVoice:0,ended:0};
       const early=this.early;this.early=undefined;
       if(early&&early.stamp.question===question&&early.stamp.scope===scope){
         const current=this.env.stamp();
@@ -383,6 +399,7 @@ export class TranscriptRecovery {
         if(this.cut?.clip===c){this.hearCut(c,stamp,text);return;}
         if(!this.same(c,stamp))return;
         if(c.fragmentOnly){
+          if(c.shortPrescription&&(!this.env.prescriptionDraft?.()||this.env.question?.())){this.observe(c,"discarded","unbound");return;}
           if(!compatibleRecovery(stamp.partial,text)){this.rejectTranscript(c,stamp,text);return;}
           this.env.fragment?.(stamp,text);
           this.observe(c,"fragment");
