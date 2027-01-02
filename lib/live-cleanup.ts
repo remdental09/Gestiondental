@@ -55,8 +55,8 @@ export function hasUnsavedTyping(dialog: TypedDialog): boolean {
   if (dialog.getAttribute(LIVE_SAVED_ATTR) === "true") return false;
   if (dialog.getAttribute("data-live-edited") === "true") return true;
   return Array.from(dialog.querySelectorAll(TYPED)).some(field => {
-    // Opacidad de la encía en la vista 3D. No contiene una medición del examen.
-    if(field.getAttribute?.("type")==="range"&&field.getAttribute("data-perio-opacity")==="")return false;
+    // Los dos controles de opacidad 3D son visuales. No contienen mediciones del examen.
+    if(field.getAttribute?.("type")==="range"&&(field.getAttribute("data-perio-opacity")===""||field.getAttribute("data-molar16-opacity")===""))return false;
     const text = field.getAttribute?.("contenteditable") === "true" ? field.textContent : field.value;
     return typeof text === "string" && text.trim() !== "";
   });
