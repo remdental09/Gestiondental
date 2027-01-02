@@ -10,17 +10,17 @@ import {isTool} from "./niza-operations.ts";
 export const targets=["172add46-84aa-4101-9612-df7efb2ce02d","864331ac-cc20-4155-8568-5907b2d91167"];
 
 export type Source=Entry&{flow:string;tool:string;result:string;build:number};
-export type Decision={name:string;args:string;words:string;initial?:string;final?:boolean;quiet?:boolean};
+export type Decision={provisional?:boolean;name:string;args:string;words:string;initial?:string;final?:boolean;quiet?:boolean};
 type Difference="same"|"added"|"lost"|"unknown";
 export type Comparison={flow:string;sourceBuild:number;tool:string;result:string;
- status:"review"|"context"|"error"|"compared";heard?:string;resume?:Difference;draft?:Difference;wait?:boolean;receipt?:boolean;changed?:boolean};
+ status:"review"|"context"|"error"|"compared"|"provisional";heard?:string;resume?:Difference;draft?:Difference;wait?:boolean;receipt?:boolean;changed?:boolean};
 
 const diff=(before:boolean,after:boolean):Difference=>before===after?"same":after?"added":"lost";
 
 export function compareDecision(record:Recording,d:Decision){
  const {event,state}=record.info;
  const row:Comparison={flow:event.flow.slice(0,8),sourceBuild:event.build,tool:event.tool,result:event.result,
-   status:"compared",heard:isTool(d.name)?d.name:"unknown_tool",resume:"unknown",draft:"unknown"};
+   status:d.provisional?"provisional":"compared",heard:isTool(d.name)?d.name:"unknown_tool",resume:"unknown",draft:"unknown"};
  // Sin texto nuevo no se sustituye lo oído por la transcripción histórica.
  if(d.name===event.tool&&["save_clinical_review","mark_teeth"].includes(d.name)){
    if(d.initial?.trim()){
