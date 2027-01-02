@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown } from "lucide-react";
 
+const flightMs = 240;
+const delayMs = (index: number) => Math.min(80, Math.max(0, index) * 7);
+
 type Module = { value: string; label: string; style: string };
 
 export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
@@ -15,19 +18,19 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeTimerRef = useRef<number | null>(null);
-  const menuTileCount = tabs.length;
+  const exitDelay = flightMs + delayMs(tabs.length - 1);
 
   const closeMenu = useCallback(() => {
     if (!visible || closing) return;
     setClosing(true);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const exitDuration = reducedMotion ? 20 : 900 + Math.max(0, menuTileCount - 1) * 28 + 190;
+    const exitDuration = reducedMotion ? 0 : exitDelay + 100;
     closeTimerRef.current = window.setTimeout(() => {
       setVisible(false);
       setClosing(false);
       closeTimerRef.current = null;
     }, exitDuration);
-  }, [visible, closing, menuTileCount]);
+  }, [visible, closing, exitDelay]);
 
   const openMenu = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -78,7 +81,7 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
       <span className="whitespace-nowrap text-[10px] min-[420px]:text-xs sm:text-sm">Acceso rápido</span>
       <ChevronDown aria-hidden="true" className={"size-4 shrink-0 transition-transform duration-200 " + (visible && !closing ? "rotate-180" : "")}/>
     </button>
-    {visible && <nav id="clinical-module-menu" aria-label="Módulos de la ficha clínica" aria-hidden={closing} data-state={closing ? "closing" : "open"} data-testid="clinical-module-menu" style={{ "--panel-exit-delay": String(900 + Math.max(0, menuTileCount - 1) * 28) + "ms" } as CSSProperties} className={"fx-clinical-menu absolute inset-x-3 top-full z-30 mx-auto max-h-[calc(100dvh-88px)] max-w-[950px] overflow-y-auto rounded-2xl border border-[#e6dbd2] bg-white/95 p-3 shadow-[0_24px_60px_-20px_rgba(48,35,79,.5)] backdrop-blur-xl sm:p-5" + (closing ? " fx-clinical-menu-closing" : "")}>
+    {visible && <nav id="clinical-module-menu" aria-label="Módulos de la ficha clínica" aria-hidden={closing} data-state={closing ? "closing" : "open"} data-testid="clinical-module-menu" style={{ "--cube-duration": flightMs + "ms", "--panel-exit-delay": exitDelay + "ms" } as CSSProperties} className={"fx-clinical-menu absolute inset-x-3 top-full z-30 mx-auto max-h-[calc(100dvh-88px)] max-w-[950px] overflow-y-auto rounded-2xl border border-[#e6dbd2] bg-white/95 p-3 shadow-[0_24px_60px_-20px_rgba(48,35,79,.5)] backdrop-blur-xl sm:p-5" + (closing ? " fx-clinical-menu-closing" : "")}>
       <p className="mb-3 px-1 text-sm font-semibold text-[#594775]">Ir a un módulo de esta ficha</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
         {tabs.map((tab, index) => <button
@@ -90,14 +93,12 @@ export function ClinicalModuleMenu({ tabs, activeTab, onSelect }: {
           onClick={() => { closeMenu(); triggerRef.current?.focus(); onSelect(tab.value); }}
           className="fx-clinical-tab fx-clinical-menu-tile relative flex min-h-[68px] items-center justify-center rounded-xl text-center text-[11px] font-bold leading-tight sm:min-h-20 sm:text-sm"
           style={{
-            animationDelay: String(index * 28) + "ms",
-            "--cube-exit-delay": String(Math.max(0, tabs.length - index - 1) * 28) + "ms",
-            "--cube-x-mobile": String(((index % 3) - 1) * 280) + "px",
-            "--cube-y-mobile": String((Math.floor(index / 3) - 1.5) * 170) + "px",
-            "--cube-x-desktop": String(((index % 4) - 1.5) * 260) + "px",
-            "--cube-y-desktop": String((Math.floor(index / 4) - 1) * 170) + "px",
-            "--cube-turn": String(((index % 4) - 1.5) * 22) + "deg",
-            "--cube-z": String(150 + (index % 3) * 35) + "px",
+            animationDelay: delayMs(index) + "ms",
+            "--cube-exit-delay": delayMs(tabs.length - index - 1) + "ms",
+            "--cube-x-mobile": String(((index % 3) - 1) * 40) + "px",
+            "--cube-y-mobile": String((Math.floor(index / 3) - 1.5) * 26) + "px",
+            "--cube-x-desktop": String(((index % 4) - 1.5) * 45) + "px",
+            "--cube-y-desktop": String((Math.floor(index / 4) - 1) * 26) + "px",
           } as CSSProperties}
         >
           <span className="fx-clinical-cube">

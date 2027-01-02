@@ -1337,8 +1337,10 @@ async function handlePost(input: Record<string, unknown>, actor: ChatGPTUser) {
       if (index >= data.items.length) return error("La prestación ya no existe en este plan.", 404);
       const items = data.items.map((item, itemIndex) => {
         if (itemIndex !== index) return item;
-        const { doneOn: _previous, ...rest } = item;
-        return done ? { ...rest, doneOn } : rest;
+        const updated = { ...item };
+        if (done) updated.doneOn = doneOn;
+        else delete updated.doneOn;
+        return updated;
       });
       const [b] = await db.update(budgets).set({ items: encodeBudgetData(items, data) }).where(and(eq(budgets.id, budgetId), eq(budgets.patientId, patientId), eq(budgets.ownerId, ownerId), eq(budgets.title,existing.title),eq(budgets.items,existing.items),eq(budgets.status,existing.status))).returning();
       if(!b)return error("El presupuesto cambió durante la operación. Actualiza la ficha antes de continuar.",409);

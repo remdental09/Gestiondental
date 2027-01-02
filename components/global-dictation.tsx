@@ -222,9 +222,9 @@ export function GlobalDictation({ patients, notes = [], onUsePatient, onCreatePa
   };
 
   return <>
-    <button type="button" onClick={() => setOpen(true)} data-testid="global-dictation-open" className="fx-shine fx-shine-auto flex w-full items-center gap-4 rounded-xl bg-gradient-to-r from-[#4b3f5e] via-[#675084] to-[#c9765a] p-4 text-left text-white shadow-[0_10px_30px_-12px_rgba(89,71,117,.55)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:p-5">
+    <button type="button" onClick={() => setOpen(true)} data-testid="global-dictation-open" className="fx-shine fx-shine-auto flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-[#45365c] to-[#654d80] p-4 text-left text-white shadow-sm transition-colors hover:to-[#594775] sm:gap-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#594775] sm:p-5">
       <span className="fx-mic flex size-12 shrink-0 items-center justify-center rounded-full bg-white/15"><Mic className="size-6" aria-hidden="true" /></span>
-      <span className="min-w-0"><strong className="block text-lg">Dictar</strong><span className="block text-sm text-white/85">Dicta la atención de cualquier paciente, nuevo o con ficha. La app elige la ficha y la IA ordena la nota; tú confirmas.</span></span>
+      <span className="min-w-0"><strong className="block text-lg">Dictar</strong><span className="block text-pretty text-sm leading-5 text-white/95">Di el nombre o RUT y dicta la atención. Revisa la ficha y la nota antes de confirmar.</span></span>
     </button>
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}>
       <DialogContent data-back={listening || transcribing || audioRetry !== null ? "retener" : undefined} className="max-h-[92vh] supports-[height:1dvh]:max-h-[92dvh] overflow-y-auto overflow-x-hidden overscroll-contain [&>*]:min-w-0 bg-white pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-2xl">

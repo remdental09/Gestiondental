@@ -58,6 +58,21 @@ export default defineConfig(async () => {
       ...(managedLinux ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] } : {}),
       ...(isCodexSeatbeltSandbox ? { watch: { useFsEvents: false, usePolling: true } } : {}),
     },
+    // Evitar decenas de solicitudes diminutas en la primera vista. Los
+    // importadores perezosos de PDF, 3D y dictado siguen separados.
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [{ name: "icons", test: /[\\/]lucide-react[\\/]/, priority: -1 }],
+              },
+            },
+          },
+        },
+      },
+    },
     plugins: [
       // El lector de códigos solo corre en el navegador: su .wasm no debe ir dentro del Worker.
       {

@@ -1,8 +1,9 @@
+import { dateInChile } from "../lib/chile-day.ts";
 const SANTIAGO = "America/Santiago";
 
 /** Civil date YYYY-MM-DD in America/Santiago. */
 export function santiagoDateISO(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: SANTIAGO, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return dateInChile(date);
 }
 
 /**
@@ -29,14 +30,16 @@ export function shiftAgendaWeek(weekStart: string, weeks: number): string {
 
 export type AgendaWeekDay = { key: string; label: string; date: number };
 
+const weekday = new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: SANTIAGO });
+const monthDay = new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: SANTIAGO });
 export function agendaWeekDays(weekStart: string): AgendaWeekDay[] {
   return Array.from({ length: 7 }, (_, offset) => {
     const date = new Date(`${weekStart}T12:00:00.000Z`);
     date.setUTCDate(date.getUTCDate() + offset);
     return {
       key: date.toISOString().slice(0, 10),
-      label: new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: SANTIAGO }).format(date).replace(".", ""),
-      date: Number(new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: SANTIAGO }).format(date)),
+      label: weekday.format(date).replace(".", ""),
+      date: Number(monthDay.format(date)),
     };
   });
 }

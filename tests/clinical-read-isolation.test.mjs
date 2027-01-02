@@ -88,6 +88,11 @@ test("lectura clínica y permisos con D1 local", async t => {
       const edited = await post({ action: "setBudgetStatus", patientId: original.id, budgetId: budget.id, alta: false });
       assert.equal(edited.status, 200);
       assert.deepEqual(edited.body.budget.paymentSchedules, [saved.body.paymentSchedule]);
+      for (const done of [true, false]) {
+        const result = await post({ action: "setBudgetItemDone", patientId: original.id, budgetId: budget.id, index: 0, done, doneOn: budget.createdOn });
+        assert.equal(result.status, 200);
+        assert.equal(result.body.budget.items[0].doneOn, done ? budget.createdOn : undefined);
+      }
       const refreshed = (await get("?paciente=1")).body.budgets[0];
       assert.deepEqual(refreshed.paymentSchedules, edited.body.budget.paymentSchedules);
       assert.deepEqual((await get("?paciente=2")).body.budgets[0].paymentSchedules, []);
@@ -109,6 +114,23 @@ test("lectura clínica y permisos con D1 local", async t => {
       assert.deepEqual(single.findings, complete.findings.filter(row => row.patientId === 1));
       assert.equal(single.pendientesIA, complete.pendientesIA);
       assert.deepEqual((await audit("?patientId=3")).findings, []);
+    });
+
+    await t.test("las extracciones de una nota respetan la versión y el espacio aunque coincida el ID", async () => {
+      const { ensureNoteTable, recentNotesWithClaims, bodyHash } = await import("../app/audit-notes.ts");
+      await ensureNoteTable(db);
+      const { id, body } = await db.prepare("SELECT id, body FROM evolutions WHERE owner_id = ? AND patient_id = 1").bind(actor.userId).first();
+      await db.prepare("UPDATE evolutions SET clinical_date = ? WHERE id = ?").bind(new Date().toISOString().slice(0, 10), id).run();
+      const hash = await bodyHash(body);
+      const store = owner => db.prepare("INSERT INTO audit_note_claims (owner_id,note_id,body_hash,claims,checked_at) VALUES (?,?,?,'[]',?)")
+        .bind(owner, id, hash, new Date().toISOString()).run();
+      const read = async () => (await recentNotesWithClaims(db, actor.userId)).find(row => row.id === id);
+      await store("ajena");
+      assert.equal((await read()).claims, null);
+      await store(actor.userId);
+      assert.deepEqual((await read()).claims, []);
+      await db.prepare("UPDATE evolutions SET body = ? WHERE id = ?").bind("", id).run();
+      assert.equal((await read()).claims, null);
     });
   });
 });

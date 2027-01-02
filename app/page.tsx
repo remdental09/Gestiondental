@@ -21,6 +21,7 @@ import { chartLosses, implantMarkDate } from "@/lib/implants";
 import { canEvolveZone, evolveBlocker, evolveDestination, evolveSummary, type EvolveInput, type EvolveTarget } from "@/lib/tooth-evolve";
 import { zoneSummary } from "@/lib/treatment-zones";
 import { appointmentsAsEvents, chileLocalToIso, uniqueAgendaEvents, mergeAgendaEvents, attendanceForAgenda, marksForAgenda } from "@/lib/appointment-events";
+import { useAppointmentConfirmations } from "@/hooks/use-appointment-confirmations";
 import { TodayPanel } from "@/components/today-panel";
 import { AGENDA_CHANGED, ControlsHomeCard, ReconnectCalendarButton, PatientNextControl, ScheduleControlForm, scheduleNewControl, type ControlStart } from "@/components/next-controls";
 import { ControlsSection } from "@/components/controls-section";
@@ -243,7 +244,7 @@ const initialNotes:Note[] = [];
 const initialBudgets:Budget[] = [];
 const initialAppointments:Appointment[] = [];
 const initialCalendarEvents:CalendarEvent[] = [];
-const money=(n:number)=>new Intl.NumberFormat("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0}).format(n);
+const money = new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format;
 const initials=(s:string)=>s.trim().split(/\s+/).slice(0,2).map(w=>w[0]?.toUpperCase()).join("");
 /** Celular chileno legible: +56 9 8265 9271 (solo para mostrar; no cambia el dato guardado). */
 const displayPhone=(value:string)=>{const d=value.replace(/\D/g,"");const n=d.startsWith("56")&&d.length===11?d.slice(2):d;return /^9\d{8}$/.test(n)?`+56 9 ${n.slice(1,5)} ${n.slice(5)}`:value};
@@ -251,7 +252,7 @@ const displayPhone=(value:string)=>{const d=value.replace(/\D/g,"");const n=d.st
 const confirmedLine=(via:ConfirmationVia|undefined,at:string)=>{const when=Number.isNaN(Date.parse(at))?"":` · ${sentLabel(at)}`;return via==="correo"?`✓ Confirmó por correo${when}`:via==="whatsapp"?`✓ Confirmó por WhatsApp${when}`:via==="manual"?`✓ Confirmada (marcada a mano)`:"✓ Confirmada"};
 const sentLabel=(iso:string)=>new Intl.DateTimeFormat("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"America/Santiago"}).format(new Date(iso)).replace(",","");
 const chileTimeToday=()=>new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date());
-const chileDate=(value:Date)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);
+const chileDate = santiagoDateISO;
 const chileToday=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const get=(type:string)=>Number(parts.find(p=>p.type===type)?.value);return {year:get("year"),month:get("month"),day:get("day")}};
 const ageFromBirthDate=(value:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;const [year,month,day]=value.split("-").map(Number),date=new Date(Date.UTC(year,month-1,day));if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;const now=chileToday();const age=now.year-year-((now.month<month||(now.month===month&&now.day<day))?1:0);return age>=0&&age<=125?age:null};
 const rutParts=(value:string)=>value.toUpperCase().replace(/[^0-9K]/g,"");
@@ -328,7 +329,7 @@ export default function Home(){
   const [weekStart,setWeekStart]=useState(()=>mondayOfAgendaWeek(santiagoDateISO(new Date())));
   const [voiceAgendaDay,setVoiceAgendaDay]=useState(()=>santiagoDateISO(new Date()));
   const weekEnd=shiftAgendaWeek(weekStart,1);
-  const weekDays:WeekDay[]=agendaWeekDays(weekStart);
+  const weekDays:WeekDay[]=useMemo(()=>agendaWeekDays(weekStart),[weekStart]);
   const showCurrentAgendaWeek=()=>{const today=santiagoDateISO(new Date());setVoiceAgendaDay(today);setWeekStart(mondayOfAgendaWeek(today))};
   const moveAgendaWeek=(direction:number)=>{setWeekStart(current=>shiftAgendaWeek(current,direction));setVoiceAgendaDay(current=>shiftAgendaWeek(current,direction))};
 
@@ -543,17 +544,32 @@ export default function Home(){
     }
   },[budgetCreationScope]);
   const refreshTick=useAgendaRefresh(),attendanceWrites=useRef({pending:0,version:0});
-  const [storedMarks,setAgendaMarks]=useState<{confirmed:Record<number,string>;declined:number[];sent:Record<number,string>;hints?:Record<number,string>;via?:Record<number,ConfirmationVia>}>({confirmed:{},declined:[],sent:{}}),[marksNonce,setMarksNonce]=useState(0);
-  useEffect(()=>{let alive=true;void fetch("/api/appointment-confirmations",{cache:"no-store"}).then(async response=>{if(alive&&response.ok){const data=await response.json() as {confirmed?:Record<number,string>;declined?:number[];sent?:Record<number,string>;hints?:Record<number,string>;via?:Record<number,ConfirmationVia>};setAgendaMarks({confirmed:data.confirmed??{},declined:data.declined??[],sent:data.sent??{},hints:data.hints??{},via:data.via??{}})}}).catch(()=>{});return()=>{alive=false}},[calendarEvents,marksNonce,refreshTick]);
+  const [marksNonce, setMarksNonce] = useState(0);
+  const storedMarks = useAppointmentConfirmations(budgetCreationScope, calendarEvents, appointments, marksNonce, refreshTick);
   // Agenda: «Día por box» (estilo Dentalsoft) o «Semana» (mosaico de siempre); se recuerda en este equipo.
   const [agendaView,setAgendaView]=useState<"box"|"semana"|"vip">("box");
   useEffect(()=>{try{const saved=window.localStorage.getItem("gd-agenda-view");if(saved==="semana"||saved==="box")setAgendaView(saved)}catch{/* Safari privado */}},[]);
   const chooseAgendaView=(view:"box"|"semana"|"vip")=>{setAgendaView(view);if(view==="vip")return;/* mirar las prioritarias no cambia la vista preferida */try{window.localStorage.setItem("gd-agenda-view",view)}catch{/* Safari privado */}};
   const [storedAttendance,setAttendance]=useState<Record<string,AttendanceStatus>>({}),[attendanceError,setAttendanceError]=useState("");
-  const mergedEvents=mergeAgendaEvents(calendarEvents,appointmentsAsEvents(appointments,id=>patients.find(p=>p.id===id)?.name||"Paciente",[]),{patientOf:event=>patientForEvent(event,patients)?.id??null,attendance:storedAttendance,pending:agendaSync?.pendingEvents??[]});
-  const agendaEvents=uniqueAgendaEvents(mergedEvents,attendanceForAgenda(mergedEvents,storedAttendance));
-  const attendance=attendanceForAgenda(agendaEvents,storedAttendance),agendaMarks=marksForAgenda(agendaEvents,storedMarks);
-  const weekCalendarEvents=agendaEvents.filter(event=>{const day=chileDate(new Date(event.startAt));return day>=weekStart&&day<weekEnd}).sort((a,b)=>a.startAt.localeCompare(b.startAt));
+  const patientsById = useMemo(() => new Map(patients.map(p => [p.id, p])), [patients]);
+  const calendarIds = useMemo(() => new Set(calendarEvents.map(e => e.id)), [calendarEvents]);
+  const localEvents = useMemo(() =>
+    appointmentsAsEvents(appointments, id => patientsById.get(id)?.name || "Paciente", []),
+    [appointments, patientsById]);
+  const agendaEvents = useMemo(() => {
+    const mergedEvents = mergeAgendaEvents(calendarEvents, localEvents, {
+      patientOf: event => (event.patientId !== null && patientsById.has(event.patientId))
+        ? event.patientId : patientForEvent(event, patients)?.id ?? null,
+      attendance: storedAttendance, pending: agendaSync?.pendingEvents,
+    });
+    return uniqueAgendaEvents(mergedEvents,attendanceForAgenda(mergedEvents,storedAttendance));
+  }, [calendarEvents, localEvents, patients, patientsById, storedAttendance, agendaSync?.pendingEvents]);
+  const attendance = useMemo(() => attendanceForAgenda(agendaEvents, storedAttendance), [agendaEvents, storedAttendance]);
+  const agendaMarks = useMemo(() => marksForAgenda(agendaEvents, storedMarks), [agendaEvents, storedMarks]);
+  const weekCalendarEvents = useMemo(() => agendaEvents.filter(event => {
+    const day = chileDate(new Date(event.startAt));
+    return day >= weekStart && day < weekEnd;
+  }), [agendaEvents, weekStart, weekEnd]);
   useEffect(()=>{let alive=true;const version=attendanceWrites.current.version;void fetch("/api/asistencia",{cache:"no-store"}).then(async response=>{if(alive&&response.ok){const data=await response.json() as {statuses?:Record<string,AttendanceStatus>};const writes=attendanceWrites.current;/* una lectura anterior a un cambio en curso no lo pisa */if(!writes.pending&&writes.version===version)setAttendance(data.statuses??{})}}).catch(()=>{});return()=>{alive=false}},[refreshTick]);
   const setAgendaStatus=async(event:CalendarEvent,status:AttendanceStatus)=>{
     // Una tarjeta unida guarda el estado en el evento de Google y en la cita de la ficha.
@@ -575,7 +591,7 @@ export default function Home(){
   const upcomingAppointmentsFor=(patientId:number)=>appointments.filter(a=>{if(a.patientId!==patientId)return false;const iso=chileLocalToIso(a.day,a.time);return !iso||new Date(iso).getTime()+(a.minutes||60)*60000>Date.now()});
   const agendaEventFor=(a:Appointment)=>{const iso=chileLocalToIso(a.day,a.time)?.slice(0,16);const name=patients.find(p=>p.id===a.patientId)?.name||"";return agendaEvents.find(e=>e.appointmentId===a.id)??(iso?agendaEvents.find(e=>e.startAt.slice(0,16)===iso&&(e.patientId===a.patientId||(!!name&&e.title.startsWith(name)))):undefined)};
   /** Citas de Google Calendar que se reconocen como de este paciente (por nombre, celular o correo) y aún no ocurren; así la ficha las muestra aunque se hayan agendado directo en Calendar. */
-  const calendarUpcomingFor=(patientId:number)=>{const own=new Set(appointments.filter(a=>a.patientId===patientId).map(a=>agendaEventFor(a)?.id).filter((id):id is number=>id!==undefined));return agendaEvents.filter(e=>calendarEvents.some(c=>c.id===e.id)&&e.status==="confirmed"&&!e.allDay&&new Date(e.endAt).getTime()>Date.now()&&!own.has(e.id)&&patientForEvent(e,patients)?.id===patientId).sort((a,b)=>a.startAt.localeCompare(b.startAt))};
+  const calendarUpcomingFor=(patientId:number)=>{const own=new Set(appointments.filter(a=>a.patientId===patientId).map(a=>agendaEventFor(a)?.id).filter((id):id is number=>id!==undefined));return agendaEvents.filter(e=>calendarIds.has(e.id)&&e.status==="confirmed"&&!e.allDay&&new Date(e.endAt).getTime()>Date.now()&&!own.has(e.id)&&patientForEvent(e,patients)?.id===patientId).sort((a,b)=>a.startAt.localeCompare(b.startAt))};
   /** Al abrir WhatsApp desde la ficha, la cita «Agendada» pasa a «Notificada por WhatsApp», igual que en la agenda. */
   const askedByWhatsApp=(event?:CalendarEvent)=>{if(!event||agendaMarks.confirmed[event.id]||agendaMarks.declined.includes(event.id))return;const next=statusAfterAsking(attendance[attendanceKey(event)]??"agendada");if(next&&selectableStatuses(spaceRole,[next]).length)void setAgendaStatus(event,next)};
   /** Solo quien puede avisar por WhatsApp incluye el enlace «Confirmar / Anular». */
@@ -851,19 +867,27 @@ export default function Home(){
   const [apptDate,setApptDate]=useState(""),[apptTime,setApptTime]=useState(""),[apptReason,setApptReason]=useState("");
   const [apptEnd,setApptEnd]=useState<{end:string;was:number|null}>({end:"",was:null});
   const apptDateRef=useRef<HTMLInputElement|null>(null),apptTimeRef=useRef<HTMLInputElement|null>(null);
-  const patient=patients.find(p=>p.id===selectedId)??null;
-  const paymentLinkPatient=paymentLinkPatientId===null?null:patients.find(p=>p.id===paymentLinkPatientId)??null;
-  const paymentLinkBudgets=paymentLinkPatient?budgets.filter(b=>b.patientId===paymentLinkPatient.id&&!b.isAlternative&&!/anul|rechaz/i.test(b.status)).sort((a,b)=>b.id-a.id).map(b=>({id:b.id,patientId:b.patientId,title:b.title,date:b.date,status:b.status,items:b.items,isAlternative:b.isAlternative,parentBudgetId:b.parentBudgetId,paid:payments.filter(payment=>payment.patientId===b.patientId&&payment.budgetId===b.id).reduce((total,payment)=>total+payment.amount,0)})):[];
+  const patient=patientsById.get(selectedId)??null;
+  const paymentLinkPatient=paymentLinkPatientId===null?null:patientsById.get(paymentLinkPatientId)??null;
+  const paymentLinkBudgets = useMemo(() => paymentLinkPatient?budgets.filter(b=>b.patientId===paymentLinkPatient.id&&!b.isAlternative&&!/anul|rechaz/i.test(b.status)).sort((a,b)=>b.id-a.id).map(b=>({id:b.id,patientId:b.patientId,title:b.title,date:b.date,status:b.status,items:b.items,isAlternative:b.isAlternative,parentBudgetId:b.parentBudgetId,paid:payments.filter(payment=>payment.patientId===b.patientId&&payment.budgetId===b.id).reduce((total,payment)=>total+payment.amount,0)})):[], [paymentLinkPatient, budgets, payments]);
   const patientValidation=validatePatientDraft({name,birthDate,rut,docType,phone,email,reason});
-  const selectedPerio=summarizePerio(periodontalExams[selectedId]?.[0]);
-  const patientImages=clinicalImages.filter(item=>item.patientId===selectedId&&!item.kind.endsWith("ortodoncia")&&item.kind!=="RX endodoncia");
-  const orthoImages=clinicalImages.filter(item=>item.patientId===selectedId&&item.kind.endsWith("ortodoncia"));
-  const endoImages=clinicalImages.filter(item=>item.patientId===selectedId&&item.kind==="RX endodoncia");
+  const selectedPerio = useMemo(() => summarizePerio(periodontalExams[selectedId]?.[0]), [periodontalExams, selectedId]);
+  const {patientImages, orthoImages, endoImages} = useMemo(() => {
+    const patientImages: ClinicalImage[] = [], orthoImages: ClinicalImage[] = [], endoImages: ClinicalImage[] = [];
+    for (const image of clinicalImages) {
+      if (image.patientId !== selectedId) continue;
+      if (image.kind.endsWith("ortodoncia")) orthoImages.push(image);
+      else if (image.kind === "RX endodoncia") endoImages.push(image);
+      else patientImages.push(image);
+    }
+    return {patientImages, orthoImages, endoImages};
+  }, [clinicalImages, selectedId]);
   const endoData=endoByPatient[selectedId];
   const endoMarks=useMemo(()=>endoData?endoMarksByTooth(endoData):{},[endoData]);
-  const perioAlerts=patients.map(p=>({patient:p,summary:summarizePerio(periodontalExams[p.id]?.[0]),date:periodontalExams[p.id]?.[0]?.recordedAt})).filter(item=>item.summary.attention>0);
+  const perioAlerts = useMemo(() => patients.map(p=>({patient:p,summary:summarizePerio(periodontalExams[p.id]?.[0]),date:periodontalExams[p.id]?.[0]?.recordedAt})).filter(item=>item.summary.attention>0), [patients, periodontalExams]);
   const matchPatients=(text:string)=>{
     const query=text.trim();
+    if(!query)return patients;
     const nameQuery=query.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es");
     const rutQuery=/\d/.test(query)?rutParts(query):"";
     const bestNameMatches=bestStoredNameMatches(query,patients);
@@ -873,17 +897,21 @@ export default function Home(){
   const filteredPatients=useMemo(()=>matchPatients(search),[patients,search]);
   const budgetPatients=useMemo(()=>matchPatients(budgetSearch),[patients,budgetSearch]);
   // Las anuladas (error clínico) se ocultan y se ven tachadas con «Ver anuladas»; las eliminadas por error del sistema ya no existen.
-  const liveNotes=notes.filter(n=>n.status!=="anulada");
-  const patientNotesAll=notes.filter(n=>n.patientId===selectedId),annulledCount=patientNotesAll.length-patientNotesAll.filter(n=>n.status!=="anulada").length;
-  const patientNotes=patientNotesAll.filter(n=>n.status!=="anulada"),patientBudgets=budgets.filter(b=>b.patientId===selectedId),patientPayments=payments.filter(p=>p.patientId===selectedId);
+  const liveNotes=useMemo(()=>notes.filter(n=>n.status!=="anulada"),[notes]);
+  const patientNotesAll = useMemo(() => notes.filter(n => n.patientId === selectedId), [notes, selectedId]);
+  const patientNotes = useMemo(() => patientNotesAll.filter(n => n.status !== "anulada"), [patientNotesAll]);
+  const annulledCount = patientNotesAll.length - patientNotes.length;
+  const patientBudgets = useMemo(() => budgets.filter(b => b.patientId === selectedId), [budgets, selectedId]);
+  const patientPayments = useMemo(() => payments.filter(p => p.patientId === selectedId), [payments, selectedId]);
   const printingBudget=patientBudgets.find(b=>b.id===printingBudgetId)??null;
-  const plannedTeeth=plannedByTooth(patientBudgets);
+  const plannedTeeth = useMemo(() => plannedByTooth(patientBudgets), [patientBudgets]);
+  const milestones = useMemo(() => evolutionMilestones(patientNotes), [patientNotes]);
   // Tratamientos por pieza con estado (planificado / en curso / realizado), derivados del plan y de los procedimientos de las evoluciones.
-  const toothTreatmentMap=toothTreatments(evolutionMilestones(patientNotes).filter(e=>/:proc\d+$/.test(e.id)).map(e=>({tooth:e.tooth,date:e.clinicalDate,text:e.detail??e.title??"",noteId:e.sourceEvolutionId})),Object.entries(plannedTeeth).flatMap(([tooth,items])=>items.map(item=>({...item,tooth:Number(tooth)}))));
+  const toothTreatmentMap = useMemo(() => toothTreatments(milestones.filter(e=>/:proc\d+$/.test(e.id)).map(e=>({tooth:e.tooth,date:e.clinicalDate,text:e.detail??e.title??"",noteId:e.sourceEvolutionId})),Object.entries(plannedTeeth).flatMap(([tooth,items])=>items.map(item=>({...item,tooth:Number(tooth)})))), [milestones, plannedTeeth]);
   const paymentTargetBudget=patientBudgets.find(b=>b.id===paymentBudgetId)??null;
   const paymentTargetPaid=paymentTargetBudget?patientPayments.filter(p=>p.budgetId===paymentTargetBudget.id).reduce((sum,p)=>sum+p.amount,0):0;
-  const ownNoteTeeth=[...new Set(patientNotes.flatMap(note=>toothOfTitle(note.title)??[]))].filter(tooth=>toothNotes(patientNotes,tooth,toothStatuses[selectedId]?.history??[]).own.length>0);
-  const toothEvolutionHistory:ToothHistoryEvent[]=(patientNotes.flatMap(note=>(note.diagnoses??[]).filter(diagnosis=>diagnosis.tooth!==null).map((diagnosis,index)=>({
+  const ownNoteTeeth = useMemo(() => [...new Set(patientNotes.flatMap(note=>toothOfTitle(note.title)??[]))].filter(tooth=>toothNotes(patientNotes,tooth,toothStatuses[selectedId]?.history??[]).own.length>0), [patientNotes, toothStatuses, selectedId]);
+  const toothEvolutionHistory = useMemo<ToothHistoryEvent[]>(() => (patientNotes.flatMap(note=>(note.diagnoses??[]).filter(diagnosis=>diagnosis.tooth!==null).map((diagnosis,index)=>({
     id:`diagnosis:${note.id}:${diagnosis.id??index}`,
     tooth:diagnosis.tooth as number,
     recordedAt:note.recordedAt??(note.clinicalDate?`${note.clinicalDate}T12:00:00.000Z`:""),
@@ -893,7 +921,7 @@ export default function Home(){
     sourceEvolutionId:note.id,
     title:diagnosis.title,
     detail:[diagnosis.code?`CIE-11 ${diagnosis.code}`:"",(diagnosis as {icd10?:string}).icd10?`CIE-10 ${(diagnosis as {icd10?:string}).icd10}`:"",diagnosis.findings].filter(Boolean).join(" · "),
-  }))) as ToothHistoryEvent[]).concat(evolutionMilestones(patientNotes),endoMilestones(endoByPatient[selectedId]?.cases??[],patientNotes));
+  }))) as ToothHistoryEvent[]).concat(milestones,endoMilestones(endoData?.cases??[],patientNotes)), [patientNotes, milestones, endoData]);
   // Mismo orden y nombres que el mapa de pantallas (lib/speakdent-map.ts); tests/niza-mapa-estado.test.mjs lo comprueba.
   const nav=([{name:"Inicio",icon:HomeIcon},{name:"Resumen",icon:LayoutDashboard},{name:"Dashboard",icon:BarChart3},{name:"Pacientes",icon:Users},{name:"Agenda",icon:CalendarDays},{name:"Controles",icon:BellRing},{name:"Presupuestos",icon:Wallet},{name:"Caja",icon:Banknote},{name:"Finanzas y Auditoría",icon:BarChart3},{name:"Pagos",icon:CreditCard},{name:"Imagenología recibida",icon:Inbox},{name:"Exámenes y pases",icon:ClipboardPlus},{name:"Aranceles",icon:Receipt},{name:"Configuración",icon:Settings},{name:"Documentación",icon:FileText},{name:"Inventario",icon:Boxes}]).filter(item=>navAllowed(spaceRole,item.name));
   const goHome=()=>{setSection("Inicio");setNavigationHistory([]);setMobileNav(false)};
@@ -2561,7 +2589,7 @@ export default function Home(){
           {!needsRegistration&&<PatientSearch home patients={patients} activeId={0} onOpen={id=>openPatient(id)} onCreate={spaceRole==="asistente"?undefined:typed=>{openNewPatientForm("");setName(typed);patientDraftRef.current={...patientDraftRef.current,name:typed}}}/>}
           <LegacyAutoRemindersCleanup items={reminders.items} loaded={reminders.loaded} act={reminders.act}/>
           <RemindersPanel items={reminders.items} error={reminders.error} now={reminders.now} onAct={reminders.act} onOpenPatient={id=>openPatient(id)}/>
-          <PriorityList mode="avisos" items={priorities.items} error={priorities.error} onEdit={spaceRole==="asistente"?undefined:editPriority} onOpenPatient={id=>openPatient(id)}/><TodayPanel spaceRole={spaceRole} attendance={attendance} onConfirm={event=>{const current=agendaEvents.find(item=>item.id===event.id&&item.startAt===event.startAt);return current?setAgendaStatus(current,"confirmada"):Promise.resolve("La cita cambió. Actualiza la agenda.")}} patients={patients} events={agendaEvents} budgets={budgets.map(b=>({id:b.id,patientId:b.patientId,items:b.items,isAlternative:b.isAlternative}))} payments={payments} clinicName={clinicName} notes={notes} plans={budgets} onOpenPatient={id=>openPatient(id)} onOpenAgenda={()=>openSection("Agenda")}/>
+          <PriorityList mode="avisos" items={priorities.items} error={priorities.error} onEdit={spaceRole==="asistente"?undefined:editPriority} onOpenPatient={id=>openPatient(id)}/><TodayPanel marks={storedMarks} refreshTick={refreshTick} spaceRole={spaceRole} attendance={attendance} onConfirm={event=>{const current=agendaEvents.find(item=>item.id===event.id&&item.startAt===event.startAt);return current?setAgendaStatus(current,"confirmada"):Promise.resolve("La cita cambió. Actualiza la agenda.")}} patients={patients} events={agendaEvents} budgets={budgets} payments={payments} clinicName={clinicName} notes={notes} plans={budgets} onOpenPatient={id=>openPatient(id)} onOpenAgenda={()=>openSection("Agenda")}/>
           <ControlsHomeCard onOpen={()=>openSection("Controles")}/>
           <section className="surface" aria-label="Agenda de la semana"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Esta semana</h2><div className="flex flex-wrap items-center gap-3"><AgendaWeekControls weekStart={weekStart} onPrevious={()=>moveAgendaWeek(-1)} onNext={()=>moveAgendaWeek(1)} onCurrent={showCurrentAgendaWeek}/>{spaceRole!=="asistente"&&<button type="button" onClick={openNewAppt} className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#594775] px-3 text-sm font-semibold text-white hover:bg-[#4b3b62]" data-testid="agenda-nuevo-paciente"><Plus className="size-4"/>Agendar cita</button>}<button type="button" onClick={()=>openSection("Agenda")} className="text-sm font-medium text-[#594775] hover:underline">Ver agenda completa</button></div></div><WeeklyAgendaMosaic days={weekDays} events={weekCalendarEvents} onEdit={spaceRole==="asistente"?undefined:startEditAgendaEvent} onDelete={spaceRole==="asistente"?undefined:deleteAgendaEvent} marks={agendaMarks} onMail={spaceRole==="asistente"?undefined:mailAgendaEvent} statuses={attendance} sync={agendaSync} patients={patients} onOpenPatient={id=>openAgendaPatient(id)} spaceRole={spaceRole} clinicName={clinicName} onWhatsApp={spaceRole==="asistente"?undefined:askedByWhatsApp} priorities={priorities.items} onStar={spaceRole==="asistente"?undefined:starEvent} onPickDay={spaceRole==="asistente"?undefined:openNewApptOn} onBlockDay={spaceRole==="asistente"?undefined:openBlockDay}/><CalendarFreshness coverage={calendarCoverage} syncedAt={calendarSyncedAt} staff={isStaffRole(spaceRole)}/>{!isStaffRole(spaceRole)&&<details className="mt-4 rounded-xl border border-[#efe9e3] p-3" data-testid="agenda-ajustes"><summary className="cursor-pointer text-sm font-semibold text-[#594775]">Calendarios, correos y envío de la agenda</summary><div className="mt-3 space-y-4"><Suspense fallback={null}><CalendarSources onChanged={()=>{void fetch("/api/clinical",{cache:"no-store"}).then(async response=>{if(response.ok)applyClinicalLoad(await response.json() as ClinicalLoadResponse)})}}/></Suspense><Suspense fallback={null}><AppointmentMailSettings/></Suspense><Suspense fallback={null}><AgendaDigestSettings/></Suspense></div></details>}{calendarSnapshotAt&&<p className="mt-2 text-xs text-[#6e6b7b]">Última consulta del calendario: {new Intl.DateTimeFormat("es-CL",{dateStyle:"short",timeStyle:"short",timeZone:"America/Santiago"}).format(new Date(calendarSnapshotAt))}.</p>}</section>
         </div>}
