@@ -37,8 +37,12 @@ export function endsWithShowScreen(text: string): boolean {
 
 /** Frases completas de solo lectura. Los pronombres requieren contexto de presupuesto. */
 export function directDraftView(text: string, hasContext = true): boolean {
+  // El dictado puede repetir la misma petición o explicar que el editor sigue oculto.
+  // Solo quitar ese motivo al final. Una retirada o cambio de objeto deja de coincidir.
   const s = normalizeHangUp(text)
     .replace(/^(?:(?:niza|nisa|nissa|nizza|oye|ahora|por favor|porfa|ya|ok) )+/, "")
+    .replace(/ (?:que |porque )?(?:todavia |aun )?no lo veo(?: en (?:la )?pantalla)?$/, "")
+    .replace(/^(muestramelo|muestralo|ensenamelo|abrelo)(?: \1)+$/, "$1")
     .replace(/ (?:en pantalla|por favor|porfa)$/, "").replace(/ en pantalla$/, "");
   if (hasContext && /^(?:muestramelo|muestralo|ensename(?:lo)|abrelo|quiero verlo)$/.test(s)) return true;
   return /^(?:muestrame|muestra|me muestras|ensename|me ensenas|quiero ver|abre|abreme|me abres|(?:me )?(?:puedes|podrias) (?:mostrarme|mostrar|abrir|ensenar)) (?:el |mi |este )?(?:borrador(?: del presupuesto)?|presupuesto|cotizacion)$/.test(s)
@@ -67,8 +71,8 @@ function visualAsk(clean: string): boolean {
 export function explicitMobileDisplay(text: string): boolean {
   // «Cuando puedas» es cortesía, no una condición.
   const clean = normalizeHangUp(text).replace(/ cuando (?:puedas|quieras)\b/g, "");
-  if (!clean || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
   if (directDraftView(text)) return true;
+  if (!clean || /\b(?:cuando|si te digo|sin abrir|no abras|no quiero|no puedes|no podrias|no me puedes|no me podrias|no me lo|no lo|no la|despues|todavia)\b/.test(clean) || /\b(?:no\s+(?:me\s+)?(?:muestres|muestra|ensena|ensenes|abras|abres|mostrar|abrir|quiero\s+ver)|sin\s+(?:mostrar|abrir|ver|que\s+(?:me\s+)?muestres))\b/.test(clean)) return false;
   // Abrir la ficha para leerla no pide retirar el micrófono. «En pantalla» sí es una petición visual.
   if (/^(?:(?:niza|nisa|oye|ahora|por favor|puedes|podrias) )*(?:abre(?:me)?|abrir) (?:la |esta |su )?ficha\b.*\ben (?:la )?pantalla\b/.test(clean)) return true;
   const request = "(?:baja hasta|sube hasta|vuelve al formulario|regresa al formulario|abrelo|abrela|abrirlo|abrirla|muestralo|muestrala|previsualiza|abre(?:me)? (?:(?:la|el|los|las) )?(?:pagos|configuracion|administracion|plantillas|imagenes|agenda|presupuestos|caja|controles|inventario|documentacion|aranceles|inicio|dashboard|resumen|pacientes|implantologia|endodoncia|ortodoncia|historial|anamnesis|cadcam|productos|imaginologia|imagenologia|examenes)|muestrame(?:lo|la|los|las)?|muestra(?:me)?|ensename(?:lo|la|los|las)?|ensena(?:me)?|dejame ver(?:la)?|quiero ver(?:la)?|puedes mostrarme|podrias mostrarme|me puedes mostrar|me podrias mostrar|abre(?:me)? (?:la|el|los|las|esta|este) (?:agenda|receta|certificado|pantalla|radiografia|tomografia|imagen|evolucion|documento|presupuesto|odontograma|periodontograma|seccion|aplicacion)|visualiza(?:me)?|ponme en pantalla|pon en pantalla|lleva(?:me)? a|pasa a (?:la|el) (?:agenda|ficha|pantalla))";

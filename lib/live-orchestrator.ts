@@ -8,6 +8,10 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (value.needsVoiceConfirmation === true || value.needsConfirmation === true) return "awaiting_confirmation";
   if (value.displayNotRequested === true) return "awaiting_input";
   if (typeof value.error === "string" || value.verificationFailed === true || value.prepared === false || value.shown === false && value.prepared !== true || value.pressed === false || value.updated === false || Array.isArray(value.problems) && value.problems.length > 0) return "failed";
+  if (value.saved === true && value.verified === true && value.sent === false && value.mailReview &&
+      typeof value.mailReview === "object" && "needsVoiceConfirmation" in value.mailReview &&
+      value.mailReview.needsVoiceConfirmation === true && !value.blocked && !value.partial && !value.uncertain &&
+      value.ok !== false && value.loaded !== false) return "awaiting_confirmation";
   if (value.inProgress === true || typeof value.nextQuestion === "string" || value.askTarget) return "awaiting_input";
   if (value.uncertain === true) return "unknown";
   if (value.blocked === true || value.ok === false || value.loaded === false) return "failed";
@@ -19,6 +23,8 @@ export function operationPhase(value: Record<string, unknown>): OperationPhase {
   if (value.sent === true) return "reported_success";
   if (value.previouslyVerified === true) return "observed";
   if (value.sent === false) return "failed";
+  if (value.ok === true && value.shown === true && value.visualVerified === true && value.draftId && value.saved === false &&
+      value.done !== false && value.filled !== false && value.emailed !== false) return "observed";
   if (value.saved === false || value.done === false || value.filled === false || value.emailed === false) return "failed";
   if (value.verified === true && (value.saved === true || value.deleted === true || value.updated === true || value.emitted === true)) return "verified_success";
   // El éxito declarado por una herramienta no equivale a una relectura independiente.

@@ -194,7 +194,34 @@ async function session({width,voice,label,profile}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
- if(process.argv.includes("--control-only")){
+ if(process.argv.includes("--combined-order")){
+  for(const profile of ["PC","Android","iPhone"]){
+   const s=await session({profile,width:profile==="PC"?1280:390,voice:true});
+   await s.run("Abre la ficha de prueba 1","open_patient_record",{patientId:1,tab:"evoluciones"});
+   const start=store.writes,prior=store.emails;
+   const prepared=await s.run("Prepara un presupuesto con exodoncia simple para la 2.7 a 65000 pesos","make_budget",{patientId:1,target:"nuevo",items:[{treatment:"Exodoncia simple",where:"2.7",price:"65000"}]});
+   assert.ok(prepared.draftId,JSON.stringify(prepared));
+   const shown=await s.run("Muéstramelo, que no lo veo","show_budget_draft",{draftId:prepared.draftId});
+   assert.ok(shown.shown&&shown.visualVerified&&shown.draftId===prepared.draftId,JSON.stringify(shown));
+   assert.equal(shown.operationPhase,"observed");
+   const saved=await s.run("Exacto, ahí sí. Bien, perfecto, guárdalo y envíalo","save_budget_draft",{patientId:1,draftId:prepared.draftId});
+   assert.ok(saved.verified&&saved.saved&&saved.mailReview?.needsVoiceConfirmation,JSON.stringify(saved));
+   assert.equal(store.writes,start+1);
+   assert.equal(store.emails,prior);
+   const {confirmationId}=saved.mailReview;
+   assert.equal(saved.operationPhase,"awaiting_confirmation");
+   assert.ok(saved.mailReview.question.includes(String(saved.budgetId)));
+   assert.equal(saved.nextQuestion,saved.mailReview.question);
+   const target=profile==="Android"?{...saved.mailReview.arguments,confirmationId}:{confirmationId};
+   const delivered=await s.run("Sí.","send_budget_email",target);
+   assert.ok(delivered.sent&&delivered.receiptVerified,JSON.stringify(delivered));
+   assert.equal(store.emails,prior+1);
+   await s.run("Sí","send_budget_email",{confirmationId});
+   assert.equal(store.emails,prior+1);
+   assert.equal(store.writes,start+1);
+   await s.close();ok("Orden compuesta, sí y repetición sin duplicados "+profile);
+  }
+ }else if(process.argv.includes("--control-only")){
   for(const profile of ["iPhone","Android","PC"]){
    const s=await session({profile,width:profile==="PC"?1280:390,voice:true});
    const writes=store.writes;

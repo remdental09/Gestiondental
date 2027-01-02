@@ -118,6 +118,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Cambia el bloqueo del jueves de nueve a once». Origen: 2026-12-30: La orden de desbloqueo se detuvo antes del envío con transcripción parcial. Prueba: `tests/mcp-agenda-blocks.test.mjs`.
 - **agenda-motivo-opcional**: Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Cuando lo diga, guárdalo con set_agenda_block_reason, sin listar, revisar, editar ni confirmar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.
   - Motor: gestion. Ejemplo: «Bloquea el jueves». Origen: 2026-12-30: El motivo es opcional. El 31 de diciembre, una edición del mismo bloqueo sin motivo borraba el destino y forzaba una nueva edición. Conservar la franja releída sin prolongar el plazo. Prueba: `tests/niza-motivo-bloqueo.test.mjs`.
+- **voz-eco-y-cierre**: No uses tu propia voz como respuesta del profesional ni interpretes el cierre de la sesión como autorización.
+  - Motor: presupuestos. Ejemplo: «Escucha mi respuesta». Origen: 2027-01-01: El eco y la repetición de llamadas podían mezclar registros del mismo turno. Prueba: `tests/niza-cierre-y-eco.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 
@@ -265,6 +267,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Desbloquea el jueves». Origen: 2026-12-30: Luis: «¿vamos a solucionar palabra por palabra… o esto se va solucionar de fondo?». SpeakDent volvía a decidir con palabras si la respuesta era un «sí». Prueba: `tests/niza-respuesta-declarada.test.mjs`.
 - **duda-se-pregunta**: Si SpeakDent no reconoce la orden, no la des por rechazada: haz la única pregunta que devuelve y con el «sí» repite la misma llamada con su confirmationId. Un «no», otra fecha u otra petición la dejan sin efecto.
   - Motor: gestion. Ejemplo: «Despeja el martes, que voy a atender». Origen: 2026-12-29: Luis: «que los bloqueos no sigan». Una frase poco común bloqueaba nueve funciones (desbloquear agenda, avisos de cita y vistas) solo por la forma de decirla. A las 23:42 pidió bajar los controles: otra frase oída después de la orden rechazaba 62 de 63 acciones que escriben; ahora se hace o se pregunta. El 30-dic se corrigió que una retirada con cortesía se tomara por repetición (#1308). Prueba: `tests/niza-duda-pregunta.test.mjs`.
+- **presupuesto-turno-de-envio**: Usa una respuesta posterior a la pregunta del mismo envío. Conserva el permiso pendiente en reintentos idénticos y comprueba ficha, documento y destino antes de enviarlo.
+  - Motor: presupuestos. Ejemplo: «Envía por correo». Origen: 2027-01-01: La preparación y el envío podían perder la referencia a una misma pregunta o repetirla. Prueba: `tests/niza-budget-mail-turns.test.mjs`.
 
 ### Permisos y límites que Niza nunca cruza
 
@@ -390,6 +394,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: gestion. Ejemplo: «Desbloquea el jueves». Origen: 2026-12-30: Desvío visual y espera de confirmación tras la vista previa en iPhone. Prueba: `tests/niza-agenda-coordinador.test.mjs`.
 - **presupuesto-comprobante-unico**: Consulta de arancel sin editar. Si priceProposed, usa la pregunta y sus argumentos exactos. Anuncia guardado solo con saved y verified. Anuncia el envío solo con sent y receiptVerified.
   - Motor: presupuestos. Ejemplo: «Envía el presupuesto». Origen: 2026-12-30: En iPhone la observación desplazó al control y se anunció el envío de un presupuesto antes del comprobante. Prueba: `tests/niza-control-unico.test.mjs`.
+- **presupuesto-orden-encadenada**: Si pide guardar y enviar, conserva ambas instrucciones. Prepara el correo una sola vez con el folio del guardado verificado.
+  - Motor: presupuestos. Ejemplo: «Guárdalo y envíalo». Origen: 2027-01-01: El asentimiento previo a una orden doble podía interrumpir la preparación del correo. Prueba: `tests/niza-budget-mail-turns.test.mjs`.
 
 ### Qué se muestra en pantalla
 
@@ -439,6 +445,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
   - Motor: todos. Ejemplo: «Muéstrame el borrador del presupuesto». Origen: 2026-12-22: La voz llegaba por fragmentos sin evento final y bloqueaba la vista del borrador. Prueba: `tests/niza-incidentes-22dic.test.mjs`.
 - **borrador-vista-con-contexto**: Muestra el borrador solo a petición expresa. Un pronombre requiere un borrador identificado y nunca autoriza guardarlo.
   - Motor: todos. Ejemplo: «¿Me muestras el presupuesto?». Origen: 2026-12-22: La vista interpretaba de forma distinta órdenes de voz ya terminadas. Prueba: `tests/niza-verificacion-integral.test.mjs`.
+- **presupuesto-borrador-visible**: Si pide ver el borrador actual, usa show_budget_draft con su identificador. Verifica que se vea el editor correcto antes de anunciarlo.
+  - Motor: presupuestos. Ejemplo: «Muéstramelo que no lo veo». Origen: 2027-01-01: La búsqueda por texto podía confundir el control de apertura con el editor solicitado. Prueba: `tests/niza-visible-budget.test.mjs`.
 
 ## Reglas por tema
 

@@ -223,12 +223,28 @@ export class VoiceConfirmationTurns {
    * contenido y destinatario con ese permiso, y si algo cambió pregunta de nuevo. */
   pendingBudgetMail(args:Args,patient:unknown){
     const o=this.active();
-    if(!o||o.name!=="send_budget_email"||!id(args.patientId)||!id(args.budgetId)||
-      (patient!=null&&patient!==args.patientId)||typeof o.args.reviewId!=="string"||!o.args.reviewId||
-      (args.confirmationId!==undefined&&args.confirmationId!==o.id)||
-      Object.keys(args).some(k=>!["patientId","budgetId","reviewId","confirmationId"].includes(k)))return;
-    const exact={...args,reviewId:args.reviewId===undefined?o.args.reviewId:args.reviewId};
+    if(!o||o.name!=="send_budget_email"||!id(o.args.patientId)||!id(o.args.budgetId)||
+       (patient!=null&&patient!==o.args.patientId)||(o.origin&&o.origin.patient!==patient)||
+       typeof o.args.reviewId!=="string"||!o.args.reviewId||
+       (args.confirmationId!==undefined&&args.confirmationId!==o.id)||
+       Object.keys(args).some(k=>!["patientId","budgetId","reviewId","confirmationId"].includes(k)))return;
+    // Si falta parte del destino, exigir el permiso explícito de la pregunta entregada en esa ficha.
+    if((args.patientId===undefined||args.budgetId===undefined)&&
+       (args.confirmationId!==o.id||patient!==o.args.patientId||o.origin?.key!==o.key))return;
+    const exact={patientId:o.args.patientId,budgetId:o.args.budgetId,reviewId:o.args.reviewId,...args};
     if(voiceActionKey(o.name,exact)===o.key)return {...exact,confirmationId:o.id};
+  }
+  budgetMailProblem(args:Args,patient:unknown):ReviewGateReason|undefined{
+    const o=this.active();
+    if(!o?.origin||o.origin.key!==o.key||!this.pendingBudgetMail(args,patient))return "review_order_binding";
+    if(this.turn()<=o.turn)return "review_turn_same";
+  }
+  /** Una llamada anticipada o repetida no produce otra pregunta ni prolonga la revisión. */
+  clarifyBudgetMail(id:string|undefined){
+    const o=this.active(),turn=this.turn();
+    if(!o||o.name!=="send_budget_email"||o.id!==id||turn<=o.turn||o.lastMiss===turn)return false;
+    o.lastMiss=turn;
+    return true;
   }
   repeatedDelivery(name:string,args:Args,patient:unknown){
     const o=this.active();
@@ -239,7 +255,16 @@ export class VoiceConfirmationTurns {
   }
   /** Con qué orden se llegó a la pregunta, tal como la pidió Niza. */
   askedFor(id:string,name:string,args:Args,patient:unknown){
-    if(this.latest?.id===id&&this.latest.name===name)this.latest={...this.latest,origin:{key:voiceActionKey(name,args),patient}};
+    const o=this.latest;
+    if(!o||o.id!==id||o.name!==name)return;
+    const key=voiceActionKey(name,args);
+    if(name==="send_budget_email"){
+      // El PDF puede tardar entre crear la pregunta y entregarla. El turno comienza al entregarla,
+      // y una relectura nunca mueve ese límite sobre una respuesta que ya llegó.
+      if(o.origin||key!==o.key||o.scope!==this.scope())return;
+      o.turn=this.turn();
+    }
+    this.latest={...o,origin:{key,patient}};
   }
   /** La misma orden, repetida sin decir a qué pregunta responde. Devuelve los datos con ese permiso; no autoriza:
    * quien llama exige un «sí» claro y el ejecutor vuelve a cotejar. Otro dato u otra ficha es otra orden. */
