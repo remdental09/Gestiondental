@@ -173,7 +173,7 @@ function exact(controls:Controls) {
 
 // Durante el obstáculo, agrupar cambios de React, scroll y animaciones. Sin observador
 // permanente. El límite también libera la espera cuando se suspende el repintado.
-function watch(root:HTMLElement, expired:()=>boolean, hasTarget:boolean) {
+function watch(root:HTMLElement, expired:()=>boolean, hasTarget:boolean, ready:()=>boolean) {
   return new Promise<boolean>(resolve=>{
     let frame=0, guard=0, finished=false;
     function finish(ok=false) {
@@ -192,7 +192,10 @@ function watch(root:HTMLElement, expired:()=>boolean, hasTarget:boolean) {
     const cancel=()=>finish();
     function changed(){
       cancelAnimationFrame(frame);
-      frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>finish(true));});
+      frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>{
+        // Un scroll o un cambio ajeno no termina la espera del control solicitado.
+        if(!finished&&!expired()&&ready())finish(true);
+      });});
     }
     const observer=new MutationObserver(changed);
     const deadline=setTimeout(()=>finish(true),150);
@@ -230,7 +233,7 @@ export async function observeDomRescue<T extends Record<string,unknown>>(tool:st
     const stale=typeof args.ref==="string"&&!elementForRef(args.ref)?anchors.get(args.ref):undefined;
     const target=query || (stale?.scope.deref()===root && !stale.expired() ? stale.label : "");
     const first=inspect(root,target);
-    if(!await watch(root,expired,!!exact(first)) || !valid())return result;
+    if(!await watch(root,expired,!!exact(first),()=>!target||!!exact(inspect(root,target))) || !valid())return result;
     const controls=inspect(root,target);
     const ref=exact(controls);
     if(!valid())return result;
@@ -241,7 +244,9 @@ export async function observeDomRescue<T extends Record<string,unknown>>(tool:st
       root===stale.scope.deref() && target===stale.label &&
       !Array.from(root.querySelectorAll<HTMLElement>(selectable)).some(other=>
         other!==el && !other.closest(excluded) && controlName(other)===target);
-    if(tool==="find_ui_element" && result.total===0 && labels.has(target) && refresh) {
+    if(((tool==="find_ui_element" && result.total===0) ||
+        (tool==="look_at_screen" && result.uiIssue==="ui_missing" && !args.ref && !args.context)) &&
+        labels.has(target) && refresh) {
       const found=refresh(ref,target);
       if(found && valid())return enrich(found,root,controls,ref);
     }

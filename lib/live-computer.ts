@@ -986,6 +986,14 @@ export async function runLiveComputer(name: string, args: Record<string, unknown
         own(el) || !isInteractive(el) || !visible(el))return;
     const found=locateUi(args);
     if(found.elements.length!==1 || found.elements[0]!==el || !found.matches[0]?.inView)return;
+    if(name==="look_at_screen"){
+      if(interrupted() || !el.isConnected || args.expect || args.context || args.ref)return;
+      const shot=snapshot({query:label});
+      if(!shot.elements.includes(el))return;
+      const view=[...viewHead(),...shot.lines];
+      received={url:location.pathname+location.search,dialog:layerTitle(),lines:new Set(shot.lines)};
+      return {done:true,view,message:"Control visible en la pantalla actualizada."};
+    }
     return {done:true,total:found.elements.length,matches:[{ref,label,context:"",kind:"control",inView:true}],
       message:"Encontré el destino en la vista actualizada."};
   });

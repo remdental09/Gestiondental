@@ -1,3 +1,4 @@
+import { waitForUiMatch,trackUiInterrupt } from "./live-ui-wait.ts";
 import { patientTabLabel, resolvePatientTab, resolveSection } from "./speakdent-map.ts";
 import { parseTaskRows, type TaskRow } from "./live-task-sequence.ts";
 import type { LiveNavigation } from "./live-navigation.ts";
@@ -45,11 +46,18 @@ export async function openTaskModule(target: LiveNavigation, access: ModuleAcces
   };
   const blocked = { done: false, pressed: false, message: "Hay una edición pendiente o cambió la pantalla." };
   if (!active() || access.blocked() || access.screen()?.patientId !== (target.kind === "patient" ? target.patientId : undefined)) return blocked;
+  const interrupted=trackUiInterrupt();
   if (!reached()) {
     const result = access.navigate(target);
     if (!result?.shown) return { ...blocked, message: result?.message ?? "No se pudo abrir la sección." };
   }
   // Observar la transición sin enviar la navegación de nuevo.
+  if(typeof MutationObserver!=="undefined" && typeof document!=="undefined"){
+    const valid=()=>!interrupted()&&active()&&!access.blocked()&&
+      access.screen()?.patientId===(target.kind==="patient"?target.patientId:undefined);
+    const found=await waitForUiMatch(()=>!valid()?false:reached()?true:null,2220);
+    return found&&valid()&&reached()?{done:true,verified:true,message:"Vista comprobada."}:blocked;
+  }
   for (let attempt = 0; attempt < 12; attempt++) {
     await wait(attempt < 3 ? 80 : 220);
     if (!active() || access.blocked()) return blocked;

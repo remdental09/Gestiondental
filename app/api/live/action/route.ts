@@ -11,6 +11,7 @@ import { bookingBoxChoice } from "@/lib/professional-box";
 import { bookingProfessionals, listProfessionals, setProfessionalDefaultBox } from "@/app/professionals-db";
 import { ownerSeedOf } from "@/app/professional-owner";
 import {agendaWrite} from "@/lib/niza-agenda-route";
+import {runPatientSequence} from "@/lib/live-patient-sequence";
 import {runCommand} from "@/app/niza-command";
 import {BLOCK_REASON} from "@/lib/niza-block-reason";
 type LiveUser=NonNullable<Awaited<ReturnType<typeof getChatGPTUser>>>;
@@ -21,6 +22,17 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return new Response(null,{status:400});
   const data=body as LiveData;
+  if(data.name==="consult_patient_sequence"){
+    if(!data.args||typeof data.args!=="object"||Array.isArray(data.args)||data.approved)
+      return new Response(null,{status:400});
+    const result=await runPatientSequence(data.args,()=>!request.signal.aborted,async(name,args)=>{
+      if(liveWrites.includes(name))throw Error("Solo lectura");
+      const response=await execute(user,{name,args});
+      if(!response.ok)throw Error("Lectura no disponible");
+      return response.json();
+    },true);
+    return Response.json(result,{headers:{"Cache-Control":"no-store"}});
+  }
   if(agendaWrite(data.name)&&(!request.headers.has("x-niza-task")||!data.args||typeof data.args!=="object"||Array.isArray(data.args)||data.approved!==true))
     return Response.json({blocked:true,agendaAuthorized:false,saved:false,error:"Falta la orden de agenda vigente."},{status:409});
   if(!request.headers.has("x-niza-task")||!liveWrites.includes(data.name)||data.approved!==true||

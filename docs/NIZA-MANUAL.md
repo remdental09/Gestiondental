@@ -121,6 +121,8 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 
 ### Clics, botones y esperas de pantalla
 
+- **secuencia-web-verificada**: Agrupa la navegación solicitada en complete_task. Para varias lecturas compatibles usa consult_patient_sequence. Comprueba el destino tras cada paso. Ante dudas relee sin repetir escrituras.
+  - Motor: directo. Ejemplo: «Abre evoluciones y abre presupuestos». Origen: 2027-01-01: Reducir esperas entre acciones web y verificar el resultado de cada lectura. Prueba: `tests/niza-web-speed.test.mjs`.
 - **rescate-visual-adaptativo**: Opera directamente. Ante obstáculos revisa la interfaz y renueva referencias sin repetir acciones. Solo con permiso usa vídeo. Verifica el resultado.
   - Motor: directo. Ejemplo: «Verifica la pantalla». Origen: 2026-12-31: Recorridos 4d635668, 0f07084b y dbc24fe8. Solicitud de navegación web verificable con interrupción y aprendizaje. Prueba: `scripts/check-niza-dom-recovery.mjs`.
 - **chat-conexion-cortada**: Chat cortado: basta otro mensaje; no se repite el pedido.
