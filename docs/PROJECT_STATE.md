@@ -1,5 +1,9 @@
 # Estado del proyecto
 
+## Apertura del borrador de presupuesto · 1 de enero de 2027
+
+Niza dirige las peticiones de vista al editor identificado por ficha y borrador. En PC con pantalla admite un fragmento estable si Live ya eligió mostrar el único destino. Móvil y chat mantienen la petición visual explícita. «No lo veo» recupera solo la presentación reciente de la misma sesión y ficha, sin atravesar una pausa. La verificación exige dos observaciones del editor en primer plano. Un único rescate visual conserva las ediciones. Abrir no autoriza guardar ni enviar. El panel retira el aviso previo al cambiar de vista.
+
 ## Velocidad web de Niza · 1 de enero de 2027
 
 Las consultas agrupadas anticipan únicamente lecturas solicitadas de una misma ficha. Las secuencias comprueban cada destino y los rescates no repiten escrituras. Ver docs/NIZA-VELOCIDAD-WEB.md para mediciones de laboratorio y límites de la comparación.

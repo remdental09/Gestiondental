@@ -1,5 +1,6 @@
 // Solo motivos generados por la validación, sin texto del paciente ni de la prestación.
 const fixed={
+  view_not_requested:"El borrador se conserva. No se reconoció una solicitud vigente para mostrarlo.",
   editor_not_visible:"El editor no quedó visible en primer plano.",
   other_window_open:"Otro formulario o una operación en curso impide mostrar el borrador.",
   preview_open:"Una vista previa de PDF impide mostrar el borrador.",

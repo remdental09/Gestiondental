@@ -35,17 +35,29 @@ export function endsWithShowScreen(text: string): boolean {
 }
 
 
+// Una observación sobre la visibilidad no inicia una vista ni autoriza cambios.
+// Solo el coordinador puede asociarla a la presentación reciente del mismo editor.
+const notVisible = "(?:(?:todavia |aun )?no (?:lo veo|veo (?:el )?(?:borrador|presupuesto)|(?:me )?(?:aparece|sale|se ve)(?: el (?:borrador|presupuesto))?)|sigo sin ver(?:lo| el (?:borrador|presupuesto)))(?: todavia| aun)?(?: en (?:la )?pantalla)?";
+const missing = new RegExp("^(?:(?:niza|oye|pero|ya|pues) )*" + notVisible + "$");
+const explainBefore = new RegExp("^" + notVisible + " ");
+const explainAfter = new RegExp(" (?:que |porque )?" + notVisible + "$");
+export const missingDraftView = (text:string) => missing.test(normalizeHangUp(text));
+
 /** Frases completas de solo lectura. Los pronombres requieren contexto de presupuesto. */
 export function directDraftView(text: string, hasContext = true): boolean {
   // El dictado puede repetir la misma petición o explicar que el editor sigue oculto.
-  // Solo quitar ese motivo al final. Una retirada o cambio de objeto deja de coincidir.
+  // Solo quitar ese motivo aislado. Una retirada o cambio de objeto deja de coincidir.
   const s = normalizeHangUp(text)
-    .replace(/^(?:(?:niza|nisa|nissa|nizza|oye|ahora|por favor|porfa|ya|ok) )+/, "")
-    .replace(/ (?:que |porque )?(?:todavia |aun )?no lo veo(?: en (?:la )?pantalla)?$/, "")
+    .replace(/^(?:(?:niza|nisa|nissa|nizza|oye|ahora|por favor|porfa|ya|ok|solo|solamente) )+/, "")
+    .replace(explainBefore, "").replace(explainAfter, "")
+    .replace(/^vuelve a (mostrarme|mostrar|mostrarmelo|mostrarlo|abrirlo|abrir)\b/, (_,verb:string) =>
+      verb.replace(/^mostrar/,"muestra").replace(/^abrir/,"abre"))
+    .replace(/ (?:sin guardar(?:lo)?|antes de guardar(?:lo)?)$/, "")
     .replace(/^(muestramelo|muestralo|ensenamelo|abrelo)(?: \1)+$/, "$1")
-    .replace(/ (?:en pantalla|por favor|porfa)$/, "").replace(/ en pantalla$/, "");
-  if (hasContext && /^(?:muestramelo|muestralo|ensename(?:lo)|abrelo|quiero verlo)$/.test(s)) return true;
-  return /^(?:muestrame|muestra|me muestras|ensename|me ensenas|quiero ver|abre|abreme|me abres|(?:me )?(?:puedes|podrias) (?:mostrarme|mostrar|abrir|ensenar)) (?:el |mi |este )?(?:borrador(?: del presupuesto)?|presupuesto|cotizacion)$/.test(s)
+    .replace(/ (?:por favor|porfa|ahora)$/, "")
+    .replace(/ (?:de nuevo|otra vez|nuevamente)$/, "").replace(/ en (?:la )?pantalla$/, "");
+  if (hasContext && /^(?:muestramelo|muestralo|ensenamelo|abrelo|quiero verlo|(?:me )?(?:puedes|podrias) (?:abrirlo|mostrarmelo|ensenarmelo))$/.test(s)) return true;
+  return /^(?:muestrame|muestra|me muestras|ensename|me ensenas|quiero ver|abre|abreme|me abres|(?:me )?(?:puedes|podrias) (?:mostrarme|mostrar|abrir|ensenar)) (?:el |la |mi |este |esta )?(?:borrador(?: del? presupuesto)?|presupuesto|cotizacion)$/.test(s)
     && (hasContext || /\b(presupuesto|cotizacion)\b/.test(s));
 }
 

@@ -194,7 +194,94 @@ async function session({width,voice,label,profile}){
 const ok=(name,detail='')=>{results.push(name);console.log('OK',name,detail)};
 const resina={label:'Resina compuesta',toothInput:'FDI 4.6',surfaces:['oclusal','mesial'],priceInput:'$85.000'};
 try{
- if(process.argv.includes("--combined-order")){
+ if(process.argv.includes("--draft-view")){
+  // Mismo borrador, voces simuladas y ninguna orden de guardar o enviar.
+  const seed=await session({width:1280,voice:true,profile:"PC"});
+  const prepared=await seed.run("Prepara un presupuesto con exodoncia simple en la 2.7 a 65000 pesos","make_budget",
+    {patientId:1,target:"nuevo",items:[{treatment:"Exodoncia simple",where:"2.7",price:"65000"}]});
+  assert.ok(prepared.draftId,JSON.stringify(prepared));
+  await seed.close();
+  const target={patientId:1,draftId:prepared.draftId};
+  const original=await runDraftOperation("get",target,draftCtx());
+  const partial=text=>({fragments:[
+   {type:"input_audio_buffer.speech_started"},
+   {type:"session.input_transcript.delta",delta:text},
+   {type:"input_audio_buffer.speech_stopped"}
+  ]});
+  for(const {profile,fromList} of [{profile:"PC",fromList:true},{profile:"PC"},{profile:"Android"},{profile:"iPhone"}]){
+   const s=await session({profile,width:profile==="PC"?1280:390,voice:true});
+   const editor=s.p.locator("[data-niza-budget-editor]:visible");
+   const verify=async result=>{
+    assert.ok(result.shown&&result.visualVerified&&result.draftId===target.draftId,JSON.stringify(result));
+    assert.equal(result.patientId,target.patientId);
+    assert.equal(result.operationPhase,"observed");
+    assert.notEqual(result.needsVoiceConfirmation,true);
+    assert.equal(await editor.count(),1);
+    assert.equal(await editor.getAttribute("data-niza-budget-bound-id"),target.draftId);
+   };
+   await s.run("Muéstrame la ficha de prueba 1","open_patient_record",{patientId:1,tab:"presupuestos"});
+   if(fromList){
+    // La lista visible basta aunque el modelo no haya leído ni pase el ID.
+    const row=s.p.locator("[data-niza-budget-draft-id]");
+    await row.waitFor();
+    assert.equal(await row.getAttribute("data-niza-budget-draft-id"),target.draftId);
+   }else{
+    const draft=await s.run("Lee el borrador de la ficha 1","get_budget_draft",{patientId:1});
+    assert.equal(draft.draftId,target.draftId,JSON.stringify(draft));
+   }
+   assert.equal(await editor.count(),0);
+   const first=await s.run("","show_budget_draft",fromList?{}:target,partial("El borrador"));
+   if(profile==="PC"){
+    await verify(first);
+   }else{
+    assert.notEqual(first.shown,true,JSON.stringify(first));
+    assert.equal(await editor.count(),0,"El teléfono espera una petición explícita");
+    await verify(await s.run("Muéstrame el borrador","show_budget_draft",target));
+   }
+   const key=await editor.getAttribute("data-niza-budget-editor");
+   const title=editor.getByPlaceholder("Plan de tratamiento",{exact:true});
+   const previousTitle=await title.inputValue();
+   await title.fill("Cambio local de prueba");
+   // Reproducir un editor abierto pero fuera de vista sin desmontarlo y sin
+   // simular el resultado de la verificación. Pausamos la animación real.
+   assert.ok(await editor.evaluate(el=>{
+    const opening=el.getAnimations().find(a=>a.animationName==="genie-open");
+    if(!opening)return false;
+    el.style.setProperty("--genie-dx","180vw");
+    opening.pause();opening.currentTime=0;
+    return el.getBoundingClientRect().left>innerWidth;
+   }));
+   const retry=await s.run("","show_budget_draft",target,partial("No lo veo aún"));
+   await verify(retry);
+   assert.equal(retry.editorRescued,true,JSON.stringify(retry));
+   assert.equal(await editor.getAttribute("data-niza-budget-editor"),key,"Sin crear otro editor");
+   assert.equal(await title.inputValue(),"Cambio local de prueba");
+   for(const conflict of [{...target,patientId:2},{...target,draftId:randomUUID()}]){
+    const rejected=await s.run("No lo veo aún","show_budget_draft",conflict);
+    assert.notEqual(rejected.shown,true,JSON.stringify(rejected));
+    assert.equal(await editor.getAttribute("data-niza-budget-bound-id"),target.draftId);
+   }
+   const label=fromList?"PC-lista":profile;
+   if(process.env.DRAFT_SCREENSHOT)await s.p.screenshot({path:process.env.DRAFT_SCREENSHOT+"-"+label+".png"});
+   // Dejar el editor intacto antes del cierre manual, que sincroniza cambios.
+   await title.fill(previousTitle);
+   await s.p.keyboard.press("Escape");await editor.waitFor({state:"hidden"});
+   for(const [text,args] of [
+    ["No lo abras",target],
+    ["Solo dime el total del borrador",target],
+    ["Abre el borrador",{...target,save:true}]
+   ]){
+    const blocked=await s.run(text,"show_budget_draft",args);
+    assert.notEqual(blocked.shown,true,JSON.stringify(blocked));
+    assert.equal(await editor.count(),0);
+   }
+   const restored=await runDraftOperation("get",target,draftCtx());
+   assert.equal(restored.revision,original.revision);
+   assert.deepEqual(restored.items,original.items);
+   assert.equal(store.writes,0);assert.equal(store.emails,0);
+   await s.close();ok("Apertura por identidad, recuperación visual y negativa · "+label);
+  }
+ }else if(process.argv.includes("--combined-order")){
   for(const profile of ["PC","Android","iPhone"]){
    const s=await session({profile,width:profile==="PC"?1280:390,voice:true});
    await s.run("Abre la ficha de prueba 1","open_patient_record",{patientId:1,tab:"evoluciones"});

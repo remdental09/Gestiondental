@@ -76,8 +76,11 @@ test("preparar, consultar y enviar un presupuesto nunca navega automáticamente"
 
 test("el panel escrito y de voz usa la solicitud explícita para mostrar y guarda aparte", () => {
   const panel = readFileSync(new URL("../components/gpt-live-panel.tsx", import.meta.url), "utf8");
-  // Abrir una pantalla nunca ocurre por iniciativa de Niza: mostrar exige la petición del profesional.
-  assert.match(panel, /item.name==="show_budget_draft"&&!viewAnswered&&!isBudgetDisplayRequest\(utteranceRef.current,hasDraftContext\(\)\)/);
+  // La herramienta de presentación decide por contexto. Solo el canal de voz con pantalla del PC admite un parcial vinculado.
+  assert.match(panel, /item.name==="show_budget_draft"\?planDraftView\(/);
+  assert.match(panel, /desktopView=voiceInput&&!mobileSession&&mode==="screen"&&requestedItem\?\.name==="show_budget_draft"/);
+  assert.match(panel, /display\?\.kind==="show"/);
+  assert.match(panel, /display\?\.kind==="ask"/);
   assert.match(panel, /result=await runBudgetSave\(/);
   assert.match(panel, /budgetTurnRef\.current===budgetTurnAtCall/);
   assert.match(panel, /recoverSaveFromBudgetStatus\(/);

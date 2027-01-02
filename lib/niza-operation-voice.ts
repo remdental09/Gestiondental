@@ -171,6 +171,7 @@ export function voiceContext(tool:Tool,args:Data,step:Observe){
 const bad=(p:Point)=>!["ok","waiting"].includes(p.code);
 export function voiceOutcome(tool:Tool,v:Data,points:Point[],step:Observe){
   if((tool==="make_budget"||tool==="edit_budget_draft")&&(v.priceVerified===true||v.reason==="draft_readback"))step("budget_value_checked",v.priceVerified===true?"ok":"uncertain");
+  if(tool==="show_budget_draft"&&v.editorRescueAttempted===true)step("dom_rescue",v.editorRescued===true?"ok":"failed");
   if(tool==="show_budget_draft"&&v.visualVerified!==undefined)step("draft_visible",v.visualVerified===true?"ok":"failed");
   if(tool==="close_window"||tool==="close_budget_preview"){
     if(v.closed===true&&v.visualVerified===true)step(v.minimized===true?"window_parked":"window_closed","ok");

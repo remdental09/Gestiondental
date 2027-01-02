@@ -94,7 +94,7 @@ import { dictationWithNumbering, nizaToothLabel, numberingMatters } from "@/lib/
 import { applyVoiceProtocol, draftBudgetView, editVoiceBudget, prepareVoiceBudgetSave, type VoiceTariff } from "@/lib/live-budget";
 import { budgetDraftTools } from "@/lib/niza-budget-presentation";
 import { localBudgetRows } from "@/lib/niza-budget-revision";
-import { detachEditor, draftDisplayBlock, matchesDraftWindow, verifyEditor } from "@/lib/niza-window-proof";
+import { detachEditor, draftDisplayBlock, matchesDraftWindow, otherDraftWindow, verifyDraftEditor, verifyEditor } from "@/lib/niza-window-proof";
 import { DRAFT_TOOL_OPS, draftItems, draftRequest, type DraftResponse } from "@/lib/budget-draft-client";
 import { readDocumentProof, verifyBudgetDocument } from "@/lib/budget-document-proof";
 import { printBudgetLocally } from "@/lib/live-local-print";
@@ -1685,7 +1685,7 @@ export default function Home(){
     return null;
   };
   /** Abre en el editor un borrador del servidor (pedido por Niza o con «Volver al borrador»). */
-  const openServerDraft=async(draft:DraftResponse&{draftId:string;patientId:number}):Promise<Record<string,unknown>>=>{
+  const openServerDraft=async(draft:DraftResponse&{draftId:string;patientId:number},viewCurrent?:()=>boolean):Promise<Record<string,unknown>>=>{
       const blocked=draftDisplayBlock(draft.status);
       if(blocked){
         if(blocked.reason==="locked_saved"||blocked.reason==="locked_discarded")setReleasedDraft(old=>old?.draftId===draft.draftId?null:old);
@@ -1705,7 +1705,7 @@ export default function Home(){
       setBudgetTitle(String(draft.title??""));setBudgetItems(items.length?items:[{label:"",amount:0,phase:"Fase 1",discountPercent:0}]);
       setModal(existing?"editBudget":"budget");
       setReleasedDraft(null);
-      return confirmDraftWindow(budgetOriginRef.current,{ok:true,saved:false,draftId:draft.draftId,patientId:draft.patientId});
+      return confirmDraftWindow(budgetOriginRef.current,{ok:true,saved:false,draftId:draft.draftId,patientId:draft.patientId},viewCurrent);
   };
   /** «Abrir» en la lista de borradores sin guardar de la pestaña Presupuestos. Devuelve el problema, o null si se abrió. */
   const openListedDraft=async(draftId:string):Promise<string|null>=>{
@@ -1728,14 +1728,19 @@ export default function Home(){
       origin.patientId===selectedIdRef.current&&origin.mode===modalRef.current&&!budgetHiddenRef.current?origin:null;
   };
   const visibleBudgetChanged=()=>({ok:false,saved:false,reason:"editor_changed",message:"Cambió el editor de presupuesto. No se guardó nada; vuelve a indicar qué borrador quieres guardar."});
-  const confirmDraftWindow=async(origin:BudgetDraftOrigin|null,opened:Record<string,unknown>)=>{
+  const confirmDraftWindow=async(origin:BudgetDraftOrigin|null,opened:Record<string,unknown>,viewCurrent?:()=>boolean)=>{
     if(!origin)return visibleBudgetChanged();
-    const active=()=>visibleBudgetOrigin(origin.editorKey)===origin;
-    if(!await verifyEditor(origin.editorKey,active))return {ok:false,shown:false,visualVerified:false,
+    const bound=shownDraft.current,revision=bound?.revision;
+    const active=()=>visibleBudgetOrigin(origin.editorKey)===origin&&(!viewCurrent||
+      viewCurrent()&&!savingRef.current&&!quickBudgetOrigin.current&&shownDraft.current===bound&&bound?.revision===revision&&
+      (!bound||bound.editorKey===origin.editorKey&&bound.patientId===origin.patientId&&bound.draftId===opened.draftId));
+    const proof=viewCurrent?await verifyDraftEditor(origin.editorKey,bound?.draftId??null,active):
+      {visualVerified:await verifyEditor(origin.editorKey,active)};
+    if(!proof.visualVerified||!active())return {...proof,ok:false,shown:false,visualVerified:false,editorRescued:false,
       reason:active()?"editor_not_visible":"editor_changed",message:"No pude comprobar el editor en primer plano. El borrador se conserva. No lo vuelvas a crear."};
-    return {...opened,pending:false,shown:true,visualVerified:true,message:"Borrador visible en el editor. No se guardó ni se envió."};
+    return {...opened,...proof,pending:false,shown:true,message:"Borrador visible en el editor. No se guardó ni se envió."};
   };
-  const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,request:typeof fetch=commandFetch):Promise<Record<string,unknown>>=>{
+  const liveBudgetDraftAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,request:typeof fetch=commandFetch,viewCurrent:()=>boolean=()=>true):Promise<Record<string,unknown>>=>{
     if(name==="get_visible_budget_draft"){
       if(!tabAllowed(spaceRole,"presupuestos"))return {ok:false,reason:"permission",message:"Tu rol no permite acceder a Presupuestos en esta clínica."};
       const origin=visibleBudgetOrigin(args.editorKey);
@@ -1762,16 +1767,17 @@ export default function Home(){
     const target:{draftId?:string;patientId?:number}={...(typeof args.draftId==="string"?{draftId:args.draftId}:{}),...(typeof args.patientId==="number"?{patientId:args.patientId}:{})};
     // Mostrar no adopta, sincroniza ni reemplaza datos del editor. Incluso una eliminación local sigue intacta.
     if(name==="show_budget_draft"){
+      if(!viewCurrent())return visibleBudgetChanged();
       const scope=budgetScopeRef.current, patient=selectedIdRef.current;
       const occupied=()=>({ok:false,shown:false,reason:"other_window_open",message:"Hay otro formulario abierto. Se conserva el borrador. No cierres ni reemplaces el otro formulario."});
       if(printingBudgetId!==null)return {ok:false,shown:false,reason:"preview_open",message:"Hay una vista previa de PDF abierta. Ciérrala (close_budget_preview) antes de mostrar el borrador."};
-      if(savingRef.current||quickBudgetOrigin.current)return occupied();
       const origin=budgetOriginRef.current, local=shownDraft.current;
+      if(savingRef.current||quickBudgetOrigin.current||otherDraftWindow(origin?.editorKey))return occupied();
       if(origin){
         if(modalRef.current&&modalRef.current!==origin.mode)return occupied();
         if(!matchesDraftWindow(origin,local,target,scope,patient,args.budgetId))return visibleBudgetChanged();
         if(budgetHiddenRef.current||!modalRef.current){setBudgetHidden(false);setModal(origin.mode);}
-        return confirmDraftWindow(origin,{ok:true,patientId:origin.patientId,draftId:local?.draftId});
+        return confirmDraftWindow(origin,{ok:true,patientId:origin.patientId,draftId:local?.draftId},viewCurrent);
       }
       if(modalRef.current||local)return occupied();
       if(!target.patientId&&!target.draftId&&patient)target.patientId=patient;
@@ -1779,11 +1785,11 @@ export default function Home(){
       const draft=await draftRequest("get",target,request);
       if(draft.ok!==true||typeof draft.draftId!=="string"||typeof draft.patientId!=="number")
         return {...draft,ok:false,shown:false,reason:draft.reason??"draft_read_failed"};
-      if(scope!==budgetScopeRef.current||patient!==selectedIdRef.current||
+      if(!viewCurrent()||scope!==budgetScopeRef.current||patient!==selectedIdRef.current||
          target.draftId!==undefined&&target.draftId!==draft.draftId||target.patientId!==undefined&&target.patientId!==draft.patientId||
          args.budgetId!=null&&args.budgetId!==draft.budgetId)return visibleBudgetChanged();
-      if(modalRef.current||quickBudgetOrigin.current||budgetOriginRef.current||savingRef.current||document.querySelector('[data-budget-print-dialog]'))return occupied();
-      return openServerDraft(draft as DraftResponse&{draftId:string;patientId:number});
+      if(modalRef.current||quickBudgetOrigin.current||budgetOriginRef.current||savingRef.current||otherDraftWindow())return occupied();
+      return openServerDraft(draft as DraftResponse&{draftId:string;patientId:number},viewCurrent);
     }
     // Un presupuesto empezado a mano pasa al servidor la primera vez que Niza trabaja con él (y desde ahí no se pierde).
     if(op!=="list"&&op!=="status"){const adopted=await adoptManualDraft(target);if(adopted)return {...adopted,message:"No pude conservar en el servidor el presupuesto abierto en pantalla: "+String(adopted.message??"")};}
@@ -1830,7 +1836,7 @@ export default function Home(){
     return undefined;
   };
   const liveBudgetAction=async(name:string,args:Record<string,unknown>,tariff?:VoiceTariff,approved=false,protocolRows?:unknown,previewCurrent?:()=>boolean,request:typeof fetch=commandFetch):Promise<Record<string,unknown>>=>{
-    if(name==="get_visible_budget_draft"||budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows,request);
+    if(name==="get_visible_budget_draft"||budgetDraftTools.has(name))return liveBudgetDraftAction(name,args,tariff,approved,protocolRows,request,previewCurrent);
     if(name==="remember_budget_preview"){void draftRequest("remember",{patientId:args.patientId,budgetId:args.budgetId,operation:"preview_budget_pdf",pdf:String(args.pdf??"")});return {ok:true};}
     if(name==="print_budget"){
       // Impresión separada de la vista previa: se genera el PDF exacto del folio y va a SpeakDent Print.
