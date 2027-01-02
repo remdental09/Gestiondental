@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { LiveInputTurns } from "../lib/live-transcript-turn.ts";
+import { draftViewRoute } from "../lib/niza-draft-view-route.ts";
 import { isBudgetSaveRequest, isActiveBudgetSaveRequest } from "../lib/niza-budget-presentation.ts";
-import { BudgetMailHandoff, nextBudgetMail } from "../lib/niza-budget-coordinator.ts";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { runTask } from "../app/niza-task-server.ts";
+import { liveTaskId, draftPath, mailPath } from "../lib/niza-task.ts";
+import { BudgetMailHandoff, nestedBudgetMailCall, nextBudgetMail } from "../lib/niza-budget-coordinator.ts";
 import { VoiceConfirmationTurns } from "../lib/niza-coordination.ts";
 import { ReviewReply } from "../lib/niza-review-acceptance.ts";
 import { askVoiceConfirmation, takeVoiceConfirmation } from "../lib/live-voice-confirm.ts";
@@ -117,4 +123,95 @@ test("preparación y respuesta del turno siguiente conducen como máximo a un en
     assert.equal(count,words==="Sí"?1:0,words);
     c.revoke();
   }
+});
+
+test("D1 reserva el guardado y la preparación anidada por separado y bloquea sus reintentos",async()=>{
+  const sql=new DatabaseSync(":memory:");
+  const session="session",call="voice_call",scope={actor:"actor",space:"clinic",role:"dentista"};
+  const save={op:"save",patientId:ids.patientId,draftId:"test"};
+  const prepare={op:"prepare",...ids,mode:"detailed"};
+  const init={method:"POST",body:JSON.stringify(prepare)};
+  const key=await nestedBudgetMailCall("save_budget_draft",call,mailPath,init);
+  assert.ok(key&&key!==call);
+  assert.equal(await nestedBudgetMailCall("make_budget",call,mailPath,init),key);
+  assert.notEqual(await nestedBudgetMailCall("save_budget_draft","other",mailPath,init),key);
+  for(const name of ["send_budget_email","prepare_budget_email","get_budget_draft"])
+    assert.equal(nestedBudgetMailCall(name,call,mailPath,init),undefined);
+  for(const body of [{...prepare,confirmation:{}},{...prepare,resolveReceipt:"test"},save])
+    assert.equal(nestedBudgetMailCall("make_budget",call,mailPath,{...init,body:JSON.stringify(body)}),undefined);
+  try{
+    sql.exec(readFileSync(new URL("../drizzle/0090_niza_tasks.sql",import.meta.url),"utf8"));
+    sql.exec("CREATE TABLE live_session_guard(owner_id,session_id,state,lease_until,hard_until)");
+    sql.prepare("INSERT INTO live_session_guard VALUES(?,?,'active',50000,50000)").run(scope.actor,session);
+    sql.prepare("INSERT INTO niza_task_sessions VALUES(?,?,?,?,1)").run(session,scope.actor,scope.space,scope.role);
+    const db={prepare(query){return {bind(...params){
+      const stmt=sql.prepare(query);
+      return {run:async()=>({meta:stmt.run(...params)}),first:async()=>stmt.get(...params)};
+    }}}};
+    const actions=[];
+    const deps={db,scope,now:()=>100,run:async req=>{
+      const {op}=await req.json();
+      actions.push(op);
+      return Response.json(op==="save"?receipt:{prepared:true,...ids,sent:false});
+    }};
+    const run=async(action,path,body)=>runTask(new Request("https://example.test"+path,{method:"POST",headers:{
+      origin:"https://example.test","content-type":"application/json","x-niza-task":await liveTaskId(session,action),
+      "x-niza-session":session,"x-niza-call":action},body:JSON.stringify(body)}),deps);
+    assert.equal((await run(call,draftPath,save)).status,200);
+    assert.equal((await run(call,mailPath,prepare)).status,409);
+    assert.equal((await run(key,mailPath,prepare)).status,200);
+    assert.equal((await run(key,mailPath,prepare)).status,409);
+    assert.equal((await run(call,draftPath,save)).status,409);
+    assert.deepEqual(actions,["save","prepare"]);
+  }finally{sql.close()}
+});
+
+test("una cortesía posterior no rehabilita un sí anterior a la pregunta",()=>{
+  const input=new LiveInputTurns(),reply=new ReviewReply();
+  input.read({type:"session.input_transcript.delta",item_id:"order",delta:"Guarda el presupuesto",start_ms:300,end_ms:700});
+  input.asked();
+  reply.offered("q",1,question,name);
+  input.read({type:"session.output_transcript.delta",delta:question,start_ms:800,end_ms:1200});
+  input.read({type:"session.input_transcript.delta",item_id:"stale",delta:"Sí",start_ms:100,end_ms:200});
+  reply.hear(2,"Sí");
+  assert.equal(input.replyInWindow(),false);
+  input.read({type:"session.input_transcript.delta",item_id:"new",delta:"Hola",start_ms:1500,end_ms:1800});
+  reply.hear(3,"Hola");
+  assert.equal(input.replyInWindow(),true);
+  assert.equal(reply.budgetMailAt("q",3),false);
+  reply.hear(4,"Sí");
+  assert.equal(reply.budgetMailAt("q",4),true);
+  reply.grant("q");
+  reply.hear(5,"Gracias");
+  assert.equal(reply.stands("q"),true);
+  reply.hear(6,"No lo envíes");
+  assert.equal(reply.stands("q"),false);
+});
+
+test("una ficha distinta y la agenda pierden el borrador anterior incluso ante un resultado tardío",()=>{
+  const panel=readFileSync(new URL("../components/gpt-live-panel.tsx",import.meta.url),"utf8");
+  const reset=panel.slice(panel.indexOf("if(handoffPatient.current!==screen?.patientId)"),panel.indexOf("const panelMounted="));
+  for(const ref of ["budgetDraftPatientRef","budgetDraftIdRef","lastBudgetPatientRef","budgetSaveReceiptRef"])
+    assert.ok(reset.includes(ref+".current=null"),ref);
+  assert.match(reset,/handoffScope.current\+\+/);
+  assert.match(panel,/const sameDraftContext=\(\)=>current\(\)&&originScope===handoffScope.current&&patientAtCall===screenRef.current\?\.patientId/);
+  assert.match(panel,/if\(sameDraftContext\(\)&&turnIsCurrent\(\)&&result\.ok===true[^{}]+\{\s*budgetDraftPatientRef.current=result.patientId;\s*budgetDraftIdRef.current=result.draftId;/);
+  assert.match(panel,/spokenList\?\.scope===originScope&&originScope===handoffScope.current/);
+  const show=(screen,owner,draft)=>draftViewRoute("show_budget_draft","{}","Muéstramelo",screen,owner,draft);
+  assert.ok(show(8,8,"a"));
+  assert.equal(show(9,8,"a"),undefined);
+  assert.equal(show(undefined,null,null),undefined);
+});
+
+test("el sí entre la creación y la entrega de la pregunta no autoriza y una relectura no mueve la frontera",()=>{
+  const {clock,c,args,confirmationId}=proposal(),exact={...args,confirmationId};
+  clock.turn++;
+  assert.equal(c.budgetMailProblem(exact,8),"review_order_binding");
+  c.askedFor(confirmationId,name,args,8);
+  assert.equal(c.budgetMailProblem(exact,8),"review_turn_same");
+  clock.turn++;
+  c.askedFor(confirmationId,name,args,8);
+  assert.equal(c.budgetMailProblem(exact,8),undefined);
+  assert.equal(c.budgetMailProblem(exact,9),"review_order_binding");
+  c.revoke();
 });

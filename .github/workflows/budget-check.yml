@@ -17,7 +17,7 @@ jobs:
       - run: npm run check
       - run: CLOUDFLARE_DEPLOY=1 pnpm build
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -34,4 +34,6 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
           export CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
           node --experimental-strip-types scripts/test-niza-visible-budget.mjs
+          sed -e 's/const {chromium,devices}/const {webkit:chromium,devices}/' -e 's/const browser=await chromium.launch(.*/const browser=await chromium.launch();/' scripts/test-niza-visible-budget.mjs > scripts/webkit-check.mjs
+          node --experimental-strip-types scripts/webkit-check.mjs
           PROFILE=Android PART=dialogos node --experimental-strip-types scripts/test-niza-duda-pregunta-browser.mjs

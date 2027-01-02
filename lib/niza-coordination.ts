@@ -234,6 +234,11 @@ export class VoiceConfirmationTurns {
     const exact={patientId:o.args.patientId,budgetId:o.args.budgetId,reviewId:o.args.reviewId,...args};
     if(voiceActionKey(o.name,exact)===o.key)return {...exact,confirmationId:o.id};
   }
+  budgetMailProblem(args:Args,patient:unknown):ReviewGateReason|undefined{
+    const o=this.active();
+    if(!o?.origin||o.origin.key!==o.key||!this.pendingBudgetMail(args,patient))return "review_order_binding";
+    if(this.turn()<=o.turn)return "review_turn_same";
+  }
   /** Una llamada anticipada o repetida no produce otra pregunta ni prolonga la revisión. */
   clarifyBudgetMail(id:string|undefined){
     const o=this.active(),turn=this.turn();
@@ -250,7 +255,16 @@ export class VoiceConfirmationTurns {
   }
   /** Con qué orden se llegó a la pregunta, tal como la pidió Niza. */
   askedFor(id:string,name:string,args:Args,patient:unknown){
-    if(this.latest?.id===id&&this.latest.name===name)this.latest={...this.latest,origin:{key:voiceActionKey(name,args),patient}};
+    const o=this.latest;
+    if(!o||o.id!==id||o.name!==name)return;
+    const key=voiceActionKey(name,args);
+    if(name==="send_budget_email"){
+      // El PDF puede tardar entre crear la pregunta y entregarla. El turno comienza al entregarla,
+      // y una relectura nunca mueve ese límite sobre una respuesta que ya llegó.
+      if(o.origin||key!==o.key||o.scope!==this.scope())return;
+      o.turn=this.turn();
+    }
+    this.latest={...o,origin:{key,patient}};
   }
   /** La misma orden, repetida sin decir a qué pregunta responde. Devuelve los datos con ese permiso; no autoriza:
    * quien llama exige un «sí» claro y el ejecutor vuelve a cotejar. Otro dato u otra ficha es otra orden. */

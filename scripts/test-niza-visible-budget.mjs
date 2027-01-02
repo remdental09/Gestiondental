@@ -20,14 +20,14 @@ try{
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const result=await page.evaluate(async()=>{
       const button=document.querySelector("button");
-      let clicks=0;
+      let clicks=0,bound="one";
       button.onclick=()=>{
         clicks++;
         const d=document.createElement("div");
         d.setAttribute("role","dialog");
         d.setAttribute("aria-modal","true");
         d.dataset.nizaBudgetEditor="editor";
-        d.dataset.nizaBudgetBoundId="one";
+        d.dataset.nizaBudgetBoundId=bound;
         d.style.cssText="position:fixed;inset:12%;background:white";
         d.innerHTML='<h2>Nuevo plan de tratamiento</h2><input value="local">';
         setTimeout(()=>document.body.append(d),120);
@@ -46,13 +46,19 @@ try{
       dialog.remove();
       const press=await window.runLiveUi("press_button",{label:"Abrir"});
       document.querySelector("[role=dialog]")?.remove();
+      const byTitle={label:"Abrir",expect:"Nuevo plan de tratamiento"};
+      const sameTitle=await window.runLiveComputer("click",byTitle);
+      document.querySelector("[role=dialog]")?.remove();
+      bound="two";
+      const otherDraft=await window.runLiveComputer("click",byTitle);
+      document.querySelector("[role=dialog]")?.remove();
       button.parentElement.removeAttribute("data-niza-budget-draft-id");
       const blind=await window.runLiveComputer("click",args);
       return {route:target?.name,verified:verified.visualVerified,wrong:wrong.verified,covered:covered.verified,value,
-        press:press.visualVerified,blind:blind.pressed,clicks};
+        press:press.visualVerified,sameTitle:sameTitle.visualVerified,otherDraft:otherDraft.verified,blind:blind.pressed,clicks};
     });
     console.log(profile,result);
-    assert.deepEqual(result,{route:"show_budget_draft",verified:true,wrong:false,covered:false,value:"local",press:true,blind:false,clicks:2},profile);
+    assert.deepEqual(result,{route:"show_budget_draft",verified:true,wrong:false,covered:false,value:"local",press:true,sameTitle:true,otherDraft:false,blind:false,clicks:4},profile);
     await page.close();
   }
 }finally{await browser.close()}

@@ -156,7 +156,7 @@ import { TranscriptRecovery, attachTranscriptRecovery, transcribeRecovery, recov
 import { redirectPendingPrice, singleListedBudget, recoverSaveFromBudgetStatus, runBudgetSave, budgetPriceAnswerForDraft, budgetPriceReplyRequiresSave, budgetPriceAnswerTurn, budgetPriceConfirmation, budgetPriceFinalAuthorized, budgetPriceFinalAfterOffer, budgetPriceDecisionUncorrelated, budgetPriceAfterUncorrelated, isExactPendingPriceConfirmation, takeBudgetPriceConfirmation } from "@/lib/niza-budget-save";
 import { crownVariantMismatch } from "@/lib/niza-budget-fidelity";
 import { LiveInputTurns, WORDLESS_NOISE_MS, pendingSpeechWindow, VoiceItemOrigins, onSpeechStarted, onDelta, onDone, onNoise, isNewFinalTranscript, settledDraftView, type TurnState } from "@/lib/live-transcript-turn";
-import { BudgetMailHandoff, draftViewRoute, nextBudgetMail } from "@/lib/niza-budget-coordinator";
+import { BudgetMailHandoff, draftViewRoute, nestedBudgetMailCall, nextBudgetMail } from "@/lib/niza-budget-coordinator";
 import { budgetDraftTools, isBudgetCreationRequest, isBudgetPatientNavigationRequest, isBudgetDisplayRequest, isBudgetPrintRequest, isBudgetSaveRequest, isBudgetDiscardRequest, isBudgetActionDenied, isBudgetSaveDenied, budgetDiscardAuthorization, isActiveBudgetSaveRequest, isBudgetUndefinedValueAuthorization } from "@/lib/niza-budget-presentation";
 import { activeBudgetDelivery, isBudgetEmailControl, isBudgetEmailRequest, liveBudgetDeliveryNames, prepareBudgetEmailOffer, waitBudgetDelivery, waitBudgetPreview } from "@/lib/live-budget-delivery";
 import { elementForRef } from "@/lib/live-refs";
@@ -550,7 +550,18 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
   const handoffInProgress=useRef(false);
   const handoffScope=useRef(0);
   const handoffPatient=useRef(screen?.patientId);
-  if(handoffPatient.current!==screen?.patientId){handoffPatient.current=screen?.patientId;handoffScope.current++;budgetPricesAskedRef.current=null;budgetSaveConfirmationRef.current=null;}
+  if(handoffPatient.current!==screen?.patientId){
+    handoffPatient.current=screen?.patientId;
+    handoffScope.current++;
+    // Una pantalla sin paciente no puede heredar el borrador de la ficha anterior.
+    budgetDraftPatientRef.current=null;
+    budgetDraftIdRef.current=null;
+    budgetHistory.current=[];
+    lastBudgetPatientRef.current=null;
+    budgetPricesAskedRef.current=null;
+    budgetSaveConfirmationRef.current=null;
+    budgetSaveReceiptRef.current=null;
+  }
   const panelMounted=useRef(true);
   useEffect(()=>{panelMounted.current=true;return ()=>{panelMounted.current=false;handoffScope.current++;};},[]);
   const draftRevision = useRef(0);
@@ -1961,7 +1972,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         if(!release)throw Error("Cierra la revisión de audio antes de hablar con Niza.");
         releaseVoiceLock.current=release;
       }
-      let spokenList:{draft:ReturnType<typeof singleListedBudget>}|null=null;
+      let spokenList:{scope:number;draft:ReturnType<typeof singleListedBudget>}|null=null;
       let waitedForSpeech=-1;
       let waitedForBudgetDetail=-1;
       let statusReader=createBudgetStatusReader();
@@ -2169,7 +2180,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
         isolatedAnswer:()=>{
           const ticket=voiceConfirmations.active();
           if(!ticket||budgetTurnRef.current!==ticket.turn||!inputTurns.heardQuestion(ticket.offer.question,performance.now()))return null;
-          if(ticket.name==="send_budget_email"&&voiceConfirmations.pendingBudgetMail(ticket.args,screenRef.current?.patientId))
+          if(ticket.name==="send_budget_email"&&ticket.origin&&voiceConfirmations.pendingBudgetMail(ticket.args,screenRef.current?.patientId))
             return {turn:ticket.turn,scope:recoveryScope(),partial:"",question:ticket.id,budgetMail:true};
           if(ticket.name!=="save_clinical_review"||ticket.args.patientId!==screenRef.current?.patientId)return null;
           return {turn:ticket.turn,scope:recoveryScope(),partial:"",question:ticket.id};
@@ -2531,7 +2542,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               // Resolver al ejecutar, también cuando la lista anterior estaba en cola.
               const statusCall=requestedItem?.name==="get_budget_operation_status";
               if(!statusCall)statusReader=createBudgetStatusReader();
-              const priorList=spokenList;
+              const priorList=spokenList?.scope===originScope&&originScope===handoffScope.current?spokenList:null;
               const listedVoice=priorList?.draft;
               if(!statusCall&&requestedItem?.name!=="save_budget_draft"||explicitScope!==undefined&&explicitScope!==listedVoice?.patientId)spokenList=null;
               const recoveredStatusDraft=statusCall?listedVoice?.draftId??budgetDraftIdRef.current:null;
@@ -2771,9 +2782,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(!answerId)return bindingReason??"review_order_binding";
                   if(deliveryReply&&callArgs.answer!==undefined)return "review_model_answer";
                   if(item.name==="send_budget_email"){
-                    if(!voiceConfirmations.pendingBudgetMail(callArgs,patientAtCall)||inputTurns.finalContradicted())return "review_order_binding";
+                    const invalid=voiceConfirmations.budgetMailProblem(callArgs,patientAtCall);
+                    if(invalid)return invalid;
+                    if(inputTurns.finalContradicted())return "review_order_binding";
                     if(recoveredAuthorityTurn===budgetTurnRef.current&&recoveredAuthorityScope!==recoveryScope())return "review_recovered_scope";
-                    if(budgetTurnRef.current<=voiceConfirmations.active()!.turn)return "review_turn_same";
+                    if(!reply.problem(answerId)&&!reply.budgetMailAt(answerId,budgetTurnRef.current))return "review_reply_not_affirmative";
                   }
                   // Lo que se oye después de la respuesta ya se coteja en `reply.problem`: una conversación no deja vieja la aceptación.
                   if(responseOutdated()&&!(declaredYes&&!reply.problem(answerId)))return "review_provider_stale";
@@ -2830,9 +2843,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     message:closingWindow
                       ?"La ventana sigue abierta. Conserva los cambios y espera una nueva indicación sin repetir la pregunta ni usar otro control."
                       :budgetReply&&!askAgain
-                    ?unclear?"El correo sigue pendiente. Espera la respuesta sin repetir la pregunta ni preparar otro correo."
-                    :"No se envió el correo. No repitas la acción. Si hay una nueva orden, verifica la revisión antes de confirmarla."
-                    :unlockReply&&!askAgain
+                      ?unclear?"El correo sigue pendiente. Espera la respuesta sin repetir la pregunta ni preparar otro correo."
+                        :"No se envió el correo. No repitas la acción. Si hay una nueva orden, verifica la revisión antes de confirmarla."
+                      :unlockReply&&!askAgain
                       ?unclear?"No ejecuté el desbloqueo. Espera otra respuesta en silencio, sin repetir la pregunta ni la acción."
                         :"Esta llamada no ejecutó el desbloqueo. No la repitas. Ante una nueva solicitud, consulta los bloqueos y confirma el alcance."
                       :askAgain
@@ -3453,7 +3466,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 await hearOut();
                 if(channelRef.current!==channel||!orchestratorRef.current.isCurrent(operationEpoch)||channel.readyState!=="open")return;
               }
-              if(!taskStop&&answerCall&&isDelivery(policy.tool)&&!deliveryStands()){
+              if(!taskStop&&answerCall&&isDelivery(policy.tool)&&(!deliveryStands()||
+                 item.name==="send_budget_email"&&!voiceConfirmations.pendingBudgetMail(callArgs,patientAtCall))){
                 observe("confirmation_mismatch","blocked");
                 taskStop={blocked:true,message:"La respuesta cambió. Conserva lo preparado y confirma el envío antes de continuar."};
               }
@@ -3660,10 +3674,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     return Response.json({error:"Cambió la autorización antes del envío. No se envió el correo."},{status:409});
                   }
                 }
-                  const live=taskSession&&voiceInput?{session:taskSession,call:item.call_id,
-                  sideband:live12&&!!pilot?.operational()&&!quiet&&item.name===requestedItem?.name&&
-                !["prepare_budget_email","send_budget_email"].includes(item.name)&&
-                !(["make_budget","save_budget_draft"].includes(item.name)&&isBudgetEmailRequest(utteranceRef.current,true))}:undefined;
+                const preparation=taskSession&&voiceInput?nestedBudgetMailCall(item.name,item.call_id,url,init):undefined;
+                const live=taskSession&&voiceInput?{session:taskSession,call:preparation?await preparation:item.call_id,
+                  sideband:!preparation&&live12&&!!pilot?.operational()&&!quiet&&item.name===requestedItem?.name&&
+                  !["prepare_budget_email","send_budget_email"].includes(item.name)&&
+                  !(["make_budget","save_budget_draft"].includes(item.name)&&isBudgetEmailRequest(utteranceRef.current,true))}:undefined;
                 const response=await taskFetch(url,init,live);
                 recordRoute(response);
                 return response;
@@ -3672,8 +3687,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 (name,args,tariff,approved,protocolRows,previewCurrent)=>budgetActionRef.current!(name,args,tariff,approved,protocolRows,previewCurrent,budgetRequest):undefined;
               const offerBudgetEmail=async(patientId:number,budgetId:number,continuing=()=>true)=>{
                 const currentMail=mailOrder();
-              const active=()=>continuing()&&(!resumeMail||!!currentMail&&mailOrder()===currentMail)&&
-                orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
+                const active=()=>continuing()&&(!resumeMail||!!currentMail&&mailOrder()===currentMail)&&
+                  originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId&&uninterrupted()&&
+                  orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&channel.readyState==="open";
                 if(!active())return {ok:false,sent:false,message:"Cambió la orden. No se preparó el correo."};
                 // Un segundo prepare no debe reemplazar la pregunta cuya respuesta está llegando.
                 // Validar sin permiso de ejecución contra la misma revisión del PDF y destinatario.
@@ -3686,7 +3702,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   if(!active()||!voiceConfirmations.pendingBudgetMail(prior,patientAtCall))return {ok:false,sent:false,message:"Cambió la revisión. No se envió nada."};
                   if(typeof question?.question==="string"&&question.question===voiceConfirmations.active()?.offer.question)
                     return {...voiceConfirmations.active()!.offer,alreadyAsked:true,prepared:true,sent:false,action:"send_budget_email",arguments:args,
-                      message:reviewReplyRef.current.agreed(prior.confirmationId)
+                      message:inputTurns.replyInWindow()&&reviewReplyRef.current.budgetMailAt(prior.confirmationId,budgetTurnRef.current)
                         ?"Respuesta recibida. Usa send_budget_email con arguments y confirmationId sin volver a preguntar."
                         :"La misma pregunta sigue pendiente. Espera la respuesta sin repetir la pregunta."};
                 }
@@ -4273,7 +4289,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       let result=await trace.run("post_read",()=>waitBudgetPreview({patientId,budgetId,mode,active:current}),r=>r.shown===true?"ok":"failed");
                       if(result.shown===true&&isBudgetEmailRequest(utteranceRef.current,true))result=await offerBudgetEmail(patientId,budgetId);
                       void budgetAction?.("remember_budget_preview",{patientId,budgetId,pdf:result.shown===true?"visible":String(result.reason??"failed")});
-                      if(result.shown===true)lastBudgetPatientRef.current=patientId;
+                      if(result.shown===true&&current()&&originScope===handoffScope.current)lastBudgetPatientRef.current=patientId;
                       output=JSON.stringify(result);
                     }
                   }else{
@@ -4340,6 +4356,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                   const args=acceptingPrice?priceOffer!.input:withoutVoiceConfirmation(callArgs);
                   if(["make_budget","edit_budget_draft","save_budget_draft","discard_budget_draft"].includes(item.name))priceOffer=undefined;
                   const current=()=>orchestratorRef.current.isCurrent(operationEpoch)&&channelRef.current===channel&&(policy.kind==="read"||uninterrupted());
+                  const sameDraftContext=()=>current()&&originScope===handoffScope.current&&patientAtCall===screenRef.current?.patientId;
                   let tariff:VoiceTariff|undefined;
                   let protocolRows:unknown;
                   const row=args.row&&typeof args.row==="object"?args.row as Record<string,unknown>:null;
@@ -4514,12 +4531,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                               !isBudgetActionDenied(utteranceRef.current)&&!isBudgetSaveDenied(utteranceRef.current)&&!correctsMeanwhile(turnAtCall,utteranceRef.current,policy.tool),
                             async body=>await (budgetAction?.(item.name,body,undefined,body.save===true)??{ok:false,message:"Editor de presupuestos no disponible."}));
                         result=checkedReceiptData(result,input.patientId);
-                        if(priceReply&&pendingPrice&&result.reason==="price_reply_save_only"&&current()&&turnIsCurrent())
+                        if(priceReply&&pendingPrice&&result.reason==="price_reply_save_only"&&sameDraftContext()&&turnIsCurrent())
                           budgetPricesAskedRef.current={...pendingPrice,redirectTurn:composeTurn};
-                        if(input.save===true&&result.needsPriceDecision===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&turnIsCurrent()&&current()){
+                        if(input.save===true&&result.needsPriceDecision===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&turnIsCurrent()&&sameDraftContext()){
                           result={...result,...offerBudgetSave({draftId:result.draftId,patientId:result.patientId,revision:result.revision,allowUndefinedValues:true}),saved:false};
                         }
-                        if(result.saved===true){
+                        if(result.saved===true&&sameDraftContext()){
                           budgetSaveReceiptRef.current={turn:composeTurn,screenPatient:patientAtCall??null,result};
                           if(result.verified===true&&turnIsCurrent()){lastBudgetPatientRef.current=typeof result.patientId==="number"?result.patientId:null;budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}
                         }
@@ -4626,7 +4643,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                             offerConfirmation:offerBudgetSave,
                           });
                           result=checkedReceiptData(result,receiptPatient);
-                          if(result.saved===true||result.uncertain===true||result.needsPriceDecision===true&&result.needsVoiceConfirmation===true)budgetSaveReceiptRef.current={turn:saveTurn,screenPatient:patientAtCall??null,editorKey:editorKey??undefined,result};
+                          if(sameDraftContext()&&(result.saved===true||result.uncertain===true||result.needsPriceDecision===true&&result.needsVoiceConfirmation===true))budgetSaveReceiptRef.current={turn:saveTurn,screenPatient:patientAtCall??null,editorKey:editorKey??undefined,result};
                         }
                       }else if(item.name==="discard_budget_draft"){
                         // Una sola confirmación, vinculada a estos borradores y esta ficha: el confirmationId solo sirve para la misma llamada.
@@ -4665,7 +4682,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                         // Una lista vacía o ambigua también invalida el borrador anterior.
                         budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;
                         if(patientAtCall===screenRef.current?.patientId&&turnIsCurrent())
-                          spokenList={draft:singleListedBudget(result,args.patientId??patientAtCall)};
+                          spokenList={scope:originScope,draft:singleListedBudget(result,args.patientId??patientAtCall)};
                       }
                       // Con un único destino comprobado, la consulta inicial también puede completar la vista pedida.
                       if((item.name==="list_budget_drafts"||item.name==="open_budget_draft")&&result.ok===true&&
@@ -4680,7 +4697,12 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                           result={...result,display:view,shown:view?.shown===true,message:view?.message??"No se comprobó la vista del borrador."};
                         }
                       }
-                      if(turnIsCurrent()&&originScope===handoffScope.current&&result.ok===true&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&result.saved!==true&&result.discarded!==true){budgetDraftPatientRef.current=result.patientId;budgetDraftIdRef.current=result.draftId;}
+                      if(sameDraftContext()&&turnIsCurrent()&&result.ok===true&&!result.saved&&!result.discarded&&
+                         typeof result.draftId==="string"&&result.draftId.trim()&&typeof result.patientId==="number"&&
+                         (patientAtCall==null||patientAtCall===result.patientId)&&(args.patientId==null||args.patientId===result.patientId)){
+                        budgetDraftPatientRef.current=result.patientId;
+                        budgetDraftIdRef.current=result.draftId;
+                      }
                       if(current()&&turnIsCurrent()&&originScope===handoffScope.current)
                         budgetHistory.current=item.name==="list_budget_drafts"||item.name==="discard_budget_draft"?[]:rememberBudget(budgetHistory.current,result,originScope);
                       const previousPrice=budgetPricesAskedRef.current;
@@ -4690,9 +4712,9 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                       }
                       if(turnIsCurrent()&&originScope===handoffScope.current&&typeof result.draftId==="string"&&typeof result.patientId==="number"&&typeof result.revision==="string"&&result.needsPriceDecision===true)
                         budgetPricesAskedRef.current={draftId:result.draftId,patientId:result.patientId,revision:result.revision,turn:budgetTurnRef.current,screenPatient:screenRef.current?.patientId??null};
-                      if(result.saved===true&&result.verified===true&&result.draftId===budgetPricesAskedRef.current?.draftId)budgetPricesAskedRef.current=null;
-                      if(item.name==="discard_budget_draft"){const gone=Array.isArray(result.discardedDraftIds)?result.discardedDraftIds:result.discarded===true?[result.draftId]:[];if(gone.includes(budgetDraftIdRef.current)){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}}
-                      if(proposedPrice&&current()&&turnIsCurrent()&&result.ok===true&&result.saved!==true&&
+                      if(sameDraftContext()&&result.saved===true&&result.verified===true&&result.draftId===budgetPricesAskedRef.current?.draftId)budgetPricesAskedRef.current=null;
+                      if(sameDraftContext()&&item.name==="discard_budget_draft"){const gone=Array.isArray(result.discardedDraftIds)?result.discardedDraftIds:result.discarded===true?[result.draftId]:[];if(gone.includes(budgetDraftIdRef.current)){budgetDraftPatientRef.current=null;budgetDraftIdRef.current=null;}}
+                      if(proposedPrice&&sameDraftContext()&&turnIsCurrent()&&result.ok===true&&result.saved!==true&&
                           result.draftId&&result.revision&&result.patientId===args.patientId&&result.status!=="saved"){
                         const reference={patientId:result.patientId,target:"en_curso",draftId:result.draftId,revision:result.revision};
                         const patches=reviewedPrices(args.items,proposed,result);
@@ -5653,7 +5675,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     }else{
                       // Identidad interna para el permiso, operación efectiva para interpretar la voz.
                       const offer={needsVoiceConfirmation:true as const,done:false as const,confirmationId:asked.confirmationId,question:asked.question,message:""};
-                      if(voiceConfirmations.attach(askedName,offer))inputTurns.asked();
+                      const attached=voiceConfirmations.attach(askedName,offer);
+                    if(attached||askedName==="send_budget_email"&&!voiceConfirmations.active()?.origin)inputTurns.asked();
                       voiceConfirmations.askedFor(asked.confirmationId,askedName,askedArgs,patientAtCall);
                       reviewReplyRef.current.offered(asked.confirmationId,budgetTurnRef.current,asked.question,mailSource?executionPolicy(askedName,askedArgs).tool:policy.tool);
                     }
@@ -5662,7 +5685,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                 try{
                   channel.send(JSON.stringify({type:"response.item.create",item:{type:"function_call_output",call_id:item.call_id,output}}));
                   delivered=true;
-                }catch(error){if(!pilot?.recovering()||!["save_clinical_review","save_budget_draft"].includes(item.name))throw error;}
+                 }catch(error){
+                  const ticket=voiceConfirmations.active();
+                  if(ticket?.name==="send_budget_email"&&output.includes(ticket.id))voiceConfirmations.revoke();
+                  if(!pilot?.recovering()||!["save_clinical_review","save_budget_draft"].includes(item.name))throw error;
+                }
               }
               if(pilot&&!serverReturned)try{
                 const target=receiptPatient??patientAtCall;

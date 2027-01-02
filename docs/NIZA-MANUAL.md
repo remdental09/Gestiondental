@@ -119,7 +119,7 @@ Fuente: `lib/niza-rules.ts`. Cada regla llega siempre a Niza (voz y chat) y la g
 - **agenda-motivo-opcional**: Bloquea o desbloquea sin exigir motivo. Solo tras verified=true, comunica el resultado y, si llega optionalReasonQuestion y aún no dio ni rechazó el motivo, pregunta una vez «¿Quiere agregar un motivo?». Si solo dice sí, pregunta cuál. Cuando lo diga, guárdalo con set_agenda_block_reason, sin listar, revisar, editar ni confirmar. Ante un no, silencio u otra orden, no insistas ni dejes tareas pendientes.
   - Motor: gestion. Ejemplo: «Bloquea el jueves». Origen: 2026-12-30: El motivo es opcional. El 31 de diciembre, una edición del mismo bloqueo sin motivo borraba el destino y forzaba una nueva edición. Conservar la franja releída sin prolongar el plazo. Prueba: `tests/niza-motivo-bloqueo.test.mjs`.
 - **voz-eco-y-cierre**: No uses tu propia voz como respuesta del profesional ni interpretes el cierre de la sesión como autorización.
-  - Motor: todos. Ejemplo: «Escucha mi respuesta». Origen: 2027-01-01: El eco y la repetición de llamadas podían mezclar registros del mismo turno. Prueba: `tests/niza-cierre-y-eco.test.mjs`.
+  - Motor: presupuestos. Ejemplo: «Escucha mi respuesta». Origen: 2027-01-01: El eco y la repetición de llamadas podían mezclar registros del mismo turno. Prueba: `tests/niza-cierre-y-eco.test.mjs`.
 
 ### Clics, botones y esperas de pantalla
 

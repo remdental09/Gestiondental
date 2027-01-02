@@ -1,3 +1,4 @@
+import {digest,mailPath} from "./niza-task.ts";
 import {budgetReceipt,contradictory} from "./niza-receipts.ts";
 import {budgetSaveOrder,isBudgetSaveRequest} from "./niza-budget-presentation.ts";
 import {isBudgetEmailRequest} from "./live-budget-delivery.ts";
@@ -18,6 +19,18 @@ export function nextBudgetMail(order:string,receipt:Data,patient:unknown){
     typeof receipt.budgetId!=="number"||!Number.isSafeInteger(receipt.budgetId)||receipt.budgetId<=0)return;
   if(!combinedOrder(order))return;
   return {patientId:patient,budgetId:receipt.budgetId};
+}
+
+// Una misma llamada Live puede guardar y luego preparar. D1 reserva una acción por clave.
+// Solo la preparación anidada obtiene otra clave estable. El envío conserva su propia llamada.
+export function nestedBudgetMailCall(name:string,call:string,url:RequestInfo|URL,init?:RequestInit){
+  if((name!=="save_budget_draft"&&name!=="make_budget")||url!==mailPath||init?.method!=="POST"||
+     typeof init.body!=="string"||!/^[a-zA-Z0-9_-]{1,160}$/.test(call))return;
+  try{
+    const data=JSON.parse(init.body);
+    if(data?.op==="prepare"&&!data.confirmation&&!data.resolveReceipt)
+      return digest(call).then(hash=>"mail_prepare_"+hash);
+  }catch{/* El servidor conservará los controles del pedido original. */}
 }
 
 type Context={scope:number;pause:number;turn:number;patient?:number|null};

@@ -1724,7 +1724,7 @@ export const NIZA_RULES: NizaRule[] = [
     prueba:"tests/niza-visible-budget.test.mjs",estado:"vigente",
   },
   {
-    id:"voz-eco-y-cierre",tipo:"comportamiento",motores:"base",
+    id:"voz-eco-y-cierre",tipo:"comportamiento",motores:"presupuestos",
     orden:["repite","escucha"],ejemplo:"Escucha mi respuesta",
     regla:"No uses tu propia voz como respuesta del profesional ni interpretes el cierre de la sesión como autorización.",
     origen:{fecha:"2027-01-01",motivo:"El eco y la repetición de llamadas podían mezclar registros del mismo turno."},
