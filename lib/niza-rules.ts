@@ -1762,6 +1762,14 @@ export const NIZA_RULES: NizaRule[] = [
     origen:{fecha:"2027-01-01",motivo:"El eco y la repetición de llamadas podían mezclar registros del mismo turno."},
     prueba:"tests/niza-cierre-y-eco.test.mjs",estado:"vigente",
   },
+  {
+    id:"receta-continuidad-voz",tipo:"motor",motores:"clinico",
+    orden:["receta por voz","busca la ficha para una receta"],ejemplo:"Busca la ficha para una receta",
+    regla:"Conserva la ficha identificada y la revisión de la receta. Si cambia el paciente, vuelve a identificarlo. No repitas el envío por una pausa entre la orden y el canal de correo.",
+    codigo:{archivo:"lib/niza-order-guide.ts",contiene:"function prescriptionSearch"},
+    origen:{fecha:"2027-01-02",motivo:"La búsqueda y el dictado podían perder continuidad entre turnos. El registro de envío exige un único acuse y la relectura del documento."},
+    prueba:"tests/niza-receta-continuidad.test.mjs",estado:"vigente",
+  },
 ];
 
 export const activeNizaRules = (): NizaRule[] => NIZA_RULES.filter(rule => rule.estado === "vigente");

@@ -112,7 +112,7 @@ import { MobileRecordScope, describeScreen, liveScreenNames, liveScreenState, wi
 import { currentNavigationNotice, destinationNotice, type NavigationNotice } from "@/lib/niza-navigation-notice";
 import { liveFailureMessage, recordLiveFailure } from "@/lib/live-failures";
 import { consultNizaManual, liveManualNames } from "@/lib/niza-manual";
-import { mobileClinicalSearch, continuesEvolution, engineForOrder, orderGuide } from "@/lib/niza-order-guide";
+import { prescriptionSearch, mobileClinicalSearch, continuesEvolution, engineForOrder, orderGuide } from "@/lib/niza-order-guide";
 import { consultVademecum, liveVademecumNames } from "@/lib/vademecum";
 import { pharmacologyVoiceReference } from "@/lib/pharmacology-review";
 import { normalizeAnamnesis, type Anamnesis } from "@/lib/anamnesis";
@@ -125,7 +125,7 @@ import { listLocalPrinters, printLocalDocument, localPrintNames } from "@/lib/li
 import { describeToothMarks, liveChartNames, planToothMarks, summarizeToothMarks, TOOTH_MARKS_MAX_QUESTION } from "@/lib/live-chart";
 import { getLiveDocumentHandler, waitLiveDocumentHandler } from "@/lib/live-document-bridge";
 import { runListClinicalDocuments } from "@/lib/live-document-catalog";
-import { directDocumentTarget, pinDocumentDraft, draftStillCurrent, dictationStillCurrent, documentSaveHint, documentDictationFields, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
+import { pendingPrescription, directDocumentTarget, pinDocumentDraft, draftStillCurrent, dictationStillCurrent, documentSaveHint, documentDictationFields, runDirectDocument, type DirectPatient } from "@/lib/live-document-direct";
 import { patientRutLabel } from "@/lib/live-rut-field";
 import { LiveRutGuard } from "@/lib/live-rut-guard";
 import { AttachmentIntake } from "@/lib/niza-attachment-intake";
@@ -2202,6 +2202,7 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
       };
       const transcriptRecovery:TranscriptRecovery|null=recoveryContext?new TranscriptRecovery({
         android:androidVoice,
+        prescriptionDraft:()=>pendingPrescription(channel),
         captureLoss:stage=>monitor.audioObservation(intentMode(),`audio_${stage}`,"uncertain"),
         incompatible:(stamp,text)=>{
           if(stamp.diagnosticTurn!==undefined&&stamp.diagnosticTurn===diagnosticInput?.turn&&diagnosticInput.key===inputTurns.responseInput&&
@@ -4868,7 +4869,8 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
                     const { contentSent, ...shown } = result as Record<string, unknown>;
                     output = JSON.stringify({ ...shown, state: screenState() });
                     if(shown.saved===true||shown.emitted===true)output = await trace.run("post_read", () => verifyDocumentWrite(callArgs, output, directDoc, async (patientId, documentId) => {
-                      const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}`, { cache: "no-store", credentials: "same-origin" });
+                      const filter=callArgs.kind==="receta"||callArgs.kind==="receta_magistral" ? `&kind=${callArgs.kind}&comprobar=1` : "";
+                      const response = await fetch(`/api/documentos?patientId=${patientId}&id=${documentId}${filter}`, { cache: "no-store", credentials: "same-origin" });
                       if (!response.ok) throw new Error("lectura");
                       return response.json();
                     }, contentSent && typeof contentSent === "object" ? contentSent as Record<string, unknown> : null), v => { try { const r = JSON.parse(v); return r.verified === true ? "ok" : r.verificationFailed ? "failed" : "uncertain"; } catch { return "uncertain"; } });
@@ -5741,7 +5743,11 @@ export function GptLivePanel({ desktopDock, browserDeveloper = false, taskScope 
               }
               // La respuesta que sigue piensa según lo que se hizo (leer = rápido; clínico o ambiguo = con calma).
               if (reasoning && (reasoning.enabled || retryReasoning) && reasoning === reasoningRef.current) {
-                const wanted = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline, hasWriteIntent(utteranceRef.current));
+                const candidate = retryReasoning || !reasoning.enabled ? reasoning.baseline : nextReasoning(item.name, output, reasoning.baseline, hasWriteIntent(utteranceRef.current));
+                // Una lectura intermedia no convierte la preparación de una receta en navegación.
+                const wanted = candidate==="low" && (pendingPrescription(channel) ||
+                  (item.name==="open_patient_record"||item.name==="get_screen_state"||searchingPatient) &&
+                  previousUtterances().slice(-2).some(prescriptionSearch)) ? reasoning.baseline : candidate;
                 // Si el nivel ya rige no hay session.update que esperar: la respuesta sale de inmediato.
                 const change = reasoning.needsChange(wanted);
                 for (let waited = 0; change && activeResponseIdsRef.current.size > 0 && waited < 1000; waited += 50) await new Promise(resolve => window.setTimeout(resolve, 50));

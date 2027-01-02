@@ -82,6 +82,15 @@ export async function GET(request: Request) {
     const db = getDb();
     const [patient] = await db.select({ id: patients.id }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, user.userId))).limit(1);
     if (!patient) return fail("Paciente no encontrado.", 404);
+    // Lectura fresca por folio después de emitir. No cargar timbres, imágenes
+    // ni firmas de toda la ficha para contrastar el documento y su QR.
+    if (params.get("comprobar") === "1" && idFilter !== null && (kindFilter==="receta"||kindFilter==="receta_magistral")) {
+      const documents = await db.select({id:patientDocuments.id,patientId:patientDocuments.patientId,kind:patientDocuments.kind,
+        status:patientDocuments.status,content:patientDocuments.content,verifyToken:patientDocuments.verifyToken})
+        .from(patientDocuments).where(and(eq(patientDocuments.ownerId,user.userId),eq(patientDocuments.patientId,patientId),
+          eq(patientDocuments.kind,kindFilter),eq(patientDocuments.id,idFilter))).limit(1);
+      return Response.json({documents},{headers:{"Cache-Control":"private, no-store"}});
+    }
     // Catálogo paginado para Niza. Siempre limitado a la ficha y al espacio autenticado.
     if (params.get("catalogo") === "1") {
       const rawOffset = params.get("desde") ?? "0";
@@ -113,6 +122,13 @@ export async function GET(request: Request) {
       .from(patientDocuments).leftJoin(professionalDocumentSettings, eq(patientDocuments.createdBy, professionalDocumentSettings.professionalId))
       .where(and(eq(patientDocuments.ownerId, user.userId), eq(patientDocuments.patientId, patientId), kindFilter !== null ? eq(patientDocuments.kind, kindFilter) : undefined, idFilter !== null ? eq(patientDocuments.id, idFilter) : undefined, kindFilter !== null && idFilter === null ? inArray(patientDocuments.status, ["borrador", "emitido"]) : undefined))
       .orderBy(desc(patientDocuments.id)).limit(100);
+    if(request.headers.get("X-Niza-Receta")==="1" && (kindFilter==="receta"||kindFilter==="receta_magistral")){
+      // La selección para enviar conserva la habilitación. El PDF se genera
+      // con las marcas actuales en la ruta de envío, nunca con esta respuesta.
+      const regs=await loadApprovedRegistrations(rows.map(row=>row.document.createdBy)).catch(()=>new Map());
+      const documents=rows.map(({document:d})=>({...d,registration:regs.get(d.createdBy)??null}));
+      return Response.json({documents},{headers:{"Cache-Control":"private, no-store"}});
+    }
     const authors = rows.map(row => row.document.createdBy);
     const [registrations, titles, signatures, stamps, layouts] = await Promise.all([loadApprovedRegistrations(authors).catch(() => new Map()), loadProfileTitles(authors).catch(() => new Map()), loadSignatureViews(user.userId, patientId).catch(() => new Map()), loadStampMarks(authors).catch(() => new Map<string, string>()), loadStampLayouts(authors).catch(() => new Map())]);
     // authorTitle: el tratamiento que el profesional eligió hoy (solo para mostrar; el nombre guardado y su huella no cambian).
@@ -165,6 +181,16 @@ export async function POST(request: Request) {
       ownerId: user.userId, patientId, kind, title, content: JSON.stringify(content), status: "borrador",
       createdBy: personalId, createdByName: authorName, createdAt: new Date().toISOString(), replacesId: replaces,
     }).returning();
+    if(request.headers.get("X-Niza-Receta")==="1" && (kind==="receta"||kind==="receta_magistral")){
+      // SELECT independiente del RETURNING. Si falla, el cliente conserva el
+      // recibo del INSERT y puede repetir solo la lectura, nunca el guardado.
+      const readback=await db.select({id:patientDocuments.id,patientId:patientDocuments.patientId,kind:patientDocuments.kind,
+        status:patientDocuments.status,content:patientDocuments.content})
+        .from(patientDocuments).where(and(eq(patientDocuments.id,document.id),eq(patientDocuments.ownerId,user.userId),
+          eq(patientDocuments.patientId,patientId),eq(patientDocuments.kind,kind))).limit(1)
+        .then(rows=>rows[0]??null).catch(()=>undefined);
+      return Response.json({document,readback},{status:201,headers:{"Cache-Control":"private, no-store"}});
+    }
     const documentMark = await loadDocumentMark(personalId).catch(() => "");
     const stampMark = await loadPrintableStamp(personalId).catch(() => "");
     const stampLayout = await loadStampLayout(personalId).catch(() => null);
