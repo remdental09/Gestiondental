@@ -1,4 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { runD1Setup } from "../lib/d1-setup.ts";
 import type { TeamMember, TeamRole } from "@/lib/clinic-team";
 
 /** Para insertar el autor en el mismo batch que la evolución (Drizzle). La tabla la crea `ensureTeamTables`. */
@@ -36,25 +37,23 @@ type Row = {
 
 const COLUMNS = "clinic_id, email, role, status, invited_by, invited_at, expires_at, accepted_at, revoked_at, member_id, name";
 
-let ready = false;
+// D1 puede cambiar entre espacios aislados de ejecución. No compartir promesas ni
+// conservar datos de solicitudes anteriores. Solo memorizar el esquema por binding.
+const ready = new WeakSet<TeamDb>();
 export async function ensureTeamTables(db: TeamDb) {
-  if (ready) return;
-  await db.prepare(
+  if (ready.has(db)) return;
+  await runD1Setup(db, [
     "CREATE TABLE IF NOT EXISTS clinic_members (clinic_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, " +
     "invited_by TEXT NOT NULL, invited_at TEXT NOT NULL, expires_at TEXT NOT NULL, accepted_at TEXT, revoked_at TEXT, member_id TEXT, " +
-    "name TEXT NOT NULL DEFAULT '', PRIMARY KEY (clinic_id, email))"
-  ).run();
-  await db.prepare("CREATE INDEX IF NOT EXISTS clinic_members_email_idx ON clinic_members (email, status)").run();
-  // Autoría de cada evolución: quién la escribió dentro de un espacio compartido.
-  await db.prepare(
+    "name TEXT NOT NULL DEFAULT '', PRIMARY KEY (clinic_id, email))",
+    "CREATE INDEX IF NOT EXISTS clinic_members_email_idx ON clinic_members (email, status)",
+    // Autoría de cada evolución: quién la escribió dentro de un espacio compartido.
     "CREATE TABLE IF NOT EXISTS evolution_authors (owner_id TEXT NOT NULL, evolution_id INTEGER NOT NULL, author_id TEXT NOT NULL, " +
-    "author_email TEXT NOT NULL, author_name TEXT NOT NULL DEFAULT '', recorded_at TEXT NOT NULL, PRIMARY KEY (owner_id, evolution_id))"
-  ).run();
-  await db.prepare(
+    "author_email TEXT NOT NULL, author_name TEXT NOT NULL DEFAULT '', recorded_at TEXT NOT NULL, PRIMARY KEY (owner_id, evolution_id))",
     "CREATE TABLE IF NOT EXISTS budget_authors (owner_id TEXT NOT NULL, budget_id INTEGER NOT NULL, author_id TEXT NOT NULL, " +
-    "author_email TEXT NOT NULL, author_name TEXT NOT NULL DEFAULT '', recorded_at TEXT NOT NULL, PRIMARY KEY (owner_id, budget_id))"
-  ).run();
-  ready = true;
+    "author_email TEXT NOT NULL, author_name TEXT NOT NULL DEFAULT '', recorded_at TEXT NOT NULL, PRIMARY KEY (owner_id, budget_id))",
+  ]);
+  ready.add(db);
 }
 
 const toMember = (row: Row): TeamMember => ({
@@ -134,9 +133,13 @@ export async function recordAuthor(db: TeamDb, spaceId: string, evolutionId: num
 
 export type AuthorRow = { evolution_id: number; author_id: string; author_email: string; author_name: string };
 
-export async function authorsOf(db: TeamDb, spaceId: string): Promise<Map<number, AuthorRow>> {
+export async function authorsOf(db: TeamDb, spaceId: string, patientId?: number): Promise<Map<number, AuthorRow>> {
   await ensureTeamTables(db);
-  const { results } = await db.prepare("SELECT evolution_id, author_id, author_email, author_name FROM evolution_authors WHERE owner_id = ?").bind(spaceId).all<AuthorRow>();
+  const query = "SELECT evolution_id, author_id, author_email, author_name FROM evolution_authors WHERE owner_id = ?";
+  const statement = patientId === undefined
+    ? db.prepare(query).bind(spaceId)
+    : db.prepare(query + " AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ? AND patient_id = ?)").bind(spaceId, spaceId, patientId);
+  const { results } = await statement.all<AuthorRow>();
   return new Map(results.map(row => [row.evolution_id, row]));
 }
 
@@ -148,9 +151,13 @@ export async function authorOf(db: TeamDb, spaceId: string, evolutionId: number)
 
 export type BudgetAuthorRow = { budget_id: number; author_id: string; author_email: string; author_name: string };
 
-export async function budgetAuthorsOf(db: TeamDb, spaceId: string): Promise<Map<number, BudgetAuthorRow>> {
+export async function budgetAuthorsOf(db: TeamDb, spaceId: string, patientId?: number): Promise<Map<number, BudgetAuthorRow>> {
   await ensureTeamTables(db);
-  const { results } = await db.prepare("SELECT budget_id, author_id, author_email, author_name FROM budget_authors WHERE owner_id = ?").bind(spaceId).all<BudgetAuthorRow>();
+  const query = "SELECT budget_id, author_id, author_email, author_name FROM budget_authors WHERE owner_id = ?";
+  const statement = patientId === undefined
+    ? db.prepare(query).bind(spaceId)
+    : db.prepare(query + " AND budget_id IN (SELECT id FROM budgets WHERE owner_id = ? AND patient_id = ?)").bind(spaceId, spaceId, patientId);
+  const { results } = await statement.all<BudgetAuthorRow>();
   return new Map(results.map(row => [row.budget_id, row]));
 }
 

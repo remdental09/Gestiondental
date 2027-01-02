@@ -1,3 +1,4 @@
+import { budgetView, paymentView, paymentScheduleAllocationView, schedulesByBudget } from "./financial-views";
 import { isFdiTooth } from "@/lib/tooth-numbering";
 import { sameClinicalValue } from "@/lib/clinical-value";
 import { cleanStoredNoteBody } from "@/lib/rich-text";
@@ -5,7 +6,7 @@ import { readIntakeExtra } from "@/lib/intake-extra";
 import { validMinutes } from "@/lib/tramo";
 import { agendaBlockWriteGuard, AGENDA_BLOCK_RACE_ERROR, isAppointmentMinutes } from "@/lib/agenda-box";
 import { emailFromInput } from "@/lib/spoken-email";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import { loadRecordRows } from "./record-queries";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ALL_TOOTH_STATUSES, applyStatusToChart, EXFOLIATED_PERMANENT_ERROR, isLesionStatus, isNotInMouth, NO_SURFACES_ERROR, pruneChartExtras, removeLesionFromChart, statusAllowedForTooth, lesionBlocker, lesionBlockedError } from "@/lib/tooth-status";
 import { isCariesDepth } from "@/lib/caries";
@@ -15,7 +16,7 @@ import { authorOf, authorsOf, budgetAuthorOf, budgetAuthors, budgetAuthorsOf, ev
 import { authorStatement, currentAuthor } from "@/app/evolution-author";
 import { annulView, displayDate } from "@/app/evolution-view";
 import { canChangeBudget, canChangeEvolution, canManageTeam, evolutionAuthor, isSupportRole } from "@/lib/clinic-team";
-import { clinicalActionDenied, filterClinicalLoad } from "@/lib/role-policy";
+import { clinicalActionDenied, filterClinicalLoad, ROLE_DENIED, writesClinical } from "@/lib/role-policy";
 import { CLINICAL_AUDIT, recordEvent } from "@/app/account-events";
 import { loadProfile } from "@/app/clinician-profile-db";
 import { touchAppUser } from "@/app/app-users-db";
@@ -25,7 +26,7 @@ import { emptyAddress } from "@/lib/patient-address";
 import { declarationHighlights, declarationToAnamnesis, readHealthDeclaration } from "@/lib/health-declaration";
 import { saveAnamnesis } from "@/app/anamnesis-db";
 import { loadProfiles, saveDocumentKind, saveProfile } from "@/app/patient-profile-db";
-import { chileDay } from "@/lib/chile-day";
+import { chileDay, dateInChile } from "@/lib/chile-day";
 import { emptyProfile, normalizeProfile, profilePhonesValid } from "@/lib/patient-profile";
 import { displayName } from "@/lib/clinician-profile";
 import { ClinicalImportError, runDriveRecordImport } from "@/app/clinical-import";
@@ -60,16 +61,6 @@ export const dynamic = "force-dynamic";
 import { asDocumentType, documentInvalidMessage, isForeignType, isValidDocument, storedDocument, storedDocumentKind } from "@/lib/patient-document";
 
 const now = () => new Date().toISOString();
-const cleanRut = (value: string) => value.toUpperCase().replace(/[^0-9K]/g, "");
-const validRut = (value: string) => {
-  const v = cleanRut(value), body = v.slice(0, -1), digit = v.slice(-1);
-  if (!/^\d{1,9}$/.test(body) || !/^[0-9K]$/.test(digit)) return false;
-  let sum = 0, m = 2;
-  for (let i = body.length - 1; i >= 0; i--) { sum += Number(body[i]) * m; m = m === 7 ? 2 : m + 1; }
-  const d = 11 - sum % 11;
-  return (d === 11 ? "0" : d === 10 ? "K" : String(d)) === digit;
-};
-const dateInChile = (value = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
 const diagnosisView = (d: typeof evolutionDiagnoses.$inferSelect) => ({ id: d.id, evolutionId: d.evolutionId, code: d.code, title: d.title, tooth: d.tooth, findings: d.findings, evidence: d.evidence, origin: d.origin, suggestedFrom: d.suggestedFrom, icd10: icd10For(d.code) });
 const ANNULLED_REQUEST = "La evolución anterior de este gesto fue anulada. Pulsa Guardar otra vez para registrarlo de nuevo.";
 type ChartHistoryMetadata = { source: "manual" | "evolution"; sourceEvolutionId?: number; sourceActionId?: string; clinicalDate?: string; title: string; detail?: string };
@@ -121,22 +112,40 @@ async function budgetAccess(spaceId: string, budgetId: number, authors?: Map<num
 }
 const NOT_BUDGET_OWNER = "Este presupuesto lo armó otro profesional: solo él o el dueño de la clínica pueden modificarlo.";
 
-/** Vista de un presupuesto recién cambiado, con su autor, para que la ficha no pierda «Presupuesto de…». */
-async function budgetViewWithAuthor(b: typeof budgets.$inferSelect, spaceId: string, authors?: Map<number, { author_id: string; author_name: string }>) {
-  const db = teamDb();
-  const rows = authors ?? (db ? await budgetAuthorsOf(db, spaceId).catch(() => null) : new Map());
-  const clinicalDb=getDb();
-  const scheduleData=await Promise.all([
-    clinicalDb.select().from(paymentSchedules).where(and(eq(paymentSchedules.ownerId,spaceId),eq(paymentSchedules.patientId,b.patientId),eq(paymentSchedules.budgetId,b.id))).orderBy(desc(paymentSchedules.createdAt)),
-    clinicalDb.select().from(paymentScheduleInstallments).where(and(eq(paymentScheduleInstallments.ownerId,spaceId),eq(paymentScheduleInstallments.patientId,b.patientId),eq(paymentScheduleInstallments.budgetId,b.id))).orderBy(paymentScheduleInstallments.number),
-  ]).then(([schedules,installments])=>({paymentSchedules:schedules.map(row=>({
-    id:row.id,patientId:row.patientId,budgetId:row.budgetId,totalAmount:row.totalAmount,installmentCount:row.installmentCount,frequency:row.frequency as PaymentScheduleFrequency,firstDueOn:row.firstDueOn,status:row.status==="replaced"?"replaced" as const:"active" as const,createdAt:row.createdAt,installments:installments.filter(item=>item.scheduleId===row.id).map(item=>({id:item.id,scheduleId:item.scheduleId,number:item.number,amount:item.amount,dueOn:item.dueOn}))
-  }))})).catch(()=>({}));
-  // Si no se pudo leer el autor, la ficha no ofrece editar (el servidor igual lo valida al guardar).
-  if (!rows) return { ...budgetView(b), ...scheduleData, authorName: "", mine: false, editable: false };
-  const access = await budgetAccess(spaceId, b.id, rows).catch(() => ({ editable: false, mine: false }));
-  return { ...budgetView(b), ...scheduleData, authorName: rows.get(b.id)?.author_name || "", ...access };
+/** Una consulta de autores y dos de cuotas para todo el grupo de la ficha, sin compartir entre solicitudes. */
+async function budgetViewsWithAuthors(rows: (typeof budgets.$inferSelect)[], spaceId: string) {
+  if (!rows.length) return [];
+  const patientId = rows[0].patientId;
+  if (rows.some(row => row.patientId !== patientId || row.ownerId !== spaceId)) throw new Error("Presupuestos de distintas fichas.");
+  const db = getDb(), team = teamDb();
+  const scope = (table: typeof paymentSchedules | typeof paymentScheduleInstallments) => and(
+    eq(table.ownerId, spaceId), eq(table.patientId, patientId),
+    rows.length === 1 ? eq(table.budgetId, rows[0].id) : undefined,
+  );
+  const [authors, schedules] = await Promise.all([
+    team ? budgetAuthorsOf(team, spaceId, patientId).catch(() => null) : null,
+    Promise.all([
+      db.select().from(paymentSchedules).where(scope(paymentSchedules)).orderBy(desc(paymentSchedules.createdAt)),
+      db.select().from(paymentScheduleInstallments).where(scope(paymentScheduleInstallments)).orderBy(paymentScheduleInstallments.number),
+    ]).then(([plans, items]) => schedulesByBudget(plans, items)).catch(() => null),
+  ]);
+  return Promise.all(rows.map(async row => {
+    // Sin autoría comprobable no se ofrece editar. El servidor siempre vuelve a autorizar la escritura.
+    const denied = { editable: false, mine: false };
+    const access = authors ? await budgetAccess(spaceId, row.id, authors).catch(() => denied) : denied;
+    return {
+      ...budgetView(row),
+      ...(schedules ? { paymentSchedules: schedules.get(row.id) ?? [] } : {}),
+      authorName: authors?.get(row.id)?.author_name || "",
+      ...access,
+    };
+  }));
 }
+
+async function budgetViewWithAuthor(row: typeof budgets.$inferSelect, spaceId: string) {
+  return (await budgetViewsWithAuthors([row], spaceId))[0];
+}
+
 // This snapshot is supplied by a private runtime secret, never committed to Git.
 function calendarSnapshot(email: string, persisted: typeof calendarEvents.$inferSelect[]) {
   if (email.toLowerCase() !== "lpaulr@gmail.com") return { events: [], capturedAt: null };
@@ -213,30 +222,6 @@ const normalizePerio = (raw: unknown) => {
 
 const PAYMENT_METHODS = new Set(["efectivo", "debito", "credito", "transferencia", "mercadopago", "transbank", "otro"]);
 
-function paymentView(p: typeof payments.$inferSelect) {
-  return { id: p.id, patientId: p.patientId, budgetId: p.budgetId, amount: p.amount, method: p.method, concept: p.concept, paidOn: p.paidOn, date: displayDate(p.paidOn), hasReceipt: /^voucher-[a-f0-9]{64}$/.test(p.requestId ?? "") };
-}
-
-function paymentScheduleAllocationView(row: typeof paymentScheduleAllocations.$inferSelect): PaymentScheduleAllocation {
-  return { id: row.id, scheduleId: row.scheduleId, installmentId: row.installmentId, paymentId: row.paymentId, amount: row.amount };
-}
-
-function budgetView(b: typeof budgets.$inferSelect) {
-  const data = decodeBudgetData(b.items);
-  return {
-    id: b.id,
-    patientId: b.patientId,
-    // Día de Chile: un presupuesto creado de noche ya es «mañana» en UTC.
-    date: displayDate(chileDay(b.createdAt)),
-    createdOn: chileDay(b.createdAt),
-    title: b.title,
-    status: b.status,
-    items: data.items,
-    isAlternative: data.isAlternative,
-    parentBudgetId: data.parentBudgetId,
-  };
-}
-
 /** Al borrar o anular una evolución, sus cambios en el odontograma se deshacen y las piezas se recalculan con lo que queda. */
 async function revertChartOf(db: ReturnType<typeof getDb>, ownerId: string, patientId: number, evolutionId: number): Promise<number[]> {
   const [row] = await db.select().from(toothStatuses).where(and(eq(toothStatuses.ownerId, ownerId), eq(toothStatuses.patientId, patientId)));
@@ -280,11 +265,7 @@ async function viewerView(viewer: ChatGPTUser, profile: Awaited<ReturnType<typeo
 const appointmentView = (a: typeof appointments.$inferSelect) => ({ id: a.id, patientId: a.patientId, day: a.day.split("-").reverse().join("-"), time: a.time, reason: a.reason });
 type AllocationRow = { payment_id: number; item_index: number; item_label: string; amount: number };
 type PieceRow = { evolution_id: number; pieces: string };
-type RecordRows = {
-  ps: (typeof patients.$inferSelect)[]; ns: (typeof evolutions.$inferSelect)[]; bs: (typeof budgets.$inferSelect)[];
-  pe: (typeof periodontalExams.$inferSelect)[]; ts: (typeof toothStatuses.$inferSelect)[]; pays: (typeof payments.$inferSelect)[];
-  dxs: (typeof evolutionDiagnoses.$inferSelect)[]; scheduleRows: (typeof paymentSchedules.$inferSelect)[];
-  scheduleInstallmentRows: (typeof paymentScheduleInstallments.$inferSelect)[]; scheduleAllocationRows: (typeof paymentScheduleAllocations.$inferSelect)[];
+type RecordRows = Awaited<ReturnType<typeof loadRecordRows>> & {
   authors: Awaited<ReturnType<typeof authorsOf>>; budgetAuthorMap: Awaited<ReturnType<typeof budgetAuthorsOf>>; allocations: AllocationRow[]; pieces: PieceRow[];
 };
 /** Lo clínico tal como lo ve la ficha. La carga completa y la de un paciente pasan por aquí: no pueden diferir. */
@@ -294,40 +275,18 @@ function recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInst
     const authorId = evolutionAuthor(row?.author_id, ownerId);
     return { authorName: row?.author_name || "", authorEmail: row?.author_email || "", mine: authorId === personalId };
   };
-  const installmentsBySchedule = new Map<string, typeof scheduleInstallmentRows>();
-  for (const installment of scheduleInstallmentRows) installmentsBySchedule.set(installment.scheduleId, [...(installmentsBySchedule.get(installment.scheduleId) ?? []), installment]);
-  const schedulesByBudget = new Map<number, PaymentSchedule[]>();
-  for (const row of scheduleRows) {
-    const schedule: PaymentSchedule = {
-      id: row.id, patientId: row.patientId, budgetId: row.budgetId, totalAmount: row.totalAmount,
-      installmentCount: row.installmentCount, frequency: row.frequency as PaymentScheduleFrequency,
-      firstDueOn: row.firstDueOn, status: row.status === "replaced" ? "replaced" : "active",
-      createdAt: row.createdAt,
-      installments: (installmentsBySchedule.get(row.id) ?? []).map(item => ({ id: item.id, scheduleId: item.scheduleId, number: item.number, amount: item.amount, dueOn: item.dueOn })),
-    };
-    schedulesByBudget.set(row.budgetId, [...(schedulesByBudget.get(row.budgetId) ?? []), schedule]);
-  }
-  const scheduleAllocationsByPayment = new Map<number, PaymentScheduleAllocation[]>();
-  for (const row of scheduleAllocationRows) scheduleAllocationsByPayment.set(row.paymentId, [...(scheduleAllocationsByPayment.get(row.paymentId) ?? []), paymentScheduleAllocationView(row)]);
+  const schedules = schedulesByBudget(scheduleRows, scheduleInstallmentRows);
+  const scheduleAllocationsByPayment = Map.groupBy(scheduleAllocationRows.map(paymentScheduleAllocationView), row => row.paymentId);
   // Resumen por pieza de cada evolución (tabla aditiva; si no existe aún, la ficha carga igual).
   const piecesByNote = new Map<number, PieceChip[]>();
   for (const row of pieces) { try { piecesByNote.set(row.evolution_id, sanitizeChips(JSON.parse(row.pieces))); } catch { /* fila dañada: se omite */ } }
-  const diagnosesByNote = new Map<number, ReturnType<typeof diagnosisView>[]>();
-  for (const dx of dxs) diagnosesByNote.set(dx.evolutionId, [...(diagnosesByNote.get(dx.evolutionId) ?? []), diagnosisView(dx)]);
-  const notesByPatient = new Map<number, typeof ns>();
-  for (const note of ns) {
-    const patientNotes = notesByPatient.get(note.patientId);
-    if (patientNotes) patientNotes.push(note);
-    else notesByPatient.set(note.patientId, [note]);
-  }
-  const examsByPatient = new Map<number, typeof pe>();
-  for (const exam of pe) {
-    const patientExams = examsByPatient.get(exam.patientId);
-    if (patientExams) patientExams.push(exam);
-    else examsByPatient.set(exam.patientId, [exam]);
-  }
+  const diagnosesByNote = Map.groupBy(dxs.map(diagnosisView), dx => dx.evolutionId);
+  const notesByPatient = Map.groupBy(ns, note => note.patientId);
+  const examsByPatient = Map.groupBy(pe, exam => exam.patientId);
+  const allocationsByPayment = Map.groupBy(allocations, row => row.payment_id);
   const toothStatusByPatient = new Map(ts.map(status => [status.patientId, status]));
-  const charts = Object.fromEntries(ps.map(p => {
+  const clinicalPatients = spaceRole === "recepcion" ? [] : ps;
+  const charts = Object.fromEntries(clinicalPatients.map(p => {
     const saved = toothStatusByPatient.get(p.id);
     const chart = normalizeOdontogram(saved ? JSON.parse(saved.data) : {});
     for (const note of notesByPatient.get(p.id) ?? []) {
@@ -346,15 +305,18 @@ function recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInst
     budgets: bs.map(b => {
       const row = budgetAuthorMap.get(b.id);
       const author = row?.author_id || ownerId;
-      return { ...budgetView(b), paymentSchedules: schedulesByBudget.get(b.id) ?? [], authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
+      return { ...budgetView(b), paymentSchedules: schedules.get(b.id) ?? [], authorName: row?.author_name || "", mine: author === personalId, editable: canChangeBudget(row?.author_id, ownerId, personalId, spaceRole) };
     }),
-    payments: (() => {
-      // Abonos aplicados a ítems (tabla aditiva); los abonos sin asignación son «libres».
-      const byPayment = new Map<number, Allocation[]>();
-      for (const row of allocations) byPayment.set(row.payment_id, [...(byPayment.get(row.payment_id) ?? []), { index: row.item_index, label: row.item_label, amount: row.amount }]);
-      return pays.map(p => ({ ...paymentView(p), ...(byPayment.has(p.id) ? { allocations: byPayment.get(p.id) } : {}), ...(scheduleAllocationsByPayment.has(p.id) ? { scheduleAllocations: scheduleAllocationsByPayment.get(p.id) } : {}) }));
-    })(),
-    periodontalExams: Object.fromEntries(ps.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
+    payments: pays.map(p => {
+      const items = allocationsByPayment.get(p.id);
+      const scheduleAllocations = scheduleAllocationsByPayment.get(p.id);
+      return {
+        ...paymentView(p),
+        ...(items ? { allocations: items.map(row => ({ index: row.item_index, label: row.item_label, amount: row.amount })) } : {}),
+        ...(scheduleAllocations ? { scheduleAllocations } : {}),
+      };
+    }),
+    periodontalExams: Object.fromEntries(clinicalPatients.map(p => [p.id, (examsByPatient.get(p.id) ?? []).map(x => ({ id: x.id, recordedAt: x.recordedAt, ...normalizePerio(JSON.parse(x.teeth)) }))])),
     toothStatuses: charts,
   };
 }
@@ -362,31 +324,20 @@ function recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInst
 /** Una sola ficha: sin agenda de Google, imágenes, preingresos ni tareas de mantenimiento, que siguen en la carga completa. */
 async function patientLoad(viewer: ChatGPTUser, patientId: number) {
   const ownerId = viewer.userId, personalId = personalIdOf(viewer), spaceRole = spaceRoleOf(viewer), db = getDb();
-  const mine = (table: { ownerId: SQLiteColumn; patientId: SQLiteColumn }) => and(eq(table.ownerId, ownerId), eq(table.patientId, patientId));
   const authorDb = teamDb();
   const rawDb = (env as unknown as { DB?: { prepare(sql: string): { bind(...v: unknown[]): { all<T>(): Promise<{ results: T[] }> } } } }).DB;
   const linked = <T,>(sql: string) => rawDb ? rawDb.prepare(sql).bind(ownerId, ownerId, patientId).all<T>().then(r => r.results).catch(() => [] as T[]) : Promise.resolve([] as T[]);
-  const [ps, ns, bs, as, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations, pieces, budgetCreationScope] = await Promise.all([
-    db.select().from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.id, patientId))).limit(1),
-    db.select().from(evolutions).where(mine(evolutions)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
-    db.select().from(budgets).where(mine(budgets)).orderBy(desc(budgets.id)),
-    db.select().from(appointments).where(mine(appointments)).orderBy(appointments.day),
-    db.select().from(periodontalExams).where(mine(periodontalExams)).orderBy(desc(periodontalExams.id)),
-    db.select().from(toothStatuses).where(mine(toothStatuses)),
-    // Como en la carga completa: si falta una tabla añadida después, la ficha se lee igual.
-    db.select().from(payments).where(mine(payments)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(() => [] as (typeof payments.$inferSelect)[]),
-    db.select().from(evolutionDiagnoses).where(mine(evolutionDiagnoses)).orderBy(evolutionDiagnoses.id).catch(() => [] as (typeof evolutionDiagnoses.$inferSelect)[]),
-    db.select().from(paymentSchedules).where(mine(paymentSchedules)).orderBy(desc(paymentSchedules.createdAt)).catch(() => [] as (typeof paymentSchedules.$inferSelect)[]),
-    db.select().from(paymentScheduleInstallments).where(mine(paymentScheduleInstallments)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(() => [] as (typeof paymentScheduleInstallments.$inferSelect)[]),
-    db.select().from(paymentScheduleAllocations).where(mine(paymentScheduleAllocations)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
-    authorDb ? authorsOf(authorDb, ownerId).catch(() => new Map()) : new Map(),
-    authorDb ? budgetAuthorsOf(authorDb, ownerId).catch(() => new Map()) : new Map(),
+  const [records, authors, budgetAuthorMap, allocations, pieces, budgetCreationScope] = await Promise.all([
+    loadRecordRows(db, ownerId, spaceRole, patientId),
+    authorDb && spaceRole !== "recepcion" ? authorsOf(authorDb, ownerId, patientId).catch(() => new Map()) : new Map(),
+    authorDb ? budgetAuthorsOf(authorDb, ownerId, patientId).catch(() => new Map()) : new Map(),
     linked<AllocationRow>("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? AND payment_id IN (SELECT id FROM payments WHERE owner_id = ? AND patient_id = ?) ORDER BY id"),
-    linked<PieceRow>("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ? AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ? AND patient_id = ?)"),
+    spaceRole === "recepcion" ? [] : linked<PieceRow>("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ? AND evolution_id IN (SELECT id FROM evolutions WHERE owner_id = ? AND patient_id = ?)"),
     budgetPdfDigest(new TextEncoder().encode(JSON.stringify([ownerId, personalId]))),
   ]);
+  const { ps, as } = records;
   if (!ps.length) return error("No se encontró la ficha en este espacio.", 404);
-  const views = recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations, pieces }, ownerId, personalId, spaceRole);
+  const views = recordViews({ ...records, authors, budgetAuthorMap, allocations, pieces }, ownerId, personalId, spaceRole);
   return Response.json(filterClinicalLoad(spaceRole, {
     onlyPatient: patientId,
     viewer: { budgetCreationScope },
@@ -428,7 +379,7 @@ export async function GET(request?: Request) {
     // Registro de ingresos para el panel del desarrollador; si falla, la ficha carga igual.
     const touchP = touchAppUser(personalId, viewer?.email || "", viewer?.fullName || "").catch(() => undefined);
     const authorDb = teamDb();
-    const authorsP = authorDb ? authorsOf(authorDb, ownerId).catch(() => new Map()) : Promise.resolve(new Map());
+    const authorsP = authorDb && spaceRole !== "recepcion" ? authorsOf(authorDb, ownerId).catch(() => new Map()) : Promise.resolve(new Map());
     const budgetAuthorsP = authorDb ? budgetAuthorsOf(authorDb, ownerId).catch(() => new Map()) : Promise.resolve(new Map());
     const addressesP = loadAddresses(ownerId);
     const profilesP = loadProfiles(ownerId);
@@ -436,7 +387,7 @@ export async function GET(request?: Request) {
     const allocationRowsP = rawDb
       ? rawDb.prepare("SELECT payment_id, item_index, item_label, amount FROM payment_allocations WHERE owner_id = ? ORDER BY id").bind(ownerId).all<{ payment_id: number; item_index: number; item_label: string; amount: number }>().catch(() => ({ results: [] as { payment_id: number; item_index: number; item_label: string; amount: number }[] }))
       : Promise.resolve({ results: [] as { payment_id: number; item_index: number; item_label: string; amount: number }[] });
-    const pieceRowsP = rawDb
+    const pieceRowsP = rawDb && spaceRole !== "recepcion"
       ? rawDb.prepare("SELECT evolution_id, pieces FROM evolution_pieces WHERE owner_id = ?").bind(ownerId).all<{ evolution_id: number; pieces: string }>().catch(() => ({ results: [] as { evolution_id: number; pieces: string }[] }))
       : Promise.resolve({ results: [] as { evolution_id: number; pieces: string }[] });
     // Cuentas de Calendar conectadas: sin ellas (tabla aún inexistente) el aviso se calcula solo con las citas.
@@ -447,22 +398,10 @@ export async function GET(request?: Request) {
     const agendaSyncP = import("@/app/calendar-two-way").then(m => m.agendaSyncFlags(ownerId)).catch(() => ({ minutes: {} as Record<number, number>, needsPatient: [] as number[], pendingAppointments: [] as number[], pendingEvents: [] as number[], links: {} as Record<number, number> }));
     // Evoluciones importadas con el JSON del editor de otra plataforma: se limpian en la base antes de leerlas (si falla, la ficha carga igual).
     await Promise.all([purgeP, repairImportedNotes(ownerId).catch(() => 0)]);
-    const [ps, ns, bs, as, pe, ts, imgs, ces, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
-      db.select().from(patients).where(eq(patients.ownerId, ownerId)).orderBy(patients.name),
-      db.select().from(evolutions).where(eq(evolutions.ownerId, ownerId)).orderBy(desc(evolutions.clinicalDate), desc(evolutions.recordedAt)),
-      db.select().from(budgets).where(eq(budgets.ownerId, ownerId)).orderBy(desc(budgets.id)),
-      db.select().from(appointments).where(eq(appointments.ownerId, ownerId)).orderBy(appointments.day),
-      db.select().from(periodontalExams).where(eq(periodontalExams.ownerId, ownerId)).orderBy(desc(periodontalExams.id)),
-      db.select().from(toothStatuses).where(eq(toothStatuses.ownerId, ownerId)),
-      db.select().from(clinicalImages).where(eq(clinicalImages.ownerId, ownerId)).orderBy(desc(clinicalImages.id)),
+    const [records, imgs, ces, profile, , authors, addresses, profiles, budgetAuthorMap, allocationRows, pieceRows, agendaSync, intakeRows, pendingIntakes] = await Promise.all([
+      loadRecordRows(db, ownerId, spaceRole),
+      spaceRole === "recepcion" ? [] : db.select().from(clinicalImages).where(eq(clinicalImages.ownerId, ownerId)).orderBy(desc(clinicalImages.id)),
       db.select().from(calendarEvents).where(eq(calendarEvents.ownerId, ownerId)).orderBy(calendarEvents.startAt),
-      // Si la migración de pagos aún no se aplicó, la ficha carga igual.
-      db.select().from(payments).where(eq(payments.ownerId, ownerId)).orderBy(desc(payments.paidOn), desc(payments.id)).catch(() => [] as (typeof payments.$inferSelect)[]),
-      // Igual con las etiquetas de diagnóstico (migración 0005).
-      db.select().from(evolutionDiagnoses).where(eq(evolutionDiagnoses.ownerId, ownerId)).orderBy(evolutionDiagnoses.id).catch(() => [] as (typeof evolutionDiagnoses.$inferSelect)[]),
-      db.select().from(paymentSchedules).where(eq(paymentSchedules.ownerId, ownerId)).orderBy(desc(paymentSchedules.createdAt)).catch(() => [] as (typeof paymentSchedules.$inferSelect)[]),
-      db.select().from(paymentScheduleInstallments).where(eq(paymentScheduleInstallments.ownerId, ownerId)).orderBy(paymentScheduleInstallments.dueOn, paymentScheduleInstallments.number).catch(() => [] as (typeof paymentScheduleInstallments.$inferSelect)[]),
-      db.select().from(paymentScheduleAllocations).where(eq(paymentScheduleAllocations.ownerId, ownerId)).orderBy(paymentScheduleAllocations.createdAt).catch(() => [] as (typeof paymentScheduleAllocations.$inferSelect)[]),
       profileP, touchP, authorsP, addressesP, profilesP, budgetAuthorsP, allocationRowsP, pieceRowsP, agendaSyncP,
       db.select({ patientId: patientIntakeLinks.patientId }).from(patientIntakeLinks).where(and(eq(patientIntakeLinks.ownerId, ownerId), sql`${patientIntakeLinks.patientId} IS NOT NULL`)).catch(() => [] as { patientId: number | null }[]),
       db.select({ id: patientIntakeLinks.id, name: patientIntakeLinks.submittedName, birthDate: patientIntakeLinks.submittedBirthDate, rut: patientIntakeLinks.submittedRut, phone: patientIntakeLinks.submittedPhone, email: patientIntakeLinks.submittedEmail, health: patientIntakeLinks.submittedHealth, extra: patientIntakeLinks.submittedExtra, receivedAt: patientIntakeLinks.usedAt })
@@ -471,9 +410,10 @@ export async function GET(request?: Request) {
         .orderBy(desc(patientIntakeLinks.usedAt))
         .catch(() => [] as { id: number; name: string | null; birthDate: string | null; rut: string | null; phone: string | null; email: string | null; health: string | null; extra: string | null; receivedAt: string | null }[]),
     ]);
+    const { ps, as } = records;
     const intakePatientIds = new Set(intakeRows.flatMap(row => row.patientId === null ? [] : [row.patientId]));
     const snapshot = calendarSnapshot(viewer?.email || "", ces);
-    const views = recordViews({ ps, ns, bs, pe, ts, pays, dxs, scheduleRows, scheduleInstallmentRows, scheduleAllocationRows, authors, budgetAuthorMap, allocations: allocationRows.results, pieces: pieceRows.results }, ownerId, personalId, spaceRole);
+    const views = recordViews({ ...records, authors, budgetAuthorMap, allocations: allocationRows.results, pieces: pieceRows.results }, ownerId, personalId, spaceRole);
     return Response.json(filterClinicalLoad(spaceRole, {
       patients: ps.map(p => ({ ...p, rut: p.rut || "", intakeCompleted: intakePatientIds.has(p.id), address: addresses.get(p.id) ?? emptyAddress(), profile: profiles.get(p.id) ?? emptyProfile() })),
       pendingPatientIntakes: pendingIntakes.map(row => ({ id: row.id, name: row.name || "", birthDate: row.birthDate || "", rut: row.rut || "", phone: row.phone || "", email: row.email || "", receivedAt: row.receivedAt || "", extra: readIntakeExtra(row.extra), health: (() => { const d = readHealthDeclaration(row.health); return d ? { declaredAt: d.declaredAt, signer: d.signer, highlights: declarationHighlights(d) } : null; })() })),
@@ -503,24 +443,26 @@ export async function GET(request?: Request) {
 export async function POST(request: Request) {
   const actor = await getChatGPTUser();
   if (!actor?.userId) return error("Inicia sesión para guardar.", 401);
-  const peek = await request.clone().json().catch(() => null) as Record<string, unknown> | null;
-  const action = peek && typeof peek === "object" ? peek.action : undefined;
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return error("Origen no permitido.", 403);
+  // Una sola lectura. El permiso, la acción y la auditoría operan sobre el mismo cuerpo.
+  const input = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const action = input?.action;
   const denied = clinicalActionDenied(spaceRoleOf(actor), action);
   if (denied) return error(denied, 403);
-  const response = await handlePost(request, actor);
+  if (!input || typeof input !== "object" || Array.isArray(input)) return error("Solicitud inválida.");
+  const response = await handlePost(input, actor);
   const kind = typeof action === "string" ? CLINICAL_AUDIT[action] : undefined;
-  if (kind && response.ok) await recordEvent(actor, kind, peek?.appointmentId ?? peek?.budgetId ?? peek?.patientId ?? "", { patientId: peek?.patientId ?? null, ...(typeof peek?.status === "string" ? { status: peek.status } : {}), ...(typeof peek?.amount === "number" ? { amount: peek.amount } : {}) });
+  if (kind && response.ok) await recordEvent(actor, kind, input.appointmentId ?? input.budgetId ?? input.patientId ?? "", {
+    patientId: input.patientId ?? null,
+    ...(typeof input.status === "string" ? { status: input.status } : {}),
+    ...(typeof input.amount === "number" ? { amount: input.amount } : {}),
+  });
   return response;
 }
 
-async function handlePost(request: Request, actor: ChatGPTUser) {
+async function handlePost(input: Record<string, unknown>, actor: ChatGPTUser) {
   const ownerId = actor.userId;
-  if (!ownerId) return error("Inicia sesión para guardar.", 401);
-  const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return error("Origen no permitido.", 403);
-  let input: Record<string, unknown>;
-  try { input = await request.json(); if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error(); }
-  catch { return error("Solicitud inválida."); }
   const db = getDb();
   const action = input.action, patientId = Number(input.patientId);
   try {
@@ -547,11 +489,30 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         ids.add(eventId);
         parsed.push({eventId,title,startAt:startDate.toISOString(),endAt:endDate.toISOString(),htmlLink:link||null,status});
       }
-      const importedAt=now();
-      for (const e of parsed) await db.insert(calendarEvents).values({ownerId,calendarId,googleEventId:e.eventId,title:e.title,startAt:e.startAt,endAt:e.endAt,sourceTimeZone:"America/Santiago",htmlLink:e.htmlLink,status:e.status,allDay:false,importedAt}).onConflictDoUpdate({target:[calendarEvents.ownerId,calendarEvents.calendarId,calendarEvents.googleEventId],set:{title:e.title,startAt:e.startAt,endAt:e.endAt,htmlLink:e.htmlLink,status:e.status,importedAt}});
-      const saved=await db.select({id:calendarEvents.googleEventId,title:calendarEvents.title,startAt:calendarEvents.startAt,endAt:calendarEvents.endAt,status:calendarEvents.status}).from(calendarEvents).where(and(eq(calendarEvents.ownerId,ownerId),eq(calendarEvents.calendarId,calendarId)));
-      if (parsed.some(e=>!saved.some(s=>s.id===e.eventId&&s.title===e.title&&s.startAt===e.startAt&&s.endAt===e.endAt&&s.status===e.status))) return error("No se pudo verificar la importación.",503);
-      return Response.json({imported:true,count:parsed.length});
+      // Validar el lote completo antes de escribir. Si falla una fila, D1 revierte el lote.
+      const importedAt = now();
+      const writes = parsed.map(({ eventId, ...event }) => db.insert(calendarEvents).values({
+        ownerId, calendarId, googleEventId: eventId, ...event, sourceTimeZone: "America/Santiago", allDay: false, importedAt,
+      }).onConflictDoUpdate({
+        target: [calendarEvents.ownerId, calendarEvents.calendarId, calendarEvents.googleEventId],
+        set: { ...event, importedAt },
+      }));
+      await db.batch([writes[0], ...writes.slice(1)]);
+      // Un parámetro JSON permite releer hasta 250 claves sin exceder el límite de variables de D1.
+      const saved = await db.select({
+        id: calendarEvents.googleEventId, title: calendarEvents.title, startAt: calendarEvents.startAt,
+        endAt: calendarEvents.endAt, status: calendarEvents.status, htmlLink: calendarEvents.htmlLink,
+      }).from(calendarEvents).where(and(
+        eq(calendarEvents.ownerId, ownerId), eq(calendarEvents.calendarId, calendarId),
+        sql`${calendarEvents.googleEventId} IN (SELECT value FROM json_each(${JSON.stringify([...ids])}))`,
+      ));
+      const byId = new Map(saved.map(row => [row.id, row]));
+      for (const event of parsed) {
+        const row = byId.get(event.eventId);
+        if (!row || row.title !== event.title || row.startAt !== event.startAt || row.endAt !== event.endAt ||
+          row.status !== event.status || row.htmlLink !== event.htmlLink) return error("No se pudo verificar la importación.", 503);
+      }
+      return Response.json({ imported: true, count: parsed.length });
     }
     if (action === "discardPatientIntake") {
       // Elimina un preingreso recibido que aún no es ficha (p. ej. uno de prueba): se borran los datos que envió el paciente.
@@ -619,7 +580,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       }
     }
     if (!Number.isSafeInteger(patientId) || patientId <= 0) return error("Selecciona un paciente válido.");
-    const [patient] = await db.select({ id: patients.id, name: patients.name, rut: patients.rut, birthDate: patients.birthDate, phone: patients.phone, email: patients.email, allergies: patients.allergies, history: patients.history }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
+    const [patient] = await db.select({ id: patients.id, name: patients.name, rut: patients.rut, birthDate: patients.birthDate, phone: patients.phone, email: patients.email }).from(patients).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId)));
     if (!patient) return error("Paciente no encontrado.", 404);
     const chartHistoryMetadata = async (fallbackTitle: string): Promise<ChartHistoryMetadata | { error: string }> => {
       const rawId = input.sourceEvolutionId;
@@ -868,12 +829,13 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         if (!verifiedBudget) return error("El odontograma se guardó, pero no se pudo verificar el presupuesto preliminar.", 503);
         savedBudget = verifiedBudget;
       }
-      const closedBudgets: Awaited<ReturnType<typeof budgetViewWithAuthor>>[] = [];
+      const closedRows: (typeof budgets.$inferSelect)[] = [];
       for (const update of settled?.updates ?? []) {
         const [row] = await db.select().from(budgets).where(and(eq(budgets.id,update.budgetId),eq(budgets.ownerId,ownerId),eq(budgets.patientId,patientId)));
         if (!row) return error("La evolución se guardó, pero no se pudo cerrar la prestación en el presupuesto.", 503);
-        closedBudgets.push(await budgetViewWithAuthor(row, ownerId));
+        closedRows.push(row);
       }
+      const closedBudgets = await budgetViewsWithAuthors(closedRows, ownerId);
       const [verifiedNote] = savedNote
         ? await db.select().from(evolutions).where(and(eq(evolutions.id, savedNote.id), eq(evolutions.ownerId, ownerId), eq(evolutions.patientId, patientId))).limit(1)
         : [];
@@ -927,13 +889,26 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         const [duplicate] = await db.select({ id: patients.id }).from(patients).where(and(eq(patients.ownerId, ownerId), eq(patients.rut, rut), ne(patients.id, patientId))).limit(1);
         if (duplicate) return error("Ya existe otro paciente con ese documento de identidad.", 409);
       }
-      const hasAllergies = Object.prototype.hasOwnProperty.call(input, "allergies");
-      const hasHistory = Object.prototype.hasOwnProperty.call(input, "history");
-      const allergies = hasAllergies ? string(input.allergies, 2000) || "Sin registrar" : patient.allergies;
-      const history = hasHistory ? string(input.history, 10000) || "Sin registrar" : patient.history;
+      // Recepción recibe estos campos vacíos. Los formularios anteriores pueden
+      // reenviarlos así al editar el teléfono. Nunca sustituir los datos clínicos.
+      const role = spaceRoleOf(actor);
+      const clinical = writesClinical(role);
+      if (!clinical && (string(input.allergies, 2000) || string(input.history, 10000))) return error(ROLE_DENIED, 403);
       const reasonText = typeof input.reason === "string" ? string(input.reason, 240) : "";
-      const changes = { name: nameInput, birthDate, phone, email, allergies, history, updatedAt: now(), ...(hasRut ? { rut } : {}), ...(reasonText ? { reason: reasonText } : {}) };
+      // No reescribir columnas ausentes con la copia que se leyó al iniciar la petición.
+      const changes = {
+        updatedAt: now(),
+        ...(typeof input.name === "string" ? { name: nameInput } : {}),
+        ...(birthDateCandidate ? { birthDate } : {}),
+        ...(hasPhone && typeof input.phone === "string" ? { phone } : {}),
+        ...(hasEmail && typeof input.email === "string" ? { email } : {}),
+        ...(clinical && Object.hasOwn(input, "allergies") ? { allergies: string(input.allergies, 2000) || "Sin registrar" } : {}),
+        ...(clinical && Object.hasOwn(input, "history") ? { history: string(input.history, 10000) || "Sin registrar" } : {}),
+        ...(hasRut ? { rut } : {}),
+        ...(reasonText ? { reason: reasonText } : {}),
+      };
       const [updated] = await db.update(patients).set(changes).where(and(eq(patients.id, patientId), eq(patients.ownerId, ownerId))).returning();
+      if (!updated) return error("La ficha cambió antes de guardar. Reabre la ficha.", 409);
       const address = Object.prototype.hasOwnProperty.call(input, "address")
         ? await saveAddress(ownerId, patientId, input.address)
         : (await loadAddresses(ownerId)).get(patientId) ?? emptyAddress();
@@ -944,7 +919,8 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
         : hasProfile
           ? await saveProfile(ownerId, patientId, input.profile)
           : (await loadProfiles(ownerId)).get(patientId) ?? emptyProfile();
-      return Response.json({ patient: { ...updated, rut: updated.rut || "", address, profile } });
+      const [visible] = filterClinicalLoad(role, { patients: [updated] }).patients;
+      return Response.json({ patient: { ...visible, rut: updated.rut || "", address, profile } });
     }
     if (action === "readQuickEvolution") {
       const requestId = string(input.requestId, 80);
@@ -1103,7 +1079,8 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       if (!isToothBlank(data, tooth)) return error("La pieza todavía tiene registros; quítalos antes de borrar su evolución.", 409);
       const rows = await db.select().from(evolutions).where(and(eq(evolutions.patientId, patientId), eq(evolutions.ownerId, ownerId)));
       const tags = await db.select({ evolutionId: evolutionDiagnoses.evolutionId, tooth: evolutionDiagnoses.tooth }).from(evolutionDiagnoses).where(and(eq(evolutionDiagnoses.ownerId, ownerId), eq(evolutionDiagnoses.patientId, patientId)));
-      const { own } = toothNotes(rows.map(row => ({ ...row, diagnoses: tags.filter(tag => tag.evolutionId === row.id) })), tooth, data.history ?? []);
+      const tagsByNote = Map.groupBy(tags, tag => tag.evolutionId);
+      const { own } = toothNotes(rows.map(row => ({ ...row, diagnoses: tagsByNote.get(row.id) ?? [] })), tooth, data.history ?? []);
       const ids = own.map(note => note.id);
       const events = removableEvents(data, tooth, ids, rows);
       // Se quita exactamente lo que el profesional vio y confirmó.
@@ -1312,8 +1289,9 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       for (const id of await trashGroup(trash, ownerId, patientId, budgetId)) if (!(await budgetAccess(ownerId, id)).editable) return error(NOT_BUDGET_OWNER, 403);
       const result = await restoreBudgets(trash, ownerId, patientId, budgetId);
       if ("reason" in result) return error(result.reason, 409);
-      const rows = (await db.select().from(budgets).where(and(eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId)))).filter(row => result.ids.includes(row.id));
-      return Response.json({ budgets: await Promise.all(rows.map(row => budgetViewWithAuthor(row, ownerId))) });
+      const restored = new Set(result.ids);
+      const rows = (await db.select().from(budgets).where(and(eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId)))).filter(row => restored.has(row.id));
+      return Response.json({ budgets: await budgetViewsWithAuthors(rows, ownerId) });
     }
     if (action === "removeBudgetItem") {
       // Quita una prestación del plan (ej. desde el odontograma). No deja el total bajo lo ya abonado.
@@ -1450,9 +1428,7 @@ async function handlePost(request: Request, actor: ChatGPTUser) {
       ];
       try{await db.batch([alternativeGuards[0],...alternativeGuards.slice(1),...updates]);}catch(e){if(String(e).includes("integer overflow"))return error("El grupo de alternativas o sus abonos cambió. Actualiza la ficha; no se cambió el plan principal.",409);throw e;}
       const refreshed = await db.select().from(budgets).where(and(eq(budgets.ownerId, ownerId), eq(budgets.patientId, patientId))).orderBy(desc(budgets.id));
-      const authorsDb = teamDb();
-      const authorMap = authorsDb ? await budgetAuthorsOf(authorsDb, ownerId).catch(() => undefined) : new Map();
-      return Response.json({ budgets: await Promise.all(refreshed.map(row => budgetViewWithAuthor(row, ownerId, authorMap))) });
+      return Response.json({ budgets: await budgetViewsWithAuthors(refreshed, ownerId) });
     }
     if (action === "addAppointment") {
       const day = string(input.day, 10), time = string(input.time, 5), reason = string(input.reason, 500);

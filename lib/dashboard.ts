@@ -3,6 +3,7 @@
  * Lógica pura y testeable; la ruta /api/dashboard solo lee filas del espacio (owner_id) y llama a estas funciones.
  * Regla: nunca inventar. Lo que la app no registra se informa como «sin registro» / «Sin datos».
  */
+import { dateInChile } from "./chile-day.ts";
 import { budgetProgress, budgetTotals, type BudgetItem } from "./budget-plans.ts";
 import { budgetStatus } from "./budget-status.ts";
 
@@ -308,12 +309,15 @@ export type Dashboard = ReturnType<typeof buildDashboard>;
 export function chileDayOf(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return dateInChile(date);
 }
+
+const minuteFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 /** Minuto en Chile «AAAA-MM-DDTHH:MM» de un instante ISO (para cruzar citas de la ficha con eventos de Calendar). */
 export function chileMinuteOf(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(minuteFormatter.formatToParts(date).map(x => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
